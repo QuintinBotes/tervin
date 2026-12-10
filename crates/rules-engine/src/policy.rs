@@ -82,7 +82,8 @@ pub enum Effect {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "match", rename_all = "snake_case")]
 pub enum Pattern {
-    /// The whole command, after whitespace normalisation.
+    /// The whole command, after whitespace normalisation. Byte for byte in an
+    /// [`Effect::Allow`] rule.
     Exact { command: String },
     /// The command begins with this text.
     Prefix { prefix: String },
@@ -124,8 +125,10 @@ impl Pattern {
 /// the question every effect is asked — *and* every segment the classifier would judge
 /// separately has to be covered on its own before the rule may speak for the line.
 ///
-/// `Exact` is the exception because equality already read every byte: a user who wrote
-/// a compound line out in full decided about its tail.
+/// `Exact` is the exception because it is held to every byte, as a grant is: a user who
+/// wrote a compound line out in full decided about its tail. Not to the line with its white
+/// space collapsed, which is what it matches by when it denies: a newline ends a command,
+/// and two spaces inside quotes name another file (#461).
 ///
 /// False is not a refusal. A rule that does not cover the line simply does not decide
 /// it, and evaluation continues to the classifier — so a line the splitter cuts more
@@ -146,8 +149,8 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     if !pattern.matches(action) {
         return false;
     }
-    if matches!(pattern, Pattern::Exact { .. }) {
-        return true;
+    if let Pattern::Exact { command } = pattern {
+        return command == action;
     }
     // Every command that runs, wrappers looked through: a rule allowing `bash` has not
     // read the `rm -rf` its `-c` carries, and a line that runs something Tervin could
@@ -1702,9 +1705,68 @@ mod tests {
             Effect::Allow,
         ));
         assert!(matches!(
-            e.evaluate("rm -rf   build", ActionKind::Command, &ctx()),
+            e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
             Decision::Allow { .. }
         ));
+    }
+
+    #[test]
+    fn an_exact_allow_matches_no_other_command_a_difference_in_spacing_makes() {
+        // #461. Each pair is two different things to a shell, or to a tool, and the risk of
+        // the second was never rated because the rule answered first.
+        let rule_names = |rule: &str, action: &str, kind| {
+            let e = engine();
+            e.add_rule(PolicyRule::new(
+                "Mine",
+                Pattern::Exact {
+                    command: rule.to_string(),
+                },
+                Effect::Allow,
+            ));
+            matches!(
+                e.evaluate(action, kind, &ctx()),
+                Decision::Allow {
+                    matched_rule: Some(_),
+                    ..
+                }
+            )
+        };
+        let line = |rule, action| rule_names(rule, action, ActionKind::Command);
+
+        for (rule, action) in [
+            ("echo pwd", "echo\npwd"),
+            ("echo pwd", "echo\r\npwd"),
+            ("git push origin", "git push\norigin"),
+            ("rm \"a b\"", "rm \"a  b\""),
+            ("rm 'a b'", "rm 'a\tb'"),
+            ("rm a\\ b", "rm a\\  b"),
+            ("cat <<E\na b\nE", "cat <<E\na  b\nE"),
+        ] {
+            assert!(!line(rule, action), "{rule:?} allowed {action:?}");
+            assert!(line(action, action), "{action:?} does not allow itself");
+        }
+        // Another tool's words are not a command line, and a path may hold two spaces.
+        assert!(!rule_names(
+            "Write /tmp/a b",
+            "Write /tmp/a  b",
+            ActionKind::FileWrite
+        ));
+
+        // A rule that holds something back still holds back every spelling it did.
+        for effect in [Effect::Deny, Effect::RequireApproval] {
+            let e = engine();
+            e.add_rule(PolicyRule::new(
+                "Never",
+                Pattern::Exact {
+                    command: "echo pwd".to_string(),
+                },
+                effect,
+            ));
+            assert!(!matches!(
+                e.evaluate("echo\npwd", ActionKind::Command, &ctx()),
+                Decision::Allow { .. }
+            ));
+        }
     }
 
     #[test]

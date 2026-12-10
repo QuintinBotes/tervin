@@ -178,7 +178,7 @@ describe("settings, one page", () => {
 });
 
 describe("the rows the design draws", () => {
-  it("the_theme_and_terminal_colours_rows_write_the_record", () => {
+  it("the_theme_and_terminal_colours_rows_write_the_record", async () => {
     const view = render(<SettingsSurface />);
     fireEvent.click(view.getByTestId("settings-theme-light"));
     expect(useWorkspace.getState().appearance.theme).toBe("light");
@@ -186,9 +186,12 @@ describe("the rows the design draws", () => {
     expect(useWorkspace.getState().appearance.theme).toBe("system");
     fireEvent.click(view.getByTestId("settings-terminal-colours-dark"));
     expect(useWorkspace.getState().appearance.terminalColours).toBe("dark");
-    expect(api.settingsSet).toHaveBeenCalledWith(
-      "appearance",
-      expect.stringContaining('"terminalColours":"dark"'),
+    // Written one at a time, in the order chosen (#437).
+    await waitFor(() =>
+      expect(api.settingsSet).toHaveBeenCalledWith(
+        "appearance",
+        expect.stringContaining('"terminalColours":"dark"'),
+      ),
     );
   });
 

@@ -149,14 +149,13 @@ impl Workspace {
         let pane_id = PaneId::new();
         let cwd = std::env::temp_dir().display().to_string();
 
-        let mut builder = BlockBuilder::new(
+        let builder = BlockBuilder::new(
             pane_id.clone(),
             SessionId::new(),
             cwd.clone(),
             self.state.spill_dir.clone(),
         );
-        builder.set_triggers(Arc::clone(&self.state.triggers().compiled));
-        self.state.panes.write().insert(
+        self.state.open_pane(
             pane_id.clone(),
             PaneState {
                 builder,

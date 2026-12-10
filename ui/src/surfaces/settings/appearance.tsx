@@ -537,13 +537,10 @@ export function AppearanceSection() {
           on={a.restoreSession}
           onChange={(restoreSession) => {
             s.setAppearance({ restoreSession });
-            // Said now rather than discovered later: switching this off deletes what was
-            // saved, and that is not something to find out afterwards.
-            if (!restoreSession) {
-              s.pushNotice(
-                t("settings.notice.sessionDeleted"),
-              );
-            }
+            // Asked for now rather than at the next save, and said once it has answered:
+            // switching this off deletes what was saved, and that is not something to find
+            // out afterwards.
+            if (!restoreSession) void s.forgetSession();
           }}
           label={a.restoreSession ? "Reopening the last session" : "Starting with one empty pane"}
         />

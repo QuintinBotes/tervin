@@ -452,12 +452,10 @@ pub async fn pty_spawn(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    // The trigger set in force at the moment this pane opened. Later edits reach it
-    // through `AppState::save_triggers`, which pushes the new set into every open pane
-    // rather than leaving each one with whatever was compiled when it started.
-    builder.set_triggers(Arc::clone(&state.triggers().compiled));
-
-    state.panes.write().insert(
+    // Later edits of the trigger set reach this pane through `AppState::save_triggers`,
+    // which pushes the new set into every open one rather than leaving each with whatever
+    // was compiled when it started.
+    state.open_pane(
         pane_id.clone(),
         PaneState {
             builder,
@@ -703,8 +701,7 @@ pub async fn pty_attach(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    builder.set_triggers(Arc::clone(&state.triggers().compiled));
-    state.panes.write().insert(
+    state.open_pane(
         id.clone(),
         PaneState {
             builder,
@@ -3502,6 +3499,9 @@ pub struct AgentsOverview {
     /// A configured Claude profile before any Thread reads `Supported` here because the
     /// adapter says it can take a model, not because a launch showed it.
     pub model_selection: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
+    /// start one (#434).
+    pub agent_programs: Vec<String>,
     /// Where the files the UI mentions actually are.
     ///
     /// Resolved rather than written into the interface, because the location differs by
@@ -3532,6 +3532,23 @@ pub fn model_selection_by_runtime(
         .collect()
 }
 
+/// Every agent program Tervin ships an integration for, and every one a profile names.
+///
+/// What the file says now as well as what was loaded, which can be older than it. A file that
+/// cannot be read adds nothing: an agent only it names is not told from another program.
+fn agent_programs_for_restore(profiles: &[AgentProfile], file: &Path) -> Vec<String> {
+    let on_disk = ProfileConfig::read(file).map_or_else(|_| Vec::new(), |config| config.profiles);
+    let own = profiles
+        .iter()
+        .chain(&on_disk)
+        .filter_map(|profile| Path::new(&profile.binary).file_name())
+        .map(|name| name.to_string_lossy().into_owned());
+    agent_runtime::agent_programs()
+        .into_iter()
+        .chain(own)
+        .collect()
+}
+
 /// The user's own configuration. Cheap, local, and cannot fail on a missing binary.
 #[tauri::command]
 pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOverview> {
@@ -3550,6 +3567,7 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
     let model_selection = model_selection_by_runtime(&adapters);
 
     Ok(AgentsOverview {
+        agent_programs: agent_programs_for_restore(&profiles.profiles, &ProfileConfig::path()),
         default_profile: profiles.default_profile,
         profiles: profiles.profiles,
         launch_options,
@@ -8453,17 +8471,20 @@ pub fn save_scrollback(
 /// Load a pane's saved output.
 ///
 /// Returns nothing when the pane is now running a different program, so a shell's history
-/// cannot be restored into an SSH session.
+/// cannot be restored into an SSH session, and nothing for output past the history retention
+/// window, which the startup prune may have failed to delete.
 #[tauri::command]
 pub async fn scrollback_load(
     state: State<'_, Arc<AppState>>,
     pane_key: String,
     program: Option<String>,
 ) -> Result<Option<String>> {
-    let store = state.store.clone();
+    let state = Arc::clone(&state);
     blocking(move || {
-        store
-            .load_scrollback(&pane_key, program.as_deref())
+        let days = state.read_retention_days().map_err(CommandError::from)?;
+        state
+            .store
+            .load_scrollback_within(&pane_key, program.as_deref(), days)
             .map_err(CommandError::from)
     })
     .await
@@ -9374,7 +9395,7 @@ pub async fn triggers_list(state: State<'_, Arc<AppState>>) -> Result<TriggerSet
     let reading = Arc::clone(&state);
     // A database read, and for the answer a walk of `.tervin/`, so off the UI thread.
     let (stored, unreadable, consent) = blocking(move || {
-        let (stored, unreadable) = crate::state::read_triggers(&reading.store);
+        let (stored, unreadable) = crate::state::read_triggers(&reading.store)?;
         Ok((stored, unreadable, reading.project_consent()))
     })
     .await?;
@@ -9427,6 +9448,21 @@ pub fn trigger_set_refusal(triggers: &[block_engine::Trigger]) -> Option<Command
                 "Two triggers share the id `{}`, so editing one would edit both. Nothing \
                  was saved.",
                 duplicate.id
+            ),
+        ));
+    }
+    // The ids a project's own triggers are given by their place in its file. One set
+    // answers for both, so a trigger stored under one of those would be told apart from
+    // the project's by nothing that goes by id (#472).
+    if let Some(taken) = triggers.iter().find(|t| {
+        t.id.starts_with(block_engine::workspace_dir::PROJECT_TRIGGER_ID_PREFIX)
+    }) {
+        return Some(CommandError::new(
+            "project_trigger_id",
+            format!(
+                "`{}` has the id of one of the project's own triggers, which Tervin reads \
+                 from its .tervin/. Nothing was saved.",
+                taken.name
             ),
         ));
     }
@@ -9809,6 +9845,8 @@ pub async fn workspace_dir(state: State<'_, Arc<AppState>>) -> Result<WorkspaceD
 /// through a narrower window.
 ///
 /// Withdrawing takes no such check: taking an answer back is safe whatever the files say.
+/// A grant in place of an earlier answer is refused if that is gone by the time it is
+/// written, which is a withdrawal in another window (#290).
 ///
 /// What consent enables is [`workflow_plan`], the only route by which a line out of a
 /// committed workflow or notebook becomes a line the UI will submit, and the `run` and
@@ -9825,7 +9863,10 @@ pub async fn workspace_dir_consent(
     let store = state.store.clone();
     let answered = Arc::clone(&state);
     blocking(move || {
+        let mut overtaken = false;
         if granted {
+            // Read before the files are, so a withdrawal made since is seen.
+            let earlier = crate::state::recorded_consent(&store, &root);
             let found = block_engine::workspace_dir::discover(&root);
             if found.digest != digest {
                 return Err(CommandError::new(
@@ -9834,7 +9875,9 @@ pub async fn workspace_dir_consent(
                      the listing has been re-read so you can look at what is there now.",
                 ));
             }
-            crate::state::record_consent(&store, &root, &found.digest)?;
+            overtaken =
+                crate::state::renew_consent(&store, &root, &found.digest, earlier.as_deref())?
+                    .is_none();
         } else {
             crate::state::forget_consent(&store, &root)?;
         }
@@ -9843,6 +9886,13 @@ pub async fn workspace_dir_consent(
         // Withdrawing reloads for the same reason granting does: a listing is what the
         // panel then shows, and it has to describe the set that is actually matching.
         let active = answered.reload_project_triggers();
+        if overtaken {
+            return Err(CommandError::new(
+                "consent_withdrawn",
+                "The answer for .tervin/ was withdrawn in another window while you were \
+                 enabling it here. Nothing was enabled.",
+            ));
+        }
         Ok(workspace_view(&store, &root, &active))
     })
     .await
@@ -13002,6 +13052,33 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
         path.to_path_buf()
+    }
+
+    #[test]
+    fn a_restore_is_told_the_agents_tervin_ships_and_those_a_profile_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("agents.toml");
+        let mut own = AgentProfile::default_claude();
+        own.binary = "/opt/tools/Review Assistant".into();
+        let has = |names: &[String], name: &str| names.iter().any(|n| n == name);
+
+        let loaded = agent_programs_for_restore(&[own.clone()], &file);
+        for name in ["claude", "codex", "gemini", "Review Assistant"] {
+            assert!(has(&loaded, name), "{name}: {loaded:?}");
+        }
+
+        // A file put right since it was loaded names its own agents, not only the loaded ones.
+        let written = toml::to_string(&ProfileConfig {
+            profiles: vec![own],
+            ..Default::default()
+        });
+        std::fs::write(&file, written.unwrap()).unwrap();
+        let on_disk = agent_programs_for_restore(&[], &file);
+        assert!(has(&on_disk, "Review Assistant"), "{on_disk:?}");
+
+        // One that cannot be read leaves what Tervin ships, so ssh and a shell still run.
+        std::fs::write(&file, "[[profile]\nid = ").unwrap();
+        assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
     }
 
     #[test]

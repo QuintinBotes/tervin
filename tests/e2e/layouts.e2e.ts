@@ -1056,7 +1056,7 @@ describe("Pane layouts in the real window (spec 051)", () => {
     for (const id of fresh) await waitForShell(id);
     // Since #317 a's command is offered rather than typed: its first prompt raises a toast
     // naming it, and only the toast's Type it puts it on the line, still with no Return.
-    // Taken at once, because the toast leaves on its own after its dwell.
+    // It stays until it is answered (#429).
     await browser.waitUntil(
       async () =>
         await browser.execute((command: string) => {

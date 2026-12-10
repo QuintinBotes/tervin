@@ -360,6 +360,7 @@ export const COMMITTED_PANE_FIELDS = {
   // A record of an agent seen in a pane before a restart (spec 055), which only a session
   // snapshot writes. A file has no business carrying one, so it is named and not opened.
   agentSession: "dropped",
+  heldCommand: "dropped",
 } as const satisfies Record<keyof SavedPane, "kept" | "dropped" | "directory">;
 
 const DROPPED_FIELDS = Object.keys(COMMITTED_PANE_FIELDS).filter(

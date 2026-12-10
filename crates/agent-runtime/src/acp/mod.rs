@@ -57,9 +57,9 @@ use async_trait::async_trait;
 use normalize::{Ending, Normalizer};
 use parking_lot::Mutex;
 use protocol::{
-    agent_method, classify, client_method, parse_permission_request, parse_session_update,
-    ClientCapabilities, FsCapabilities, Incoming, InitializeResult, Outgoing, StopReason,
-    PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
+    agent_method, classify, classify_cut, client_method, parse_permission_request,
+    parse_session_update, ClientCapabilities, Cut, FsCapabilities, Incoming, InitializeResult,
+    Outgoing, StopReason, PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -113,6 +113,10 @@ const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 /// than a truncation it was not told about.
 const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
 
+/// Largest file Tervin will read a range of lines from on an agent's behalf (#465). Finding the
+/// lines reads everything before them, so this bounds how long a read takes to about a second.
+const MAX_RANGE_BYTES: u64 = 256 * 1024 * 1024;
+
 /// What a container session is told when it asks for a terminal anyway.
 const CONTAINED_TERMINAL: &str = "This session runs in a container. A terminal Tervin \
      starts runs on the host, outside the container and its mounts, so none is offered to a \
@@ -127,6 +131,7 @@ const CONTAINED_FILES: &str = "This session runs in a container. Tervin reads an
      the container.";
 
 /// JSON-RPC error codes Tervin returns.
+const ERR_INVALID_REQUEST: i64 = -32600;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL: i64 = -32603;
 /// Application-level refusal: the request was well-formed but Tervin declined.
@@ -421,6 +426,7 @@ impl AcpRuntime {
             terminals: Mutex::new(HashMap::new()),
             terminal_processes: Mutex::new(Vec::new()),
             stopping: tokio::sync::RwLock::new(false),
+            closing: tokio::sync::watch::Sender::new(false),
             next_terminal: AtomicU64::new(1),
             events: events_tx,
             project_root,
@@ -499,6 +505,7 @@ impl AcpRuntime {
                 let _ = reaped_tx.send(Some(published));
                 let events = shared.normalizer.lock().disconnected(&detail);
                 shared.emit(events);
+                shared.closing.send_replace(true);
                 // Nobody is left to wait on, read or release them, and their Blocks close
                 // only when their waiters report. The write lock first, as in `shutdown`:
                 // it waits out a `terminal/create` already past its check, which would
@@ -567,9 +574,7 @@ impl AcpRuntime {
             if let Some(reason) = refused {
                 // Stdin closed here, and the stop that follows from the failure below ends
                 // the process, so nothing the agent sends after this is read as anything.
-                *conn.shared.stopping.write().await = true;
-                conn.shared.running.store(false, Ordering::SeqCst);
-                drop(conn.stdin.lock().await.take());
+                conn.stop("the agent speaks another protocol version").await;
                 shared.note(Severity::Warning, reason.clone());
                 return Err(RuntimeError::Protocol(reason));
             }
@@ -933,6 +938,9 @@ struct Shared {
     /// Serialize shutdown with the final host-side write or spawn, after approval.
     /// A permission answer that arrives later must not restart a stopped session.
     stopping: tokio::sync::RwLock<bool>,
+    /// Set before anything that ends the session waits: an answer to an agent that has stopped
+    /// reading would otherwise hold up its own stop (#466).
+    closing: tokio::sync::watch::Sender<bool>,
     next_terminal: AtomicU64,
     events: mpsc::UnboundedSender<TervinEvent>,
     /// Resolved boundary for every filesystem request.
@@ -1100,9 +1108,29 @@ impl Conn {
         let Some(stdin) = guard.as_mut() else {
             return Err(RuntimeError::SessionEnded);
         };
-        stdin.write_all(line.as_bytes()).await?;
-        stdin.flush().await?;
-        Ok(())
+        let mut closing = self.shared.closing.subscribe();
+        tokio::select! {
+            biased;
+            _ = closing.wait_for(|closing| *closing) => Err(RuntimeError::SessionEnded),
+            sent = async {
+                stdin.write_all(line.as_bytes()).await?;
+                stdin.flush().await
+            } => Ok(sent?),
+        }
+    }
+
+    /// Let go of whatever is being written, start nothing more, end what was started and close
+    /// stdin. None of it waits for the agent.
+    async fn stop(&self, why: &str) {
+        self.shared.closing.send_replace(true);
+        *self.shared.stopping.write().await = true;
+        // A session ending must not leave orphaned commands running.
+        self.shared.terminate_terminals(why);
+        self.shared.running.store(false, Ordering::SeqCst);
+        // Dropping stdin closes the pipe, which is what asks the agent to finish.
+        // `AsyncWrite::shutdown` alone would not: it leaves the descriptor open, so
+        // an agent blocked on a read would never see EOF.
+        drop(self.stdin.lock().await.take());
     }
 
     // `Outgoing` is four fields — a `&'static str`, an `Option<u64>`, a `String`, and
@@ -1222,14 +1250,14 @@ impl Conn {
 
     /// Answer a request the agent made.
     /// Returns whether the answer reached the pipe.
-    async fn respond(&self, id: u64, result: Value) -> bool {
+    async fn respond(&self, id: &Value, result: Value) -> bool {
         self.write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
             .await
             .is_ok()
     }
 
     /// Refuse a request the agent made, with a reason it can act on.
-    async fn respond_error(&self, id: u64, code: i64, message: impl Into<String>) {
+    async fn respond_error(&self, id: &Value, code: i64, message: impl Into<String>) {
         let message = message.into();
         let _ = self
             .write(&json!({
@@ -1580,22 +1608,7 @@ impl AgentSession for AcpSession {
     }
 
     async fn shutdown(&self) -> Result<()> {
-        *self.conn.shared.stopping.write().await = true;
-        // Kill anything Tervin started on the agent's behalf: a session ending must
-        // not leave orphaned commands running.
-        self.conn.shared.terminate_terminals("the session ended");
-
-        self.conn.shared.running.store(false, Ordering::SeqCst);
-
-        // Dropping stdin closes the pipe, which is what asks the agent to finish.
-        // `AsyncWrite::shutdown` alone would not: it leaves the descriptor open, so
-        // an agent blocked on a read would never see EOF.
-        {
-            let mut guard = self.conn.stdin.lock().await;
-            if let Some(stdin) = guard.take() {
-                drop(stdin);
-            }
-        }
+        self.conn.stop("the session ended").await;
 
         // Then escalate: a well-behaved agent exits at EOF, and one that does not
         // gets killed rather than left holding a model connection.
@@ -1624,22 +1637,18 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
     let mut buf: Vec<u8> = Vec::with_capacity(8 * 1024);
 
     loop {
-        buf.clear();
-        // `read_until` rather than `lines()` so an absurd line can be rejected
-        // instead of buffered without limit.
-        match reader.read_until(b'\n', &mut buf).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        if buf.len() > MAX_LINE_BYTES {
+        let Some(whole) = read_line(&mut reader, &mut buf, MAX_LINE_BYTES).await else {
+            break;
+        };
+        if !whole {
             conn.shared.note(
                 Severity::Error,
                 format!(
-                    "Discarded a {} MB protocol line, which exceeds the {} MB limit.",
-                    buf.len() / (1024 * 1024),
+                    "Discarded a protocol line, which exceeds the {} MB limit.",
                     MAX_LINE_BYTES / (1024 * 1024)
                 ),
             );
+            discarded(&conn, &buf);
             continue;
         }
 
@@ -1694,9 +1703,22 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 handle_notification(&conn, &method, &params);
             }
             Incoming::Request { id, method, params } => {
-                if !conn.shared.negotiated.load(Ordering::SeqCst) {
+                let negotiated = conn.shared.negotiated.load(Ordering::SeqCst);
+                // An update needs no answer, and before the version is agreed the agent may not be
+                // reading one. Only a number is an id there, as it was before #448.
+                let id = if negotiated && method != client_method::SESSION_UPDATE {
+                    Some(id)
+                } else {
+                    let number = id.as_u64().or_else(|| id.as_str()?.parse().ok());
+                    number.map(Value::from)
+                };
+                let Some(id) = id else {
+                    handle_notification(&conn, &method, &params);
+                    continue;
+                };
+                if !negotiated {
                     conn.respond_error(
-                        id,
+                        &id,
                         ERR_REFUSED,
                         "No request is answered before the protocol version is agreed.",
                     )
@@ -1707,12 +1729,70 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 // `terminal/wait_for_exit` can take arbitrarily long, and blocking
                 // here would stall the whole session.
                 let conn = conn.clone();
+                // Not in the task, which can start after the agent has said what its session is.
+                let elsewhere = names_another_session(&conn.shared, &params);
                 tokio::spawn(async move {
-                    handle_request(conn, id, method, params).await;
+                    handle_request(conn, id, method, params, elsewhere).await;
                 });
             }
         }
     }
+}
+
+/// Let whoever waits on a message too long to read know that it will not be (#465). `start` is
+/// the part of it that was kept.
+fn discarded(conn: &Arc<Conn>, start: &[u8]) {
+    let said = format!(
+        "That message is above Tervin's {} MB limit, so it was not read.",
+        MAX_LINE_BYTES / (1024 * 1024)
+    );
+    match classify_cut(start) {
+        // Not before the version is agreed, when the agent may not be reading answers.
+        Cut::Request { id } if conn.shared.negotiated.load(Ordering::SeqCst) => {
+            // Off the reader, as any other answer: the agent may not be reading yet.
+            let conn = conn.clone();
+            tokio::spawn(async move {
+                conn.respond_error(&id.into(), ERR_INVALID_REQUEST, said)
+                    .await;
+            });
+        }
+        Cut::Answer { id } => {
+            if let Some(tx) = conn.shared.pending.lock().remove(&id) {
+                let _ = tx.send(Err(RpcError {
+                    code: ERR_INVALID_REQUEST,
+                    message: said,
+                    data: Value::Null,
+                }));
+            }
+        }
+        Cut::Request { .. } | Cut::Other => {}
+    }
+}
+
+/// Read the next line into `buf`, keeping little more than `max` bytes of it and throwing the rest away
+/// as it comes (#465). `None` when there is none, and otherwise whether the whole of it was kept.
+async fn read_line(
+    reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
+    buf: &mut Vec<u8>,
+    max: usize,
+) -> Option<bool> {
+    buf.clear();
+    let mut start = tokio::io::AsyncReadExt::take(&mut *reader, max as u64 + 1);
+    if start.read_until(b'\n', buf).await.ok()? == 0 {
+        return None;
+    }
+    if buf.len() <= max {
+        return Some(true);
+    }
+    let mut ended = buf.ends_with(b"\n");
+    while !ended {
+        let rest = reader.fill_buf().await.ok()?;
+        let end = rest.iter().position(|byte| *byte == b'\n');
+        let read = end.map_or(rest.len(), |at| at + 1);
+        reader.consume(read);
+        ended = end.is_some() || read == 0;
+    }
+    Some(false)
 }
 
 /// Handle a one-way message from the agent.
@@ -1757,14 +1837,28 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
 }
 
 /// Answer a request the agent made of Tervin.
-async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value) {
+async fn handle_request(
+    conn: Arc<Conn>,
+    id: Value,
+    method: String,
+    params: Value,
+    elsewhere: bool,
+) {
     match method.as_str() {
         client_method::REQUEST_PERMISSION => handle_permission(conn, id, params).await,
         // Before the gate and any filesystem call, as `handle_terminal_create` refuses.
         client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE
             if conn.shared.contained =>
         {
-            conn.respond_error(id, ERR_REFUSED, CONTAINED_FILES).await
+            conn.respond_error(&id, ERR_REFUSED, CONTAINED_FILES).await
+        }
+        client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE if elsewhere => {
+            conn.respond_error(
+                &id,
+                ERR_INVALID_PARAMS,
+                "That is not this session's id, so no file was read or written.",
+            )
+            .await
         }
         client_method::FS_READ_TEXT_FILE => handle_read(conn, id, params).await,
         client_method::FS_WRITE_TEXT_FILE => handle_write(conn, id, params).await,
@@ -1775,20 +1869,31 @@ async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value)
         client_method::TERMINAL_RELEASE => handle_terminal_release(conn, id, params).await,
         other => {
             // Saying so beats a silent non-answer, which would hang the agent.
-            conn.respond_error(id, -32601, format!("Tervin does not implement `{other}`."))
+            conn.respond_error(&id, -32601, format!("Tervin does not implement `{other}`."))
                 .await;
         }
+    }
+}
+
+/// Whether a request says it is for a session that is not this one, whose project is not the one
+/// it would be answered from (#465). One that names none, or comes before the agent has said what
+/// this session is called, does not.
+fn names_another_session(shared: &Shared, params: &Value) -> bool {
+    let session = shared.session_id.lock();
+    match (params.get("sessionId"), session.as_deref()) {
+        (None | Some(Value::Null), _) | (_, None) => false,
+        (Some(named), Some(session)) => named.as_str() != Some(session),
     }
 }
 
 // ---------------------------------------------------------------- permissions
 
 /// The gate. This is the method that makes ACP worth adopting.
-async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     conn.shared.permission_asks.fetch_add(1, Ordering::SeqCst);
 
     let Some(request) = parse_permission_request(&params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "Unreadable permission request.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "Unreadable permission request.")
             .await;
         return;
     };
@@ -1881,7 +1986,7 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
             }
             let delivered = conn
                 .respond(
-                    id,
+                    &id,
                     json!({ "outcome": { "outcome": "selected", "optionId": option.id } }),
                 )
                 .await;
@@ -1917,7 +2022,7 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
                 );
             }
             let delivered = conn
-                .respond(id, json!({ "outcome": { "outcome": "cancelled" } }))
+                .respond(&id, json!({ "outcome": { "outcome": "cancelled" } }))
                 .await;
             (
                 delivered,
@@ -2037,12 +2142,6 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     if !resolved.starts_with(root) {
         return Err(PathRefusal::OutsideProject);
     }
-    // The name asked for as well as where it leads: `.env -> settings.txt` is still `.env`
-    // to whatever reads it. A directory is no credential file, and `terminal/create` runs
-    // in one through a link of any name, as it did.
-    if (looks_like_secret(path) && !resolved.is_dir()) || looks_like_secret(&resolved) {
-        return Err(PathRefusal::Secret);
-    }
     Ok(resolved)
 }
 
@@ -2050,6 +2149,11 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
 /// directory, and following the path drops it (#447).
 fn resolve_file(root: &Path, raw: &str) -> std::result::Result<PathBuf, PathRefusal> {
     let resolved = resolve_in_project(root, raw)?;
+    // The name asked for as well as where it leads: `.env -> settings.txt` is still `.env` to
+    // whatever reads it.
+    if looks_like_secret(Path::new(raw)) || looks_like_secret(&resolved) {
+        return Err(PathRefusal::Secret);
+    }
     if raw.ends_with('/') || raw.ends_with("/.") {
         return Err(PathRefusal::NotAFile);
     }
@@ -2110,110 +2214,277 @@ fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRe
     Ok(resolved)
 }
 
-fn not_regular(path: &Path, done: &str) -> String {
-    format!(
-        "{} is not a regular file, so it was not {done}.",
-        path.display()
-    )
+/// Refuses a path with a link in any part of it. A resolved path holds none, so one met there was
+/// made after the path was checked (#214, #464).
+#[cfg(target_os = "macos")]
+const NO_LINKS: i32 = libc::O_NOFOLLOW_ANY;
+// shortcut: a link above the last part is followed here, until Linux is claimed (`openat2`).
+#[cfg(not(target_os = "macos"))]
+const NO_LINKS: i32 = libc::O_NOFOLLOW;
+
+/// Open a file [`resolve_file`] allowed.
+fn open_resolved(
+    path: &Path,
+    options: &mut std::fs::OpenOptions,
+) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.custom_flags(NO_LINKS).open(path)
 }
 
-/// What is at `path` now, to tell whether it has changed later. Not the change time, which
-/// opening a file in an editor can move.
-fn revision(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
+/// Why a file Tervin looked at, or has open, is not `done` ("read", "written"), if it is not.
+fn unfit(path: &Path, meta: &std::fs::Metadata, done: &str) -> Option<String> {
+    let path = path.display();
+    if !meta.is_file() {
+        return Some(format!(
+            "{path} is not a regular file, so it was not {done}."
+        ));
+    }
+    // A second name may be outside the project, and confinement checked only this one
+    // (#376, #405).
+    (std::os::unix::fs::MetadataExt::nlink(meta) > 1).then(|| {
+        format!(
+            "{path} has another name (a hard link), which may be outside the project, so it was \
+             not {done}."
+        )
+    })
+}
+
+/// The answer to a file request that failed, as an error code and a message.
+fn failed(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, String) {
+    match e.raw_os_error() {
+        // A link.
+        Some(libc::ELOOP) => replaced(path, done),
+        _ => (code, format!("{}: {e}", path.display())),
+    }
+}
+
+/// The answer to a file request whose path leads somewhere else since it was checked.
+fn replaced(path: &Path, done: &str) -> (i64, String) {
+    let message = format!(
+        "{} was replaced since Tervin looked, so it was not {done}.",
+        path.display()
+    );
+    (ERR_REFUSED, message)
+}
+
+/// The answer to a write of a file that is not as it was when the write was asked for: the
+/// person's own edit, made while they were being asked (#446).
+fn changed(path: &Path) -> (i64, String) {
+    let message = format!(
+        "{} changed after this write was asked for, so it was not written. Read it again before \
+         writing it.",
+        path.display()
+    );
+    (ERR_REFUSED, message)
+}
+
+/// Which file this is and what it looks like, to tell whether it has changed later. Not the
+/// change time, which opening a file in an editor can move.
+type Looks = (u64, u64, u64, i64, i64);
+
+fn looks_now(path: &Path) -> Option<Looks> {
+    std::fs::metadata(path).ok().as_ref().map(looks)
+}
+
+fn looks(meta: &std::fs::Metadata) -> Looks {
     use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(path).ok()?;
-    Some((
+    (
         meta.dev(),
         meta.ino(),
         meta.len(),
         meta.mtime(),
         meta.mtime_nsec(),
-    ))
+    )
 }
 
-async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
+/// The text of a file [`resolve_file`] allowed, or `limit` lines of it from `line`, counted from 1.
+fn read_resolved(
+    path: &Path,
+    line: Option<u64>,
+    limit: Option<u64>,
+) -> std::result::Result<String, (i64, String)> {
+    use std::io::{BufRead, Read};
+    let range = line.is_some() || limit.is_some();
+    let largest = if range {
+        MAX_RANGE_BYTES
+    } else {
+        MAX_READ_BYTES
+    };
+    let too_large = |what: String, largest: u64| {
+        let message = format!(
+            "{what}, above Tervin's {} MB limit for a single read. Read a range, or search it \
+             instead.",
+            largest / (1024 * 1024)
+        );
+        (ERR_REFUSED, message)
+    };
+    let failed = |e: std::io::Error| failed(path, &e, ERR_INVALID_PARAMS, "read");
+    let check = |meta: &std::fs::Metadata| match unfit(path, meta, "read") {
+        Some(message) => Err((ERR_REFUSED, message)),
+        None if meta.len() > largest => Err(too_large(
+            format!("{} is {} MB", path.display(), meta.len() / (1024 * 1024)),
+            largest,
+        )),
+        None => Ok(()),
+    };
+    // Before it is opened, because only opening a FIFO already lets its other end go on (#449),
+    // and again on what was opened, which can be another file by then (#464).
+    check(&std::fs::metadata(path).map_err(failed)?)?;
+    let file = open_resolved(path, std::fs::File::options().read(true)).map_err(failed)?;
+    let meta = file.metadata().map_err(failed)?;
+    check(&meta)?;
+
+    // Only a file too large to read whole is read from the line asked for.
+    let mut skip = line.unwrap_or(1).saturating_sub(1);
+    let limit = limit.unwrap_or(u64::MAX);
+    // One byte more than either limit, to tell a file that has grown past it since.
+    let mut file = std::io::BufReader::new(file).take(largest + 1);
+    let mut text = Vec::new();
+    if meta.len() <= MAX_READ_BYTES {
+        file.take(MAX_READ_BYTES + 1)
+            .read_to_end(&mut text)
+            .map_err(failed)?;
+    } else {
+        while skip > 0 && file.skip_until(b'\n').map_err(failed)? > 0 {
+            skip -= 1;
+        }
+        let mut lines = file.by_ref().take(MAX_READ_BYTES + 1);
+        for _ in 0..limit {
+            if lines.read_until(b'\n', &mut text).map_err(failed)? == 0 {
+                break;
+            }
+        }
+        if file.limit() == 0 {
+            let what = format!("{} has grown", path.display());
+            return Err(too_large(what, largest));
+        }
+    }
+    if text.len() as u64 > MAX_READ_BYTES {
+        let what = format!("What was asked for of {} is more than that", path.display());
+        return Err(too_large(what, MAX_READ_BYTES));
+    }
+    let text = String::from_utf8(text).map_err(|_| {
+        let message = "stream did not contain valid UTF-8";
+        failed(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            message,
+        ))
+    })?;
+    if !range {
+        return Ok(text);
+    }
+    let lines = text.lines().skip(skip as usize).take(limit as usize);
+    Ok(lines.collect::<Vec<_>>().join("\n"))
+}
+
+/// Put `content` in a file [`resolve_file`] allowed in `root`, if what is there still looks as it
+/// did when the write was asked for.
+fn write_resolved(
+    root: &Path,
+    path: &Path,
+    content: &str,
+    asked_about: Option<Looks>,
+) -> std::result::Result<(), (i64, String)> {
+    use std::io::{ErrorKind, Write};
+    use std::os::unix::fs::MetadataExt;
+    let err = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
+    let check = |meta: &std::fs::Metadata| match unfit(path, meta, "written") {
+        Some(message) => Err((ERR_REFUSED, message)),
+        None if asked_about.is_some_and(|was| was != looks(meta)) => Err(changed(path)),
+        None => Ok(()),
+    };
+    // Before it is opened and again on what was opened, as in `read_resolved`.
+    match (std::fs::metadata(path), asked_about) {
+        (Ok(meta), _) => {
+            check(&meta)?;
+            if asked_about.is_none() {
+                return Err(changed(path));
+            }
+        }
+        (Err(_), Some(_)) => return Err(changed(path)),
+        (Err(_), None) => {}
+    }
+    let mut options = std::fs::File::options();
+    options.write(true).create_new(asked_about.is_none());
+    // Making a directory follows a link to it, so where the path leads is asked again.
+    if asked_about.is_none() && !follow_links(path, 32).is_ok_and(|now| now.starts_with(root)) {
+        return Err(replaced(path, "written"));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| failed(parent, &e, ERR_INTERNAL, "written"))?;
+    }
+    let mut file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
+        ErrorKind::AlreadyExists => changed(path),
+        ErrorKind::NotFound if asked_about.is_some() => changed(path),
+        _ => err(e),
+    })?;
+    let meta = file.metadata().map_err(err)?;
+    check(&meta)?;
+
+    // One write to a file at a time, whichever session asked: two that both found it unchanged
+    // would otherwise both go ahead (#463). The second is refused rather than made to wait,
+    // because what it was asked about is being replaced.
+    static WRITING: Mutex<std::collections::BTreeSet<(u64, u64)>> =
+        Mutex::new(std::collections::BTreeSet::new());
+    let this = (meta.dev(), meta.ino());
+    if !WRITING.lock().insert(this) {
+        return Err(changed(path));
+    }
+    let done = (|| {
+        check(&file.metadata().map_err(err)?)?;
+        if asked_about.is_some() {
+            file.set_len(0).map_err(err)?;
+        }
+        file.write_all(content.as_bytes()).map_err(err)
+    })();
+    WRITING.lock().remove(&this);
+    done
+}
+
+async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`path` is required.")
             .await;
+        return;
+    };
+
+    // ACP allows a 1-based line offset and a limit. One that cannot be read is no reason to send
+    // the whole file (#465).
+    let number = |name: &str| match params.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_number()
+            .and_then(protocol::whole)
+            .map(Some)
+            .ok_or(()),
+    };
+    let (Ok(line), Ok(limit)) = (number("line"), number("limit")) else {
+        conn.respond_error(
+            &id,
+            ERR_INVALID_PARAMS,
+            "`line` and `limit` are whole numbers, where they are sent.",
+        )
+        .await;
         return;
     };
 
     let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
-            conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
+            conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                 .await;
             return;
         }
     };
 
-    match std::fs::metadata(&path) {
-        // Opening a FIFO waits for whoever has its other end (#449).
-        Ok(meta) if !meta.is_file() => {
-            conn.respond_error(id, ERR_REFUSED, not_regular(&path, "read"))
-                .await;
-            return;
-        }
-        // A second name may be outside the project, and confinement checked only this one
-        // (#405).
-        Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => {
-            conn.respond_error(
-                id,
-                ERR_REFUSED,
-                format!(
-                    "{} has another name (a hard link), which may be outside the project, so it \
-                     was not read.",
-                    path.display()
-                ),
-            )
-            .await;
-            return;
-        }
-        Ok(meta) if meta.len() > MAX_READ_BYTES => {
-            conn.respond_error(
-                id,
-                ERR_REFUSED,
-                format!(
-                    "{} is {} MB, above Tervin's {} MB limit for a single read. Read a \
-                     range, or search it instead.",
-                    path.display(),
-                    meta.len() / (1024 * 1024),
-                    MAX_READ_BYTES / (1024 * 1024)
-                ),
-            )
-            .await;
-            return;
-        }
-        Ok(_) => {}
-        Err(e) => {
-            conn.respond_error(id, ERR_INVALID_PARAMS, format!("{}: {e}", path.display()))
-                .await;
-            return;
-        }
-    }
-
-    let content = match std::fs::read_to_string(&path) {
+    let file = path.clone();
+    let read = tokio::task::spawn_blocking(move || read_resolved(&file, line, limit)).await;
+    let content = match read.unwrap_or_else(|e| Err((ERR_INTERNAL, e.to_string()))) {
         Ok(text) => text,
-        Err(e) => {
-            conn.respond_error(id, ERR_INVALID_PARAMS, format!("{}: {e}", path.display()))
-                .await;
+        Err((code, message)) => {
+            conn.respond_error(&id, code, message).await;
             return;
         }
-    };
-
-    // ACP allows a 1-based line offset and a limit.
-    let line = params.get("line").and_then(Value::as_u64);
-    let limit = params.get("limit").and_then(Value::as_u64);
-    let content = if line.is_some() || limit.is_some() {
-        let start = line.unwrap_or(1).saturating_sub(1) as usize;
-        let lines: Vec<&str> = content.lines().skip(start).collect();
-        let taken = match limit {
-            Some(n) => lines.into_iter().take(n as usize).collect::<Vec<_>>(),
-            None => lines,
-        };
-        taken.join("\n")
-    } else {
-        content
     };
 
     let events = {
@@ -2228,18 +2499,18 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     };
     conn.shared.emit(events);
 
-    conn.respond(id, json!({ "content": content })).await;
+    conn.respond(&id, json!({ "content": content })).await;
 }
 
-async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`path` is required.")
             .await;
         return;
     };
     // Never a default: written, it would empty the file (#445).
     let Some(content) = params.get("content").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`content` is required, as text.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`content` is required, as text.")
             .await;
         return;
     };
@@ -2247,13 +2518,13 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
     let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
-            conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
+            conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                 .await;
             return;
         }
     };
 
-    let asked_about = revision(&path);
+    let asked_about = looks_now(&path);
 
     // A write is a mutation, so it goes through Tervin Rules like any other.
     let display = path.display().to_string();
@@ -2288,83 +2559,57 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
     if let Some(message) = refused {
-        conn.respond_error(id, ERR_REFUSED, message).await;
+        conn.respond_error(&id, ERR_REFUSED, message).await;
         return;
     }
 
-    let stopping = conn.shared.stopping.read().await;
-    if *stopping {
-        conn.respond_error(
-            id,
-            ERR_REFUSED,
-            "The session is stopping; no file was written.",
-        )
-        .await;
-        return;
-    }
-    // Checked last, beside the write, so what happened while the person decided counts.
-    let refused = match std::fs::metadata(&path) {
-        // Opening a FIFO waits for whoever has its other end, and shutdown behind it (#449).
-        Ok(meta) if !meta.is_file() => Some(not_regular(&path, "written")),
-        // A write goes through every name the file has, and confinement checked only this one
-        // (#376).
-        Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => Some(format!(
-            "{display} has another name (a hard link), which may be outside the project, \
-             so no file was written."
-        )),
-        // The person's own edit, made while they were being asked (#446).
-        _ if revision(&path) != asked_about => Some(format!(
-            "{display} changed after this write was asked for, so it was not written. Read \
-             it again before writing it."
-        )),
-        _ => None,
-    };
-    if let Some(message) = refused {
-        // Shutdown waits for this, and the answer can wait on an agent that is not reading.
-        drop(stopping);
-        // The person allowed it, so they are told it did not happen.
-        conn.shared.note(Severity::Warning, message.clone());
-        conn.respond_error(id, ERR_REFUSED, message).await;
-        return;
-    }
-    let existed = path.exists();
-    if let Some(parent) = path.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            conn.respond_error(id, ERR_INTERNAL, format!("{}: {e}", parent.display()))
-                .await;
-            return;
+    let written = write_approved(&conn.shared, &path, content, asked_about).await;
+    if let Err((code, message)) = written {
+        if code == ERR_REFUSED {
+            // The person allowed it, so they are told it did not happen.
+            conn.shared.note(Severity::Warning, message.clone());
         }
-    }
-    if let Err(e) = std::fs::write(&path, content) {
-        conn.respond_error(id, ERR_INTERNAL, format!("{display}: {e}"))
-            .await;
+        conn.respond_error(&id, code, message).await;
         return;
     }
+    conn.respond(&id, Value::Null).await;
+}
 
-    let events = {
-        let mut n = conn.shared.normalizer.lock();
-        let mut events = n.decided(&format!("write {display}"), true, "Allowed by Tervin Rules");
-        events.extend(n.file_written(&display, existed));
-        events
-    };
-    conn.shared.emit(events);
+/// Make a write the rules allowed, and say so on the Thread. Its answer is sent after this, because
+/// a stop waits for this and an answer can wait on an agent that is not reading.
+async fn write_approved(
+    shared: &Shared,
+    path: &Path,
+    content: &str,
+    asked_about: Option<Looks>,
+) -> std::result::Result<(), (i64, String)> {
+    let stopping = shared.stopping.read().await;
+    if *stopping {
+        let message = "The session is stopping; no file was written.";
+        return Err((ERR_REFUSED, message.to_string()));
+    }
+    write_resolved(&shared.project_root, path, content, asked_about)?;
 
-    drop(stopping);
-
-    conn.respond(id, Value::Null).await;
+    let display = path.display().to_string();
+    let mut n = shared.normalizer.lock();
+    let mut events = n.decided(&format!("write {display}"), true, "Allowed by Tervin Rules");
+    events.extend(n.file_written(&display, asked_about.is_some()));
+    drop(n);
+    shared.emit(events);
+    Ok(())
 }
 
 // ------------------------------------------------------------------ terminals
 
-async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
     // Before the gate: no answer to it could make a host process contained.
     if conn.shared.contained {
-        conn.respond_error(id, ERR_REFUSED, CONTAINED_TERMINAL)
+        conn.respond_error(&id, ERR_REFUSED, CONTAINED_TERMINAL)
             .await;
         return;
     }
     let Some(command) = params.get("command").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`command` is required.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`command` is required.")
             .await;
         return;
     };
@@ -2377,7 +2622,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     };
     if !no_env {
         conn.respond_error(
-            id,
+            &id,
             ERR_REFUSED,
             "Tervin does not run a command with an `env` list: Tervin Rules rate the command \
              line, and these variables are not on it. Nothing was run.",
@@ -2409,7 +2654,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         Some(raw) => match resolve_in_project(&conn.shared.project_root, raw) {
             Ok(path) => path,
             Err(refusal) => {
-                conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
+                conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                     .await;
                 return;
             }
@@ -2422,7 +2667,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     // lossy copy of itself, which can be another directory.
     let Some(cwd_text) = cwd.to_str().map(str::to_string) else {
         conn.respond_error(
-            id,
+            &id,
             ERR_REFUSED,
             "Tervin does not run a command in a directory whose name is not UTF-8: Tervin \
              Rules could not read where it runs. Nothing was run.",
@@ -2467,7 +2712,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
     if let Some(message) = refused {
-        conn.respond_error(id, ERR_REFUSED, message).await;
+        conn.respond_error(&id, ERR_REFUSED, message).await;
         return;
     }
     let events = conn
@@ -2480,11 +2725,20 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     let stopping = conn.shared.stopping.read().await;
     if *stopping {
         conn.respond_error(
-            id,
+            &id,
             ERR_REFUSED,
             "The session is stopping; no command was started.",
         )
         .await;
+        return;
+    }
+
+    // A command runs where it was rated (#465): a link put in the way since leads elsewhere.
+    if std::fs::canonicalize(&cwd).is_ok_and(|now| now != cwd) {
+        let (code, message) = replaced(&cwd, "used to run a command in");
+        drop(stopping);
+        conn.shared.note(Severity::Warning, message.clone());
+        conn.respond_error(&id, code, message).await;
         return;
     }
 
@@ -2508,7 +2762,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     {
         Ok(child) => child,
         Err(e) => {
-            conn.respond_error(id, ERR_INTERNAL, format!("could not run `{display}`: {e}"))
+            conn.respond_error(&id, ERR_INTERNAL, format!("could not run `{display}`: {e}"))
                 .await;
             return;
         }
@@ -2670,7 +2924,8 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     );
     drop(stopping);
 
-    conn.respond(id, json!({ "terminalId": terminal_id })).await;
+    conn.respond(&id, json!({ "terminalId": terminal_id }))
+        .await;
 }
 
 /// One of a child's output streams.
@@ -2715,9 +2970,9 @@ fn exit_status_json(info: Option<ExitInfo>) -> Value {
     }
 }
 
-async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_output(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
@@ -2729,7 +2984,7 @@ async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
     let exit = *terminal.exit.borrow();
 
     conn.respond(
-        id,
+        &id,
         json!({
             "output": text,
             // Reported rather than hidden: an agent acting on a silently truncated
@@ -2741,9 +2996,9 @@ async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
     .await;
 }
 
-async fn handle_terminal_wait(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_wait(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
@@ -2760,24 +3015,24 @@ async fn handle_terminal_wait(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
 
-    conn.respond(id, exit_status_json(info)).await;
+    conn.respond(&id, exit_status_json(info)).await;
 }
 
-async fn handle_terminal_kill(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_kill(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
     if let Some(kill) = terminal.kill.lock().take() {
         let _ = kill.send(None);
     }
-    conn.respond(id, Value::Null).await;
+    conn.respond(&id, Value::Null).await;
 }
 
-async fn handle_terminal_release(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_release(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((terminal_id, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
@@ -2787,7 +3042,7 @@ async fn handle_terminal_release(conn: Arc<Conn>, id: u64, params: Value) {
         let _ = kill.send(None);
     }
     conn.shared.terminals.lock().remove(&terminal_id);
-    conn.respond(id, Value::Null).await;
+    conn.respond(&id, Value::Null).await;
 }
 
 /// MCP server state, for parity with the Bridge panel. ACP does not report
@@ -2916,6 +3171,24 @@ mod tests {
         assert!(gemini.args.iter().any(|a| a == "--acp"));
     }
 
+    #[tokio::test]
+    async fn a_line_is_kept_up_to_its_limit_and_the_next_one_is_read_whole() {
+        // #465: the limit was looked at only after the whole line was in memory.
+        let stream = format!("12345678\n{}\n1234567\nthe last", "x".repeat(50));
+        let mut reader = BufReader::with_capacity(3, stream.as_bytes());
+        let mut buf = Vec::new();
+        for (kept, whole) in [
+            ("12345678\n", false),
+            ("xxxxxxxxx", false),
+            ("1234567\n", true),
+            ("the last", true),
+        ] {
+            assert_eq!(read_line(&mut reader, &mut buf, 8).await, Some(whole));
+            assert_eq!(String::from_utf8_lossy(&buf), kept);
+        }
+        assert_eq!(read_line(&mut reader, &mut buf, 8).await, None);
+    }
+
     // --- the filesystem boundary ------------------------------------------------
 
     #[test]
@@ -3014,10 +3287,15 @@ mod tests {
         // a directory is not a file to write.
         std::os::unix::fs::symlink("settings.txt", root.join(".env")).unwrap();
         std::os::unix::fs::symlink("new-dir/", root.join("draft")).unwrap();
-        assert_eq!(resolve(".env"), Err(PathRefusal::Secret));
-        std::fs::create_dir(root.join("build")).unwrap();
-        std::os::unix::fs::symlink("build", root.join(".env-work")).unwrap();
-        assert_eq!(resolve(".env-work"), Ok(root.join("build")));
+        let file = |name: &str| resolve_file(&root, root.join(name).to_str().unwrap());
+        assert_eq!(file(".env"), Err(PathRefusal::Secret));
+        // A directory is no credential file, and a command runs in one of any name (#465).
+        std::fs::create_dir(root.join("secretariat")).unwrap();
+        std::os::unix::fs::symlink("secretariat", root.join(".env-work")).unwrap();
+        for name in [".env-work", "secretariat"] {
+            assert_eq!(resolve(name), Ok(root.join("secretariat")));
+            assert_eq!(file(name), Err(PathRefusal::Secret));
+        }
         assert_eq!(resolve("draft"), Err(PathRefusal::NotAFile));
         assert_eq!(resolve("draft/f.md"), Ok(root.join("new-dir/f.md")));
     }
@@ -3037,6 +3315,102 @@ mod tests {
             resolve_in_project(&root, through.to_str().unwrap()),
             Err(PathRefusal::OutsideProject)
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_swapped_after_its_path_was_checked_is_neither_read_nor_written() {
+        // #464. Each is what the check would have refused, there by the time it is opened.
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        for name in ["f.md", "linked.md", "second.md"] {
+            std::fs::write(outside.path().join(name), "outside\n").unwrap();
+        }
+        std::os::unix::fs::symlink(outside.path(), root.join("dir")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("linked.md"), root.join("link.md")).unwrap();
+        std::fs::hard_link(outside.path().join("second.md"), root.join("second.md")).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(root.join("pipe"))
+            .status();
+        assert!(made.unwrap().success());
+
+        for name in ["dir/f.md", "link.md", "second.md", "pipe"] {
+            let path = root.join(name);
+            // As if it was this very file that was asked about, so that cannot refuse it.
+            let read = read_resolved(&path, None, None);
+            assert_eq!(read.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
+            let wrote = write_resolved(&root, &path, "the agent's\n", looks_now(&path));
+            assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
+        }
+        // A directory is made through no link either.
+        let wrote = write_resolved(&root, &root.join("dir/new/f.md"), "the agent's\n", None);
+        assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
+        assert!(!outside.path().join("new").exists());
+        // What the checks on the descriptor are for, had the path looked right a moment before.
+        let second = root.join("second.md");
+        let file = open_resolved(&second, std::fs::File::options().read(true)).unwrap();
+        assert!(unfit(&second, &file.metadata().unwrap(), "read").is_some());
+        for name in ["f.md", "linked.md", "second.md"] {
+            let kept = std::fs::read_to_string(outside.path().join(name)).unwrap();
+            assert_eq!(kept, "outside\n", "{name}");
+        }
+    }
+
+    #[test]
+    fn of_two_approved_writes_of_one_file_one_is_refused() {
+        // #463. Each round, every thread asks about the same file and then writes at once.
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let path = root.join("f.md");
+        let start = std::sync::Barrier::new(4);
+        for round in 0..50 {
+            std::fs::write(&path, format!("round {round}")).unwrap();
+            let asked_about = looks_now(&path);
+            let wrote = std::thread::scope(|scope| {
+                let writers: Vec<_> = (0..4)
+                    .map(|n| {
+                        let (root, path, start) = (&root, &path, &start);
+                        scope.spawn(move || {
+                            start.wait();
+                            write_resolved(root, path, &format!("by {n}"), asked_about).is_ok()
+                        })
+                    })
+                    .collect();
+                let wrote = writers.into_iter().map(|w| w.join().unwrap());
+                wrote.filter(|ok| *ok).count()
+            });
+            assert_eq!(wrote, 1, "round {round}");
+        }
+    }
+
+    #[test]
+    fn a_range_of_a_large_file_is_read_and_no_more_than_the_limit() {
+        // #465. The range met the same check on the whole file that sent the agent to a range.
+        let dir = tempfile::tempdir().unwrap();
+        let path = std::fs::canonicalize(dir.path()).unwrap().join("big.log");
+        let mut text = b"one\r\ntwo\n".to_vec();
+        text.resize(MAX_READ_BYTES as usize + 1, b'x');
+        text.extend(b"\nlast");
+        std::fs::write(&path, text).unwrap();
+        let read = |line, limit| read_resolved(&path, line, limit).map_err(|(code, _)| code);
+
+        assert_eq!(read(None, Some(2)), Ok("one\ntwo".to_string()));
+        assert_eq!(read(Some(2), Some(1)), Ok("two".to_string()));
+        assert_eq!(read(Some(4), None), Ok("last".to_string()));
+        assert_eq!(read(Some(5), Some(9)), Ok(String::new()));
+        assert_eq!(read(Some(1), Some(0)), Ok(String::new()));
+        // The whole of it, all its lines, and one line that is too long by itself.
+        assert_eq!(read(None, None), Err(ERR_REFUSED));
+        assert_eq!(read(Some(1), None), Err(ERR_REFUSED));
+        assert_eq!(read(Some(1), Some(3)), Err(ERR_REFUSED));
+        // All of a file that is read whole has to be text, whichever line is asked for.
+        std::fs::write(&path, b"one\n\xff").unwrap();
+        assert_eq!(read(Some(1), Some(1)), Err(ERR_INVALID_PARAMS));
+        // Sparse: too much to look through for a line, and it holds no disk.
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_len(MAX_RANGE_BYTES + 1).unwrap();
+        assert_eq!(read(Some(1), Some(1)), Err(ERR_REFUSED));
     }
 
     #[test]
@@ -3059,7 +3433,7 @@ mod tests {
         ] {
             std::fs::write(root.join(name), "x").unwrap();
             assert_eq!(
-                resolve_in_project(&root, root.join(name).to_str().unwrap()),
+                resolve_file(&root, root.join(name).to_str().unwrap()),
                 Err(PathRefusal::Secret),
                 "{name} should be refused"
             );

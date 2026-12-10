@@ -367,6 +367,20 @@ describe("what More holds besides places", () => {
 });
 
 describe("what the shell mounts once", () => {
+  it("draws_a_toast_that_asks_for_an_answer_with_a_way_to_dismiss_it", () => {
+    mountShell();
+    act(() => {
+      useWorkspace.getState().pushToast({ text: "Type it?", tone: "info", stays: true });
+      useWorkspace.getState().pushToast({ text: "Copied.", tone: "info" });
+    });
+    const asks = screen.getByText("Type it?").closest('[data-slot="toast"]')! as HTMLElement;
+    const says = screen.getByText("Copied.").closest('[data-slot="toast"]')! as HTMLElement;
+    // Only the one that will not leave by itself needs a way out.
+    expect(within(says).queryByRole("button")).toBeNull();
+    fireEvent.click(within(asks).getByRole("button", { name: "Dismiss" }));
+    expect(asks.hasAttribute("data-leaving")).toBe(true);
+  });
+
   it("puts_the_toast_host_in_the_document_before_there_is_anything_to_say", () => {
     mountShell();
     const host = screen.getByTestId("toast-host");

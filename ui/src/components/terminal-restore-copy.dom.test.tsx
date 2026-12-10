@@ -652,6 +652,11 @@ describe("A remote pane that came back as a local shell", () => {
     expect(pane().remote).toBeUndefined();
   });
 
+  it("is_not_remote_once_a_program_on_this_machine_started", async () => {
+    await restoreRemote({ program: "/bin/zsh", args: ["-l"] });
+    expect(pane().remote).toBeUndefined();
+  });
+
   it("is_still_remote_when_its_ssh_command_was_started_again", async () => {
     await restoreRemote({ program: "ssh", args: ["build-box"] });
     expect(pane().remote).toBe(true);
@@ -674,6 +679,141 @@ describe("A remote pane that came back as a local shell", () => {
     await waitFor(() => expect(screenOf(host)).toContain(SESSION));
     expect(screenOf(host)).not.toContain("--resume");
     expect(pane().pendingCommand).toBeUndefined();
+  });
+});
+
+/**
+ * #434: a saved program that can start an agent is not run again by a restore. The snapshot goes
+ * through the real `restoreSession`, with the fields the window's pane factory copies, and the
+ * panes it makes are mounted.
+ */
+describe("A saved program that can start an agent", () => {
+  const typed = () =>
+    vi.mocked(api.ptyWrite).mock.calls.map(([, bytes]) => new TextDecoder().decode(bytes as Uint8Array));
+  const offers = () => useWorkspace.getState().toasts.filter((toast) => !toast.leaving);
+
+  beforeEach(() => {
+    vi.spyOn(api, "scrollbackLoad").mockResolvedValue(null);
+    vi.spyOn(api, "agentsOverview").mockResolvedValue({
+      profiles: [],
+      agent_programs: ["claude", "codex"],
+    } as unknown as api.AgentsOverview);
+    useWorkspace.setState({ toasts: [] });
+  });
+
+  /** Restore one pane saved as `saved`, mount it, and wait for what it starts. */
+  async function restoreOne(saved: Record<string, unknown>) {
+    const id = "saved-one";
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(
+      JSON.stringify({
+        version: SESSION_VERSION,
+        savedAt: "2026-12-10T00:00:00.000Z",
+        tabs: [{ title: "one", tree: serialise(leaf(id)), activePaneId: id }],
+        panes: [{ id, title: "one", cwd: "/fixture/one", ...saved }],
+        activeTabIndex: 0,
+      }),
+    );
+    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null });
+    await useWorkspace.getState().restoreSession((p) => ({
+      ...restoredPane(`restored_${p.id}_${Math.random()}`, { cwd: p.cwd, title: p.title }),
+      program: p.program,
+      args: p.args,
+      remote: p.remote,
+    }));
+    const pane = Object.values(useWorkspace.getState().panes)[0]!;
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(<TerminalPane paneId={pane.id} active={false} onFocus={() => {}} />, { container: host });
+    await waitFor(() => expect(api.ptySpawn).toHaveBeenCalled());
+    const [config] = vi.mocked(api.ptySpawn).mock.calls[0]!;
+    return { id: pane.id, host, config };
+  }
+
+  const prompt = () =>
+    act(() => shellOutput.get("/fixture/one")!(new TextEncoder().encode("$ \x1b]133;B\x07")));
+
+  it("is_offered_at_a_new_shells_prompt_instead_of_run", async () => {
+    const { config, host, id } = await restoreOne({ program: "claude", args: ["--resume", "s1", "carry on"] });
+    expect(config.program ?? null).toBeNull();
+    expect(config.args ?? []).toEqual([]);
+    await waitFor(() => expect(screenOf(host)).toContain("was not started again"));
+    // Its own saved output still comes back: the row is under the program that wrote it.
+    expect(api.scrollbackLoad).toHaveBeenCalledWith("saved-one", "claude");
+
+    prompt();
+    await waitFor(() => expect(offers()).toHaveLength(1));
+    // Quoted as the argument it was: "carry on" is one word to the CLI.
+    expect(offers()[0]!.parts).toContainEqual({ untrusted: "claude --resume s1 'carry on'", ltr: true });
+    expect(offers()[0]!.stays).toBe(true);
+    expect(typed()).toEqual([]);
+
+    offers()[0]!.action!.onSelect();
+    expect(typed()).toEqual(["claude --resume s1 'carry on'"]);
+    // Kept for the next restart, as a program that is run again is.
+    expect(useWorkspace.getState().panes[id]!.heldCommand).toEqual({
+      program: "claude",
+      args: ["--resume", "s1", "carry on"],
+    });
+  });
+
+  it("is_not_offered_where_no_one_line_is_the_same_words_in_every_shell", async () => {
+    const { config, host } = await restoreOne({ program: "claude", args: ["-p", "don't deploy"] });
+    expect(config.program ?? null).toBeNull();
+    await waitFor(() => expect(screenOf(host)).toContain("was not started again"));
+    prompt();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(offers()).toEqual([]);
+  });
+
+  it("is_held_again_at_the_next_restart", async () => {
+    const { config } = await restoreOne({ heldCommand: { program: "claude", args: ["go"] } });
+    expect(config.program ?? null).toBeNull();
+    prompt();
+    await waitFor(() => expect(offers()).toHaveLength(1));
+  });
+
+  it("does_not_hold_back_ssh_or_an_ordinary_profile", async () => {
+    const { config } = await restoreOne({ program: "ssh", args: ["-t", "build-box"], remote: true });
+    expect(config).toMatchObject({ program: "ssh", args: ["-t", "build-box"] });
+    prompt();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(offers()).toEqual([]);
+  });
+
+  it.each([
+    ["could not answer", () => vi.mocked(api.agentsOverview).mockRejectedValue(new Error("gone"))],
+    ...[null, [], [null], [""]].map((agent_programs): [string, () => unknown] => [
+      `answers_${JSON.stringify(agent_programs)}`,
+      () => vi.mocked(api.agentsOverview).mockResolvedValue({ profiles: [], agent_programs } as unknown as api.AgentsOverview),
+    ]),
+  ])("is_anything_while_the_host_%s", async (_what, arrange) => {
+    arrange();
+    const { config } = await restoreOne({ program: "/opt/bin/mystery", args: ["x"] });
+    expect(config.program ?? null).toBeNull();
+    prompt();
+    await waitFor(() => expect(offers()).toHaveLength(1));
+  });
+
+  it("is_named_by_the_resume_and_not_twice_where_the_session_was_seen", async () => {
+    await restoreOne({
+      heldCommand: { program: "claude", args: ["an old prompt"] },
+      agentSession: { runtimeId: "claude-code", sessionId: "s9" },
+    });
+    prompt();
+    await waitFor(() => expect(offers()).toHaveLength(1));
+    expect(offers()[0]!.text).toContain("claude --resume s9");
+    expect(offers()[0]!.text).not.toContain("an old prompt");
+  });
+
+  it("is_not_offered_for_a_pane_an_agent_was_only_typed_into", async () => {
+    // T040 strips this pane's program too, which is its shell and starts no agent.
+    await restoreOne({
+      heldCommand: { program: "/bin/zsh", args: [] },
+      agentSession: { runtimeId: "codex", sessionId: "s9" },
+    });
+    prompt();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(offers()).toEqual([]);
   });
 });
 
@@ -713,8 +853,20 @@ describe("The checkpoint", () => {
       panes: { [QUIET]: restoredPane(QUIET), [BUSY]: restoredPane(BUSY) },
     });
     // Whatever an earlier test left marked is not this test's output.
-    checkpointSerialiser();
+    settle();
   });
+
+  /** As a checkpoint whose every save worked leaves the marks. */
+  function settle() {
+    const checkpoint = checkpointSerialiser();
+    for (const id of [QUIET, BUSY]) checkpoint?.saved(id);
+  }
+
+  /** One checkpoint, as the timer in `App.tsx` runs it. */
+  async function checkpoint() {
+    const due = checkpointSerialiser();
+    if (due) await useWorkspace.getState().saveSession(due.serialise, due.saved);
+  }
 
   async function twoShells() {
     const a = document.createElement("div");
@@ -723,7 +875,7 @@ describe("The checkpoint", () => {
     render(<TerminalPane paneId={QUIET} active={false} onFocus={() => {}} />, { container: a });
     render(<TerminalPane paneId={BUSY} active={false} onFocus={() => {}} />, { container: b });
     await waitFor(() => expect(shellOutput.size).toBe(2));
-    checkpointSerialiser();
+    settle();
     return { gone: b };
   }
 
@@ -732,9 +884,8 @@ describe("The checkpoint", () => {
     act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("BUILD STEP 41\r\n")));
     await waitFor(() => expect(screenOf(gone)).toContain("BUILD STEP 41"));
 
-    const serialise = checkpointSerialiser();
-    expect(serialise).not.toBeNull();
-    await useWorkspace.getState().saveSession(serialise!);
+    expect(checkpointSerialiser()).not.toBeNull();
+    await checkpoint();
 
     expect(saved.map((row) => row.key)).toEqual([BUSY]);
     expect(saved[0]!.body).toContain("BUILD STEP 41");
@@ -744,7 +895,7 @@ describe("The checkpoint", () => {
     const { gone } = await twoShells();
     act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("once\r\n")));
     await waitFor(() => expect(screenOf(gone)).toContain("once"));
-    await useWorkspace.getState().saveSession(checkpointSerialiser()!);
+    await checkpoint();
     saved = [];
 
     // Nothing printed since: there is nothing to save, and no call that would save it.
@@ -757,7 +908,53 @@ describe("The checkpoint", () => {
     act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("Password: \r\n")));
     await waitFor(() => expect(screenOf(gone)).toContain("Password:"));
 
-    await useWorkspace.getState().saveSession(checkpointSerialiser()!);
+    await checkpoint();
     expect(saved).toEqual([]);
+  });
+
+  it("tries_a_pane_again_at_the_next_checkpoint_when_its_save_failed", async () => {
+    // #436: the pane goes idle after the failure, so nothing but the mark can ask again.
+    const { gone } = await twoShells();
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("BUILD STEP 41\r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("BUILD STEP 41"));
+
+    vi.mocked(api.scrollbackSave).mockRejectedValueOnce(new Error("the disk is full"));
+    await checkpoint();
+    expect(saved).toEqual([]);
+    // Nor when it was the layout's save that failed, before the pane's was tried.
+    vi.mocked(api.workspaceSave).mockRejectedValueOnce(new Error("the disk is full"));
+    await checkpoint();
+    expect(saved).toEqual([]);
+
+    await checkpoint();
+    expect(saved.map((row) => row.key)).toEqual([BUSY]);
+    expect(checkpointSerialiser()).toBeNull();
+  });
+
+  it("saves_at_the_next_checkpoint_what_was_written_while_this_one_was_saving", async () => {
+    const { gone } = await twoShells();
+    const says = async (text: string) => {
+      act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode(`${text}\r\n`)));
+      await waitFor(() => expect(screenOf(gone)).toContain(text));
+    };
+    await says("BUILD STEP 41");
+    vi.mocked(api.scrollbackSave).mockImplementationOnce(async (key, _pane, _program, _cwd, body) => {
+      saved.push({ key, body });
+      await says("BUILD STEP 42");
+    });
+    await checkpoint();
+    expect(saved[0]!.body).not.toContain("BUILD STEP 42");
+
+    await checkpoint();
+    expect(saved).toHaveLength(2);
+    expect(saved[1]!.body).toContain("BUILD STEP 42");
+  });
+
+  it("asks_for_nothing_on_behalf_of_a_pane_that_was_closed_before_its_output_was_saved", async () => {
+    const { gone } = await twoShells();
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("last words\r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("last words"));
+    cleanup();
+    expect(checkpointSerialiser()).toBeNull();
   });
 });

@@ -1406,7 +1406,7 @@ describe("the focus ring", () => {
 
   it("the_ring_on_a_well_bar_is_the_wells_accent_and_not_the_chromes", async () => {
     await mountApp();
-    setPane(firstPane(), { remote: true, exited: true, exitCode: 255, connecting: false });
+    setPane(firstPane(), { remote: true, program: "ssh", exited: true, exitCode: 255, connecting: false });
 
     const reconnect = control("Reconnect");
     expect(reconnect.closest(".well-strip")).not.toBeNull();

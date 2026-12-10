@@ -1058,11 +1058,11 @@ the gate cover them:
 
 - `fs/read_text_file` and `fs/write_text_file` are confined to the session's project
   root, enforced **after** symlink resolution: a link inside the project cannot reach
-  outside it. A regular file that has a second name (a hard link) when Tervin looks
+  outside it, and on macOS Tervin opens no file through one put in the path after it looked. A regular file that has a second name (a hard link) when Tervin looks
   is neither read nor written, because that name may be outside. Nor is anything that is not
   a regular file when Tervin looks, or a path that ends in a slash. A write is refused when Tervin
   sees that the file changed while the request waited for you, by its size, its modification time
-  or its being another file. A session launched in
+  or its being another file, and when Tervin is already writing it. A session launched in
   a container is offered neither, and a request it sends is refused with the reason: Tervin opens the path on the host, where a file the
   agent swaps for a link while the approval is pending would lead outside the mounts. It
   reads and writes with its own tools inside the container.
