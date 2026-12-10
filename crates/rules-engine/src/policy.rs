@@ -288,6 +288,9 @@ pub struct Terms {
     /// Whether the caller knows this action only reads. A command line is read here instead,
     /// and anything nobody vouched for counts as a change.
     pub reads: bool,
+    /// Whether the caller knows this action only fetches a page, which a plan-only Role may
+    /// ask a person for: a request for the network alone could be one to send something.
+    pub fetches: bool,
     /// Why the next action waits for a person whatever it is, or `None` (#111).
     pub limit: Option<LimitReached>,
 }
@@ -726,9 +729,7 @@ impl RulesEngine {
         let changes = ctx.terms.level != PermissionLevel::AsRules
             && !(ctx.terms.reads
                 || kind == ActionKind::Command && crate::reads::only_reads(action));
-        // Fetching a page changes nothing here, so a plan-only Thread may ask a person.
-        if changes && ctx.terms.level == PermissionLevel::Plan && kind != ActionKind::NetworkRequest
-        {
+        if changes && ctx.terms.level == PermissionLevel::Plan && !ctx.terms.fetches {
             return Decision::Deny {
                 reason: "This Thread's Role is plan only, and Tervin could not tell that this \
                          only reads."
@@ -2349,13 +2350,18 @@ mod tests {
 
     #[test]
     fn a_plan_only_role_asks_a_person_before_it_fetches_anything() {
-        let terms = Terms {
-            level: PermissionLevel::Plan,
-            ..Terms::default()
+        let ask = |fetches| {
+            let terms = Terms {
+                level: PermissionLevel::Plan,
+                fetches,
+                ..Terms::default()
+            };
+            let ctx = ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms);
+            engine().evaluate("WebFetch https://a.b", ActionKind::NetworkRequest, &ctx)
         };
-        let ctx = ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms);
-        let asked = engine().evaluate("WebFetch https://a.b", ActionKind::NetworkRequest, &ctx);
-        assert!(require(asked).once_only);
+        assert!(require(ask(true)).once_only);
+        // A host and no more could as well be somewhere to send something.
+        assert!(matches!(ask(false), Decision::Deny { .. }));
     }
 
     #[test]
@@ -2395,6 +2401,7 @@ mod tests {
             level,
             reads,
             limit,
+            ..Terms::default()
         };
         ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms)
     }

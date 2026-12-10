@@ -266,8 +266,8 @@ pub enum RoleGlyph {
 /// What a Thread launched under a Role may do, beyond what the rules decide (spec 005, T027).
 ///
 /// **Applied after the rules and only ever stricter**: a deny rule still denies, and no level
-/// allows anything the rules would have held. Declared loosest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// allows anything the rules would have held. Declared loosest first, which is its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionLevel {
     /// What the rules say, and nothing more.

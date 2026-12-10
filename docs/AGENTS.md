@@ -757,15 +757,17 @@ only** denies every change, and asks you before anything is fetched. What your r
 denied with its own reason. The level is fixed when the Thread is launched and shown beside its
 Role, so editing the Role changes the next Thread and not that one.
 
-A read is something Tervin recognised: one of Claude Code's own reading tools, a file Muse asks to
-read, or a command line made only of commands that read, such as `rg`, `cat` or `git diff`. What
-Tervin could not read counts as a change.
+A read is something Tervin recognised: one of Claude Code's own reading tools or its own to-do list,
+a file Muse asks to read, or a command line made only of commands that read, such as `rg`, `cat` or
+`git diff`. What Tervin could not read counts as a change. A program your own Git configuration adds
+to a command such as `git diff` is not looked for.
 
 The level covers what the agent asks Tervin about, so a launch says where that is not everything.
 **Claude Code** asks about every tool, and is refused under a strict Role in a container, where it
-has no gate. **Codex** is started in its read-only sandbox and stays there, so it asks before any
-change; it cannot use its own patch tool, its MCP servers' tools are outside the sandbox, and
-`codex exec` is refused. **ACP agents and Muse** choose for themselves what to ask about.
+has no gate, and on a release before 2.1.295, whose gate fails open. **Codex** is started in its
+read-only sandbox and stays there, so it asks before any change; it cannot use its own patch tool,
+its MCP servers' tools are outside the sandbox, and `codex exec` is refused. **ACP agents and Muse**
+choose for themselves what to ask about.
 
 ### A Task's token limit
 

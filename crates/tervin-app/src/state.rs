@@ -2932,6 +2932,8 @@ impl PermissionArbiter for TervinArbiter {
         // it, and the answer's row must come after.
         let requested = audit_row(Some(thread_id), runtime_id, &action, "requested", None);
         self.recorder.queue(move |rows| rows.audit(requested));
+            fetches: runtime_id == agent_runtime::claude::RUNTIME_ID
+                && matches!(tool_name, "WebFetch" | "WebSearch"),
 
         // An answer as `tervin` records one, for each of the ways this can end.
         let decided =
@@ -3294,6 +3296,19 @@ mod tests {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
+            (
+                "claude-code",
+                "WebFetch",
+                serde_json::json!({"url": "https://a.b"}),
+                ["ran", "held", "held"],
+            ),
+            // A host and no more: as well somewhere to send something.
+            (
+                agent_runtime::muse::RUNTIME_ID,
+                "network",
+                serde_json::json!({"kind": "network", "host": "a.b"}),
+                ["ran", "held", "denied"],
+            ),
                     sources(&path, out);
                 } else if path.extension().is_some_and(|e| e == "rs") {
                     let text = std::fs::read_to_string(&path).unwrap();

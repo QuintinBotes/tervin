@@ -5126,6 +5126,21 @@ pub fn attempt_launch<T>(
     let now = chrono::Utc::now();
     // One nested value beside `mounts`, the same the preview carried, and no key at all
     // for a worktree launch, so its row is the string it always was (review-gate item 7).
+    // A Role tightened since the preview holds its next Thread, which is this one.
+    if let Some(shown) = &prepared.role {
+        let stored = board
+            .role(&shown.project_root, &shown.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        if stored.is_some_and(|stored| stored.permission > shown.permission) {
+            return Err(CommandError::new(
+                "stale_preview",
+                format!(
+                    "The Role {} is stricter than this preview showed. Preview again.",
+                    shown.name
+                ),
+            ));
+        }
+    }
     let intent = |prompt: &str, error: Option<&str>| {
         let mut row = serde_json::json!({"kind":"task_launch", "prompt":prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
         if let Some(detail) = &view.isolation_detail {

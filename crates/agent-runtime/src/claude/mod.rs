@@ -684,6 +684,14 @@ impl ClaudeCodeRuntime {
             launched_version(&program, &config.extra_args, &config.env, &config.cwd).await
         };
         let fails_closed = version.as_deref().is_some_and(hooks::fails_closed);
+        let strict = config.permission_level != tervin_core::PermissionLevel::AsRules;
+        if strict && !contained && !fails_closed {
+            return Err(crate::runtime::no_gate_for_the_role(
+                "Claude Code",
+                "it is older than 2.1.295, or gave no version, and its hook would let actions \
+                 through unchecked when Tervin cannot answer.",
+            ));
+        }
         let (gate, mut gate_notes) = if contained {
             (None, Vec::new())
         } else {
@@ -696,7 +704,7 @@ impl ClaudeCodeRuntime {
             )
             .await
         };
-        if gate.is_none() && config.permission_level != tervin_core::PermissionLevel::AsRules {
+        if gate.is_none() && strict {
             let why = match gate_notes.first() {
                 Some(note) => note,
                 None if contained => "Tervin has no gate inside a container.",
@@ -1741,6 +1749,23 @@ cat > /dev/null
                 assert!(!ran.contains("stream-json"), "an agent was started: {ran}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_role_that_asks_or_only_plans_is_refused_on_a_claude_code_whose_hook_fails_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut config, log) = wrapped_launch(dir.path(), false);
+        let program = dir.path().join("docker");
+        let old = std::fs::read_to_string(&program)
+            .unwrap()
+            .replace("2.1.318", "2.1.294");
+        std::fs::write(&program, old).unwrap();
+        config.isolation = tervin_core::Isolation::Worktree;
+        config.permission_level = tervin_core::PermissionLevel::Plan;
+        let refused = gating_runtime().launch(config).await;
+        assert!(refused.is_err_and(|e| e.to_string().contains("2.1.295")));
+        let ran = std::fs::read_to_string(&log).unwrap_or_default();
+        assert!(!ran.contains("stream-json"), "an agent was started: {ran}");
     }
 
     #[tokio::test]

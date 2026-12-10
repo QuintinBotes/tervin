@@ -3230,6 +3230,33 @@ fn a_launch_fixes_the_roles_permission_level_on_the_agent_and_on_the_thread() {
 }
 
 #[test]
+fn a_role_tightened_after_the_preview_is_a_stale_preview() {
+    use tervin_core::PermissionLevel::{Ask, Plan};
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = held_launch(&f, Ask);
+    let prepared = f.preview(&draft);
+    let project = f.root().display().to_string();
+    let id = draft.role_id.clone().unwrap();
+    let mut tightened = f.board.role(&project, &id.into()).unwrap().unwrap();
+    tightened.permission = Plan;
+    f.board.save_role(&tightened).unwrap();
+
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), _> { panic!("an agent was started") },
+    );
+    assert_eq!(refused.err().expect("a refusal").code, "stale_preview");
+}
+
+#[test]
 fn the_preview_of_a_task_with_a_token_limit_says_where_its_runtime_reports_none() {
     if !git_service::GitService::new().is_available() {
         return;
