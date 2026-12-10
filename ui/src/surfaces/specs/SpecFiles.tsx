@@ -314,6 +314,7 @@ function SpecDetailPanel({
             <Question
               key={question.id}
               question={question}
+              doubled={detail.questions.some((q) => q !== question && q.text === question.text)}
               busy={specs.busy}
               onResolve={(resolution) => specs.resolve(question.id, resolution)}
             />
@@ -449,13 +450,21 @@ function SpecDetailPanel({
   );
 }
 
-/** One open question, with the box that answers it. */
+/**
+ * One open question, with the box that answers it.
+ *
+ * A question the file holds more than once has no box. Both bullets are one row on the board,
+ * so once one is reworded, here or anywhere else, an answer typed beside either lands on
+ * whichever is left (#450).
+ */
 function Question({
   question,
+  doubled,
   busy,
   onResolve,
 }: {
   question: api.SpecQuestion;
+  doubled: boolean;
   busy: boolean;
   onResolve: (resolution: string) => void;
 }) {
@@ -470,6 +479,10 @@ function Question({
       {question.resolution !== null ? (
         <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
           Resolved: {question.resolution}
+        </span>
+      ) : doubled ? (
+        <span className="max-w-[76ch] text-xs text-muted-foreground [text-wrap:pretty]">
+          This question is in the file more than once. Reword one in the file, then answer it.
         </span>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-2">

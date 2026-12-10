@@ -326,6 +326,45 @@ describe("the spec files a project holds", () => {
     expect(resolve).toHaveBeenCalledWith("spec_1", "specq_1", "No, section 6 keeps them apart.");
   });
 
+  /** Open the Spec holding `questions`, and answer how to read it again holding others. */
+  async function opened(questions: api.SpecQuestion[]) {
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ questions }));
+    vi.spyOn(api, "specValidate").mockResolvedValue([]);
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    const rows = () => [...container.querySelectorAll('[data-testid^="spec-question-"]')];
+    await waitFor(() => expect(rows()).toHaveLength(questions.length));
+    const readAgain = async (found: api.SpecQuestion[]) => {
+      read.mockResolvedValue(detail({ questions: found }));
+      await act(async () => {
+        fireEvent.click(container.querySelector('[data-testid="spec-revalidate"]')!);
+      });
+    };
+    return { rows, readAgain };
+  }
+
+  const asked = (id: string, text: string): api.SpecQuestion => ({
+    id,
+    text,
+    resolution: null,
+    resolved_at: null,
+  });
+
+  it("offers_no_answer_to_a_question_the_file_holds_twice_until_one_is_reworded", async () => {
+    // #450. Both bullets are one row on the board, so an answer typed beside the second
+    // would land on the first once somebody reworded the second in another window.
+    const { rows, readAgain } = await opened([asked("specq_1", "Q?"), asked("specq_1", "Q?")]);
+    for (const row of rows()) {
+      expect(row.querySelector("input, button"), "an answer nothing could place").toBeNull();
+      expect(row.textContent).toContain("in the file more than once");
+    }
+
+    await readAgain([asked("specq_1", "Q?"), asked("specq_2", "R?")]);
+    for (const row of rows()) expect(row.querySelector("input, button")).not.toBeNull();
+  });
+
   it("draws_no_control_to_file_a_plan_when_no_thread_has_proposed_one", async () => {
     // Ruling R10 read the way round it is usually read. The gate is built now, so the
     // sentence names what fills the absence rather than saying the command is missing,
