@@ -418,9 +418,9 @@ describe.each(SURFACES)("$label, across the three sizes and both themes", (surfa
         expect(first.length, "nothing was mounted, so the comparison is vacuous")
           .toBeGreaterThan(40);
 
-        await act(async () => {
-          useWorkspace.getState().setAppearance({ theme: to });
-        });
+        // Nothing is awaited between the two readings: a wait lets a notice's or a toast's
+        // dwell run out, which takes it off the screen whatever the theme (#419).
+        act(() => useWorkspace.getState().setAppearance({ theme: to }));
 
         expect(drawnWith()).toEqual(first);
       },
