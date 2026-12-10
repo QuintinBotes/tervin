@@ -79,7 +79,10 @@ impl World {
                 profile_id: "fixture".into(),
                 runtime_id: "fixture".into(),
                 identity: agent(),
-                cwd: PathBuf::from("/tmp"),
+                placement: tervin_app::commands::ThreadPlacement::Shared {
+                    path: PathBuf::from("/tmp"),
+                    reason: "fixture".into(),
+                },
             },
         );
     }

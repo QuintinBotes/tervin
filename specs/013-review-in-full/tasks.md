@@ -96,10 +96,10 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 9: Owner questions
 
-- [ ] T037 [BLOCKED: owner] Q1: where do the seven pages go once spec 048 removes Review's tab strip? Default: Overlap, the queue and Conflicts as sections of Review; Graph, Blame, Rebase, Stashes, Pull requests and Launchpad as views inside Review opened from the palette and from a change set.
-- [ ] T038 [BLOCKED: owner] Q2: Approve and merge merges at once when the queue is empty, or every merge waits for Merge next? Default: at once, as the spec says.
-- [ ] T039 [BLOCKED: owner] Q3: the queue's `stopped` state and the seven views are composed, not drawn. Default: composed, listed in 048's `seen.md`.
-- [ ] T040 [BLOCKED: owner] Q4: is `gh` a second transport for Create, as spec 043 asks? Default: not in this spec.
+- [x] T037 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q1: where do the seven pages go once spec 048 removes Review's tab strip? Default: Overlap, the queue and Conflicts as sections of Review; Graph, Blame, Rebase, Stashes, Pull requests and Launchpad as views inside Review opened from the palette and from a change set.
+- [x] T038 **Decided 2026-12-10 by the owner: at once when the queue is empty.** [was BLOCKED: owner] Q2: Approve and merge merges at once when the queue is empty, or every merge waits for Merge next? Default: at once, as the spec says.
+- [x] T039 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q3: the queue's `stopped` state and the seven views are composed, not drawn. Default: composed, listed in 048's `seen.md`.
+- [x] T040 **Decided 2026-12-10 by the owner: yes, `gh`, now (spec 043).** [was BLOCKED: owner] Q4: is `gh` a second transport for Create, as spec 043 asks? Default: not in this spec.
 
 - [ ] T044 [US1] DEFERRED: `an_observed_gate_carries_the_amber_note_and_never_approved` (split from T010). The note needs the gate arm of the Task's Runs, or a `permission.requested` with `interceptable: false`, carried on `GateReview`; that field is not in the reshape the IPC review covered, so it needs its own review round.
 

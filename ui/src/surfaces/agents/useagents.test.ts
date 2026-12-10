@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import type * as api from "../../lib/api";
 import { useWorkspace, type ThreadView } from "../../lib/store";
 import { agentsHeading, useAgents } from "./useAgents";
@@ -258,7 +258,11 @@ describe("rows read back after a webview reload (#427)", () => {
       if (command !== "thread_info") throw new Error(`Unexpected IPC: ${command}`);
       return args.threadId === "held"
         ? { thread_id: "held", profile_id: "p1", running: true, accepts_input: true, turn_active: true,
-            metadata: {}, permissions: {}, capabilities: { interrupt: { level: "supported" } } }
+            metadata: {}, permissions: {}, capabilities: { interrupt: { level: "supported" } },
+            placement: {
+              kind: "isolated", tier: "worktree",
+              worktree: { path: "/wt/held", cwd: "/wt/held", repo: "/repo", branch: "tervin/held" },
+            } }
         : null;
     });
     await useWorkspace.getState().loadRecentThreads();
@@ -269,9 +273,19 @@ describe("rows read back after a webview reload (#427)", () => {
     expect(of("held").group).toBe("running");
     expect(of("held").stop).not.toBeNull();
     expect(of("held").kebab.map((item) => item.label)).not.toContain("Forget");
+    expect(of("held").isolation).toBe("Worktree");
+    expect(of("held").titleWhy).toContain("tervin/held");
+    expect(of("gone").isolation).toBe("not recorded");
     // The one whose session went is a record, as before.
     expect(of("gone").stop).toBeNull();
     expect(of("gone").kebab.map((item) => item.label)).toContain("Forget");
+
+    // Once it ends it is one too, and its worktree may be gone with it.
+    expect(of("held").terminal).not.toBeNull();
+    ipc.mockImplementation(async () => null);
+    await act(() => useWorkspace.getState().refreshThreadInfo("held"));
+    expect(of("held").isolation).toBe("not recorded");
+    expect(of("held").terminal).toBeNull();
   });
 });
 

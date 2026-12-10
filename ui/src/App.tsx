@@ -57,6 +57,7 @@ import {
   type PendingClose,
   type Tab,
   type ThreadView,
+  heldIfAgent,
 } from "./lib/store";
 import type { LaunchConfiguration } from "./lib/layouts";
 import { containTab } from "./lib/focustrap";
@@ -680,7 +681,7 @@ export default function App() {
         ...profileAppearance(useWorkspace.getState().terminalProfiles, saved.profileId),
         remote: saved.remote,
       }));
-      if (!restored) s.ensureFirstPane(makePane());
+      if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
 
       // The window now holds what it is going to hold, so it may start saving. Before
       // this line the store's `tabs` describe a window that has not opened yet, and the

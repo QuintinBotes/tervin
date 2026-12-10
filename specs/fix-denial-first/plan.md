@@ -1,7 +1,5 @@
 # fix-denial-first: plan
 
-**What merged of this is #440's clock and #442; see "After round 3".**
-
 #443, #375, #442, #439, #441, #440: the path from a held request to the agent's answer and its audit
 rows. The last attempt is in `specs/fix-approval-seal/` (taken out at the cap).
 
@@ -163,8 +161,8 @@ Introduced by this change, and what was done:
 - *A quit loses the row of a denial queued behind the quit's own marker* (finding 4): **standing**.
   It follows from the owner's decision: between an answer and its record there is a moment, and a
   process that ends in it leaves no record. Closing it needs a shutdown mechanism, which the cap rules
-  out. **So by the cap's letter #443, #375, #439 and #441 do not merge without the owner's word.** They
-  are kept on the local branch `fix-denial-first-held`; `fix-denial-first` carries #440 and #442.
+  out. By the cap's letter #443, #375, #439 and #441 needed the owner's word to merge: **the owner gave
+  it on 2026-12-10.** #440's clock and #442 had merged before, as `fix-denial-first`.
 
 Already there at `d896e65d`, and standing: findings 1 (narrowed), 2, 3's stranded waiter, 5, 6's expiry
 sentence, 7 (narrowed), 8.

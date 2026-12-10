@@ -90,7 +90,7 @@ describe("the retention window, on a page about a record it does not prune", () 
     expect(controls[0]!.getAttribute("title")).toContain("where the window is set");
   });
 
-  it("says_an_unread_window_is_still_in_force_rather_than_drawing_a_blank", async () => {
+  it("says_an_unread_window_deletes_nothing_rather_than_drawing_a_blank", async () => {
     // A row that quietly lost its value would read as a ledger nothing prunes — which
     // happens to be true of the ledger and is not what a failed read is evidence for.
     vi.spyOn(api, "historyRetention").mockRejectedValue(new Error("database is locked"));
@@ -101,7 +101,7 @@ describe("the retention window, on a page about a record it does not prune", () 
       ),
     );
     expect(view.getByTestId("ledger-retention-window").textContent).toContain(
-      "still in force",
+      "Nothing is deleted",
     );
   });
 });

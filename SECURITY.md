@@ -879,23 +879,26 @@ transitive `unsafe-libyaml-norway` is a machine translation of libyaml, reached 
 `.tervin/workflows/*.yaml` in a project you open. The bounds above limit how much is fed in, not
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
-- **Five known advisories sit in dependencies the green audit step does not read.** `cargo audit`
+- **The npm dev tree carries known advisories the green audit step does not read.** `cargo audit`
 runs over the 602 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
-`pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Four of the five are
-in the WebdriverIO harness that drives the desktop suite and the fifth is under `vite`, so none is
-in `dependencies` and none is in what a user installs: the lane narrows its *subject* rather than
-lowering its threshold, and names which five. What that leaves uncovered is a developer or a CI
-runner executing `pnpm e2e`, where `extract-zip` unpacking a hostile archive would run with that
-person's privileges.
+`pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Advisories are filed
+without a commit here, so the count is dated rather than kept: on 2026-12-10 the command printed 14
+(4 high, 10 moderate, none critical), in the six packages below. Every one is in the WebdriverIO
+harness that drives the desktop suite, so none is in `dependencies` and none is in what a user
+installs: the lane narrows its *subject* rather than lowering its threshold. What that leaves
+uncovered is a developer or a CI runner executing `pnpm e2e`, where `extract-zip` unpacking a
+hostile archive would run with that person's privileges.
 
- | Severity | Package | Advisory | Reached through |
- | --- | --- | --- | --- |
- | high | `serialize-javascript` | `GHSA-5c6j-r48x-rmvq` (RCE via `RegExp.flags`) | `@wdio/mocha-framework` → `mocha` |
- | moderate | `serialize-javascript` | `GHSA-qj8w-gfj5-8c6v` (CPU exhaustion) | `@wdio/mocha-framework` → `mocha` |
- | high | `extract-zip` | `GHSA-jmr9-qjv8-65gv` (symlink path traversal) | `@wdio/cli` → `@puppeteer/browsers` |
- | high | `deepmerge-ts` | `GHSA-ggr8-5vv4-36mx` (stack exhaustion) | `@wdio/cli` → `@wdio/config` |
- | high | `nanoid` | `GHSA-2v37-7h3g-55p8` (infinite loop at size zero) | `vite` → `postcss` |
+ | Severity | Package | Advisories | Fixed in | Reached through |
+ | --- | --- | --- | --- | --- |
+ | high | `extract-zip` 2.0.1 | `GHSA-jmr9-qjv8-65gv`, `GHSA-7pqw-9j4j-h8q3` | nothing published | `@wdio/utils` → `@puppeteer/browsers` |
+ | high | `deepmerge-ts` 7.1.6 | `GHSA-ggr8-5vv4-36mx` | 8.0.0 | `@wdio/config` |
+ | high | `basic-ftp` 5.3.1 | `GHSA-c475-qrg2-pj4r`, `GHSA-5pm8-86m8-9m6r`, `GHSA-r4jh-29pc-gfqr` | 6.2.4 | `@puppeteer/browsers` → `proxy-agent` → `get-uri` |
+ | moderate | `css-what` 6.2.2 | `GHSA-2xp8-p559-r942`, `GHSA-4x64-245j-54h4`, `GHSA-9j36-46c5-8qff` | 8.1.0 | `webdriverio` → `cheerio` |
+ | moderate | `glob` 8.1.0 and 10.5.0 | `GHSA-3g3m-2fjr-6pw4`, `GHSA-c6wh-w8c3-cv3g` | 14.0.6 | `@wdio/mocha-framework` → `mocha`; `@wdio/config` |
+ | moderate | `minimatch` 9.0.9 | `GHSA-c859-jr93-m5j4`, `GHSA-g3hv-75wg-m249` | 11.0.8 | `@wdio/config` → `glob` |
 
+ Each fix there is is a major version its parent does not allow, so no lockfile bump reaches one.
  *Closed by* a WebdriverIO release that no longer reaches them, or by dropping the harness.
 - **One regular expression in this product is not run by the engine the rest relies on.** Triggers
 and rule patterns go through Rust's `regex`, which cannot backtrack.

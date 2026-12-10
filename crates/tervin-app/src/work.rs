@@ -1186,12 +1186,16 @@ pub async fn spec_resolve_question(
     state: State<'_, Arc<AppState>>,
     spec_id: String,
     question_id: String,
+    reviewed: String,
     resolution: String,
 ) -> Result<SpecDetail> {
     let board = state.work.clone();
     let root = state.project_root();
     let id = SpecId::from_external(spec_id);
-    blocking(move || resolve_spec_question(&board, &root, &id, &question_id, &resolution)).await
+    blocking(move || {
+        resolve_spec_question(&board, &root, &id, &question_id, &reviewed, &resolution)
+    })
+    .await
 }
 
 /// What is missing from a Spec, and which of it stops an approval.
@@ -3054,11 +3058,16 @@ pub fn approve_spec(
 /// and is the one thing about this command worth stating twice: a resolution written
 /// into somebody's committed markdown is an edit nobody asked for, and Save is the
 /// control that edits the file.
+///
+/// `reviewed` is the digest of the text the question was drawn from, as [`approve_spec`]'s is.
+/// A question's row is found by its words, so in a file edited since, its answer could land on
+/// another bullet that has them now (#476).
 pub fn resolve_spec_question(
     board: &Board,
     root: &Path,
     id: &SpecId,
     question_id: &str,
+    reviewed: &str,
     resolution: &str,
 ) -> Result<SpecDetail> {
     let _operation = spec_operation(board)?;
@@ -3070,12 +3079,25 @@ pub fn resolve_spec_question(
              answering it with nothing.",
         ));
     }
-    row(board, root, id)?;
+    let (_, snapshot) = open_spec(board, root, id)?;
+    if let Some(problem) = &snapshot.problem {
+        return Err(CommandError::new("spec_unreadable", problem.clone()));
+    }
+    if snapshot.hash().as_deref() != Some(reviewed) {
+        return Err(CommandError::new(
+            "spec_changed",
+            "This file changed since it was read, so the question was not answered. Check the \
+             file again, and answer what it asks now.",
+        ));
+    }
+    // A question the file asks, and not any it ever asked. Read without `questions_for`,
+    // which files an answer it finds in the document: a refusal writes nothing.
+    let asked = snapshot.parsed().questions;
     if !board
         .questions(id)
         .map_err(|e| CommandError::new("board_unreadable", e))?
         .iter()
-        .any(|question| question.id == question_id)
+        .any(|row| row.id == question_id && asked.iter().any(|question| question.text == row.text))
     {
         return Err(CommandError::new(
             "no_such_question",
@@ -3351,7 +3373,7 @@ pub fn set_token_limit(state: &AppState, id: &TaskId, limit: Option<u64>) -> Res
         .work
         .set_token_limit(id, limit)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
-    state.ask_again(id);
+    state.retake_token_limit(id, limit);
     card(&state.work, task)
 }
 
@@ -5790,7 +5812,8 @@ pub async fn task_launch(
             &docker,
             |config| {
                 // Before the agent exists, so there is no action it can ask about unheld.
-                host.hold_to(&config.thread_id, config.permission_level, task_id.clone());
+                host.hold_to(&config.thread_id, config.permission_level, task_id.clone())
+                    .map_err(|e| CommandError::new("board_unreadable", e))?;
                 bridge
                     .block_on(runtime.launch(config))
                     .map_err(launch_error)
@@ -5886,7 +5909,8 @@ mod tests {
         let question = read_spec(&board, root, &id).unwrap().questions[0]
             .id
             .clone();
-        resolve_spec_question(&board, root, &id, &question, "Initial answer").unwrap();
+        let hash = block_engine::run::spec_hash(text);
+        resolve_spec_question(&board, root, &id, &question, &hash, "Initial answer").unwrap();
         let task = board
             .file(&tervin_work::Filing {
                 project_root: &project_key(root),
@@ -5937,7 +5961,7 @@ mod tests {
                     }))
                 });
                 let answer = if resolve {
-                    resolve_spec_question(&editing, root, id, &question, "Revised answer")
+                    resolve_spec_question(&editing, root, id, &question, &hash, "Revised answer")
                 } else {
                     save_spec_text(&editing, root, id, replacement)
                 };

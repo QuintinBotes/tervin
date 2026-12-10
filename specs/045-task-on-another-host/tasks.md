@@ -96,11 +96,11 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 10: Owner questions
 
-- [ ] T030 [BLOCKED: owner] A Tervin gate on the host: a hook client there reaching Tervin over an `ssh -R` forwarded Unix socket, deferring while Tervin is absent? Default: not built; "wait" is the host CLI's own prompt holding in the pane.
-- [ ] T031 [BLOCKED: owner] May a Run Tervin did not gate enter the Ledger, and with what mark? Default: yes, marked "not gated by Tervin", with no gated-action rows (T028, T029).
-- [ ] T032 [BLOCKED: owner] tmux or a Tervin daemon on the host? Default: tmux; a daemon needs a Linux build, which is not claimed.
-- [ ] T033 [BLOCKED: owner] May Tervin push the branch for the person when the pinned commit is absent on the host? Default: no.
-- [ ] T034 [BLOCKED: owner] What "pause the run" does to the agent's process. Default: `SIGSTOP` on last detach, `SIGCONT` on re-attach, said in the setting's sentence, including that a request in flight may be lost.
+- [x] T030 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] A Tervin gate on the host: a hook client there reaching Tervin over an `ssh -R` forwarded Unix socket, deferring while Tervin is absent? Default: not built; "wait" is the host CLI's own prompt holding in the pane.
+- [x] T031 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] May a Run Tervin did not gate enter the Ledger, and with what mark? Default: yes, marked "not gated by Tervin", with no gated-action rows (T028, T029).
+- [x] T032 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] tmux or a Tervin daemon on the host? Default: tmux; a daemon needs a Linux build, which is not claimed.
+- [x] T033 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] May Tervin push the branch for the person when the pinned commit is absent on the host? Default: no.
+- [x] T034 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] What "pause the run" does to the agent's process. Default: `SIGSTOP` on last detach, `SIGCONT` on re-attach, said in the setting's sentence, including that a request in flight may be lost.
 
 ---
 

@@ -61,7 +61,7 @@ listing the folders sent.
 
 ## Phase 4: User Story 2 - Agents ask, Tervin answers, nothing is pushed (Priority: P1)
 
-- [ ] T019 [US2] [BLOCKED: owner Q1] Failing tests in `crates/tervin-app/src/mcp_server.rs`'s test module over `converse`: `with_passages_off_the_answer_is_one_sentence_naming_the_switch_and_no_text`, `with_both_on_at_most_most_passages_return`, `the_ledger_intent_names_the_verb_the_first_120_bytes_and_the_count_and_never_a_passage`, `in_a_directory_that_is_not_indexed_the_answer_names_knowledge_reindex`. Then add `tervin_knowledge_search` to `tools()`, `MOST_PASSAGES` with its reason beside `MOST_ROWS`, and `knowledge.serve_enabled` beside `ENABLED_KEY`; the MCP process opens `knowledge.sqlite3` read-only.
+- [ ] T019 **Decided 2026-12-10 by the owner: yes, off by default.** [US2] [was BLOCKED: owner Q1] Failing tests in `crates/tervin-app/src/mcp_server.rs`'s test module over `converse`: `with_passages_off_the_answer_is_one_sentence_naming_the_switch_and_no_text`, `with_both_on_at_most_most_passages_return`, `the_ledger_intent_names_the_verb_the_first_120_bytes_and_the_count_and_never_a_passage`, `in_a_directory_that_is_not_indexed_the_answer_names_knowledge_reindex`. Then add `tervin_knowledge_search` to `tools()`, `MOST_PASSAGES` with its reason beside `MOST_ROWS`, and `knowledge.serve_enabled` beside `ENABLED_KEY`; the MCP process opens `knowledge.sqlite3` read-only.
 - [ ] T020 [US2] Failing test in `crates/tervin-app/tests/mcp_stdio.rs`: `the_built_tervin_mcp_lists_its_tools_over_real_stdio` (the first test to spawn the binary). Extend it after T019: `a_knowledge_search_over_real_stdio_with_passages_off_returns_no_text`.
 - [ ] T021 [US2] [UI: after 048 phase 6] Failing tests in `ui/src/surfaces/settings/settings.mcpserver.dom.test.tsx`: `the_passages_switch_sits_beside_the_server_switch_and_says_what_it_hands_over`, `with_passages_off_the_hint_still_says_no_file_contents`. Then the second switch in Settings, Advanced (048 T091), its hint in `strings.ts`.
 - [ ] T022 [US2] Live, skipped by default (`TERVIN_LIVE_CLAUDE=1`, `TERVIN_LIVE_CODEX=1`): `a_real_claude_session_with_tervin_mcp_in_mcp_json_gets_passages` and the Codex equivalent through `.codex/config.toml`, in `crates/tervin-app/tests/mcp_stdio.rs`. Muse is spec 003's and is not claimed.
@@ -87,7 +87,7 @@ listing the folders sent.
 
 ## Phase 7: User Story 5 - Promote a note to a skill (Priority: P3)
 
-- [ ] T030 [REVIEW] [US5] [BLOCKED: owner Q4] Failing tests in `crates/tervin-app/tests/knowledge.rs` (after T002): `promote_writes_one_skill_md_with_the_notes_text_and_a_human_ledger_row`, `a_proposed_note_cannot_be_promoted_and_nothing_is_written`, `a_skill_name_that_is_not_a_plain_folder_name_is_refused`, `before_any_promote_no_skills_directory_exists`. Then `memory_promote` writing `.tervin/skills/<name>/SKILL.md` in agentskills.io's shape (name and description frontmatter, the note as the body); `block-engine` stays a reader and `no_route_here_writes_or_runs_anything` stays green.
+- [ ] T030 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [REVIEW] [US5] [was BLOCKED: owner Q4] Failing tests in `crates/tervin-app/tests/knowledge.rs` (after T002): `promote_writes_one_skill_md_with_the_notes_text_and_a_human_ledger_row`, `a_proposed_note_cannot_be_promoted_and_nothing_is_written`, `a_skill_name_that_is_not_a_plain_folder_name_is_refused`, `before_any_promote_no_skills_directory_exists`. Then `memory_promote` writing `.tervin/skills/<name>/SKILL.md` in agentskills.io's shape (name and description frontmatter, the note as the body); `block-engine` stays a reader and `no_route_here_writes_or_runs_anything` stays green.
 - [ ] T031 [US5] [UI: after 048 phase 6] Failing tests in `ui/src/surfaces/settings/settings.dom.test.tsx`: `with_no_skills_directory_the_row_says_tervin_writes_one_only_from_a_promoted_note`, `after_one_promote_the_row_says_one_skill`. Then the `.tervin/skills/` row in Settings, Advanced and Promote on an approved note's row.
 
 ---
@@ -101,11 +101,11 @@ listing the folders sent.
 
 ## Phase 9: Owner questions
 
-- [ ] T034 [BLOCKED: owner] Q1: may `tervin_knowledge_search` hand passages of file text to any agent that runs `tervin mcp`? The 2026-11-14 answer covers embeddings and does not name this route. Default: yes, behind `knowledge.serve_enabled`, off by default, its hint naming the payload and the audience. T019 waits on it.
-- [ ] T035 [BLOCKED: owner] Q2: where does the Knowledge section live once spec 048 removes Overview? Default: Diagnostics, beside the path index status.
-- [ ] T036 [BLOCKED: owner] Q3: a third database owned by `file-index`, or tables in `tervin-work`? Default: the third file (T004, T007).
-- [ ] T037 [BLOCKED: owner] Q4: build note promotion here, or leave it to spec 038 (agent skills)? Default: here, in agentskills.io's `SKILL.md` shape. T030 waits on it.
-- [ ] T038 [BLOCKED: owner] Q5: Reindex, Add note and Proposed notes are composed from the section's one action slot. Default: composed and listed in 048's `seen.md`.
+- [x] T034 **Decided 2026-12-10 by the owner: yes, off by default.** [was BLOCKED: owner] Q1: may `tervin_knowledge_search` hand passages of file text to any agent that runs `tervin mcp`? The 2026-11-14 answer covers embeddings and does not name this route. Default: yes, behind `knowledge.serve_enabled`, off by default, its hint naming the payload and the audience. T019 waits on it.
+- [x] T035 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q2: where does the Knowledge section live once spec 048 removes Overview? Default: Diagnostics, beside the path index status.
+- [x] T036 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q3: a third database owned by `file-index`, or tables in `tervin-work`? Default: the third file (T004, T007).
+- [x] T037 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q4: build note promotion here, or leave it to spec 038 (agent skills)? Default: here, in agentskills.io's `SKILL.md` shape. T030 waits on it.
+- [x] T038 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q5: Reindex, Add note and Proposed notes are composed from the section's one action slot. Default: composed and listed in 048's `seen.md`.
 
 ---
 

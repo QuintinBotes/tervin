@@ -74,10 +74,10 @@ was not.
 
 ## Phase 6: Decisions for the owner
 
-- [ ] T024 [BLOCKED: owner] The `[?]` glyph, the two sentences and the dashed ring were chosen without the owner; each changes in one place. Default built on: as the spec describes, except the glyph, which spec 048 has since replaced with a pause icon. BLOCKED: owner decision, spec "Decisions for the owner"
-- [ ] T025 [BLOCKED: owner] US4 reverses a decision the code stated three times. Default built on: kept, opt-in and off by default; a "no" drops US4 (T009 to T017, T019, T020) with the rest standing. BLOCKED: owner decision, spec "Decisions for the owner"
-- [ ] T026 [BLOCKED: owner] The sentence for a tab holding a waiting Thread. Default built on: "A Thread in this tab is waiting on you". BLOCKED: owner decision, spec "Decisions for the owner"
-- [ ] T027 [BLOCKED: owner] The shape of the non-colour mark: a glyph in the pane's head, or a second stroke. Default built on: a second stroke, the dashed ring, since a label in the head would resize the terminal. BLOCKED: owner decision, spec "Decisions for the owner"
+- [x] T024 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] The `[?]` glyph, the two sentences and the dashed ring were chosen without the owner; each changes in one place. Default built on: as the spec describes, except the glyph, which spec 048 has since replaced with a pause icon. BLOCKED: owner decision, spec "Decisions for the owner"
+- [x] T025 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] US4 reverses a decision the code stated three times. Default built on: kept, opt-in and off by default; a "no" drops US4 (T009 to T017, T019, T020) with the rest standing. BLOCKED: owner decision, spec "Decisions for the owner"
+- [x] T026 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] The sentence for a tab holding a waiting Thread. Default built on: "A Thread in this tab is waiting on you". BLOCKED: owner decision, spec "Decisions for the owner"
+- [x] T027 **Decided 2026-12-10 by the owner: the dashed ring.** [was BLOCKED: owner] The shape of the non-colour mark: a glyph in the pane's head, or a second stroke. Default built on: a second stroke, the dashed ring, since a label in the head would resize the terminal. BLOCKED: owner decision, spec "Decisions for the owner"
 
 ---
 

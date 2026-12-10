@@ -33,7 +33,7 @@ protects.
 
 ## Phase 1: Decisions and the review
 
-- [ ] T001 [BLOCKED: owner] Decide D1 to D18 in spec.md "Decisions for the owner". Every task below
+- [ ] T001 **Decided 2026-12-10 by the coordinator, as the owner asked: turn it on; finish it and have it reviewed.** [was BLOCKED: owner] Decide D1 to D18 in spec.md "Decisions for the owner". Every task below
   builds the decided answer or, where there is none yet, the default; a different answer changes the
   rows named against that decision and nothing else.
   - **Decided 2026-11-16 by the owner, through the coordinating session:**
@@ -925,7 +925,7 @@ what closes them (review-gate.md "Round 6 findings and answers").
 T031 was added after revision 6 with D37; the earlier IDs are unchanged. It changes no verdict: it
 is the observation FR-036 bounds D34's reason by, and its results decide FR-027's wording (T017).
 
-- [ ] T031 [BLOCKED: owner] [P] [REVIEW] State set by one command is absent from later ones, observed per runtime
+- [ ] T031 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] [P] [REVIEW] State set by one command is absent from later ones, observed per runtime
   (spec.md FR-036, D37; research R22; round 5 P3 5). Each test drives the runtime's real command
   path within one runtime session. The first command exports `TERVIN_D37_PROBE=1`, turns on a shell
   option (`setopt globsubst` under zsh, `shopt -s extglob` under bash, `set -o noglob` under `sh`;
@@ -1103,7 +1103,7 @@ rather than seen failing first.
   `a_more_accurate_reading_never_lowers_the_old_one` pass with the floor reading the rewrite.
   - **Done 2026-11-16**, `b9485dac`. The floor test's own floor side reads `message_bodies(line)`
     too, as FR-023 says; the rewrite is the identity on every corpus line.
-- [ ] T027 [BLOCKED: owner] [REVIEW] Callers (FR-028). A caller moves to `classify_in` or `inspect_in` only in the
+- [ ] T027 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] [REVIEW] Callers (FR-028). A caller moves to `classify_in` or `inspect_in` only in the
   commit that adds the tests observing both its directory and its environment evidence, and those
   tests drive the decision path the caller actually takes, not a function beside it (round 1 P3:
   `HookRequest::cwd` being forwarded is not evidence by itself):
@@ -1147,7 +1147,7 @@ rather than seen failing first.
     selects, an unrecorded version being Unknown), each a run of the real CLI on the owner's login with a
     temporary `HOME` and `ZDOTDIR`. T031's Claude observation covers the third for its recorded
     configuration only. Unblocked by the owner agreeing to those runs on their login.
-- [ ] T017 [BLOCKED: owner] [P] `SECURITY.md` "Known gaps": configuration and the environment before the line,
+- [ ] T017 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] [P] `SECURITY.md` "Known gaps": configuration and the environment before the line,
   FR-031's stated residual (the lookup is not atomic and its answer can be stale when the line runs;
   it is only as right as the directory and environment evidence a caller passes), and D19's promise
   as D21, D22 and D23 narrowed it, with its condition on configuration, its exclusions and the
@@ -1456,7 +1456,7 @@ rather than seen failing first.
     - `cargo clippy -p rules-engine --all-targets -- -D warnings`: no warning in code; the same two
       manifest warnings. `cargo fmt -p rules-engine --check`: clean.
     - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
-- [ ] T020 [BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
+- [ ] T020 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
   form of `docs/superpowers/plans/2026-11-16-054-review-brief-round4.txt`, with D19, D21 to D23 and

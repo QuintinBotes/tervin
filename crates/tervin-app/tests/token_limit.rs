@@ -97,7 +97,8 @@ impl Workspace {
     fn agent(&self) -> (ThreadId, Arc<Session>) {
         let (thread, session) = (ThreadId::new(), Arc::new(Session::default()));
         self.state
-            .hold_to(&thread, PermissionLevel::AsRules, self.task.clone());
+            .hold_to(&thread, PermissionLevel::AsRules, self.task.clone())
+            .expect("its Task's limit");
         self.state.threads.write().insert(
             thread.clone(),
             ThreadRuntime {
@@ -105,7 +106,10 @@ impl Workspace {
                 profile_id: "fixture".into(),
                 runtime_id: "fixture".into(),
                 identity: tervin_core::AgentIdentity::new("fixture", "Fixture", Tier::Structured),
-                cwd: std::env::temp_dir(),
+                placement: tervin_app::commands::ThreadPlacement::Shared {
+                    path: std::env::temp_dir(),
+                    reason: "fixture".into(),
+                },
             },
         );
         (thread, session)
@@ -216,12 +220,21 @@ fn every_agent_on_a_task_counts_toward_its_one_limit() {
         one.tokens.store(60, Ordering::SeqCst);
         two.tokens.store(60, Ordering::SeqCst);
         // Counted twice, so a total read twice would show.
-        ws.state.count_tokens(&first);
-        ws.state.count_tokens(&first);
+        assert_eq!(ws.state.at_token_limit(&first), None);
+        assert_eq!(ws.state.at_token_limit(&first), None);
         let held = ws.ask(&second, "ls", None);
         assert_eq!(ws.waiting(None).await.limit.map(|l| l.used), Some(120));
         ws.limit(None);
         assert!(matches!(held.await.unwrap(), ArbiterDecision::Allow));
+        // And kept, for a launch after a restart.
+        for _ in 0..400 {
+            let kept = ws.state.work.token_use(&ws.task).unwrap().unwrap();
+            if kept.used == Some(120) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the count was not kept");
     });
 }
 
@@ -288,5 +301,22 @@ fn a_limit_of_nothing_and_a_task_on_another_board_are_refused() {
         );
         let gone = TaskId::from_external("task_elsewhere");
         assert!(set_token_limit(&ws.state, &gone, Some(1)).is_err());
+    });
+}
+
+#[test]
+fn a_decision_does_not_wait_for_the_board_to_take_the_count() {
+    case(|ws| async move {
+        let (thread, session) = ws.agent();
+        ws.limit(Some(100));
+        session.tokens.store(60, Ordering::SeqCst);
+        // The write lock, as another process takes it.
+        let other = rusqlite::Connection::open(tervin_core::paths::board_db()).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let decided = tokio::time::timeout(Duration::from_secs(2), ws.ask(&thread, "ls", None));
+        assert!(matches!(
+            decided.await.expect("it waited").unwrap(),
+            ArbiterDecision::Allow
+        ));
     });
 }

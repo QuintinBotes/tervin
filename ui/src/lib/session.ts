@@ -192,6 +192,11 @@ export interface HeldCommand {
   args: string[];
 }
 
+/** Whether a program is `ssh`, the one Tervin opens another machine with. */
+export function runsSsh(program: unknown): boolean {
+  return typeof program === "string" && /(^|\/)ssh$/.test(program);
+}
+
 /** An agent session seen in a pane: which agent, and the id its own resume command takes. */
 export interface AgentSession {
   runtimeId: string;
@@ -430,7 +435,8 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         // string and nothing else: it is typed at a prompt for a person to read and
         // press Return on, so anything that is not text has no meaning here.
         ...(typeof p.command === "string" && p.command ? { command: p.command } : {}),
-        ...(p.remote === true ? { remote: true } : {}),
+        // A pane saved before a profile's `ssh` was marked says so by its program (#486).
+        ...(p.remote === true || runsSsh(p.program) ? { remote: true } : {}),
         // A string and nothing else. It is handed straight back to `pty_attach`,
         // which asks a supervisor about it — so a value that is not text has no
         // meaning here and dropping it costs a replay rather than a session.
@@ -561,6 +567,7 @@ function sshCommandWords(args: string[]): string[] {
 export function startsAgent({ program, args }: HeldCommand, agents: string[]): boolean {
   const names = agents.map((name) => name.toLowerCase());
   const file = (word: string) => word.slice(word.lastIndexOf("/") + 1).toLowerCase();
+  if (names.includes(file(program))) return true;
   const words = file(program) === "ssh" ? sshCommandWords(args) : [program, ...args];
   return words.some((word) => {
     const plain = word.replace(/["'\\]/g, "").toLowerCase();

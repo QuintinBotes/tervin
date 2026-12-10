@@ -53,8 +53,8 @@ export function LedgerSection() {
    * Why the window is not on screen, when the reason is that it could not be read.
    *
    * `PromptHistory`'s answer one surface over, and for its reason: a row that vanishes is
-   * a silent disabled control minus the clue that it exists. A window that could not be
-   * read is still in force, and saying nothing would read as "nothing is pruned".
+   * a silent disabled control minus the clue that it exists. Nothing is
+   * deleted by a window that cannot be read (#482), and saying that is not drawing a blank.
    */
   const [unread, setUnread] = useState<string | null>(null);
   /** What the last walk found in this window, or null if nothing has walked it. */

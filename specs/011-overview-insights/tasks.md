@@ -31,11 +31,11 @@ Phase 4 writes the gate and stops. Everything after it waits for the review.
 None stops Phase 3. Each states the default the other tasks build.
 
 - [x] T002 Should Usage leave `UNBUILT` on recorded data alone? **Answered by the goal of 2026-11-16** (no surface in `UNBUILT`): yes, and it names what it lacks.
-- [ ] T003 [BLOCKED: owner] A default chord for Usage? Default: none; `surface.usage` exists with an empty default, like History and Diagnostics.
+- [x] T003 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] A default chord for Usage? Default: none; `surface.usage` exists with an empty default, like History and Diagnostics.
 - [x] T004 Approval wait by deadline kind, which needs a `deadline_kind` field on `permission.requested` in `crates/tervin-core/src/events.rs` and every adapter? **Moot after review round 1**: approval wait from Thread events is not computed at all, because no stored answer carries its request's id (`review-gate.md`, finding 1).
-- [ ] T005 [BLOCKED: owner] Recent verdicts (a list of verdicts, the old Overview section) has no surface. Default: not built by 011; Usage draws verdict outcome counts from `insights_series`; a list is a later History › Decisions change with its own command.
-- [ ] T006 [BLOCKED: owner] Cycle time, whose only slot was the Board chip. Default: not computed by `insights_series`. If wanted on Usage: first `in_progress` to first `done`, a Send back does not restart the clock.
-- [ ] T007 [BLOCKED: owner] Do the Readouts switches in Settings hide Usage's figures? Default: no; Usage is where somebody goes to read them.
+- [ ] T005 **Decided 2026-12-10 by the owner: yes, a searchable list of verdicts in History.** [was BLOCKED: owner] Recent verdicts (a list of verdicts, the old Overview section) has no surface. Default: not built by 011; Usage draws verdict outcome counts from `insights_series`; a list is a later History › Decisions change with its own command.
+- [ ] T006 **Decided 2026-12-10 by the owner: yes, how long tasks take.** [was BLOCKED: owner] Cycle time, whose only slot was the Board chip. Default: not computed by `insights_series`. If wanted on Usage: first `in_progress` to first `done`, a Send back does not restart the clock.
+- [x] T007 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Do the Readouts switches in Settings hide Usage's figures? Default: no; Usage is where somebody goes to read them.
 
 ## Phase 3: Usage on recorded data (no review)
 
