@@ -2065,10 +2065,11 @@ pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), St
         Err(e) => (
             Vec::new(),
             // Says what will happen to the unreadable value, because the next save
-            // overwrites it and a user who wanted it recovered has until then.
+            // overwrites it.
             Some(format!(
                 "Your saved triggers could not be read, so none are running: {e}. \
-                 Saving in Settings replaces the stored set."
+                 Saving in Settings replaces the stored set, and keeps a copy of it in \
+                 Tervin's database."
             )),
         ),
     })
@@ -2079,8 +2080,16 @@ pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), St
 /// The whole set at once rather than a row per trigger: it is read as a whole, ordered
 /// as the user ordered it, and small enough that rewriting it costs less than keeping
 /// two representations in step would.
+///
+/// A set that is there and cannot be decoded is copied to a key of its own first: it may be
+/// the only one, and written by a later version (#494).
 pub fn write_triggers(store: &Store, triggers: &[Trigger]) -> Result<(), StoreError> {
     let json = serde_json::to_string(triggers)?;
+    let stored = store.kv_get(TRIGGERS_KEY).ok().flatten();
+    if let Some(raw) = stored.filter(|raw| serde_json::from_str::<Vec<Trigger>>(raw).is_err()) {
+        let at = chrono::Utc::now().to_rfc3339();
+        store.kv_set(&format!("{TRIGGERS_KEY}.unreadable.{at}"), &raw)?;
+    }
     store.kv_set(TRIGGERS_KEY, &json)
 }
 
