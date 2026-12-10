@@ -2226,16 +2226,13 @@ re-checks the line, the pane and the cancellation flag *after* the answer, and a
 run with nothing written, so an origin filed on the allow would wait there with a trigger's name on
 it for the command the user then types. An origin is therefore born **gated**, not claimable at any
 age, and only a write to a pane promotes it to **dispatched**: `ctl::send_text` writes the pane
-itself, and a trigger is promoted by `pty_write`. What tells that write apart from somebody typing
-is CLAUDE.md's own invariant, *"`steprunner` appends the carriage return; nothing else in `ui/src`
-does"*.
+itself, and a trigger is promoted by `pty_write`. What tells that write apart from somebody typing,
+and from another trigger's write of the same line, is the id the gate's answer carried, which
+`steprunner` hands back with the bytes.
 
-Three residual cases remain, each bounded by the window, the pane and consumption, and none of them
-zero: a person typing the byte-identical line at that same prompt inside the gap between the write
-and the shell announcing it; another single write of that line arriving first, from a paste with a
-trailing newline or a workflow step in the same directory; and two triggers proposing one line whose
-writes land in the opposite order to their gates, which swaps their two names. Nothing on this path
-may be described as attribution that cannot be wrong.
+One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
+typing the byte-identical line at that same prompt inside the gap between the write and the shell
+announcing it. Nothing on this path may be described as attribution that cannot be wrong.
 
 ### The third unattended route is a person, and that is the answer
 

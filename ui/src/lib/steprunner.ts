@@ -329,8 +329,12 @@ export interface StepRun {
 export interface StepPorts {
   /** Whether Tervin would see a command start in this pane. */
   observe(paneId: string): PaneReadiness;
-  /** Put text at this pane's prompt. The carriage return is the caller's. */
-  submit(paneId: string, text: string): void;
+  /**
+   * Put text at this pane's prompt. The carriage return is the caller's.
+   *
+   * `origin` is the one the gate's answer carried, so the host knows whose write it is.
+   */
+  submit(paneId: string, text: string, origin: number | null): void;
   /**
    * What Tervin Rules makes of a command that has not run.
    *
@@ -369,7 +373,7 @@ export interface PaneAccess {
   /** `paneObservability` from `components/TerminalPane`. */
   observe(paneId: string): PaneReadiness;
   /** `submitToPane` from `components/TerminalPane`, which keeps the carriage return. */
-  submit(paneId: string, text: string): void;
+  submit(paneId: string, text: string, origin: number | null): void;
   /** The id `pty_spawn` gave this pane's session, which is what events name it by. */
   backendId(paneId: string): string | null;
 }
@@ -857,7 +861,7 @@ async function drive(
       // submitted, and this is the last moment that promise can still be kept.
       if (control.cancelled) return finish({ kind: "cancelled", at });
       // The one carriage return in the product, after exactly the line that was listed.
-      ports.submit(request.paneId, `${gate.command}\r`);
+      ports.submit(request.paneId, `${gate.command}\r`, gate.origin);
       const arrived = await wait.done;
 
       switch (arrived.kind) {
@@ -923,7 +927,7 @@ async function drive(
 
 /** What the gate concluded about one step. */
 type GateResult =
-  | { kind: "allowed"; command: string; expanded: string | null }
+  | { kind: "allowed"; command: string; expanded: string | null; origin: number | null }
   | { kind: "halt"; outcome: StepRunOutcome };
 
 /**
@@ -964,7 +968,9 @@ async function passGate(
     // substituted: submitting the expansion would put text on screen nobody wrote.
     const expanded = evaluation.expansion?.expanded ?? null;
 
-    if (decision.decision === "allow") return { kind: "allowed", command, expanded };
+    if (decision.decision === "allow") {
+      return { kind: "allowed", command, expanded, origin: evaluation.origin ?? null };
+    }
 
     if (decision.decision === "deny") {
       return { kind: "halt", outcome: { kind: "denied", at, reason: decision.reason } };
@@ -987,7 +993,8 @@ async function passGate(
       if (still.kind !== "observed") {
         return { kind: "halt", outcome: { kind: "pane_lost", at, reason: refusal(still) } };
       }
-      return { kind: "allowed", command, expanded };
+      // A question a person answered is not a dispatch the host recorded, so it has none.
+      return { kind: "allowed", command, expanded, origin: null };
     }
 
     if (answer.result === "denied") {

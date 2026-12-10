@@ -1773,16 +1773,22 @@ fn integration_payload_with(
 /// write and only on success: a write that failed sent nothing, and a dispatch filed for
 /// it would be waiting to name whatever the user ran next.
 ///
-/// The cost on a keystroke is one comparison. `PendingOrigins::written_to_a_pane` returns
-/// before it takes its lock for anything that is not a whole command line with its own
-/// carriage return, which every keypress including Return itself is.
+/// `origin` is the dispatch these bytes are, as the gate's answer named it. Absent, as it is
+/// for a keystroke, the write is nobody's but the person's.
 #[tauri::command]
-pub fn pty_write(state: State<'_, Arc<AppState>>, pane_id: String, data: Vec<u8>) -> Result<()> {
+pub fn pty_write(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    data: Vec<u8>,
+    origin: Option<u64>,
+) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
     state
         .pane_write(&pane, &data)
         .map_err(|e| CommandError::new("pty_write", e))?;
-    state.origins.written_to_a_pane(pane.as_str(), &data);
+    if let Some(origin) = origin {
+        state.origins.written_to_a_pane(pane.as_str(), origin);
+    }
     Ok(())
 }
 
@@ -2547,6 +2553,9 @@ pub struct EvaluationResult {
     pub decision: Decision,
     /// Set when an alias changed what will actually run.
     pub expansion: Option<shell_integration::Expansion>,
+    /// The dispatch this allowed, for the write that carries it out to name. See
+    /// [`crate::origin`].
+    pub origin: Option<u64>,
 }
 
 /// Who is putting a command to Tervin Rules, and whether Tervin will submit it.
@@ -2679,6 +2688,8 @@ pub fn evaluate_action(
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
     let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
+    let mut origin = None;
+
     // Written for the two askers whose allow Tervin acts on by writing bytes into a pane,
     // and the asymmetry with the third is the point rather than an omission.
     //
@@ -2765,27 +2776,30 @@ pub fn evaluate_action(
         // nothing for every aliased command.
         if matches!(decision, Decision::Allow { .. }) {
             let at = tervin_core::now();
-            match asker {
+            origin = match asker {
                 // The name is what makes the ledger's *Who* column say something other
                 // than `human` about work nobody was present for.
                 Asker::Trigger(name) => {
-                    origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), at)
+                    Some(origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), at))
                 }
                 // A step is the user and stays the user. The origin it leaves names
                 // `Actor::Human`, which is the value the ledger reaches for a Block
                 // nothing claimed — so this settles the gate and cannot move the name.
-                Asker::Step => origins.gated_for_a_step(command, cwd, recorded.as_deref(), at),
+                Asker::Step => {
+                    Some(origins.gated_for_a_step(command, cwd, recorded.as_deref(), at))
+                }
                 // Nothing was recorded for a person, so nothing reaches here. Spelled out
                 // rather than caught by a wildcard, because a fourth asker added above
                 // has to answer this question too.
-                Asker::Person => {}
-            }
+                Asker::Person => None,
+            };
         }
     }
 
     EvaluationResult {
         decision,
         expansion: expansion.changed().then_some(expansion),
+        origin,
     }
 }
 
@@ -14058,17 +14072,17 @@ mod tests {
             block
         }
 
-        /// The write `lib/steprunner.ts` makes after the gate has allowed a step, byte for
-        /// byte: the line it was given and the one carriage return in the product. This is
-        /// the half `evaluate_action` cannot do and must not assume — see
-        /// [`crate::origin`], and `a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing`
-        /// below for what happens when it does not arrive.
+        /// The write `lib/steprunner.ts` makes after the gate has allowed a step. This is
+        /// the half `evaluate_action` cannot do and must not assume, see [`crate::origin`],
+        /// and `a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing` below for
+        /// what happens when it does not arrive.
         fn submitted(
             origins: &crate::origin::PendingOrigins,
             pane: &tervin_core::PaneId,
-            command: &str,
+            allowed: &EvaluationResult,
         ) {
-            origins.written_to_a_pane(pane.as_str(), format!("{command}\r").as_bytes());
+            let origin = allowed.origin.expect("the gate recorded no dispatch");
+            origins.written_to_a_pane(pane.as_str(), origin);
         }
 
         #[test]
@@ -14096,7 +14110,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -14141,7 +14155,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -14198,7 +14212,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -14329,7 +14343,7 @@ mod tests {
             // trigger's own row, arriving second, said `human`. Two rows wrong, and the
             // one that mattered was the person's.
             let (rules, store, origins) = gate();
-            evaluate_action(
+            let result = evaluate_action(
                 &rules,
                 &store,
                 &origins,
@@ -14341,7 +14355,7 @@ mod tests {
             );
 
             let (theirs, mine) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
-            submitted(&origins, &theirs, "cargo fmt");
+            submitted(&origins, &theirs, &result);
             for pane in [&mine, &theirs] {
                 crate::ledger::record_block(
                     &store,
@@ -14373,7 +14387,7 @@ mod tests {
             // watched a trigger run is the ordinary thing to do, and a queue that answered
             // twice would file their command under the trigger's name.
             let (rules, store, origins) = gate();
-            evaluate_action(
+            let result = evaluate_action(
                 &rules,
                 &store,
                 &origins,
@@ -14385,7 +14399,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             for _ in 0..2 {
                 crate::ledger::record_block(
                     &store,
@@ -14435,7 +14449,7 @@ mod tests {
             rule.reason = "Deploys are not run unattended.".to_string();
             rules.add_rule(rule);
 
-            evaluate_action(
+            let result = evaluate_action(
                 &rules,
                 &store,
                 &origins,
@@ -14446,11 +14460,10 @@ mod tests {
                 rules_engine::Ground::default(),
             );
 
-            // The write is made anyway, which is the stronger form of the claim: a denial
-            // leaves nothing behind for one to promote, so even the bytes going out — a
-            // person running the refused command by hand — names nobody.
+            // A denial leaves nothing behind for a write to promote, so a person running the
+            // refused command by hand names nobody.
+            assert_eq!(result.origin, None);
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "deploy.sh prod");
             crate::ledger::record_block(
                 &store,
                 &origins,
