@@ -587,27 +587,34 @@ impl RulesEngine {
         ctx: &ActionContext,
         answering: tervin_core::Answering,
     ) -> Decision {
-        self.decide(action, kind, ctx, answering, || {
-            crate::classify::classify(action, &ctx.cwd)
-        })
+        let rate = || crate::classify::classify(action, &ctx.cwd);
+        self.decide(action, kind, ctx, answering, rate, |_| {})
     }
 
-    /// [`Self::evaluate_with`] for a request that is not a command line (spec 003 FR-012).
+    /// [`Self::evaluate_with`] for an agent that will wait on the answer.
     ///
-    /// Every step is the same but the fifth, which rates `subject` from its kind with
+    /// `subject` is what a request that is not a command line asks for (spec 003 FR-012).
+    /// Every step is the same but the fifth, which rates it from its kind with
     /// [`crate::classify::classify_subject`] instead of reading `action` as a shell line.
     /// Deny and ask rules still match the rendered `action`, and the audit still carries it.
-    pub fn evaluate_subject(
+    ///
+    /// `before_held` is handed a request that is about to be held, before anything can
+    /// answer it: a waiter registered any later is one an answer can be too early for (#305).
+    /// No lock of this engine's is held while it runs.
+    pub fn evaluate_waiting(
         &self,
         action: &str,
         kind: ActionKind,
-        subject: &crate::classify::Subject<'_>,
+        subject: Option<&crate::classify::Subject<'_>>,
         ctx: &ActionContext,
         answering: tervin_core::Answering,
+        before_held: impl FnOnce(&mut ApprovalRequest),
     ) -> Decision {
-        self.decide(action, kind, ctx, answering, || {
-            crate::classify::classify_subject(subject, &ctx.ground)
-        })
+        let rate = || match subject {
+            Some(subject) => crate::classify::classify_subject(subject, &ctx.ground),
+            None => crate::classify::classify(action, &ctx.cwd),
+        };
+        self.decide(action, kind, ctx, answering, rate, before_held)
     }
 
     /// The one body both entry points share; `rate` is step 5.
@@ -618,6 +625,7 @@ impl RulesEngine {
         ctx: &ActionContext,
         answering: tervin_core::Answering,
         rate: impl FnOnce() -> tervin_core::RiskAssessment,
+        before_held: impl FnOnce(&mut ApprovalRequest),
     ) -> Decision {
         let human_once = answering == tervin_core::Answering::HumanOnce;
         // 1. Denials win outright, before anything can grant an exception.
@@ -712,7 +720,7 @@ impl RulesEngine {
                 .unwrap_or_else(|| "This action needs review.".to_string()),
         };
 
-        let request = ApprovalRequest {
+        let mut request = ApprovalRequest {
             id: RequestId::new(),
             action: action.to_string(),
             kind,
@@ -732,7 +740,7 @@ impl RulesEngine {
             risk,
             reason,
             interceptable: ctx.enforceable,
-            // Set by the arbiter through `note_hold` once it knows the caller's budget.
+            // Set by the arbiter in `before_held`, as it alone knows the caller's budget.
             // Not here, because `evaluate` is reached by four actors and only one of them
             // is an agent with a deadline — a default written at this point would be a
             // guess about a caller this function has never met.
@@ -741,6 +749,7 @@ impl RulesEngine {
             available_scopes,
             once_only: human_once,
         };
+        before_held(&mut request);
 
         self.pending.write().insert(
             request.id.clone(),
@@ -803,19 +812,6 @@ impl RulesEngine {
             ApprovalOutcome::EditAndRun { command } => {
                 ResolveResult::ReEvaluate { request, command }
             }
-        }
-    }
-
-    /// Record when the thing waiting on `request_id` will stop waiting.
-    ///
-    /// Called by the arbiter immediately after it registers its hold, because only the
-    /// caller knows its own budget: an ACP agent waits indefinitely and a Claude Code
-    /// hook has a few seconds. Doing nothing for a request that is no longer pending is
-    /// the right answer rather than an error — it was answered between the evaluation and
-    /// this call, which is a race the hold registry already handles.
-    pub fn note_hold(&self, request_id: &RequestId, until: Option<Timestamp>) {
-        if let Some(held) = self.pending.write().get_mut(request_id) {
-            held.request.holds_until = until;
         }
     }
 
@@ -1060,6 +1056,27 @@ mod tests {
             host: ctx.host.clone(),
             actor: ctx.actor.clone(),
         }
+    }
+
+    #[test]
+    fn a_request_is_handed_to_its_waiter_before_anything_can_answer_it() {
+        let e = engine();
+        let until = tervin_core::now();
+        let mut seen = None;
+        let request = require(e.evaluate_waiting(
+            "rm -rf build",
+            ActionKind::Command,
+            None,
+            &ctx(),
+            tervin_core::Answering::Policy,
+            |request| {
+                assert!(e.pending_requests().is_empty(), "already answerable");
+                request.holds_until = Some(until);
+                seen = Some(request.id.clone());
+            },
+        ));
+        assert_eq!(seen, Some(request.id));
+        assert_eq!(e.pending_requests()[0].holds_until, Some(until));
     }
 
     #[test]

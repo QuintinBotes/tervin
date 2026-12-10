@@ -2651,7 +2651,7 @@ impl Store {
 }
 
 /// One row of the audit log.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct AuditRecord {
     pub id: String,
     pub ts: String,

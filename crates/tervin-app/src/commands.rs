@@ -246,12 +246,13 @@
 //!   [`save_scrollback`] is: a decision only a `#[tauri::command]` could reach is one no
 //!   test can drive.
 
+use crate::recorder::audit_row;
 use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
 use block_engine::{
-    BlockBuilder, BlockEvent, BlockFilter, BlockStatus, BlockSummary, NestedKind, PaneIntegration,
-    PromptFilter,
+    AuditRecord, BlockBuilder, BlockEvent, BlockFilter, BlockStatus, BlockSummary, NestedKind,
+    PaneIntegration, PromptFilter,
 };
 use git_service::{DiffMode, FileDiff, RepoStatus};
 use rules_engine::{
@@ -3032,10 +3033,10 @@ pub async fn rules_resolve(
 /// places that could drift on what a denial means. There is one path and every surface
 /// runs it.
 ///
-/// The two `append_audit` calls stay inside this function rather than moving up to the
-/// caller, and that placement is the point: they are the whole of what makes a decision
-/// reviewable afterwards, and a caller that had to remember to write them is a caller
-/// that can forget. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
+/// Both rows are queued inside this function rather than by the caller, and that placement
+/// is the point: they are the whole of what makes a decision reviewable afterwards, and a
+/// caller that had to remember to write them is a caller that can forget. It returns once
+/// they have been attempted. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
 /// not been decided on yet, and an id the engine is not holding is a surface answering
 /// late, not a decision.
 ///
@@ -3088,43 +3089,49 @@ pub fn resolve_request(
             command,
             scope,
         } => {
-            let _ = state.store.append_audit(
-                request.thread_id.as_ref(),
-                actor,
-                &request.action,
-                "decided",
-                Some("approved"),
-                Some("tervin"),
-                Some(scope.label()),
-                serde_json::to_string(&request.risk).ok().as_deref(),
-                None,
-            );
-            // Wake the agent, if one is blocked on this. Inside the same match arm as
-            // the audit row rather than after the `match`, so the answer an agent is
-            // given and the answer the log records are decided in one place and cannot
-            // come apart — `ReEvaluate` and `Unknown` deliberately wake nothing, because
-            // neither is a decision about the action that was asked about.
-            state.holds.release(&id, crate::state::HeldAnswer::Approved);
+            let row = AuditRecord {
+                scope: Some(scope.label().to_string()),
+                risk: serde_json::to_string(&request.risk).ok(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("approved"),
+                )
+            };
+            // Wake the agent, if one is blocked on this, and in the job that writes the
+            // row: an approval waits for its row to be attempted (the owner's rule of
+            // 2026-12-10), so nothing may run on one Tervin has not tried to record.
+            let holds = Arc::clone(&state.holds);
+            state.recorder.queue(move |rows| {
+                rows.audit(row);
+                holds.release(&id, crate::state::HeldAnswer::Approved);
+            });
+            state.recorder.settle(std::time::Duration::MAX);
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
-            let _ = state.store.append_audit(
-                request.thread_id.as_ref(),
-                actor,
-                &request.action,
-                "decided",
-                Some("denied"),
-                Some("tervin"),
-                None,
-                None,
-                Some(reason),
-            );
+            // Woken first. A denial may reach the agent before it is recorded, and waiting
+            // for the row could outlast its hook, which would then let the tool run.
             state.holds.release(
                 &id,
                 crate::state::HeldAnswer::Denied {
                     reason: reason.clone(),
                 },
             );
+            let row = AuditRecord {
+                detail: Some(reason.clone()),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("denied"),
+                )
+            };
+            state.recorder.queue(move |rows| rows.audit(row));
+            state.recorder.settle(std::time::Duration::MAX);
             ("denied", None)
         }
         rules_engine::ResolveResult::ReEvaluate { command, .. } => {
@@ -3192,6 +3199,12 @@ fn confirm_high_risk(
     outcome: &ApprovalOutcome,
 ) -> Option<serde_json::Value> {
     use crate::macos::touch_id::{self, Gate, Requirement, Verdict};
+
+    // `touch_id::gate` never asks for a denial, and reading the setting to find that out
+    // could hold one up behind whoever has the database.
+    if matches!(outcome, ApprovalOutcome::Deny { .. }) {
+        return None;
+    }
 
     let requirement = match state.store.kv_get(touch_id::SETTING_KEY) {
         Ok(stored) => touch_id::requirement(stored.as_deref()),

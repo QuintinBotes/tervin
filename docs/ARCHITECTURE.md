@@ -2493,6 +2493,17 @@ standing. Putting it in the sheet would also make the banner and the menu bar ex
 it, so both inherit it instead; the prompt blocks on the thread that draws every window, so the menu
 handler hops off it before calling in.
 
+**A denial is answered first and recorded after; an approval waits for its row** (the owner's
+decision, 2026-12-10). A Claude Code hook older than 2.1.295 lets the tool run once its five seconds
+are up, and one audit row can wait that long behind another process's lock on the database. So the
+arbiter and `resolve_request` write nothing themselves: they queue their rows on
+`tervin-app/src/recorder.rs`, one thread and one queue, which is also what keeps a request's rows in
+the order they were decided. A denial, a rule's or a person's, and a hold that ran out go to the
+agent at once. An allow waits for its own row to be *attempted*, and an approval is handed to the
+agent by the job that attempted its row. A row SQLite refuses is said and changes no answer: whether
+it should is not decided. The agent's waiter is registered, and its `held` row queued, in
+`RulesEngine::evaluate_waiting`'s callback, before the request is where anything can answer it.
+
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not
 say where it goes. That is true by construction: `Navigation` has two variants, a directory and a
