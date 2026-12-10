@@ -89,9 +89,10 @@ way in that already has a shipped precedent and keeps third-party code out of Te
 | Review pipelines | A command or MCP tool given a diff, returning findings | Bugbot and its peers | 043 |
 | Channels | An MCP server that relays approvals, the channel named in the ledger | Claude Code channels | 030 |
 
-**Tervin is not an MCP client.** The only `tools/call` in the tree is its own server's. So a
-contribution or a review that comes from an MCP server arrives through an agent's host, and specs
-041 and 043 say so; making Tervin a client is a separate decision with its own outbound rows.
+**Tervin is an MCP client of one server and no other**: the person's own `proofmesh mcp`, over
+stdio, through read tools it names in code (the owner's decision of 2026-12-10, below). So a
+contribution or a review that comes from any other MCP server arrives through an agent's host, and
+specs 041 and 043 say so; a second server is a separate decision with its own outbound row.
 
 **MCP Apps is a decision and not a default.** It is a server's HTML in an iframe. Drawn in the main
 window it breaks "Tervin draws every pixel"; the only form consistent with the rule is to show it in
@@ -206,6 +207,12 @@ Carried from `2026-11-03-v3-factory-plan.md`, still open: 6 (consent for file co
 | The program-status feature query (039) | Answered, after a review of the reply |
 | A remote or pod agent with Tervin disconnected | Default "wait"; configurable per host |
 | A container's network (008 T001) | Open, and the preview says "network: bridge, egress open" |
+
+### Decided by the owner on 2026-12-10
+
+| Question | Answer |
+|---|---|
+| May Tervin be an MCP client (#341) | Yes, of one named, local, stdio server: `proofmesh mcp`, read tools only, answers drawn as Proofmesh's with the snapshot's commit. Built in `tervin-app/src/proofmesh.rs`; #342 and #344 are what ask it |
 
 Still open, with the default each plan builds on: carried decisions 9 (Stint's answers) and 11 (where
 a handoff packet is read); spec 008's five launch defaults (T001 to T004, T007); spec 007 T001;

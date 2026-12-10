@@ -956,6 +956,8 @@ pub struct AppState {
     pub program_notices: Mutex<HashMap<PaneId, crate::macos::menu_bar::ProgramNotice>>,
     /// Spec 050: the idle-sleep assertion, while Keep Mac Awake holds one.
     pub keep_awake: Mutex<Option<crate::macos::keep_awake::Assertion>>,
+    /// The `proofmesh mcp` each project's questions go to (#341). Empty until one is asked.
+    pub proofmesh: crate::proofmesh::Proofmesh,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1302,6 +1304,7 @@ impl AppState {
             program_banners: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
+            proofmesh: crate::proofmesh::Proofmesh::default(),
             store,
             work,
             launches: crate::work::Launches::default(),
