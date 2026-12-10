@@ -390,9 +390,9 @@ describe("Specs belong to the project whose files were read", () => {
             return a;
           });
         } else if (operation === "revalidate") {
-          vi.spyOn(api, "specValidate").mockImplementation(async () => {
+          vi.mocked(api.specRead).mockImplementationOnce(async () => {
             await oldOperation.promise;
-            return [{ kind: "section", message: "A's finding", blocks_approval: false }];
+            return a;
           });
         } else {
           vi.spyOn(api, "planGateApprove").mockImplementation(async () => {
@@ -439,7 +439,6 @@ describe("Specs belong to the project whose files were read", () => {
     const save = vi.spyOn(api, "specSave").mockResolvedValue(detailOf());
     const approve = vi.spyOn(api, "specApprove").mockResolvedValue({ approved: true, refused_because: null, promoted: 0, spec: detailOf() });
     const resolve = vi.spyOn(api, "specResolveQuestion").mockResolvedValue(detailOf());
-    const validate = vi.spyOn(api, "specValidate").mockResolvedValue([]);
     const file = vi.spyOn(api, "planGateApprove").mockResolvedValue({ created: [], replayed: false, status: "backlog" });
     const reads = vi.mocked(api.specRead).mock.calls.length;
     await act(async () => {
@@ -455,7 +454,6 @@ describe("Specs belong to the project whose files were read", () => {
     expect(save, "a stale Save closure crossed the project boundary").not.toHaveBeenCalled();
     expect(approve).not.toHaveBeenCalled();
     expect(resolve).not.toHaveBeenCalled();
-    expect(validate).not.toHaveBeenCalled();
     expect(file).not.toHaveBeenCalled();
     expect(api.specRead).toHaveBeenCalledTimes(reads);
     expect(result.current.draft).toBeNull();
@@ -508,6 +506,57 @@ describe("what the Specs hook does with two answers and one reader", () => {
       result.current.detail?.summary.id,
       "a superseded read replaced the Spec the reader had moved on to",
     ).toBe("spec_b");
+  });
+
+  it("draws_the_questions_a_check_found_beside_the_findings_it_found_and_keeps_the_draft", async () => {
+    // #247. Another window answered the question; this one checks the file again. The
+    // findings say nothing is open, so the question has to stop being drawn open too.
+    const open = { id: "question_a", text: "Which store?", resolution: null, resolved_at: null };
+    const before = detailOf({
+      summary: summary({ open_questions: 1 }),
+      questions: [open],
+      findings: [{ kind: "question", message: "Q open", blocks_approval: true }],
+    });
+    const after = detailOf({
+      summary: summary({ open_questions: 0 }),
+      questions: [{ ...open, resolution: "SQLite", resolved_at: "2026-09-14T10:00:00Z" }],
+    });
+    vi.spyOn(api, "specList").mockResolvedValue([before.summary]);
+    vi.spyOn(api, "specRead").mockResolvedValue(before);
+    vi.spyOn(api, "specValidate").mockResolvedValue(after.findings);
+    const { result } = renderHook(() => useSpecs());
+    await act(async () => result.current.select("spec_1"));
+    await act(async () => result.current.edit("an unsaved revision"));
+
+    vi.mocked(api.specRead).mockResolvedValue(after);
+    await act(async () => result.current.revalidate());
+
+    expect(result.current.detail?.findings).toEqual([]);
+    expect(result.current.detail?.questions, "the check left an answered question drawn open").toEqual(after.questions);
+    expect(result.current.specs[0]?.open_questions).toBe(0);
+    expect(result.current.draft).toBe("an unsaved revision");
+  });
+
+  it("drops_a_check_that_was_sent_before_an_answer_this_window_has_since_drawn", async () => {
+    // Check, then Resolve, and the check's read answers last. Drawn, it would put the
+    // question just answered back up as open, with a Resolve control on it.
+    const open = { id: "question_a", text: "Which store?", resolution: null, resolved_at: null };
+    const stale = detailOf({ summary: summary({ open_questions: 1 }), questions: [open] });
+    const resolved = detailOf({ questions: [{ ...open, resolution: "SQLite", resolved_at: "2026-09-14T10:00:00Z" }] });
+    vi.spyOn(api, "specList").mockResolvedValue([stale.summary]);
+    vi.spyOn(api, "specRead").mockResolvedValue(stale);
+    vi.spyOn(api, "specResolveQuestion").mockResolvedValue(resolved);
+    const { result } = renderHook(() => useSpecs());
+    await act(async () => result.current.select("spec_1"));
+
+    const check = deferred<api.SpecDetail>();
+    vi.mocked(api.specRead).mockReturnValueOnce(check.promise);
+    act(() => result.current.revalidate());
+    await act(async () => result.current.resolve("question_a", "SQLite"));
+    await act(async () => check.resolve(stale));
+
+    expect(result.current.detail?.questions).toEqual(resolved.questions);
+    expect(result.current.specs[0]?.open_questions).toBe(0);
   });
 
   it("keeps_text_typed_while_a_save_was_in_flight_rather_than_discarding_it", async () => {

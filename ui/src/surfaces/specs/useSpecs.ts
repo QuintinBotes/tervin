@@ -217,6 +217,8 @@ export function useSpecs(): SpecsView {
    * "is one in flight" but "is *this* the one still wanted".
    */
   const reading = useRef(0);
+  /** How many answers `adopt` has drawn. A check sent before one of them may have read before it. */
+  const landed = useRef(0);
   const [specs, setSpecs] = useState<api.SpecSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -335,6 +337,7 @@ export function useSpecs(): SpecsView {
       current.map((row) => (row.id === next.summary.id ? next.summary : row)),
     );
     if (reading.current !== mine) return;
+    landed.current += 1;
     setDetail(next);
     setDraft((current) => (current === submitted ? null : current));
   }, [currentProject]);
@@ -452,24 +455,22 @@ export function useSpecs(): SpecsView {
     if (!currentProject() || !detail) return;
     const id = detail.summary.id;
     const mine = reading.current;
+    const before = landed.current;
     setBusy(true);
     void api
-      .specValidate(id)
-      .then((findings) => {
-        // Only the findings. `specValidate` re-reads the file and answers about it; the
-        // reader's unsaved edit is theirs and is not overwritten by a check.
-        //
-        // The generation and not the id, which is the same rule as `adopt`'s: A, then B,
-        // then A again is three selections and two of them are the same Spec, so an id
-        // comparison lands a superseded answer on a Spec that has since been re-read.
-        if (!currentProject() || reading.current !== mine) return;
-        setDetail((current) =>
-          current && current.summary.id === id ? { ...current, findings } : current,
-        );
+      .specRead(id)
+      .then((next) => {
+        // The whole Spec and not only its findings, which are computed from the questions:
+        // findings from now beside questions from the last read draw two moments at once.
+        // `adopt` with `null` keeps the reader's unsaved edit, which a check does not touch.
+        // An answer drawn since this was sent may have been read after it, and carries
+        // findings of its own, so this one is dropped rather than drawn over it.
+        if (landed.current !== before) return;
+        adopt(next, null, mine);
       })
       .catch(failed)
       .finally(finished);
-  }, [currentProject, detail, failed, finished]);
+  }, [adopt, currentProject, detail, failed, finished]);
 
   const resolve = useCallback(
     (questionId: string, resolution: string) => {
