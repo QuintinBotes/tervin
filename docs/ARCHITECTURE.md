@@ -2499,10 +2499,12 @@ are up, and one audit row can wait that long behind another process's lock on th
 arbiter and `resolve_request` write nothing themselves: they queue their rows on
 `tervin-app/src/recorder.rs`, one thread and one queue, which is also what keeps a request's rows in
 the order they were decided. A denial, a rule's or a person's, and a hold that ran out go to the
-agent at once. An allow waits for its own row to be *attempted*, and an approval is handed to the
-agent by the job that attempted its row. A row SQLite refuses is said and changes no answer: whether
-it should is not decided. The agent's waiter is registered, and its `held` row queued, in
-`RulesEngine::evaluate_waiting`'s callback, before the request is where anything can answer it.
+agent without waiting for any of it. That is this path's half only: other work that keeps a Tokio
+worker busy can still delay the reply. An allow waits for its own row to be *attempted*, and an
+approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said and
+changes no answer: whether it should is not decided. The agent's waiter is registered, and its
+`held` row queued, in `RulesEngine::evaluate_waiting`'s callback, before the request is where
+anything can answer it.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not

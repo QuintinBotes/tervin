@@ -342,23 +342,26 @@ mod denial_first {
         );
         drop(held);
         pressed.join().unwrap();
-        let recorded = ws.recorded();
-        assert_eq!(recorded[..3], ["requested", "held", "approved"]);
-        assert_eq!(recorded.last().unwrap(), "unanswered", "{recorded:?}");
+        assert_eq!(
+            ws.recorded(),
+            ["requested", "held", "approved", "unanswered"]
+        );
     }
 
     #[test]
-    fn an_approval_given_after_its_agent_was_let_go_is_recorded_as_unheard() {
-        let ws = Workspace::open();
-        let mut asked = ws.ask(ASKED, Some(Duration::from_millis(50)));
-        ws.answer(&mut asked, Duration::from_secs(10)).unwrap();
+    fn an_answer_given_after_its_agent_was_let_go_is_recorded_as_unheard() {
+        for (outcome, word) in [(approve(), "approved"), (deny(), "denied")] {
+            let ws = Workspace::open();
+            let mut asked = ws.ask(ASKED, Some(Duration::from_millis(50)));
+            ws.answer(&mut asked, Duration::from_secs(10)).unwrap();
 
-        ws.press(&ws.held(), approve()).join().unwrap();
+            ws.press(&ws.held(), outcome).join().unwrap();
 
-        assert_eq!(
-            ws.recorded(),
-            ["requested", "held", "unanswered", "approved", "unanswered"]
-        );
+            assert_eq!(
+                ws.recorded(),
+                ["requested", "held", "unanswered", word, "unanswered"]
+            );
+        }
     }
 
     #[test]

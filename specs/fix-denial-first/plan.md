@@ -62,11 +62,11 @@ and a job queued is a job run.
   the request is answerable, the answer after. `recent_audit` then lists by insertion (`rowid`),
   where it listed by a clock that can be set back. Nothing deletes from `audit`.
 - **The record matches what the agent was told (#439).** The newest row for a request says what its
-  agent heard. An `approved` job wakes the agent as its last act. If nobody was there to wake, the job
-  adds an `unanswered` row that says so. If the agent was woken but its hold ran out in the same
-  instant, it left the registry after the job looked there, so its own `unanswered` row is queued
-  behind the job. Only for a request an agent was waiting on: one with a Thread, that Tervin could
-  intercept. A request the person or a trigger made has no such row.
+  agent heard. An answer's row and a hold's `unanswered` row are each queued under the registry's
+  lock, so they are queued in the order they happened: an agent still waiting when the answer was
+  queued will queue its own `unanswered` row after it if it does not hear it, and for one that had
+  already gone the answer's job adds that row itself. Only for a request an agent was waiting on: one
+  with a Thread, that Tervin could intercept. A request the person or a trigger made has no such row.
 
 ## What this costs, stated
 
@@ -133,3 +133,22 @@ failed row; a DOM test for the Audit log's line.
 7. *Failed rows above the rest broke their order.* They are a list of their own.
 8. *Accepted jobs had no owner if the thread ended.* See 1. At quit, jobs still queued after five
    seconds are said in the log.
+
+## After round 2 (`review-round2.md`, NO-GO, on the code)
+
+1. *A rule's allow after a panicked row* (introduced). `attempted` panics in turn, which is what an
+   insert that panicked did to its caller before.
+2. *An approval sent after the hold's end could still be taken by a busy worker* (pre-existing).
+   Fixed: the hold and the sender read one deadline, and a late approval is dropped.
+3. *Other work on a Tokio worker can delay a reply* (pre-existing, standing). `ARCHITECTURE.md` no
+   longer says otherwise.
+4. *A panicked approval reported as approved* (introduced). `resolve_request` waits for its own job.
+5. *An approval an agent's dropped connection never heard* (pre-existing, standing): the arbiter
+   cannot see the socket.
+6. *The expiry's sentence is wrong when the approval it lost to is still being recorded*
+   (pre-existing, standing). *A denial after the hold is the newest row*: fixed. *Two `unanswered`
+   rows for one attempt* (introduced): fixed, by the order above.
+7. *A quit between a denial and its row's queueing* (introduced). The row is queued first; the agent
+   is woken without waiting for it to be written.
+8. *A banner posted after its preference was read too late* (introduced). Read first, then looked.
+9. *The unsaved rows hidden with the log* (introduced). A command of their own.

@@ -2445,14 +2445,24 @@ pub enum HeldAnswer {
 /// window, and nothing is blocked on them.
 #[derive(Default)]
 pub struct Holds {
-    waiting: Mutex<HashMap<RequestId, tokio::sync::oneshot::Sender<HeldAnswer>>>,
+    waiting: Mutex<HashMap<RequestId, Waiter>>,
+}
+
+struct Waiter {
+    tx: tokio::sync::oneshot::Sender<HeldAnswer>,
+    /// When it stops waiting, if it does.
+    until: Option<tokio::time::Instant>,
 }
 
 impl Holds {
     /// Register interest in `id` and hand back the end that will be woken.
     ///
     /// Called from the engine's `before_held`, so before anything can answer `id`.
-    pub fn hold(&self, id: RequestId) -> tokio::sync::oneshot::Receiver<HeldAnswer> {
+    pub fn hold(
+        &self,
+        id: RequestId,
+        until: Option<tokio::time::Instant>,
+    ) -> tokio::sync::oneshot::Receiver<HeldAnswer> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let mut waiting = self.waiting.lock();
         // Drop the waiters whose agent has gone. Not housekeeping: stopping a Thread
@@ -2463,33 +2473,53 @@ impl Holds {
         //
         // Done here rather than on a timer because this is the only place that grows the
         // map, so the sweep runs exactly as often as it needs to and never otherwise.
-        waiting.retain(|_, tx| !tx.is_closed());
-        waiting.insert(id, tx);
+        waiting.retain(|_, waiter| !waiter.tx.is_closed());
+        waiting.insert(id, Waiter { tx, until });
         rx
     }
 
-    /// Wake whatever is blocked on `id`, and say whether anything still was.
-    pub fn release(&self, id: &RequestId, answer: HeldAnswer) -> bool {
-        let waiter = self.waiting.lock().remove(id);
-        waiter.is_some_and(|tx| tx.send(answer).is_ok())
+    /// Wake whatever is blocked on `id`.
+    ///
+    /// Not with an approval once its time is up, whether or not its own task has been run
+    /// to notice: a busy worker can be late to look, and would take the answer for one
+    /// that came in time.
+    pub fn release(&self, id: &RequestId, answer: HeldAnswer) {
+        let Some(waiter) = self.waiting.lock().remove(id) else {
+            return;
+        };
+        let late = waiter
+            .until
+            .is_some_and(|until| tokio::time::Instant::now() >= until);
+        if late && matches!(answer, HeldAnswer::Approved) {
+            return;
+        }
+        let _ = waiter.tx.send(answer);
     }
 
     /// Whether an agent is still blocked on `id`.
     pub fn is_waiting(&self, id: &RequestId) -> bool {
-        self.waiting
-            .lock()
-            .get(id)
-            .is_some_and(|tx| !tx.is_closed())
+        self.if_waiting(id, |waiting| waiting)
     }
 
-    /// Stop waiting on `id` without answering it.
+    /// Tell `then` whether an agent is blocked on `id`, and let none stop until it returns.
+    ///
+    /// So that the row for an answer and the row for a hold that ran out are queued in the
+    /// order they happened, and one of the two knows it is the last word (#439).
+    pub fn if_waiting<T>(&self, id: &RequestId, then: impl FnOnce(bool) -> T) -> T {
+        let waiting = self.waiting.lock();
+        then(waiting.get(id).is_some_and(|waiter| !waiter.tx.is_closed()))
+    }
+
+    /// Stop waiting on `id` without answering it, and run `then` before anyone can ask.
     ///
     /// Called by a waiter that has run out of time, so the sender is dropped rather than
     /// left in the map. Without it a long session would accumulate one entry per request
     /// that nobody got to in time, and a much later answer would try to wake a receiver
     /// that no longer exists.
-    pub fn abandon(&self, id: &RequestId) {
-        self.waiting.lock().remove(id);
+    pub fn abandon(&self, id: &RequestId, then: impl FnOnce()) {
+        let mut waiting = self.waiting.lock();
+        waiting.remove(id);
+        then();
     }
 
     /// How many agents are blocked on a person right now.
@@ -2640,12 +2670,15 @@ impl PermissionArbiter for TervinArbiter {
         };
 
         let mut woken = None;
+        // One moment, so what an answer is measured against is what this stops waiting at.
+        let mut until = None;
         // Before anything can answer it. macOS can deliver a banner's answer on another
         // thread the instant it is posted, and a person with the approval sheet already open
         // can press sooner than that: either would reach `resolve_request`, find nothing
         // waiting, and leave the agent to wait out its hold for an answer already given.
         let held = |request: &mut rules_engine::ApprovalRequest| {
-            woken = Some(self.holds.hold(request.id.clone()));
+            until = wait.and_then(|budget| tokio::time::Instant::now().checked_add(budget));
+            woken = Some(self.holds.hold(request.id.clone(), until));
             // So the surfaces that list the request can tell a person whether an answer
             // will still reach the agent. An inbox row that offered Approve on a hook
             // request whose five seconds had passed would be the untruth `Unanswered` was
@@ -2703,13 +2736,13 @@ impl PermissionArbiter for TervinArbiter {
                 // both answered in a window that is already open.
                 //
                 // Through the recorder, because the preference is a read of the database,
-                // and not if that kept it until the agent had gone.
+                // and looked up first: the agent may have gone by the time it is read.
                 let holds = Arc::clone(&self.holds);
                 let asked = request.clone();
                 self.recorder.queue(move |rows| {
                     use crate::macos::notify;
-                    if holds.is_waiting(&asked.id)
-                        && notify::should_notify_approval(notification_prefs_in(&rows.store))
+                    if notify::should_notify_approval(notification_prefs_in(&rows.store))
+                        && holds.is_waiting(&asked.id)
                     {
                         let _ = notify::post(&notify::approval::banner(&asked));
                     }
@@ -2721,11 +2754,10 @@ impl PermissionArbiter for TervinArbiter {
                 // and a person may go and read the diff before answering.
                 //
                 // The receiver's own error is the sender dropped without a value, which
-                // `Holds` only does when the whole registry goes: no answer, because it
-                // is one.
+                // `Holds` does with an approval that came too late: no answer.
                 let answer = async { woken?.await.ok() };
-                let answer = match wait {
-                    Some(budget) => tokio::time::timeout(budget, answer).await.ok().flatten(),
+                let answer = match until {
+                    Some(until) => tokio::time::timeout_at(until, answer).await.ok().flatten(),
                     None => answer.await,
                 };
 
@@ -2734,10 +2766,6 @@ impl PermissionArbiter for TervinArbiter {
                     Some(HeldAnswer::Approved) => ArbiterDecision::Allow,
                     Some(HeldAnswer::Denied { reason }) => ArbiterDecision::Deny { reason },
                     None => {
-                        // Stop waiting, so the registry does not keep an entry per
-                        // request nobody got to. Ahead of the row, so an approval that was
-                        // recorded too late to be heard is recorded before this.
-                        self.holds.abandon(&request.id);
                         // Written here rather than beside the hold, because it is a
                         // sentence about what did *not* happen and it has to be true at
                         // the moment it is said: the request is still pending, so
@@ -2759,7 +2787,10 @@ impl PermissionArbiter for TervinArbiter {
                             detail: Some(reason.clone()),
                             ..decided("unanswered")
                         };
-                        refuse(row, Gate::EnforcedUnanswered);
+                        // Stop waiting, so the registry does not keep an entry per
+                        // request nobody got to.
+                        self.holds
+                            .abandon(&request.id, || refuse(row, Gate::EnforcedUnanswered));
                         ArbiterDecision::Unanswered { reason }
                     }
                 }
@@ -3294,19 +3325,45 @@ mod tests {
         // there — a number the fleet view is meant to be believed about.
         let holds = Holds::default();
         let abandoned = RequestId::new();
-        drop(holds.hold(abandoned.clone()));
+        drop(holds.hold(abandoned.clone(), None));
 
         // Still counted until something looks, which is honest: nothing has run.
         assert_eq!(holds.blocked(), 1);
 
         // The next hold is what looks.
         let live = RequestId::new();
-        let _kept = holds.hold(live);
+        let _kept = holds.hold(live, None);
         assert_eq!(
             holds.blocked(),
             1,
             "the dead waiter should have gone and the live one stayed"
         );
+    }
+
+    #[test]
+    fn an_approval_that_comes_after_its_hold_is_not_an_answer_however_late_the_agent_looks() {
+        // No runtime polls either end here, as none does while its worker is busy.
+        let holds = Holds::default();
+        let now = tokio::time::Instant::now();
+        let hold = |until| {
+            let id = RequestId::new();
+            let woken = holds.hold(id.clone(), Some(until));
+            (id, woken)
+        };
+
+        let (over, mut unheard) = hold(now);
+        holds.release(&over, HeldAnswer::Approved);
+        assert!(unheard.try_recv().is_err());
+
+        let (open, mut heard) = hold(now + std::time::Duration::from_secs(60));
+        holds.release(&open, HeldAnswer::Approved);
+        assert!(matches!(heard.try_recv(), Ok(HeldAnswer::Approved)));
+
+        // A refusal is never too late to be one.
+        let (over, mut refused) = hold(now);
+        let reason = String::new();
+        holds.release(&over, HeldAnswer::Denied { reason });
+        assert!(matches!(refused.try_recv(), Ok(HeldAnswer::Denied { .. })));
     }
 
     #[tokio::test]

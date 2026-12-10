@@ -87,6 +87,22 @@ pub fn audit_row(
     }
 }
 
+const LOST: &str = "a permission decision was not recorded: its job panicked";
+
+/// A queued job.
+pub struct Started(mpsc::Receiver<()>);
+
+impl Started {
+    /// Block until it has run.
+    ///
+    /// # Panics
+    ///
+    /// If it panicked, as [`Recorder::attempted`] does.
+    pub fn wait(self) {
+        self.0.recv().expect(LOST);
+    }
+}
+
 pub struct Recorder {
     jobs: mpsc::Sender<Job>,
     rows: Arc<Rows>,
@@ -125,21 +141,31 @@ impl Recorder {
     }
 
     /// Queue `job` and wait until it has run, holding no thread meanwhile.
+    ///
+    /// # Panics
+    ///
+    /// If it panicked: an allow must not go ahead on a row nothing attempted.
     pub async fn attempted(&self, job: impl FnOnce(&Rows) + Send + 'static) {
         let (done, ran) = tokio::sync::oneshot::channel();
         self.queue(move |rows| {
             job(rows);
             let _ = done.send(());
         });
-        let _ = ran.await;
+        ran.await.expect(LOST);
+    }
+
+    /// Queue `job`, and hand back what says it has run.
+    pub fn start(&self, job: impl FnOnce(&Rows) + Send + 'static) -> Started {
+        let (done, ran) = mpsc::channel();
+        self.queue(move |rows| {
+            job(rows);
+            let _ = done.send(());
+        });
+        Started(ran)
     }
 
     /// Block until everything queued so far has run, for at most `within`. Whether it has.
     pub fn settle(&self, within: Duration) -> bool {
-        let (done, ran) = mpsc::channel();
-        self.queue(move |_| {
-            let _ = done.send(());
-        });
-        ran.recv_timeout(within).is_ok()
+        self.start(|_| {}).0.recv_timeout(within).is_ok()
     }
 }
