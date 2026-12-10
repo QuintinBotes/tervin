@@ -111,6 +111,22 @@ impl Pattern {
                 .unwrap_or(false),
         }
     }
+
+    /// [`Self::matches`], for a rule that holds something back: one naming a program also
+    /// matches where only a later reading of the line runs it (#279). `rm</dev/null -rf ~`
+    /// runs `rm`, which a rule denying `rm` let past to a question.
+    fn holds_back(&self, command: &str) -> bool {
+        self.matches(command)
+            || match self {
+                Self::Program { program } => [
+                    crate::classify::expand_shells_line(command),
+                    crate::classify::expand_bash_line(command),
+                ]
+                .iter()
+                .any(|reading| reading.segments.iter().any(|s| &s.program == program)),
+                _ => false,
+            }
+    }
 }
 
 /// Whether an allow rule's pattern covers everything `action` will run.
@@ -630,7 +646,7 @@ impl RulesEngine {
         if let Some(rule) = rules
             .iter()
             .filter(|r| r.enabled && r.effect == Effect::Deny)
-            .find(|r| r.pattern.matches(action))
+            .find(|r| r.pattern.holds_back(action))
         {
             return Decision::Deny {
                 reason: rule.reason.clone(),
@@ -642,7 +658,7 @@ impl RulesEngine {
         let forced_prompt = rules
             .iter()
             .filter(|r| r.enabled && r.effect == Effect::RequireApproval)
-            .find(|r| r.pattern.matches(action))
+            .find(|r| r.pattern.holds_back(action))
             .cloned();
         drop(rules);
 
@@ -1693,6 +1709,40 @@ mod tests {
             e.evaluate("rm -rf   build", ActionKind::Command, &ctx()),
             Decision::Allow { .. }
         ));
+    }
+
+    #[test]
+    fn a_rule_that_holds_a_program_back_matches_every_reading_that_runs_it() {
+        // #279. Each line ran past a rule denying `rm` to a question, or to no question.
+        for (effect, denied) in [(Effect::Deny, true), (Effect::RequireApproval, false)] {
+            let e = engine();
+            e.add_rule(PolicyRule::new(
+                "No rm",
+                Pattern::Program {
+                    program: "rm".to_string(),
+                },
+                effect,
+            ));
+            for line in [
+                "rm x",
+                "rm</dev/null x",
+                "exec -la custom rm x",
+                "echo hi # it's\nrm x",
+                "ionice --class 3 rm x",
+            ] {
+                let decision = e.evaluate(line, ActionKind::Command, &ctx());
+                let held = match &decision {
+                    Decision::Deny { .. } => denied,
+                    Decision::RequireApproval { .. } => !denied,
+                    Decision::Allow { .. } => false,
+                };
+                assert!(held, "{effect:?} {line:?}: {decision:?}");
+            }
+            assert!(matches!(
+                e.evaluate("echo rm # rm x", ActionKind::Command, &ctx()),
+                Decision::Allow { .. }
+            ));
+        }
     }
 
     #[test]
