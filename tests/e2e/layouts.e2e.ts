@@ -1054,8 +1054,25 @@ describe("Pane layouts in the real window (spec 051)", () => {
     await browser.pause(3_000);
     for (const file of [ran, ctrlO, typed]) claim(!fs.existsSync(file), `${file} exists after Open`);
     for (const id of fresh) await waitForShell(id);
-    // Long enough for a's stored command to reach its prompt, and for anything the file
-    // named to have run if it could.
+    // Since #317 a's command is offered rather than typed: its first prompt raises a toast
+    // naming it, and only the toast's Type it puts it on the line, still with no Return.
+    // Taken at once, because the toast leaves on its own after its dwell.
+    await browser.waitUntil(
+      async () =>
+        await browser.execute((command: string) => {
+          const row = [...document.querySelectorAll('[data-testid="toast-host"] > *')].find((toast) =>
+            (toast.textContent ?? "").includes(command),
+          );
+          const type = [...(row?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+            (button) => button.textContent === "Type it",
+          );
+          type?.click();
+          return type !== undefined;
+        }, typedCommand),
+      { timeout: 20_000, timeoutMsg: `a's pane raised no offer to type \`${typedCommand}\`` },
+    );
+    // Long enough for a's typed command to reach its line, and for anything the file named
+    // to have run if it could.
     await browser.pause(3_000);
 
     // Nothing ran before Return: not the program, not the Ctrl-O line, not the typed one.
@@ -1069,7 +1086,8 @@ describe("Pane layouts in the real window (spec 051)", () => {
     const pwdB = await run(b, "t042-pwd-b", "pwd -P");
     // c: nothing typed at its prompt, so the line it runs is exactly the one sent here.
     const pwdC = await run(c, "t042-pwd-c", "pwd -P");
-    // a: its command was typed and waits; Return runs it, every space included.
+    // a: Type it put its command on the line, where it waits; Return runs it, every space
+    // included.
     await runInNamedPane(a, "");
     await waitForBlock(typedCommand);
     const written = fs.existsSync(typed) ? fs.readFileSync(typed, "utf8") : null;

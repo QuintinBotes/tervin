@@ -39,7 +39,13 @@
  * pictures under `tests/e2e/baselines/well/`. Those pictures are not compared against
  * anything and the README beside them says so.
  *
- * ## This window is hidden, and everything below follows from that
+ * ## This window was hidden, and everything below follows from that
+ *
+ * **No longer true of the e2e build since #387 (2026-12-10):** it turns WebKit's occlusion
+ * detection off, so a covered window, or the window of a locked session, stays `visible`
+ * and is served frames (62 a second, locked). The paragraphs below record the run they were
+ * measured on. The frame queue stays, because it times the work a frame does whether or not
+ * a display is painting, and `screenLocked` is still reported beside the frame count.
  *
  * `visibility()` below is the instrument, and it is one round trip, a `browser.pause` of a
  * second, and a second round trip: it starts a sampler on the real `requestAnimationFrame`,
@@ -357,8 +363,8 @@ async function visibility(): Promise<{
     state.stop = true;
     return state.frames;
   });
-  // Read from outside the window, because it is the reason the two numbers above read
-  // the way they do: WebKit paints nothing for the window of a locked session.
+  // Read from outside the window, because before #387 it was the reason the two numbers
+  // above read the way they did: WebKit painted nothing for the window of a locked session.
   return { ...before, framesInAnIdleSecond: frames, screenLocked: screenIsLocked() };
 }
 
