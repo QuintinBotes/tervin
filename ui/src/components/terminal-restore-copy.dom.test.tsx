@@ -29,7 +29,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { beginPaneMove } from "../lib/panemove";
 import { leaf, serialise, splitPane } from "../lib/panes";
-import { SESSION_VERSION } from "../lib/session";
+import { buildSnapshot, SESSION_VERSION } from "../lib/session";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
 import { checkpointSerialiser, TerminalPane } from "./TerminalPane";
 
@@ -776,6 +776,11 @@ describe("A saved program that can start an agent", () => {
     arrange();
     const { config } = await restoreOne({ program: "/opt/bin/mystery", args: ["x"] });
     expect(config.program ?? null).toBeNull();
+    // Only until the host can say: the next restart asks again, rather than never running it.
+    expect(buildSnapshot(useWorkspace.getState(), "").panes[0]).toMatchObject({
+      program: "/opt/bin/mystery",
+      args: ["x"],
+    });
   });
 
   it("is_named_by_the_resume_and_not_twice_where_the_session_was_seen", async () => {

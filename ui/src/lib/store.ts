@@ -438,6 +438,8 @@ export interface Pane {
    */
   heldCommand?: HeldCommand;
   offerHeld?: boolean;
+  /** Held only because the host could not say what it is, so the next restore asks again. */
+  heldUnknown?: boolean;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -5857,7 +5859,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         created.push(pane);
         return pane.id;
       },
-      (command) => !Array.isArray(agents) || startsAgent(command, agents),
+      (command) => (Array.isArray(agents) ? startsAgent(command, agents) : null),
     );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
     if (plan.tabs.length === 0) return false;
@@ -5881,6 +5883,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ...(planned.agentSession ? { restoredAgent: planned.agentSession } : {}),
         ...(planned.heldCommand ? { heldCommand: planned.heldCommand } : {}),
         ...(planned.offerHeld ? { offerHeld: true } : {}),
+        ...(planned.heldUnknown ? { heldUnknown: true } : {}),
       };
     }
 
