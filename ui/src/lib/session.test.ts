@@ -630,6 +630,12 @@ describe("startsAgent", () => {
     ["env", "X=1", "claude"],
     ["/usr/bin/env", "-Sclaude", "-p", "status"],
     ["env", "-vSclaude -p status"],
+    // `env -S` reads `\\_` as a separator, and has other escapes: held whatever it spells (#484).
+    ["/usr/bin/env", "-Sclaude\\_-p\\_status"],
+    ["env", "-i", "-S", "\\_cla\\ude"],
+    ["sh", "-c", "exec env '-Sclaude\\_-p'"],
+    ["genv", "--split-string=env\\_x"],
+    ["env", "-u", "HOME", "-C", "/a dir", "--sp", "a\\_b"],
     ["npx", "-y", "@openai/codex@latest", "exec", "x"],
     ["npx", "@google/gemini-cli"],
     ["sudo", "-u", "me", "timeout", "5", "codex"],
@@ -659,8 +665,19 @@ describe("startsAgent", () => {
     ["vim", "/Users/me/.claude/settings.json"],
     ["tail", "-f", "claudette.log"],
     ["tmux", "new-session", "-A", "-s", "work"],
+    ["/usr/bin/env", "/usr/bin/printf", "%s\\n", "ready"],
+    // What follows the program is the program's.
+    ["/usr/bin/env", "/usr/bin/printf", "%s\\n", "--status", "-S", "--split-string=x"],
   ])("is false of %s %s %s %s %s %s", (...command) => {
     expect(starts(...(command as [string, ...string[]]))).toBe(false);
+  });
+});
+
+describe("startsAgent of an agent the person calls ssh", () => {
+  it("holds it, and still reads only the words ssh runs for an agent called anything else", () => {
+    const ssh = { program: "/opt/agents/ssh", args: [] };
+    expect(startsAgent(ssh, ["ssh"])).toBe(true);
+    expect(startsAgent({ ...ssh, program: "/opt/claude/ssh" }, ["claude"])).toBe(false);
   });
 });
 

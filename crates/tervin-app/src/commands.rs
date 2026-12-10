@@ -3511,10 +3511,21 @@ pub fn model_selection_by_runtime(
 
 /// Every agent program Tervin ships an integration for, and every one a profile names.
 ///
-/// What the file says now as well as what was loaded, which can be older than it. A file that
-/// cannot be read adds nothing: an agent only it names is not told from another program.
+/// What the file says now as well as what was loaded, which can be older than it. Empty, which
+/// the window takes for no answer and holds every saved program, where the file is there and
+/// cannot be read: an agent only it names could not be told from another program (#484).
 fn agent_programs_for_restore(profiles: &[AgentProfile], file: &Path) -> Vec<String> {
-    let on_disk = ProfileConfig::read(file).map_or_else(|_| Vec::new(), |config| config.profiles);
+    let on_disk = match ProfileConfig::read(file) {
+        Ok(config) => config.profiles,
+        // Asked of the link itself, so one whose target is away is not a file nobody wrote.
+        Err(_)
+            if std::fs::symlink_metadata(file)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            Vec::new()
+        }
+        Err(_) => return Vec::new(),
+    };
     let own = profiles
         .iter()
         .chain(&on_disk)
@@ -13059,9 +13070,12 @@ mod tests {
         let on_disk = agent_programs_for_restore(&[], &file);
         assert!(has(&on_disk, "Review Assistant"), "{on_disk:?}");
 
-        // One that cannot be read leaves what Tervin ships, so ssh and a shell still run.
+        // One that cannot be read is no answer at all (#484), and so is a link to nowhere.
         std::fs::write(&file, "[[profile]\nid = ").unwrap();
-        assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
+        assert!(agent_programs_for_restore(&[], &file).is_empty());
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("away"), &file).unwrap();
+        assert!(agent_programs_for_restore(&[], &file).is_empty());
     }
 
     #[test]

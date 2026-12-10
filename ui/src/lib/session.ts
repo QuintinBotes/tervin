@@ -555,6 +555,13 @@ function sshCommandWords(args: string[]): string[] {
 }
 
 /**
+ * An `env` whose own options split a string. They end at the first word that is neither an
+ * option nor the operand of one; what follows is the program's.
+ */
+const ENV_SPLIT =
+  /(^|[^\w.-])[gG]?[eE][nN][vV](\s+(-[\w\\]*[uCPa]\s+[^\n]*?|--[uca][a-z0-9]*\s+[^\n]*?|-\S*))*?\s+-([\w\\]*S|-s(p[-a-z]*)?(=|\s|$))/;
+
+/**
  * Whether running this command can start one of `agents`, the program names the host gave
  * (#434).
  *
@@ -566,7 +573,12 @@ function sshCommandWords(args: string[]): string[] {
  */
 export function startsAgent({ program, args }: HeldCommand, agents: string[]): boolean {
   const names = agents.map((name) => name.toLowerCase());
+  // `env -S` splits and unescapes a word in a way of its own, so one with an escape is held
+  // unread (#484).
+  const all = [program, ...args].join("\n").replace(/["']/g, "");
+  if (all.includes("\\") && ENV_SPLIT.test(all)) return true;
   const file = (word: string) => word.slice(word.lastIndexOf("/") + 1).toLowerCase();
+  if (names.includes(file(program))) return true;
   const words = file(program) === "ssh" ? sshCommandWords(args) : [program, ...args];
   return words.some((word) => {
     const plain = word.replace(/["'\\]/g, "").toLowerCase();
