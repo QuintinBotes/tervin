@@ -114,6 +114,7 @@ export function RulesSection() {
   const s = useWorkspace();
   const [rules, setRules] = useState<api.PolicyRule[]>([]);
   const [audit, setAudit] = useState<api.AuditRecord[]>([]);
+  const [unsaved, setUnsaved] = useState<api.AuditRecord[]>([]);
   /**
    * Why a list below is empty, when the reason is that it was never read.
    *
@@ -138,10 +139,10 @@ export function RulesSection() {
       .auditRecent(60)
       .then(setAudit)
       .catch((e) => setUnread((u) => ({ ...u, audit: describeError(e) })));
+    // Read from the host's memory, so only the bridge itself can fail it, and then the two
+    // reads above say so.
+    void api.auditUnrecorded().then(setUnsaved, () => {});
   }, []);
-
-  const saved = audit.filter((r) => !r.unrecorded);
-  const unsaved = audit.filter((r) => r.unrecorded);
 
   return (
     <div className="tv flex min-w-0 flex-col">
@@ -231,7 +232,8 @@ export function RulesSection() {
             <div className="border-b" data-testid="audit-unsaved">
               <div className="px-4 py-1 text-xs text-foreground">
                 Tervin could not save these to the audit log. What was decided still stood, and
-                this list goes when Tervin quits. {unsaved[0]?.unrecorded}
+                this list goes when Tervin quits.{" "}
+                {[...new Set(unsaved.map((r) => r.unrecorded))].join(" ")}
               </div>
               {unsaved.map((r) => (
                 <AuditRow key={r.id} row={r} />
@@ -251,7 +253,7 @@ export function RulesSection() {
               something and when a rule decides about it.
             </div>
           ) : (
-            saved.map((r) => <AuditRow key={r.id} row={r} />)
+            audit.map((r) => <AuditRow key={r.id} row={r} />)
           )}
         </div>
       </Group>

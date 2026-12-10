@@ -1205,6 +1205,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::rules_add,
             commands::rules_remove,
             commands::audit_recent,
+            commands::audit_unrecorded,
             // agents
             commands::agents_overview,
             commands::runtime_read_models,

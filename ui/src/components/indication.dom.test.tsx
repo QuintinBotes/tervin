@@ -447,9 +447,9 @@ describe("Tervin Rules in Settings", () => {
     expect(view.getByTestId("audit-unread").textContent).toContain("could not read the audit log");
   });
 
-  it("a_decision_that_could_not_be_saved_is_said_and_listed_apart_from_the_log", async () => {
-    // #441. Not among the saved rows: where it belongs among them is not known.
-    const row = (id: string, decision: string, unrecorded: string | null) => ({
+  it("a_decision_that_could_not_be_saved_is_said_even_when_the_log_cannot_be_read", async () => {
+    // #441. Said whether or not the log can be read: what kept it out may keep it shut.
+    const row = (id: string, decision: string, unrecorded: string) => ({
       id,
       ts: "2026-12-10T10:00:00Z",
       thread_id: null,
@@ -464,8 +464,8 @@ describe("Tervin Rules in Settings", () => {
       unrecorded,
     });
     vi.spyOn(api, "rulesList").mockResolvedValue([]);
-    vi.spyOn(api, "auditRecent").mockResolvedValue([
-      row("saved", "denied", null),
+    vi.spyOn(api, "auditRecent").mockRejectedValue(new Error("no such table"));
+    vi.spyOn(api, "auditUnrecorded").mockResolvedValue([
       row("lost", "allowed", "database is locked"),
     ]);
 
@@ -475,8 +475,7 @@ describe("Tervin Rules in Settings", () => {
     expect(said).toContain("could not save these");
     expect(said).toContain("database is locked");
     expect(said).toContain("rm -rf lost");
-    expect(said).not.toContain("rm -rf saved");
-    expect(view.container.textContent).toContain("rm -rf saved");
+    expect(view.getByTestId("audit-unread").textContent).toContain("no such table");
   });
 
   it("says_nothing_about_a_read_that_worked", async () => {

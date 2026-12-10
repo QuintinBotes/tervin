@@ -3465,6 +3465,15 @@ pub async fn audit_recent(
     .await
 }
 
+/// The permission decisions [`audit_recent`] should list and SQLite would not take (#441).
+///
+/// Its own command because whatever kept them out may keep the log from being read, and
+/// because where one belongs among the rows that were written is not known.
+#[tauri::command]
+pub fn audit_unrecorded(state: State<'_, Arc<AppState>>) -> Vec<block_engine::AuditRecord> {
+    state.recorder.rows().unrecorded()
+}
+
 // ============================================================ agents
 
 /// What the user configured, read from disk and nothing else.
