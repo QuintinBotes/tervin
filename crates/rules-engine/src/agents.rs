@@ -21,10 +21,11 @@ struct AgentCli {
 }
 
 enum Prompt {
-    /// Any word that is no option or option's value is one, and so is a word beginning with one
-    /// of these, whose prompt is attached to it or on standard input.
+    /// Any word that is no option or option's value is one, and so is an option beginning with
+    /// one of these, whose prompt is attached to it or on standard input.
     AnyWord(&'static [&'static str]),
-    /// The CLI's plain words are files or a directory: only a word beginning with one of these.
+    /// The CLI's plain words are files or a directory: only one of these words, or an
+    /// option beginning with one.
     Only(&'static [&'static str]),
 }
 
@@ -81,7 +82,7 @@ const AGENT_CLIS: [AgentCli; 9] = [
             "-r",
             "-w",
         ],
-        prompt: Prompt::AnyWord(&["-p", "--print"]),
+        prompt: Prompt::AnyWord(&["-p", "--print", "--cloud="]),
     },
     AgentCli {
         program: "codex",
@@ -147,6 +148,7 @@ const AGENT_CLIS: [AgentCli; 9] = [
         values: &[
             "--approval-mode",
             "--config",
+            "--effort",
             "--model",
             "--permission-profile",
             "--preset",
@@ -243,6 +245,10 @@ fn plain(word: &str) -> bool {
 /// (`claude < notes.md`), so `claude > log` asks too: a quoted `'> x'` looks the same here.
 pub(crate) fn starts_with_a_prompt(seg: &Segment) -> bool {
     let args: Vec<&str> = seg.args.iter().map(String::as_str).collect();
+    // `codex exec --help` prints and exits, whatever the first word is.
+    if matches!(args.as_slice(), [first, "--help" | "-h", ..] if !first.starts_with('-')) {
+        return false;
+    }
     if seg.name == "tervin" {
         return args.starts_with(&["route", "run"]);
     }
@@ -257,15 +263,19 @@ pub(crate) fn starts_with_a_prompt(seg: &Segment) -> bool {
     if seg.piped_from_previous || seg.continues_from_input {
         return true;
     }
-    // `codex resume <session> [PROMPT]`: with one word after it at most, no prompt is given.
+    // `codex resume [session] [PROMPT]`: with one word after it at most, there is no prompt.
     if cli.program == "codex" {
         match args.as_slice() {
-            ["resume" | "fork"] | ["resume" | "fork", "--last"] => return false,
-            ["resume" | "fork", session] if plain(session) => return false,
+            ["resume" | "fork"] => return false,
+            ["resume" | "fork", one] if one.starts_with('-') || plain(one) => return false,
             _ => {}
         }
     }
-    let begins = |word: &str, with: &[&str]| with.iter().any(|w| word.starts_with(w));
+    // An option may have its value attached; `run` is a word of its own (`opencode runtime`).
+    let begins = |word: &str, with: &[&str]| {
+        with.iter()
+            .any(|w| word == *w || (w.starts_with('-') && word.starts_with(w)))
+    };
     let mut words = args.iter().peekable();
     while let Some(word) = words.next() {
         let asks = match cli.prompt {

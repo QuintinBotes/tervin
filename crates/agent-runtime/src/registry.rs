@@ -862,8 +862,11 @@ mod tests {
         binaries.extend(["claude", "codex", crate::muse::BINARY].map(String::from));
         for binary in binaries {
             let line = format!("echo 'fix it' | {binary}");
-            assert!(
-                rules_engine::classify(&line, "/tmp").requires_confirmation(),
+            assert_eq!(
+                rules_engine::classify(&line, "/tmp")
+                    .matched_rule
+                    .as_deref(),
+                Some("agent.prompt"),
                 "`{line}` is not asked about: name `{binary}` in rules-engine's agents.rs"
             );
         }

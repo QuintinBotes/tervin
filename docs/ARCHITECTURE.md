@@ -846,9 +846,10 @@ and only for a caller that observed both the directory and the absence of `GIT_D
 starts one with a prompt (`claude -p '…'`, `codex exec '…'`, `tervin route run '…'`, anything piped
 in) is High: the agent it starts runs under its own permissions, so otherwise one agent could hand
 another a prompt with nobody asked. An interactive start with no prompt stays as it was, and so do
-the subcommands that start no run. The crate knows no runtime, so the table is its own, and
-`a_prompt_piped_into_any_agent_named_here_is_asked_about` in `agent-runtime` fails when the registry
-gains a CLI it does not name. An ACP agent added in `agents.toml` is not in it.
+the subcommands that start no run; a form the table does not know asks. The crate knows no runtime,
+so the table is its own, and `a_prompt_piped_into_any_agent_named_here_is_asked_about` in
+`agent-runtime` fails when a generic or built-in ACP agent is added that it does not name. An ACP
+agent added in `agents.toml` is not in it.
 
 ### A level cannot say where a command is pointed
 
