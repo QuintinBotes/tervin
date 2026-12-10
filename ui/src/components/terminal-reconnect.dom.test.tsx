@@ -183,15 +183,6 @@ describe("A remote pane whose session ends", () => {
     expect(spawns[1]?.cwd).toBe("/fixture");
   });
 
-  it("offers_reconnect_where_the_program_could_not_be_started_at_all", async () => {
-    // #486: a pane is remote before its first spawn answers, and this one never does.
-    vi.mocked(api.ptySpawn).mockRejectedValueOnce(new Error("no such file"));
-    const { findByRole } = render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
-    fireEvent.click(await findByRole("button", { name: "Reconnect" }));
-    await waitFor(() => expect(spawns).toHaveLength(1));
-    expect(spawns[0]).toMatchObject({ program: "ssh", args: ["-t", "prod"] });
-  });
-
   it("stops_saying_disconnected_once_a_session_is_running_again", async () => {
     const { container, getByRole } = await openPane();
     await endSession(255);

@@ -4359,8 +4359,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // The request has been answered, badly. Left as "Connecting" the pane would
         // wait for something that is not coming.
         setPaneConnecting(paneId, false);
-        // A remote pane's Reconnect is drawn on one that ended.
-        if (useWorkspace.getState().panes[paneId]?.remote) markPaneExited(paneId, null);
         term.writeln(`\x1b[31mCould not start a shell: ${String(e)}\x1b[0m`);
       });
     };
