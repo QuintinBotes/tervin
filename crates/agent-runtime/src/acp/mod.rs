@@ -1222,14 +1222,14 @@ impl Conn {
 
     /// Answer a request the agent made.
     /// Returns whether the answer reached the pipe.
-    async fn respond(&self, id: u64, result: Value) -> bool {
+    async fn respond(&self, id: Value, result: Value) -> bool {
         self.write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
             .await
             .is_ok()
     }
 
     /// Refuse a request the agent made, with a reason it can act on.
-    async fn respond_error(&self, id: u64, code: i64, message: impl Into<String>) {
+    async fn respond_error(&self, id: Value, code: i64, message: impl Into<String>) {
         let message = message.into();
         let _ = self
             .write(&json!({
@@ -1640,6 +1640,11 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     MAX_LINE_BYTES / (1024 * 1024)
                 ),
             );
+            // Told, or an agent that asked for something waits for good (#448).
+            if let Some(id) = protocol::request_id(&buf) {
+                conn.respond_error(id, ERR_REFUSED, "That request is too long to read.")
+                    .await;
+            }
             continue;
         }
 
@@ -1757,7 +1762,7 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
 }
 
 /// Answer a request the agent made of Tervin.
-async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value) {
+async fn handle_request(conn: Arc<Conn>, id: Value, method: String, params: Value) {
     match method.as_str() {
         client_method::REQUEST_PERMISSION => handle_permission(conn, id, params).await,
         // Before the gate and any filesystem call, as `handle_terminal_create` refuses.
@@ -1784,7 +1789,7 @@ async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value)
 // ---------------------------------------------------------------- permissions
 
 /// The gate. This is the method that makes ACP worth adopting.
-async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     conn.shared.permission_asks.fetch_add(1, Ordering::SeqCst);
 
     let Some(request) = parse_permission_request(&params) else {
@@ -2117,7 +2122,7 @@ fn not_regular(path: &Path, done: &str) -> String {
     )
 }
 
-async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
             .await;
@@ -2217,7 +2222,7 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     conn.respond(id, json!({ "content": content })).await;
 }
 
-async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
             .await;
@@ -2333,7 +2338,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
 
 // ------------------------------------------------------------------ terminals
 
-async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
     // Before the gate: no answer to it could make a host process contained.
     if conn.shared.contained {
         conn.respond_error(id, ERR_REFUSED, CONTAINED_TERMINAL)
@@ -2692,7 +2697,7 @@ fn exit_status_json(info: Option<ExitInfo>) -> Value {
     }
 }
 
-async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_output(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
@@ -2718,7 +2723,7 @@ async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
     .await;
 }
 
-async fn handle_terminal_wait(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_wait(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
@@ -2740,7 +2745,7 @@ async fn handle_terminal_wait(conn: Arc<Conn>, id: u64, params: Value) {
     conn.respond(id, exit_status_json(info)).await;
 }
 
-async fn handle_terminal_kill(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_kill(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
@@ -2752,7 +2757,7 @@ async fn handle_terminal_kill(conn: Arc<Conn>, id: u64, params: Value) {
     conn.respond(id, Value::Null).await;
 }
 
-async fn handle_terminal_release(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_release(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((terminal_id, terminal)) = terminal_of(&conn, &params) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
