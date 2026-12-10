@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   CAPTURE_NOTICE_FILE,
   MISSING_FRAME_SUFFIX,
@@ -23,9 +23,17 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-/** A directory that goes away with the machine rather than with this file. */
+const scratch: string[] = [];
+
+afterEach(() => {
+  while (scratch.length > 0) fs.rmSync(scratch.pop()!, { recursive: true, force: true });
+});
+
+/** Removed after the case that asked for it, so runs do not pile up in `$TMPDIR` (#400). */
 function tempDir(name: string): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `tervin-shots-${name}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tervin-shots-${name}-`));
+  scratch.push(dir);
+  return dir;
 }
 
 /**
