@@ -272,6 +272,13 @@ describe("The permission gate", () => {
     // the call, so the answer given here is the answer that happens.
     expect(await $('[data-testid="approval-gate"]').getText()).toBe("can be stopped");
 
+    // The Thread's worktree is a long path with no space in it, and it stays inside the card.
+    const wider = await browser.execute(() => {
+      const body = document.querySelector('[data-testid="approval-sheet-card"] .overflow-auto')!;
+      return body.scrollWidth - body.clientWidth;
+    });
+    expect(wider).toBe(0);
+
     await $('[data-testid="approval-approve-workspace"]').click();
     await sheet.waitForDisplayed({
       reverse: true,

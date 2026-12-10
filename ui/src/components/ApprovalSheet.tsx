@@ -76,8 +76,14 @@ export const NOT_CONFIRMED: Record<string, string> = {
  * tooltip-naming-a-different-action defect, and the only reliable way to keep the two
  * together is to give them one source for the word.
  */
-/** The definition list every fact on the sheet is drawn in: a word, then what it says. */
-const FACTS = "grid grid-cols-[118px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs";
+/**
+ * The definition list every fact on the sheet is drawn in: a word, then what it says.
+ *
+ * Broken anywhere: a worktree's path has no space in it, and one wider than the card gave the
+ * card a scrollbar that moved the answers when it came.
+ */
+const FACTS =
+  "grid grid-cols-[118px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs [overflow-wrap:anywhere]";
 
 const WHERE: Record<"inspector" | "queue", string> = {
   inspector: t("approval.where.inspector"),
