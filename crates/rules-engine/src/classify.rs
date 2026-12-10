@@ -1870,15 +1870,13 @@ fn expand_one(
             }
         }
         "gh" => {
-            let [command, verb] = gh_command(&args);
-            // What follows `api` is a path, often with a variable in it.
-            let verb = verb.filter(|_| command != Some("api"));
             let expands = |w: &str| w.contains(['$', '{', '*', '?', '[', '`']);
-            if command.into_iter().chain(verb).any(expands) {
+            let read =
+                gh_command(&args).is_ok_and(|words| !words.into_iter().flatten().any(expands));
+            if !read {
                 unread(
                     out,
-                    "Runs a `gh` command whose name the shell expands and Tervin does not."
-                        .to_string(),
+                    "Runs a `gh` command whose name Tervin could not read.".to_string(),
                 );
             }
         }
@@ -3059,23 +3057,40 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     out
 }
 
-/// The first two words `gh` takes for its command: its options removed, and `-R`'s value, the
-/// only one a command may stand behind.
-fn gh_command(args: &[String]) -> [Option<&str>; 2] {
+/// The command `gh` runs, and its verb where a rule reads one. `Err` where an option Tervin
+/// cannot place stands before either: `gh pr --comment done close 1` closes, because `done`
+/// is the option's. `-R` is the one written there, and an `=` keeps a value in its own word.
+fn gh_command(args: &[String]) -> Result<[Option<&str>; 2], ()> {
     let mut words = args.iter().map(String::as_str);
-    let mut next = || loop {
-        match words.next()? {
-            "-R" | "--repo" => drop(words.next()),
-            option if option.starts_with('-') => {}
-            word => return Some(word),
+    let mut found = [None, None];
+    for at in 0..found.len() {
+        if at == 1 && !matches!(found[0], Some("pr" | "release" | "repo")) {
+            break;
         }
-    };
-    [next(), next()]
+        let mut placed = true;
+        while let Some(word) = words.next() {
+            match word {
+                "-R" | "--repo" => drop(words.next()),
+                option if option.starts_with('-') => {
+                    placed &= option.starts_with("--") && option.contains('=');
+                }
+                _ if placed => {
+                    found[at] = Some(word);
+                    break;
+                }
+                _ => return Err(()),
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// What a `gh` command changes on GitHub (#280).
 fn github(seg: &Segment) -> Option<Finding> {
-    let (level, reason) = match gh_command(&seg.args) {
+    if matches!(seg.args.as_slice(), [.., help] if seg.args.len() == 3 && help == "--help") {
+        return None;
+    }
+    let (level, reason) = match gh_command(&seg.args).ok()? {
         [Some("pr"), Some("merge")] => (RiskLevel::High, "Merges a pull request on GitHub."),
         [Some("pr"), Some("close")] => (RiskLevel::High, "Closes a pull request on GitHub."),
         [Some("release"), Some("delete")] => (RiskLevel::High, "Deletes a release on GitHub."),
@@ -3100,10 +3115,16 @@ fn github(seg: &Segment) -> Option<Finding> {
 /// so one of those is read by its query, and one whose query is elsewhere is taken to write.
 fn gh_api_writes(args: &[String]) -> bool {
     let (mut method, mut fields, mut body, mut endpoint) = (None, Vec::new(), false, None);
-    let mut words = args.iter().map(String::as_str).skip_while(|a| *a != "api");
-    words.next();
+    let mut words = args.iter().map(String::as_str);
+    let (mut named, mut options) = (false, true);
     while let Some(word) = words.next() {
-        let (option, attached) = if let Some(long) = word.strip_prefix("--") {
+        let (option, attached) = if !options {
+            endpoint = endpoint.or(Some(word));
+            continue;
+        } else if word == "--" {
+            options = false;
+            continue;
+        } else if let Some(long) = word.strip_prefix("--") {
             match long.split_once('=') {
                 Some((option, value)) => (option, Some(value)),
                 None => (long, None),
@@ -3113,10 +3134,16 @@ fn gh_api_writes(args: &[String]) -> bool {
             let cluster = cluster.trim_start_matches('i');
             let width = cluster.chars().next().map_or(0, char::len_utf8);
             let (option, value) = cluster.split_at(width);
-            let value = value.strip_prefix('=').unwrap_or(value);
+            let value = match value.strip_prefix('=') {
+                Some(after) if !after.is_empty() => after,
+                _ => value,
+            };
             (option, Some(value).filter(|v| !v.is_empty()))
         } else {
-            endpoint = endpoint.or(Some(word));
+            // The first is `api` itself.
+            if std::mem::replace(&mut named, true) {
+                endpoint = endpoint.or(Some(word));
+            }
             continue;
         };
         let mut value = || attached.or_else(|| words.next()).unwrap_or_default();
@@ -3129,11 +3156,17 @@ fn gh_api_writes(args: &[String]) -> bool {
             _ => {}
         }
     }
-    if endpoint.is_some_and(|e| e.ends_with("graphql")) {
-        let query = fields.iter().find_map(|f| f.strip_prefix("query="));
+    if endpoint == Some("graphql") {
         return body
-            || query.is_some_and(|q| {
-                q.starts_with(['@', '$']) || q.to_ascii_lowercase().contains("mutation")
+            || fields.iter().any(|field| match field.split_once('=') {
+                Some(("query", query)) => {
+                    query.trim_start().starts_with(['@', '$'])
+                        || query
+                            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                            .any(|word| word == "mutation")
+                }
+                Some((name, _)) => name.contains('$'),
+                None => true,
             });
     }
     match method {
@@ -5314,6 +5347,14 @@ mod tests {
                 RiskLevel::High,
             ),
             ("gh api graphql -F query=@q.graphql", RiskLevel::High),
+            // Review round 1.
+            ("gh pr --comment done close 1", RiskLevel::High),
+            ("gh --method=DELETE api repos/o/graphql", RiskLevel::High),
+            ("gh -X DELETE api repos/o/r", RiskLevel::High),
+            ("gh api -X DELETE repos/o/graphql", RiskLevel::High),
+            ("gh api graphql -F \"$field\"", RiskLevel::High),
+            ("gh api -t= -ftext=x markdown", RiskLevel::High),
+            ("gh pr merge -b --help", RiskLevel::High),
             (
                 "gh api -X GET x --template -XPOST --method PUT",
                 RiskLevel::High,

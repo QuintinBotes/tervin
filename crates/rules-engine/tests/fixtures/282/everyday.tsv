@@ -135,3 +135,13 @@
 0	gh api notifications --cache 1h
 0	gh alias list
 0	gh api "$url"
+0	gh pr merge --help
+0	gh repo delete --help
+0	gh pr --help
+0	gh browse --no-browser "$path"
+0	gh api graphql -f 'query={__schema{mutationType{name}}}'
+0	gh --method=GET api search/issues -f q=bug
+0	gh api -- -XPOST
+0	gh api graphql --paginate -f owner="$o" -f query='query($owner:String!){a}'
+0	gh pr list -R o/r
+0	gh --help
