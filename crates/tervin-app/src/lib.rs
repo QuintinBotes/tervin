@@ -42,6 +42,7 @@ pub mod origin;
 pub mod pane_agents;
 pub mod ports;
 pub mod preview;
+pub mod proofmesh;
 pub mod providers;
 pub mod quick;
 pub mod recorder;
@@ -1386,7 +1387,7 @@ pub fn run() -> anyhow::Result<()> {
             window::reopened(app, visible);
         }
         // The children this process started and nothing else will reap. `ssh -N` is
-        // the only one: PTYs die with their session, the daemon is deliberately
+        // the first: PTYs die with their session, the daemon is deliberately
         // outlived, and a forward is neither — it is a tunnel the user asked this
         // window for, and a window that is gone can no longer be asked to stop it.
         // Here rather than in a `Drop` because the registry is process-global and the
@@ -1396,6 +1397,9 @@ pub fn run() -> anyhow::Result<()> {
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");
             }
+            // The other: a `proofmesh mcp` ends at the end of its stdin, which this
+            // process dying is, unless it is too busy to read.
+            link_state.proofmesh.stop_all();
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
             drop(link_state.keep_awake.lock().take());
