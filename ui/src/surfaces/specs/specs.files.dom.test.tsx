@@ -148,6 +148,54 @@ afterEach(() => {
   cleanup();
 });
 
+const FEATURE = summary({
+  id: "speckit:002-payments",
+  slug: "002-payments",
+  title: "Payments",
+  open_questions: 1,
+  criteria_total: 2,
+  criteria_met: 0,
+  speckit: { status: "Draft", plan: false, tasks: true, checklists: false },
+});
+
+describe("a spec-kit feature in the list", () => {
+  it("draws_its_path_and_what_its_directory_is_missing", async () => {
+    const { container } = await mount([summary(), FEATURE]);
+    const row = container.querySelector('[data-testid="spec-row-002-payments"]')!;
+    for (const said of ["spec-kit", "specs/002-payments/spec.md", "Draft", "0 of 2 criteria met", "1 open question", "no plan yet"]) {
+      expect(row.textContent).toContain(said);
+    }
+    expect(row.textContent).not.toContain("no tasks yet");
+  });
+
+  it("can_be_read_and_offers_nothing_that_would_write_it", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({
+        summary: FEATURE,
+        text: "# Feature Specification: Payments",
+        questions: [
+          { id: "marker-0", text: "How often?", resolution: null, resolved_at: null },
+          { id: "marker-1", text: "Which card?", resolution: "Either.", resolved_at: null },
+        ],
+        findings: [{ kind: "template", message: "Template not filled in.", blocks_approval: false }],
+      }),
+    );
+    const { container } = await mount([FEATURE]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    const panel = container.querySelector('[data-testid="feature-detail"]')!;
+    expect(panel.textContent).toContain("Template not filled in.");
+    expect(panel.textContent).toContain("Resolved: Either.");
+    expect(panel.querySelector("pre")!.textContent).toBe("# Feature Specification: Payments");
+    expect(panel.querySelectorAll("textarea, input")).toHaveLength(0);
+    expect(container.querySelector('[data-testid="spec-approve"]')).toBeNull();
+    expect([...panel.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Check the file again",
+    ]);
+  });
+});
+
 describe("the spec files a project holds", () => {
   it("shows_the_lines_the_parser_could_not_classify_rather_than_leaving_them_out", async () => {
     // Section 6's clause for this surface. The file is somebody's own document and the

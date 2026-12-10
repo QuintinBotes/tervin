@@ -1695,9 +1695,10 @@ the link checks and the size bound stay with the caller that composes the path, 
 `spec_file.rs`. A line that starts like a task line and is not one is counted apart from the rest
 of `raw`, because "1 line not imported" is the number a person acts on, and a T-id written twice
 is counted there too rather than imported twice. A feature is keyed by its directory name, never
-its number, because two directories may share one. No production route reads it yet: the listing,
-the import and the board table spec 001 planned over it did not converge in review and were taken
-out of that build (`specs/001-factory-pipeline/review-gate.md`).
+its number, because two directories may share one. `crates/tervin-app/src/speckit.rs` is the caller:
+it lists the features beside Tervin's own Specs, under the id `speckit:<directory>`, opening each
+directory below the project by descriptor with no link followed. A feature has no board row, and
+every command that writes a Spec refuses that id.
 
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
 do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`

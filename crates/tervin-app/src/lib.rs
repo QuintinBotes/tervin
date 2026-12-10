@@ -46,6 +46,7 @@ pub mod proofmesh;
 pub mod providers;
 pub mod quick;
 pub mod route_cli;
+pub mod speckit;
 pub mod state;
 pub mod system_load;
 pub mod tasks;

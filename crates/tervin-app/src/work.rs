@@ -466,6 +466,9 @@ pub struct SpecSummary {
     pub approved_hash: Option<String>,
     pub updated_at: Timestamp,
     pub approved_at: Option<Timestamp>,
+    /// What spec-kit's directory holds, for a Spec that is one of its features and not a
+    /// file under `.tervin/specs/`. Such a Spec has no board row and nothing writes it.
+    pub speckit: Option<crate::speckit::Facts>,
 }
 
 /// One acceptance criterion, as the checklist item the file holds.
@@ -1137,7 +1140,12 @@ pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Res
 pub async fn spec_list(state: State<'_, Arc<AppState>>) -> Result<Vec<SpecSummary>> {
     let board = state.work.clone();
     let root = state.project_root();
-    blocking(move || list_specs(&board, &root)).await
+    blocking(move || {
+        let mut specs = list_specs(&board, &root)?;
+        specs.extend(crate::speckit::list(&root));
+        Ok(specs)
+    })
+    .await
 }
 
 /// One Spec in full: its row, its file, and everything validation has to say.
@@ -1145,8 +1153,11 @@ pub async fn spec_list(state: State<'_, Arc<AppState>>) -> Result<Vec<SpecSummar
 pub async fn spec_read(state: State<'_, Arc<AppState>>, spec_id: String) -> Result<SpecDetail> {
     let board = state.work.clone();
     let root = state.project_root();
-    let id = SpecId::from_external(spec_id);
-    blocking(move || read_spec(&board, &root, &id)).await
+    blocking(move || match crate::speckit::feature_of(&spec_id) {
+        Some(feature) => crate::speckit::read(&root, &feature),
+        None => read_spec(&board, &root, &SpecId::from_external(spec_id)),
+    })
+    .await
 }
 
 /// Write a Spec's file back, and send it for review again.
@@ -2219,11 +2230,11 @@ fn held_specs(project: &str) -> Result<Option<tervin_core::paths::CheckedDir>> {
 /// sections are derived from the same bytes, so a file being edited cannot be shown as
 /// one document and parsed as another, and an approval can be bound to the thing that
 /// was displayed.
-struct Snapshot {
+pub(crate) struct Snapshot {
     /// The bytes, where there were bytes this module was willing to read.
-    text: Option<String>,
+    pub(crate) text: Option<String>,
     /// Why there were not, in a sentence. `None` is "nothing went wrong".
-    problem: Option<String>,
+    pub(crate) problem: Option<String>,
 }
 
 impl Snapshot {
@@ -2246,7 +2257,7 @@ impl Snapshot {
 
 /// Read `path`'s file from `dir`, where it lives, never by `path`: `path` is what the
 /// sentences name. `dir` is `None` when there is no `.tervin/specs` at all.
-fn read_snapshot(dir: Option<&tervin_core::paths::CheckedDir>, path: &Path) -> Snapshot {
+pub(crate) fn read_snapshot(dir: Option<&tervin_core::paths::CheckedDir>, path: &Path) -> Snapshot {
     use std::io::Read;
     let refused = |problem: String| Snapshot {
         text: None,
@@ -2673,11 +2684,19 @@ fn summarise(
         approved_hash: spec.spec_hash.clone(),
         updated_at: spec.updated_at,
         approved_at: spec.approved_at,
+        speckit: None,
     }
 }
 
 /// The row for one id, or the error naming it.
 fn row(board: &Board, root: &Path, id: &SpecId) -> Result<Spec> {
+    if id.as_str().starts_with(crate::speckit::ID_PREFIX) {
+        return Err(CommandError::new(
+            "speckit_spec",
+            "This is spec-kit's file under specs/. Tervin reads it, and does not save, approve \
+             or answer anything in it.",
+        ));
+    }
     board
         .spec(id)
         .map_err(|e| CommandError::new("board_unreadable", e))?

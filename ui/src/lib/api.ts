@@ -4839,6 +4839,15 @@ export type SpecStatus = "draft" | "clarifying" | "approved" | "executing" | "do
 /** How many agents a Task launched under a Spec runs with. */
 export type ExecutionMode = "single_agent" | "supervised_multi_agent";
 
+/** What a spec-kit feature's directory holds (spec 001). */
+export interface SpeckitFacts {
+  /** The `Status` in the file's own header, as written. Not a `SpecStatus`. */
+  status: string | null;
+  plan: boolean;
+  tasks: boolean;
+  checklists: boolean;
+}
+
 /**
  * One Spec, as a row in the list.
  *
@@ -4901,6 +4910,12 @@ export interface SpecSummary {
   approved_hash: string | null;
   updated_at: string;
   approved_at: string | null;
+  /**
+   * What spec-kit's directory holds, for a row that is one of its features under `specs/`
+   * rather than a file under `.tervin/specs/`. Absent or null is Tervin's own Spec. A
+   * feature is read and never written: every command that writes a Spec refuses its id.
+   */
+  speckit?: SpeckitFacts | null;
 }
 
 /** One acceptance criterion, as the checklist item the file holds. */

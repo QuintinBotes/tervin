@@ -12,6 +12,7 @@ beforeEach(() => {
   vi.spyOn(api, "taskList").mockResolvedValue([]);
   vi.spyOn(api, "specList").mockResolvedValue([
     { id: "spec_1", title: "Payments", status: "approved" } as api.SpecSummary,
+    { id: "speckit:002-a", title: "A feature", status: "draft", speckit: {} } as api.SpecSummary,
   ]);
   vi.spyOn(api, "roleList").mockResolvedValue([
     { role: { id: "role_1", name: "Tester" } } as api.RoleView,
@@ -74,7 +75,11 @@ describe("New task", () => {
     const create = vi.spyOn(api, "taskCreate").mockResolvedValue(FILED);
     await openSheet();
     type("Title", "A");
-    await pick("Spec", "Payments");
+    fireEvent.click(screen.getByRole("button", { name: /^Spec/ }));
+    expect(
+      (await screen.findAllByRole("option")).map((row) => row.querySelector("span")?.textContent),
+    ).not.toContain("A feature");
+    fireEvent.click(await screen.findByRole("option", { name: /^Payments/ }));
     await pick("Role", "Tester");
     await file();
     expect(create.mock.calls[0]![1]).toMatchObject({ specId: "spec_1", roleId: "role_1" });

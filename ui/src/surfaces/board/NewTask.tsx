@@ -62,7 +62,10 @@ export function NewTask({ onClose, onFiled }: { onClose: () => void; onFiled: ()
         });
     listed(
       api.specList().then((found) =>
-        found.map((spec) => ({ id: spec.id, label: spec.title, note: spec.status })),
+        // A spec-kit feature has no board row to file under.
+        found
+          .filter((spec) => !spec.speckit)
+          .map((spec) => ({ id: spec.id, label: spec.title, note: spec.status })),
       ),
       setSpecs,
     );

@@ -161,7 +161,10 @@ export function SpecFiles({
         </div>
       )}
 
-      {specs.detail && (
+      {specs.detail?.summary.speckit && (
+        <FeaturePanel specs={specs} detail={specs.detail} />
+      )}
+      {specs.detail && !specs.detail.summary.speckit && (
         <SpecDetailPanel specs={specs} detail={specs.detail} proposed={proposed} />
       )}
     </section>
@@ -213,13 +216,14 @@ function SpecRow({
           </span>
           {selected && <Check aria-hidden className="mt-0.5 size-4 text-primary" />}
           {/* The status as a word. Colour is never the only statement of a state. */}
-          <Badge variant="outline">{SPEC_STATUS_WORD[spec.status]}</Badge>
+          <Badge variant="outline">{spec.speckit ? "spec-kit" : SPEC_STATUS_WORD[spec.status]}</Badge>
         </div>
         <Facts>
           {[
             <span key="slug" className="font-mono select-text">
-              {spec.slug}.md
+              {spec.speckit ? `specs/${spec.slug}/spec.md` : `${spec.slug}.md`}
             </span>,
+            spec.speckit?.status && <span key="status">{spec.speckit.status}</span>,
             // The one fraction on this surface, and it is a real one: the criteria a
             // person wrote are the denominator. No bar is drawn from it.
             spec.criteria_total > 0 && (
@@ -234,6 +238,8 @@ function SpecRow({
                   : `${spec.open_questions} open questions`}
               </span>
             ),
+            spec.speckit && !spec.speckit.plan && <span key="plan">no plan yet</span>,
+            spec.speckit && !spec.speckit.tasks && <span key="tasks">no tasks yet</span>,
             spec.unparsed_lines > 0 && (
               <span key="raw">
                 {spec.unparsed_lines === 1
@@ -252,6 +258,50 @@ function SpecRow({
           </span>
         )}
       </button>
+    </div>
+  );
+}
+
+/**
+ * The selected spec-kit feature: its questions and its file, to read.
+ *
+ * Nothing here edits, approves or answers, because the file is spec-kit's and Tervin writes
+ * nothing under `specs/`.
+ */
+function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDetail }) {
+  return (
+    <div data-testid="feature-detail" className="flex min-w-0 flex-none flex-col gap-4 pt-4">
+      {detail.findings.map((finding) => (
+        <span key={finding.kind} className={`${LINE_INSET} ${NOTE}`}>
+          {finding.message}
+        </span>
+      ))}
+      {detail.questions.length > 0 && (
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className={`${LABEL} ${LINE_INSET}`}>questions</div>
+          {detail.questions.map((question) => (
+            <div key={question.id} className={`flex min-w-0 flex-col gap-1 ${LINE_INSET}`}>
+              <span className="max-w-[76ch] select-text [text-wrap:pretty]">{question.text}</span>
+              <span className={`max-w-[76ch] select-text ${NOTE}`}>
+                {question.resolution === null
+                  ? "Open. /speckit-clarify answers it in the file."
+                  : `Resolved: ${question.resolution}`}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className={`${LABEL} ${LINE_INSET}`}>the file as it is on disk</div>
+        <pre data-testid="feature-document" className={DOCUMENT}>
+          {detail.text}
+        </pre>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={() => specs.revalidate()}>
+          Check the file again
+        </Button>
+      </div>
     </div>
   );
 }
