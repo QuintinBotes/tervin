@@ -3,14 +3,15 @@
  *
  * What the window does when a permission was answered somewhere it could not see.
  *
- * Slice 18.1c gave the macOS notification banner Approve and Deny, which run the same
- * `rules_resolve` path the approval sheet runs. Everything about the decision itself is
+ * The macOS notification banner offers Deny and Open, and an Approve pressed on one an
+ * earlier build posted approves nothing (#260). Its Deny runs the same `rules_resolve`
+ * path the approval sheet runs. Everything about the decision itself is
  * the host's and is asserted against a real rules engine and a real audit table in
  * `crates/tervin-app/tests/approval_decision_path.rs`. What is left for the window is
  * one thing, and it is the thing that would be easy to leave out: the workspace
  * repopulates `pendingApprovals` when a Thread *asks* for a permission and never learned
  * when one stopped being pending, because until that banner existed every answer came
- * from this window. Without the subscription tested here, approving from a banner leaves
+ * from this window. Without the subscription tested here, denying from a banner leaves
  * the sheet on screen still asking a question that has already been answered.
  *
  * The other half is the interesting one. A banner that was swiped away decided nothing,
@@ -19,7 +20,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, fireEvent } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { useWorkspace } from "./lib/store";
@@ -76,7 +77,7 @@ function backend(): void {
     profiles: [],
     default_profile: null,
     launch_options: {},
-    tiers: {},
+    tiers: {}, model_selection: {},
     profiles_path: "/tmp/agents.toml",
     mcp_path: "/tmp/mcp.json",
   });
@@ -128,7 +129,7 @@ afterEach(() => {
 });
 
 describe("a permission answered from the notification banner", () => {
-  it("stops_being_asked_about_in_the_window_once_the_banner_answered_it", async () => {
+  it("stops_being_asked_about_in_the_window_once_the_banner_denied_it", async () => {
     useWorkspace.setState({ pendingApprovals: [HELD] });
     const { container } = await mountApp();
     expect(sheet(container)).not.toBeNull();
@@ -140,9 +141,10 @@ describe("a permission answered from the notification banner", () => {
     pending = [];
     await emit(api.APPROVAL_RESOLVED_EVENT, {
       requestId: HELD.id,
-      result: "approved",
-      command: HELD.action,
+      result: "denied",
+      command: null,
       notice: null,
+      via: null,
     } satisfies api.ApprovalResolved);
 
     expect(pendingCalls).toBe(atStartup + 1);
@@ -163,6 +165,7 @@ describe("a permission answered from the notification banner", () => {
       result: null,
       command: null,
       notice: message,
+      via: null,
     } satisfies api.ApprovalResolved);
 
     expect(notices(container)).toContain("Dismissing is not deciding");
@@ -181,23 +184,68 @@ describe("a permission answered from the notification banner", () => {
 
     // The other half of this route, and the half that was missing. Re-reading the
     // pending set takes the question off the screen; it tells nothing to whatever was
-    // waiting for the answer. `lastApprovalAnswer` is where a waiter reads it —
-    // `waitForApproval` in `store.ts`, and `steprunner`'s `watchApprovals` port — and
-    // until this existed a workflow step or a zellij row approved from the banner sat
-    // waiting for a word that was never going to arrive in this window.
+    // waiting for the answer. `lastApprovalAnswer` is where a waiter reads it, through
+    // `steprunner`'s `watchApprovals` port, and
+    // until this existed a workflow step denied from the banner sat waiting for a word
+    // that was never going to arrive in this window.
     pending = [];
     await emit(api.APPROVAL_RESOLVED_EVENT, {
       requestId: HELD.id,
-      result: "approved",
-      command: HELD.action,
+      result: "denied",
+      command: null,
       notice: null,
+      via: null,
     } satisfies api.ApprovalResolved);
 
-    // The host's word and the host's command, neither of them interpreted here.
+    // The host's word and the host's command, which a denial has none of.
     expect(useWorkspace.getState().lastApprovalAnswer).toEqual({
       requestId: HELD.id,
-      result: "approved",
-      command: HELD.action,
+      result: "denied",
+      command: null,
     });
+  });
+
+  it("a_refusal_taken_over_the_socket_is_announced_naming_the_tool", async () => {
+    useWorkspace.setState({ pendingApprovals: [HELD] });
+    const { container } = await mountApp();
+
+    // A banner's own refusal names no tool and is announced as nothing: the person who
+    // pressed it already knows.
+    pending = [];
+    await emit(api.APPROVAL_RESOLVED_EVENT, {
+      requestId: HELD.id,
+      result: "denied",
+      command: null,
+      notice: null,
+      via: null,
+    } satisfies api.ApprovalResolved);
+    const said = () =>
+      [...container.querySelectorAll('[data-slot="toast"]')].map((t) => t.textContent ?? "");
+    expect(said().join("\n")).not.toContain("Refused via");
+
+    // One taken over the socket was taken by nobody at this window, so it is said, with
+    // the tool's own name, and its verb opens the audit where the row is.
+    await emit(api.APPROVAL_RESOLVED_EVENT, {
+      requestId: "req-socket",
+      result: "denied",
+      command: null,
+      notice: null,
+      via: "telegram-bridge",
+    } satisfies api.ApprovalResolved);
+    const toast = [...container.querySelectorAll('[data-slot="toast"]')].find((t) =>
+      t.textContent?.includes("Refused via"),
+    );
+    expect(toast?.querySelector('[data-slot="toast-text"]')?.textContent).toBe(
+      "Refused via telegram-bridge.",
+    );
+    expect(toast?.textContent).not.toContain("Recorded in the audit");
+    const verb = [...(toast?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent === "Audit",
+    );
+    expect(verb, "the toast offers no Audit").toBeTruthy();
+    await act(async () => {
+      fireEvent.click(verb!);
+    });
+    expect(useWorkspace.getState().surface).toBe("settings");
   });
 });

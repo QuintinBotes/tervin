@@ -20,11 +20,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use terminal_core::daemon::protocol::{
     encode_chunk, encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus,
-    ProtocolError, SpawnConfig, PROTOCOL_VERSION,
+    ProtocolError, Request, SpawnConfig, PROTOCOL_VERSION,
 };
+use terminal_core::process::ChildProcess;
 use terminal_core::{
-    ChunkAssembler, ModeChange, PendingMarker, PositionedSignal, PrivateMode, PtyChunk, PtyConfig,
-    PtyEvent, PtySession, ShellSignal, TerminalQuery,
+    ChunkAssembler, ModeChange, PendingMarker, PositionedSignal, PrivateMode, ProgramStatus,
+    PtyChunk, PtyConfig, PtyEvent, PtySession, ShellSignal, TerminalQuery,
 };
 use tervin_core::PaneId;
 
@@ -157,10 +158,16 @@ fn every_control_message_survives_the_socket_unchanged() {
                 PaneStatus {
                     pane_id: pane.clone(),
                     alive: true,
+                    child: Some(ChildProcess {
+                        pid: 4242,
+                        started_sec: 1_763_500_000,
+                        started_usec: 123_456,
+                    }),
                 },
                 PaneStatus {
                     pane_id: PaneId::from("pane_second"),
                     alive: false,
+                    child: None,
                 },
             ],
         },
@@ -176,6 +183,14 @@ fn every_control_message_survives_the_socket_unchanged() {
         },
         ControlMessage::Refused {
             reason: "This daemon speaks protocol 1; the app asked for 2.".to_string(),
+            about: None,
+        },
+        // What protocol 5 was taken for: a refusal that says which request it refuses.
+        ControlMessage::Refused {
+            reason: "could not resize pane pane_gone: session pane_gone is not running".to_string(),
+            about: Some(Request::Resize {
+                pane_id: PaneId::from("pane_gone"),
+            }),
         },
     ];
 
@@ -267,6 +282,42 @@ fn a_chunks_modes_queries_and_screen_state_survive_the_socket() {
     assert!(received.alternate_screen);
     assert!(received.color_scheme_updates);
     assert_eq!(received.bytes, sent.bytes);
+}
+
+#[test]
+fn a_chunk_carrying_a_program_status_round_trips_through_a_frame() {
+    // What protocol 4 was taken for. Both shapes of the signal, because the
+    // withdrawal is a `null` where the state would be and a codec that dropped
+    // nulls would turn it into a parse failure for the whole chunk.
+    let pane = PaneId::from("pane_status");
+    let mut sent = PtyChunk::plain(pane, b"ab".to_vec());
+    sent.signals = vec![
+        PositionedSignal {
+            signal: ShellSignal::ProgramStatus {
+                status: Some(ProgramStatus::Blocked),
+            },
+            start: Some(0),
+            end: 1,
+        },
+        PositionedSignal {
+            signal: ShellSignal::ProgramStatus { status: None },
+            start: Some(1),
+            end: 2,
+        },
+    ];
+
+    let mut wire = Vec::new();
+    encode_chunk(&sent, &mut wire).expect("a chunk with a program status encodes");
+    let received = as_chunk(ferry(wire, 3, 5).into_iter().next().expect("one message"));
+
+    let states = |chunk: &PtyChunk| -> Vec<(ShellSignal, Option<usize>, usize)> {
+        chunk
+            .signals
+            .iter()
+            .map(|s| (s.signal.clone(), s.start, s.end))
+            .collect()
+    };
+    assert_eq!(states(&received), states(&sent));
 }
 
 #[test]

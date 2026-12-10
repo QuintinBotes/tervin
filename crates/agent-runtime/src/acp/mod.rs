@@ -22,8 +22,9 @@
 //!
 //! ## What Tervin offers the agent in return
 //!
-//! Tervin declares three client capabilities and implements all three, because an
-//! agent that is told a method exists and then gets an error has no way to recover:
+//! Tervin declares three client capabilities to a session on the host and implements all
+//! three, because an agent that is told a method exists and then gets an error has no way
+//! to recover:
 //!
 //! - `fs/read_text_file` and `fs/write_text_file`, confined to the session's own
 //!   project root and refusing credential-shaped files. Confinement is enforced
@@ -31,21 +32,34 @@
 //! - `terminal/*`, which means the agent asks *Tervin* to run commands. Every one
 //!   goes through Tervin Rules first, so the gate covers execution too, and the
 //!   command and its output land in the timeline.
+//!
+//! A container session (spec 008: its launch's tier is not Worktree) is offered none of
+//! the three, and a request for one it sends anyway is refused with the reason, before
+//! Tervin Rules and before any filesystem call. Tervin starts a terminal on the host,
+//! outside the container and its mounts, so hosting one would undo the containment the
+//! person chose. The file methods open host paths: the agent can swap a file in its
+//! mounted checkout for a link to one outside while an approval is pending, and the write
+//! would then follow it (wave 1 code review round 2, N1). A container agent reads, writes
+//! and runs with its own tools inside the container. Hosting either inside the container's
+//! confinement is a design of its own, listed in `specs/008-isolation/tasks.md`.
 
 pub mod normalize;
 pub mod protocol;
+pub mod registry;
 
 use crate::runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
-    LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState, Result,
-    RuntimeDiagnostic, RuntimeError, SessionMetadata, SessionMode,
+    LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState,
+    ProtocolFamily, ProtocolSeen, Result, RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
+    SessionMode,
 };
 use async_trait::async_trait;
-use normalize::Normalizer;
+use normalize::{Ending, Normalizer};
 use parking_lot::Mutex;
 use protocol::{
-    agent_method, classify, client_method, parse_permission_request, parse_session_update,
-    ClientCapabilities, Incoming, InitializeResult, Outgoing, StopReason, PROTOCOL_VERSION,
+    agent_method, classify, classify_cut, client_method, parse_permission_request,
+    parse_session_update, ClientCapabilities, Cut, FsCapabilities, Incoming, InitializeResult,
+    Outgoing, StopReason, PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -53,7 +67,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tervin_core::events::Severity;
-use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, TervinEvent, ThreadId, Tier};
+use tervin_core::{
+    AgentIdentity, BlockId, Capabilities, CapabilityLevel, TervinEvent, ThreadId, Tier,
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
@@ -71,12 +87,23 @@ const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30
 /// Default cap on how much output Tervin retains for one agent-hosted command.
 const DEFAULT_TERMINAL_OUTPUT_LIMIT: usize = 1024 * 1024;
 
+/// How long a terminal's output readers get, after its process exits, to reach end
+/// of file. Long enough for the kernel to hand over what is already in the pipes,
+/// which takes milliseconds; short enough that a background child still holding them
+/// open does not withhold the completion. A buffer not finished in time is reported
+/// without a test count rather than with one read from part of it.
+const READER_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// How long an agent gets to exit on its own after its stdin is closed, before
 /// Tervin kills it.
 ///
 /// A well-behaved agent leaves immediately at EOF. The kill exists because a badly
 /// behaved one would otherwise outlive the workspace, and an orphaned agent holding
 /// a model connection is worse than an abrupt one.
+/// The Claude Code ACP bridge's runtime id: its registration and the container hold read
+/// this one spelling (spec 008, T002 as decided).
+pub const CLAUDE_ACP_RUNTIME_ID: &str = "claude-code-acp";
+
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Largest file Tervin will read on an agent's behalf.
@@ -86,7 +113,25 @@ const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 /// than a truncation it was not told about.
 const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
 
+/// Largest file Tervin will read a range of lines from on an agent's behalf (#465). Finding the
+/// lines reads everything before them, so this bounds how long a read takes to about a second.
+const MAX_RANGE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// What a container session is told when it asks for a terminal anyway.
+const CONTAINED_TERMINAL: &str = "This session runs in a container. A terminal Tervin \
+     starts runs on the host, outside the container and its mounts, so none is offered to a \
+     container session and no command was started. Run it with your own tools inside the \
+     container.";
+
+/// What a container session is told when it asks Tervin to read or write a file anyway.
+const CONTAINED_FILES: &str = "This session runs in a container. Tervin reads and writes \
+     files on the host, where a file in the checkout can be swapped for a link to one outside \
+     the container's mounts while an approval is pending, so none is offered to a container \
+     session and no file was read or written. Read and write files with your own tools inside \
+     the container.";
+
 /// JSON-RPC error codes Tervin returns.
+const ERR_INVALID_REQUEST: i64 = -32600;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL: i64 = -32603;
 /// Application-level refusal: the request was well-formed but Tervin declined.
@@ -118,8 +163,8 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
             runtime_id: "gemini-acp".into(),
             display_name: "Gemini CLI".into(),
             binary: "gemini".into(),
-            // Gemini CLI speaks ACP behind an experimental flag.
-            args: vec!["--experimental-acp".into()],
+            // The ACP registry's flag for Gemini, which replaced `--experimental-acp`.
+            args: vec!["--acp".into()],
             note: "Structured integration over the Agent Client Protocol. Tervin Rules \
                    gate every action the agent asks about."
                 .into(),
@@ -136,15 +181,18 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
             install_hint: "Install GitHub Copilot CLI and sign in with `copilot`.".into(),
         },
         AcpAgentSpec {
-            runtime_id: "claude-code-acp".into(),
+            runtime_id: CLAUDE_ACP_RUNTIME_ID.into(),
             display_name: "Claude Code (ACP)".into(),
-            binary: "claude-code-acp".into(),
+            // The renamed bridge's binary. The runtime id stays, because profiles and the
+            // Ledger already carry it.
+            binary: "claude-agent-acp".into(),
             args: Vec::new(),
             note: "Claude Code through its ACP bridge. Unlike the direct adapter, this \
                    route gives Tervin a real pre-execution gate, at the cost of going \
                    through a third-party bridge."
                 .into(),
-            install_hint: "Install the bridge (`npm i -g @zed-industries/claude-code-acp`).".into(),
+            install_hint: "Install the bridge (`npm i -g @agentclientprotocol/claude-agent-acp`)."
+                .into(),
         },
     ]
 }
@@ -198,10 +246,12 @@ impl AcpRuntime {
     /// asks, Tervin's answer is binding. Which actions it asks about is the
     /// agent's choice, and that is stated in [`AcpSession::permissions`] rather
     /// than hidden behind the capability.
-    fn static_capabilities() -> Capabilities {
+    fn static_capabilities(runtime_id: &str) -> Capabilities {
         Capabilities {
             tier: Tier::Structured,
-            // Plans arrive as a `plan` session update.
+            // Plans arrive as a `plan` session update. Observed:
+            // `a_full_turn_produces_the_expected_event_stream` (tests/acp_session.rs) reads a
+            // `plan.proposed` from a scripted agent over a real pipe.
             plan_mode: CapabilityLevel::Supported,
             // Refined per session: only an agent that declares `loadSession` can
             // actually be resumed.
@@ -209,8 +259,13 @@ impl AcpRuntime {
                 "Resuming works only with agents that declare `loadSession`; \
                  Tervin checks during the handshake.",
             ),
+            // Observed: `a_full_turn_produces_the_expected_event_stream`, the same pipe.
             tool_events: CapabilityLevel::Supported,
+            // Observed: `the_filesystem_capability_is_confined_to_the_project` finds the file
+            // Tervin wrote for the agent on disk and its `patch.applied` on the timeline.
             file_edits: CapabilityLevel::Supported,
+            // Observed: `a_denied_permission_is_actually_denied`, where the agent records the
+            // reject option it received, and `a_command_the_rules_refuse_is_never_started`.
             native_permission_bridge: CapabilityLevel::Supported,
             mcp: CapabilityLevel::partial(
                 "MCP servers can be passed to the agent when a session starts. \
@@ -225,10 +280,13 @@ impl AcpRuntime {
             subagents: CapabilityLevel::Unknown,
             // `session/update` carries `agent_thought_chunk`, which is text and is
             // buffered into one `agent.message { is_reasoning: true }` per passage —
-            // `thoughts_are_marked_as_reasoning` in `acp/normalize.rs` drives a real
-            // stream and reads it back. An agent that never sends one produces no
-            // reasoning rows, which is an empty Thread rather than a broken control.
-            reasoning_text: CapabilityLevel::Supported,
+            // `thoughts_are_marked_as_reasoning` in `acp/normalize.rs` feeds one chunk to the
+            // normaliser and reads it back; no pipe test or real agent has sent one, so the
+            // claim stops at Partial until one has been seen.
+            reasoning_text: CapabilityLevel::partial(
+                "Tervin shows the thought passages an agent sends as reasoning. No ACP agent has \
+                 been seen sending one, so a Thread may show none.",
+            ),
             image_input: CapabilityLevel::partial(
                 "Images are sent when the agent declares image prompt support.",
             ),
@@ -244,6 +302,8 @@ impl AcpRuntime {
                 "Runs as a local process. Remote work happens through the pane's own \
                  session.",
             ),
+            // Observed: `a_sent_prompt_names_the_one_event_it_produced` runs a second turn on
+            // the same session over a real pipe.
             multi_turn: CapabilityLevel::Supported,
             // Said before it is hit rather than discovered by hitting it: this is
             // the refusal in `AcpSession::send_input`, in words.
@@ -252,7 +312,24 @@ impl AcpRuntime {
                  is refused rather than queued, because queuing would reorder the \
                  conversation. Interrupt it first, or start a second Thread.",
             ),
-            interrupt: CapabilityLevel::Supported,
+            steer: CapabilityLevel::unsupported(
+                "ACP version 1 has no way to add to a running turn. Tervin holds a prompt \
+                 sent mid-turn until the turn ends; interrupt it first to send it now.",
+            ),
+            channel_relay: CapabilityLevel::unsupported(
+                "Tervin relays no ACP permission request to another channel. Answer it in this \
+                 window.",
+            ),
+            // Per agent rather than per protocol: ACP says nothing about skills, and which
+            // directories an agent reads is that agent's own documentation (spec 038).
+            skills: crate::skills::capability(runtime_id),
+            // Nothing has observed this: no test interrupts an ACP session, and no agent has
+            // been run against it.
+            interrupt: CapabilityLevel::partial(
+                "Tervin sends `session/cancel` and waits for the agent to end the turn. No ACP \
+                 agent has been seen ending a turn on it, so the turn may run until the agent \
+                 finishes it.",
+            ),
         }
     }
 
@@ -341,14 +418,19 @@ impl AcpRuntime {
             session_id: Mutex::new(None),
             available_modes: Mutex::new(Vec::new()),
             load_session: AtomicBool::new(false),
+            negotiated: AtomicBool::new(false),
             image_prompts: AtomicBool::new(false),
             turn_active: AtomicBool::new(false),
             running: AtomicBool::new(true),
             permission_asks: AtomicU64::new(0),
             terminals: Mutex::new(HashMap::new()),
+            terminal_processes: Mutex::new(Vec::new()),
+            stopping: tokio::sync::RwLock::new(false),
+            closing: tokio::sync::watch::Sender::new(false),
             next_terminal: AtomicU64::new(1),
             events: events_tx,
             project_root,
+            contained: config.isolation != tervin_core::Isolation::Worktree,
             cwd: config.cwd.clone(),
             thread_id: config.thread_id.clone(),
             runtime_id: self.spec.runtime_id.clone(),
@@ -373,6 +455,7 @@ impl AcpRuntime {
         }
 
         // stderr is diagnostics about the runtime, not about the user's code.
+        let (stderr_closed_tx, mut stderr_closed) = tokio::sync::watch::channel(false);
         {
             let shared = shared.clone();
             tokio::spawn(async move {
@@ -383,6 +466,7 @@ impl AcpRuntime {
                     }
                     shared.note(Severity::Warning, line);
                 }
+                let _ = stderr_closed_tx.send(true);
             });
         }
 
@@ -390,8 +474,14 @@ impl AcpRuntime {
         // that appears to still be working. The channel lets `shutdown` escalate
         // from "stdin is closed" to an actual kill.
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+        let pid = child.id();
         {
             let shared = shared.clone();
+            // For a container launch the child is the docker client, and `--rm` does not
+            // remove a container whose client was killed: `reaped` waits for the removal.
+            let container = config.container.clone();
+            let worktree = config.cwd.clone();
             tokio::spawn(async move {
                 // `child.wait()` borrows mutably for the whole select, so the kill
                 // has to happen after the select expression rather than in an arm.
@@ -410,150 +500,265 @@ impl AcpRuntime {
                     },
                 };
                 shared.running.store(false, Ordering::SeqCst);
-                let detail = match status {
-                    Ok(s) if s.success() => "agent process exited".to_string(),
-                    Ok(s) => format!("agent process exited with status {s}"),
-                    Err(e) => format!("could not reap agent process: {e}"),
-                };
+                let (published, detail) =
+                    crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+                let _ = reaped_tx.send(Some(published));
                 let events = shared.normalizer.lock().disconnected(&detail);
                 shared.emit(events);
+                shared.closing.send_replace(true);
+                // Nobody is left to wait on, read or release them, and their Blocks close
+                // only when their waiters report. The write lock first, as in `shutdown`:
+                // it waits out a `terminal/create` already past its check, which would
+                // otherwise insert a terminal after the map was cleared.
+                *shared.stopping.write().await = true;
+                shared.terminate_terminals("the agent process ended");
             });
         }
 
-        // --- handshake ---------------------------------------------------------
+        // From here until the session is returned, every failure goes through `armed`,
+        // which for a container launch waits for the container's removal (A1 part 1).
+        let armed =
+            crate::isolation::Armed::new(config.container.clone(), pid, stop_tx, reaped_rx.clone())
+                .await?;
+        let started = async {
+            // --- handshake ---------------------------------------------------------
 
-        let init = conn
-            .request_with_timeout(
-                agent_method::INITIALIZE,
-                json!({
-                    "protocolVersion": PROTOCOL_VERSION,
-                    "clientCapabilities": ClientCapabilities::default(),
-                }),
-                HANDSHAKE_TIMEOUT,
-            )
-            .await?;
-
-        let init: InitializeResult = serde_json::from_value(init.clone()).unwrap_or_default();
-        shared
-            .load_session
-            .store(init.agent_capabilities.load_session, Ordering::SeqCst);
-        shared
-            .image_prompts
-            .store(init.agent_capabilities.prompt.image, Ordering::SeqCst);
-
-        if init.protocol_version != PROTOCOL_VERSION {
-            // Not fatal: the agent named the version it will use, and Tervin's
-            // parsing is deliberately tolerant. Recorded so a later oddity has an
-            // explanation.
-            shared.note(
-                Severity::Info,
-                format!(
-                    "The agent negotiated protocol version {} while Tervin implements {}.",
-                    init.protocol_version, PROTOCOL_VERSION
-                ),
-            );
-        }
-
-        if !init.auth_methods.is_empty() {
-            let names: Vec<&str> = init.auth_methods.iter().map(|m| m.name.as_str()).collect();
-            // Tervin does not attempt authentication: these flows open browsers and
-            // write credentials, which is the user's business, not an adapter's.
-            shared.note(
-                Severity::Info,
-                format!(
-                    "This agent offers authentication ({}). If a session fails to start, \
-                     sign in with the agent's own CLI first.",
-                    names.join(", ")
-                ),
-            );
-        }
-
-        // --- session -----------------------------------------------------------
-
-        // Under ACP the client supplies MCP servers — the agent has no config of its
-        // own to read — so without this an ACP agent would have no MCP at all.
-        let (mcp, mcp_error) = crate::mcp::McpConfig::load();
-        if let Some(error) = mcp_error {
-            shared.note(Severity::Warning, error);
-        }
-        shared.metadata.lock().mcp_servers = mcp.declared_states();
-
-        let session_params = json!({
-            "cwd": config.cwd,
-            "mcpServers": mcp.to_acp(),
-        });
-
-        let result = match load {
-            Some(session_id) => {
-                if !init.agent_capabilities.load_session {
-                    return Err(RuntimeError::Unsupported {
-                        runtime: self.spec.runtime_id.clone(),
-                        feature: "resuming a session (the agent does not declare `loadSession`)"
-                            .into(),
-                    });
-                }
-                let mut params = session_params.clone();
-                params["sessionId"] = json!(session_id);
-                conn.request_with_timeout(agent_method::SESSION_LOAD, params, HANDSHAKE_TIMEOUT)
-                    .await?;
-                // `session/load` replays into the same session id.
-                json!({ "sessionId": session_id })
-            }
-            None => {
-                conn.request_with_timeout(
-                    agent_method::SESSION_NEW,
-                    session_params,
-                    HANDSHAKE_TIMEOUT,
+            let response = conn
+                .dispatch_request(
+                    agent_method::INITIALIZE,
+                    json!({
+                        "protocolVersion": PROTOCOL_VERSION,
+                        "clientCapabilities": ClientCapabilities {
+                            fs: FsCapabilities {
+                                read_text_file: !shared.contained,
+                                write_text_file: !shared.contained,
+                            },
+                            terminal: !shared.contained,
+                        },
+                    }),
                 )
-                .await?
+                .await?;
+            let answer = match tokio::time::timeout(HANDSHAKE_TIMEOUT, response).await {
+                Ok(answer) => answer,
+                Err(_) => {
+                    return Err(RuntimeError::Protocol(format!(
+                        "{} timed out after {}s",
+                        agent_method::INITIALIZE,
+                        HANDSHAKE_TIMEOUT.as_secs()
+                    )))
+                }
+            };
+            // A version Tervin did not ask for is refused rather than read. Every message
+            // after `initialize` is parsed as version 1, and a version 2 permission request
+            // read that way carries no command, so the gate would rate it harmless. The
+            // migration guide's own advice to a client that cannot speak the version
+            // returned is to close the connection and tell the user.
+            let name = &self.spec.display_name;
+            let refused = match &answer {
+                Ok(Err(error)) if error.code == UNSUPPORTED_PROTOCOL_VERSION => Some(format!(
+                    "{name} speaks only ACP {}. Under ACP 2 the agent runs its own commands and \
+                 writes its own files, so Tervin gates only what it asks about, and this \
+                 version of Tervin does not speak it. Nothing was retried with another version.",
+                    versions(error.data.get("supported"))
+                )),
+                Ok(Ok(init)) if init.get("protocolVersion") != Some(&json!(PROTOCOL_VERSION)) => {
+                    Some(format!(
+                        "{name} chose ACP protocol {} while Tervin asked for {PROTOCOL_VERSION}; \
+                     Tervin closed the connection rather than read its messages as version \
+                     {PROTOCOL_VERSION}",
+                        versions(init.get("protocolVersion"))
+                    ))
+                }
+                _ => None,
+            };
+            if let Some(reason) = refused {
+                // Stdin closed here, and the stop that follows from the failure below ends
+                // the process, so nothing the agent sends after this is read as anything.
+                conn.stop("the agent speaks another protocol version").await;
+                shared.note(Severity::Warning, reason.clone());
+                return Err(RuntimeError::Protocol(reason));
             }
-        };
+            let init = conn.answer(agent_method::INITIALIZE, answer)?;
+            shared.negotiated.store(true, Ordering::SeqCst);
+            // Reached only when the answer was the version asked for, so both are that one.
+            shared.metadata.lock().protocol = Some(ProtocolSeen {
+                family: ProtocolFamily::Acp,
+                requested: Some(PROTOCOL_VERSION.to_string()),
+                negotiated: Some(PROTOCOL_VERSION.to_string()),
+                first_answer_at: None,
+                last_session_at: chrono::Utc::now(),
+            });
 
-        let session_id = result
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| RuntimeError::Protocol("the agent did not return a session id".into()))?
-            .to_string();
+            let init: InitializeResult = serde_json::from_value(init.clone()).unwrap_or_default();
+            shared
+                .load_session
+                .store(init.agent_capabilities.load_session, Ordering::SeqCst);
+            shared
+                .image_prompts
+                .store(init.agent_capabilities.prompt.image, Ordering::SeqCst);
 
-        *shared.session_id.lock() = Some(session_id.clone());
-        record_modes(&shared, &result);
-
-        let events = shared
-            .normalizer
-            .lock()
-            .started(session_id, init.agent_capabilities.load_session);
-        shared.emit(events);
-
-        let session = AcpSession {
-            conn: conn.clone(),
-            stop: Mutex::new(Some(stop_tx)),
-        };
-
-        // An initial mode, where the agent offers modes at all.
-        if let Some(mode) = config.permission_mode.clone() {
-            if let Err(e) = session.set_permission_mode(&mode).await {
+            if !init.auth_methods.is_empty() {
+                let names: Vec<&str> = init.auth_methods.iter().map(|m| m.name.as_str()).collect();
+                // Tervin does not attempt authentication: these flows open browsers and
+                // write credentials, which is the user's business, not an adapter's.
                 shared.note(
                     Severity::Info,
-                    format!("Could not select mode `{mode}`: {e}"),
+                    format!(
+                        "This agent offers authentication ({}). If a session fails to start, \
+                     sign in with the agent's own CLI first.",
+                        names.join(", ")
+                    ),
                 );
             }
-        }
 
-        if let Some(prompt) = config.prompt.clone() {
-            session
-                .send_input(prompt, config.attachments.clone())
-                .await?;
-        }
+            // --- session -----------------------------------------------------------
 
-        Ok(LaunchedSession {
-            session: Box::new(session),
-            events: events_rx,
-        })
+            // Under ACP the client supplies MCP servers — the agent has no config of its
+            // own to read — so without this an ACP agent would have no MCP at all.
+            let (mcp, mcp_error) = crate::mcp::McpConfig::load();
+            if let Some(error) = mcp_error {
+                shared.note(Severity::Warning, error);
+            }
+            shared.metadata.lock().mcp_servers = mcp.declared_states();
+
+            let session_params = json!({
+                "cwd": config.cwd,
+                "mcpServers": mcp.to_acp(),
+            });
+
+            let result = match load {
+                Some(session_id) => {
+                    if !init.agent_capabilities.load_session {
+                        return Err(RuntimeError::Unsupported {
+                            runtime: self.spec.runtime_id.clone(),
+                            feature:
+                                "resuming a session (the agent does not declare `loadSession`)"
+                                    .into(),
+                        });
+                    }
+                    let mut params = session_params.clone();
+                    params["sessionId"] = json!(session_id);
+                    conn.request_with_timeout(
+                        agent_method::SESSION_LOAD,
+                        params,
+                        HANDSHAKE_TIMEOUT,
+                    )
+                    .await?;
+                    // `session/load` replays into the same session id.
+                    json!({ "sessionId": session_id })
+                }
+                None => {
+                    conn.request_with_timeout(
+                        agent_method::SESSION_NEW,
+                        session_params,
+                        HANDSHAKE_TIMEOUT,
+                    )
+                    .await?
+                }
+            };
+
+            let session_id = result
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    RuntimeError::Protocol("the agent did not return a session id".into())
+                })?
+                .to_string();
+
+            *shared.session_id.lock() = Some(session_id.clone());
+            record_modes(&shared, &result);
+
+            let events = shared
+                .normalizer
+                .lock()
+                .started(session_id, init.agent_capabilities.load_session);
+            shared.emit(events);
+
+            let session = AcpSession {
+                conn: conn.clone(),
+                stop: Mutex::new(None),
+                reaped: reaped_rx,
+                runtime_id: self.spec.runtime_id.clone(),
+            };
+
+            // An initial mode, where the agent offers modes at all.
+            if let Some(mode) = config.permission_mode.clone() {
+                if let Err(e) = session.set_permission_mode(&mode).await {
+                    shared.note(
+                        Severity::Info,
+                        format!("Could not select mode `{mode}`: {e}"),
+                    );
+                }
+            }
+
+            if let Some(prompt) = config.prompt.clone() {
+                session
+                    .send_input(prompt, config.attachments.clone())
+                    .await?;
+            }
+            Ok(session)
+        }
+        .await;
+
+        match started {
+            Ok(session) => {
+                *session.stop.lock() = armed.hand_over();
+                Ok(LaunchedSession {
+                    session: Box::new(session),
+                    events: events_rx,
+                })
+            }
+            Err(error) => {
+                let error = armed.fail(error).await;
+                if config.container.is_none() {
+                    return Err(error);
+                }
+                // A container launch that failed before the agent spoke most often failed
+                // in the docker client, whose own last line is the reason (008 T022).
+                let _ = tokio::time::timeout(
+                    crate::runtime::STDERR_DRAIN,
+                    stderr_closed.wait_for(|c| *c),
+                )
+                .await;
+                let said: Vec<String> = shared
+                    .diagnostics
+                    .lock()
+                    .iter()
+                    .map(|d| d.message.clone())
+                    .collect();
+                Err(match crate::runtime::reason_from_stderr(&said) {
+                    Some(line) if !error.to_string().contains(&line) => match error {
+                        RuntimeError::ContainerUnconfirmed {
+                            container,
+                            cause,
+                            removal,
+                        } => RuntimeError::ContainerUnconfirmed {
+                            container,
+                            cause: format!("{cause}; the docker client said: {line}"),
+                            removal,
+                        },
+                        other => RuntimeError::Protocol(format!(
+                            "{other}; the docker client said: {line}"
+                        )),
+                    },
+                    _ => error,
+                })
+            }
+        }
     }
 }
 
 #[async_trait]
 impl AgentRuntime for AcpRuntime {
+    fn launch_options(&self) -> crate::runtime::LaunchOptions {
+        crate::runtime::LaunchOptions {
+            // Observed: `acp_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes`
+            // (tests/shutdown_wait.rs) returns only once a real child is reaped.
+            observed_termination: CapabilityLevel::Supported,
+            ..Default::default()
+        }
+    }
+
     fn runtime_id(&self) -> &str {
         &self.spec.runtime_id
     }
@@ -608,18 +813,21 @@ impl AgentRuntime for AcpRuntime {
         };
 
         Discovery {
+            presence: crate::runtime::Presence::from(&located),
+            checked_at: crate::runtime::checked_now(),
             runtime_id: self.spec.runtime_id.clone(),
             display_name: self.spec.display_name.clone(),
             available,
             version,
             path,
             notes,
-            capabilities: Self::static_capabilities(),
+            capabilities: Self::static_capabilities(&self.spec.runtime_id),
+            endpoint: None,
         }
     }
 
     fn capabilities(&self) -> Capabilities {
-        Self::static_capabilities()
+        Self::static_capabilities(&self.spec.runtime_id)
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
@@ -643,12 +851,11 @@ pub struct AgentMode {
 
 /// One agent-hosted command.
 struct Terminal {
-    /// Named in the diagnostic when a session ends while it is still running, so
-    /// "Tervin killed something on your behalf" is never silent.
-    command: String,
     output: Arc<Mutex<TerminalOutput>>,
-    /// Signals the waiter task to kill the child.
-    kill: Mutex<Option<oneshot::Sender<()>>>,
+    /// Signals the waiter task to kill the child, with why Tervin is ending it on its
+    /// own account, or `None` when the agent asked. Only the first is noted, and only by
+    /// the waiter once the kill took.
+    kill: Mutex<Option<oneshot::Sender<Option<String>>>>,
     /// Resolves when the process ends.
     exit: tokio::sync::watch::Receiver<Option<ExitInfo>>,
 }
@@ -689,16 +896,34 @@ struct ExitInfo {
     signal: Option<i32>,
 }
 
+/// A JSON-RPC error answer, kept whole until a caller has looked at its code.
+#[derive(Debug)]
+struct RpcError {
+    code: i64,
+    message: String,
+    data: Value,
+}
+
+impl std::fmt::Display for RpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} (code {})", self.message, self.code)
+    }
+}
+
 /// State shared between the session handle and every task.
 struct Shared {
     normalizer: Mutex<Normalizer>,
     metadata: Mutex<SessionMetadata>,
     diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
-    pending: Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, String>>>>,
+    pending: Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, RpcError>>>>,
     next_id: AtomicU64,
     session_id: Mutex<Option<String>>,
     available_modes: Mutex<Vec<AgentMode>>,
     load_session: AtomicBool,
+    /// Set once `initialize` answered the version Tervin asked for. Until then no request
+    /// from the agent is acted on: one sent behind a refused answer would otherwise be
+    /// read as version 1 in the moment before the session is shut.
+    negotiated: AtomicBool,
     image_prompts: AtomicBool,
     /// True while a `session/prompt` is outstanding. ACP allows one turn at a time.
     turn_active: AtomicBool,
@@ -707,10 +932,21 @@ struct Shared {
     /// that asks from one that never does.
     permission_asks: AtomicU64,
     terminals: Mutex<HashMap<String, Arc<Terminal>>>,
+    /// Release removes a protocol handle before its process has necessarily exited.
+    /// Keep the observer independently so cleanup still waits for that process.
+    terminal_processes: Mutex<Vec<crate::runtime::Reaped>>,
+    /// Serialize shutdown with the final host-side write or spawn, after approval.
+    /// A permission answer that arrives later must not restart a stopped session.
+    stopping: tokio::sync::RwLock<bool>,
+    /// Set before anything that ends the session waits: an answer to an agent that has stopped
+    /// reading would otherwise hold up its own stop (#466).
+    closing: tokio::sync::watch::Sender<bool>,
     next_terminal: AtomicU64,
     events: mpsc::UnboundedSender<TervinEvent>,
     /// Resolved boundary for every filesystem request.
     project_root: PathBuf,
+    /// The agent runs in a container, so a terminal Tervin started would run outside it.
+    contained: bool,
     cwd: String,
     thread_id: ThreadId,
     runtime_id: String,
@@ -723,12 +959,40 @@ impl Shared {
         }
     }
 
+    /// Kill every command Tervin started for the agent that is still running.
+    ///
+    /// Their waiters then report how each one ended, terminated or on its own just before,
+    /// which is what closes its Block, and note each kill that took: a command left running
+    /// after its session is gone would leave a Block that says running with no ending ever
+    /// coming.
+    fn terminate_terminals(&self, why: &str) {
+        let terminals: Vec<Arc<Terminal>> = self.terminals.lock().values().cloned().collect();
+        for terminal in terminals {
+            // The waiter writes the note, because only it knows whether the kill took:
+            // a command that already ended on its own was not terminated by anyone.
+            if let Some(kill) = terminal.kill.lock().take() {
+                let _ = kill.send(Some(why.to_string()));
+            }
+        }
+        self.terminals.lock().clear();
+    }
+
     fn note(&self, severity: Severity, message: impl Into<String>) {
         self.diagnostics.lock().push(RuntimeDiagnostic {
             severity,
             message: message.into(),
             at: tervin_core::now(),
         });
+    }
+
+    /// Nobody answered Tervin Rules. Said as itself and never as a decision event: the
+    /// arbiter's audit and ledger rows already call it unanswered, and a
+    /// `permission.denied` here would record a refusal nobody gave.
+    fn note_unanswered(&self, action: &str, did: &str) {
+        self.note(
+            Severity::Warning,
+            format!("Nobody answered `{action}`, so nothing was decided; {did}."),
+        );
     }
 
     fn session_id(&self) -> Result<String> {
@@ -744,6 +1008,21 @@ impl Shared {
 /// This is the only path in the product where the set of offered modes arrives over
 /// a wire: every other adapter's list is written down in Rust. So it is where a
 /// bypass-equivalent mode would enter, and where it is taken back out.
+/// A protocol version, or the list of them, as an agent answered it. Written out rather
+/// than defaulted: an agent that named no version is told so, not told it chose 0.
+fn versions(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => "none".into(),
+        Some(Value::Array(list)) if !list.is_empty() => list
+            .iter()
+            .map(|v| v.as_u64().map_or_else(|| v.to_string(), |n| n.to_string()))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Some(Value::Array(_)) => "none".into(),
+        Some(v) => v.as_u64().map_or_else(|| v.to_string(), |n| n.to_string()),
+    }
+}
+
 fn record_modes(shared: &Arc<Shared>, result: &Value) {
     let Some(modes) = result.get("modes") else {
         return;
@@ -829,9 +1108,29 @@ impl Conn {
         let Some(stdin) = guard.as_mut() else {
             return Err(RuntimeError::SessionEnded);
         };
-        stdin.write_all(line.as_bytes()).await?;
-        stdin.flush().await?;
-        Ok(())
+        let mut closing = self.shared.closing.subscribe();
+        tokio::select! {
+            biased;
+            _ = closing.wait_for(|closing| *closing) => Err(RuntimeError::SessionEnded),
+            sent = async {
+                stdin.write_all(line.as_bytes()).await?;
+                stdin.flush().await
+            } => Ok(sent?),
+        }
+    }
+
+    /// Let go of whatever is being written, start nothing more, end what was started and close
+    /// stdin. None of it waits for the agent.
+    async fn stop(&self, why: &str) {
+        self.shared.closing.send_replace(true);
+        *self.shared.stopping.write().await = true;
+        // A session ending must not leave orphaned commands running.
+        self.shared.terminate_terminals(why);
+        self.shared.running.store(false, Ordering::SeqCst);
+        // Dropping stdin closes the pipe, which is what asks the agent to finish.
+        // `AsyncWrite::shutdown` alone would not: it leaves the descriptor open, so
+        // an agent blocked on a read would never see EOF.
+        drop(self.stdin.lock().await.take());
     }
 
     // `Outgoing` is four fields — a `&'static str`, an `Option<u64>`, a `String`, and
@@ -851,6 +1150,17 @@ impl Conn {
     /// Send a request and await its response. No timeout: `session/prompt` can
     /// legitimately run for many minutes.
     async fn request(&self, method: &str, params: Value) -> Result<Value> {
+        let response = self.dispatch_request(method, params).await?;
+        self.request_response(method, response).await
+    }
+
+    /// Delivery must fail at the caller when the pipe cannot accept the request.
+    /// Waiting for its response is separate because a prompt can run for minutes.
+    async fn dispatch_request(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> Result<oneshot::Receiver<std::result::Result<Value, RpcError>>> {
         let id = self.shared.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.shared.pending.lock().insert(id, tx);
@@ -874,9 +1184,31 @@ impl Conn {
             return Err(e);
         }
 
-        match rx.await {
+        Ok(rx)
+    }
+
+    async fn request_response(
+        &self,
+        method: &str,
+        response: oneshot::Receiver<std::result::Result<Value, RpcError>>,
+    ) -> Result<Value> {
+        self.answer(method, response.await)
+    }
+
+    /// What a response said, as the caller's result. Separate from awaiting it so the
+    /// handshake can look at an error's code before it becomes a sentence.
+    fn answer(
+        &self,
+        method: &str,
+        response: std::result::Result<
+            std::result::Result<Value, RpcError>,
+            oneshot::error::RecvError,
+        >,
+    ) -> Result<Value> {
+        match response {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(message)) => {
+            Ok(Err(error)) => {
+                let message = error.to_string();
                 // A JSON-RPC error carries a code and rarely a cause. The agent has
                 // usually already written the real one to stderr — Gemini answers
                 // `session/new` with -32000 after printing that the account's tier is
@@ -917,14 +1249,15 @@ impl Conn {
     }
 
     /// Answer a request the agent made.
-    async fn respond(&self, id: u64, result: Value) {
-        let _ = self
-            .write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
-            .await;
+    /// Returns whether the answer reached the pipe.
+    async fn respond(&self, id: &Value, result: Value) -> bool {
+        self.write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+            .await
+            .is_ok()
     }
 
     /// Refuse a request the agent made, with a reason it can act on.
-    async fn respond_error(&self, id: u64, code: i64, message: impl Into<String>) {
+    async fn respond_error(&self, id: &Value, code: i64, message: impl Into<String>) {
         let message = message.into();
         let _ = self
             .write(&json!({
@@ -935,9 +1268,16 @@ impl Conn {
             .await;
     }
 
-    /// Consult Tervin Rules. With no arbiter wired, an unanswerable gate fails
-    /// closed — the alternative is a gate that silently allows everything.
-    async fn decide(&self, tool: &str, input: &Value) -> ArbiterDecision {
+    /// Consult Tervin Rules about an action taken in `cwd`. With no arbiter wired, an
+    /// unanswerable gate fails closed — the alternative is a gate that silently allows
+    /// everything.
+    async fn decide(
+        &self,
+        tool: &str,
+        input: &Value,
+        cwd: &str,
+        answering: tervin_core::Answering,
+    ) -> ArbiterDecision {
         match &self.arbiter {
             Some(arbiter) => {
                 arbiter
@@ -946,7 +1286,7 @@ impl Conn {
                         runtime_id: &self.shared.runtime_id,
                         tool_name: tool,
                         input,
-                        cwd: &self.shared.cwd,
+                        cwd,
                         // No budget, and this is the strongest gate Tervin has rather
                         // than an oversight. The agent is blocked inside
                         // `session/request_permission`, which ACP gives no timeout on
@@ -955,6 +1295,7 @@ impl Conn {
                         // Putting a deadline here would invent a refusal the protocol
                         // never asked for.
                         wait: None,
+                        answering,
                     })
                     .await
             }
@@ -972,6 +1313,9 @@ pub struct AcpSession {
     conn: Arc<Conn>,
     /// Tells the reaper task to stop waiting patiently and end the process.
     stop: Mutex<Option<oneshot::Sender<()>>>,
+    reaped: crate::runtime::Reaped,
+    /// The agent this session is, for the one capability that differs per agent (`skills`).
+    runtime_id: String,
 }
 
 impl AcpSession {
@@ -1016,9 +1360,13 @@ impl AcpSession {
 
 #[async_trait]
 impl AgentSession for AcpSession {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
         let shared = self.conn.shared.clone();
-        let session_id = shared.session_id()?;
+        // An ended session is refused before anything is emitted or written.
+        if !shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
+        let session_id = shared.session_id().map_err(RuntimeError::not_sent)?;
 
         // ACP runs one turn at a time. Queuing silently would reorder the
         // conversation; saying so lets the user interrupt first.
@@ -1027,24 +1375,43 @@ impl AgentSession for AcpSession {
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err(RuntimeError::Protocol(
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(
                 "the agent is still working on the previous turn; interrupt it first".into(),
-            ));
+            )));
         }
 
         let blocks = self.prompt_blocks(&content, &attachments);
+        // Emitted before the write so a reply cannot precede it; from here a failure may
+        // have sent something.
         let events = shared.normalizer.lock().user_prompt(&content, &attachments);
+        let Some(prompt_event) = crate::runtime::prompted(&events) else {
+            shared.turn_active.store(false, Ordering::SeqCst);
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(
+                "no prompt event".into(),
+            )));
+        };
         shared.emit(events);
 
-        // The prompt is awaited off-thread: the call returns as soon as the turn
-        // has started, and the stop reason arrives as an event when it ends.
+        let response = match self
+            .conn
+            .dispatch_request(
+                agent_method::SESSION_PROMPT,
+                json!({ "sessionId": session_id, "prompt": blocks }),
+            )
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => {
+                shared.turn_active.store(false, Ordering::SeqCst);
+                return Err(RuntimeError::possibly_sent(error));
+            }
+        };
+        // The frame reached the pipe before success is reported. Only the eventual
+        // response runs off-thread, so a broken delivery can release a Board claim.
         let conn = self.conn.clone();
         tokio::spawn(async move {
             let outcome = conn
-                .request(
-                    agent_method::SESSION_PROMPT,
-                    json!({ "sessionId": session_id, "prompt": blocks }),
-                )
+                .request_response(agent_method::SESSION_PROMPT, response)
                 .await;
             conn.shared.turn_active.store(false, Ordering::SeqCst);
 
@@ -1069,7 +1436,10 @@ impl AgentSession for AcpSession {
             }
         });
 
-        Ok(())
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
     }
 
     async fn interrupt(&self) -> Result<()> {
@@ -1199,9 +1569,11 @@ impl AgentSession for AcpSession {
     }
 
     fn capabilities(&self) -> Capabilities {
-        let mut caps = AcpRuntime::static_capabilities();
+        let mut caps = AcpRuntime::static_capabilities(&self.runtime_id);
         // Refined by the handshake rather than assumed.
         if self.conn.shared.load_session.load(Ordering::SeqCst) {
+            // Observed: `acp_terminal_create_keeps_no_shell_between_commands`
+            // (tests/fresh_shell.rs) resumes through `session/load` in a new agent process.
             caps.resume = CapabilityLevel::Supported;
         } else {
             caps.resume = CapabilityLevel::unsupported(
@@ -1210,7 +1582,12 @@ impl AgentSession for AcpSession {
             );
         }
         if self.conn.shared.image_prompts.load(Ordering::SeqCst) {
-            caps.image_input = CapabilityLevel::Supported;
+            // The agent's declaration is configuration, not an observation: no test sends one.
+            caps.image_input = CapabilityLevel::partial(
+                "This agent declares image prompt support, and Tervin sends an attached image \
+                 as an image block. No agent has been seen receiving one, so what it makes of \
+                 the image is its own.",
+            );
         } else {
             caps.image_input =
                 CapabilityLevel::unsupported("This agent did not declare image prompt support.");
@@ -1231,47 +1608,22 @@ impl AgentSession for AcpSession {
     }
 
     async fn shutdown(&self) -> Result<()> {
-        // Kill anything Tervin started on the agent's behalf: a session ending must
-        // not leave orphaned commands running.
-        let terminals: Vec<Arc<Terminal>> = self
-            .conn
-            .shared
-            .terminals
-            .lock()
-            .values()
-            .cloned()
-            .collect();
-        for terminal in terminals {
-            if let Some(kill) = terminal.kill.lock().take() {
-                let _ = kill.send(());
-                // Killing something on the user's behalf is never done silently.
-                self.conn.shared.note(
-                    Severity::Info,
-                    format!(
-                        "Terminated `{}` because the session ended.",
-                        terminal.command
-                    ),
-                );
-            }
-        }
-        self.conn.shared.terminals.lock().clear();
-
-        self.conn.shared.running.store(false, Ordering::SeqCst);
-
-        // Dropping stdin closes the pipe, which is what asks the agent to finish.
-        // `AsyncWrite::shutdown` alone would not: it leaves the descriptor open, so
-        // an agent blocked on a read would never see EOF.
-        {
-            let mut guard = self.conn.stdin.lock().await;
-            if let Some(stdin) = guard.take() {
-                drop(stdin);
-            }
-        }
+        self.conn.stop("the session ended").await;
 
         // Then escalate: a well-behaved agent exits at EOF, and one that does not
         // gets killed rather than left holding a model connection.
         if let Some(stop) = self.stop.lock().take() {
             let _ = stop.send(());
+        }
+        Ok(())
+    }
+
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        self.shutdown().await?;
+        crate::runtime::wait_for_reaped(&self.reaped).await?;
+        let terminals = self.conn.shared.terminal_processes.lock().clone();
+        for terminal in terminals {
+            crate::runtime::wait_for_reaped(&terminal).await?;
         }
         Ok(())
     }
@@ -1285,22 +1637,18 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
     let mut buf: Vec<u8> = Vec::with_capacity(8 * 1024);
 
     loop {
-        buf.clear();
-        // `read_until` rather than `lines()` so an absurd line can be rejected
-        // instead of buffered without limit.
-        match reader.read_until(b'\n', &mut buf).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        if buf.len() > MAX_LINE_BYTES {
+        let Some(whole) = read_line(&mut reader, &mut buf, MAX_LINE_BYTES).await else {
+            break;
+        };
+        if !whole {
             conn.shared.note(
                 Severity::Error,
                 format!(
-                    "Discarded a {} MB protocol line, which exceeds the {} MB limit.",
-                    buf.len() / (1024 * 1024),
+                    "Discarded a protocol line, which exceeds the {} MB limit.",
                     MAX_LINE_BYTES / (1024 * 1024)
                 ),
             );
+            discarded(&conn, &buf);
             continue;
         }
 
@@ -1337,25 +1685,114 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     let _ = tx.send(Ok(result));
                 }
             }
-            Incoming::Error { id, code, message } => {
+            Incoming::Error {
+                id,
+                code,
+                message,
+                data,
+            } => {
                 if let Some(tx) = conn.shared.pending.lock().remove(&id) {
-                    let _ = tx.send(Err(format!("{message} (code {code})")));
+                    let _ = tx.send(Err(RpcError {
+                        code,
+                        message,
+                        data,
+                    }));
                 }
             }
             Incoming::Notification { method, params } => {
                 handle_notification(&conn, &method, &params);
             }
             Incoming::Request { id, method, params } => {
+                let negotiated = conn.shared.negotiated.load(Ordering::SeqCst);
+                // An update needs no answer, and before the version is agreed the agent may not be
+                // reading one. Only a number is an id there, as it was before #448.
+                let id = if negotiated && method != client_method::SESSION_UPDATE {
+                    Some(id)
+                } else {
+                    let number = id.as_u64().or_else(|| id.as_str()?.parse().ok());
+                    number.map(Value::from)
+                };
+                let Some(id) = id else {
+                    handle_notification(&conn, &method, &params);
+                    continue;
+                };
+                if !negotiated {
+                    conn.respond_error(
+                        &id,
+                        ERR_REFUSED,
+                        "No request is answered before the protocol version is agreed.",
+                    )
+                    .await;
+                    continue;
+                }
                 // Handled off the reader: a permission decision or a
                 // `terminal/wait_for_exit` can take arbitrarily long, and blocking
                 // here would stall the whole session.
                 let conn = conn.clone();
+                // Not in the task, which can start after the agent has said what its session is.
+                let elsewhere = names_another_session(&conn.shared, &params);
                 tokio::spawn(async move {
-                    handle_request(conn, id, method, params).await;
+                    handle_request(conn, id, method, params, elsewhere).await;
                 });
             }
         }
     }
+}
+
+/// Let whoever waits on a message too long to read know that it will not be (#465). `start` is
+/// the part of it that was kept.
+fn discarded(conn: &Arc<Conn>, start: &[u8]) {
+    let said = format!(
+        "That message is above Tervin's {} MB limit, so it was not read.",
+        MAX_LINE_BYTES / (1024 * 1024)
+    );
+    match classify_cut(start) {
+        // Not before the version is agreed, when the agent may not be reading answers.
+        Cut::Request { id } if conn.shared.negotiated.load(Ordering::SeqCst) => {
+            // Off the reader, as any other answer: the agent may not be reading yet.
+            let conn = conn.clone();
+            tokio::spawn(async move {
+                conn.respond_error(&id.into(), ERR_INVALID_REQUEST, said)
+                    .await;
+            });
+        }
+        Cut::Answer { id } => {
+            if let Some(tx) = conn.shared.pending.lock().remove(&id) {
+                let _ = tx.send(Err(RpcError {
+                    code: ERR_INVALID_REQUEST,
+                    message: said,
+                    data: Value::Null,
+                }));
+            }
+        }
+        Cut::Request { .. } | Cut::Other => {}
+    }
+}
+
+/// Read the next line into `buf`, keeping little more than `max` bytes of it and throwing the rest away
+/// as it comes (#465). `None` when there is none, and otherwise whether the whole of it was kept.
+async fn read_line(
+    reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
+    buf: &mut Vec<u8>,
+    max: usize,
+) -> Option<bool> {
+    buf.clear();
+    let mut start = tokio::io::AsyncReadExt::take(&mut *reader, max as u64 + 1);
+    if start.read_until(b'\n', buf).await.ok()? == 0 {
+        return None;
+    }
+    if buf.len() <= max {
+        return Some(true);
+    }
+    let mut ended = buf.ends_with(b"\n");
+    while !ended {
+        let rest = reader.fill_buf().await.ok()?;
+        let end = rest.iter().position(|byte| *byte == b'\n');
+        let read = end.map_or(rest.len(), |at| at + 1);
+        reader.consume(read);
+        ended = end.is_some() || read == 0;
+    }
+    Some(false)
 }
 
 /// Handle a one-way message from the agent.
@@ -1400,9 +1837,29 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
 }
 
 /// Answer a request the agent made of Tervin.
-async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value) {
+async fn handle_request(
+    conn: Arc<Conn>,
+    id: Value,
+    method: String,
+    params: Value,
+    elsewhere: bool,
+) {
     match method.as_str() {
         client_method::REQUEST_PERMISSION => handle_permission(conn, id, params).await,
+        // Before the gate and any filesystem call, as `handle_terminal_create` refuses.
+        client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE
+            if conn.shared.contained =>
+        {
+            conn.respond_error(&id, ERR_REFUSED, CONTAINED_FILES).await
+        }
+        client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE if elsewhere => {
+            conn.respond_error(
+                &id,
+                ERR_INVALID_PARAMS,
+                "That is not this session's id, so no file was read or written.",
+            )
+            .await
+        }
         client_method::FS_READ_TEXT_FILE => handle_read(conn, id, params).await,
         client_method::FS_WRITE_TEXT_FILE => handle_write(conn, id, params).await,
         client_method::TERMINAL_CREATE => handle_terminal_create(conn, id, params).await,
@@ -1412,20 +1869,31 @@ async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value)
         client_method::TERMINAL_RELEASE => handle_terminal_release(conn, id, params).await,
         other => {
             // Saying so beats a silent non-answer, which would hang the agent.
-            conn.respond_error(id, -32601, format!("Tervin does not implement `{other}`."))
+            conn.respond_error(&id, -32601, format!("Tervin does not implement `{other}`."))
                 .await;
         }
+    }
+}
+
+/// Whether a request says it is for a session that is not this one, whose project is not the one
+/// it would be answered from (#465). One that names none, or comes before the agent has said what
+/// this session is called, does not.
+fn names_another_session(shared: &Shared, params: &Value) -> bool {
+    let session = shared.session_id.lock();
+    match (params.get("sessionId"), session.as_deref()) {
+        (None | Some(Value::Null), _) | (_, None) => false,
+        (Some(named), Some(session)) => named.as_str() != Some(session),
     }
 }
 
 // ---------------------------------------------------------------- permissions
 
 /// The gate. This is the method that makes ACP worth adopting.
-async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     conn.shared.permission_asks.fetch_add(1, Ordering::SeqCst);
 
     let Some(request) = parse_permission_request(&params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "Unreadable permission request.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "Unreadable permission request.")
             .await;
         return;
     };
@@ -1461,70 +1929,133 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
     // `enforceable = true`. A tool call carrying a command line is an execution
     // whatever the agent labelled it; deciding otherwise here would mean showing an
     // assessment Tervin had no intention of enforcing.
+    //
+    // A request with no command line is one Tervin cannot rate, and the agent takes the
+    // answer as the approval itself: `scf-cli acp` posts it to SCF as the person's
+    // decision on a gate (#327). Only a person, or a deny rule, may answer that.
+    // Tervin Rules answer only what the agent says it will run and Tervin can read as a
+    // command line. Anything else, a command under another label included, is a question
+    // whose answer the agent may take for something else (review rounds 1 and 2).
+    let answering = match command {
+        Some(line) if request.kind == "execute" && reads_as_a_command(line) => {
+            tervin_core::Answering::Policy
+        }
+        _ => tervin_core::Answering::HumanOnce,
+    };
     let tool = match command {
         Some(_) => "execute",
         None => request.kind.as_str(),
     };
-    let decision = conn.decide(tool, &request.raw_input).await;
+    let decision = conn
+        .decide(tool, &request.raw_input, &conn.shared.cwd, answering)
+        .await;
 
+    // `reason` is `None` when nobody answered. With `wait: None` that arrives only when
+    // the hold is let go without an answer, and it is written out rather than folded
+    // into `_ =>`: a later budget would otherwise turn "nobody answered" into "the user
+    // said no" with nothing failing. The agent is still refused, which is the safe
+    // direction, but no decision is recorded, because nobody took one.
     let (allow, reason) = match &decision {
-        ArbiterDecision::Allow => (true, "Allowed by Tervin Rules".to_string()),
-        ArbiterDecision::Deny { reason } => (false, reason.clone()),
-        // Cannot arrive while `wait` is `None` above, and written out anyway. A panicking
-        // macro is refused in this crate — `tests/production_panics.rs` is what refuses
-        // it — and a silent `_ =>` would be worse than either: a later change to that
-        // budget would turn "nobody answered" into "the user said no" with nothing
-        // failing. Refusing is the safe direction, and the reason says which of the two
-        // actually happened.
-        ArbiterDecision::Unanswered { reason } => (false, reason.clone()),
+        ArbiterDecision::Allow => (true, Some("Allowed by Tervin Rules".to_string())),
+        ArbiterDecision::Deny { reason } => (false, Some(reason.clone())),
+        ArbiterDecision::Unanswered { .. } => (false, None),
     };
 
-    // Never `allow_always` or `reject_always`: a standing grant is the user's to
-    // give, not an adapter's to infer from one decision.
-    let option = request
-        .options
-        .iter()
-        .find(|o| o.is_allow() == allow && !o.is_always())
-        .or_else(|| request.options.iter().find(|o| o.is_allow() == allow));
+    // Only the once-only option the decision calls for, matched exactly. A standing
+    // grant or rejection is the user's to give, not an adapter's to infer from one
+    // decision, and an option with no kind, or one this build does not know, says
+    // nothing a decision can be matched to.
+    let option = request.options.iter().find(|o| {
+        if allow {
+            o.is_allow_once()
+        } else {
+            o.is_reject_once()
+        }
+    });
 
-    match option {
+    // With what the note says if nobody answered: on delivery, and on a failed write.
+    let (delivered, (sent, not_sent)) = match option {
         Some(option) => {
-            let events = conn
-                .shared
-                .normalizer
-                .lock()
-                .decided(&action, allow, &reason);
-            conn.shared.emit(events);
-            conn.respond(
-                id,
-                json!({ "outcome": { "outcome": "selected", "optionId": option.id } }),
+            if let Some(reason) = &reason {
+                let events = conn
+                    .shared
+                    .normalizer
+                    .lock()
+                    .decided(&action, allow, reason);
+                conn.shared.emit(events);
+            }
+            let delivered = conn
+                .respond(
+                    &id,
+                    json!({ "outcome": { "outcome": "selected", "optionId": option.id } }),
+                )
+                .await;
+            (
+                delivered,
+                (
+                    "Tervin sent the agent's reject option",
+                    "Tervin could not deliver the agent's reject option",
+                ),
             )
-            .await;
         }
         None => {
-            // The agent offered no option matching the decision. Cancelling is the
-            // only honest answer: picking the opposite would invert the decision.
-            let events = conn.shared.normalizer.lock().decided(
-                &action,
-                false,
-                &format!(
-                    "{reason}. The agent offered no matching option, so the request was \
-                     cancelled."
-                ),
-            );
-            conn.shared.emit(events);
-            conn.shared.note(
-                Severity::Warning,
-                format!(
-                    "The agent asked about `{action}` but offered no {} option; the request \
-                     was cancelled.",
-                    if allow { "allow" } else { "reject" }
-                ),
-            );
-            conn.respond(id, json!({ "outcome": { "outcome": "cancelled" } }))
+            // The agent offered no once-only option matching the decision. Cancelling
+            // is the only honest answer: the opposite would invert the decision, and a
+            // standing option would widen it.
+            let kind = if allow { "allow" } else { "reject" };
+            if let Some(reason) = &reason {
+                let events = conn.shared.normalizer.lock().decided(
+                    &action,
+                    false,
+                    &format!(
+                        "{reason}. The agent offered no once-only {kind} option, so the \
+                         request was cancelled."
+                    ),
+                );
+                conn.shared.emit(events);
+                conn.shared.note(
+                    Severity::Warning,
+                    format!(
+                        "The agent asked about `{action}` but offered no once-only {kind} \
+                         option; the request was cancelled."
+                    ),
+                );
+            }
+            let delivered = conn
+                .respond(&id, json!({ "outcome": { "outcome": "cancelled" } }))
                 .await;
+            (
+                delivered,
+                (
+                    "the agent offered no once-only reject option, so Tervin sent cancelled",
+                    "the agent offered no once-only reject option, and Tervin could not \
+                     deliver cancelled",
+                ),
+            )
+        }
+    };
+    // After the write, because "sent" is a claim about the pipe: an agent that stopped
+    // reading was never told, and a note written first said it was.
+    if reason.is_none() {
+        conn.shared
+            .note_unanswered(&action, if delivered { sent } else { not_sent });
+    }
+    // Tervin's answer reaching the agent is the observation that the gate is on this
+    // agent's path; an answer that could not be written is not one. The first is kept.
+    if delivered {
+        if let Some(seen) = conn.shared.metadata.lock().protocol.as_mut() {
+            seen.first_answer_at.get_or_insert_with(chrono::Utc::now);
         }
     }
+}
+
+/// Whether Tervin can read `line` as the commands it runs: every part tokenised, at least
+/// one naming a program, and none still to come.
+fn reads_as_a_command(line: &str) -> bool {
+    let segments = rules_engine::split_segments(line);
+    segments.iter().all(|s| !s.unparsed)
+        && segments.iter().any(|s| !s.program.is_empty())
+        && !rules_engine::owes_a_command(line)
 }
 
 // ----------------------------------------------------------------- filesystem
@@ -1535,6 +2066,7 @@ enum PathRefusal {
     NotAbsolute,
     OutsideProject,
     Secret,
+    NotAFile,
 }
 
 impl PathRefusal {
@@ -1550,6 +2082,7 @@ impl PathRefusal {
                  user to open the other directory, or to attach the file to a prompt.",
                 root.display()
             ),
+            Self::NotAFile => "That path names a directory, not a file.".to_string(),
             Self::Secret => "Tervin does not read or write files that hold credentials. If \
                              this file is genuinely needed, ask the user to attach it \
                              explicitly."
@@ -1606,7 +2139,33 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     if !path.is_absolute() {
         return Err(PathRefusal::NotAbsolute);
     }
+    // As many links as macOS follows in one path before it gives up with `ELOOP`.
+    let resolved = follow_links(path, 32)?;
+    if !resolved.starts_with(root) {
+        return Err(PathRefusal::OutsideProject);
+    }
+    Ok(resolved)
+}
 
+/// [`resolve_in_project`] for a request that reads or writes a file. A trailing slash asks for a
+/// directory, and following the path drops it (#447).
+fn resolve_file(root: &Path, raw: &str) -> std::result::Result<PathBuf, PathRefusal> {
+    let resolved = resolve_in_project(root, raw)?;
+    // The name asked for as well as where it leads: `.env -> settings.txt` is still `.env` to
+    // whatever reads it.
+    if looks_like_secret(Path::new(raw)) || looks_like_secret(&resolved) {
+        return Err(PathRefusal::Secret);
+    }
+    if raw.ends_with('/') || raw.ends_with("/.") {
+        return Err(PathRefusal::NotAFile);
+    }
+    Ok(resolved)
+}
+
+/// Where `path` leads once every link on it is followed, including one whose target does
+/// not exist yet, which is the case `canonicalize` cannot answer.
+fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRefusal> {
+    use std::io::ErrorKind;
     // Walk up to the deepest ancestor that exists, canonicalise that, then rejoin
     // the remainder. This works for a file that is about to be created.
     let mut existing = path;
@@ -1626,85 +2185,308 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     };
 
     let mut resolved = resolved_base;
-    for name in tail.iter().rev() {
+    for (at, name) in tail.iter().enumerate().rev() {
         // `..` in the unresolved tail could climb out; reject rather than guess.
         if name.as_os_str() == ".." {
             return Err(PathRefusal::OutsideProject);
         }
         resolved.push(name);
-    }
-
-    if !resolved.starts_with(root) {
-        return Err(PathRefusal::OutsideProject);
-    }
-    if looks_like_secret(&resolved) {
-        return Err(PathRefusal::Secret);
+        // A dangling link kept its own name above, and a write follows it, so a repository
+        // could carry one that makes a file outside the project (#365). A name that cannot
+        // be told to be a link or not is refused rather than taken as one that is not.
+        match std::fs::symlink_metadata(&resolved) {
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                continue
+            }
+            Ok(meta) if !meta.file_type().is_symlink() => continue,
+            Ok(_) if hops > 0 => {}
+            _ => return Err(PathRefusal::OutsideProject),
+        }
+        let target = std::fs::read_link(&resolved).map_err(|_| PathRefusal::OutsideProject)?;
+        // `new-dir/` names a directory, and the walk above keeps names, not that.
+        let bytes = target.as_os_str().as_encoded_bytes();
+        if at == 0 && (bytes.ends_with(b"/") || bytes.ends_with(b"/.") || bytes == b".") {
+            return Err(PathRefusal::NotAFile);
+        }
+        resolved.pop();
+        let mut next = resolved.join(target);
+        next.extend(tail[..at].iter().rev());
+        return follow_links(&next, hops - 1);
     }
     Ok(resolved)
 }
 
-async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
+/// Refuses a path with a link in any part of it. A resolved path holds none, so one met there was
+/// made after the path was checked (#214, #464).
+#[cfg(target_os = "macos")]
+const NO_LINKS: i32 = libc::O_NOFOLLOW_ANY;
+// shortcut: a link above the last part is followed here, until Linux is claimed (`openat2`).
+#[cfg(not(target_os = "macos"))]
+const NO_LINKS: i32 = libc::O_NOFOLLOW;
+
+/// Open a file [`resolve_file`] allowed.
+fn open_resolved(
+    path: &Path,
+    options: &mut std::fs::OpenOptions,
+) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.custom_flags(NO_LINKS).open(path)
+}
+
+/// Why a file Tervin looked at, or has open, is not `done` ("read", "written"), if it is not.
+fn unfit(path: &Path, meta: &std::fs::Metadata, done: &str) -> Option<String> {
+    let path = path.display();
+    if !meta.is_file() {
+        return Some(format!(
+            "{path} is not a regular file, so it was not {done}."
+        ));
+    }
+    // A second name may be outside the project, and confinement checked only this one
+    // (#376, #405).
+    (std::os::unix::fs::MetadataExt::nlink(meta) > 1).then(|| {
+        format!(
+            "{path} has another name (a hard link), which may be outside the project, so it was \
+             not {done}."
+        )
+    })
+}
+
+/// The answer to a file request that failed, as an error code and a message.
+fn failed(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, String) {
+    match e.raw_os_error() {
+        // A link.
+        Some(libc::ELOOP) => replaced(path, done),
+        _ => (code, format!("{}: {e}", path.display())),
+    }
+}
+
+/// The answer to a file request whose path leads somewhere else since it was checked.
+fn replaced(path: &Path, done: &str) -> (i64, String) {
+    let message = format!(
+        "{} was replaced since Tervin looked, so it was not {done}.",
+        path.display()
+    );
+    (ERR_REFUSED, message)
+}
+
+/// The answer to a write of a file that is not as it was when the write was asked for: the
+/// person's own edit, made while they were being asked (#446).
+fn changed(path: &Path) -> (i64, String) {
+    let message = format!(
+        "{} changed after this write was asked for, so it was not written. Read it again before \
+         writing it.",
+        path.display()
+    );
+    (ERR_REFUSED, message)
+}
+
+/// Which file this is and what it looks like, to tell whether it has changed later. Not the
+/// change time, which opening a file in an editor can move.
+type Looks = (u64, u64, u64, i64, i64);
+
+fn looks_now(path: &Path) -> Option<Looks> {
+    std::fs::metadata(path).ok().as_ref().map(looks)
+}
+
+fn looks(meta: &std::fs::Metadata) -> Looks {
+    use std::os::unix::fs::MetadataExt;
+    (
+        meta.dev(),
+        meta.ino(),
+        meta.len(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+    )
+}
+
+/// The text of a file [`resolve_file`] allowed, or `limit` lines of it from `line`, counted from 1.
+fn read_resolved(
+    path: &Path,
+    line: Option<u64>,
+    limit: Option<u64>,
+) -> std::result::Result<String, (i64, String)> {
+    use std::io::{BufRead, Read};
+    let range = line.is_some() || limit.is_some();
+    let largest = if range {
+        MAX_RANGE_BYTES
+    } else {
+        MAX_READ_BYTES
+    };
+    let too_large = |what: String, largest: u64| {
+        let message = format!(
+            "{what}, above Tervin's {} MB limit for a single read. Read a range, or search it \
+             instead.",
+            largest / (1024 * 1024)
+        );
+        (ERR_REFUSED, message)
+    };
+    let failed = |e: std::io::Error| failed(path, &e, ERR_INVALID_PARAMS, "read");
+    let check = |meta: &std::fs::Metadata| match unfit(path, meta, "read") {
+        Some(message) => Err((ERR_REFUSED, message)),
+        None if meta.len() > largest => Err(too_large(
+            format!("{} is {} MB", path.display(), meta.len() / (1024 * 1024)),
+            largest,
+        )),
+        None => Ok(()),
+    };
+    // Before it is opened, because only opening a FIFO already lets its other end go on (#449),
+    // and again on what was opened, which can be another file by then (#464).
+    check(&std::fs::metadata(path).map_err(failed)?)?;
+    let file = open_resolved(path, std::fs::File::options().read(true)).map_err(failed)?;
+    let meta = file.metadata().map_err(failed)?;
+    check(&meta)?;
+
+    // Only a file too large to read whole is read from the line asked for.
+    let mut skip = line.unwrap_or(1).saturating_sub(1);
+    let limit = limit.unwrap_or(u64::MAX);
+    // One byte more than either limit, to tell a file that has grown past it since.
+    let mut file = std::io::BufReader::new(file).take(largest + 1);
+    let mut text = Vec::new();
+    if meta.len() <= MAX_READ_BYTES {
+        file.take(MAX_READ_BYTES + 1)
+            .read_to_end(&mut text)
+            .map_err(failed)?;
+    } else {
+        while skip > 0 && file.skip_until(b'\n').map_err(failed)? > 0 {
+            skip -= 1;
+        }
+        let mut lines = file.by_ref().take(MAX_READ_BYTES + 1);
+        for _ in 0..limit {
+            if lines.read_until(b'\n', &mut text).map_err(failed)? == 0 {
+                break;
+            }
+        }
+        if file.limit() == 0 {
+            let what = format!("{} has grown", path.display());
+            return Err(too_large(what, largest));
+        }
+    }
+    if text.len() as u64 > MAX_READ_BYTES {
+        let what = format!("What was asked for of {} is more than that", path.display());
+        return Err(too_large(what, MAX_READ_BYTES));
+    }
+    let text = String::from_utf8(text).map_err(|_| {
+        let message = "stream did not contain valid UTF-8";
+        failed(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            message,
+        ))
+    })?;
+    if !range {
+        return Ok(text);
+    }
+    let lines = text.lines().skip(skip as usize).take(limit as usize);
+    Ok(lines.collect::<Vec<_>>().join("\n"))
+}
+
+/// Put `content` in a file [`resolve_file`] allowed in `root`, if what is there still looks as it
+/// did when the write was asked for.
+fn write_resolved(
+    root: &Path,
+    path: &Path,
+    content: &str,
+    asked_about: Option<Looks>,
+) -> std::result::Result<(), (i64, String)> {
+    use std::io::{ErrorKind, Write};
+    use std::os::unix::fs::MetadataExt;
+    let err = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
+    let check = |meta: &std::fs::Metadata| match unfit(path, meta, "written") {
+        Some(message) => Err((ERR_REFUSED, message)),
+        None if asked_about.is_some_and(|was| was != looks(meta)) => Err(changed(path)),
+        None => Ok(()),
+    };
+    // Before it is opened and again on what was opened, as in `read_resolved`.
+    match (std::fs::metadata(path), asked_about) {
+        (Ok(meta), _) => {
+            check(&meta)?;
+            if asked_about.is_none() {
+                return Err(changed(path));
+            }
+        }
+        (Err(_), Some(_)) => return Err(changed(path)),
+        (Err(_), None) => {}
+    }
+    let mut options = std::fs::File::options();
+    options.write(true).create_new(asked_about.is_none());
+    // Making a directory follows a link to it, so where the path leads is asked again.
+    if asked_about.is_none() && !follow_links(path, 32).is_ok_and(|now| now.starts_with(root)) {
+        return Err(replaced(path, "written"));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| failed(parent, &e, ERR_INTERNAL, "written"))?;
+    }
+    let mut file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
+        ErrorKind::AlreadyExists => changed(path),
+        ErrorKind::NotFound if asked_about.is_some() => changed(path),
+        _ => err(e),
+    })?;
+    let meta = file.metadata().map_err(err)?;
+    check(&meta)?;
+
+    // One write to a file at a time, whichever session asked: two that both found it unchanged
+    // would otherwise both go ahead (#463). The second is refused rather than made to wait,
+    // because what it was asked about is being replaced.
+    static WRITING: Mutex<std::collections::BTreeSet<(u64, u64)>> =
+        Mutex::new(std::collections::BTreeSet::new());
+    let this = (meta.dev(), meta.ino());
+    if !WRITING.lock().insert(this) {
+        return Err(changed(path));
+    }
+    let done = (|| {
+        check(&file.metadata().map_err(err)?)?;
+        if asked_about.is_some() {
+            file.set_len(0).map_err(err)?;
+        }
+        file.write_all(content.as_bytes()).map_err(err)
+    })();
+    WRITING.lock().remove(&this);
+    done
+}
+
+async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`path` is required.")
             .await;
         return;
     };
 
-    let path = match resolve_in_project(&conn.shared.project_root, raw) {
+    // ACP allows a 1-based line offset and a limit. One that cannot be read is no reason to send
+    // the whole file (#465).
+    let number = |name: &str| match params.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_number()
+            .and_then(protocol::whole)
+            .map(Some)
+            .ok_or(()),
+    };
+    let (Ok(line), Ok(limit)) = (number("line"), number("limit")) else {
+        conn.respond_error(
+            &id,
+            ERR_INVALID_PARAMS,
+            "`line` and `limit` are whole numbers, where they are sent.",
+        )
+        .await;
+        return;
+    };
+
+    let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
-            conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
+            conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                 .await;
             return;
         }
     };
 
-    match std::fs::metadata(&path) {
-        Ok(meta) if meta.len() > MAX_READ_BYTES => {
-            conn.respond_error(
-                id,
-                ERR_REFUSED,
-                format!(
-                    "{} is {} MB, above Tervin's {} MB limit for a single read. Read a \
-                     range, or search it instead.",
-                    path.display(),
-                    meta.len() / (1024 * 1024),
-                    MAX_READ_BYTES / (1024 * 1024)
-                ),
-            )
-            .await;
-            return;
-        }
-        Ok(_) => {}
-        Err(e) => {
-            conn.respond_error(id, ERR_INVALID_PARAMS, format!("{}: {e}", path.display()))
-                .await;
-            return;
-        }
-    }
-
-    let content = match std::fs::read_to_string(&path) {
+    let file = path.clone();
+    let read = tokio::task::spawn_blocking(move || read_resolved(&file, line, limit)).await;
+    let content = match read.unwrap_or_else(|e| Err((ERR_INTERNAL, e.to_string()))) {
         Ok(text) => text,
-        Err(e) => {
-            conn.respond_error(id, ERR_INVALID_PARAMS, format!("{}: {e}", path.display()))
-                .await;
+        Err((code, message)) => {
+            conn.respond_error(&id, code, message).await;
             return;
         }
-    };
-
-    // ACP allows a 1-based line offset and a limit.
-    let line = params.get("line").and_then(Value::as_u64);
-    let limit = params.get("limit").and_then(Value::as_u64);
-    let content = if line.is_some() || limit.is_some() {
-        let start = line.unwrap_or(1).saturating_sub(1) as usize;
-        let lines: Vec<&str> = content.lines().skip(start).collect();
-        let taken = match limit {
-            Some(n) => lines.into_iter().take(n as usize).collect::<Vec<_>>(),
-            None => lines,
-        };
-        taken.join("\n")
-    } else {
-        content
     };
 
     let events = {
@@ -1719,29 +2501,32 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     };
     conn.shared.emit(events);
 
-    conn.respond(id, json!({ "content": content })).await;
+    conn.respond(&id, json!({ "content": content })).await;
 }
 
-async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`path` is required.")
             .await;
         return;
     };
-    let content = params
-        .get("content")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
+    // Never a default: written, it would empty the file (#445).
+    let Some(content) = params.get("content").and_then(Value::as_str) else {
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`content` is required, as text.")
+            .await;
+        return;
+    };
 
-    let path = match resolve_in_project(&conn.shared.project_root, raw) {
+    let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
-            conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
+            conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                 .await;
             return;
         }
     };
+
+    let asked_about = looks_now(&path);
 
     // A write is a mutation, so it goes through Tervin Rules like any other.
     let display = path.display().to_string();
@@ -1749,54 +2534,104 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         .decide(
             "fs/write_text_file",
             &json!({ "path": display, "bytes": content.len() }),
+            &conn.shared.cwd,
+            tervin_core::Answering::Policy,
         )
         .await;
 
-    if let ArbiterDecision::Deny { reason } = &decision {
-        let events =
-            conn.shared
+    // An unanswered question is not permission. `handle_permission` refuses on it, and
+    // this route wrote the file instead: the same decision read two ways. Nor is it a
+    // refusal, so it is noted rather than recorded as a denial.
+    let action = format!("write {display}");
+    let refused = match &decision {
+        ArbiterDecision::Allow => None,
+        ArbiterDecision::Deny { reason } => {
+            let message = format!("Tervin Rules declined: {reason}");
+            let events = conn
+                .shared
                 .normalizer
                 .lock()
-                .decided(&format!("write {display}"), false, reason);
-        conn.shared.emit(events);
-        conn.respond_error(id, ERR_REFUSED, format!("Tervin Rules declined: {reason}"))
-            .await;
-        return;
-    }
-
-    let existed = path.exists();
-    if let Some(parent) = path.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            conn.respond_error(id, ERR_INTERNAL, format!("{}: {e}", parent.display()))
-                .await;
-            return;
+                .decided(&action, false, &message);
+            conn.shared.emit(events);
+            Some(message)
         }
-    }
-    if let Err(e) = std::fs::write(&path, &content) {
-        conn.respond_error(id, ERR_INTERNAL, format!("{display}: {e}"))
-            .await;
+        ArbiterDecision::Unanswered { reason } => {
+            conn.shared.note_unanswered(&action, "Tervin wrote nothing");
+            Some(format!("Tervin Rules were not answered: {reason}"))
+        }
+    };
+    if let Some(message) = refused {
+        conn.respond_error(&id, ERR_REFUSED, message).await;
         return;
     }
 
-    let events = {
-        let mut n = conn.shared.normalizer.lock();
-        let mut events = n.decided(&format!("write {display}"), true, "Allowed by Tervin Rules");
-        events.extend(n.file_written(&display, existed));
-        events
-    };
-    conn.shared.emit(events);
+    let written = write_approved(&conn.shared, &path, content, asked_about).await;
+    if let Err((code, message)) = written {
+        if code == ERR_REFUSED {
+            // The person allowed it, so they are told it did not happen.
+            conn.shared.note(Severity::Warning, message.clone());
+        }
+        conn.respond_error(&id, code, message).await;
+        return;
+    }
+    conn.respond(&id, Value::Null).await;
+}
 
-    conn.respond(id, Value::Null).await;
+/// Make a write the rules allowed, and say so on the Thread. Its answer is sent after this, because
+/// a stop waits for this and an answer can wait on an agent that is not reading.
+async fn write_approved(
+    shared: &Shared,
+    path: &Path,
+    content: &str,
+    asked_about: Option<Looks>,
+) -> std::result::Result<(), (i64, String)> {
+    let stopping = shared.stopping.read().await;
+    if *stopping {
+        let message = "The session is stopping; no file was written.";
+        return Err((ERR_REFUSED, message.to_string()));
+    }
+    write_resolved(&shared.project_root, path, content, asked_about)?;
+
+    let display = path.display().to_string();
+    let mut n = shared.normalizer.lock();
+    let mut events = n.decided(&format!("write {display}"), true, "Allowed by Tervin Rules");
+    events.extend(n.file_written(&display, asked_about.is_some()));
+    drop(n);
+    shared.emit(events);
+    Ok(())
 }
 
 // ------------------------------------------------------------------ terminals
 
-async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
+    // Before the gate: no answer to it could make a host process contained.
+    if conn.shared.contained {
+        conn.respond_error(&id, ERR_REFUSED, CONTAINED_TERMINAL)
+            .await;
+        return;
+    }
     let Some(command) = params.get("command").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`command` is required.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`command` is required.")
             .await;
         return;
     };
+    // Before the gate: Tervin Rules rate the command line, and an `env` list is not on it.
+    // `GIT_CONFIG_COUNT` and its keys there choose a program `git status` runs (#200).
+    let no_env = match params.get("env") {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(list)) => list.is_empty(),
+        Some(_) => false,
+    };
+    if !no_env {
+        conn.respond_error(
+            &id,
+            ERR_REFUSED,
+            "Tervin does not run a command with an `env` list: Tervin Rules rate the command \
+             line, and these variables are not on it. Nothing was run.",
+        )
+        .await;
+        return;
+    }
     let args: Vec<String> = params
         .get("args")
         .and_then(Value::as_array)
@@ -1821,7 +2656,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         Some(raw) => match resolve_in_project(&conn.shared.project_root, raw) {
             Ok(path) => path,
             Err(refusal) => {
-                conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
+                conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                     .await;
                 return;
             }
@@ -1829,8 +2664,20 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         None => conn.shared.project_root.clone(),
     };
 
-    // The gate covers execution too: the agent is asking Tervin to run this.
-    let mut risk = rules_engine::classify(&display, &conn.shared.cwd);
+    // The gate covers execution too: the agent is asking Tervin to run this, and where it
+    // runs is what its paths mean (#367). A name that is not UTF-8 would be rated as a
+    // lossy copy of itself, which can be another directory.
+    let Some(cwd_text) = cwd.to_str().map(str::to_string) else {
+        conn.respond_error(
+            &id,
+            ERR_REFUSED,
+            "Tervin does not run a command in a directory whose name is not UTF-8: Tervin \
+             Rules could not read where it runs. Nothing was run.",
+        )
+        .await;
+        return;
+    };
+    let mut risk = rules_engine::classify(&display, &cwd_text);
     risk.enforceable = true;
     let events = conn
         .shared
@@ -1839,16 +2686,35 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         .awaiting_permission(&display, risk);
     conn.shared.emit(events);
 
-    let decision = conn.decide("execute", &json!({ "command": display })).await;
-    if let ArbiterDecision::Deny { reason } = &decision {
-        let events = conn
-            .shared
-            .normalizer
-            .lock()
-            .decided(&display, false, reason);
-        conn.shared.emit(events);
-        conn.respond_error(id, ERR_REFUSED, format!("Tervin Rules declined: {reason}"))
-            .await;
+    let decision = conn
+        .decide(
+            "execute",
+            &json!({ "command": display }),
+            &cwd_text,
+            tervin_core::Answering::Policy,
+        )
+        .await;
+    let refused = match &decision {
+        ArbiterDecision::Allow => None,
+        ArbiterDecision::Deny { reason } => {
+            let message = format!("Tervin Rules declined: {reason}");
+            let events = conn
+                .shared
+                .normalizer
+                .lock()
+                .decided(&display, false, &message);
+            conn.shared.emit(events);
+            Some(message)
+        }
+        // As in `handle_write`: nobody answering starts nothing, and refuses nothing.
+        ArbiterDecision::Unanswered { reason } => {
+            conn.shared
+                .note_unanswered(&display, "Tervin started nothing");
+            Some(format!("Tervin Rules were not answered: {reason}"))
+        }
+    };
+    if let Some(message) = refused {
+        conn.respond_error(&id, ERR_REFUSED, message).await;
         return;
     }
     let events = conn
@@ -1858,20 +2724,25 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         .decided(&display, true, "Allowed by Tervin Rules");
     conn.shared.emit(events);
 
-    let env: Vec<(String, String)> = params
-        .get("env")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|e| {
-                    Some((
-                        e.get("name")?.as_str()?.to_string(),
-                        e.get("value")?.as_str()?.to_string(),
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let stopping = conn.shared.stopping.read().await;
+    if *stopping {
+        conn.respond_error(
+            &id,
+            ERR_REFUSED,
+            "The session is stopping; no command was started.",
+        )
+        .await;
+        return;
+    }
+
+    // A command runs where it was rated (#465): a link put in the way since leads elsewhere.
+    if std::fs::canonicalize(&cwd).is_ok_and(|now| now != cwd) {
+        let (code, message) = replaced(&cwd, "used to run a command in");
+        drop(stopping);
+        conn.shared.note(Severity::Warning, message.clone());
+        conn.respond_error(&id, code, message).await;
+        return;
+    }
 
     let limit = params
         .get("outputByteLimit")
@@ -1885,7 +2756,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     let mut child = match tokio::process::Command::new(command)
         .args(&args)
         .current_dir(&cwd)
-        .envs(env)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -1894,11 +2764,21 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     {
         Ok(child) => child,
         Err(e) => {
-            conn.respond_error(id, ERR_INTERNAL, format!("could not run `{display}`: {e}"))
+            conn.respond_error(&id, ERR_INTERNAL, format!("could not run `{display}`: {e}"))
                 .await;
             return;
         }
     };
+
+    // Before the readers and the waiter exist, so nothing they emit can reach the
+    // timeline ahead of the start it belongs to.
+    let block = BlockId::new();
+    let events = conn
+        .shared
+        .normalizer
+        .lock()
+        .command_started(&display, &block);
+    conn.shared.emit(events);
 
     let output = Arc::new(Mutex::new(TerminalOutput {
         text: String::new(),
@@ -1907,32 +2787,43 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     }));
 
     // stdout and stderr are interleaved into one buffer, which is what a terminal
-    // does and what the agent expects to read back.
-    for stream in [
+    // does and what the agent expects to read back. Each reader says whether it
+    // reached end of file, which is what lets the waiter call the buffer whole.
+    let readers: Vec<_> = [
         child.stdout.take().map(StdStream::Out),
         child.stderr.take().map(StdStream::Err),
     ]
     .into_iter()
     .flatten()
-    {
+    .map(|stream| {
         let output = output.clone();
         tokio::spawn(async move {
             let mut buf = vec![0u8; 8 * 1024];
             let mut reader = stream.into_reader();
             loop {
                 match tokio::io::AsyncReadExt::read(&mut reader, &mut buf).await {
-                    Ok(0) | Err(_) => break,
+                    Ok(0) => return true,
+                    Err(_) => return false,
                     Ok(n) => {
                         let chunk = String::from_utf8_lossy(&buf[..n]);
                         output.lock().push(&chunk);
                     }
                 }
             }
-        });
-    }
+        })
+    })
+    .collect();
 
-    let (kill_tx, kill_rx) = oneshot::channel::<()>();
+    let (kill_tx, kill_rx) = oneshot::channel::<Option<String>>();
     let (exit_tx, exit_rx) = tokio::sync::watch::channel(None);
+    let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+    {
+        let mut processes = conn.shared.terminal_processes.lock();
+        // Completed successes no longer hold a cleanup obligation. Failed waits
+        // remain visible rather than becoming proof that a process exited.
+        processes.retain(|process| !matches!(*process.borrow(), Some(Ok(()))));
+        processes.push(reaped_rx);
+    }
 
     // The waiter reports the end of the command itself rather than leaving it to
     // `terminal/wait_for_exit`. An agent is not obliged to wait for something it
@@ -1947,17 +2838,29 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
             // `child.wait()` borrows mutably for the select, so the kill has to
             // happen after the select expression rather than inside an arm.
             let finished = tokio::select! {
-                status = child.wait() => Some(status),
-                _ = kill_rx => None,
+                status = child.wait() => Ok(status),
+                // A sender dropped unsent is Tervin's own doing too, and gets said.
+                why = kill_rx => Err(why.unwrap_or_else(|_| {
+                    Some("Tervin no longer held its terminal".to_string())
+                })),
             };
-            let killed = finished.is_none();
-            let status = match finished {
-                Some(status) => status,
-                None => {
-                    let _ = child.kill().await;
-                    child.wait().await
-                }
+            let (status, kill_sent, why) = match finished {
+                Ok(status) => (status, false, None),
+                // The kill can win the select over a process that already ended, of
+                // anything up to a SIGKILL of someone else's, so its status is read first,
+                // and a kill counts only when that read said it was running and the kill
+                // was delivered. A read that failed showed nothing: the kill still goes,
+                // but what ended the process is not claimed.
+                Err(why) => match child.try_wait() {
+                    Ok(Some(status)) => (Ok(status), false, why),
+                    running => {
+                        let delivered = child.kill().await.is_ok();
+                        let kill_sent = delivered && matches!(running, Ok(None));
+                        (child.wait().await, kill_sent, why)
+                    }
+                },
             };
+            let reaped = status.as_ref().map(|_| ()).map_err(|e| e.to_string());
             let info = match status {
                 Ok(status) => ExitInfo {
                     code: status.code(),
@@ -1968,22 +2871,42 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
                     signal: None,
                 },
             };
+            let ending = Ending::of(kill_sent, info.code, info.signal);
+            if let (Ending::Terminated, Some(why)) = (ending, why) {
+                // Killing something on the user's behalf is never done silently. Before
+                // `reaped`, which is what a shutdown waits on: after it, the session can
+                // be gone and the note with it.
+                shared.note(
+                    Severity::Info,
+                    format!("Terminated `{display}` because {why}."),
+                );
+            }
+            let _ = reaped_tx.send(Some(reaped));
             let _ = exit_tx.send(Some(info));
 
-            // Let the output readers drain the closed pipes, so the excerpt is not
-            // systematically short by its last chunk.
-            tokio::task::yield_now().await;
-            let text = output.lock().text.clone();
+            // A process that left a child holding its pipes has exited without
+            // closing them; the readers get a bounded wait, and a buffer they did not
+            // finish is not called whole.
+            let deadline = tokio::time::Instant::now() + READER_DRAIN;
+            let mut whole = true;
+            for reader in readers {
+                whole &= matches!(
+                    tokio::time::timeout_at(deadline, reader).await,
+                    Ok(Ok(true))
+                );
+            }
+            let (text, truncated) = {
+                let output = output.lock();
+                (output.text.clone(), output.truncated)
+            };
             let duration = (tervin_core::now() - started).num_milliseconds().max(0) as u64;
-            // A killed process has no exit status of its own. -1 stands in, and the
-            // summary says it was terminated rather than presenting that as a real
-            // exit code.
             let events = shared.normalizer.lock().command_finished(
                 &display,
-                info.code.unwrap_or(-1),
+                &block,
+                ending,
                 duration,
                 &text,
-                killed,
+                whole && !truncated,
             );
             shared.emit(events);
         });
@@ -1996,17 +2919,15 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     conn.shared.terminals.lock().insert(
         terminal_id.clone(),
         Arc::new(Terminal {
-            command: display.clone(),
             output,
             kill: Mutex::new(Some(kill_tx)),
             exit: exit_rx,
         }),
     );
+    drop(stopping);
 
-    let events = conn.shared.normalizer.lock().command_started(&display);
-    conn.shared.emit(events);
-
-    conn.respond(id, json!({ "terminalId": terminal_id })).await;
+    conn.respond(&id, json!({ "terminalId": terminal_id }))
+        .await;
 }
 
 /// One of a child's output streams.
@@ -2051,9 +2972,9 @@ fn exit_status_json(info: Option<ExitInfo>) -> Value {
     }
 }
 
-async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_output(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
@@ -2065,7 +2986,7 @@ async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
     let exit = *terminal.exit.borrow();
 
     conn.respond(
-        id,
+        &id,
         json!({
             "output": text,
             // Reported rather than hidden: an agent acting on a silently truncated
@@ -2077,9 +2998,9 @@ async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
     .await;
 }
 
-async fn handle_terminal_wait(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_wait(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
@@ -2096,34 +3017,34 @@ async fn handle_terminal_wait(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
 
-    conn.respond(id, exit_status_json(info)).await;
+    conn.respond(&id, exit_status_json(info)).await;
 }
 
-async fn handle_terminal_kill(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_kill(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
     if let Some(kill) = terminal.kill.lock().take() {
-        let _ = kill.send(());
+        let _ = kill.send(None);
     }
-    conn.respond(id, Value::Null).await;
+    conn.respond(&id, Value::Null).await;
 }
 
-async fn handle_terminal_release(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_release(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((terminal_id, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
     // Releasing also kills: leaving a process running after the agent has stopped
     // reading it would orphan it.
     if let Some(kill) = terminal.kill.lock().take() {
-        let _ = kill.send(());
+        let _ = kill.send(None);
     }
     conn.shared.terminals.lock().remove(&terminal_id);
-    conn.respond(id, Value::Null).await;
+    conn.respond(&id, Value::Null).await;
 }
 
 /// MCP server state, for parity with the Bridge panel. ACP does not report
@@ -2142,6 +3063,15 @@ pub fn declared_mcp_servers(names: &[String]) -> Vec<McpServerState> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_line_with_a_command_still_to_come_is_not_read_as_a_command() {
+        // #366: Tervin Rules answers an agent's request only where its line reads whole.
+        assert!(reads_as_a_command("echo hi | cat"));
+        for line in ["echo hi |", "echo hi &&", "echo 'hi", "X=1"] {
+            assert!(!reads_as_a_command(line), "{line}");
+        }
+    }
+
     fn spec() -> AcpAgentSpec {
         AcpAgentSpec {
             runtime_id: "test-acp".into(),
@@ -2157,7 +3087,7 @@ mod tests {
     fn the_permission_bridge_is_declared_supported_because_the_protocol_guarantees_it() {
         // Unlike the Claude Code adapter, this is not version-dependent: if the
         // agent asks, Tervin's answer is binding.
-        let caps = AcpRuntime::static_capabilities();
+        let caps = AcpRuntime::static_capabilities("test-acp");
         assert!(matches!(
             caps.native_permission_bridge,
             CapabilityLevel::Supported
@@ -2166,7 +3096,7 @@ mod tests {
 
     #[test]
     fn capabilities_acp_does_not_carry_are_refused_with_a_reason() {
-        let caps = AcpRuntime::static_capabilities();
+        let caps = AcpRuntime::static_capabilities("test-acp");
         for (name, level) in [
             ("cost_reporting", &caps.cost_reporting),
             ("model_selection", &caps.model_selection),
@@ -2183,7 +3113,7 @@ mod tests {
 
     #[test]
     fn resume_starts_partial_because_it_depends_on_the_agent() {
-        let caps = AcpRuntime::static_capabilities();
+        let caps = AcpRuntime::static_capabilities("test-acp");
         assert!(matches!(caps.resume, CapabilityLevel::Partial { .. }));
     }
 
@@ -2249,7 +3179,25 @@ mod tests {
             .into_iter()
             .find(|a| a.binary == "gemini")
             .expect("no gemini entry");
-        assert!(gemini.args.iter().any(|a| a == "--experimental-acp"));
+        assert!(gemini.args.iter().any(|a| a == "--acp"));
+    }
+
+    #[tokio::test]
+    async fn a_line_is_kept_up_to_its_limit_and_the_next_one_is_read_whole() {
+        // #465: the limit was looked at only after the whole line was in memory.
+        let stream = format!("12345678\n{}\n1234567\nthe last", "x".repeat(50));
+        let mut reader = BufReader::with_capacity(3, stream.as_bytes());
+        let mut buf = Vec::new();
+        for (kept, whole) in [
+            ("12345678\n", false),
+            ("xxxxxxxxx", false),
+            ("1234567\n", true),
+            ("the last", true),
+        ] {
+            assert_eq!(read_line(&mut reader, &mut buf, 8).await, Some(whole));
+            assert_eq!(String::from_utf8_lossy(&buf), kept);
+        }
+        assert_eq!(read_line(&mut reader, &mut buf, 8).await, None);
     }
 
     // --- the filesystem boundary ------------------------------------------------
@@ -2327,6 +3275,44 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_dangling_link_is_judged_by_where_it_leads() {
+        // #365. The links are relative and chained, and one points at a directory that is
+        // not there yet, so each is followed as the write would follow it.
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let elsewhere = std::fs::canonicalize(outside.path()).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("new.md"), root.join("out.md")).unwrap();
+        std::os::unix::fs::symlink("out.md", root.join("via.md")).unwrap();
+        std::os::unix::fs::symlink("later/dir", root.join("in")).unwrap();
+        std::os::unix::fs::symlink("loop-b", root.join("loop-a")).unwrap();
+        std::os::unix::fs::symlink("loop-a", root.join("loop-b")).unwrap();
+
+        let resolve = |name: &str| resolve_in_project(&root, root.join(name).to_str().unwrap());
+        assert_eq!(resolve("out.md"), Err(PathRefusal::OutsideProject));
+        assert_eq!(resolve("via.md"), Err(PathRefusal::OutsideProject));
+        assert_eq!(resolve("loop-a"), Err(PathRefusal::OutsideProject));
+        assert_eq!(resolve("in/f.md"), Ok(root.join("later/dir/f.md")));
+
+        // Review round 1: the name asked for is still a credential's, and a link that names
+        // a directory is not a file to write.
+        std::os::unix::fs::symlink("settings.txt", root.join(".env")).unwrap();
+        std::os::unix::fs::symlink("new-dir/", root.join("draft")).unwrap();
+        let file = |name: &str| resolve_file(&root, root.join(name).to_str().unwrap());
+        assert_eq!(file(".env"), Err(PathRefusal::Secret));
+        // A directory is no credential file, and a command runs in one of any name (#465).
+        std::fs::create_dir(root.join("secretariat")).unwrap();
+        std::os::unix::fs::symlink("secretariat", root.join(".env-work")).unwrap();
+        for name in [".env-work", "secretariat"] {
+            assert_eq!(resolve(name), Ok(root.join("secretariat")));
+            assert_eq!(file(name), Err(PathRefusal::Secret));
+        }
+        assert_eq!(resolve("draft"), Err(PathRefusal::NotAFile));
+        assert_eq!(resolve("draft/f.md"), Ok(root.join("new-dir/f.md")));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_symlinked_directory_out_of_the_project_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
@@ -2340,6 +3326,102 @@ mod tests {
             resolve_in_project(&root, through.to_str().unwrap()),
             Err(PathRefusal::OutsideProject)
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_swapped_after_its_path_was_checked_is_neither_read_nor_written() {
+        // #464. Each is what the check would have refused, there by the time it is opened.
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        for name in ["f.md", "linked.md", "second.md"] {
+            std::fs::write(outside.path().join(name), "outside\n").unwrap();
+        }
+        std::os::unix::fs::symlink(outside.path(), root.join("dir")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("linked.md"), root.join("link.md")).unwrap();
+        std::fs::hard_link(outside.path().join("second.md"), root.join("second.md")).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(root.join("pipe"))
+            .status();
+        assert!(made.unwrap().success());
+
+        for name in ["dir/f.md", "link.md", "second.md", "pipe"] {
+            let path = root.join(name);
+            // As if it was this very file that was asked about, so that cannot refuse it.
+            let read = read_resolved(&path, None, None);
+            assert_eq!(read.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
+            let wrote = write_resolved(&root, &path, "the agent's\n", looks_now(&path));
+            assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
+        }
+        // A directory is made through no link either.
+        let wrote = write_resolved(&root, &root.join("dir/new/f.md"), "the agent's\n", None);
+        assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
+        assert!(!outside.path().join("new").exists());
+        // What the checks on the descriptor are for, had the path looked right a moment before.
+        let second = root.join("second.md");
+        let file = open_resolved(&second, std::fs::File::options().read(true)).unwrap();
+        assert!(unfit(&second, &file.metadata().unwrap(), "read").is_some());
+        for name in ["f.md", "linked.md", "second.md"] {
+            let kept = std::fs::read_to_string(outside.path().join(name)).unwrap();
+            assert_eq!(kept, "outside\n", "{name}");
+        }
+    }
+
+    #[test]
+    fn of_two_approved_writes_of_one_file_one_is_refused() {
+        // #463. Each round, every thread asks about the same file and then writes at once.
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let path = root.join("f.md");
+        let start = std::sync::Barrier::new(4);
+        for round in 0..50 {
+            std::fs::write(&path, format!("round {round}")).unwrap();
+            let asked_about = looks_now(&path);
+            let wrote = std::thread::scope(|scope| {
+                let writers: Vec<_> = (0..4)
+                    .map(|n| {
+                        let (root, path, start) = (&root, &path, &start);
+                        scope.spawn(move || {
+                            start.wait();
+                            write_resolved(root, path, &format!("by {n}"), asked_about).is_ok()
+                        })
+                    })
+                    .collect();
+                let wrote = writers.into_iter().map(|w| w.join().unwrap());
+                wrote.filter(|ok| *ok).count()
+            });
+            assert_eq!(wrote, 1, "round {round}");
+        }
+    }
+
+    #[test]
+    fn a_range_of_a_large_file_is_read_and_no_more_than_the_limit() {
+        // #465. The range met the same check on the whole file that sent the agent to a range.
+        let dir = tempfile::tempdir().unwrap();
+        let path = std::fs::canonicalize(dir.path()).unwrap().join("big.log");
+        let mut text = b"one\r\ntwo\n".to_vec();
+        text.resize(MAX_READ_BYTES as usize + 1, b'x');
+        text.extend(b"\nlast");
+        std::fs::write(&path, text).unwrap();
+        let read = |line, limit| read_resolved(&path, line, limit).map_err(|(code, _)| code);
+
+        assert_eq!(read(None, Some(2)), Ok("one\ntwo".to_string()));
+        assert_eq!(read(Some(2), Some(1)), Ok("two".to_string()));
+        assert_eq!(read(Some(4), None), Ok("last".to_string()));
+        assert_eq!(read(Some(5), Some(9)), Ok(String::new()));
+        assert_eq!(read(Some(1), Some(0)), Ok(String::new()));
+        // The whole of it, all its lines, and one line that is too long by itself.
+        assert_eq!(read(None, None), Err(ERR_REFUSED));
+        assert_eq!(read(Some(1), None), Err(ERR_REFUSED));
+        assert_eq!(read(Some(1), Some(3)), Err(ERR_REFUSED));
+        // All of a file that is read whole has to be text, whichever line is asked for.
+        std::fs::write(&path, b"one\n\xff").unwrap();
+        assert_eq!(read(Some(1), Some(1)), Err(ERR_INVALID_PARAMS));
+        // Sparse: too much to look through for a line, and it holds no disk.
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_len(MAX_RANGE_BYTES + 1).unwrap();
+        assert_eq!(read(Some(1), Some(1)), Err(ERR_REFUSED));
     }
 
     #[test]
@@ -2362,7 +3444,7 @@ mod tests {
         ] {
             std::fs::write(root.join(name), "x").unwrap();
             assert_eq!(
-                resolve_in_project(&root, root.join(name).to_str().unwrap()),
+                resolve_file(&root, root.join(name).to_str().unwrap()),
                 Err(PathRefusal::Secret),
                 "{name} should be refused"
             );

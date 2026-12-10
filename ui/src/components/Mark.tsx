@@ -1,79 +1,75 @@
 /**
- * The Tervin mark: a prompt chevron and the block caret after it.
+ * The Tervin mark: the logo's upright T of two bars, on a rounded tile.
  *
- * Inline SVG rather than an image file so it inherits the current colour and
- * stays crisp at any size. The geometry is the authoritative asset from the brand
- * system: a prompt chevron and the block caret after it.
+ * Inline SVG rather than an image file so the tile and the bars take the theme's own tokens
+ * and stay crisp at any size. The geometry is `docs/superpowers/specs/assets/tervin-mark.svg`
+ * exactly, in that file's own 512-unit box, and `docs/DESIGN.md`'s *The mark* section prints
+ * the numbers each rectangle carries; `design/design-doc.test.ts` reads them back out of
+ * this file and `mark.dom.test.tsx` holds what is rendered against the asset, so the
+ * document, the drawing and the logo cannot part.
  *
- * **This replaced the two tapered halves around a seam, and the reason is worth
- * keeping.** That mark was drawn for the retired Paper Chrome palette and its
- * accent was teal — a colour this product no longer has — so the shipped mark and
- * the running application disagreed about the brand. Redrawing it in indigo was an
- * option and was rejected: the seam said nothing a reader could name, while the
- * chevron is the character every run row in the workspace already opens with. The
- * mark now says the same word as the interface.
+ * **The tile is the terminal's ground and the bars blend from the primary colour to the
+ * terminal's ink.** Every colour is a theme token, because the redesigned interface writes
+ * colour in one file only. The tile follows `--terminal`, so under the dark theme it is the
+ * near-black the logo is drawn on, and the far end of the blend follows
+ * `--terminal-foreground`, so the letter stays legible on whichever ground the tile has. The
+ * brand asset's three-stop cyan to violet blend is not drawn: this blend has two stops, and
+ * `mark.dom.test.tsx` holds the line it runs along, which is what makes the crossbar and the
+ * stem one gradient rather than two.
  *
- * The chevron is stroked rather than filled because it has to survive being drawn
- * at 15px in the top bar, which is the size that decides a mark. A filled outline
- * at that size closes up; a 13-unit stroke in a 128-unit box stays open.
- * `stroke-linejoin: miter` for the same reason — a round join at 15px reads as a
- * blob where the two arms meet.
+ * **There is no glow.** The asset draws a blurred copy of the bars behind the letter, and
+ * the redesign allows a glow on something running and nowhere else. A mark is idle, so the
+ * blurred copy was removed rather than hidden: a rule that sets its opacity to zero is still
+ * a glow waiting for a token to say otherwise.
+ *
+ * The two bars are drawn once, with the one gradient, so they cannot hold different numbers.
+ * The ids are fixed rather than per-instance, because two marks on a page share one
+ * gradient, which is what identical per-instance definitions would have given them anyway.
  */
-export function Mark({ size = 20, plate = false }: { size?: number; plate?: boolean }) {
+export function Mark({ size = 20 }: { size?: number }) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 128 128"
-      role="img"
-      aria-label="Tervin"
-      style={{ flex: "none", display: "block" }}
-    >
-      {/* The plate is only for the application icon; in-app the mark sits on the
-          surface directly, with clear space rather than a container. */}
-      {plate && <rect width="128" height="128" rx="24" fill="var(--tervin-bg)" />}
-      <path
-        d="M38 38 L66 64 L38 90"
-        fill="none"
-        stroke="var(--tervin-ink)"
-        strokeWidth="13"
-        strokeLinecap="square"
-        strokeLinejoin="miter"
-      />
-      {/* The caret, and the only accent in the mark. A block rather than the old
-          hairline seam because a caret is what sits after a prompt and because a
-          6-unit bar beside a 13-unit stroke reads as a rendering artefact rather
-          than as a second element. `accent.test.ts` bounds it. */}
-      <rect x="76" y="76" width="20" height="14" fill="var(--tervin-accent)" />
-    </svg>
-  );
-}
-
-/**
- * The magnifier in the bar's search field.
- *
- * Here rather than in `App.tsx` because it is the second mark this product draws and the
- * first one lives here — and inline, rather than from an icon set, for the reason
- * `Mark` is inline: an artifact loads no external asset, and a glyph that is one circle
- * and one line does not need a dependency to draw it.
- *
- * `currentColor` and not a token, so it takes the colour of whatever it sits in. The
- * field dims it with the placeholder beside it, and the two must not drift apart.
- */
-export function SearchGlyph({ size = 13 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      // Decorative: the button it sits in is named, and a screen reader announcing
-      // "search image" before "Search or run anything" reads the same word twice.
+      viewBox="0 0 512 512"
+      // Decorative. In the sidebar's lockup the word beside it *is* the name, so a label
+      // here would announce the product twice, and in the collapsed rail the sidebar wraps
+      // it in an element that carries the name. A call site that ever draws the mark on its
+      // own has to give it a name, because this does not.
       aria-hidden="true"
-      style={{ flex: "none" }}
+      data-slot="mark"
+      className="block flex-none"
     >
-      <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M10.5 10.5 L14 14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <defs>
+        <linearGradient
+          id="tervin-mark-fill"
+          x1="136"
+          y1="150"
+          x2="376"
+          y2="372"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0" stopColor="var(--primary)" />
+          <stop offset="1" stopColor="var(--terminal-foreground)" />
+        </linearGradient>
+      </defs>
+      {/* One rectangle where the asset draws two: its hairline is inset by one unit so the
+          stroke's outer edge is the fill's, and this is that rectangle with both paints. */}
+      <rect
+        data-slot="mark-tile"
+        x="51"
+        y="51"
+        width="410"
+        height="410"
+        rx="93"
+        fill="var(--terminal)"
+        stroke="var(--terminal-border)"
+        strokeWidth="2"
+      />
+      <g data-slot="mark-bars">
+        <rect x="136" y="150" width="240" height="44" rx="22" fill="url(#tervin-mark-fill)" />
+        <rect x="220" y="222" width="72" height="150" rx="16" fill="url(#tervin-mark-fill)" />
+      </g>
     </svg>
   );
 }

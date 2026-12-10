@@ -2,6 +2,7 @@
 name = "git-service"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Git status, diffs, hunks, branches, and worktrees via the git CLI."
 
@@ -10,6 +11,7 @@ tervin-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

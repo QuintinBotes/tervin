@@ -190,8 +190,24 @@ describe("resizing a split", () => {
     // Read off the divider rather than off the pane, which is a box behind a wrapper
     // that has none. 8% of the split is `MIN_FRACTION` in ui/src/lib/panes.ts, and the
     // reason it exists is that recovering from a collapsed pane means closing it.
-    expect(after.handleMid - after.left).toBeGreaterThan(after.width * 0.05);
-    expect(after.handleMid - after.left).toBeLessThan(after.width * 0.12);
+    //
+    // **As a sentence carrying both readings, because two pixel bounds could not say
+    // which thing had gone wrong.** This scenario failed once in a full thirteen-spec run
+    // with "expected < 72.96, received 243.8", and everything a reader needed was outside
+    // the message: 72.96 is 12% of a 608px split, 243.8 is the divider at 40% of it, and
+    // 40% is where a *different* scenario in this file leaves it. So the reading was the
+    // stop not being reached at all rather than the stop being in the wrong place, and
+    // nothing in the failure said so. The band is unchanged; what it prints is not.
+    const share = (box: Geometry) => ((box.handleMid - box.left) / box.width) * 100;
+    const at = after.handleMid - after.left;
+    const stopped = at > after.width * 0.05 && at < after.width * 0.12;
+    const travel =
+      `${share(before).toFixed(1)}% to ${share(after).toFixed(1)}% of a ` +
+      `${Math.round(after.width)}px split`;
+    console.log(`[e2e] dragged past the left edge: the divider went ${travel}`);
+    expect(`the divider went ${travel}, which is ${stopped ? "" : "not "}the 8% stop`).toBe(
+      `the divider went ${travel}, which is the 8% stop`,
+    );
     expect(await paneCount()).toBe(2);
   });
 

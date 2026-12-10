@@ -27,14 +27,13 @@ import {
 import { CompletionMenu, insertionFor, wordBeingCompleted } from "./CompletionMenu";
 import { BlocksPanel } from "./BlocksPanel";
 import { ThreadPanel, abbreviatePath } from "./ThreadPanel";
-import { AgentDeck } from "./AgentDeck";
 import { GitPanel } from "./GitPanel";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { SavedCommands } from "./SavedCommands";
 import { CommandHistory } from "./CommandHistory";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { WorkspaceDirectory } from "./WorkspaceDirectory";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
 
 /** A Block, with every field overridable so a test can make one awkward. */
 function block(over: Partial<api.BlockSummary> = {}): api.BlockSummary {
@@ -319,7 +318,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -363,7 +362,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -383,7 +382,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: "/Users/dev/Projects/tervin",
         }),
       },
@@ -407,55 +406,13 @@ describe("what a Thread says about where it is working", () => {
   });
 });
 
-describe("the Deck's line for where a Thread works", () => {
-  it("names each Thread's own branch beside its directory", () => {
-    useWorkspace.setState({
-      threads: {
-        thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
-          cwd: WORKTREE.cwd,
-        }),
-      },
-    });
-    const shown = render(<AgentDeck />).container.textContent ?? "";
-    // On the row's second line, not in a column of its own: a fourth fixed column
-    // would take its width from the summary, which is the row's only live content.
-    expect(shown).toContain("tervin/9f2c1a4b");
-    expect(shown).toContain("worktrees");
-    expect(shown).not.toContain("shared tree");
-  });
-
-  it("marks the Thread that is editing the project's tree", () => {
-    // The Deck is where Threads are compared, and this is the comparison that
-    // matters: which of these is in the files I have open.
-    useWorkspace.setState({
-      threads: {
-        thr_shared: placedThread({
-          id: "thr_shared",
-          placement: {
-            kind: "shared",
-            path: "/Users/dev/Projects/tervin",
-            reason: SHARED_BY_CHOICE,
-          },
-          cwd: "/Users/dev/Projects/tervin",
-        }),
-      },
-    });
-    expect(render(<AgentDeck />).container.textContent).toContain("shared tree");
-  });
-
-  it("says nothing on the line for a Thread it did not place", () => {
-    useWorkspace.setState({
-      threads: {
-        thr_placed: placedThread({ placement: null, cwd: "/Users/dev/Projects/tervin" }),
-      },
-    });
-    const shown = render(<AgentDeck />).container.textContent ?? "";
-    expect(shown).toContain("~/Projects/tervin");
-    expect(shown).not.toContain("shared tree");
-    expect(shown).not.toContain("tervin/");
-  });
-});
+// The Deck's three claims about where a Thread works live in
+// `surfaces/agents/useagents.test.ts` now, in
+// `names_the_isolation_tervin_placed_and_refuses_to_guess_one_it_did_not`: the hook
+// answers "Worktree" for a Thread Tervin placed in one, "Shared" for one editing the
+// project's own tree, and "not recorded" with a dimmed class for one it did not place,
+// which is the third claim stated as the absence it is. `AgentDeck.tsx` was deleted with
+// the rest of the v2 surface vocabulary in phase 2c's retirement task.
 
 describe("asking for the project's tree instead of a worktree", () => {
   /** A start response, with the placement the backend would have chosen. */
@@ -480,7 +437,7 @@ describe("asking for the project's tree instead of a worktree", () => {
   it("starts a Thread in a worktree of its own unless sharing was asked for", async () => {
     const start = vi
       .spyOn(api, "threadStart")
-      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE }));
+      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }));
 
     const { getByTestId } = compose("fix the parser");
     fireEvent.click(getByTestId("thread-send"));
@@ -521,7 +478,7 @@ describe("asking for the project's tree instead of a worktree", () => {
       "`notes/scratch.md` is not in this Thread's worktree, so it was attached from " +
       "the project directory instead.";
     vi.spyOn(api, "threadStart").mockResolvedValue(
-      started({ kind: "isolated", worktree: WORKTREE }, [notice]),
+      started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }, [notice]),
     );
 
     const { getByTestId } = compose("read @notes/scratch.md");
@@ -725,7 +682,7 @@ describe("the composer's launch pickers", () => {
         ],
         default_profile: "p1",
         launch_options: { "claude-code": { models, efforts, modes } },
-        tiers: {},
+        tiers: {}, model_selection: {},
         profiles_path: "~/.config/tervin/agents.toml",
         mcp_path: "~/.config/tervin/mcp.json",
       },
@@ -1370,10 +1327,8 @@ describe("ConnectionsPanel reachability", () => {
         ],
         ssh_warnings: [],
         multiplexers: [],
-        serial: [],
         wsl: [],
         tmux_control_mode: { level: "unknown" },
-        zellij: { level: "unknown" },
       },
     });
   }
@@ -1474,6 +1429,8 @@ describe("ConnectionsPanel reachability", () => {
   });
 });
 
+// Both pickers draw on the stock Dialog, which portals out of the render container, so
+// they are read off the document body.
 describe("SavedCommands", () => {
   function view(over: Partial<api.SavedCommandView> = {}): api.SavedCommandView {
     return {
@@ -1492,40 +1449,43 @@ describe("SavedCommands", () => {
 
   it("explains what a saved command is when there are none", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("Nothing saved yet");
-    expect(container.textContent).toContain("{{env:staging}}");
+    expect(document.body.textContent).toContain("Nothing saved yet");
+    expect(document.body.textContent).toContain("{{env:staging}}");
   });
 
   it("says how many parts a command needs filled", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("2 to fill");
+    expect(document.body.textContent).toContain("2 to fill");
   });
 
-  it("states that Enter does not run the command", async () => {
-    // A saved command is often the destructive kind, so which it does has to be explicit.
+  it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
+    // A saved command is often the destructive kind, so what Enter sends has to be explicit,
+    // and no more than that: the text is typed as if by hand (pane-and-file-writes review
+    // round 4), so a person's own binding of a printable key still acts on it.
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("does not run it");
+    expect(document.body.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(document.body.textContent).not.toContain("does not run");
   });
 
   it("shows the filled-in line and warns about anything left blank", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
 
-    const row = container.querySelector('[role="button"]') as HTMLElement;
+    const row = document.querySelector('[data-testid="saved-commands-result"]') as HTMLElement;
     row.click();
     await new Promise((r) => setTimeout(r, 20));
 
     // The default is prefilled; `service` is not, so its hole stays visible rather than
     // being emptied. An argument silently missing changes what a command does.
-    expect(container.textContent).toContain("deploy staging --service {{service}}");
-    expect(container.textContent).toContain("not filled in");
+    expect(document.body.textContent).toContain("deploy staging --service {{service}}");
+    expect(document.body.textContent).toContain("not filled in");
   });
 });
 
@@ -1546,33 +1506,34 @@ describe("CommandHistory", () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([
       hit({ command: "cargo test", failed_last_time: true }),
     ]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("failed last time");
+    expect(document.body.textContent).toContain("failed last time");
   });
 
   it("says nothing about a command that succeeded", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("cargo test --workspace");
-    expect(container.textContent).not.toContain("failed last time");
+    expect(document.body.textContent).toContain("cargo test --workspace");
+    expect(document.body.textContent).not.toContain("failed last time");
   });
 
-  it("states that Enter does not run the command", async () => {
+  it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
     // Reusing a command from history is exactly when you want to glance at it: it may name
     // a branch that no longer exists.
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("does not run it");
+    expect(document.body.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(document.body.textContent).not.toContain("does not run");
   });
 
   it("explains that history fills up by use rather than showing a blank panel", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("as you run them");
+    expect(document.body.textContent).toContain("as you run them");
   });
 
   it("searches every project by default, since that is the point", async () => {
@@ -1733,12 +1694,9 @@ describe("ConnectionsPanel", () => {
         ssh_warnings: ["Ignored an Include that resolved outside ~/.ssh"],
         multiplexers: [
           { program: "tmux", name: "work", detail: "3 windows", attached: true },
-          { program: "zellij", name: "scratch", detail: null, attached: false },
         ],
-        serial: [{ path: "/dev/tty.usbmodem1101", label: "USB modem" }],
         wsl: [],
         tmux_control_mode: { level: "unknown" },
-        zellij: { level: "unknown" },
       },
     });
     const { container } = render(<ConnectionsPanel />);
@@ -1772,15 +1730,13 @@ describe("ConnectionsPanel", () => {
         ssh_hosts: [],
         ssh_warnings: [],
         multiplexers: [],
-        serial: [],
         wsl: [],
         tmux_control_mode: { level: "unknown" },
-        zellij: { level: "unknown" },
       },
     });
     const { container } = render(<ConnectionsPanel />);
 
-    const chip = container.querySelector(".chip");
+    const chip = container.querySelector('[data-slot="badge"]');
     expect(chip).not.toBeNull();
     // Verbatim, not summarised.
     expect(chip?.getAttribute("title")).toBe(note);
@@ -1806,15 +1762,13 @@ describe("ConnectionsPanel", () => {
         ssh_hosts: [],
         ssh_warnings: [],
         multiplexers: [],
-        serial: [],
         wsl: [],
         tmux_control_mode: { level: "unknown" },
-        zellij: { level: "unknown" },
       },
     });
     const { container } = render(<ConnectionsPanel />);
     expect(container.textContent).toContain("zsh");
-    expect(container.querySelector(".chip")).toBeNull();
+    expect(container.querySelector('[data-slot="badge"]')).toBeNull();
   });
 });
 
@@ -2016,7 +1970,7 @@ describe("agent profiles in Settings", () => {
       runtime_id: "claude-code",
       binary: "claude",
       args: [],
-      env: { CLAUDE_CONFIG_DIR: "~/.claude-work" },
+      env: { CLAUDE_CONFIG_DIR: "~/.claude" },
       secrets_from_env: ["ANTHROPIC_API_KEY"],
       model: null,
       permission_mode: null,
@@ -2031,7 +1985,7 @@ describe("agent profiles in Settings", () => {
       profiles,
       default_profile: profiles[0]?.id ?? null,
       launch_options: {},
-      tiers: {},
+      tiers: {}, model_selection: {},
       profiles_path: "~/.config/tervin/agents.toml",
       mcp_path: "~/.config/tervin/mcp.json",
     };
@@ -2045,8 +1999,10 @@ describe("agent profiles in Settings", () => {
       adoptable: [],
     });
     useWorkspace.setState({ agents: overview(profiles) });
-    const view = render(<SettingsPanel />);
-    fireEvent.click(view.getByRole("button", { name: "Agents" }));
+    const view = render(<SettingsSurface />);
+    // Two presses: the agents' profiles are none of the design's eight sections, so they
+    // are a group under Advanced.
+    fireEvent.click(view.getByTestId("settings-nav-agents"));
     return view;
   }
 
@@ -2058,19 +2014,40 @@ describe("agent profiles in Settings", () => {
     const { container } = agentsSection([keyed()]);
 
     expect(container.textContent).toContain("ANTHROPIC_API_KEY=<from environment>");
-    expect(container.textContent).toContain("CLAUDE_CONFIG_DIR=~/.claude-work");
+    expect(container.textContent).toContain("CLAUDE_CONFIG_DIR=~/.claude");
     expect(container.textContent).toContain("Tervin does not store its value");
     // A settings variable is still shown with its value; only the secret is not.
     expect(container.textContent).not.toContain("ANTHROPIC_API_KEY=sk");
   });
 
-  it("says the endpoint's address is written down and asks for a variable, not a key", () => {
+  it("says the endpoint's address is written down and asks for a variable, not a key", async () => {
     // The form used to say the opposite, truthfully: nothing was persisted, so both
     // fields had to be typed again after a restart. Now the address is written to
     // agents.toml and the key field collects the *name* of an environment variable,
     // so the copy has to make both of those explicit — a form that says "your key is
     // saved here" would be claiming a secret store Tervin deliberately does not have.
-    const { container } = agentsSection([keyed({ secrets_from_env: [] })]);
+    //
+    // Under Model providers' Local row since spec 009 T018, with the endpoints.
+    vi.spyOn(api, "providersStatus").mockResolvedValue({
+      rows: [
+        {
+          provider: "local",
+          name: "Local",
+          runtimes: [],
+          variable: null,
+          cli: null,
+          tests: [],
+          endpoints: [],
+        },
+      ],
+      own_configuration: [],
+      discovered_at: null,
+    });
+    useWorkspace.setState({ agents: overview([keyed({ secrets_from_env: [] })]) });
+    const view = render(<SettingsSurface />);
+    fireEvent.click(view.getByTestId("settings-nav-providers"));
+    await view.findByTestId("provider-row-local");
+    const { container } = view;
 
     expect(container.textContent).toContain("written to agents.toml");
     expect(container.textContent).toContain("survives a restart");
@@ -2090,7 +2067,7 @@ describe("agent profiles in Settings", () => {
     const { container } = agentsSection([
       keyed({ id: "claude-personal", name: "Claude · Personal", secrets_from_env: [] }),
     ]);
-    expect(container.textContent).toContain("CLAUDE_CONFIG_DIR=~/.claude-work");
+    expect(container.textContent).toContain("CLAUDE_CONFIG_DIR=~/.claude");
     expect(container.textContent).not.toContain("from environment");
     expect(container.textContent).not.toContain("Tervin does not store its value");
   });
@@ -2108,9 +2085,9 @@ describe("clipboard permissions in Settings", () => {
   function rulesSection() {
     vi.spyOn(api, "rulesList").mockResolvedValue([]);
     vi.spyOn(api, "auditRecent").mockResolvedValue([]);
-    const view = render(<SettingsPanel />);
-    fireEvent.click(view.getByRole("button", { name: "Agents" }));
-    fireEvent.click(view.getByTestId("settings-nav-rules"));
+    const view = render(<SettingsSurface />);
+    // One press. Tervin Rules is the body of Policy now rather than a row filed under
+    // another section: what an agent may run is the question the section is named for.
     return view;
   }
 
@@ -2319,8 +2296,8 @@ describe("the completion menu's three ways of having nothing", () => {
       expect(footer).toContain("/usr/local/bin/mytool --help");
       expect(footer).toContain("No completions came from your shell");
       // The claim that stays true either way, and the one this menu is not allowed to
-      // stop making: reading a program's help is not running the half-typed line.
-      expect(footer).toContain("The command on the prompt was not run");
+      // stop making: reading a program's help writes nothing to the half-typed line.
+      expect(footer).toContain("Asking sent nothing to the prompt");
       expect(footer).not.toContain("Your own shell's completion answered");
     });
   });
@@ -2335,17 +2312,15 @@ describe("what the menu types when a candidate is accepted", () => {
     expect(insertionFor("car", "cargo")).toBe("go");
   });
 
-  it("erases_the_word_when_the_candidate_does_not_extend_it", () => {
+  it("gives_nothing_to_type_when_the_candidate_does_not_extend_the_word", () => {
     // fish matches inside a word and a bash completion function may return anything at
     // all, so a candidate that is not a continuation of what was typed is a real case
-    // rather than a defensive one. Appending would leave `git checCheckout` on the line.
-    //
-    // DEL, not backspace: `\x7f` is what the Backspace key sends and what readline and
-    // ZLE read as "erase behind the cursor". `\b` is cursor-left, which would move over
-    // the word and then type on top of it.
-    expect(insertionFor("git chec", "Checkout")).toBe("\x7f\x7f\x7f\x7fCheckout");
+    // rather than a defensive one. Appending would leave `git checCheckout` on the line,
+    // and replacing the word would mean erasing it, which is the shell's binding to decide:
+    // the notice the menu gives instead is `pane-oneline.dom.test.tsx`'s claim.
+    expect(insertionFor("git chec", "Checkout")).toBeNull();
     // fish's case-insensitive path matching, which is where this actually arrives from.
-    expect(insertionFor("cd doc", "Documents/")).toBe("\x7f\x7f\x7fDocuments/");
+    expect(insertionFor("cd doc", "Documents/")).toBeNull();
   });
 
   it("reads_the_word_as_everything_after_the_last_space", () => {
@@ -2461,13 +2436,13 @@ describe("the project's committed .tervin/ directory", () => {
     }
   });
 
-  it("says of the two members nothing yet uses that being enabled does not adopt them", async () => {
+  it("says that enabling adopts no saved command, and that a layout opens only through its review", async () => {
     // The gap between "enabled" and "usable". Consent covers every line in the directory,
     // so every row gets the green tag — but a committed `commands.toml` does not reach
-    // Saved commands and a committed layout is not offered by Connections, and both
-    // refusals are recorded in a spec document nobody reading this panel is holding.
-    // Without a sentence here, enabling and then not finding the command is the first
-    // time anyone learns it.
+    // Saved commands, and a committed layout is not offered by Connections: since spec 051
+    // (T041) it opens from this panel, through a review, and nowhere else. Without a
+    // sentence here, enabling and then not finding either is the first time anyone learns
+    // where it went.
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
       listing({
         consent: { state: "given", at: "2026-08-12T09:00:00Z" },
@@ -2503,8 +2478,9 @@ describe("the project's committed .tervin/ directory", () => {
     expect(commands).toContain("not adopted");
     expect(commands).toContain("Enabling does not add these to it");
     const layout = notes.find((n) => n?.includes("Launch configurations"));
-    expect(layout).toContain("not adopted");
-    expect(layout).toContain("Enabling does not add this one to it");
+    expect(layout).toContain("Opened from here only, by Review");
+    expect(layout).toContain("nothing opens until you press Open there");
+    expect(layout).toContain("Launch configurations offers only the ones stored on this machine");
   });
 
   it("shows the parser's own message for a file it could not read", async () => {
@@ -2690,12 +2666,17 @@ describe("the project's committed .tervin/ directory", () => {
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
       listing({ consent: { state: "stale", at: "2026-08-01T09:00:00Z" } }),
     );
-    const { findByTestId, getAllByText } = render(<WorkspaceDirectory />);
+    const consent = vi.spyOn(api, "workspaceDirConsent").mockResolvedValue(listing());
+    const { findByTestId, getAllByText, getByTestId } = render(<WorkspaceDirectory />);
     expect((await findByTestId("workspace-dir-stale")).textContent).toContain(
       "no longer covers what is above",
     );
     // And the rows go back to reading as not enabled, because they are.
     expect(getAllByText("found · not enabled").length).toBe(3);
+    // The answer is still there, and can still be taken back (#492).
+    expect(getByTestId("workspace-dir-enable")).toBeTruthy();
+    fireEvent.click(getByTestId("workspace-dir-withdraw"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1"));
   });
 
   it("offers to take an answer back once it has been given", async () => {

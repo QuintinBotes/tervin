@@ -37,7 +37,7 @@ pub mod transcript;
 use crate::runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
     LaunchConfig, LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic,
-    RuntimeError, SessionMetadata,
+    RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
 use normalize::Normalizer;
@@ -68,6 +68,9 @@ const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
 
 /// How long to wait for a control response before giving up on it.
 const CONTROL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Match ACP's grace period: EOF gives the child time to exit before a forced stop.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Permission modes Tervin offers.
 ///
@@ -134,9 +137,48 @@ pub fn effort_choices() -> Vec<crate::runtime::LaunchChoice> {
     ]
 }
 
+/// What a Claude session inside a container says about its gate until the runtime
+/// asks over stdio.
+///
+/// The hook is three host paths: a settings file, a socket and Tervin's own
+/// executable. None of them exists inside a Linux image, so a containerised launch
+/// carries no hook and nothing gates a tool call unless a `can_use_tool` arrives.
+/// The advice names ACP alone because that is the one gate observed crossing a
+/// container, in `tests/isolation_gate.rs`.
+pub const CONTAINER_GATE_NOTE: &str =
+    "Tervin's hook runs on the host and does not reach inside the container, and no \
+     permission request has arrived over stdio; actions are observed, not gated. Use an \
+     ACP profile for a gated container run.";
+
+/// Normalize, hand on the raws and publish the events in one hold of the normalizer's lock.
+///
+/// The stream reader and the hook observer share the normalizer and its one raw sink. A
+/// producer that let go between normalizing and draining had its raw taken by the other,
+/// and its event could reach the consumer before that raw did, which persists the event
+/// with no body (code review round 1, finding 1). Both channels are unbounded, so nothing
+/// held here waits on the consumer.
+fn publish(
+    normalizer: &Mutex<Normalizer>,
+    events: &mpsc::UnboundedSender<TervinEvent>,
+    raws: &mpsc::UnboundedSender<(String, String)>,
+    step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>,
+) {
+    let mut n = normalizer.lock();
+    let out = step(&mut n);
+    // Raw first, so nothing reads an event whose payload has not been handed on.
+    for raw in std::mem::take(&mut n.raw_sink) {
+        let _ = raws.send(raw);
+    }
+    for event in out {
+        let _ = events.send(event);
+    }
+}
+
 /// Shared state between the session handle and its reader task.
 struct Shared {
-    normalizer: Mutex<Normalizer>,
+    /// Shared with the hook gate's observer, because the hook and the stream describe the
+    /// same subagents and one state machine decides what has been said about each.
+    normalizer: Arc<Mutex<Normalizer>>,
     metadata: Mutex<SessionMetadata>,
     diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
     /// Set once an inbound `can_use_tool` request is genuinely observed.
@@ -145,6 +187,9 @@ struct Shared {
     running: AtomicBool,
     /// Pending control requests, keyed by request id.
     control_waiters: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+    /// Whether the child is a docker client with the agent behind it, which is a
+    /// session the hook was never installed for. See [`CONTAINER_GATE_NOTE`].
+    contained: bool,
     /// The `PreToolUse` gate for this session, if one could be installed.
     ///
     /// Owned here so it lives exactly as long as the session: dropping it removes
@@ -157,18 +202,9 @@ struct Shared {
 }
 
 impl Shared {
-    /// Emit events and hand off any raw payloads they reference.
-    fn emit(&self, events: Vec<TervinEvent>) {
-        let raws: Vec<(String, String)> = {
-            let mut n = self.normalizer.lock();
-            std::mem::take(&mut n.raw_sink)
-        };
-        for raw in raws {
-            let _ = self.raw_out.send(raw);
-        }
-        for event in events {
-            let _ = self.events.send(event);
-        }
+    /// Run one normalizer step and publish what it produced. See [`publish`].
+    fn publish(&self, step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>) {
+        publish(&self.normalizer, &self.events, &self.raw_out, step);
     }
 }
 
@@ -182,6 +218,28 @@ pub struct ClaudeCodeRuntime {
     /// a failure to determine it disables the gate loudly instead of silently
     /// registering a hook that cannot run.
     executable: Option<std::path::PathBuf>,
+    /// The channel relay as the last discovery read it from `--help`: kept so the
+    /// declaration and the discovery row give one answer between two discoveries.
+    relay: Mutex<RelayReading>,
+}
+
+/// The relay reading and how many discoveries have started, under one lock.
+///
+/// Of two overlapping discoveries only the one started last may store its reading, which is
+/// the rule the app's `DiscoveryCache` keeps for the rows: an older `--help` that answers late
+/// would otherwise leave this runtime's declaration disagreeing with the row the window draws.
+struct RelayReading {
+    started: u64,
+    level: CapabilityLevel,
+}
+
+impl RelayReading {
+    fn unread() -> Mutex<Self> {
+        Mutex::new(Self {
+            started: 0,
+            level: relay_from_help(None),
+        })
+    }
 }
 
 impl Default for ClaudeCodeRuntime {
@@ -190,12 +248,121 @@ impl Default for ClaudeCodeRuntime {
     }
 }
 
+/// The version in a `claude --version` answer: "2.1.220 (Claude Code)".
+fn version_in(stdout: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(stdout)
+        .split_whitespace()
+        .next()
+        .map(String::from)
+}
+
+/// How long the launch waits for `--version` before writing the gate without
+/// `onFailure`. Well under a second is normal, so three covers a loaded machine; it
+/// is paid on every launch by a binary that never answers, so it stays short, and the
+/// session then says its gate fails open rather than leaving it unsaid.
+const VERSION_PROBE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The version of the binary a launch is about to spawn, run the way the launch runs it:
+/// the same name, the profile's own leading arguments (a `node cli.js` profile is Claude
+/// only with its script), the same environment and the same directory.
+///
+/// shortcut: the binary is not pinned between this and the spawn, so replacing it in
+/// between invalidates the answer; whoever can do that can already run anything as the
+/// user. Upgrade by spawning from an opened file descriptor if that ever changes.
+async fn launched_version(
+    program: &str,
+    extra_args: &[String],
+    env: &[(String, String)],
+    cwd: &str,
+) -> Option<String> {
+    let mut command = tokio::process::Command::new(program);
+    crate::runtime::apply_env(&mut command, env);
+    command
+        .args(extra_args)
+        .arg("--version")
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    match tokio::time::timeout(VERSION_PROBE, command.output()).await {
+        Ok(Ok(o)) if o.status.success() => version_in(&o.stdout),
+        _ => None,
+    }
+}
+
+/// How long discovery waits for `claude --help`. 2.1.326 answered in 0.3 s on 2026-11-17;
+/// three seconds covers a loaded machine, and a binary that never answers costs discovery no
+/// more than that.
+const HELP_PROBE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The most of `claude --help` that is read. 2.1.326 prints 22,193 bytes; 256 KiB is more than
+/// eleven times that, and a binary that prints more is not answering `--help`.
+const HELP_PROBE_BYTES: u64 = 256 * 1024;
+
+/// Tervin's own absence, which is true of every session and of a `claude` whose help was not
+/// read: it claims nothing about the binary.
+const RELAY_NOT_PASSED: &str = "Tervin starts Claude Code without `--channels`, so its \
+    permission prompts are not relayed to any channel. Answer them in this window.";
+
+/// `program --help`, run once with no input and bounded in time and bytes. `None` when it did
+/// not answer in full and successfully, which says nothing about what it lists.
+async fn read_help(program: &str) -> Option<String> {
+    use tokio::io::AsyncReadExt;
+    let mut child = tokio::process::Command::new(program)
+        .arg("--help")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    let mut out = child.stdout.take()?.take(HELP_PROBE_BYTES + 1);
+    let mut text = Vec::new();
+    let answered = async {
+        out.read_to_end(&mut text).await.ok()?;
+        // Closed before the wait, so a binary still writing past the bound is not waited on.
+        drop(out);
+        child.wait().await.ok()
+    };
+    let status = tokio::time::timeout(HELP_PROBE, answered).await.ok()??;
+    (status.success() && text.len() as u64 <= HELP_PROBE_BYTES)
+        .then(|| String::from_utf8_lossy(&text).into_owned())
+}
+
+/// The relay as Tervin can state it: never usable while nothing passes `--channels` (spec 030
+/// T043), with the reason saying whether that is the binary's absence or Tervin's.
+fn relay_from_help(help: Option<&str>) -> CapabilityLevel {
+    // A flag of its own, word for word: `--remote-control-session-name-prefix` is not
+    // `--remote-control`, and `--channels-x` would not be `--channels`.
+    let listed = |text: &str| {
+        text.split(|c: char| c.is_whitespace() || c == ',' || c == '=')
+            .any(|word| word == "--channels")
+    };
+    CapabilityLevel::unsupported(match help {
+        None => RELAY_NOT_PASSED,
+        Some(text) if listed(text) => {
+            "This `claude` lists `--channels` in its `--help`, and Tervin starts it without \
+             that flag: relaying its permission prompts to a channel is not built. Answer them \
+             in this window."
+        }
+        Some(_) => {
+            "This `claude` lists no `--channels` in its `--help`, so it has no channel relay \
+             to offer. Answer its permission prompts in this window."
+        }
+    })
+}
+
+/// The program this adapter starts when a launch names none.
+pub(crate) fn default_binary() -> String {
+    std::env::var("TERVIN_CLAUDE_BINARY").unwrap_or_else(|_| "claude".to_string())
+}
+
 impl ClaudeCodeRuntime {
     pub fn new() -> Self {
         Self {
-            binary: std::env::var("TERVIN_CLAUDE_BINARY").unwrap_or_else(|_| "claude".to_string()),
+            binary: default_binary(),
             arbiter: None,
             executable: std::env::current_exe().ok(),
+            relay: RelayReading::unread(),
         }
     }
 
@@ -228,16 +395,32 @@ impl ClaudeCodeRuntime {
                  into its plans directory and shows that markdown as the plan, which \
                  means a plan written anywhere else is not one Tervin can see.",
             ),
+            // Observed: `a_variable_exported_in_one_bash_call_is_absent_from_the_next`
+            // (tests/fresh_shell.rs, live, Claude Code 2.1.325, 2026-11-16) resumes a real session.
             resume: CapabilityLevel::Supported,
+            // Observed: `normalises_a_real_captured_session` (normalize.rs) on a stream captured
+            // from Claude Code 2.1.220, and the Bash calls the live run above read back.
             tool_events: CapabilityLevel::Supported,
-            file_edits: CapabilityLevel::Supported,
+            // The normaliser's tests are hand-written payloads in the shape of a real 2.1.325
+            // transcript (`transcript.rs`); no session Tervin started has been seen editing.
+            file_edits: CapabilityLevel::partial(
+                "Tervin reads Claude Code's Edit, Write, MultiEdit and NotebookEdit calls as file \
+                 changes. No session Tervin started has been seen editing a file yet, so Git is \
+                 the record of what changed.",
+            ),
             native_permission_bridge: CapabilityLevel::partial(
                 "Tervin installs a PreToolUse hook, so Tervin Rules can refuse an action \
                  before it runs, and only refuse: Tervin never approves on the runtime's \
-                 behalf. The gate is confirmed per session, and it cannot block if Tervin \
-                 becomes unreachable.",
+                 behalf. The gate is confirmed per session. On Claude Code 2.1.295 or later \
+                 a hook that cannot reach Tervin denies the call; on an older release it \
+                 cannot block if Tervin becomes unreachable.",
             ),
+            // Observed: `normalises_a_real_captured_session` reads the server list from Claude
+            // Code 2.1.220's `init` line.
             mcp: CapabilityLevel::Supported,
+            // Observed: `a_subagent_is_started_once_and_finished_once` (hooks.rs, live, 2.1.325,
+            // 2026-11-16) records Tervin's own `SubagentStart` hook firing; it is also the
+            // subagents observation, one start and one finish under one id.
             hooks: CapabilityLevel::Supported,
             subagents: CapabilityLevel::Supported,
             // Observed, not inferred, and the observation is the point: this runtime
@@ -257,11 +440,17 @@ impl ClaudeCodeRuntime {
             image_input: CapabilityLevel::partial(
                 "Images can be attached to a prompt; the runtime decides what to do with them.",
             ),
+            // Observed: `normalises_a_real_captured_session`, one turn's `total_cost_usd` from
+            // Claude Code 2.1.220.
             cost_reporting: CapabilityLevel::Supported,
+            // Observed: the 2026-11-16 live runs above launched Claude Code 2.1.325 with
+            // `--model haiku`.
             model_selection: CapabilityLevel::Supported,
             remote_execution: CapabilityLevel::unsupported(
                 "Runs as a local process. Remote work happens through the pane's own session.",
             ),
+            // Observed: `a_subagent_is_started_once_and_finished_once` (live, 2026-11-16) opens a
+            // session with no prompt and sends one into it over the open stdin.
             multi_turn: CapabilityLevel::Supported,
             // A session is one conversation on one stdin. `send_input` writes the
             // second prompt onto the same stream, so it joins the conversation
@@ -271,7 +460,21 @@ impl ClaudeCodeRuntime {
                  is written onto the same input stream, not run alongside it. Start a \
                  second Thread to work on two things at once.",
             ),
-            interrupt: CapabilityLevel::Supported,
+            // What Claude Code does with a prompt read mid-turn is its own, and nothing
+            // here has watched it change a turn already running.
+            steer: CapabilityLevel::unsupported(
+                "A prompt sent while Claude Code is working is written onto the same input \
+                 stream and joins the conversation when Claude Code reads it; Tervin has not \
+                 observed one redirect the running turn. To redirect it, interrupt the turn \
+                 and send the prompt.",
+            ),
+            channel_relay: relay_from_help(None),
+            skills: crate::skills::capability(RUNTIME_ID),
+            // Nothing has observed a real turn ending on the control request.
+            interrupt: CapabilityLevel::partial(
+                "Tervin sends Claude Code's interrupt control request. No real Claude Code turn \
+                 has been seen ending on it, so the turn may run until Claude Code finishes it.",
+            ),
         }
     }
 
@@ -295,6 +498,9 @@ impl ClaudeCodeRuntime {
         &self,
         config: &LaunchConfig,
         events: mpsc::UnboundedSender<TervinEvent>,
+        observe: hooks::EventObserver,
+        fails_closed: bool,
+        registered: &'static [&'static str],
     ) -> (Option<hooks::HookGate>, Vec<String>) {
         let mut notes = Vec::new();
 
@@ -322,19 +528,29 @@ impl ClaudeCodeRuntime {
             .map(String::from);
 
         let handler = Arc::new(
-            hooks::ArbiterHandler::new(arbiter, config.thread_id.clone()).observed_by(Box::new(
-                move |request, decision| {
+            hooks::ArbiterHandler::new(arbiter, config.thread_id.clone())
+                .holding(hooks::hold_budget(fails_closed))
+                .observed_by(Box::new(move |request, decision| {
                     for event in
                         gate_events(&identity, &thread_id, &project, &cwd, request, decision)
                     {
                         let _ = events.send(event);
                     }
-                },
-            )),
+                }))
+                .observing_events(observe),
         );
         let dir = tervin_core::paths::runtime_dir();
 
-        match hooks::start_gate(&dir, &config.thread_id, &executable, handler).await {
+        match hooks::start_gate(
+            &dir,
+            &config.thread_id,
+            &executable,
+            handler,
+            fails_closed,
+            registered,
+        )
+        .await
+        {
             Ok(gate) => (Some(gate), notes),
             Err(e) => {
                 // Say so. The user would otherwise believe actions are being gated.
@@ -352,7 +568,7 @@ impl ClaudeCodeRuntime {
         config: &LaunchConfig,
         resume: Option<&str>,
         hook_settings: Option<&std::path::Path>,
-    ) -> Vec<String> {
+    ) -> Result<Vec<String>> {
         // A profile's own arguments go first, so it can select a build or pass a
         // flag Tervin does not model, without displacing the protocol flags below.
         let mut args: Vec<String> = config.extra_args.clone();
@@ -379,6 +595,9 @@ impl ClaudeCodeRuntime {
             args.push(model.clone());
         }
         if let Some(effort) = &config.effort {
+            if !crate::runtime::is_effort_token(effort) {
+                return Err(crate::runtime::effort_refusal("claude-code"));
+            }
             args.push("--effort".into());
             args.push(effort.clone());
         }
@@ -408,7 +627,7 @@ impl ClaudeCodeRuntime {
             args.push(path.display().to_string());
         }
 
-        args
+        Ok(args)
     }
 
     async fn start(&self, config: LaunchConfig, resume: Option<&str>) -> Result<LaunchedSession> {
@@ -417,9 +636,31 @@ impl ClaudeCodeRuntime {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (raw_tx, raw_rx) = mpsc::unbounded_channel();
 
-        // Then the gate, because its settings path has to be in the arguments.
-        let (gate, gate_notes) = self.start_gate(&config, events_tx.clone()).await;
-        let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()));
+        // The normalizer comes before the gate too, because the gate hands it what the
+        // hook observes: a subagent the hook announces and the one the stream announces
+        // are one record, and only one place may say it started.
+        let identity = AgentIdentity::new("claude-code", "Claude Code", Tier::Structured);
+        let mut normalizer = Normalizer::new(
+            config.thread_id.clone(),
+            identity,
+            config.cwd.clone(),
+            config.project_name(),
+        );
+        // So a sign-in message can name which account failed. Taken from the launch
+        // environment, which is what actually decides, rather than from the profile
+        // name, which is only a label.
+        normalizer.set_account_hint(account_hint(&config));
+        // Same source and the same reason: the profile's environment decides which
+        // config directory this launch uses, and the plans directory hangs off it.
+        normalizer.set_plans_dir(plans_dir(&config));
+        let normalizer = Arc::new(Mutex::new(normalizer));
+        let observe: hooks::EventObserver = {
+            let normalizer = normalizer.clone();
+            let events = events_tx.clone();
+            let raws = raw_tx.clone();
+            Box::new(move |payload| publish(&normalizer, &events, &raws, |n| n.hook_event(payload)))
+        };
+
         let binary = self.binary_for(&config);
         // Spawn the resolved absolute path. A `.app` launched from Finder has
         // launchd's PATH, which contains no Homebrew, npm-global or Nix directory,
@@ -427,6 +668,47 @@ impl ClaudeCodeRuntime {
         // against the profile's own `PATH` when it sets one, or a profile that pins
         // an install would be overruled by whichever `claude` Tervin found first.
         let program = crate::path::spawn_name_for(&binary, &config.env);
+
+        // Then the gate, because its settings path has to be in the arguments. Whether
+        // it can fail closed is a fact about the binary about to run, not about the one
+        // discovery found: a profile can pin another install.
+        //
+        // Neither happens in a container. The program is then the docker client, so
+        // reading a version would start a container to learn what the probe already
+        // read, and the hook is host paths the image does not hold: registering it
+        // would hand Claude a gate that can only fail.
+        let contained = config.isolation != tervin_core::Isolation::Worktree;
+        let version = if contained {
+            None
+        } else {
+            launched_version(&program, &config.extra_args, &config.env, &config.cwd).await
+        };
+        let fails_closed = version.as_deref().is_some_and(hooks::fails_closed);
+        let (gate, mut gate_notes) = if contained {
+            (None, Vec::new())
+        } else {
+            self.start_gate(
+                &config,
+                events_tx.clone(),
+                observe,
+                fails_closed,
+                hooks::registered_events(version.as_deref()),
+            )
+            .await
+        };
+        if gate.is_some() && !fails_closed {
+            gate_notes.push(match &version {
+                Some(v) => format!(
+                    "Claude Code {v} predates 2.1.295, so if Tervin becomes unreachable this \
+                     session's hook lets actions through unchecked."
+                ),
+                None => "Tervin could not read this Claude Code's version, so its hook is \
+                         written for an older release and lets actions through unchecked if \
+                         Tervin becomes unreachable."
+                    .to_string(),
+            });
+        }
+        let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()))?;
 
         let mut command = tokio::process::Command::new(&program);
         // Removals must remove. An empty `CLAUDE_CONFIG_DIR` is an empty path, not
@@ -469,23 +751,8 @@ impl ClaudeCodeRuntime {
             .take()
             .ok_or_else(|| RuntimeError::Protocol("child stderr was not piped".to_string()))?;
 
-        let identity = AgentIdentity::new("claude-code", "Claude Code", Tier::Structured);
-        let mut normalizer = Normalizer::new(
-            config.thread_id.clone(),
-            identity,
-            config.cwd.clone(),
-            config.project_name(),
-        );
-        // So a sign-in message can name which account failed. Taken from the launch
-        // environment, which is what actually decides, rather than from the profile
-        // name, which is only a label.
-        normalizer.set_account_hint(account_hint(&config));
-        // Same source and the same reason: the profile's environment decides which
-        // config directory this launch uses, and the plans directory hangs off it.
-        normalizer.set_plans_dir(plans_dir(&config));
-
         let shared = Arc::new(Shared {
-            normalizer: Mutex::new(normalizer),
+            normalizer,
             metadata: Mutex::new(SessionMetadata::default()),
             diagnostics: Mutex::new(Vec::new()),
             bridge_confirmed: AtomicBool::new(false),
@@ -498,6 +765,7 @@ impl ClaudeCodeRuntime {
             running: AtomicBool::new(true),
             control_waiters: Mutex::new(HashMap::new()),
             gate,
+            contained,
             events: events_tx,
             raw_out: raw_tx,
         });
@@ -510,7 +778,7 @@ impl ClaudeCodeRuntime {
             });
         }
 
-        let stdin = Arc::new(tokio::sync::Mutex::new(stdin));
+        let stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));
 
         // Reader task: the protocol's only consumer.
         {
@@ -543,27 +811,48 @@ impl ClaudeCodeRuntime {
             });
         }
 
-        // Reap the child so a crash becomes a Disconnected Thread rather than a
-        // Thread that appears to still be working.
+        // Only the child owner can establish termination for worktree cleanup.
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+        let pid = child.id();
         {
             let shared = shared.clone();
+            // For a container launch the child is the docker client: `reaped` waits for
+            // the container's removal too. None is reachable while T002 holds Claude back.
+            let container = config.container.clone();
+            let worktree = config.cwd.clone();
             tokio::spawn(async move {
-                let status = child.wait().await;
-                shared.running.store(false, Ordering::SeqCst);
-                let detail = match status {
-                    Ok(s) if s.success() => "agent process exited".to_string(),
-                    Ok(s) => format!("agent process exited with status {s}"),
-                    Err(e) => format!("could not reap agent process: {e}"),
+                let finished = tokio::select! {
+                    status = child.wait() => Some(status),
+                    _ = stop_rx => None,
                 };
-                let events = shared.normalizer.lock().disconnected(&detail);
-                shared.emit(events);
+                let status = match finished {
+                    Some(status) => status,
+                    None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
+                        Ok(status) => status,
+                        Err(_) => {
+                            let _ = child.kill().await;
+                            child.wait().await
+                        }
+                    },
+                };
+                shared.running.store(false, Ordering::SeqCst);
+                let (published, detail) =
+                    crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+                let _ = reaped_tx.send(Some(published));
+                shared.publish(|n| n.disconnected(&detail));
             });
         }
 
+        let armed =
+            crate::isolation::Armed::new(config.container.clone(), pid, stop_tx, reaped_rx.clone())
+                .await?;
         let session = ClaudeSession {
             shared: shared.clone(),
             stdin,
             raw_rx: Mutex::new(Some(raw_rx)),
+            stop: Mutex::new(None),
+            reaped: reaped_rx,
         };
 
         // Declare the permission-arbitration capability. Success only means the
@@ -576,10 +865,12 @@ impl ClaudeCodeRuntime {
             .await;
 
         if let Some(prompt) = config.prompt.clone() {
-            session
-                .send_input(prompt, config.attachments.clone())
-                .await?;
+            // A failed initial delivery before hand-over goes through `armed` (A1 part 1).
+            if let Err(error) = session.send_input(prompt, config.attachments.clone()).await {
+                return Err(armed.fail(error).await);
+            }
         }
+        *session.stop.lock() = armed.hand_over();
 
         Ok(LaunchedSession {
             session: Box::new(session),
@@ -599,6 +890,11 @@ impl AgentRuntime for ClaudeCodeRuntime {
     }
 
     async fn discover(&self) -> Discovery {
+        let generation = {
+            let mut relay = self.relay.lock();
+            relay.started += 1;
+            relay.started
+        };
         let mut notes = Vec::new();
         let located = crate::path::locate(&self.binary);
         // The resolved path when there is one, and the bare name when there is not:
@@ -608,14 +904,16 @@ impl AgentRuntime for ClaudeCodeRuntime {
             .arg("--version")
             .output()
             .await;
+        // A binary that ran is found, whatever its exit status and whatever the search
+        // concluded: the same contradiction rule the notes below apply.
+        let presence = match &output {
+            Ok(_) => crate::runtime::Presence::Observed,
+            Err(_) => crate::runtime::Presence::from(&located),
+        };
+        let checked_at = crate::runtime::checked_now();
 
         let (available, version) = match output {
-            Ok(o) if o.status.success() => {
-                let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                // "2.1.220 (Claude Code)"
-                let version = text.split_whitespace().next().map(String::from);
-                (true, version)
-            }
+            Ok(o) if o.status.success() => (true, version_in(&o.stdout)),
             Ok(_) => {
                 notes.push("`claude --version` failed; the install may be broken.".to_string());
                 (false, None)
@@ -625,6 +923,19 @@ impl AgentRuntime for ClaudeCodeRuntime {
 
         if !available {
             notes.push("Install Claude Code to use it here. Tervin runs without it.".to_string());
+        }
+        // Only a binary that answered `--version` is asked, and a fresh reading replaces the
+        // last, unread included, so an upgrade or a removal is reflected at the next look.
+        let help = if available {
+            read_help(&program).await
+        } else {
+            None
+        };
+        {
+            let mut relay = self.relay.lock();
+            if relay.started == generation {
+                relay.level = relay_from_help(help.as_deref());
+            }
         }
 
         // First, because it says whether the rest of the notes are about an absent
@@ -639,23 +950,32 @@ impl AgentRuntime for ClaudeCodeRuntime {
         let path = located.path().map(|p| p.display().to_string());
 
         Discovery {
+            presence,
+            checked_at,
             runtime_id: "claude-code".to_string(),
             display_name: "Claude Code".to_string(),
             available,
             version,
             path,
             notes,
-            capabilities: Self::static_capabilities(),
+            capabilities: self.capabilities(),
+            endpoint: None,
         }
     }
 
     fn capabilities(&self) -> Capabilities {
-        Self::static_capabilities()
+        let mut caps = Self::static_capabilities();
+        caps.channel_relay = self.relay.lock().level.clone();
+        caps
     }
 
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
         crate::runtime::LaunchOptions {
+            // Observed: `claude_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes`
+            // (tests/shutdown_wait.rs) returns only once a real child is reaped.
+            observed_termination: CapabilityLevel::Supported,
             models: model_choices(),
+            models_absent: None,
             efforts: effort_choices(),
             // Built from the same list the live session offers, so the two cannot
             // drift into offering different modes for the same runtime.
@@ -684,9 +1004,11 @@ impl AgentRuntime for ClaudeCodeRuntime {
 /// A live Claude Code session.
 pub struct ClaudeSession {
     shared: Arc<Shared>,
-    stdin: Arc<tokio::sync::Mutex<ChildStdin>>,
+    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
     /// Raw payload stream, taken once by the host.
     raw_rx: Mutex<Option<mpsc::UnboundedReceiver<(String, String)>>>,
+    stop: Mutex<Option<oneshot::Sender<()>>>,
+    reaped: crate::runtime::Reaped,
 }
 
 impl ClaudeSession {
@@ -697,7 +1019,8 @@ impl ClaudeSession {
         let mut line =
             serde_json::to_string(value).map_err(|e| RuntimeError::Protocol(e.to_string()))?;
         line.push('\n');
-        let mut stdin = self.stdin.lock().await;
+        let mut guard = self.stdin.lock().await;
+        let stdin = guard.as_mut().ok_or(RuntimeError::SessionEnded)?;
         stdin.write_all(line.as_bytes()).await?;
         stdin.flush().await?;
         Ok(())
@@ -742,7 +1065,11 @@ impl ClaudeSession {
 
 #[async_trait]
 impl AgentSession for ClaudeSession {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        // Refused before anything is emitted or written.
+        if !self.shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
         // Attachments become explicit prompt text so that what was shared is
         // visible in the transcript, not implied.
         let mut blocks: Vec<Value> = Vec::new();
@@ -761,24 +1088,33 @@ impl AgentSession for ClaudeSession {
         }
         blocks.push(json!({ "type": "text", "text": content.clone() }));
 
-        let events = self
-            .shared
-            .normalizer
-            .lock()
-            .user_prompt(&content, &attachments);
-        self.shared.emit(events);
+        // Emitted before the write, so a reply can never land on the timeline ahead of the
+        // prompt it answers; from here a failure may have sent something.
+        let mut prompt_event = None;
+        self.shared.publish(|n| {
+            let events = n.user_prompt(&content, &attachments);
+            prompt_event = crate::runtime::prompted(&events);
+            events
+        });
+        let prompt_event = prompt_event.ok_or_else(|| {
+            RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))
+        })?;
 
         self.write_line(&json!({
             "type": "user",
             "message": { "role": "user", "content": blocks }
         }))
         .await
+        .map_err(RuntimeError::possibly_sent)?;
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
     }
 
     async fn interrupt(&self) -> Result<()> {
         let result = self.control_request("interrupt", json!({})).await;
-        let events = self.shared.normalizer.lock().interrupted();
-        self.shared.emit(events);
+        self.shared.publish(|n| n.interrupted());
         result.map(|_| ())
     }
 
@@ -804,7 +1140,16 @@ impl AgentSession for ClaudeSession {
         meta.tools = n.tools.clone();
         meta.mcp_servers = n.mcp_servers.clone();
         meta.slash_commands = n.slash_commands.clone();
+        meta.plugins = n.plugins.clone();
         meta.hook_runs = n.hook_runs.clone();
+        // Read at the same moment as `hook_runs`, so the two never describe different
+        // instants of the same session.
+        meta.tervin_hook_events = self
+            .shared
+            .gate
+            .as_ref()
+            .map(hooks::HookGate::hook_events)
+            .unwrap_or_default();
         meta.permission_mode = Some(self.shared.permission_mode.lock().clone());
         meta.modes = permission_modes();
         // The runtime's own answer, taken from its `init` and kept current, rather
@@ -828,14 +1173,21 @@ impl AgentSession for ClaudeSession {
                 "This runtime asks Tervin before acting, so Tervin Rules decide.".to_string(),
             )
         } else if gate_live {
+            let unreachable = if gate.is_some_and(|g| g.fails_closed()) {
+                "A hook that cannot reach Tervin denies the call."
+            } else {
+                "If Tervin becomes unreachable the hook cannot block, and actions would \
+                 proceed unchecked: Tervin writes the setting that denies instead only when \
+                 it reads Claude Code 2.1.295 or later at launch, and it did not here."
+            };
             (
                 true,
-                "Tervin Rules gate this session through a PreToolUse hook: a refusal \
-                 stops the action before it runs. Tervin only ever adds a refusal; it \
-                 never approves on the runtime\'s behalf, so Claude Code\'s own checks \
-                 still apply. If Tervin becomes unreachable the hook cannot block, and \
-                 actions would proceed unchecked."
-                    .to_string(),
+                format!(
+                    "Tervin Rules gate this session through a PreToolUse hook: a refusal \
+                     stops the action before it runs. Tervin only ever adds a refusal; it \
+                     never approves on the runtime\'s behalf, so Claude Code\'s own checks \
+                     still apply. {unreachable}"
+                ),
             )
         } else if gate.is_some() {
             (
@@ -848,6 +1200,8 @@ impl AgentSession for ClaudeSession {
                  approvals as the runtime\'s own."
                     .to_string(),
             )
+        } else if self.shared.contained {
+            (false, CONTAINER_GATE_NOTE.to_string())
         } else {
             (
                 false,
@@ -877,7 +1231,9 @@ impl AgentSession for ClaudeSession {
     fn capabilities(&self) -> Capabilities {
         let mut caps = ClaudeCodeRuntime::static_capabilities();
         // Upgraded only by evidence: an inbound `can_use_tool`, or a hook that has
-        // actually called in. Configuration alone is not proof.
+        // actually called in. Configuration alone is not proof. Observed against the real
+        // CLI (hooks.rs, live): `the_real_cli_honours_a_refusal`, and on 2.1.318
+        // `an_unreachable_tervin_denies_the_call_on_this_runtime`.
         let gate_live = self.shared.gate.as_ref().is_some_and(|g| g.confirmed());
         if self.shared.bridge_confirmed.load(Ordering::SeqCst) || gate_live {
             caps.native_permission_bridge = CapabilityLevel::Supported;
@@ -886,6 +1242,8 @@ impl AgentSession for ClaudeSession {
                 "Tervin Rules are installed as a PreToolUse gate but have not been \
                  consulted yet, so the gate is unproven for this session.",
             );
+        } else if self.shared.contained {
+            caps.native_permission_bridge = CapabilityLevel::partial(CONTAINER_GATE_NOTE);
         }
         caps
     }
@@ -905,10 +1263,18 @@ impl AgentSession for ClaudeSession {
 
     async fn shutdown(&self) -> Result<()> {
         self.shared.running.store(false, Ordering::SeqCst);
-        // Closing stdin asks the runtime to finish; `kill_on_drop` is the backstop.
-        let mut stdin = self.stdin.lock().await;
-        let _ = stdin.shutdown().await;
+        // ChildStdin's shutdown does not close its descriptor. Drop the owned
+        // handle so EOF reaches the child before the reaper's grace period.
+        self.stdin.lock().await.take();
+        if let Some(stop) = self.stop.lock().take() {
+            let _ = stop.send(());
+        }
         Ok(())
+    }
+
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        self.shutdown().await?;
+        crate::runtime::wait_for_reaped(&self.reaped).await
     }
 }
 
@@ -916,7 +1282,7 @@ impl AgentSession for ClaudeSession {
 async fn read_stream(
     stdout: tokio::process::ChildStdout,
     shared: Arc<Shared>,
-    stdin: Arc<tokio::sync::Mutex<ChildStdin>>,
+    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     cwd: String,
     thread_id: tervin_core::ThreadId,
@@ -991,8 +1357,7 @@ async fn read_stream(
             }
 
             _ => {
-                let events = shared.normalizer.lock().ingest(&value);
-                shared.emit(events);
+                shared.publish(|n| n.ingest(&value));
             }
         }
     }
@@ -1006,7 +1371,7 @@ async fn read_stream(
 async fn handle_inbound_control(
     value: &Value,
     shared: &Arc<Shared>,
-    stdin: &Arc<tokio::sync::Mutex<ChildStdin>>,
+    stdin: &Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
     arbiter: Option<&Arc<dyn PermissionArbiter>>,
     cwd: &str,
     thread_id: &tervin_core::ThreadId,
@@ -1045,6 +1410,7 @@ async fn handle_inbound_control(
                         // budget belongs to `hooks.rs`, which is a different transport
                         // with a client that gives up.
                         wait: None,
+                        answering: tervin_core::Answering::Policy,
                     })
                     .await
             }
@@ -1064,16 +1430,17 @@ async fn handle_inbound_control(
             ArbiterDecision::Unanswered { reason } => ("deny", reason.clone(), false),
         };
 
-        let events = shared.normalizer.lock().tervin_decision(
-            &tool_name,
-            allowed,
-            if allowed {
-                "Allowed by Tervin Rules"
-            } else {
-                &message
-            },
-        );
-        shared.emit(events);
+        shared.publish(|n| {
+            n.tervin_decision(
+                &tool_name,
+                allowed,
+                if allowed {
+                    "Allowed by Tervin Rules"
+                } else {
+                    &message
+                },
+            )
+        });
 
         if allowed {
             json!({ "subtype": "success", "request_id": request_id, "response": { "behavior": "allow", "updatedInput": input } })
@@ -1093,8 +1460,10 @@ async fn handle_inbound_control(
     if let Ok(mut text) = serde_json::to_string(&line) {
         text.push('\n');
         let mut guard = stdin.lock().await;
-        let _ = guard.write_all(text.as_bytes()).await;
-        let _ = guard.flush().await;
+        if let Some(stdin) = guard.as_mut() {
+            let _ = stdin.write_all(text.as_bytes()).await;
+            let _ = stdin.flush().await;
+        }
     }
 }
 
@@ -1214,9 +1583,58 @@ fn plans_dir(config: &LaunchConfig) -> Option<String> {
     Some(base.join("plans").to_string_lossy().into_owned())
 }
 
+/// Whether `path`, read as text, names a file under `dir`.
+///
+/// The rule a plan file is recognised by, and exported so the host that later reads or
+/// saves the recorded path asks this question rather than a copy of it: two spellings
+/// of the rule would come to disagree about which directory a plan belongs to. The
+/// separator after the prefix is required — without it `~/.claude/plans.md` and
+/// `~/.claude/plansomething/` would both be under `~/.claude/plans`. A `..` anywhere
+/// after the prefix is refused, because past one the prefix says nothing about where
+/// the file is.
+///
+/// Text and nothing else: a link below `dir` can still lead out of it, so a caller
+/// about to touch the file resolves it and checks again.
+pub fn names_a_file_under(dir: &str, path: &str) -> bool {
+    let dir = dir.trim_end_matches('/');
+    !dir.is_empty()
+        && path
+            .strip_prefix(dir)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|rest| !rest.is_empty() && rest.split('/').all(|part| part != ".."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_launched_binary_is_the_one_whose_version_decides_the_gate() {
+        // A profile can pin an install other than the one discovery found, so the
+        // probe runs the very name the launch will spawn, under the launch's env.
+        let dir = tempfile::tempdir().unwrap();
+        let new = dir.path().join("claude-new");
+        let old = dir.path().join("claude-old");
+        for (path, answer) in [
+            (&new, "2.1.318 (Claude Code)"),
+            (&old, "2.1.290 (Claude Code)"),
+        ] {
+            std::fs::write(path, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let new_v = launched_version(new.to_str().unwrap(), &[], &[], "/").await;
+        let old_v = launched_version(old.to_str().unwrap(), &[], &[], "/").await;
+        assert_eq!(new_v.as_deref(), Some("2.1.318"));
+        assert!(hooks::fails_closed(new_v.as_deref().unwrap()));
+        assert!(!hooks::fails_closed(old_v.as_deref().unwrap()));
+        let missing =
+            launched_version(dir.path().join("absent").to_str().unwrap(), &[], &[], "/").await;
+        assert!(
+            missing.is_none(),
+            "a binary that did not answer is no version"
+        );
+    }
     use crate::runtime::LaunchConfig;
     use tervin_core::ThreadId;
 
@@ -1224,10 +1642,132 @@ mod tests {
         LaunchConfig::new(ThreadId::new(), "/tmp")
     }
 
+    /// A stand-in for the docker client in front of `claude`: it logs the arguments
+    /// of every invocation, answers the handshake, optionally asks permission once
+    /// the way the runtime does, and stays up until its stdin closes. No docker: what
+    /// is under test is what the adapter does with a config that says "container".
+    fn wrapped_launch(dir: &std::path::Path, asks: bool) -> (LaunchConfig, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.join("docker");
+        let log = dir.join("invocations.log");
+        std::fs::write(
+            &program,
+            r#"#!/bin/sh
+echo "$*" >> "$FAKE_LOG"
+case "$*" in *--version*) echo '2.1.318 (Claude Code)'; exit 0 ;; esac
+read line
+id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s"}}\n' "$id"
+if [ -n "$FAKE_ASKS" ]; then
+  printf '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}\n'
+fi
+cat > /dev/null
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = LaunchConfig::new(ThreadId::new(), dir.to_string_lossy());
+        config.binary = Some(program.to_string_lossy().into_owned());
+        config.env = vec![("FAKE_LOG".into(), log.to_string_lossy().into_owned())];
+        if asks {
+            config.env.push(("FAKE_ASKS".into(), "1".into()));
+        }
+        config.isolation = tervin_core::Isolation::Container;
+        (config, log)
+    }
+
+    /// A runtime that would install the hook gate on a bare launch: it has an arbiter
+    /// and knows its own executable.
+    fn gating_runtime() -> ClaudeCodeRuntime {
+        struct Yes;
+        #[async_trait]
+        impl PermissionArbiter for Yes {
+            async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+                ArbiterDecision::Allow
+            }
+        }
+        let rt = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Yes));
+        assert!(rt.executable.is_some());
+        rt
+    }
+
+    #[tokio::test]
+    async fn a_containerised_claude_launch_carries_no_hook_settings_argument() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, log) = wrapped_launch(dir.path(), false);
+        let launched = gating_runtime().launch(config).await.unwrap();
+        let invocations = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            invocations.contains("--output-format stream-json"),
+            "{invocations}"
+        );
+        assert!(!invocations.contains("--settings"), "{invocations}");
+        let _ = launched.session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_containerised_claude_session_is_partial_and_says_the_hook_does_not_reach_inside() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, _log) = wrapped_launch(dir.path(), false);
+        let launched = gating_runtime().launch(config).await.unwrap();
+        assert_eq!(
+            launched.session.capabilities().native_permission_bridge,
+            CapabilityLevel::partial(CONTAINER_GATE_NOTE)
+        );
+        let permissions = launched.session.permissions();
+        assert!(!permissions.tervin_can_intercept);
+        assert_eq!(permissions.explanation, CONTAINER_GATE_NOTE);
+        let _ = launched.session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_permission_request_over_stdio_upgrades_a_containerised_session_as_it_does_a_bare_one(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, _log) = wrapped_launch(dir.path(), true);
+        let launched = gating_runtime().launch(config).await.unwrap();
+        let asked = async {
+            while launched.session.capabilities().native_permission_bridge
+                != CapabilityLevel::Supported
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), asked)
+            .await
+            .expect("the request over stdio never upgraded the bridge");
+        assert!(launched.session.permissions().tervin_can_intercept);
+        let _ = launched.session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_containerised_launch_does_not_start_a_container_to_read_a_version() {
+        let invocations = |contained: bool| async move {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut config, log) = wrapped_launch(dir.path(), false);
+            if !contained {
+                config.isolation = tervin_core::Isolation::Worktree;
+            }
+            // No arbiter, so the bare half installs no hook and touches nothing shared.
+            let launched = ClaudeCodeRuntime::new().launch(config).await.unwrap();
+            let _ = launched.session.shutdown().await;
+            std::fs::read_to_string(&log).unwrap()
+        };
+        let bare = invocations(false).await;
+        assert_eq!(
+            bare.lines().count(),
+            2,
+            "a bare launch reads a version first: {bare}"
+        );
+        let contained = invocations(true).await;
+        assert_eq!(contained.lines().count(), 1, "{contained}");
+        assert!(!contained.contains("--version"));
+    }
+
     #[test]
     fn launch_args_request_a_persistent_structured_session() {
         let rt = ClaudeCodeRuntime::new();
-        let args = rt.build_args(&config(), None, None);
+        let args = rt.build_args(&config(), None, None).unwrap();
         let joined = args.join(" ");
         // Both directions must be stream-json, or the session is one-shot.
         assert!(joined.contains("--input-format stream-json"));
@@ -1239,7 +1779,7 @@ mod tests {
     #[test]
     fn resume_passes_the_runtime_session_id() {
         let rt = ClaudeCodeRuntime::new();
-        let args = rt.build_args(&config(), Some("abc-123"), None);
+        let args = rt.build_args(&config(), Some("abc-123"), None).unwrap();
         let i = args
             .iter()
             .position(|a| a == "--resume")
@@ -1253,14 +1793,14 @@ mod tests {
 
         // Nothing chosen: neither flag appears, so the CLI's own configuration and
         // the user's defaults decide. Passing an empty value would override them.
-        let bare = rt.build_args(&config(), None, None);
+        let bare = rt.build_args(&config(), None, None).unwrap();
         assert!(!bare.iter().any(|a| a == "--model"));
         assert!(!bare.iter().any(|a| a == "--effort"));
 
         let mut cfg = config();
         cfg.model = Some("opus".into());
         cfg.effort = Some("high".into());
-        let args = rt.build_args(&cfg, None, None);
+        let args = rt.build_args(&cfg, None, None).unwrap();
         let m = args
             .iter()
             .position(|a| a == "--model")
@@ -1271,6 +1811,165 @@ mod tests {
             .position(|a| a == "--effort")
             .expect("no --effort");
         assert_eq!(args[e + 1], "high");
+    }
+
+    #[tokio::test]
+    async fn a_binary_that_ran_is_observed_even_when_its_version_probe_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("claude");
+        std::fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut rt = ClaudeCodeRuntime::new();
+        rt.binary = script.display().to_string();
+        let found = rt.discover().await;
+        assert!(!found.available, "a failed --version is not ready");
+        assert_eq!(found.presence, crate::runtime::Presence::Observed);
+    }
+
+    /// A `claude` that answers `--version` as 2.1.326 does and `--help` with `help`, which
+    /// is shell: a heredoc's body, or commands that print and exit as they choose.
+    fn claude_answering_help(help: &str) -> (tempfile::TempDir, ClaudeCodeRuntime) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("claude");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n--version) echo '2.1.326 (Claude Code)' ;;\n--help)\n{help}\n;;\nesac\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut rt = ClaudeCodeRuntime::new();
+        rt.binary = script.display().to_string();
+        (dir, rt)
+    }
+
+    /// The lines of 2.1.326's `--help` (read 2026-11-17) nearest the flag that is not there.
+    const HELP_WITHOUT_CHANNELS: &str = "cat <<'HELP'
+Usage: claude [options] [command] [prompt]
+  --permission-prompts <target>         Who answers permission prompts
+  --remote-control [name]               Start an interactive session with Remote Control
+  --remote-control-session-name-prefix <prefix>
+HELP";
+
+    fn relay_reason(level: &CapabilityLevel) -> &str {
+        match level {
+            CapabilityLevel::Unsupported { reason } => reason,
+            other => panic!("the relay must be a stated absence, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_claude_whose_help_lists_no_channels_says_so_as_the_relays_reason() {
+        let (_dir, rt) = claude_answering_help(HELP_WITHOUT_CHANNELS);
+        let found = rt.discover().await;
+        assert!(found.available, "{:?}", found.notes);
+        let reason = relay_reason(&found.capabilities.channel_relay);
+        assert!(reason.contains("lists no `--channels`"), "{reason}");
+        // Read once and kept: the adapter's own declaration says the same after discovery.
+        assert_eq!(relay_reason(&rt.capabilities().channel_relay), reason);
+    }
+
+    #[tokio::test]
+    async fn a_claude_whose_help_lists_channels_is_still_not_relayed_while_tervin_passes_no_flag() {
+        let (_dir, rt) = claude_answering_help(
+            "cat <<'HELP'
+Usage: claude [options] [command] [prompt]
+  --channels <servers...>               Opt in to channel servers for this session
+HELP",
+        );
+        let found = rt.discover().await;
+        let reason = relay_reason(&found.capabilities.channel_relay);
+        assert!(reason.contains("lists `--channels`"), "{reason}");
+        assert!(reason.contains("without"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn a_claude_whose_help_cannot_be_read_never_says_it_lists_no_channels() {
+        // A failed help, and one longer than the probe reads: neither is an observation of
+        // the flag's absence, so neither may be reported as one.
+        for help in ["exit 1", "head -c 300000 /dev/zero | tr '\\0' x"] {
+            let (_dir, rt) = claude_answering_help(help);
+            let found = rt.discover().await;
+            assert!(found.available, "{help}: {:?}", found.notes);
+            let reason = relay_reason(&found.capabilities.channel_relay);
+            assert!(!reason.contains("lists"), "{help}: {reason}");
+            assert_eq!(reason, RELAY_NOT_PASSED, "{help}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_older_discovery_that_finishes_last_never_replaces_a_newer_reading() {
+        // The first `--help` is slow and lists the flag; every later one fails. The first
+        // discovery starts first and finishes last, which is the order the app's own cache
+        // discards, so the runtime has to keep the second's reading as well.
+        let (dir, rt) = claude_answering_help(
+            "if [ ! -e \"$0.asked\" ]; then touch \"$0.asked\"; sleep 1; \
+             echo '  --channels <servers...>'; else exit 1; fi",
+        );
+        let rt = Arc::new(rt);
+        let older = tokio::spawn({
+            let rt = Arc::clone(&rt);
+            async move { rt.discover().await }
+        });
+        let asked = dir.path().join("claude.asked");
+        while !asked.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let newer = rt.discover().await;
+        assert_eq!(
+            relay_reason(&newer.capabilities.channel_relay),
+            RELAY_NOT_PASSED
+        );
+        let older = older.await.unwrap();
+        assert_eq!(
+            relay_reason(&rt.capabilities().channel_relay),
+            RELAY_NOT_PASSED,
+            "the slower, older reading replaced the newer one"
+        );
+        // And the late result itself does not carry the reading it lost to.
+        assert_eq!(
+            relay_reason(&older.capabilities.channel_relay),
+            RELAY_NOT_PASSED
+        );
+    }
+
+    #[tokio::test]
+    async fn a_claude_session_is_started_without_channels_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, log) = wrapped_launch(dir.path(), false);
+        let launched = gating_runtime().launch(config).await.unwrap();
+        let invocations = std::fs::read_to_string(&log).unwrap();
+        assert!(!invocations.contains("--channels"), "{invocations}");
+        assert_eq!(
+            relay_reason(&launched.session.capabilities().channel_relay),
+            RELAY_NOT_PASSED
+        );
+        let _ = launched.session.shutdown().await;
+    }
+
+    #[test]
+    fn an_effort_outside_the_token_syntax_never_reaches_claude_argv() {
+        let rt = ClaudeCodeRuntime::new();
+        for effort in ["\"high\"", "true", "-x", "HIGH"] {
+            let mut cfg = config();
+            cfg.effort = Some(effort.into());
+            let refused = rt.build_args(&cfg, None, None);
+            assert!(refused.is_err(), "{effort:?} became argv: {refused:?}");
+        }
+    }
+
+    #[test]
+    fn every_effort_claude_offers_is_a_token() {
+        for effort in effort_choices() {
+            assert!(
+                effort.value.is_empty() || crate::runtime::is_effort_token(&effort.value),
+                "{:?} is offered and would be refused",
+                effort.value
+            );
+        }
     }
 
     #[test]
@@ -1311,7 +2010,7 @@ mod tests {
         let mut cfg = config();
         cfg.allowed_tools = vec!["Bash(git *)".into(), "Read".into()];
         cfg.disallowed_tools = vec!["WebFetch".into()];
-        let args = rt.build_args(&cfg, None, None);
+        let args = rt.build_args(&cfg, None, None).unwrap();
 
         let i = args.iter().position(|a| a == "--allowed-tools").unwrap();
         assert_eq!(args[i + 1], "Bash(git *) Read");
@@ -1330,7 +2029,7 @@ mod tests {
 
         assert_eq!(rt.binary_for(&cfg), "/opt/builds/claude-next");
 
-        let args = rt.build_args(&cfg, None, None);
+        let args = rt.build_args(&cfg, None, None).unwrap();
         assert_eq!(args[0], "--settings");
         assert_eq!(args[1], "/tmp/work.json");
         // The protocol flags must still be there, after the profile's.
@@ -1355,7 +2054,7 @@ mod tests {
         // as much as the file.
         let rt = ClaudeCodeRuntime::new();
         let settings = std::path::Path::new("/run/tervin/hooks-thr_x.json");
-        let args = rt.build_args(&config(), None, Some(settings));
+        let args = rt.build_args(&config(), None, Some(settings)).unwrap();
 
         let i = args
             .iter()
@@ -1371,7 +2070,9 @@ mod tests {
         let rt = ClaudeCodeRuntime::new();
         let mut cfg = config();
         cfg.extra_args = vec!["--settings".into(), "/tmp/mine.json".into()];
-        let args = rt.build_args(&cfg, None, Some(std::path::Path::new("/run/gate.json")));
+        let args = rt
+            .build_args(&cfg, None, Some(std::path::Path::new("/run/gate.json")))
+            .unwrap();
 
         let last = args
             .iter()
@@ -1387,7 +2088,7 @@ mod tests {
     #[test]
     fn no_settings_flag_appears_when_there_is_no_gate() {
         let rt = ClaudeCodeRuntime::new();
-        let args = rt.build_args(&config(), None, None);
+        let args = rt.build_args(&config(), None, None).unwrap();
         assert!(!args.iter().any(|a| a == "--settings"));
     }
 
@@ -1398,7 +2099,15 @@ mod tests {
         // gate it does not have.
         let rt = ClaudeCodeRuntime::new();
         let (tx, _rx) = mpsc::unbounded_channel();
-        let (gate, notes) = rt.start_gate(&config(), tx).await;
+        let (gate, notes) = rt
+            .start_gate(
+                &config(),
+                tx,
+                Box::new(|_| {}),
+                false,
+                hooks::REGISTERED_EVENTS,
+            )
+            .await;
         assert!(gate.is_none());
         assert!(
             notes.is_empty(),
@@ -1420,14 +2129,135 @@ mod tests {
             binary: "claude".to_string(),
             arbiter: Some(Arc::new(Yes)),
             executable: None,
+            relay: RelayReading::unread(),
         };
         let (tx, _rx) = mpsc::unbounded_channel();
-        let (gate, notes) = rt.start_gate(&config(), tx).await;
+        let (gate, notes) = rt
+            .start_gate(
+                &config(),
+                tx,
+                Box::new(|_| {}),
+                false,
+                hooks::REGISTERED_EVENTS,
+            )
+            .await;
         assert!(gate.is_none());
         assert!(
             notes.iter().any(|n| n.contains("cannot gate")),
             "the user must be told the gate is absent: {notes:?}"
         );
+    }
+
+    /// The host's event pump, which is what persists: each event, stored with the body its
+    /// pointer names, through the pump's own [`crate::runtime::RawBodies`].
+    fn consume(
+        events: &mut mpsc::UnboundedReceiver<TervinEvent>,
+        raws: &mut mpsc::UnboundedReceiver<(String, String)>,
+    ) -> Vec<(TervinEvent, Option<String>)> {
+        let mut bodies = crate::runtime::RawBodies::default();
+        let mut persisted = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            let body = bodies.take(raws, &event);
+            persisted.push((event, body));
+        }
+        persisted
+    }
+
+    #[test]
+    fn a_stream_event_keeps_its_raw_when_the_hook_observer_arrives_before_it_is_published() {
+        // Code review round 1, finding 1, on its recorded inputs: line 22 of the recorded
+        // stream and the same subagent's `SubagentStart`. The stream is held where the
+        // review's interleaving put the observer, its start normalized and its raw in the
+        // sink, and the observer arrives then. Rendezvous channels and no sleep: with one
+        // critical section the answer cannot depend on scheduling.
+        //
+        // Against a split one it can, because the gap is a window no test can hold the
+        // stream in, so this is a race there and not a proof. Measured 2026-11-16 against
+        // the shape this fixed (the drain under a second hold, the sends after it): one
+        // pass failed 40 of 300 runs, and these passes 46 of 50.
+        for _ in 0..REPEATS {
+            observer_arrives_while_the_stream_is_mid_turn();
+        }
+    }
+
+    /// Passes per run. More passes raise the odds of catching a split critical section and
+    /// cost about 0.1 ms each.
+    const REPEATS: usize = 200;
+
+    fn observer_arrives_while_the_stream_is_mid_turn() {
+        let line: Value = serde_json::from_str(
+            include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl")
+                .lines()
+                .nth(21)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(line["subtype"], "task_started");
+        let hook: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/claude-hooks/SubagentStart.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            hook["agent_id"], line["task_id"],
+            "one subagent, two sources"
+        );
+
+        let normalizer = Arc::new(Mutex::new(Normalizer::new(
+            ThreadId::new(),
+            AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
+            "/repo",
+            None,
+        )));
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+        let (raws_tx, mut raws_rx) = mpsc::unbounded_channel();
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+
+        let stream = std::thread::spawn({
+            let (normalizer, events_tx, raws_tx) =
+                (normalizer.clone(), events_tx.clone(), raws_tx.clone());
+            let line = line.clone();
+            move || {
+                publish(&normalizer, &events_tx, &raws_tx, |n| {
+                    let out = n.ingest(&line);
+                    held_tx.send(()).unwrap();
+                    go_rx.recv().unwrap();
+                    out
+                })
+            }
+        });
+        held_rx.recv().unwrap();
+
+        // The observer's turn, and in it the first moment anything but the stream can act:
+        // what the sink and the consumer hold then is what the review's observer found.
+        let observer = std::thread::spawn(move || {
+            let mut found = None;
+            publish(&normalizer, &events_tx, &raws_tx, |n| {
+                found = Some((n.raw_sink.clone(), consume(&mut events_rx, &mut raws_rx)));
+                n.hook_event(&hook)
+            });
+            (found.unwrap(), events_rx, raws_rx)
+        });
+        go_tx.send(()).unwrap();
+        stream.join().unwrap();
+        let ((sink, persisted), mut events_rx, mut raws_rx) = observer.join().unwrap();
+
+        assert!(
+            sink.is_empty(),
+            "the stream's raw was left to be taken: {sink:?}"
+        );
+        let persisted: Vec<(&str, Option<String>)> = persisted
+            .iter()
+            .map(|(e, body)| (e.kind(), body.clone()))
+            .collect();
+        assert_eq!(
+            persisted,
+            [("subagent.progress", Some(line.to_string()))],
+            "the start is persisted with the stream's line as its body"
+        );
+        // The hook's start is the same subagent: it says nothing and stashes nothing.
+        assert!(consume(&mut events_rx, &mut raws_rx).is_empty());
+        assert!(raws_rx.try_recv().is_err());
     }
 
     #[test]
@@ -1505,9 +2335,7 @@ mod tests {
                 tool_input: json!({ "file_path": "/tmp/a.rs" }),
                 ..Default::default()
             },
-            &hooks::HookDecision::Defer {
-                reason: "no objection".into(),
-            },
+            &hooks::HookDecision::NoObjection,
         );
         assert!(events.is_empty());
     }
@@ -1622,6 +2450,7 @@ mod tests {
             binary: "definitely-not-a-real-binary-xyz".to_string(),
             arbiter: None,
             executable: None,
+            relay: RelayReading::unread(),
         };
         let d = rt.discover().await;
         assert!(!d.available);

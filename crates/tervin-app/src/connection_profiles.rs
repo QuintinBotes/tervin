@@ -2,9 +2,8 @@
 //!
 //! A saved connection is the first thing in `session-manager` that Tervin has to
 //! remember. [`Connections::discover`] keeps nothing: it re-reads `~/.ssh/config`,
-//! `/etc/shells`, tmux, zellij and `/dev` on every call, which is right for a list
-//! of what exists on the machine and useless for a list of what the user has
-//! chosen to keep.
+//! `/etc/shells` and tmux on every call, which is right for a list of what exists
+//! on the machine and useless for a list of what the user has chosen to keep.
 //!
 //! It lives in the workspace database's key-value table — the one behind
 //! `settings_get`/`settings_set` — rather than in a fourth config file. The

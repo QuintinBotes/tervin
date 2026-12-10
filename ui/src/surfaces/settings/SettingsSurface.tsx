@@ -1,0 +1,454 @@
+/**
+ * Settings, as one scrolling page (`design/screens/Settings.png`).
+ *
+ * ## What this file is allowed to be
+ *
+ * The composition. The arrangement is `useSettings.ts`'s (`SETTINGS_SECTIONS`, `groupsOf`),
+ * the page's pieces are `design/tervin/Settings.tsx`'s, and each older section's own reads
+ * are that section's. The rows the design draws that no older section held (the theme, the
+ * terminal colours, the readouts, the rules table and the agent tools) read the store or
+ * one command each, here.
+ *
+ * ## Groups
+ *
+ * What the old sections held that the design draws no row for is filed under the section
+ * whose question it answers, as a group that opens in place. One stands open at a time,
+ * and a group's body is not mounted until it is opened: each reads from the host on mount.
+ */
+
+import { useEffect, useState, type ReactNode } from "react";
+import { ConnectionsPanel } from "../../components/ConnectionsPanel";
+import { Triggers } from "../../components/Triggers";
+import {
+  GoRow,
+  GroupRow,
+  Fold,
+  ObservedNote,
+  OnOff,
+  RuleForm,
+  RulesTable,
+  Segmented,
+  SettingsNote,
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
+  StopAskingDialog,
+  ToolRow,
+} from "../../design/tervin/Settings";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace, type ReadoutSwitches, type Theme } from "../../lib/store";
+import { t, type StringKey } from "../../lib/strings";
+import { AboutSection } from "./about";
+import { AgentsSection, BridgeSection } from "./agents";
+import { AppearanceSection } from "./appearance";
+import { BoardRulesSection } from "./boardrules";
+import { IsolationSection } from "./isolation";
+import { KeysSection } from "./keyboard";
+import { LedgerSection } from "./ledger";
+import { MacosSection } from "./macos";
+import { ProvidersSection } from "./providers";
+import { RolesSection } from "./roles";
+import { DisclosureField, RulesSection } from "./rules";
+import { ShellSection, TerminalProfilesSection } from "./terminal";
+import {
+  RULE_CATEGORIES,
+  RULE_KINDS,
+  SETTINGS_SECTIONS,
+  groupsOf,
+  ruleEffect,
+  rulePattern,
+  rulePatternOf,
+  ruleSwitches,
+  type RuleKind,
+  systemAppearanceNote,
+  type SettingsSectionId,
+} from "./useSettings";
+
+/** The macOS table's "Open Appearance", which on one page is a scroll to its heading. */
+function showAppearance(): void {
+  document
+    .querySelector('[data-testid="settings-section-appearance"]')
+    ?.scrollIntoView?.({ block: "start" });
+}
+
+/** What a group draws once it is open. */
+function GroupBody({ id }: { id: string }) {
+  // Both read the project's rows once and save to whichever project the window is in when
+  // Save is pressed, so a form opened in one project would land in the next (#402).
+  const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
+  switch (id) {
+    case "roles":
+      return <RolesSection key={projectRoot} />;
+    case "boardRules":
+      return <BoardRulesSection key={projectRoot} />;
+    case "terminals":
+      return <TerminalProfilesSection />;
+    case "triggers":
+      return <Triggers />;
+    case "keys":
+      return <KeysSection />;
+    case "shell":
+      return <ShellSection />;
+    case "agents":
+      return <AgentsSection />;
+    case "bridge":
+      return <BridgeSection />;
+    case "providers":
+      return <ProvidersSection />;
+    case "isolation":
+      return <IsolationSection />;
+    case "hosts":
+      // **The overlay is the switcher and the tab is the editor**, the same sentence
+      // `ConnectionsPanel.tsx` opens with.
+      return <ConnectionsPanel editing />;
+    case "ledger":
+      return <LedgerSection />;
+    case "macos":
+      // The capability rows. The Notification Center rows are under Notifications, so no
+      // row is listed in two places.
+      return <MacosSection only="capabilities" onOpenAppearance={showAppearance} />;
+    case "about":
+      return <AboutSection />;
+    default:
+      return null;
+  }
+}
+
+function ThemeRows() {
+  const s = useWorkspace();
+  const a = s.appearance;
+  const themes: Array<{ id: Theme; label: string }> = [
+    { id: "system", label: t("settings.theme.system") },
+    { id: "dark", label: t("settings.theme.dark") },
+    { id: "light", label: t("settings.theme.light") },
+  ];
+  // What was observed, named, so "System" is checkable rather than trusted.
+  const system =
+    a.theme !== "system"
+      ? t("settings.theme.line")
+      : s.systemAppearance === "unreadable"
+        ? t("settings.theme.unreadable")
+        : `${t("settings.theme.line")} ${systemAppearanceNote(s.systemAppearance)}`;
+  return (
+    <>
+      <SettingsRow label={t("settings.theme")} description={system} testId="settings-theme-row">
+        <Segmented
+          label={t("settings.theme")}
+          testId="settings-theme"
+          value={a.theme}
+          options={themes}
+          onChange={(theme) => s.setAppearance({ theme })}
+        />
+      </SettingsRow>
+      <SettingsRow label={t("settings.terminalColours")} description={t("settings.terminalColours.line")}>
+        <Segmented
+          label={t("settings.terminalColours")}
+          testId="settings-terminal-colours"
+          value={a.terminalColours}
+          options={[
+            { id: "follow", label: t("settings.terminalColours.follow") },
+            { id: "dark", label: t("settings.terminalColours.dark") },
+          ]}
+          onChange={(terminalColours) => s.setAppearance({ terminalColours })}
+        />
+      </SettingsRow>
+    </>
+  );
+}
+
+/**
+ * The switches over the built-in rules, the rules `rules_list` returns, and the form that adds
+ * a deny rule (spec 006). What is drawn changes only when the host has answered and the list is
+ * read again, so it is always the engine's. `onChanged` is for what else on the page drew it.
+ */
+function YourRules({ onChanged }: { onChanged: () => void }) {
+  const [rules, setRules] = useState<api.PolicyRule[] | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<RuleKind>("prefix");
+  const [text, setText] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  /** The rules a press would switch off, waiting on the warning. */
+  const [stopping, setStopping] = useState<api.PolicyRule[] | null>(null);
+
+  const reload = () =>
+    api
+      .rulesList()
+      .then((read) => {
+        setRules(read);
+        setUnread(null);
+      })
+      .catch((e) => setUnread(describeError(e)));
+  const rulesAdded = useWorkspace((s) => s.rulesAdded);
+  useEffect(() => {
+    void reload();
+  }, [rulesAdded]);
+
+  const add = async () => {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await api.rulesAdd({ name, pattern: rulePatternOf(kind, text), effect: "deny", reason: reason.trim() || null });
+      setName("");
+      setText("");
+      setReason("");
+      await reload();
+      onChanged();
+    } catch (e) {
+      setRefusal(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = async (made: Promise<unknown>) => {
+    setRefusal(null);
+    try {
+      await made;
+    } catch (e) {
+      setRefusal(describeError(e));
+    }
+    await reload();
+    onChanged();
+  };
+  const switchRules = (of: api.PolicyRule[], on: boolean) =>
+    on ? void change(api.rulesSwitch(of.map((r) => r.id), true)) : setStopping(of);
+
+  return (
+    <>
+      {RULE_CATEGORIES.map(({ id, label, line }) => {
+        const of = (unread === null ? (rules ?? []) : []).filter((r) => r.category === id && ruleSwitches(r));
+        if (of.length === 0) return null;
+        const on = of.filter((r) => r.enabled).length;
+        return (
+          <SettingsRow
+            key={id}
+            label={t(label)}
+            description={on > 0 && on < of.length ? `${t(line)} ${t("settings.rules.category.some")}` : t(line)}
+          >
+            <OnOff
+              label={t(label)}
+              testId={`settings-rules-category-${id}`}
+              checked={on === of.length}
+              onChange={(next) => switchRules(of, next)}
+            />
+          </SettingsRow>
+        );
+      })}
+      <StopAskingDialog
+        names={stopping && stopping.map((r) => r.name).join(", ")}
+        onKeep={() => setStopping(null)}
+        onStop={() => {
+          const of = stopping ?? [];
+          setStopping(null);
+          void change(api.rulesSwitch(of.map((r) => r.id), false));
+        }}
+      />
+      <SettingsRow label={t("settings.rules.title")} description={t("settings.rules.readOnly")} />
+      {unread !== null ? (
+        <SettingsNote testId="settings-rules-unread">{t("settings.rules.unread", { reason: unread })}</SettingsNote>
+      ) : rules === null ? null : rules.length === 0 ? (
+        <SettingsNote testId="settings-rules-none">{t("settings.rules.none")}</SettingsNote>
+      ) : (
+        <RulesTable
+          rules={rules.map((r) => ({
+            id: r.id,
+            pattern: rulePattern(r.pattern),
+            // The name only where it says more than the pattern does.
+            name: r.name === rulePattern(r.pattern) ? "" : r.name,
+            // A standing approval answers before the classifier's own checks ask.
+            effect: r.pattern.match === "classified" ? t("settings.rules.effect.classified") : ruleEffect(r.effect),
+            enabled: r.enabled,
+            whose: t(r.source === "user" ? "settings.rules.whose.yours" : "settings.rules.whose.builtIn"),
+            onRemove: r.source === "user" ? () => void change(api.rulesRemove(r.id)) : undefined,
+            onSwitch: ruleSwitches(r) ? (on) => switchRules([r], on) : undefined,
+          }))}
+        />
+      )}
+      <RuleForm
+        kinds={RULE_KINDS.map((k) => ({ id: k.id, label: t(k.label) }))}
+        kind={kind}
+        onKind={setKind}
+        name={name}
+        onName={setName}
+        text={text}
+        onText={setText}
+        reason={reason}
+        onReason={setReason}
+        onAdd={() => void add()}
+        busy={busy}
+        refusal={refusal}
+      />
+      <SettingsNote testId="settings-rules-contract">{t("settings.rules.contract")}</SettingsNote>
+    </>
+  );
+}
+
+const READOUTS: Array<{ key: keyof ReadoutSwitches; label: StringKey; line?: StringKey }> = [
+  { key: "tokens", label: "settings.readout.tokens", line: "settings.readout.tokens.line" },
+  { key: "cost", label: "settings.readout.cost", line: "settings.readout.cost.line" },
+  { key: "load", label: "settings.readout.load" },
+  { key: "versions", label: "settings.readout.versions" },
+];
+
+function ReadoutRows() {
+  const s = useWorkspace();
+  const readouts = s.appearance.readouts;
+  return (
+    <>
+      {READOUTS.map(({ key, label, line }) => (
+        <SettingsRow key={key} label={t(label)} description={line ? t(line) : undefined}>
+          <OnOff
+            label={t(label)}
+            testId={`settings-readout-${key}`}
+            checked={readouts[key]}
+            onChange={(on) => s.setAppearance({ readouts: { ...readouts, [key]: on } })}
+          />
+        </SettingsRow>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The agents found on this machine. A failed probe says so and draws no row: "Not found"
+ * is an observation, and a probe that did not answer observed nothing.
+ */
+function AgentTools() {
+  const [found, setFound] = useState<api.Discovery[] | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  useEffect(() => {
+    void api
+      .agentsDiscovery()
+      .then((d) => setFound(d.discovered))
+      .catch((e) => setUnread(describeError(e)));
+  }, []);
+  if (unread !== null) {
+    return <SettingsNote testId="settings-tools-unread">{t("settings.tools.unread", { reason: unread })}</SettingsNote>;
+  }
+  if (found === null) return <SettingsNote>{t("settings.tools.checking")}</SettingsNote>;
+  if (found.length === 0) return <SettingsNote>{t("settings.tools.none")}</SettingsNote>;
+  return (
+    <>
+      {found.map((d, i) => (
+        <ToolRow
+          key={`${d.runtime_id}#${i}`}
+          runtimeId={d.runtime_id}
+          name={d.display_name}
+          path={d.available ? d.path : null}
+          state={d.available ? "found" : "notFound"}
+        />
+      ))}
+    </>
+  );
+}
+
+function SectionBody({ id }: { id: SettingsSectionId }) {
+  const s = useWorkspace();
+  const [rulesChanged, setRulesChanged] = useState(0);
+  switch (id) {
+    case "appearance":
+      return (
+        <>
+          <ThemeRows />
+          <Fold
+            id="terminal-look"
+            name={t("settings.fold.terminal")}
+            line={t("settings.fold.terminal.line")}
+          >
+            <AppearanceSection />
+          </Fold>
+        </>
+      );
+    case "approvals":
+      return (
+        <>
+          <YourRules onChanged={() => setRulesChanged((n) => n + 1)} />
+          <ObservedNote />
+          <Fold
+            id="approvals-more"
+            name={t("settings.fold.approvals")}
+            line={t("settings.fold.approvals.line")}
+          >
+            <DisclosureField />
+            <RulesSection key={`${rulesChanged}.${s.rulesAdded}`} />
+          </Fold>
+        </>
+      );
+    case "notifications":
+      return <MacosSection only="notifications" onOpenAppearance={showAppearance} />;
+    case "readouts":
+      return <ReadoutRows />;
+    case "agentTools":
+      return <AgentTools />;
+    case "advanced":
+      return (
+        <>
+          <GoRow
+            label={t("settings.diagnostics")}
+            description={t("settings.diagnostics.line")}
+            action={t("settings.diagnostics.open")}
+            testId="settings-open-diagnostics"
+            onGo={() => s.setSurface("diagnostics")}
+          />
+          <GoRow
+            label={t("settings.decisions")}
+            description={t("settings.decisions.line")}
+            action={t("settings.decisions.open")}
+            testId="settings-open-decisions"
+            onGo={() => s.showHistory("decisions")}
+          />
+        </>
+      );
+  }
+}
+
+/** The groups a section files, with one open at a time across the page. */
+function Groups({
+  id,
+  open,
+  setOpen,
+}: {
+  id: SettingsSectionId;
+  open: string | null;
+  setOpen: (id: string | null) => void;
+}): ReactNode {
+  const rows = groupsOf(id).map((group) => (
+    <GroupRow
+      key={group.id}
+      id={group.id}
+      name={group.name}
+      line={group.line}
+      open={open === group.id}
+      onToggle={() => setOpen(open === group.id ? null : group.id)}
+    >
+      <GroupBody id={group.id} />
+    </GroupRow>
+  ));
+  // Advanced's seven groups sit behind one row: the design draws two rows there.
+  if (id !== "advanced") return rows;
+  return (
+    <Fold
+      id="advanced-more"
+      name={t("settings.advanced.more")}
+      line={groupsOf(id).map((group) => group.name).join(", ")}
+    >
+      {rows}
+    </Fold>
+  );
+}
+
+export function SettingsSurface() {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <SettingsPage>
+      {SETTINGS_SECTIONS.map((section) => (
+        <SettingsSection key={section.id} id={section.id} title={section.name} line={section.line}>
+          <SectionBody id={section.id} />
+          <Groups id={section.id} open={open} setOpen={setOpen} />
+        </SettingsSection>
+      ))}
+    </SettingsPage>
+  );
+}

@@ -59,7 +59,7 @@
  * the machine taking the picture is not the machine the picture was taken on.
  *
  * **A width is one of those conditions**, and there are two of them: `BASELINE_WIDTHS`,
- * 720 and 1440, one on each side of the `NARROW` threshold the shell collapses at. There
+ * 900 and 1440, the narrowest window the config permits and the one it opens at. There
  * is a third width the design pass names and this suite does not photograph, for a reason
  * about the hardware rather than about the product — `WIDEST_WIDTH_THE_DESIGN_PASS_NAMES`
  * — and a window that failed to become the size it was told to is refused rather than
@@ -71,7 +71,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Key } from "webdriverio";
 import { relativeLuminance } from "../../ui/src/design/contrast";
-import { artifactDir } from "./app";
+import { DEFAULT_BINDINGS } from "../../ui/src/lib/keymap";
+import { chordFor } from "./agents";
+import { artifactDir, profileHome } from "./app";
 import { waitForWorkspace } from "./ipc";
 import { openTerminalSurface } from "./pane";
 import {
@@ -83,6 +85,64 @@ import {
   type DeviceRect,
   type Image,
 } from "./image";
+
+/**
+ * One surface as a route: the name the rail draws for it, and the keys that reach it.
+ *
+ * Both derived, because both went stale in this lane once already. `visual.e2e.ts` held
+ * `{ label: "Plan", chord: ["Meta", "2"] }` for a surface the switcher had renamed to
+ * Specs and moved to ⌘4, and what that cost was twenty seconds of waiting for an
+ * `aria-current` no item was ever going to carry. `agents.ts` carries the same scar above
+ * `chordFor`, which is exported for exactly this.
+ *
+ * **`SURFACES` is not imported, and that is a limit of the harness rather than a
+ * preference.** The one list lives in `App.tsx`, and `wdio` loads a spec by executing it,
+ * so an import of that module would pull React, xterm, the stylesheets and the Tauri
+ * bindings into a Node process before the first `describe` ran. The name therefore comes
+ * from the keymap's own label for the surface's action with " surface" taken off the end,
+ * and what makes that sound is a product test rather than an assumption:
+ * `every_surface_binding_is_labelled_for_the_surface_the_one_list_names` in
+ * `ui/src/app.keybindings.dom.test.tsx` reads `SURFACES` and `DEFAULT_BINDINGS` together
+ * and fails the moment the two stop agreeing about a name.
+ *
+ * The suffix is checked here too. A keymap that stopped writing it would otherwise leave
+ * this looking for a rail item called "Specs surface", which is the same silent staleness
+ * one word further on.
+ */
+export function surfaceRoute(actionId: string): { label: string; chord: string[] } {
+  const binding = DEFAULT_BINDINGS.find((b) => b.id === actionId);
+  if (!binding) {
+    throw new Error(
+      `\`${actionId}\` is not in DEFAULT_BINDINGS, so this spec is asking for a surface ` +
+        "that no longer exists. Look for the rename in ui/src/lib/keymap.ts.",
+    );
+  }
+  const label = binding.label.replace(/ surface$/, "");
+  if (label === binding.label) {
+    throw new Error(
+      `\`${actionId}\` is labelled "${binding.label}", which does not end in " surface", ` +
+        "so the name the rail draws cannot be read off the keymap any more. See " +
+        "every_surface_binding_is_labelled_for_the_surface_the_one_list_names.",
+    );
+  }
+  return { label, chord: chordFor(actionId) };
+}
+
+/**
+ * Every surface `visual.e2e.ts` presses its way to, named once.
+ *
+ * Here rather than in the spec, so the fast suite can resolve all three without importing
+ * a file whose `describe` blocks would register against a framework that is not running.
+ * `visual.test.ts` is what reads it, and the reason it has to is `agents.test.ts`'s:
+ * derivation stops a binding that *moved*, and only a test stops one that was *renamed*.
+ * Otherwise the rename is reported from inside a desktop run that has already built the
+ * UI, built the binary and opened a window.
+ */
+export const SURFACES_THE_PICTURES_ARE_TAKEN_ON = [
+  "surface.terminal",
+  "surface.board",
+  "surface.review",
+] as const;
 
 /**
  * The viewport a frame was taken through, in both units at once.
@@ -229,41 +289,45 @@ export interface BaselineWidth {
 }
 
 /**
- * The widths a picture is stored at: two, one on each side of the threshold the shell
- * collapses at.
+ * The widths a picture is stored at: the narrowest window the config permits, and the one
+ * it opens at.
  *
- * §23.7 asks for baselines "at the widths spec 09 defines", and there is no such set
- * under that name — spec 09 is terminal profiles and appearance, and defines no window
- * width at all. The widths the product genuinely has come from two different files, which
- * is why both are named here rather than one being derived from the other.
- * `tauri.conf.json` defines the *window*: `minWidth` 720 and an opening `width` of 1440.
- * `App.tsx` defines the *layout*: `NARROW`, 860, below which every two-column surface
- * drops its supporting column and the top bar drops its second route to the palette.
+ * §23.7 asks for baselines "at the widths spec 09 defines", and there is no such set under
+ * that name: spec 09 is terminal profiles and appearance, and defines no window width at
+ * all. Both of these come from `tauri.conf.json`, which defines the *window*: `minWidth`
+ * 1280 and an opening `width` of 1440.
  *
- * So 720 is a picture of the collapsed shell and 1440 is a picture of the whole one, and
- * between them they are the two arrangements this interface has. A third picture between
- * 860 and 1440 would be the same arrangement at another size, which is what a stored
- * frame is worst at saying anything about.
+ * **They were 720 and 1440, one on each side of a threshold, and the threshold is gone.**
+ * `NARROW` in `App.tsx` was 860, below which every two-column surface dropped its
+ * supporting column and the top bar dropped its second route to the palette, so the pair
+ * was two *arrangements* of the shell rather than two sizes of one. The v3 window minimum
+ * is the design's 1280 by 760, which put 860 out of reach, and the branch went with it. So
+ * the second width is now the narrowest a person can actually make the window, and what it
+ * photographs is the same arrangement with less room in it.
  *
- * Twelve committed pictures is twice what §23.7.4 stored, and it is a ceiling rather than
- * a step towards more: every baseline is a picture somebody has to look at when it
- * changes, and a suite of thirty is one whose diffs get approved by reflex. The second
- * width earns its six because the collapsed shell is a *different arrangement* — a bar
- * with a control removed, surfaces with a column gone, an overlay card sized off `vw`
- * rather than off its own preferred width — and nothing else in this repository
- * photographs it.
+ * That is a weaker reason for a second six pictures than the one it replaces, and it is
+ * still the right pair: the bar is the one band whose contents are measured to the pixel
+ * against the minimum (`ui/src/design/columns.test.ts`), and the picture at 1280 is the
+ * only thing in this repository that would show the palette pill having given way further
+ * than the measurement allows.
+ *
+ * Twelve committed pictures is a ceiling rather than a step towards more: every baseline is
+ * a picture somebody has to look at when it changes, and a suite of thirty is one whose
+ * diffs get approved by reflex.
  *
  * **The width that is missing is 2560**, and it is missing because it was looked at
  * rather than because it could not be. See `WIDEST_WIDTH_THE_DESIGN_PASS_NAMES`.
  */
 export const BASELINE_WIDTHS: readonly BaselineWidth[] = [
   {
-    cssWidth: 720,
-    what: "minWidth in tauri.conf.json, below NARROW: the shell with its columns collapsed",
+    // 900 since spec 048 phase 2, where the sidebar is its 64px rail whatever was chosen,
+    // so the pair is two arrangements of the shell again rather than two sizes of one.
+    cssWidth: 900,
+    what: "minWidth in tauri.conf.json: the narrowest window a person can make",
   },
   {
     cssWidth: BASELINE_CSS_WIDTH,
-    what: "the width the window opens at, above NARROW: the shell whole",
+    what: "the width in tauri.conf.json: the size the window opens at",
   },
 ];
 
@@ -282,8 +346,8 @@ export const BASELINE_WIDTHS: readonly BaselineWidth[] = [
  * picture at this width is not that one cannot be taken.
  *
  * **The reason is that it was taken once and said nothing.** Both bands at 2560 are the
- * 1440 arrangement with a wider gap in the middle: nothing in this shell branches above
- * `NARROW`, no control stretches, nothing bands, and the one overlay card is
+ * 1440 arrangement with a wider gap in the middle: nothing in this shell branches on width
+ * at all, no control stretches, nothing bands, and the one overlay card is
  * `min(720px, 96vw)` and therefore the same 720 CSS pixels it is at 1440. Six more
  * committed pictures would restate the 1440 pair at a different size, and a stored frame
  * is worst at saying anything about exactly that. The claim `app.density.dom.test.tsx`
@@ -306,13 +370,19 @@ export const WIDEST_WIDTH_THE_DESIGN_PASS_NAMES = 2560;
 /**
  * How long a window is left alone before a frame is taken.
  *
- * Longer than anything the design system lets move: `--motion-fast` is 120ms and is the
- * only transition duration in `base.css`, and the longest one-shot animation is the
- * visual bell's 180ms pulse. 250 clears both with room. It is also the gap `capture`
- * leaves between the two readings that decide whether the crop is still, so it has to be
- * long enough that a transition which is running has visibly moved between them.
+ * Longer than anything the design system lets run once. The longest one-shot in the two
+ * stylesheets is `--motion-node` at 320ms, the graph node's enter spring in `glow.css`,
+ * and the motion table's ceiling is 400ms, which
+ * `nothing_that_runs_once_is_timed_longer_than_the_ceiling` holds over every duration and
+ * every delay in `base.css` and `glow.css`. This takes the ceiling rather than 320 plus a
+ * margin, so retiming a rung underneath it does not move this constant.
+ *
+ * It was 250 while `--motion-fast` was the only transition the product had, and 250 sat
+ * under the spring from the moment one was written. It is also the gap `capture` leaves
+ * between the two readings that decide whether the crop is still, so it has to be long
+ * enough that a transition which is running has visibly moved between them.
  */
-const SETTLE_MS = 250;
+const SETTLE_MS = 400;
 
 /**
  * How long the window manager is given to grant a size.
@@ -324,19 +394,23 @@ const SETTLE_MS = 250;
  */
 const RESIZE_TIMEOUT_MS = 10_000;
 
-/** The two chromes that ship. See `ui/src/design/themes.ts`. */
-export type ChromeId = "paper" | "graphite";
+/**
+ * The two themes this suite photographs, which are the two the product has.
+ *
+ * They were the chromes Graphite and Paper until spec 048 deleted the three chromes
+ * (phase 8, T105) and left a dark and a light theme, chosen under Settings, Appearance as
+ * System, Dark or Light. System is never pinned: it is whatever the machine says, which is
+ * the thing that differs between two developers' runs.
+ */
+export type ThemeId = "dark" | "light";
 
-/** What the chrome pin observed, rather than what it asked for. */
-export interface PinnedChrome {
-  readonly chromeId: ChromeId;
+/** What the theme pin observed, rather than what it asked for. */
+export interface PinnedTheme {
+  readonly theme: ThemeId;
   /**
-   * What `applyChrome` wrote onto the document root — `"light"` or `"dark"`.
-   *
-   * Read back rather than derived from `chromeId`, so this is evidence that the document
-   * repainted rather than a restatement of the request. A caller comparing two chromes
-   * asserts on this instead of on a table of ids kept in the test harness, which would go
-   * stale silently the day a third chrome arrived.
+   * What the store wrote onto the document root's `data-appearance`, read back rather
+   * than derived from `theme`, so this is evidence that the document repainted rather than
+   * a restatement of the request. `pinTheme` refuses when the two disagree.
    */
   readonly appearance: string;
 }
@@ -347,13 +421,50 @@ export async function settle(): Promise<void> {
 }
 
 /**
- * How many notices a pin will dismiss before it decides the rail is refilling.
+ * Remove every key `ui/src/lib/renderer.ts` writes to localStorage: the force pin, the
+ * crash-in-progress marker, and the two that record a fallback once one has happened.
  *
- * The rail scrolls rather than growing past a quarter of the window, which is about six
- * rows at its own line height (`NOTICE_RAIL_MAX_HEIGHT` in `App.tsx`), and `pushNotice`
- * drops a repeat. Twelve is double the number the rail will show at once, so reaching it
- * means something is raising notices faster than this can dismiss them — which is a
- * finding rather than a reason to keep pressing a button.
+ * All four, always, rather than only the one a given caller happens to have written
+ * itself. WKWebView keeps a page's localStorage for `tauri://localhost` under the
+ * developer's own `~/Library/WebKit/tervin/...`, not under whatever HOME a harness or a
+ * pipeline sets (see `wdio.conf.ts`'s own note on that path), so this store is one thing
+ * shared by every build carrying the `tervin` identifier, the owner's own ordinary launch
+ * included.
+ *
+ * A stop before the first painted frame is why clearing less than all four is not enough.
+ * `chooseRenderer` clears `tervin.renderer.attempt` once a frame lands, so the marker
+ * survives only a run that never reached that point, which is what SIGTERM produces when
+ * it lands mid launch, and both this harness and `scripts/warden.mjs` stop the app with
+ * signals. Reading that marker later cannot tell a stop from a crash, so the ladder steps
+ * down, writes `fellBack` and `fellBackFrom`, and the next launch shows the switch notice
+ * even though nothing crashed. A cleanup that removes only the pin it set leaves those two
+ * behind for the next launch, on this suite or on a person's own Tervin, to find.
+ *
+ * So every caller uses this rather than removing keys by hand: the suite's own `before`
+ * hook, and `renderer-comparison.e2e.ts`'s pin and unpin.
+ */
+export async function clearRendererState(): Promise<void> {
+  await browser.execute(() => {
+    localStorage.removeItem("tervin.renderer.force");
+    localStorage.removeItem("tervin.renderer.fellBack");
+    localStorage.removeItem("tervin.renderer.fellBackFrom");
+    localStorage.removeItem("tervin.renderer.attempt");
+  });
+}
+
+/**
+ * How many notices a pin will dismiss before it decides the stack is refilling.
+ *
+ * The toast host scrolls rather than growing past a quarter of the window, which is about
+ * six rows at its own line height (`.toast-host`'s `max-height` in `base.css`), and
+ * `pushNotice` drops a repeat. Twelve is double the number the host will show at once, so
+ * reaching it means something is raising sentences faster than this can dismiss them, which
+ * is a finding rather than a reason to keep pressing a button.
+ *
+ * The bound is the notice rail's own, moved: the rail was a band above the surface at the
+ * same `25vh`, and the host is anchored on the bottom edge instead, which is what makes the
+ * bound load-bearing rather than tidy. Unbounded it grows upward and the oldest rows leave
+ * the top of the window where nothing can reach them.
  */
 const MAX_NOTICES_TO_DISMISS = 12;
 
@@ -531,6 +642,13 @@ export async function tryCssWidth(
     // The last reading stands, and `refusal` is what says what it means. Swallowed rather
     // than rethrown because this function's whole job is to report the answer.
   }
+  // The `resize` the page is owed, delivered now. WebKit fires it at its next rendering
+  // update, and this webview is hidden and runs none on its own (`well.e2e.ts` counts 0
+  // frames in an idle second), so the event arrives late or not before the next reading.
+  // Since spec 048 the sidebar reads the width on that event (`Sidebar.tsx`), and a 900px
+  // window was measured still drawing its 256px column. The width itself is the one read
+  // back above: this tells the page about a size it already has, and invents none.
+  await browser.execute(() => window.dispatchEvent(new Event("resize")));
   const asked = { cssWidth, cssHeight };
   const display = await readDisplay();
   return {
@@ -592,41 +710,29 @@ export async function setCssWidth(
 }
 
 /**
- * Put the window into `chromeId` through the control a user would use, and confirm it.
+ * Put the window into `theme` through the control a user would use, and confirm it.
  *
- * Through the Settings panel rather than by writing the store, because the claim a
- * baseline rests on is that *this chrome is what the application paints* — and the store
- * is upstream of the two places that can disagree with each other, the picker's own idea
- * of which chrome is in force and the tokens actually on the document root.
+ * Through Settings rather than by writing the store, because the claim a baseline rests on
+ * is that *this theme is what the application paints* — and the store is upstream of the
+ * two places that can disagree with each other, the control's own idea of which theme is
+ * in force and the class and attribute actually on the document root.
  *
- * "Follow the system light/dark setting" is asserted off rather than switched off. While
- * it is on, the two chrome buttons are `disabled` (see `ChromeChoice` in
- * `SettingsPanel.tsx`), so pressing one does nothing at all — and a pin that quietly
- * pressed a dead control would leave the chrome coming from the machine's own appearance
- * setting, which is precisely the thing that differs between two developers' runs.
+ * Dark or Light, never System, and that is the whole of what the old "follow the system"
+ * check did: System is the third segment of the same control (`ThemeRows` in
+ * `ui/src/surfaces/settings/SettingsSurface.tsx`), so pressing Dark or Light is what turns
+ * following off, and the machine's own appearance cannot leak into a pinned frame.
  */
-export async function pinChrome(chromeId: ChromeId): Promise<PinnedChrome> {
-  await openSettingsAppearance();
+export async function pinTheme(theme: ThemeId): Promise<PinnedTheme> {
+  await openSettings();
 
-  const sync = await $('[data-testid="theme-sync"]');
-  // Absent when the host could not report its appearance at all, in which case following
-  // it is not on offer and the buttons are live; see `theme-sync-unavailable`.
-  if ((await sync.isExisting()) && (await sync.isSelected())) {
-    throw new Error(
-      `"Follow the system light/dark setting" is on, so the chrome is whatever this ` +
-        `machine's appearance setting says and the two chrome buttons are disabled. A ` +
-        `baseline cannot be pinned to ${chromeId} from here.`,
-    );
-  }
-
-  const button = await $(`[data-testid="chrome-${chromeId}"]`);
+  const button = await $(`[data-testid="settings-theme-${theme}"]`);
   await button.waitForDisplayed({
-    timeoutMsg: `the Settings panel has no chrome-${chromeId} button`,
+    timeoutMsg: `Settings has no settings-theme-${theme} segment`,
   });
   await button.click();
   await browser.waitUntil(async () => (await button.getAttribute("aria-pressed")) === "true", {
     timeout: 10_000,
-    timeoutMsg: `the ${chromeId} chrome button never reported itself as the one in force`,
+    timeoutMsg: `the ${theme} segment never reported itself as the one in force`,
   });
 
   await closeSettings();
@@ -634,13 +740,13 @@ export async function pinChrome(chromeId: ChromeId): Promise<PinnedChrome> {
   const appearance = await browser.execute(function () {
     return document.documentElement.dataset.appearance ?? "";
   });
-  if (appearance !== "light" && appearance !== "dark") {
+  if (appearance !== theme) {
     throw new Error(
-      `the document root carries no appearance after choosing the ${chromeId} chrome, so ` +
-        `nothing here can say the chrome was applied rather than merely selected.`,
+      `the document root says "${appearance}" after choosing the ${theme} theme, so nothing ` +
+        `here can say the theme was applied rather than merely selected.`,
     );
   }
-  return { chromeId, appearance };
+  return { theme, appearance };
 }
 
 /**
@@ -833,10 +939,10 @@ async function photograph(
   }
   if (!probe.railPresent) {
     throw new Error(
-      `[data-testid="notice-rail"] is not in the document, so this capture cannot tell ` +
-        `whether anything was raised over the window it is about to photograph. The rail ` +
-        `is mounted whether or not it has a row in it (see App.tsx), so its absence is a ` +
-        `change to the shell rather than an empty rail.`,
+      `[data-testid="toast-host"] is not in the document, so this capture cannot tell ` +
+        `whether anything was raised over the window it is about to photograph. The host ` +
+        `is mounted whether or not it has a sentence in it (see shell/ToastHost.tsx), so ` +
+        `its absence is a change to the shell rather than an empty host.`,
     );
   }
   if (probe.railHeight > 0 || probe.railRows.length > 0) {
@@ -879,24 +985,31 @@ async function photograph(
  * window never advances and never ends. It is *still*, which is what `waitUntilStill`
  * asks, and it is still at the value it started from rather than the one it settles on.
  *
- * Nothing found that until a picture was taken at 720 and then at 1440. `App.tsx` mounts
- * the bar's `Search` button when the window widens past `NARROW`, `.btn` transitions
+ * Nothing found that until a picture was taken at the narrow width and then at 1440. The
+ * bar mounted its `Search` button when the window widened past a threshold, `.btn` transitions
  * `color` and `border-color`, and the frame showed the button drawn in the faded colour it
  * begins the fade at — a control that looks disabled, in a committed picture, for ever.
  * 919 of the top bar's 253440 pixels, under both chromes, and every one of them a
  * statement about the harness rather than about Tervin.
  *
  * So the animations are finished rather than waited out. `finish()` seeks each one to its
- * effect end, which is the value a window somebody is looking at reaches in 120ms —
- * `--motion-fast`, the only transition duration in `base.css`. That is the state a
+ * effect end, which is the value a window somebody is looking at reaches inside the
+ * motion table's 400ms ceiling; a hover is still `--motion-fast`'s 120ms, and that is now
+ * the shortest of eight rungs rather than the only one. That is the state a
  * baseline is supposed to be a picture of, and it is what makes these pictures independent
  * of the *route* the window took to a width: photographed without it, 1440 after 720 is a
  * different picture from 1440 from cold, and only one of them is what the product looks
  * like.
  *
  * **An animation that refuses to finish is a failure, not a shrug.** `finish()` throws on
- * an animation with no end — an infinite iteration count — and a looping animation is one
- * of the interface's instant rejects.
+ * an animation with no end, meaning an infinite iteration count. That used to be read as
+ * a design violation on sight, because a looping animation was an instant reject flat.
+ * The rule is narrower now and the test that holds it is
+ * `a_loop_runs_only_on_something_live`: a loop under one of `design/live.ts`'s eight
+ * live-state selectors is legal, and it is exactly as unfinishable as an illegal one. So
+ * the throw says a loop reached this crop, and whether that is the interface breaking the
+ * table or a live element sitting inside a committed picture has to be established rather
+ * than assumed.
  *
  * **Except inside the terminal, and that exemption was forced by a measurement.** On
  * 2026-08-17 every capture in both visual specs failed here with `blink_block_1 (The
@@ -904,7 +1017,7 @@ async function photograph(
  * renderer injects `@keyframes blink_block_${terminalClass}` at `1s step-end infinite` for
  * the cursor, one per terminal instance, and this application had stepped down to that
  * renderer — which is what `SIGTERM` teardown does over enough runs, as `clearNoticeRail`
- * records. The WebGL and canvas renderers paint the cursor and inject nothing. So the
+ * records. The WebGL renderer paints the cursor and injects nothing. So the
  * throw was accusing Tervin's interface of a design violation belonging to a dependency,
  * on a machine state this harness produces routinely, and it took every picture in the
  * suite with it — the failure §23.7 says gets a visual suite deleted, arriving from the
@@ -932,7 +1045,7 @@ async function settleAnimations(): Promise<number> {
         `${settled.refused.map((a) => `${a.name} (${a.why})`).join(", ")}. finish() throws ` +
         `only on an animation with no end. Animations inside xterm's own element are ` +
         `exempt and are not in that list, so this is either something in ui/src that ` +
-        `loops — which is one of the interface's instant rejects — or a second dependency ` +
+        `loops, which the motion table allows only on a live element, or a second dependency ` +
         `that animates the way xterm's DOM-renderer cursor does. Which one it is, is the ` +
         `first thing to establish: search ui/src for the name above before reading it as a ` +
         `design violation.`,
@@ -1007,10 +1120,10 @@ function finishTheAnimations() {
 /**
  * How many settles a crop is given to stop moving.
  *
- * Four, which is a second at `SETTLE_MS`: eight times the only transition duration in
- * `base.css` and five times the visual bell's pulse. Anything still advancing after that
- * is looping, and a looping animation is one of the interface's instant rejects — so
- * failing here is reporting a design violation rather than being impatient.
+ * Four, which is 1.6 seconds at `SETTLE_MS` and four times the motion table's ceiling.
+ * Anything still advancing after that is looping, and the table allows a loop only under
+ * a live-state selector, so failing here reports either a loop where the table forbids
+ * one or a live element inside a committed crop. Neither is impatience.
  */
 const MAX_STILLNESS_ATTEMPTS = 4;
 
@@ -1204,22 +1317,23 @@ function probeForCapture(selector: string, card: boolean, locate: string[]) {
    * Read off the document rather than out of the application's own state, which would
    * need a hook into `ui/src` that exists only for this. xterm's DOM renderer names
    * itself: it adds `xterm-dom-renderer-owner-<n>` to the terminal element and draws
-   * rows of spans. The other two paint into a canvas and put nothing else in the
-   * document, so this cannot tell WebGL from canvas and says so rather than guessing.
+   * rows of spans. WebGL paints into a canvas and puts nothing else in the document.
+   *
+   * The canvas answer used to be ambiguous, because a 2D canvas renderer sat between the
+   * two and left the same mark. xterm.js 6.0.0 published no canvas addon, so a canvas
+   * under `.xterm-screen` now has exactly one author.
    */
   function whichRendererDrewTheTerminal(): string {
     if (document.querySelector(".xterm") === null) return "no terminal on screen";
     if (document.querySelector('[class*="xterm-dom-renderer-owner-"]') !== null) return "dom";
-    if (document.querySelector(".xterm-screen canvas") !== null) {
-      return "canvas or webgl (the document cannot tell them apart)";
-    }
+    if (document.querySelector(".xterm-screen canvas") !== null) return "webgl";
     return "unrecognised: a terminal is mounted and neither renderer's mark is on it";
   }
 
   const host = document.querySelector(selector);
   const el = host === null ? null : card ? host.firstElementChild : host;
   const box = el?.getBoundingClientRect();
-  const rail = document.querySelector('[data-testid="notice-rail"]');
+  const rail = document.querySelector('[data-testid="toast-host"]');
   return {
     found: el !== null,
     // Located in the same round trip as the crop, and against the same layout. An
@@ -1300,10 +1414,25 @@ export async function focusAPane(): Promise<void> {
   const target = await $(".xterm-helper-textarea");
   await target.waitForExist({ timeout: 30_000, timeoutMsg: "the workspace has no pane" });
   if ((await $$(".xterm.focus").length) !== 1) await target.click();
-  await browser.waitUntil(async () => (await $$(".xterm.focus").length) === 1, {
-    timeout: 20_000,
-    timeoutMsg: "no pane took the keyboard after the notice rail was cleared",
-  });
+  try {
+    await browser.waitUntil(async () => (await $$(".xterm.focus").length) === 1, { timeout: 20_000 });
+  } catch (error) {
+    // The wait's own error is kept as the cause: a dead session ends up here too. What is
+    // read beside it tells a window that was not frontmost, where a page is sent no `focus`
+    // event and xterm draws a hollow cursor, from focus held by something else (#417).
+    const seen = await browser.execute(() => {
+      const at = document.activeElement;
+      return {
+        focusedPanes: document.querySelectorAll(".xterm.focus").length,
+        panes: document.querySelectorAll(".xterm").length,
+        focusIsOn: at && `${at.tagName} "${at.getAttribute("data-testid") ?? at.className}"`,
+        inPane: at?.closest("[data-pane]")?.getAttribute("data-pane") ?? null,
+        documentHasFocus: document.hasFocus(),
+        visibility: document.visibilityState,
+      };
+    });
+    throw new Error(`no pane took the keyboard in 20s: ${JSON.stringify(seen)}`, { cause: error });
+  }
 }
 
 /**
@@ -1339,7 +1468,7 @@ export async function pinTheWindow(): Promise<{
 
   const asFound = await browser.getWindowRect();
   await setCssWidth(BASELINE_CSS_WIDTH, BASELINE_CSS_HEIGHT);
-  await pinChrome("graphite");
+  await pinTheme("dark");
 
   // Printed rather than swept quietly. A run reaches here with the renderer step-down
   // notice on screen more often than not — this harness ends the application with
@@ -1354,32 +1483,35 @@ export async function pinTheWindow(): Promise<{
 
   // Which pane holds the keyboard is part of the frame — an unfocused pane draws a
   // hollow cursor and wears the inactive dim layer — so it is pinned like the width and
-  // the chrome rather than left to whatever the Settings panel gave back.
+  // the theme rather than left to whatever the Settings panel gave back.
   await focusAPane();
   await settle();
   return asFound;
 }
 
-/** ⌘, and the Appearance section, which is where the chrome pin is set. */
-async function openSettingsAppearance(): Promise<void> {
+/**
+ * ⌘, and nothing else: Settings is one page since spec 048, and the theme is its first row,
+ * so there is no section to choose before the pin is pressed.
+ */
+async function openSettings(): Promise<void> {
   await browser.keys([Key.Command, ","]);
-  await $('[data-testid="settings-dialog"]').waitForDisplayed({
-    timeoutMsg: "⌘, did not open the Settings panel",
+  await $('[data-testid="settings-surface"]').waitForDisplayed({
+    timeoutMsg: "⌘, did not open the Settings surface",
   });
-  await $('[data-testid="settings-nav-appearance"]').click();
 }
 
 /**
- * Close Settings and wait for it to be gone.
+ * Leave Settings and wait for it to be gone.
  *
  * Waited for rather than fired and forgotten, because the next thing a caller does is
- * photograph the window this panel is covering.
+ * photograph the window this surface is filling. ⌘1 rather than a Close button: Settings
+ * is a surface since phase 2b and the way out of one is another one.
  */
 async function closeSettings(): Promise<void> {
-  await $('[data-testid="settings-close-button"]').click();
-  await $('[data-testid="settings-dialog"]').waitForDisplayed({
+  await browser.keys([Key.Command, "1"]);
+  await $('[data-testid="settings-surface"]').waitForDisplayed({
     reverse: true,
-    timeoutMsg: "the Settings panel stayed open after Close",
+    timeoutMsg: "the Settings surface stayed on screen after ⌘1",
   });
 }
 
@@ -1400,11 +1532,9 @@ export interface SurfaceRef {
   /**
    * Measure the one element the match *wraps* rather than the match itself.
    *
-   * Every dialog in the product is a card inside a full-window scrim, and it is the
-   * scrim that carries the testid — so `[data-testid="settings-dialog"]` is the whole
-   * viewport and the thing worth measuring is its only child. This is the same walk
-   * `components/overlays.dom.test.tsx` makes for the same reason, and it is why a card
-   * needs no testid of its own: it is found through the dialog that owns it.
+   * Written for dialogs whose full-window scrim carried the testid and wrapped the card.
+   * Since spec 048 no caller needs it: the stock dialog puts the testid on the card and
+   * draws the scrim as a sibling, so `[data-testid="palette-dialog"]` is the card itself.
    */
   readonly card?: boolean;
 }
@@ -1449,13 +1579,13 @@ export interface SurfaceFill {
  * guessed would report the wrong token with full confidence. Under it, `measureSurfaces`
  * refuses and prints the share rather than answering.
  *
- * Not tuned to what was measured, but well clear of it, which is the check worth having:
- * across both chromes the shipped surfaces come out at 92.0–92.1% (the top bar, whose
- * labels and buttons are the rest), 92.5% (the status rail), 99.1% (the page in the
- * gutter) and 99.2–99.6% (the well with one shell prompt on it). With a dialog open the
- * well drops to 92.4–97.2%, where the card's `--shadow-overlay` falls on it outside the
- * rect subtracted for the card itself. The lowest of the lot is the card, 89.3%, being
- * mostly rows of text. Every one is nearly twice the bound.
+ * Not tuned to what was measured, but well clear of it, which is the check worth having.
+ * On the bare frame, across both chromes, the well reads 93.1–93.8% of its 1,019,008
+ * pixels, the top bar 76.1%, the status rail 88.0–88.1% and the page in the gutter 81.5%.
+ * Those were the v3 shell's. Under spec 048, measured on 2026-11-16 at 1440 under both
+ * themes: the well 99.4% bare and 99.1% under the palette, the sidebar 94.7%, the page
+ * around the well 92.5%, and the palette's card 91.7%, so 0.5 holds with room for every
+ * surface this file asks `measureSurfaces` to answer for.
  */
 const MIN_FILL_SHARE = 0.5;
 
@@ -1684,14 +1814,23 @@ export interface OverlayCorners {
 
 /** The corner every overlay is supposed to draw, and what each one drew. */
 export interface CornerReading {
-  /** `--radius-lg` as the document root resolves it — the string, not a guess at it. */
+  /**
+   * What `declared` resolves to as a length, in the computed px string the cards' own
+   * corners come back in, or "" when it resolves to no length at all.
+   *
+   * Resolved by putting the declaration on a probe element's corner and reading it back:
+   * Tailwind writes `--radius-xl` into the rule inline (`@theme inline` in `theme.css`), so
+   * there is no `--radius-xl` on the document to read, and the rule's own text is
+   * `calc(var(--radius) * 1.4)`, the one radius scaled as `shadcn init` writes every rung.
+   */
   readonly token: string;
   /**
-   * What `.overlay-surface`'s own rule declares for `border-radius`, out of the CSSOM.
+   * What the `.rounded-xl` rule the cards wear declares for `border-radius`, out of the
+   * CSSOM, nested layers included.
    *
-   * Null when no such rule was reachable, which is a finding rather than a pass: it
-   * means either the class stopped being the one overlay card or the stylesheet is not
-   * readable from script, and both are worth a message rather than an assumption.
+   * Null when no such rule was reachable, which is a finding rather than a pass: it means
+   * either the cards stopped wearing that class or the stylesheet is not readable from
+   * script, and both are worth a message rather than an assumption.
    */
   readonly declared: string | null;
   readonly cards: readonly OverlayCorners[];
@@ -1700,27 +1839,19 @@ export interface CornerReading {
 /**
  * Read the corner each named overlay actually draws, and the token it is supposed to be.
  *
- * The token is read off the running document rather than restated as 10 here, so a
- * deliberate change to the design system moves the expectation with the product instead
- * of turning this red — `design/token-values.test.ts` is where the *value* is pinned
- * against `docs/DESIGN.md`, and duplicating that number here would only mean two files
- * to change and one of them forgotten.
+ * Since spec 048 every overlay is the stock `DialogContent` (`components/ui/dialog.tsx`),
+ * which is `rounded-xl`, and Tailwind writes that as `border-radius: calc(var(--radius) *
+ * 1.4)`. The length is read off the running document rather than restated as 14 here, so a
+ * deliberate change to the radius moves the expectation with the product instead of
+ * turning this red; `theme.test.ts`'s `the_radius_is_one_value` is where the value is held.
  *
  * What this catches that the static scans cannot: a card whose corner disagrees with the
- * token at the moment it is drawn. That covers a dialog that beat the shared rule with
- * an inline radius, and it covers a token that is no longer a length the browser can
- * use — `--radius-lg: 4` without a unit makes `border-radius: var(--radius-lg)` invalid
- * at computed-value time, so every card silently falls back to a square corner while the
- * custom property still reads back as "4". jsdom expands no `var()`, so neither failure
- * is visible to `design/overlays.test.ts`, which says as much in its own header.
- *
- * **`token` is the token's text and not a length**, because a custom property is not
- * resolved by `getComputedStyle`: whatever was written is what comes back. A caller
- * comparing it against a computed corner is therefore comparing `"10px"` with `"10px"`,
- * and a design system that moved the same corner to `0.625rem` would read as a
- * disagreement. That is a limit rather than a defect — the message says exactly what it
- * saw on both sides, and a person deciding whether two units are the same length is a
- * better outcome than a comparison that quietly decides for them.
+ * token at the moment it is drawn, which covers a dialog that beat the shared class with
+ * an inline radius or a class of its own. **And a token that is no longer a length**: a
+ * `--radius` written without its unit makes every `var()` reading it invalid at computed-
+ * value time, so the cards and the probe both fall back to a square corner and agree. The
+ * caller refuses a token that resolves to nothing for that reason, which is the half of the
+ * old `--radius-modal: 4` control this shape can still see.
  */
 export async function readOverlayCorners(
   refs: readonly (SurfaceRef & { what: string })[],
@@ -1746,23 +1877,42 @@ export async function readOverlayCorners(
 function probeForOverlayCorners(
   refs: Array<{ what: string; selector: string; card: boolean }>,
 ) {
-  const token = getComputedStyle(document.documentElement).getPropertyValue("--radius-lg").trim();
-
-  // What the shared rule says, out of the stylesheet the browser parsed rather than out
-  // of the file on disk. A cross-origin sheet throws on `cssRules`; there is none here,
-  // but a `try` is cheaper than a run that fails for a reason nobody expected.
+  // What the shared class says, out of the stylesheet the browser parsed rather than out
+  // of the file on disk. Tailwind nests its utilities in `@layer`, so grouping rules are
+  // walked into. A cross-origin sheet throws on `cssRules`; there is none here, but a `try`
+  // is cheaper than a run that fails for a reason nobody expected.
   let declared: string | null = null;
+  const walk = (rules: CSSRuleList): void => {
+    for (const rule of Array.from(rules)) {
+      const styled = rule as CSSStyleRule;
+      if (styled.selectorText === ".rounded-xl") {
+        declared = styled.style.getPropertyValue("border-radius").trim() || null;
+      }
+      const nested = (rule as CSSGroupingRule).cssRules;
+      if (nested) walk(nested);
+    }
+  };
   for (const sheet of Array.from(document.styleSheets)) {
     try {
-      for (const rule of Array.from(sheet.cssRules)) {
-        const styled = rule as CSSStyleRule;
-        if (styled.selectorText === ".overlay-surface") {
-          declared = styled.style.getPropertyValue("border-radius").trim() || null;
-        }
-      }
+      walk(sheet.cssRules);
     } catch {
       // Unreadable sheet. Left as null and reported as such by the caller.
     }
+  }
+
+  // The declaration as a length: a corner set to it and read back through the same engine
+  // that resolves the cards' own.
+  let token = "";
+  const said = declared as string | null;
+  if (said !== null) {
+    const probe = document.createElement("div");
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.borderTopLeftRadius = said;
+    document.body.appendChild(probe);
+    const resolved = getComputedStyle(probe).borderTopLeftRadius;
+    if (parseFloat(resolved) > 0) token = resolved;
+    probe.remove();
   }
 
   const cards = refs.map((ref) => {
@@ -1803,7 +1953,7 @@ export interface RenderedText {
 
 /** What a walk of the rendered chrome found. */
 export interface TypeFloorReading {
-  /** Elements visited under `#root`. */
+  /** Elements visited under the body. */
   readonly walked: number;
   /** Of those, the ones drawing text of their own, which are the ones judged. */
   readonly withText: number;
@@ -1826,7 +1976,7 @@ export interface TypeFloorReading {
  * number in `getComputedStyle` here.
  *
  * **Text, not elements.** Only an element with a text node of its own is judged, because
- * `font-size` is inherited and every one of the several thousand elements under `#root`
+ * `font-size` is inherited and every one of the several thousand elements under the body
  * therefore has one. A wrapper reporting 10px while drawing nothing is not text rendered
  * below the floor, and counting it would bury the one row that is.
  *
@@ -1870,8 +2020,10 @@ function probeForRenderedText(floorPx: number) {
     return out.replace(/\s+/g, " ").trim();
   }
 
-  const root = document.getElementById("root");
-  const all = root === null ? [] : Array.from(root.querySelectorAll("*"));
+  // The body rather than `#root`, since spec 048: the stock dialogs portal out of `#root`
+  // into the body, so a walk of `#root` alone read the palette and the keyboard reference
+  // as the bare workspace's 133 elements and judged none of their text.
+  const all = Array.from(document.body.querySelectorAll("*"));
 
   let withText = 0;
   let exempted = 0;
@@ -1913,7 +2065,7 @@ function probeForRenderedText(floorPx: number) {
  * run is allowed to compare a frame against it.
  *
  * The measuring half above answers questions the design system can state — a corner is
- * `--radius-lg`, the well is a surface of its own, no chrome text is under
+ * `--radius-modal`, the well is a surface of its own, no chrome text is under
  * 10.5px. What it cannot see is the defect `ui/src/design/overlays.test.ts` was written
  * for and says in its own header it cannot reach: a shadow that stopped being drawn, a
  * card that no longer lifts off the page. Nothing states the correct answer to that. The
@@ -1945,7 +2097,7 @@ function probeForRenderedText(floorPx: number) {
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * Where a committed baseline lives: `tests/e2e/baselines/<chrome>/<name>@<width>.png`.
+ * Where a committed baseline lives: `tests/e2e/baselines/<theme>/<name>@<width>.png`.
  *
  * Under `tests/` and therefore committed — `.gitignore` covers `/artifacts`, and only
  * that. A baseline that is not in the repository is not a baseline; it is a file on one
@@ -1991,8 +2143,8 @@ export const BASELINE_UPDATE_ENV = "TERVIN_E2E_UPDATE_BASELINES";
  * changing, which is the test for whether a field belongs in this record at all.
  */
 export interface CaptureConditions {
-  /** Which chrome painted it. Also in the path, and checked against it. */
-  readonly chrome: ChromeId;
+  /** Which theme painted it. Also in the path, and checked against it. */
+  readonly theme: ThemeId;
   /** The viewport width the layout branched on, in CSS pixels. */
   readonly cssWidth: number;
   /** The viewport height, same unit. */
@@ -2017,7 +2169,7 @@ export interface BaselineRecord {
   readonly crop: DeviceRect;
   /**
    * Which renderer was drawing the terminal, in the words `probeForCapture` reads off
-   * the document — `dom`, `canvas or webgl (…)`, or that no terminal was on screen.
+   * the document: `dom`, `webgl`, or that no terminal was on screen.
    *
    * **Recorded and deliberately not compared**, which is the opposite of every field in
    * `CaptureConditions` and needs the argument stated. The renderer is exactly the kind
@@ -2044,8 +2196,8 @@ export interface BaselineRecord {
  *
  * Zero rather than `image.ts`'s `DEFAULT_COLOUR_THRESHOLD` of 0.02, and the difference
  * between the two is the difference between the questions they answer. That default is
- * sized for a *renderer generation changing under the same string* — the WebGL to canvas
- * to DOM step-down after a GPU crash — which repaints the terminal. Nothing in this
+ * sized for a *renderer generation changing under the same string*, the WebGL to DOM
+ * step-down after a GPU crash, which repaints the terminal. Nothing in this
  * lane photographs the terminal (see `NEVER_IN_A_BASELINE`), and the chrome around it is
  * drawn by the webview's own compositor, which two runs of the same build on the same
  * display do identically.
@@ -2182,9 +2334,8 @@ export const IGNORED_REGIONS: readonly IgnoredRegion[] = [
   {
     baseline: "key-reference",
     selector: '[data-testid="key-reference-search"]',
-    // Four, because `base.css` draws `:focus-visible` as `2px solid` at
-    // `outline-offset: 2px` and an outline is painted outside the box
-    // `getBoundingClientRect` reports.
+    // Four, because the field is the stock `Input`, which draws `:focus-visible` as a
+    // `ring-3`: a three-pixel box shadow outside the box `getBoundingClientRect` reports.
     pad: 4,
     why:
       "The card takes the keyboard when it opens and its filter field is what holds it " +
@@ -2227,8 +2378,19 @@ export function ignoredRegionsFor(baseline: string): readonly IgnoredRegion[] {
  * for itself when a person's shell may be photographed. Refusing overlap outright costs
  * one thing: an overlay's picture has to be taken over a surface that draws no pane,
  * which `visual.e2e.ts` does and says why.
+ *
+ * **The grid, not the whole well, since spec 048.** The redesign draws a header at the top
+ * of every pane, inside the well's own box (`PaneHeader.tsx`): the directory, the branch and
+ * the pane's controls, which is chrome, and T112 asks for a picture of it. What draws the
+ * prompt and the profile path is the grid, xterm's `.xterm` element, which starts 14px
+ * below the header (the grid wrapper's top padding in `TerminalPane.tsx`). So the region
+ * refused is every pane's grid, read by xterm's own class because Tervin puts no testid
+ * on xterm's element. The header names the directory relative to the home, which under
+ * this harness is the throwaway profile, so it reads `~/fixture/widget-service`; a pane
+ * outside the home would draw an absolute path, which differs on every run and would go
+ * red rather than match.
  */
-export const NEVER_IN_A_BASELINE: readonly string[] = ['[data-testid="pane-well"]'];
+export const NEVER_IN_A_BASELINE: readonly string[] = ['[data-testid="pane-well"] .xterm'];
 
 /**
  * The intersection of `region` with `crop`, re-based onto the crop's own origin.
@@ -2301,10 +2463,10 @@ export function refuseUnlessComparable(
       `branches on width, so these are pictures of two arrangements of the same interface.`
     );
   }
-  if (recorded.chrome !== observed.chrome) {
+  if (recorded.theme !== observed.theme) {
     return (
-      `the baseline is the ${recorded.chrome} chrome and this frame is ${observed.chrome}. ` +
-      `The path a baseline is read from carries the chrome, so this is a wire crossed in the ` +
+      `the baseline is the ${recorded.theme} theme and this frame is ${observed.theme}. ` +
+      `The path a baseline is read from carries the theme, so this is a wire crossed in the ` +
       `harness rather than anything about the window.`
     );
   }
@@ -2321,12 +2483,12 @@ export function refuseUnlessComparable(
 
 /** Where the committed picture and its conditions live, for one surface. */
 export function baselineFiles(
-  chrome: ChromeId,
+  theme: ThemeId,
   name: string,
   cssWidth: number,
   root: string = BASELINE_ROOT,
 ): { readonly png: string; readonly json: string } {
-  const stem = path.join(root, chrome, `${name}@${cssWidth}`);
+  const stem = path.join(root, theme, `${name}@${cssWidth}`);
   return { png: `${stem}.png`, json: `${stem}.json` };
 }
 
@@ -2335,8 +2497,8 @@ export function baselineFiles(
  *
  * All three pictures, because two of them are useless alone: a diff says where and the
  * pair says what, and a person deciding whether a change is wanted needs to look at the
- * new frame next to the old one. The chrome is in the filename rather than in a directory
- * so an `ls` after a red run lists both chromes' versions of one surface next to each
+ * new frame next to the old one. The theme is in the filename rather than in a directory
+ * so an `ls` after a red run lists both themes' versions of one surface next to each
  * other.
  *
  * `record` is the sidecar this run's frame would need if it became the baseline, in
@@ -2348,7 +2510,7 @@ export function baselineFiles(
  * that moved has a new `crop` and nothing in the picture says so.
  */
 export function visualArtefactFiles(
-  chrome: ChromeId,
+  theme: ThemeId,
   name: string,
   cssWidth: number,
   root: string = VISUAL_ARTEFACT_ROOT,
@@ -2358,7 +2520,7 @@ export function visualArtefactFiles(
   readonly diff: string;
   readonly record: string;
 } {
-  const stem = path.join(root, `${chrome}--${name}@${cssWidth}`);
+  const stem = path.join(root, `${theme}--${name}@${cssWidth}`);
   return {
     actual: `${stem}.actual.png`,
     baseline: `${stem}.baseline.png`,
@@ -2381,7 +2543,7 @@ export interface BaselineVerdict {
 
 /** One frame, with everything needed to decide it against the picture stored for it. */
 export interface BaselineRequest {
-  /** The surface's name in the filesystem: `top-bar`, `status-rail`, `key-reference`. */
+  /** The surface's name in the filesystem: `sidebar`, `pane-header`, `key-reference`. */
   readonly name: string;
   /** The frame itself, already cropped to the surface. */
   readonly image: Image;
@@ -2410,11 +2572,11 @@ export interface BaselineRequest {
  * scenario above it is then only a capture and a throw.
  */
 export function verifyAgainstBaseline(request: BaselineRequest): BaselineVerdict {
-  const { chrome, cssWidth } = request.conditions;
-  const files = baselineFiles(chrome, request.name, cssWidth, request.baselineRoot);
-  const artefacts = visualArtefactFiles(chrome, request.name, cssWidth, request.artefactRoot);
+  const { theme, cssWidth } = request.conditions;
+  const files = baselineFiles(theme, request.name, cssWidth, request.baselineRoot);
+  const artefacts = visualArtefactFiles(theme, request.name, cssWidth, request.artefactRoot);
   const stored = readBaselineRecord(files);
-  const where = `${chrome}/${request.name}@${cssWidth}`;
+  const where = `${theme}/${request.name}@${cssWidth}`;
 
   // Before the rewrite branch, so this refuses the *writing* of a picture as well as the
   // reading of one. A frame is filed under the width the page reported rather than under
@@ -2535,7 +2697,7 @@ export function verifyAgainstBaseline(request: BaselineRequest): BaselineVerdict
         `baseline is ${stored.image.width}x${stored.image.height}, so the surface changed ` +
         `size and there is no pixel comparison to make.${moved}${drewWith} Look at ` +
         `${written.join(" and ")}.` +
-        ` ${acceptWith(chrome, request.name, cssWidth)}`,
+        ` ${acceptWith(theme, request.name, cssWidth)}`,
       artefacts: written,
     };
   }
@@ -2567,7 +2729,7 @@ export function verifyAgainstBaseline(request: BaselineRequest): BaselineVerdict
       `${where} does not match the picture committed for it: ` +
       `${describeDifference(difference)}.${moved}${drewWith} The diff is ${written[0]}, this run's ` +
       `frame is ${written[1]}, and the committed one is ${written[2]}. ` +
-      `${acceptWith(chrome, request.name, cssWidth)}`,
+      `${acceptWith(theme, request.name, cssWidth)}`,
     artefacts: written,
   };
 }
@@ -2596,10 +2758,10 @@ function recordBesideTheFrame(file: string, request: BaselineRequest): void {
  * not weaken the gate: `scripts/e2e-baseline.mjs` prints this diff and its marked-pixel
  * count on the accepting run too, and refuses to accept anything nobody named.
  */
-function acceptWith(chrome: ChromeId, name: string, cssWidth: number): string {
+function acceptWith(theme: ThemeId, name: string, cssWidth: number): string {
   return (
     `If the change is wanted, look at the diff and then accept it by name: ` +
-    `pnpm e2e:baseline -- ${chrome}--${name}@${cssWidth}`
+    `pnpm e2e:baseline -- ${theme}--${name}@${cssWidth}`
   );
 }
 
@@ -2662,9 +2824,9 @@ function writePng(file: string, image: Image): string {
 }
 
 /** What the conditions are, right now, for a frame taken through `viewport`. */
-export function observedConditions(chrome: ChromeId, viewport: Viewport): CaptureConditions {
+export function observedConditions(theme: ThemeId, viewport: Viewport): CaptureConditions {
   return {
-    chrome,
+    theme,
     cssWidth: viewport.cssWidth,
     cssHeight: viewport.cssHeight,
     scaleFactor: viewport.devicePixelRatio,
@@ -2689,33 +2851,32 @@ export interface BaselineSubject {
 /**
  * The margin photographed around an overlay card, in CSS pixels.
  *
- * Sized against the token it exists to see. `--shadow-overlay` is
- * `0 24px 60px rgba(20, 21, 20, 0.28)`: no spread, a 24px downward offset, and a 60px
- * blur, which reaches roughly half the blur beyond the box — so about 54px below the
- * card, 30px to each side, and 6px above it. 60 clears the largest of those, and it is
- * the blur's own number, which is the one figure in the token a reader can check against
- * `docs/DESIGN.md` without doing arithmetic.
+ * Sized against what the card draws outside its own box, which since spec 048 is a ring
+ * rather than a shadow: the stock `DialogContent` is `ring-1`, a one-pixel box shadow with
+ * no blur and no offset, and nothing else. Four clears the ring at any scale factor and
+ * keeps the scrim the card sits on in the picture, so a card that stopped being set off
+ * from the page does not match an unpadded crop of itself. It was 60 while
+ * `--shadow-overlay` threw a 60px blur; that token went with the old system.
  */
-const OVERLAY_SHADOW_PAD = 60;
+const OVERLAY_RING_PAD = 4;
 
 /**
  * The surfaces this suite stores a picture of, and deliberately only these.
  *
- * Three, at the two widths in `BASELINE_WIDTHS`, under two chromes: twelve committed
+ * Three, at the two widths in `BASELINE_WIDTHS`, under two themes: twelve committed
  * PNGs. Small on purpose, because every baseline is a picture somebody has to look at
  * when it changes, and a suite of thirty is one whose diffs get approved by reflex —
  * which is the failure mode §23.7 names, and it is worse than having no baselines at all.
- * The second width is six more pictures and it buys the one thing a second *size* of the
- * same arrangement would not: the collapsed shell, which no other frame anywhere shows.
+ * The second width is six more pictures and it buys what a second *size* of the same
+ * arrangement would not: at 900 the sidebar is its 64px rail, which no other frame shows.
  *
- * Why these three. The top bar and the status rail are the two full-bleed bands that
- * frame every surface in the product, so a shell-wide regression — a rule that stopped
- * being drawn, a control that lost its outline, a band that changed height — lands in
- * one of them whichever surface you were looking at. The keyboard reference is one
- * overlay card, photographed with a margin so that `--shadow-overlay` is inside the
- * picture: a card lifting off the page is the claim `ui/src/design/overlays.test.ts`
- * says in its own header it cannot make, being "a text scan … never about pixels", and
- * a shadow is exactly what nothing but a picture can see.
+ * Why these three, which are T112's in spec 048. The top bar and the status bar that the
+ * last twelve photographed are gone: the sidebar is the one band that frames every surface
+ * now, so a shell-wide regression (a row that lost its mark, a rule that stopped being
+ * drawn, a width that moved) lands in it whichever surface you were on. The pane header is
+ * the line every terminal pane opens with, and the only chrome inside the well. The
+ * keyboard reference is one overlay card, photographed with a margin so the ring that
+ * sets it off from the page is in the picture.
  *
  * **The command palette was the obvious third and was rejected by looking at the frame.**
  * It is the overlay everything else about this suite reaches for, and its first capture
@@ -2724,27 +2885,28 @@ const OVERLAY_SHADOW_PAD = 60;
  * profile — `/var/folders/vm/844606fx7qn7bkxvhms…`. That is a fresh `mkdtemp` on every
  * run, so the baseline would be red on the second one, and it is a path off somebody's
  * machine in a committed file. The keyboard reference draws the keymap and nothing else:
- * no path, no fixture, no clock, and a fixed `min(720px, 96vw) x min(660px, 88vh)` box
- * rather than one as tall as a list that arrives asynchronously.
+ * no path, no fixture, no clock, and a fixed box rather than one as tall as a list that
+ * arrives asynchronously.
  *
- * What is not here and will not be: the terminal well. See `NEVER_IN_A_BASELINE`.
+ * What is not here and will not be: the terminal's grid. See `NEVER_IN_A_BASELINE`.
  */
 export const BASELINED_SURFACES: readonly BaselineSubject[] = [
-  { name: "top-bar", what: "the top bar", selector: '[data-testid="zone-topbar"]' },
-  { name: "status-rail", what: "the status rail", selector: '[data-testid="zone-rail"]' },
+  // The whole column, head to foot, at the window's height. Every row in it is from
+  // `SURFACES`, so a surface added to the one list moves this picture, which is the point.
+  { name: "sidebar", what: "the sidebar", selector: '[data-testid="sidebar"]' },
+  // The header of the first pane. Inside the well's box and outside its grid, which is the
+  // distinction `NEVER_IN_A_BASELINE` draws. It is drawn on the Terminal surface only, which
+  // is the surface every picture in this file but the card's is taken over.
+  { name: "pane-header", what: "the pane header", selector: '[data-testid="pane-head"]' },
   {
     name: "key-reference",
-    what: "the keyboard reference's card and the shadow it casts",
-    // The scrim carries the testid and the card is the one element it wraps. Taking the
-    // scrim would photograph the whole viewport, terminal included, which
-    // `expectSurfaceMatchesBaseline` refuses — but the refusal is the second line of
-    // defence and this is the first.
+    what: "the keyboard reference's card and the ring it is set off by",
+    // The card itself carries the testid since spec 048: `CommandDialog` puts it on the
+    // popup, and the scrim is a separate sibling (`dialog-overlay`). Photographing the
+    // scrim would take the whole viewport, terminal included, which
+    // `expectSurfaceMatchesBaseline` refuses.
     selector: '[data-testid="key-reference"]',
-    card: true,
-    // The margin is what makes this baseline worth storing rather than a picture of a
-    // rectangle of text: the shadow is outside the border box, so a card that stopped
-    // lifting off the page matches an unpadded crop of itself exactly.
-    pad: OVERLAY_SHADOW_PAD,
+    pad: OVERLAY_RING_PAD,
   },
 ];
 
@@ -2758,7 +2920,7 @@ export const BASELINED_SURFACES: readonly BaselineSubject[] = [
  */
 export async function expectSurfaceMatchesBaseline(
   subject: BaselineSubject,
-  chrome: ChromeId,
+  theme: ThemeId,
 ): Promise<string> {
   const regions = ignoredRegionsFor(subject.name);
   const how: CaptureOptions = {
@@ -2795,6 +2957,25 @@ export async function expectSurfaceMatchesBaseline(
   const beforehand = holdsAPane(await locateBeforePhotographing(subject.selector, how));
   if (beforehand.length > 0) refuse(beforehand);
 
+  // And by its words, for the one subject that draws a path outside the grid: the pane
+  // header names its directory, which is `~/…` under this run's home and this run's whole
+  // temporary path anywhere else. The first capture of it drew
+  // `/private/var/folders/…/tervin-e2e-…/fixture/widget-service`, which is the profile path
+  // `NEVER_IN_A_BASELINE` exists to keep out of a committed file, outside the box it guards.
+  const profile = path.basename(profileHome());
+  const words = await browser.execute(
+    (selector: string) => document.querySelector(selector)?.textContent ?? "",
+    subject.selector,
+  );
+  if (words.includes(profile)) {
+    throw new Error(
+      `${subject.name} draws this run's temporary profile (${profile}) in its text, which no ` +
+        `committed picture may hold: it is a different path every run and a path off this ` +
+        `machine. A pane header draws it when the pane's directory is not under the HOME ` +
+        `wdio.conf.ts gives the app.`,
+    );
+  }
+
   const shot = await capture(subject.selector, how);
 
   // And again on the frame that was actually taken, because the pre-flight is an
@@ -2808,7 +2989,7 @@ export async function expectSurfaceMatchesBaseline(
   const verdict = verifyAgainstBaseline({
     name: subject.name,
     image: shot.image,
-    conditions: observedConditions(chrome, shot.viewport),
+    conditions: observedConditions(theme, shot.viewport),
     crop: shot.rect,
     renderer: shot.renderer,
     ignore,

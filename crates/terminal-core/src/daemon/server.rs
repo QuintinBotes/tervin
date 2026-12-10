@@ -83,7 +83,7 @@
 
 use crate::daemon::protocol::{
     control_name, encode_chunk, encode_control, ControlMessage, Decoder, Message, PaneStatus,
-    SpawnConfig, PROTOCOL_VERSION,
+    Request, SpawnConfig, PROTOCOL_VERSION,
 };
 use crate::osc::PrivateMode;
 use crate::pty::{PtyChunk, PtyEvent};
@@ -172,7 +172,8 @@ pub struct Supervisor {
     /// [`TerminalRegistry::spawn`] inserts by pane id, so a second spawn for an id
     /// already in use would drop the first session — and dropping a session kills
     /// the program inside it. Two connections racing on one id must get a refusal,
-    /// not a dead pane.
+    /// not a dead pane. A pane's exit is handled under it too, so it never interleaves
+    /// with the spawn that opened that pane.
     spawn_gate: Mutex<()>,
     /// Recent output per live pane, for a client that attaches later.
     ///
@@ -418,6 +419,7 @@ impl Supervisor {
                 if let Err(err) = self.registry.resize(&pane_id, cols, rows) {
                     client.send_control(&ControlMessage::Refused {
                         reason: format!("could not resize pane {pane_id}: {err}"),
+                        about: Some(Request::Resize { pane_id }),
                     });
                 }
                 true
@@ -442,6 +444,7 @@ impl Supervisor {
                             "{} bytes were not written to pane {pane_id}: {err}",
                             bytes.len()
                         ),
+                        about: Some(Request::Input { pane_id }),
                     });
                 }
                 true
@@ -455,6 +458,7 @@ impl Supervisor {
                         "`{}` is a message the daemon sends, not one it accepts",
                         control_name(&control)
                     ),
+                    about: None,
                 });
                 true
             }
@@ -465,6 +469,7 @@ impl Supervisor {
                          from the daemon",
                         chunk.pane_id
                     ),
+                    about: None,
                 });
                 true
             }
@@ -478,6 +483,7 @@ impl Supervisor {
         if self.registry.get(&pane_id).is_some() {
             client.send_control(&ControlMessage::Refused {
                 reason: format!("pane {pane_id} is already open in this daemon"),
+                about: Some(Request::Spawn { pane_id }),
             });
             return;
         }
@@ -513,6 +519,7 @@ impl Supervisor {
                     panes: vec![PaneStatus {
                         pane_id,
                         alive: session.is_alive(),
+                        child: session.child_process(),
                     }],
                 });
             }
@@ -521,6 +528,7 @@ impl Supervisor {
                 self.backlogs.lock().remove(&pane_id);
                 client.send_control(&ControlMessage::Refused {
                     reason: format!("could not open pane {pane_id}: {err}"),
+                    about: Some(Request::Spawn { pane_id }),
                 });
             }
         }
@@ -534,6 +542,7 @@ impl Supervisor {
     fn attach(&self, client: &Arc<Client>, pane_id: PaneId) {
         if let Some(session) = self.registry.get(&pane_id) {
             let alive = session.is_alive();
+            let child = session.child_process();
             let backlog = self.backlogs.lock().get(&pane_id).cloned();
             // The subscription, the replay and the boundary happen under the pane's
             // own backlog lock — the same one its pump holds while it broadcasts.
@@ -546,6 +555,7 @@ impl Supervisor {
                 panes: vec![PaneStatus {
                     pane_id: pane_id.clone(),
                     alive,
+                    child,
                 }],
             });
 
@@ -587,6 +597,7 @@ impl Supervisor {
                 panes: vec![PaneStatus {
                     pane_id: pane_id.clone(),
                     alive: false,
+                    child: None,
                 }],
             });
             // No boundary here, and none is owed. A boundary marks where a replay
@@ -600,6 +611,7 @@ impl Supervisor {
 
         client.send_control(&ControlMessage::Refused {
             reason: format!("pane {pane_id} is not open in this daemon"),
+            about: Some(Request::Attach { pane_id }),
         });
     }
 
@@ -607,6 +619,7 @@ impl Supervisor {
         if self.registry.get(&pane_id).is_none() {
             client.send_control(&ControlMessage::Refused {
                 reason: format!("pane {pane_id} is not open in this daemon"),
+                about: Some(Request::Close { pane_id }),
             });
             return;
         }
@@ -616,6 +629,7 @@ impl Supervisor {
         if let Err(err) = self.registry.close(&pane_id) {
             client.send_control(&ControlMessage::Refused {
                 reason: format!("could not close pane {pane_id}: {err}"),
+                about: Some(Request::Close { pane_id }),
             });
         }
     }
@@ -661,6 +675,11 @@ impl Supervisor {
                 }
             }
             PtyEvent::Exited { pane_id, exit_code } => {
+                // A child can exit before `spawn_pane` has stored its session (#363).
+                // Without the gate this could reap before that store, leaving a dead
+                // session in the registry, or record the exit before `spawn_pane`'s
+                // `forget_exit` erased it, so a later attach was told the pane never ran.
+                let _gate = self.spawn_gate.lock();
                 self.record_exit(pane_id.clone(), exit_code);
                 // A pane that has ended holds nothing. Dropped rather than reported
                 // as ended: `Exited` is already on its way to every subscriber and is
@@ -729,11 +748,12 @@ impl Supervisor {
             .pane_ids()
             .into_iter()
             .map(|pane_id| {
-                let alive = self
-                    .registry
-                    .get(&pane_id)
-                    .is_some_and(|session| session.is_alive());
-                PaneStatus { pane_id, alive }
+                let session = self.registry.get(&pane_id);
+                PaneStatus {
+                    alive: session.as_ref().is_some_and(|session| session.is_alive()),
+                    child: session.and_then(|session| session.child_process()),
+                    pane_id,
+                }
             })
             .collect();
 
@@ -745,6 +765,7 @@ impl Supervisor {
                 panes.push(PaneStatus {
                     pane_id: pane_id.clone(),
                     alive: false,
+                    child: None,
                 });
             }
         }
@@ -1146,7 +1167,12 @@ impl Client {
             out.queued.clear();
             out.bytes = 0;
             let mut wire = Vec::new();
-            if encode_control(&ControlMessage::Refused { reason }, &mut wire).is_ok() {
+            // About the connection, which is what is ending.
+            let refusal = ControlMessage::Refused {
+                reason,
+                about: None,
+            };
+            if encode_control(&refusal, &mut wire).is_ok() {
                 out.bytes = wire.len();
                 out.queued.push_back(Arc::new(wire));
             }
@@ -1266,4 +1292,73 @@ fn write_loop(supervisor: Weak<Supervisor>, client: Arc<Client>, mut stream: Uni
     // Everything this connection was owed has been written, so the far end gets
     // end-of-stream rather than a connection that simply stops answering.
     let _ = client.stream.shutdown(Shutdown::Both);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::DaemonClient;
+    use crate::pty::PtyConfig;
+    use std::time::{Duration, Instant};
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what} did not happen");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The race #363 met under load, made to happen every time: the child exits while
+    /// its spawn is still storing the session. Holding the registry stops `spawn_pane`
+    /// just before that store, and the child, its pump and (before the fix) the pump's
+    /// whole exit handling run meanwhile. The answer then says the pane is not running,
+    /// its status still reaches the sink, a later attach is told that status, and no dead
+    /// session is left behind.
+    #[test]
+    fn a_child_that_exits_before_its_spawn_is_answered_still_reports_its_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("d.sock");
+        let supervisor = Supervisor::bind(&socket).unwrap();
+        let client = DaemonClient::connect(&socket).unwrap();
+        let pane = PaneId::from("pane_gone_before_answer");
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sink: Arc<dyn Fn(PtyEvent) + Send + Sync> = Arc::new(move |event| {
+            if let PtyEvent::Exited { exit_code, .. } = event {
+                let _ = tx.send(exit_code);
+            }
+        });
+        let held = supervisor.registry.hold();
+        let spawning = {
+            let client = Arc::clone(&client);
+            let config = PtyConfig::command(
+                pane.clone(),
+                "/bin/sh",
+                vec!["-c".into(), "exit 3".into()],
+                Some(std::env::temp_dir().display().to_string()),
+            );
+            std::thread::spawn(move || client.spawn(config, sink))
+        };
+        // Long enough for `exit 3` and its pump to finish on any machine. Only how the
+        // daemon used to fail depends on it: with the fix, the exit is handled after the
+        // spawn whenever the child ends.
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+
+        let status = spawning.join().unwrap().expect("the spawn was refused");
+        assert!(
+            !status.alive,
+            "the child had already exited when the spawn was answered"
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(20)),
+            Ok(Some(3)),
+            "the status never reached the sink"
+        );
+        until("the finished pane being reaped", || {
+            supervisor.pane_ids().is_empty()
+        });
+        assert_eq!(supervisor.remembered_exit(&pane), Some(Some(3)));
+    }
 }

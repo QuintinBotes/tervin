@@ -14,7 +14,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { writeAppLauncher, type AppLauncherSpec } from "./app-launcher";
 
 /** A launcher wrapping `node`, in a directory that goes away with the test run. */
@@ -50,9 +50,17 @@ function run(spec: AppLauncherSpec, source: string): Promise<Run> {
   });
 }
 
-/** Where a test's launcher and logs live; removed by the OS, not by this file. */
+const scratch: string[] = [];
+
+afterEach(() => {
+  while (scratch.length > 0) fs.rmSync(scratch.pop()!, { recursive: true, force: true });
+});
+
+/** Where a test's launcher and logs live; removed after the case that asked for it (#400). */
 function scratchDir(name: string): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `tervin-launcher-${name}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tervin-launcher-${name}-`));
+  scratch.push(dir);
+  return dir;
 }
 
 describe("the e2e app launcher", () => {
@@ -137,12 +145,16 @@ describe("the e2e app launcher", () => {
 
   it("execs the binary it was given even when its path contains a quote or a space", async () => {
     const dir = scratchDir("quoting");
-    // The binary is copied rather than symlinked: the claim is about the path this
-    // script embeds, and a symlink would be resolved before the quoting mattered.
+    // A file of its own at the awkward path rather than a symlink: the claim is about the
+    // path this script embeds, and a symlink would be resolved before the quoting mattered.
+    // A wrapper that execs the real node rather than a copy of node, because a copy runs
+    // only where its libraries are found: Homebrew's node@22 loads `@rpath/libnode.*.dylib`
+    // relative to its own directory, so a copy of it here printed nothing at all.
     const awkward = path.join(dir, "a dir with 'quotes'");
     fs.mkdirSync(awkward, { recursive: true });
     const binary = path.join(awkward, "node copy");
-    fs.copyFileSync(process.execPath, binary);
+    const quoted = `'${process.execPath.replaceAll("'", `'\\''`)}'`;
+    fs.writeFileSync(binary, `#!/bin/sh\nexec ${quoted} "$@"\n`);
     fs.chmodSync(binary, 0o755);
 
     const spec: AppLauncherSpec = {

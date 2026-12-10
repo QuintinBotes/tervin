@@ -13,15 +13,23 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CircleAlert, Eye, LoaderCircle, ShieldCheck, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import * as api from "../lib/api";
 import {
   describeError,
   NEW_THREAD_DRAFT,
   useWorkspace,
+  type HandoffWindow,
   type PreparedHandoff,
   type ThreadView,
 } from "../lib/store";
 import { containsPane } from "../lib/panes";
+import { protocolLine } from "../lib/protocol";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
 import {
   applyEmacs,
@@ -30,13 +38,17 @@ import {
   type EditResult,
   type VimMode,
 } from "../lib/editing";
-import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
+import { borderForKind, deckGroup, threadStatus, turnInFlight } from "../lib/threadstate";
 import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
+// The profile list is `lib/profiles.ts` now: four places draw it, and three of them were
+// importing a component module to reach a pure function.
+import { profileRows, shadowedProfileNote } from "../lib/profiles";
+import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /**
  * Where the composer's next send goes. Two values and no third: an "auto" arm would be
@@ -53,6 +65,31 @@ export type ComposerRoute = "agent" | "terminal";
  * them said level one would claim that half of the Agents surface outranks the other.
  */
 const THREAD_HEADING_LEVEL = 2;
+
+/** A secondary line: the old `.meta`. */
+const META = "text-xs text-muted-foreground";
+
+/** One line that ends in an ellipsis rather than wrapping. */
+const CLIP = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
+
+/**
+ * The native `<select>`s, restyled to the stock Input's field. Kept native because the
+ * composer's tests drive them with `change`, and an option's `disabled` and `title` are
+ * how a shadowed profile is refused with its reason.
+ */
+const NATIVE_SELECT =
+  "h-7 max-w-56 min-w-0 rounded-md border border-input bg-transparent px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
+
+/**
+ * A timeline row: the 2px rule down its left in the event's colour. The inspector's
+ * activity card writes the same classes, so the two are one geometry.
+ */
+const EVENT_ROW = "mb-0.5 border-l-2 px-2 py-1";
+
+/** A live line's glyph: the one place in this panel that turns, and only while live. */
+function LiveGlyph() {
+  return <LoaderCircle aria-hidden data-live="" className="size-3.5 shrink-0 text-primary data-[live]:animate-spin" />;
+}
 
 /**
  * Which half of this panel the caller wants.
@@ -73,61 +110,6 @@ const THREAD_HEADING_LEVEL = 2;
  */
 export type ThreadZone = "all" | "timeline" | "composer";
 
-/**
- * One profile list row, with the two facts a list of profiles cannot get from `id` alone.
- *
- * **`agents.toml` can hold two profiles under one id.** Nothing on the Rust side prevents
- * it — every writer there de-duplicates, but the file is hand-editable and watched, and a
- * file written by two Tervins or edited by a person can arrive with `[[profile]]` twice
- * under `codex`. React reported it before anybody else did: *"Encountered two children
- * with the same key, `codex`"*, from the profile menu in the top bar. A duplicate key is
- * not a warning about tidiness — React reconciles by key, so one of the two rows is the
- * one it draws and the other is a row the user can see in their file and not on screen.
- *
- * So the list keeps **both** rows and this says which is which:
- *
- * - `key` is the id with its position appended, which is unique whatever the file holds.
- *   Nothing else in the product may use it as an identifier — it is a React key and
- *   nothing more.
- * - `shadowed` is true for the second and later rows sharing an id. Every lookup that
- *   resolves a profile — `ProfileConfig::profile`, `setActiveProfile`, `thread_start` —
- *   takes the *first* match, so a shadowed row names a profile that cannot be selected,
- *   started, or told apart from the one above it. The caller draws it disabled with the
- *   reason, because a control that cannot act is disabled and says why rather than being
- *   hidden: the row is the only evidence on screen that the file has a problem in it.
- */
-export interface ProfileRow {
-  profile: api.AgentProfile;
-  key: string;
-  shadowed: boolean;
-}
-
-export function profileRows(profiles: readonly api.AgentProfile[]): ProfileRow[] {
-  const seen = new Set<string>();
-  return profiles.map((profile, index) => {
-    const shadowed = seen.has(profile.id);
-    seen.add(profile.id);
-    // The index and not a counter of duplicates: two rows at the same position is the one
-    // thing a list cannot have, so position alone makes the key unique without having to
-    // be right about anything else.
-    return { profile, key: `${profile.id}#${index}`, shadowed };
-  });
-}
-
-/**
- * What a shadowed row says when the pointer rests on it.
- *
- * One sentence, written once, because it is drawn in two places — the composer's picker
- * and the top bar's menu — and two copies of an explanation of a config problem is how
- * one of them ends up naming the wrong file.
- */
-export function shadowedProfileNote(id: string, path: string | undefined): string {
-  // Two whole sentences in the catalogue rather than a stem and two endings. A
-  // translation that has to reorder the clause naming the file cannot do it to a
-  // concatenation, and the difference between the two is one word of English.
-  return path ? t("thread.profile.shadowedIn", { id, path }) : t("thread.profile.shadowed", { id });
-}
-
 export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // Read once and named, because both halves of the return consult them and a bare
   // `zone !== "composer"` inside the markup reads as a negation of a negation.
@@ -146,11 +128,16 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * anywhere. Keyed per Thread so two agents do not share one box.
    */
   const prompt = s.composerDrafts[threadId ?? NEW_THREAD_DRAFT] ?? "";
+  // Read out of `s` here rather than called as `s.setComposerDraft(...)` inside the
+  // callback below: a call through the member expression reads as using the whole
+  // store object for its receiver, which would make the callback depend on every
+  // store write instead of only on the action and the Thread's identity.
+  const { setComposerDraft } = s;
   const setPrompt = useCallback(
-    (text: string) => s.setComposerDraft(threadId, text),
+    (text: string) => setComposerDraft(threadId, text),
     // The store's actions are created once, so this is the Thread's identity and
     // nothing else — it does not churn on every store write.
-    [s.setComposerDraft, threadId],
+    [setComposerDraft, threadId],
   );
   const [busy, setBusy] = useState(false);
   const [showReasoning, setShowReasoning] = useState(false);
@@ -320,6 +307,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // Guarded all the way down. A Thread can be observed before its metadata has
   // arrived, and reaching through a missing one takes the whole panel with it.
   const resolvedModel = thread?.info?.metadata?.model ?? null;
+  const protocol = protocolLine(thread?.info?.metadata?.protocol);
   const requestedModel = s.activeModel;
   const modelLine =
     resolvedModel && requestedModel && resolvedModel !== requestedModel
@@ -525,7 +513,29 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    */
   const diagnostics = thread?.info?.diagnostics ?? [];
 
-  const visible = useMemo(() => {
+  /**
+   * The prompts Tervin handed over as packets, by the id a `handoff.received` names.
+   *
+   * The receipt is the only evidence: a prompt that reads like a packet, carries a `## Packet`
+   * line or a hash, or matches one exactly, is something anyone could have typed. Read over the
+   * whole stream, because the host stores a receipt whenever its write lands, which can be
+   * before the prompt it names.
+   */
+  const receipts = useMemo(() => {
+    const out = new Map<string, boolean>();
+    for (const e of thread?.events ?? []) {
+      if (e.payload.type === "handoff.received") {
+        const named = e.payload.prompt_event_id;
+        // Two receipts for one prompt should not exist; if they do, "edited" is never
+        // upgraded to "unedited", the same rule `handoff.rs` applies.
+        if (typeof named === "string")
+          out.set(named, (out.get(named) ?? false) || e.payload.edited === true);
+      }
+    }
+    return out;
+  }, [thread]);
+
+  const shownEvents = useMemo(() => {
     if (!thread) return [];
     return thread.events.filter((e) => {
       // `runtime.unclassified` is deliberately not filtered. The adapter kept the
@@ -560,17 +570,21 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * always breaks the run.
    */
   const grouped = useMemo(() => {
-    const out: { event: (typeof visible)[number]; count: number }[] = [];
-    for (const event of visible) {
+    const out: { event: (typeof shownEvents)[number]; count: number }[] = [];
+    for (const event of shownEvents) {
       const last = out[out.length - 1];
-      if (last && sameEvent(last.event, event)) {
+      // A prompt a receipt names is never folded into its neighbours: the mark belongs to
+      // that one event, and a merged row would either spread it to an identical prompt that
+      // has none or hide it under one that does not.
+      const receipted = receipts.has(event.id) || (last !== undefined && receipts.has(last.event.id));
+      if (last && !receipted && sameEvent(last.event, event)) {
         last.count += 1;
       } else {
         out.push({ event, count: 1 });
       }
     }
     return out;
-  }, [visible]);
+  }, [shownEvents, receipts]);
 
   /**
    * Does the next prompt belong to this Thread, or does it start a new one?
@@ -598,7 +612,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   }
 
   /**
-   * The terminal route's whole send: fill the focused pane's prompt, run nothing.
+   * The terminal route's whole send: send the validated text to the focused pane, with no Return.
    *
    * `writeToPane` is the same single door every picker submits through, and nothing
    * here appends a carriage return — the Return is the user's, pressed at a prompt
@@ -613,26 +627,20 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * agent.
    */
   function fillPane(text: string) {
-    // Several lines are refused whole, never trimmed to fit: a newline written to a
-    // pane runs the line before it, so a multi-line fill would be a run — the exact
-    // thing this route promises not to do. `tervin ctl send-text` refuses the same
-    // bytes for the same reason.
-    if (/[\r\n]/.test(text)) {
-      s.pushNotice(
-        // Names both ways out without assuming the text is a command that could be
-        // split. It routinely is not: a prepared briefing lands in this same composer,
-        // and "send it one line at a time" is advice nobody can act on for a document.
-        t("thread.fill.multiline"),
-      );
-      return;
-    }
     const tab = s.tabs.find((candidate) => candidate.id === s.activeTabId);
     const paneId = tab?.activePaneId ?? null;
     // A pane the window cannot reach is a stated refusal, not a fill that silently
-    // went nowhere.
-    if (!paneId || !writeToPane(paneId, text)) {
+    // went nowhere. Several lines are refused whole by `writeToPane`, never trimmed to
+    // fit; `tervin ctl send-text` refuses the same bytes for the same reason.
+    const wrote = paneId ? writeToPane(paneId, text) : null;
+    if (wrote !== "written") {
       s.pushNotice(
-        paneId === null ? t("thread.fill.noPane") : t("thread.fill.noShell"),
+        wrote === null
+          ? t("thread.fill.noPane")
+          : // `multiline` names both ways out without assuming the text is a command that
+            // could be split. It routinely is not: a prepared briefing lands in this same
+            // composer, and "send it one line at a time" is advice nobody can act on.
+            paneWriteRefusal(wrote, t("thread.fill.noShell"), t("thread.fill.multiline")),
       );
       return;
     }
@@ -873,25 +881,15 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     // that scrolls, and a box that took the height it was offered would leave the list
     // with none.
     <div
-      className="col"
-      style={
-        showTimeline
-          ? { height: "100%", minHeight: 0, width: "100%", minWidth: 0 }
-          : { flex: "none", width: "100%", minWidth: 0 }
-      }
+      className={cn(
+        "tv flex w-full min-w-0 flex-col text-foreground",
+        showTimeline ? "h-full min-h-0" : "flex-none",
+      )}
     >
       {showTimeline && (
         <>
       {/* Header: who is working, and in what state. */}
-      <div
-        className="row"
-        style={{
-          padding: "var(--sp-2) var(--sp-3)",
-          borderBottom: "1px solid var(--tervin-line)",
-          flex: "none",
-          gap: "var(--sp-2)",
-        }}
-      >
+      <div className="flex min-w-0 flex-none items-center gap-2 border-b px-3 py-2">
         {/* The Agents end of the way back, and the counterpart of `RailThreadLink`'s.
             Drawn before the Thread's own name because it is where you *were*, and the
             eye reads left to right — a way back at the far end of the header, past the
@@ -902,28 +900,28 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             the same offer on the terminal side and a jump lands on exactly one of the
             two, so the two are never both up. */}
         {s.returnPlace && (
-          <button
-            className="btn btn-xs"
+          <Button
+            variant="outline"
+            size="xs"
             data-testid="thread-return"
-            style={{ flex: "none" }}
             onClick={() => s.returnFromReveal()}
             // "that were in front of you before you came here" said twice over what "you
             // came from" says once, and the second half was the working-out.
             title={t("thread.return.why")}
           >
             {s.returnPlace.label}
-          </button>
+          </Button>
         )}
         {thread && status ? (
           <>
-            <span className={`dot dot-${status.tone}`} aria-hidden="true" />
-            <span className="col grow truncate" style={{ minWidth: 0 }}>
+            <ToneGlyph tone={status.tone} aria-hidden />
+            <span className="flex min-w-0 flex-1 flex-col overflow-hidden">
               {/* The heading for everything below it, and the Deck's rows are the
                   other place the rotor can land on a Thread by name. A role and a
                   level on the span that is already here rather than an `<h2>`, which
                   would arrive with margins and a size to reset. */}
               <span
-                className="truncate"
+                className={cn(CLIP, "font-medium")}
                 role="heading"
                 aria-level={THREAD_HEADING_LEVEL}
                 title={thread.title}
@@ -935,22 +933,29 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                   and a Thread pointed at the wrong directory is indistinguishable
                   from one pointed at the right directory until it edits something. */}
               {threadCwd && (
-                <span className="meta mono truncate" data-testid="thread-header-cwd" title={threadCwd}>
+                <span className={cn(META, CLIP, "font-mono")} data-testid="thread-header-cwd" title={threadCwd}>
                   {abbreviatePath(threadCwd)}
                 </span>
               )}
             </span>
             <span
-              className={`meta tone-${status.tone}`}
+              className={cn(
+                "text-xs",
+                status.tone === "red" ? "text-destructive" : status.tone === "green" ? "text-success" : "text-muted-foreground",
+              )}
               data-testid="thread-header-state"
               title={status.note ?? undefined}
             >
               {status.label}
               {!status.enforceable && " · observed"}
             </span>
-            {thread.info?.running && (
-              <button
-                className="btn btn-danger"
+            {/* A turn in flight, and not only a process: an idle Codex app-server session
+                has one, and its interrupt with no turn answers success having done
+                nothing. */}
+            {thread.info?.running && (turnInFlight(thread.state) || thread.info.turn_active) && (
+              <Button
+                variant="destructive"
+                size="sm"
                 // A refused interrupt used to be swallowed here, which is the worst
                 // shape this button can take: the turn goes on running and the one
                 // person who asked it to stop has been told nothing. Nothing else
@@ -968,22 +973,24 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 title={t("thread.interrupt.why")}
               >
                 {t("thread.interrupt")}
-              </button>
+              </Button>
             )}
             {/* The other half, and until it existed nothing in the product ever ended a
                 Thread: every session stayed in the registry and every worktree Tervin
                 cut stayed on disk with its `tervin/` branch, for good. Shown whenever
                 there is a session to end — including one holding no process between
                 turns, which is Codex's normal resting state and the case where "just
-                interrupt it" ends nothing at all. */}
-            {thread.info && (thread.info.running || thread.info.accepts_input) && (
+                interrupt it" ends nothing at all, and one whose agent exited while the
+                registry still holds it, whose registration and worktree are still to be
+                released. */}
+            {thread.info && (
               <EndThreadButton threadId={thread.id} />
             )}
             <HandoffButton thread={thread} />
           </>
         ) : (
-          <span className="col grow" style={{ minWidth: 0 }}>
-            <span className="meta">{t("thread.none")}</span>
+          <span className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <span className={META}>{t("thread.none")}</span>
             {/* Said before starting, and changeable. By default it follows the
                 focused pane, so `cd` in the terminal moves it; clicking pins it
                 somewhere else. Showing it is what makes a directory that moves
@@ -996,26 +1003,18 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
 
       {/* What that directory is, and what stopping the Thread will do to it.
           Its own line under the header rather than inside it: the header's columns
-          truncate, and a sentence that says uncommitted work is kept is worth
+          clip, and a sentence that says uncommitted work is kept is worth
           nothing as "Uncommitted changes are ke…". Absent, rather than reassuring,
           for a Thread Tervin did not start — there is no placement to report. */}
       {placement && (
-        <div
-          className="meta selectable"
-          data-testid="thread-placement"
-          style={{
-            padding: "var(--sp-1) var(--sp-3)",
-            borderBottom: "1px solid var(--tervin-line)",
-            flex: "none",
-          }}
-        >
-          {placement.claim} <span className="dim">{placement.detail}</span>
+        <div className={cn(META, "flex-none border-b px-3 py-1 text-foreground select-text")} data-testid="thread-placement">
+          {placement.claim} <span className="text-muted-foreground">{placement.detail}</span>
         </div>
       )}
 
       {/* Timeline. */}
       <div
-        className="grow"
+        className="min-h-0 min-w-0 flex-1 overflow-auto p-2"
         data-testid="thread-timeline"
         // A named region so the rotor can reach the transcript, and deliberately **not**
         // a live region. A working agent emits events several times a second, and a
@@ -1025,7 +1024,6 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         // something, and the top bar's waiting count announces that once.
         role="region"
         aria-label={t("thread.timeline.label")}
-        style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-2)" }}
       >
         {!thread ? (
           // What is absent and the way out, which is the whole of what an empty state
@@ -1039,23 +1037,30 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           // the first sentence used to be the way out alone, which reads as an
           // instruction with no subject, and `says_something_rather_than_apologising`
           // counts the two halves for exactly this reason.
-          <div className="empty">
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
             No Thread open. Describe a task in the composer below and send it with{" "}
             <Shortcut action="composer.send" otherwise="the Send button" />.
           </div>
         ) : grouped.length === 0 ? (
           // Reachable on every launch: `upsertThread` inserts with `events: []`, and
-          // `visible` filters out `thread.state`, `subagent.progress` and
+          // `shownEvents` filters out `thread.state`, `subagent.progress` and
           // `reasoning.progress` on top of that — so the first thing a reader sees after
           // pressing Start Thread is this region. It persists for a stored row while
           // `openStoredThread` is fetching, and for a Thread that never emits. The
           // inspector answers the same case one column over in the same words, and the
           // two must not come apart.
-          <div className="empty">Nothing has happened on this Thread yet.</div>
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">Nothing has happened on this Thread yet.</div>
         ) : (
           <>
             {grouped.map(({ event, count }) => (
-              <TimelineRow key={event.id} event={event} repeated={count} />
+              <TimelineRow
+                key={event.id}
+                event={event}
+                repeated={count}
+                receipt={
+                  event.payload.type === "user.prompted" ? receipts.get(event.id) : undefined
+                }
+              />
             ))}
             <div ref={endRef} />
           </>
@@ -1072,29 +1077,18 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           the same argument once more: on a runtime that reports the measure and not
           the words, it is the only evidence on screen that the turn is moving. */}
       {thread && (caps || perms || liveSubagents.length > 0 || liveReasoning || diagnostics.length > 0) && (
-        <div
-          style={{
-            borderTop: "1px solid var(--tervin-line)",
-            padding: "var(--sp-2) var(--sp-3)",
-            flex: "none",
-          }}
-        >
+        <div className="flex-none border-t px-3 py-2">
           {perms && (
-            <div className="meta row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-              <span
-                className={`dot ${perms.tervin_can_intercept ? "dot-teal" : "dot-amber"}`}
-                aria-hidden="true"
-                // Optical centring on the first line, not a spacing rung — which is why
-                // it is 5 and not one of the `--sp-` values. The row is
-                // `align-items: flex-start`, because the explanation beside it wraps to
-                // several lines and a centred dot would float to the middle of the
-                // paragraph; that puts the 6px dot at the very top instead. 5 is
-                // `(11.5 × 1.45 − 6) / 2` rounded down — the `.meta` line box less the
-                // dot, halved — so the dot sits on the middle of the first line, which
-                // is the line it belongs to.
-                style={{ marginTop: 5 }}
-              />
-              <span className="selectable">
+            <div className={cn(META, "flex min-w-0 items-start gap-2")}>
+              {/* A shape for who decides, beside the bold words that say it: an eye where
+                  Tervin only observes, so "observed" is never drawn as a gate. The 2px
+                  drop centres a 14px glyph on the 16px first line of the wrapping text. */}
+              {perms.tervin_can_intercept ? (
+                <ShieldCheck aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              ) : (
+                <Eye aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              )}
+              <span className="select-text">
                 <strong>
                   {perms.tervin_can_intercept
                     ? t("thread.perms.tervin")
@@ -1106,11 +1100,15 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             </div>
           )}
           {caps && <CapabilityStrip caps={caps} />}
+          {protocol && <div className={cn(META, "select-text")}>{protocol}</div>}
           {liveSubagents.map((progress, i) => (
             <SubagentLine key={String(progress.tool_use_id ?? i)} progress={progress} />
           ))}
           {liveReasoning && <ReasoningLine progress={liveReasoning} />}
-          <HookRuns runs={thread.info?.metadata?.hook_runs ?? []} />
+          <HookRuns
+            runs={thread.info?.metadata?.hook_runs ?? []}
+            events={thread.info?.metadata?.tervin_hook_events ?? []}
+          />
           <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
       )}
@@ -1122,22 +1120,12 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         <ObservedNotice thread={thread} agent={thread.runtimeId} />
       ) : (
       <div
-        style={{
-          // A rule above it when it is the bottom of this panel, and a container of its
-          // own when it is pinned under the agent list. The difference is real rather
-          // than cosmetic: on the surface there is no panel above the composer for a top
-          // rule to be the edge of, and a lone hairline across a gap reads as a divider
-          // between two things rather than as the outline of one.
-          ...(showTimeline
-            ? { borderTop: "1px solid var(--tervin-line)" }
-            : {
-                border: "1px solid var(--tervin-hairline)",
-                borderRadius: "var(--radius-panel)",
-              }),
-          padding: "var(--sp-2)",
-          flex: "none",
-          background: "var(--tervin-panel)",
-        }}
+        // A rule above it when it is the bottom of this panel, and a container of its own
+        // when it is pinned under the agent list. The difference is real rather than
+        // cosmetic: on the surface there is no panel above the composer for a top rule to
+        // be the edge of, and a lone hairline across a gap reads as a divider between two
+        // things rather than as the outline of one.
+        className={cn("flex-none bg-card p-2", showTimeline ? "border-t" : "rounded-lg border")}
       >
         {/* What the text in this box is, when it is a briefing. Above the controls
             rather than under the box, because the order it has to be read in is: what
@@ -1150,51 +1138,42 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           <PreparedBriefing prepared={s.preparedHandoff} draft={prompt} />
         )}
 
-        <div className="row" style={{ marginBottom: "var(--sp-2)", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
           {/* Where the next send goes, always on screen and moved only by the user.
               A pressed pair rather than one cycling button, so both destinations are
-              readable before either is chosen, and the accent pair inline because these
-              labels do not change with the state — `components.test.ts` records this
-              call site with the other copies of Settings' `Choice`. The chords in the
-              titles are literals for the reason ⌘⏎'s is: the composer reads the
-              keystroke itself, so `composer.route` is `component` in ACTION_STATUS and
-              a `keysFor` lookup would print a rebinding that moved nothing. */}
-          <div
-            className="row"
-            role="group"
-            aria-label={t("thread.route.label")}
-            style={{ gap: "var(--sp-1)" }}
-          >
-            <button
-              className="btn btn-xs"
+              readable before either is chosen; the pressed one wears the selected
+              item's fill. The chords in the titles are literals for the reason ⌘⏎'s is:
+              the composer reads the keystroke itself, so `composer.route` is `component`
+              in ACTION_STATUS and a `keysFor` lookup would print a rebinding that moved
+              nothing. */}
+          <div className="flex items-center gap-1" role="group" aria-label={t("thread.route.label")}>
+            <Button
+              variant="outline"
+              size="xs"
+              className="aria-pressed:border-primary aria-pressed:text-primary"
               data-testid="composer-route-agent"
               aria-pressed={route === "agent"}
               onClick={() => chooseRoute("agent")}
               title={t("thread.route.agent.why")}
-              style={{
-                borderColor: route === "agent" ? "var(--tervin-accent)" : undefined,
-                color: route === "agent" ? "var(--tervin-accent)" : undefined,
-              }}
             >
               {t("thread.route.agent")}
-            </button>
-            <button
-              className="btn btn-xs"
+            </Button>
+            <Button
+              variant="outline"
+              size="xs"
+              className="aria-pressed:border-primary aria-pressed:text-primary"
               data-testid="composer-route-terminal"
               aria-pressed={route === "terminal"}
               onClick={() => chooseRoute("terminal")}
               title={t("thread.route.terminal.why")}
-              style={{
-                borderColor: route === "terminal" ? "var(--tervin-accent)" : undefined,
-                color: route === "terminal" ? "var(--tervin-accent)" : undefined,
-              }}
             >
               {t("thread.route.terminal")}
-            </button>
+            </Button>
           </div>
 
           {/* Agent profile picker: this is how multiple accounts are switched. */}
           <select
+            className={NATIVE_SELECT}
             value={profile?.id ?? ""}
             onChange={(e) => s.setActiveProfile(e.target.value)}
             aria-label={t("thread.profile.label")}
@@ -1219,11 +1198,12 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           </select>
 
           {profile?.sensitive && (
-            <span className="chip tone-amber" title={t("thread.profile.sensitive")}>
+            <Badge variant="outline" title={t("thread.profile.sensitive")}>
+              <CircleAlert aria-hidden />
               {t("thread.profile.badge", {
                 badge: profile.badge ?? t("thread.profile.badge.shared"),
               })}
-            </span>
+            </Badge>
           )}
 
           {/* Model and effort, wherever the runtime declares them. Always shown, even
@@ -1242,9 +1222,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               mode. Beside the pickers because it is a launch flag like they are, and
               always reachable for the reason they are: the moment you want it is
               usually the moment you are watching a Thread that needed it. */}
-          <label className="meta row" style={{ gap: "var(--sp-1)", cursor: "pointer" }}>
+          <label className={cn(META, "flex cursor-pointer items-center gap-1")}>
             <input
               type="checkbox"
+              className="size-3.5 accent-primary"
               checked={shareWorktree}
               onChange={(e) => setShareWorktree(e.target.checked)}
               title={
@@ -1255,15 +1236,12 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           </label>
 
           {/* Only shown in vim mode, and only because the mode changes what every
-              keystroke means — an invisible modal state is the one thing worse than
+              keystroke means — an unseen modal state is the one thing worse than
               no modal editing. */}
           {editMode === "vim" && (
-            <span
-              className={`chip ${vimMode === "normal" ? "chip-amber" : ""}`}
-              title={t("thread.vim.why")}
-            >
+            <Badge variant={vimMode === "normal" ? "secondary" : "outline"} title={t("thread.vim.why")}>
               {vimMode === "normal" ? t("thread.vim.normal") : t("thread.vim.insert")}
-            </span>
+            </Badge>
           )}
 
           {/* The toggle, and only where a toggle can do something.
@@ -1281,16 +1259,13 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               runtime that has not reasoned yet still gets the button, because the next
               turn may fill it; an unsupporting one never does however long you wait. */}
           {caps?.reasoning_text?.level === "unsupported" ? (
-            <span
-              className="meta selectable"
-              data-testid="thread-reasoning-unsupported"
-              style={{ flexBasis: "100%" }}
-            >
+            <span className={cn(META, "basis-full select-text")} data-testid="thread-reasoning-unsupported">
               {caps.reasoning_text.reason}
             </span>
           ) : (
-            <button
-              className="btn btn-ghost"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setShowReasoning((v) => !v)}
               title={
                 caps?.reasoning_text?.level === "partial"
@@ -1299,10 +1274,17 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               }
             >
               {showReasoning ? t("thread.reasoning.hide") : t("thread.reasoning.show")}
-            </button>
+            </Button>
+          )}
+          {/* A partial runtime's caveat as text beside the toggle, as an unsupported one's
+              reason is above: a caveat only a pointer finds is one most readers never get. */}
+          {caps?.reasoning_text?.level === "partial" && (
+            <span className={cn(META, "basis-full select-text")} data-testid="thread-reasoning-partial">
+              {caps.reasoning_text.note}
+            </span>
           )}
 
-          {/* What the toggle did, when what it did is nothing visible.
+          {/* What the toggle did, when what it did is nothing on screen.
               This control un-hides `agent.message { is_reasoning: true }` rows, and a
               runtime that can send them may still not have sent any yet — a Thread that
               has not reasoned, or one whose runtime never says. A control that visibly
@@ -1314,11 +1296,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               two answers that are genuinely about *this* Thread. `flexBasis` rather than
               a new row: the strip already wraps, and this belongs to the button. */}
           {showReasoning && !reasoning.hasText && caps?.reasoning_text?.level !== "unsupported" && (
-            <span
-              className="meta selectable"
-              data-testid="thread-reasoning-note"
-              style={{ flexBasis: "100%" }}
-            >
+            <span className={cn(META, "basis-full select-text")} data-testid="thread-reasoning-note">
               {/* The first arm keeps both halves — no words, but a count did arrive, and
                   where it is drawn — because that is the difference between a runtime
                   that says nothing and one that says how much. The second arm was two
@@ -1332,18 +1310,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           )}
         </div>
 
-        <div style={{ position: "relative" }}>
+        <div className="relative">
           {/* The picker sits above the composer so it never covers what is typed. */}
           {pathQuery && (
-            <div
-              style={{
-                position: "absolute",
-                bottom: "calc(100% + var(--sp-2))",
-                left: 0,
-                right: 0,
-                zIndex: 40,
-              }}
-            >
+            <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40">
               <PathComplete
                 query={pathQuery.query}
                 // Scoped to the focused pane's directory, so `@src/…` in a split means
@@ -1423,7 +1393,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
 
               // ⌘I or ^I flips the route, read here the way ⌘⏎ is and marked
               // `component` in ACTION_STATUS for the same reason — so the keystroke
-              // works exactly where the Agent | Terminal control is visible, and
+              // works exactly where the Agent | Terminal control is on screen, and
               // nowhere a text field merely resolves in the composer context. Before
               // the editing modes below, so vim's bare `i` (no modifier) is untouched
               // and emacs never sees the chord.
@@ -1517,26 +1487,23 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             // one. A wrapped line is undercounted by it, which errs toward a box that is
             // slightly too short rather than one that eats the transcript above it.
             rows={composerRows}
-            style={{ width: "100%", resize: "vertical", fontFamily: "inherit" }}
+            className="block w-full resize-y rounded-md border border-input bg-transparent px-2.5 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             aria-label={t("thread.composer.label")}
             data-testid="thread-composer"
           />
         </div>
 
         {s.stagedAttachments.length > 0 && (
-          <div
-            className="row"
-            style={{ marginTop: "var(--sp-2)", gap: "var(--sp-1)", flexWrap: "wrap" }}
-          >
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1">
             {/* Shown before sending, because this is what will leave the machine. */}
             {s.stagedAttachments.map((attachment, i) => (
-              <span key={i} className="chip chip-teal">
+              <Badge key={i} variant="secondary">
                 {describeAttachment(attachment)}
-              </span>
+              </Badge>
             ))}
-            <button className="btn btn-xs" onClick={s.clearAttachments}>
+            <Button variant="outline" size="xs" onClick={s.clearAttachments}>
               {t("thread.attachments.clear")}
-            </button>
+            </Button>
           </div>
         )}
 
@@ -1547,33 +1514,24 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             neither holds nor waits — a note about the agent's turn would be describing
             a button that is not on screen. */}
         {route === "agent" && composerNote && (
-          <div
-            className="meta tone-amber"
-            data-testid="thread-turn-limit"
-            style={{ marginTop: "var(--sp-2)" }}
-          >
-            {composerNote}
+          <div className="mt-2 flex items-start gap-1.5 text-xs" data-testid="thread-turn-limit">
+            <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+            <span>{composerNote}</span>
           </div>
         )}
 
         {held.length > 0 && thread && (
-          <div style={{ marginTop: "var(--sp-2)" }} data-testid="thread-queue">
+          <div className="mt-2" data-testid="thread-queue">
             {/* Not "queued by the agent". The runtime has never been told these exist,
                 which is exactly why each one can still be cancelled. */}
-            <div className="meta">
-              {t("thread.held", { n: held.length })}
-            </div>
+            <div className={META}>{t("thread.held", { n: held.length })}</div>
             {held.map((entry) => (
-              <div
-                key={entry.id}
-                className="row"
-                style={{ gap: "var(--sp-1)", marginTop: "var(--sp-1)" }}
-              >
+              <div key={entry.id} className="mt-1 flex min-w-0 items-center gap-1">
                 <span
-                  // Body size, not `meta`: this is the user's own words, and it is what
-                  // they read to decide whether to cancel. The label above it is the
-                  // annotation and wears the smaller rung.
-                  className="truncate grow"
+                  // Body size, not the secondary line: this is the user's own words, and
+                  // it is what they read to decide whether to cancel. The label above it
+                  // is the annotation and wears the smaller rung.
+                  className={cn(CLIP, "flex-1")}
                   data-testid="thread-queued-prompt"
                   // The runtime's own words for why this is waiting, on the thing that
                   // is waiting. The sentence above says who is holding it; this says why.
@@ -1582,18 +1540,19 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                   {entry.text}
                 </span>
                 {entry.attachments.length > 0 && (
-                  <span className="chip chip-teal" data-testid="thread-queued-attachments">
+                  <Badge variant="secondary" data-testid="thread-queued-attachments">
                     {t("thread.held.attachments", { n: entry.attachments.length })}
-                  </span>
+                  </Badge>
                 )}
-                <button
-                  className="btn btn-xs"
+                <Button
+                  variant="outline"
+                  size="xs"
                   data-testid="thread-queued-cancel"
                   onClick={() => s.cancelQueuedPrompt(thread.id, entry.id)}
                   title={t("thread.held.cancel.why")}
                 >
                   {t("thread.held.cancel")}
-                </button>
+                </Button>
               </div>
             ))}
           </div>
@@ -1607,31 +1566,27 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
 
             Its own line above the row rather than a fourth item inside it: the row
             centres and truncates, and a path with its end elided is the half that says
-            which of two checkouts this is. No `.truncate` here for the same reason —
-            it wraps instead, and `selectable` because a user checking a directory
-            copies it. */}
+            which of two checkouts this is. No clipping here for the same reason — it
+            wraps instead, and is selectable because a user checking a directory copies
+            it. */}
         {route === "agent" && (
-          <div
-            className="meta selectable"
-            data-testid="thread-destination"
-            style={{ marginTop: "var(--sp-2)", wordBreak: "break-word" }}
-          >
+          <div className={cn(META, "mt-2 [overflow-wrap:anywhere] select-text")} data-testid="thread-destination">
             {destination}
           </div>
         )}
 
-        <div className="row" style={{ marginTop: "var(--sp-2)" }}>
+        <div className="mt-2 flex min-w-0 items-center gap-2">
           {route === "terminal" ? (
             // The picker rule's own sentence, where every picker prints it. It stands
             // in for the profile line because the profile is not what a fill uses:
             // naming an agent beside a button that sends to none would be the fake
             // parity DESIGN.md rejects.
-            <span className="meta truncate grow" data-testid="thread-route-note">
-              Types this at the focused pane&rsquo;s prompt. Nothing runs until you
-              press Return there.
+            <span className={cn(META, CLIP, "flex-1")} data-testid="thread-route-note">
+              Types this at the focused pane&rsquo;s prompt. No Return is sent with it;
+              your shell&rsquo;s key bindings apply.
             </span>
           ) : (
-            <span className="meta truncate grow" data-testid="thread-profile-line">
+            <span className={cn(META, CLIP, "flex-1")} data-testid="thread-profile-line">
               {profile ? `${profile.name} · ${profile.runtime_id}` : t("thread.profile.none")}
               {/* An alias is not what runs. `opus` resolves to whichever model is
                   current, and which one that is decides what the Thread costs, so
@@ -1639,8 +1594,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               {modelLine && ` · ${modelLine}`}
             </span>
           )}
-          <button
-            className="btn btn-primary"
+          <Button
             data-testid="thread-send"
             onClick={() => void send()}
             // Live while a turn runs on a runtime that refuses a second one, because
@@ -1678,7 +1632,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                   : continuesThread
                     ? t("thread.send.send")
                     : t("thread.send.start")}
-          </button>
+          </Button>
         </div>
       </div>
       ))}
@@ -1693,7 +1647,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
  * launch flags rather than session controls, so they take effect when a Thread
  * starts. They are shown regardless, and say so when a Thread is already running.
  *
- * They were once hidden while a Thread ran, on the reasoning that a control which
+ * They were once out of sight while a Thread ran, on the reasoning that a control which
  * cannot change the running session should not be offered. The effect was that the
  * one moment the model picker could not be reached was while watching a Thread run
  * on the wrong model, with no way to set the next one without abandoning the view.
@@ -1714,8 +1668,25 @@ function LaunchPickers({
   const s = useWorkspace();
   const options = profile ? s.agents?.launch_options[profile.runtime_id] : undefined;
   const models = options?.models ?? [];
-  const efforts = options?.efforts ?? [];
   const modes = options?.modes ?? [];
+
+  /**
+   * The efforts that apply to one model.
+   *
+   * A model's own list wins where the runtime publishes one — Codex names a different
+   * set of reasoning levels for each model in its catalogue, and two of the ones it
+   * ships disagree. An empty list on the model row is not "this model has no efforts":
+   * it means the runtime-wide list is still the answer, which is what Claude Code's is.
+   */
+  const effortsFor = (model: string) => {
+    const own = models.find((m) => m.value === model)?.efforts ?? [];
+    return own.length > 0 ? own : (options?.efforts ?? []);
+  };
+  const efforts = effortsFor(s.activeModel);
+  // Whether this runtime hangs levels on its models at all. It is the difference
+  // between "no effort list exists here" and "no model is named yet, so which list
+  // applies cannot be known" — and only the second has a sentence to say.
+  const perModelEfforts = models.some((m) => (m.efforts?.length ?? 0) > 0);
 
   if (models.length === 0 && efforts.length === 0 && modes.length === 0) return null;
 
@@ -1729,8 +1700,19 @@ function LaunchPickers({
     <>
       {models.length > 0 && (
         <select
+          className={NATIVE_SELECT}
           value={models.some((m) => m.value === s.activeModel) ? s.activeModel : ""}
-          onChange={(e) => s.setActiveModel(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value;
+            s.setActiveModel(next);
+            // The effort list follows the model, so a choice the new model does not
+            // accept cannot be left standing. The select below would already fall back
+            // to the empty row for display, and the composer would still send the old
+            // value — an effort this model was never offered.
+            if (s.activeEffort && !effortsFor(next).some((x) => x.value === s.activeEffort)) {
+              s.setActiveEffort("");
+            }
+          }}
           aria-label={t("thread.model.label")}
           title={describe(models, s.activeModel) ?? t("thread.model.why", { scope })}
         >
@@ -1744,6 +1726,7 @@ function LaunchPickers({
 
       {efforts.length > 0 && (
         <select
+          className={NATIVE_SELECT}
           value={efforts.some((x) => x.value === s.activeEffort) ? s.activeEffort : ""}
           onChange={(e) => s.setActiveEffort(e.target.value)}
           aria-label={t("thread.effort.label")}
@@ -1757,6 +1740,17 @@ function LaunchPickers({
         </select>
       )}
 
+      {/* The honest absence, and the reason it is a sentence rather than an empty or
+          disabled control. Where the runtime names levels per model, no model named
+          means no list can be known — the set depends on which model the profile
+          picks, and this side cannot see that. A disabled select would say the same
+          thing silently, which is the one thing this product refuses outright. */}
+      {efforts.length === 0 && perModelEfforts && (
+        <span className={META} data-testid="thread-effort-per-model">
+          {t("thread.effort.perModel")}
+        </span>
+      )}
+
       {/* Plan mode is the reason this one has to be here rather than only on a
           running session. An agent proposes a plan by calling `ExitPlanMode`, and
           it only does that when it started in plan mode — so a Thread launched in
@@ -1764,6 +1758,7 @@ function LaunchPickers({
           however patiently you wait for it. */}
       {modes.length > 0 && (
         <select
+          className={NATIVE_SELECT}
           value={modes.some((m) => m.value === s.activeMode) ? s.activeMode : ""}
           onChange={(e) => s.setActiveMode(e.target.value)}
           aria-label={t("thread.startMode.label")}
@@ -1778,12 +1773,12 @@ function LaunchPickers({
         </select>
       )}
 
-      {/* Said plainly, not only in a tooltip: the pickers are visible beside a
+      {/* Said plainly, not only in a tooltip: the pickers are shown beside a
           running Thread they do not govern, and that has to be unambiguous. */}
       {appliesToNext && (
-        <span className="chip" title={t("thread.nextThread.why")}>
+        <Badge variant="outline" title={t("thread.nextThread.why")}>
           {t("thread.nextThread")}
-        </span>
+        </Badge>
       )}
     </>
   );
@@ -1804,7 +1799,7 @@ function LaunchPickers({
  * faster. `~` expands, and the completion is directories only, for the same reason
  * `cd` completion is.
  *
- * The state is visible either way. A directory that silently follows something
+ * The state is shown either way. A directory that silently follows something
  * else is fine; one that does so without saying is how an agent ends up working in
  * the wrong repository.
  */
@@ -1851,9 +1846,11 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
 
   if (!editing) {
     return (
-      <span className="row" style={{ gap: "var(--sp-1)", minWidth: 0 }}>
-        <button
-          className="btn btn-xs mono truncate"
+      <span className="flex min-w-0 items-center gap-1">
+        <Button
+          variant="outline"
+          size="xs"
+          className="min-w-0 justify-start overflow-hidden font-mono"
           onClick={() => {
             setDraft(path);
             setEditing(true);
@@ -1866,31 +1863,32 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
               rejects outright and which said nothing to anyone reading the button
               by name. `unpin` beside it is the action; this is the state, and the
               two are different claims — the reason the docblock above insists the
-              state is visible either way is that an agent working in the wrong
-              repository is the failure. Written as text rather than as a span so
-              the path stays one anonymous flex item and `.truncate` keeps
-              ellipsising it. */}
-          {pinned ? t("thread.cwd.pinnedPrefix") : ""}
-          {abbreviatePath(path)}
-        </button>
+              state is shown either way is that an agent working in the wrong
+              repository is the failure. */}
+          <span className={CLIP}>
+            {pinned ? t("thread.cwd.pinnedPrefix") : ""}
+            {abbreviatePath(path)}
+          </span>
+        </Button>
         {pinned && (
-          <button
-            className="btn btn-xs"
+          <Button
+            variant="outline"
+            size="xs"
             onClick={() => s.setActiveCwd(null)}
             title={t("thread.cwd.unpin.why")}
           >
             {t("thread.cwd.unpin")}
-          </button>
+          </Button>
         )}
       </span>
     );
   }
 
   return (
-    <span className="col" style={{ gap: "var(--sp-0)", minWidth: 0, position: "relative" }}>
+    <span className="relative flex min-w-0 flex-col gap-0.5">
       <input
         ref={inputRef}
-        className="mono"
+        className="h-7 rounded-md border border-input bg-transparent px-2 font-mono text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         value={draft}
         aria-label={t("thread.cwd.label")}
         spellCheck={false}
@@ -1921,12 +1919,13 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
         style={{ width: "100%", minWidth: 220 }}
       />
       {matches.length > 0 && (
-        <span className="col">
+        <span className="flex min-w-0 flex-col">
           {matches.slice(0, 4).map((m) => (
-            <button
+            <Button
               key={m.path}
-              className="btn btn-xs mono truncate"
-              style={{ justifyContent: "flex-start" }}
+              variant="ghost"
+              size="xs"
+              className="min-w-0 justify-start overflow-hidden font-mono"
               // `onMouseDown` rather than `onClick`: the input's blur fires first
               // and would commit the half-typed draft before the click landed.
               onMouseDown={(e) => {
@@ -1934,8 +1933,8 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
                 commit(m.path);
               }}
             >
-              {m.path}
-            </button>
+              <span className={CLIP}>{m.path}</span>
+            </Button>
           ))}
         </span>
       )}
@@ -1951,7 +1950,7 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
  * from the left reads as `/Users/x/Projects/…`, which is the half every path on
  * the machine shares. The tail is what tells you which directory this is.
  *
- * The element carries the full path as a tooltip, so nothing is actually hidden.
+ * The element carries the full path as a tooltip, so nothing is actually out of sight.
  */
 export function abbreviatePath(path: string): string {
   const home = /^\/Users\/[^/]+/.exec(path) ?? /^\/home\/[^/]+/.exec(path);
@@ -2037,15 +2036,15 @@ function SubagentLine({ progress }: { progress: Record<string, unknown> }) {
   const seconds = Math.round(elapsed / 1000);
 
   return (
-    <div className="meta row" style={{ gap: "var(--sp-2)", alignItems: "center" }}>
-      {/* One tone, always. The line is drawn only while a subagent is working, so the
-          dot distinguishes nothing from anything — what says the work is live is the
+    <div className={cn(META, "flex min-w-0 items-center gap-2")}>
+      {/* One glyph, always. The line is drawn only while a subagent is working, so the
+          glyph distinguishes nothing from anything — what says the work is live is the
           row's own presence, and the counts beside it are what a reader is here for. */}
-      <span className="dot dot-teal" aria-hidden="true" />
+      <LiveGlyph />
       <span>
         <strong>{kind}</strong> {t("thread.subagent.noun")}
       </span>
-      <span className="tabular">
+      <span className="tabular-nums">
         {t("thread.subagent.stats", {
           tools: t("thread.subagent.tools", { n: tools }),
           tokens: compactTokens,
@@ -2053,7 +2052,7 @@ function SubagentLine({ progress }: { progress: Record<string, unknown> }) {
         })}
       </span>
       {description && (
-        <span className="truncate grow" title={description}>
+        <span className={cn(CLIP, "flex-1")} title={description}>
           {description}
         </span>
       )}
@@ -2077,15 +2076,11 @@ function ReasoningLine({ progress }: { progress: Record<string, unknown> }) {
   const tokens = Number(progress.estimated_tokens ?? 0);
 
   return (
-    <div
-      className="meta row"
-      style={{ gap: "var(--sp-2)", alignItems: "center" }}
-      data-testid="thread-reasoning-meter"
-    >
-      <span className="dot dot-teal" aria-hidden="true" />
+    <div className={cn(META, "flex min-w-0 items-center gap-2")} data-testid="thread-reasoning-meter">
+      <LiveGlyph />
       <span>
         {t("thread.reasoning.meter")}
-        <span className="tabular">
+        <span className="tabular-nums">
           {t("thread.reasoning.tokens", { n: tokens.toLocaleString() })}
         </span>
       </span>
@@ -2161,6 +2156,7 @@ function ModePicker({ thread }: { thread: ThreadView }) {
           absence is stated rather than presented as a runtime with no modes. */}
       {modes.length > 0 && (
         <select
+          className={NATIVE_SELECT}
           value={modes.some((m) => m.id === current) ? current : ""}
           disabled={busy || noProcess}
           onChange={(e) => void choose(e.target.value)}
@@ -2197,13 +2193,13 @@ function ModePicker({ thread }: { thread: ThreadView }) {
           it may never see. Short, because it sits in a wrapping row of pickers; the
           `title` carries the rest. */}
       {noProcess && modes.length > 0 && (
-        <span className="meta" data-testid="thread-mode-inert">
+        <span className={META} data-testid="thread-mode-inert">
           {t("thread.mode.inert")}
         </span>
       )}
       {refused.length > 0 && (
         <span
-          className="meta"
+          className={META}
           data-testid="thread-mode-refused"
           title={t("thread.mode.refused.why")}
         >
@@ -2241,22 +2237,27 @@ function EndThreadButton({ threadId }: { threadId: string }) {
 
   if (!confirming) {
     return (
-      <button
-        className="btn"
+      <Button
+        variant="outline"
+        size="sm"
         data-testid="thread-end"
         title={t("thread.end.why")}
         onClick={() => setConfirming(true)}
       >
         {t("thread.end")}
-      </button>
+      </Button>
     );
   }
 
   return (
     <>
-      <span className="meta tone-amber">{t("thread.end.confirm")}</span>
-      <button
-        className="btn btn-danger"
+      <span className="flex items-center gap-1 text-xs">
+        <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+        {t("thread.end.confirm")}
+      </span>
+      <Button
+        variant="destructive"
+        size="sm"
         data-testid="thread-end-confirm"
         disabled={busy}
         onClick={() => {
@@ -2264,24 +2265,25 @@ function EndThreadButton({ threadId }: { threadId: string }) {
           void api
             .threadStop(threadId)
             .then((outcome) => {
+              s.noteStopOutcome(threadId, outcome);
               s.pushNotice(describeOutcome(outcome));
-              // The registry no longer holds this session, so `thread_info` now answers
-              // null — which is what clears the composer's reading of a session that has
-              // ended rather than leaving it asserting a turn on a dead Thread.
-              void s.refreshThreadInfo(threadId);
             })
             .catch((e) => s.pushNotice(describeError(e)))
             .finally(() => {
+              // Read on failure too: a stop can remove the session and then fail in its
+              // worktree cleanup. A `null` is what clears the composer's reading of a
+              // session that has ended and takes End Thread and Kill away with it.
+              void s.refreshThreadInfo(threadId);
               setBusy(false);
               setConfirming(false);
             });
         }}
       >
         {busy ? t("thread.end.ending") : t("thread.end")}
-      </button>
-      <button className="btn btn-ghost" onClick={() => setConfirming(false)}>
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
         {t("thread.end.cancel")}
-      </button>
+      </Button>
     </>
   );
 }
@@ -2323,7 +2325,7 @@ function describeOutcome(outcome: api.WorktreeOutcome): string {
  * What this briefing brought in from before this Thread, or null when it brought
  * nothing.
  *
- * The visible half of a continuous record. A bundle carries the refusals of every agent
+ * The shown half of a continuous record. A bundle carries the refusals of every agent
  * that held the work before this one — `handoff.rs` reads them back out of the briefing
  * the Thread was started from — and without a sentence here that is a fact the user only
  * ever finds by scrolling a briefing they were told they need not read.
@@ -2418,26 +2420,13 @@ function PreparedBriefing({
   const edited = draft !== prepared.prompt;
 
   return (
-    <div
-      className="col"
-      data-testid="prepared-briefing"
-      style={{
-        gap: "var(--sp-1)",
-        marginBottom: "var(--sp-2)",
-        paddingBottom: "var(--sp-2)",
-        borderBottom: "1px solid var(--tervin-hairline)",
-      }}
-    >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span
-          className="chip"
-          style={{ flex: "none" }}
-          title={t("thread.briefing.chip.why")}
-        >
+    <div className="mb-2 flex min-w-0 flex-col gap-1 border-b pb-2" data-testid="prepared-briefing">
+      <div className="flex min-w-0 items-baseline gap-2">
+        <Badge variant="outline" title={t("thread.briefing.chip.why")}>
           {t("thread.briefing.chip")}
-        </span>
+        </Badge>
         <span
-          className="meta truncate grow"
+          className={cn(META, CLIP, "flex-1")}
           data-testid="briefing-source"
           // The whole line in the tooltip, because both halves are names that run long:
           // a Thread's title is its first prompt, and a runtime id is whatever the
@@ -2457,43 +2446,55 @@ function PreparedBriefing({
           {bundle.carried_from && t("thread.briefing.hop", { who: bundle.carried_from })}
         </span>
         {edited && (
-          <span
-            className="chip chip-amber"
-            data-testid="briefing-edited"
-            style={{ flex: "none" }}
-            title={t("thread.briefing.edited.why")}
-          >
+          <Badge variant="secondary" data-testid="briefing-edited" title={t("thread.briefing.edited.why")}>
             {t("thread.briefing.edited")}
-          </span>
+          </Badge>
         )}
       </div>
 
       {/* The backend's own sentence, never re-counted here. `handoff.rs::describe`
           writes it, and it is the one place the counts are decided. */}
-      <div className="meta" data-testid="briefing-summary" style={{ textWrap: "pretty" }}>
+      <div className={cn(META, "text-pretty")} data-testid="briefing-summary">
         {t("thread.briefing.summary", { summary: prepared.summary })}
       </div>
 
+      {/* Who stands behind each test count, from the host's lines rather than the text: a
+          relayed count and one Tervin read off the process read alike on the page. Another
+          tool's run (Stint's daemon) is neither, and is counted as its own only when present. */}
+      {bundle.tests.length > 0 && (
+        <div className={META} data-testid="briefing-tests">
+          {(() => {
+            const count = (kind: api.Observer["kind"]) =>
+              bundle.tests.filter((line) => line.by.kind === kind).length;
+            const counts = {
+              observed: count("tervin"),
+              reported: count("runtime"),
+              foreign: count("foreign"),
+            };
+            return counts.foreign > 0
+              ? t("thread.briefing.testsForeign", counts)
+              : t("thread.briefing.tests", counts);
+          })()}
+        </div>
+      )}
+
       {refusals.length > 0 && (
-        <div className="col" data-testid="briefing-refusals" style={{ gap: "var(--sp-0)" }}>
-          <div className="meta">
-            {t("thread.briefing.refusals", { n: refusals.length })}
-          </div>
+        <div className="flex min-w-0 flex-col gap-0.5" data-testid="briefing-refusals">
+          <div className={META}>{t("thread.briefing.refusals", { n: refusals.length })}</div>
           {shown.map((refusal, i) => (
             // The index, because the same action can be refused twice and two rows with
             // one key is one row drawn. The list is fixed for the life of a prepared
             // briefing, so position is a stable identity here.
-            <div key={i} className="row" style={{ gap: "var(--sp-2)" }}>
-              <span className="dot dot-amber" aria-hidden="true" style={{ flex: "none" }} />
+            <div key={i} className="flex min-w-0 items-center gap-2">
+              <X aria-hidden className="size-3.5 shrink-0 text-destructive" />
               <span
-                className="mono truncate"
+                className={cn(CLIP, "flex-[0_1_auto] font-mono text-xs")}
                 data-testid="briefing-refusal-action"
-                style={{ flex: "0 1 auto" }}
                 title={refusal.action}
               >
                 {refusal.action}
               </span>
-              <span className="meta truncate grow" title={refusal.reason ?? undefined}>
+              <span className={cn(META, CLIP, "flex-1")} title={refusal.reason ?? undefined}>
                 {REFUSED_BY[refusal.by]}
                 {/* Which agent it happened *to*, which is not the agent the briefing
                     last came through once the work has moved twice. `handoff.rs` keeps
@@ -2505,7 +2506,7 @@ function PreparedBriefing({
             </div>
           ))}
           {undrawn > 0 && (
-            <div className="meta" data-testid="briefing-refusals-undrawn">
+            <div className={META} data-testid="briefing-refusals-undrawn">
               {t("thread.briefing.undrawn", { n: undrawn })}
             </div>
           )}
@@ -2514,18 +2515,12 @@ function PreparedBriefing({
               agent will be stopped too: one of these gates is in front of whoever picks
               the work up, one is a different runtime's policy, and one named no gate at
               all. */}
-          <div className="meta dim" style={{ textWrap: "pretty" }}>
-            {t("thread.briefing.notPredictive")}
-          </div>
+          <div className={cn(META, "text-pretty")}>{t("thread.briefing.notPredictive")}</div>
         </div>
       )}
 
       {bundle.omissions.length > 0 && (
-        <div
-          className="meta dim"
-          data-testid="briefing-omissions"
-          style={{ textWrap: "pretty" }}
-        >
+        <div className={cn(META, "text-pretty")} data-testid="briefing-omissions">
           {t("thread.briefing.omissions", { list: bundle.omissions.join("; ") })}
         </div>
       )}
@@ -2536,70 +2531,357 @@ function PreparedBriefing({
 function HandoffButton({ thread }: { thread: ThreadView }) {
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  // Shown on whichever Thread's panel is open, not only its source's: a window stored with
+  // someone's edits must be on screen, so a second Hand off is behind its scrim instead of
+  // silently replacing it.
+  const mine = s.handoffWindow;
+  // The last window this button showed, kept so the dialog can animate closed and hand the
+  // keyboard back to this button instead of vanishing with its state.
+  const shown = useRef<HandoffWindow | null>(mine);
+  if (mine) shown.current = mine;
 
   return (
-    <button
-      className="btn"
-      disabled={busy}
-      title={t("thread.handoff.why")}
-      onClick={() => {
-        setBusy(true);
-        void api
-          .threadHandoff(thread.id)
-          .then((handoff) => {
-            // Deselects this Thread as it delivers, which is what `prepareHandoff` is
-            // for: a briefing is written for another agent, and while this Thread is
-            // selected the composer continues *this* one.
-            //
-            // The record travels with the text, and everything in it comes from the
-            // answer rather than from anything re-read here. The title is the one field
-            // this side supplies, because it is Tervin's name for the Thread and not the
-            // bundle's — and it has to be taken now: `prepareHandoff` deselects, and a
-            // strip that looked the Thread up afterwards would be naming whatever was
-            // selected next.
-            s.prepareHandoff(handoff.prompt, {
-              fromThreadId: thread.id,
-              fromTitle: thread.title,
-              summary: handoff.summary,
-              bundle: handoff.bundle,
-              prompt: handoff.prompt,
-            });
-            // Where it went and what sending it will do, not only that it exists. The
-            // briefing lands in the composer at the foot of this panel; a notice
-            // stopping at "ready" sends the reader off to look for it, which is the one
-            // action that used to destroy it.
-            s.pushNotice(
-              // Says what a handoff *is* before it says what is in it. Nothing was
-              // summarised — the record was copied — and a line leading with counts
-              // reads as though something had been distilled, which is what it was
-              // reported as. The last sentence is the load-bearing one and stays last —
-              // the carried clause goes before it, not after.
-              //
-              // "read it, edit it if you like, pick an agent, then send" is gone. Every
-              // one of those four is a control on screen under the notice, and a line in
-              // the rail narrating a box the reader is looking at is the definition of a
-              // sentence skipped on the second reading. What it sat between are two
-              // claims and both stay: the route changed, and nothing has left this
-              // machine.
-              t("thread.handoff.notice", {
-                summary: handoff.summary,
-                carried: describeCarried(handoff.bundle) ?? "",
-              }),
-            );
-          })
-          .catch((e) => s.pushNotice(describeError(e)))
-          .finally(() => setBusy(false));
+    <>
+      <Button
+        ref={button}
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        title={t("thread.handoff.why")}
+        onClick={() => {
+          setBusy(true);
+          // The window open when this was pressed. A prepare that resolves after a different
+          // window has opened must not replace it and lose its edits.
+          const before = useWorkspace.getState().handoffWindow?.handoff.snapshot_id ?? null;
+          void api
+            .threadHandoff(thread.id)
+            // The packet opens in a window of its own, where every byte of it is read,
+            // edited and sent to a chosen agent. It does not go through the composer: what
+            // is sent is what the window shows, with nothing attached and nothing expanded.
+            .then((handoff) => {
+              const now = useWorkspace.getState().handoffWindow?.handoff.snapshot_id ?? null;
+              if (now !== before) {
+                s.pushNotice(t("handoff.prepareSuperseded", { title: thread.title }));
+                return;
+              }
+              s.setHandoffWindow({
+                handoff,
+                from: { id: thread.id, title: thread.title },
+                text: handoff.prompt,
+                target: null,
+                sending: false,
+                problem: null,
+              });
+            })
+            .catch((e) => s.pushNotice(describeError(e)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? t("thread.handoff.preparing") : t("thread.handoff")}
+      </Button>
+      {shown.current && (
+        <HandoffModal
+          window={mine ?? shown.current}
+          open={mine !== null}
+          returnFocusTo={button.current}
+        />
+      )}
+    </>
+  );
+}
+
+/** The estimate's rule, the host's own: characters divided by four, rounded up. */
+const tokensOf = (text: string) => Math.ceil([...text].length / 4);
+
+/** The ceiling the host cuts a packet to, in estimated tokens. */
+const PACKET_CEILING_TOKENS = 2_000;
+
+/**
+ * The handoff window: the whole packet, the record beside it, and one press that sends it.
+ *
+ * The packet is named to the host by the id `thread_handoff` issued and nothing else; whether
+ * it was edited is the host's measurement, and the receipt is the host's to write. This window
+ * calls `threadHandoffSend` and no other command, so nothing is attached and no `@path` is
+ * expanded: the box is every byte that goes.
+ *
+ * A failed send keeps the text exactly as edited. Whether the button stays live is the host's
+ * answer, not this window's guess: a packet that may have gone, or has expired, is used up and
+ * has to be prepared again, and the button says so rather than sending something new.
+ */
+function HandoffModal({
+  window: win,
+  open,
+  returnFocusTo,
+}: {
+  window: HandoffWindow;
+  open: boolean;
+  returnFocusTo: HTMLElement | null;
+}) {
+  const s = useWorkspace();
+  const { handoff, from, text, sending, problem } = win;
+  const snapshot = handoff.snapshot_id;
+
+  // Every write goes to the window it came from and no other: an answer that arrives after
+  // this window was replaced by a newer packet must not touch the newer one.
+  const update = (change: Partial<HandoffWindow>) => {
+    const current = useWorkspace.getState().handoffWindow;
+    if (current?.handoff.snapshot_id === snapshot) s.setHandoffWindow({ ...current, ...change });
+  };
+  // Whether this is still the open window: false once it has been closed, or replaced by a
+  // newer packet, including during the closing animation, when it is still drawn.
+  const current = () =>
+    open && useWorkspace.getState().handoffWindow?.handoff.snapshot_id === snapshot;
+  const close = () => {
+    // Allowed while a send is returning: a write to an agent has no deadline, and a window
+    // that cannot be closed until one ends could be held open for good. The send carries on;
+    // its answer arrives as a notice if the window is gone by then.
+    if (current()) s.setHandoffWindow(null);
+  };
+
+  const profiles = s.agents?.profiles ?? [];
+  // Running Threads that would take a prompt now, other than the one the packet came from.
+  // `info` is the host's word that it holds the session, opened since a reload or not (#454).
+  const running = Object.values(s.threads).filter(
+    (thread) =>
+      thread.id !== from.id &&
+      thread.info?.accepts_input === true &&
+      thread.info?.turn_active !== true,
+  );
+  const rows = [
+    ...profiles.map((p) => ({
+      id: `profile:${p.id}`,
+      label: t("handoff.target.launch", { name: p.name }),
+    })),
+    ...running.map((thread) => ({
+      id: `thread:${thread.id}`,
+      label: t("handoff.target.thread", { title: thread.title }),
+    })),
+  ];
+  // The choice is checked against what is on offer now, on every render: a Thread that has
+  // stopped taking prompts since it was chosen is not a destination any more, and a send
+  // must never address a row the list no longer shows.
+  // A destination chosen and then gone (a Thread that stopped taking prompts) is cleared and
+  // said, never silently swapped for another row: the packet must not go somewhere nobody
+  // chose. With no choice made yet, the first row is the default.
+  const chosenGone = win.target !== null && !rows.some((row) => row.id === win.target);
+  const target = win.target === null ? (rows[0]?.id ?? null) : chosenGone ? null : win.target;
+  const launching = target?.startsWith("profile:") ?? false;
+
+  const tokens = tokensOf(text);
+  const over = tokens - PACKET_CEILING_TOKENS;
+  const prepared: PreparedHandoff = {
+    fromThreadId: from.id,
+    fromTitle: from.title,
+    summary: handoff.summary,
+    bundle: handoff.bundle,
+    prompt: handoff.prompt,
+  };
+
+  const destination: api.HandoffTarget | null =
+    target === null
+      ? null
+      : target.startsWith("profile:")
+        ? {
+            kind: "launch",
+            profile_id: target.slice("profile:".length),
+            cwd: null,
+            model: null,
+            effort: null,
+            permission_mode: null,
+            share_worktree: false,
+          }
+        : { kind: "thread", thread_id: target.slice("thread:".length) };
+
+  const unmet = sending
+    ? t("handoff.sending")
+    : text.trim() === ""
+      ? t("handoff.empty")
+      : problem?.packetGone
+        ? t("handoff.usedUp")
+        : chosenGone
+          ? t("handoff.destinationGone")
+          : destination === null
+            ? t("handoff.noDestination")
+            : null;
+
+  const send = () => {
+    // A window dismissed or replaced sends nothing, even while it is still animating out.
+    if (destination === null || unmet !== null || !current()) return;
+    const where = launching
+      ? (profiles.find((p) => `profile:${p.id}` === target)?.name ?? t("handoff.newThread"))
+      : (running.find((thread) => `thread:${thread.id}` === target)?.title ??
+        t("handoff.thatThread"));
+    update({ sending: true, problem: null, sendingTo: where });
+    void api
+      .threadHandoffSend(snapshot, text, destination)
+      .then((sent) => {
+        s.pushNotice(
+          [
+            sent.handed_over
+              ? t(sent.edited ? "handoff.sent.edited" : "handoff.sent.unedited", { where })
+              : t("handoff.sent.queued", { where }),
+            sent.receipt_problem ?? "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+        );
+        update({ sending: false });
+        if (useWorkspace.getState().handoffWindow?.handoff.snapshot_id === snapshot) {
+          s.setHandoffWindow(null);
+        }
+      })
+      .catch((e: unknown) => {
+        const code = (e as { code?: string } | null)?.code ?? "";
+        // Closed while the send was returning: the window is gone, so its answer is said
+        // where every other answer is.
+        if (useWorkspace.getState().handoffWindow?.handoff.snapshot_id !== snapshot) {
+          s.pushNotice(describeError(e));
+          return;
+        }
+        update({
+          sending: false,
+          problem: {
+            message: describeError(e),
+            // The host has said the packet is used up: it may have gone, it expired, or
+            // its Thread was forgotten. A second press would send nothing it could stand
+            // behind.
+            packetGone:
+              code === "handoff_possibly_sent" ||
+              code === "handoff_expired" ||
+              code === "handoff_forgotten",
+          },
+        });
+      });
+  };
+
+  const primary = launching ? t("handoff.launch") : t("handoff.send");
+  // The page carries one handoff window at a time, so one id for its unmet reason is enough.
+  const unmetId = "handoff-unmet";
+  const items: Record<string, string> = {};
+  for (const row of rows) items[row.id] = row.label;
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) close();
       }}
     >
-      {busy ? t("thread.handoff.preparing") : t("thread.handoff")}
-    </button>
+      <DialogContent
+        aria-modal="true"
+        showCloseButton={false}
+        // The keyboard goes back to Hand off, which is where it came from.
+        finalFocus={() => returnFocusTo ?? true}
+        className="flex max-h-[88vh] w-[680px] max-w-[92vw] flex-col gap-3 sm:max-w-[92vw]"
+      >
+        <DialogHeader>
+          <DialogTitle>{t("handoff.title")}</DialogTitle>
+          <p className={cn(META, CLIP)} title={from.title}>
+            {from.title}
+          </p>
+        </DialogHeader>
+
+        <div className="flex min-h-0 flex-col gap-3 overflow-auto">
+          <PreparedBriefing prepared={prepared} draft={text} />
+          {describeCarried(handoff.bundle) && (
+            // What the old notice said once, kept for as long as the window is open:
+            // somebody already tried this and was stopped, before this Thread.
+            <div className={META} data-testid="handoff-carried">
+              {describeCarried(handoff.bundle)}
+            </div>
+          )}
+          {sending ? (
+            // Locked while the send returns: the box says it is exactly what is sent, so
+            // what is on screen must stay what went.
+            <div className={META} data-testid="handoff-target">
+              {t("handoff.sendingTo", { where: win.sendingTo ?? t("handoff.thatThread") })}
+            </div>
+          ) : (
+            <label className={cn(META, "flex flex-col gap-1")} data-testid="handoff-target">
+              {t("handoff.target")}
+              <Select
+                // Remounted when the rows change: Base UI's Select resets a value whose row
+                // has gone back to the value it mounted with, which would swap a chosen
+                // destination for another without anybody choosing it.
+                key={rows.map((row) => row.id).join("\n")}
+                value={target ?? ""}
+                items={items}
+                onValueChange={(choice) => {
+                  if (typeof choice === "string") update({ target: choice });
+                }}
+              >
+                <SelectTrigger aria-label={t("handoff.target")} className="w-full">
+                  <SelectValue placeholder={t("handoff.noDestination")} />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>
+                  <SelectGroup>
+                    <SelectLabel>{t("handoff.target")}</SelectLabel>
+                    {rows.map((row) => (
+                      <SelectItem key={row.id} value={row.id}>
+                        {row.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </label>
+          )}
+          <textarea
+            data-testid="handoff-text"
+            className="block w-full resize-y rounded-md border border-input bg-transparent px-2.5 py-2 font-mono text-xs text-foreground outline-none select-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            aria-label={t("handoff.text")}
+            spellCheck={false}
+            rows={16}
+            value={text}
+            readOnly={sending}
+            onChange={(e) => update({ text: e.target.value })}
+          />
+          <div className={META} data-testid="handoff-estimate">
+            {handoff.cut.length > 0
+              ? t("handoff.estimate.cut", { n: tokens, cuts: handoff.cut.join(", ") })
+              : t("handoff.estimate", { n: tokens })}
+          </div>
+          {over > 0 && (
+            <div className={META} data-testid="handoff-over">
+              {t("handoff.over", { n: over })}
+            </div>
+          )}
+          {sending && (
+            <p className={META} role="status" data-testid="handoff-sending">
+              {t("handoff.sendingNote")}
+            </p>
+          )}
+          {problem && (
+            <p className="text-xs text-destructive" role="alert" data-testid="handoff-problem">
+              {problem.message}
+            </p>
+          )}
+        </div>
+
+        <DialogFooter className="items-center">
+          {/* Why the press is refused, beside it and joined to it: a disabled control
+              with its reason only in a tooltip is a silent no. */}
+          {unmet !== null && (
+            <p id={unmetId} className={cn(META, "sm:mr-auto")}>
+              {unmet}
+            </p>
+          )}
+          <Button variant="ghost" onClick={close}>
+            {sending ? t("handoff.close") : t("handoff.cancel")}
+          </Button>
+          <Button onClick={send} disabled={unmet !== null} aria-describedby={unmet !== null ? unmetId : undefined}>
+            {primary}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 /**
  * The user's own hooks, as they actually ran.
  *
- * Hooks are the most invisible part of a Claude Code setup — they run silently, and
+ * Hooks are the most unseen part of a Claude Code setup — they run silently, and
  * a broken one degrades every session with no message anywhere. So a failure is
  * shown by default and named; the working ones collapse into a count, because "four
  * hooks ran fine" is reassurance, not information.
@@ -2623,16 +2905,35 @@ function groupFailures(runs: api.HookRun[]): { run: api.HookRun; count: number }
   return out;
 }
 
-function HookRuns({ runs }: { runs: api.HookRun[] }) {
+function HookRuns({
+  runs,
+  events,
+}: {
+  runs: api.HookRun[];
+  events: api.TervinHookEvent[];
+}) {
   const theirs = runs.filter((r) => !r.is_tervin);
-  if (theirs.length === 0) return null;
+  if (theirs.length === 0 && events.length === 0) return null;
 
   const failed = theirs.filter((r) => r.exit_code !== 0 && r.exit_code !== 2);
   const blocked = theirs.filter((r) => r.exit_code === 2);
   const fine = theirs.length - failed.length - blocked.length;
 
   return (
-    <div className="meta col" style={{ gap: "var(--sp-0)", marginTop: "var(--sp-1)" }}>
+    <div className={cn(META, "mt-1 flex min-w-0 flex-col gap-0.5")}>
+      {/* Tervin's own registrations, one row per event this launch registered. "fired" is
+          the server's fired set and nothing else: a Tervin run that answered with silence
+          carries no marker among the runs below, so reading them would draw an event Tervin
+          was consulted on as one it never was. */}
+      {events.length > 0 && <div>{t("thread.hook.events")}</div>}
+      {events.map((e) => (
+        <div key={e.event} className="flex min-w-0 items-center gap-2" data-testid="thread-hook-event">
+          <span className="font-mono">{e.event}</span>
+          <span className={e.fired ? "text-foreground" : undefined}>
+            {t(e.fired ? "thread.hook.event.fired" : "thread.hook.event.registered")}
+          </span>
+        </div>
+      ))}
       {/* Grouped, not listed. One broken hook fires per tool call, so an hour of
           work produced 59 byte-identical lines and a panel nobody could read. The
           same reasoning the working hooks already got: the count is the
@@ -2641,25 +2942,24 @@ function HookRuns({ runs }: { runs: api.HookRun[] }) {
       {groupFailures(failed).map(({ run, count }) => (
         <div
           key={`${run.name}-${run.exit_code}-${run.message ?? ""}`}
-          className="row"
-          style={{ gap: "var(--sp-2)" }}
+          className="flex min-w-0 items-center gap-2"
         >
-          <span className="dot dot-amber" aria-hidden="true" />
-          <span className="mono">{run.name}</span>
-          <span className="tone-amber truncate grow" title={run.message ?? undefined}>
+          <CircleAlert aria-hidden className="size-3.5 shrink-0 text-foreground" />
+          <span className="font-mono">{run.name}</span>
+          <span className={cn(CLIP, "flex-1 text-foreground")} title={run.message ?? undefined}>
             {run.message
               ? t("thread.hook.failedWith", { code: run.exit_code, message: run.message })
               : t("thread.hook.failed", { code: run.exit_code })}
           </span>
           {count > 1 && (
-            <span className="chip tabular" style={{ flex: "none" }} title={t("thread.hook.times", { n: count })}>
+            <Badge variant="outline" className="tabular-nums" title={t("thread.hook.times", { n: count })}>
               ×{count}
-            </span>
+            </Badge>
           )}
         </div>
       ))}
       {(fine > 0 || blocked.length > 0) && (
-        <div className="tone-muted">
+        <div>
           {fine > 0 && t("thread.hook.ran", { n: fine })}
           {fine > 0 && blocked.length > 0 && " · "}
           {blocked.length > 0 && t("thread.hook.blocked", { n: blocked.length })}
@@ -2728,25 +3028,25 @@ function RuntimeDiagnostics({
   const undrawn = loud.length - shown.length;
 
   return (
-    <div className="meta col" style={{ gap: "var(--sp-0)", marginTop: "var(--sp-1)" }} data-testid="thread-diagnostics">
+    <div className={cn(META, "mt-1 flex min-w-0 flex-col gap-0.5")} data-testid="thread-diagnostics">
       {shown.map(({ entry, count }) => (
         <div
           key={`${entry.severity}-${entry.message}`}
-          className="row"
-          style={{ gap: "var(--sp-2)" }}
+          className="flex min-w-0 items-center gap-2"
           data-testid="thread-diagnostic"
         >
-          {/* Which of the two this is, said rather than only coloured. The message
-              beside it is the runtime's own line and does not reliably contain the word
-              — red and amber were the whole of the distinction, and they are the two
-              hues this design rations hardest. */}
+          {/* Which of the two this is, said rather than only coloured: a shape each,
+              named for a listener. The message beside it is the runtime's own line and
+              does not reliably contain the word. */}
+          <span role="img" aria-label={entry.severity} className="inline-flex shrink-0">
+            {entry.severity === "error" ? (
+              <X aria-hidden className="size-3.5 text-destructive" />
+            ) : (
+              <CircleAlert aria-hidden className="size-3.5 text-foreground" />
+            )}
+          </span>
           <span
-            className={entry.severity === "error" ? "dot dot-red" : "dot dot-amber"}
-            role="img"
-            aria-label={entry.severity}
-          />
-          <span
-            className={`truncate grow ${entry.severity === "error" ? "tone-red" : "tone-amber"}`}
+            className={cn(CLIP, "flex-1", entry.severity === "error" ? "text-destructive" : "text-foreground")}
             // The whole line and when it arrived. A runtime's stderr is routinely
             // longer than this column, and the part that names the file is usually
             // the part the truncation takes.
@@ -2755,20 +3055,19 @@ function RuntimeDiagnostics({
             {entry.message}
           </span>
           {count > 1 && (
-            <span className="chip tabular" style={{ flex: "none" }} title={t("thread.hook.times", { n: count })}>
+            <Badge variant="outline" className="tabular-nums" title={t("thread.hook.times", { n: count })}>
               ×{count}
-            </span>
+            </Badge>
           )}
         </div>
       ))}
       {undrawn > 0 && (
-        <div className="tone-amber" data-testid="thread-diagnostics-undrawn">
+        <div className="text-foreground" data-testid="thread-diagnostics-undrawn">
           {t("thread.diagnostics.undrawn", { n: undrawn })}
         </div>
       )}
       {quiet.length > 0 && (
         <div
-          className="tone-muted"
           data-testid="thread-diagnostics-quiet"
           // The newest, because that is the one a reader has come here about.
           title={quiet[quiet.length - 1]!.message}
@@ -2791,19 +3090,24 @@ function CapabilityStrip({ caps }: { caps: api.Capabilities }) {
     ["Cost", caps.cost_reporting],
   ];
   return (
-    <div className="row" style={{ gap: "var(--sp-1)", flexWrap: "wrap", marginTop: "var(--sp-1)" }}>
+    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">
       {entries.map(([label, level]) => {
         const note = "note" in level ? level.note : "reason" in level ? level.reason : undefined;
         const usable = level.level === "supported" || level.level === "partial";
         return (
-          <span
+          <Badge
             key={label}
-            className="chip"
-            // The level is encoded entirely in presentation below — accent for supported,
-            // half opacity for unknown, a strike-through for unsupported, an asterisk for
-            // partial — so without a name a screen reader hears seven capability words and
-            // no levels. `role="img"` is what makes `aria-label` count on a span; `title`
-            // stays for the pointer. No pixel moves.
+            variant="outline"
+            className={cn(
+              level.level === "supported" && "border-primary text-primary",
+              !usable && "opacity-50",
+              level.level === "unsupported" && "line-through",
+            )}
+            // The level is encoded entirely in presentation — the primary ink for
+            // supported, half opacity for unknown, a strike-through for unsupported, an
+            // asterisk for partial — so without a name a screen reader hears seven
+            // capability words and no levels. `role="img"` is what makes `aria-label`
+            // count on a span; `title` stays for the pointer.
             role="img"
             aria-label={
               note
@@ -2811,16 +3115,10 @@ function CapabilityStrip({ caps }: { caps: api.Capabilities }) {
                 : t("thread.capability.label", { name: label, level: level.level })
             }
             title={note ?? t("thread.capability.label", { name: label, level: level.level })}
-            style={{
-              opacity: usable ? 1 : 0.5,
-              borderColor: level.level === "supported" ? "var(--tervin-accent)" : undefined,
-              color: level.level === "supported" ? "var(--tervin-accent)" : undefined,
-              textDecoration: level.level === "unsupported" ? "line-through" : undefined,
-            }}
           >
             {label}
             {level.level === "partial" && "*"}
-          </span>
+          </Badge>
         );
       })}
     </div>
@@ -2830,7 +3128,7 @@ function CapabilityStrip({ caps }: { caps: api.Capabilities }) {
 /**
  * Two consecutive events are "the same" when a reader would learn nothing from the
  * second. Deliberately compares the rendered summary rather than the payload: an id
- * and a timestamp always differ, and it is the visible line that becomes noise.
+ * and a timestamp always differ, and it is the shown line that becomes noise.
  */
 function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
   return a.payload.type === b.payload.type && a.summary === b.summary;
@@ -2849,8 +3147,8 @@ function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
  * `KIND_COLUMN` was 108 and had been since the app rendered in `system-ui`. Under the
  * IBM Plex Sans that is now actually bundled, `permission.requested` measures 112.96px
  * at 11.5px, so the most common event in a gated Thread was painting five pixels of
- * itself across its own summary. 116 is that measurement with the three pixels of
- * clearance a following column wants; the clock is 48.12px inside its 52.
+ * itself across its own summary. Phase 7 set the row in Inter at 12px (`text-xs`), where
+ * it measures 123.15px, so the column is 126: that with three pixels of clearance.
  *
  * `ROW_GAP` is `--sp-2` copied into TypeScript because the indent is arithmetic and
  * the gap is CSS; the copy is checked against `base.css` rather than trusted. And
@@ -2859,16 +3157,19 @@ function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
  * middle of a word is not the kind of thing anybody notices in a diff.
  */
 const TIME_COLUMN = 54;
-const KIND_COLUMN = 118;
+const KIND_COLUMN = 126;
 const ROW_GAP = 6;
 const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
 
 function TimelineRow({
   event,
   repeated = 1,
+  receipt,
 }: {
   event: api.TervinEvent;
   repeated?: number;
+  /** For a prompt a `handoff.received` names: whether the packet was edited before it went. */
+  receipt?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const kind = event.payload.type;
@@ -2904,7 +3205,7 @@ function TimelineRow({
   return (
     <div
       data-testid="thread-event"
-      className="event-row"
+      className={EVENT_ROW}
       // The event's own name, so a scenario can assert that a particular kind of
       // row exists rather than that some row happens to contain a string.
       data-event-kind={kind}
@@ -2918,15 +3219,15 @@ function TimelineRow({
       // Severity wins where there is one — a refusal drawn in the accent its `command`
       // prefix would otherwise earn is the finding this answers — and the kind's own
       // structural colour is what every other row keeps. Its width, its padding and the
-      // gap to the next row are `.event-row`'s, and the inspector's activity card reads
-      // the same rule.
+      // gap to the next row are `EVENT_ROW`'s, and the inspector's activity card writes
+      // the same classes.
       style={{ borderLeftColor: severity ? SEVERITY_TONE[severity] : borderForKind(kind) }}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-        <span className="meta tabular" style={{ flex: "none", width: TIME_COLUMN }}>
+      <div className="flex min-w-0 items-start gap-1.5">
+        <span className={cn(META, "flex-none tabular-nums")} style={{ width: TIME_COLUMN }}>
           {new Date(event.ts).toLocaleTimeString([], { hour12: false })}
         </span>
-        <span className="meta" style={{ flex: "none", width: KIND_COLUMN }} title={kind}>
+        <span className={cn(META, "flex-none")} style={{ width: KIND_COLUMN }} title={kind}>
           {kind}
         </span>
         {severity && (
@@ -2934,66 +3235,59 @@ function TimelineRow({
           // monochrome screen, to a reader who cannot separate red from grey, and in a
           // screenshot — none of which a border colour manages on its own.
           <span
-            className="meta"
+            className="flex-none text-xs font-semibold"
             data-testid="thread-event-severity"
-            // 600 and not 500: the interface bundles 400, 600 and 700, and a weight that is
-            // not bundled is synthesised by the engine without saying so.
-            style={{ flex: "none", color: SEVERITY_TONE[severity], fontWeight: 600 }}
+            style={{ color: SEVERITY_TONE[severity] }}
           >
             {severityLabel(severity)}
           </span>
         )}
-        <span
-          className="grow selectable"
-          style={{ fontSize: "var(--text-meta)", wordBreak: "break-word" }}
-        >
-          {event.summary}
-        </span>
-        {repeated > 1 && (
-          <span
-            className="chip tabular"
-            style={{ flex: "none" }}
-            title={t("thread.event.repeated", { n: repeated })}
-          >
-            ×{repeated}
+        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] select-text">{event.summary}</span>
+        {receipt !== undefined && (
+          // Where the text came from and that it went; never that the agent read it.
+          <span className={cn(META, "flex-none")} data-testid="thread-event-receipt">
+            {t(receipt ? "thread.event.receipt.edited" : "thread.event.receipt.unedited")}
           </span>
         )}
+        {repeated > 1 && (
+          <Badge variant="outline" className="tabular-nums" title={t("thread.event.repeated", { n: repeated })}>
+            ×{repeated}
+          </Badge>
+        )}
         {risk && risk.level !== "low" && (
-          <button
-            className={`chip tone-${risk.level === "critical" ? "red" : "amber"}`}
+          <Badge
+            variant="outline"
+            render={<button type="button" />}
+            className={cn("cursor-pointer", risk.level === "critical" && "text-destructive")}
             onClick={() => setOpen((v) => !v)}
             title={t("thread.event.risk.why")}
           >
+            <CircleAlert aria-hidden />
             {risk.level}
             {!risk.enforceable && " · observed"}
-          </button>
+          </Badge>
         )}
       </div>
 
       {detail && (
-        <div
-          className="meta selectable"
-          style={{
-            paddingLeft: DETAIL_INDENT,
-            marginTop: "var(--sp-1)",
-            whiteSpace: "pre-wrap",
-            textWrap: "pretty",
-          }}
-        >
+        <div className={cn(META, "mt-1 whitespace-pre-wrap text-pretty select-text")} style={{ paddingLeft: DETAIL_INDENT }}>
           {detail}
         </div>
       )}
 
       {open && risk && (
-        <div className="meta selectable" style={{ paddingLeft: DETAIL_INDENT, marginTop: "var(--sp-1)" }}>
+        <div className={cn(META, "mt-1 select-text")} style={{ paddingLeft: DETAIL_INDENT }}>
           {risk.reasons.map((r) => (
-            <div key={r}>· {r}</div>
+            <div key={r} className="text-foreground">· {r}</div>
           ))}
           {risk.side_effects.map((r) => (
-            <div key={r} className="tone-muted">→ {r}</div>
+            <div key={r}>→ {r}</div>
           ))}
           {!risk.enforceable && (
-            <div className="tone-amber">{t("thread.event.observed")}</div>
+            <div className="flex items-center gap-1 text-foreground">
+              <Eye aria-hidden className="size-3.5 shrink-0" />
+              {t("thread.event.observed")}
+            </div>
           )}
         </div>
       )}
@@ -3045,18 +3339,12 @@ function ObservedNotice({ thread, agent }: { thread: ThreadView; agent: string }
     : undefined;
 
   return (
-    <div
-      style={{
-        borderTop: "1px solid var(--tervin-line)",
-        padding: "var(--sp-3)",
-        flex: "none",
-        background: "var(--tervin-panel)",
-      }}
-    >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span className="chip" title={t("thread.observed.chip.why")}>
+    <div className="flex-none border-t bg-card p-3">
+      <div className="flex min-w-0 items-baseline gap-2">
+        <Badge variant="outline" title={t("thread.observed.chip.why")}>
+          <Eye aria-hidden />
           {t("thread.observed.chip")}
-        </span>
+        </Badge>
         {/* Three claims and no fourth: what Tervin does here, what it cannot do, and
             where to type. The aside naming what "recording" covers — prompts, replies and
             file changes, and that they are searchable — was the sentence that made this a
@@ -3064,14 +3352,15 @@ function ObservedNotice({ thread, agent }: { thread: ThreadView; agent: string }
             cannot make Tervin look more capable than it is. The refusal itself is
             untouched: a session Tervin did not start is one it cannot send to or answer
             for, and that is the reason there is no composer under this. */}
-        <span className="meta grow" style={{ textWrap: "pretty" }}>
+        <span className={cn(META, "min-w-0 flex-1 text-pretty")}>
           {t("thread.observed.line", { agent })}
         </span>
       </div>
       {tab && (
-        <div className="row" style={{ marginTop: "var(--sp-2)", gap: "var(--sp-2)" }}>
-          <button
-            className="btn btn-xs"
+        <div className="mt-2 flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="xs"
             data-testid="observed-show-pane"
             // One call rather than the three this used to make, and the difference is
             // more than tidiness: the three were a tab change, a focus change and a
@@ -3082,7 +3371,7 @@ function ObservedNotice({ thread, agent }: { thread: ThreadView; agent: string }
             title={t("thread.observed.show.why")}
           >
             {t("thread.observed.show")}
-          </button>
+          </Button>
         </div>
       )}
     </div>

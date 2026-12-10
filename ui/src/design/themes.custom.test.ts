@@ -29,17 +29,12 @@ import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, appearanceFromStored, useWorkspace } from "../lib/store";
 import { paletteContrast } from "./contrast";
 import {
-  ANSI_ORDER,
-  ANSI_REQUIRED,
-  DEFAULT_PALETTE_ID,
-  GRAPHITE_CHROME_ID,
   MAX_CUSTOM_PALETTES,
   PALETTES,
-  PAPER_CHROME_ID,
   RENAMED_PALETTES,
+  TERMINAL_SURFACES,
   allPalettes,
   describePaletteProblem,
-  findChrome,
   findPalette,
   paletteExists,
   registerCustomPalettes,
@@ -139,13 +134,12 @@ describe("resolving an id", () => {
   });
 
   it("the_renamed_paper_palette_reports_as_unmatched_rather_than_resolving_quietly", () => {
-    // `paper` names a chrome now, so the palette that held the id became `parchment`.
+    // `paper` named a chrome when spec 20.4 split them, so that palette became `parchment`.
     // A workspace that stored the old id has to be answerable as wrong: it is the one
     // id in the product that used to resolve and deliberately no longer does.
     expect(resolvePalette("paper").matched).toBe(false);
     expect(paletteExists("paper")).toBe(false);
     expect(resolvePalette("parchment").matched).toBe(true);
-    expect(findChrome(PAPER_CHROME_ID).name).toBe("Paper");
   });
 
   it("registering_a_second_list_replaces_the_first_rather_than_appending", () => {
@@ -254,7 +248,9 @@ describe("what the registry refuses", () => {
     registerCustomPalettes([custom("measurable")]);
 
     for (const p of allPalettes()) {
-      expect(paletteContrast(p, findChrome(GRAPHITE_CHROME_ID))).toHaveLength(17);
+      for (const surface of TERMINAL_SURFACES) {
+        expect(paletteContrast(p, surface)).toHaveLength(17);
+      }
     }
   });
 
@@ -316,7 +312,7 @@ describe("a theme stored before the chrome and the palette were separate", () =>
 });
 
 describe("an appearance record stored before the split", () => {
-  it("moves_a_light_theme_user_onto_the_light_chrome_rather_than_defaulting_them_dark", () => {
+  it("moves_a_light_theme_user_onto_the_light_theme_rather_than_defaulting_them_dark", () => {
     // The upgrade a user actually experiences. Before 20.4 `themeId: "tervin-light"`
     // *was* the light workspace; after it, the palette and the chrome are separate and
     // the chrome has to be carried across or every light-theme user opens in Graphite.
@@ -328,7 +324,7 @@ describe("an appearance record stored before the split", () => {
       fontSize: 15,
     });
 
-    expect(migrated.chromeId).toBe(PAPER_CHROME_ID);
+    expect(migrated.theme).toBe("light");
     expect(migrated.themeId).toBe("tervin-light");
     // Everything else in the record survives untouched — this is a colour change, not a
     // reset of the appearance row.
@@ -339,58 +335,68 @@ describe("an appearance record stored before the split", () => {
     expect("darkThemeId" in migrated).toBe(false);
   });
 
-  it("leaves_a_dark_theme_user_on_the_dark_chrome", () => {
-    expect(appearanceFromStored({ themeId: "nocturne" }).chromeId).toBe(GRAPHITE_CHROME_ID);
+  it("drops_the_well_form_a_record_written_before_the_prototype_was_deleted_holds", () => {
+    // `appearance.wellForm` chose between the two prototypes of the glass well and went with
+    // the losing one on 2026-09-13. A row written before then still names it, and carrying it
+    // forward would re-persist a key nothing reads, which is the same defect the two fields
+    // above were deleted for. The rest of the record is untouched: this is a setting that
+    // stopped existing, not a reset of the appearance row.
+    const migrated = appearanceFromStored({ themeId: "nocturne", wellForm: "b", fontSize: 15 });
+    expect("wellForm" in migrated).toBe(false);
+    expect(migrated.fontSize).toBe(15);
+    expect(migrated.themeId).toBe("nocturne");
   });
 
-  it("moves_the_user_of_the_one_renamed_light_palette_onto_the_light_chrome_too", () => {
+  it("leaves_a_dark_palette_user_on_the_dark_theme", () => {
+    expect(appearanceFromStored({ themeId: "nocturne" }).theme).toBe("dark");
+  });
+
+  it("moves_the_user_of_the_one_renamed_light_palette_onto_the_light_theme_too", () => {
     // `paper` is the single id spec 20.4 took away, and it was one of the four light
     // themes. Because it no longer resolves, `findPalette` handed back `tervin-dark` and
     // the derivation read *its* `drawnFor` — so the one migration written to keep light
     // users out of a dark workspace put this user into one, and the notice they got
     // named only the palette. The test above passed throughout: it used `tervin-light`,
     // an id that still resolves.
-    expect(appearanceFromStored({ themeId: "paper" }).chromeId).toBe(PAPER_CHROME_ID);
+    expect(appearanceFromStored({ themeId: "paper" }).theme).toBe("light");
   });
 
-  it("derives_the_chrome_from_what_the_stored_palette_was_drawn_for_for_every_shipped_id", () => {
+  it("derives_the_theme_from_what_the_stored_palette_was_drawn_for_for_every_shipped_id", () => {
     // The general form, so a future rename cannot reintroduce this one palette at a
     // time. Every id a pre-split record could hold is either a shipped palette or one
     // this build renamed, and both have to land on the chrome matching what they were
     // drawn for.
     for (const palette of PALETTES) {
-      const want = palette.drawnFor === "light" ? PAPER_CHROME_ID : GRAPHITE_CHROME_ID;
+      const want = palette.drawnFor;
       expect(
-        appearanceFromStored({ themeId: palette.id }).chromeId,
+        appearanceFromStored({ themeId: palette.id }).theme,
         `a workspace stored on ${palette.id} (drawn for a ${palette.drawnFor} background)`,
       ).toBe(want);
     }
     for (const [before, after] of Object.entries(RENAMED_PALETTES)) {
       const renamed = findPalette(after);
       expect(renamed.id, `${before} was renamed to an id nothing defines`).toBe(after);
-      const want = renamed.drawnFor === "light" ? PAPER_CHROME_ID : GRAPHITE_CHROME_ID;
+      const want = renamed.drawnFor;
       expect(
-        appearanceFromStored({ themeId: before }).chromeId,
+        appearanceFromStored({ themeId: before }).theme,
         `a workspace stored on ${before}, which this build calls ${after}`,
       ).toBe(want);
     }
   });
 
-  it("leaves_an_id_naming_nothing_on_the_default_chrome_because_nothing_says_otherwise", () => {
+  it("leaves_an_id_naming_nothing_on_the_dark_theme", () => {
     // The limit of what the migration can honestly claim. A custom palette deleted on
     // another machine could have been drawn for either background, so there is no
-    // evidence to carry and the default stands. That user is told the palette is gone,
-    // which is the part they can act on.
-    expect(appearanceFromStored({ themeId: "deleted-last-week" }).chromeId).toBe(
-      DEFAULT_APPEARANCE.chromeId,
-    );
+    // evidence to carry and the workspace opens dark, as it was before the split.
+    // That user is told the palette is gone, which is the part they can act on.
+    expect(appearanceFromStored({ themeId: "deleted-last-week" }).theme).toBe("dark");
   });
 
   it("a_record_that_already_names_a_chrome_is_taken_at_its_word", () => {
     // Someone who chose Paper while on a dark palette must not be moved back by the
     // migration reading their palette and deciding it knows better.
-    const stored = appearanceFromStored({ themeId: "nocturne", chromeId: PAPER_CHROME_ID });
-    expect(stored.chromeId).toBe(PAPER_CHROME_ID);
+    const stored = appearanceFromStored({ themeId: "nocturne", chromeId: "paper" });
+    expect(stored.theme).toBe("light");
   });
 
   it("a_row_that_is_not_a_record_at_all_is_the_default_rather_than_a_crash", () => {
@@ -435,19 +441,18 @@ describe("loading the stored list at startup", () => {
     // Registering after the record would leave the picker naming the default against
     // the user's own id for one paint, and `appearanceFromStored` reading `drawnFor`
     // off a palette that did not exist yet — which is what decides their chrome.
-    expect(useWorkspace.getState().appearance.chromeId).toBe(PAPER_CHROME_ID);
+    expect(useWorkspace.getState().appearance.theme).toBe("light");
   });
 
-  it("a_program_is_told_the_background_is_dark_under_the_light_chrome_too", async () => {
-    // The one place the chrome's own light/dark is the wrong answer. Paper is a light
-    // chrome around a `#141514` well; a TUI told "light" would draw dark text into a
-    // black rectangle.
-    stored.appearance = JSON.stringify({ chromeId: PAPER_CHROME_ID });
+  it("a_program_is_told_the_background_is_light_under_the_light_theme", async () => {
+    // Since spec 048 the terminal is drawn on the theme's `--terminal`, light under the
+    // light theme. A TUI told "dark" there would draw light text on a light background.
+    stored.appearance = JSON.stringify({ chromeId: "paper" });
 
     await useWorkspace.getState().loadAppearance();
 
-    expect(useWorkspace.getState().appearance.chromeId).toBe(PAPER_CHROME_ID);
-    expect(reportedDark).toBe(true);
+    expect(useWorkspace.getState().appearance.theme).toBe("light");
+    expect(reportedDark).toBe(false);
   });
 
   it("a_stored_entry_that_is_not_a_palette_is_reported_rather_than_dropped", async () => {
@@ -562,168 +567,6 @@ describe("loading the stored list at startup", () => {
     // And the workspace around it stays the brightness it was. The notice is about the
     // palette; a user who also found their whole workspace had gone dark would have no
     // sentence anywhere explaining the larger of the two changes.
-    expect(useWorkspace.getState().appearance.chromeId).toBe(PAPER_CHROME_ID);
-  });
-});
-
-/**
- * A palette read out of another terminal, and what happens to it.
- *
- * The claim these hold in place is "offered, never adopted". The colours come from a
- * file on the user's disk that they have not been asked about, so an import that also
- * *applied* it would be a workspace that changed colour because another terminal is
- * installed — which is the same shape of wrong as the fake-parity failures elsewhere:
- * something happened that nobody chose.
- */
-describe("importing a palette from another terminal", () => {
-  /** Tomorrow Night, in ANSI order — the palette the Rust fixtures also carry. */
-  const IMPORTED = [
-    "#1d1f21",
-    "#cc6666",
-    "#b5bd68",
-    "#f0c674",
-    "#81a2be",
-    "#b294bb",
-    "#8abeb7",
-    "#c5c8c6",
-    "#969896",
-    "#d54e53",
-    "#b9ca4a",
-    "#e7c547",
-    "#7aa6da",
-    "#c397d8",
-    "#70c0b1",
-    "#eaeaea",
-  ];
-
-  const ITERM2 = {
-    source: "iTerm2",
-    path: "~/Library/Preferences/com.googlecode.iterm2.plist",
-    profile: "Solarised Work",
-    colors: IMPORTED,
-  };
-
-  beforeEach(() => {
-    vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
-    // Set rather than assumed: the tests above run `loadAppearance` and leave the record
-    // holding whatever they stored, and this block's whole claim is about that field not
-    // moving.
-    useWorkspace.setState({
-      customPalettes: [],
-      appearance: {
-        ...useWorkspace.getState().appearance,
-        themeId: DEFAULT_PALETTE_ID,
-        themeSync: false,
-      },
-    });
-  });
-
-  it("an_imported_palette_registers_and_is_not_applied_until_it_is_chosen", () => {
-    expect(useWorkspace.getState().importPalette(ITERM2)).toBeNull();
-
-    const imported = allPalettes().find((p) => p.id === "imported-iterm2");
-    expect(imported).toBeDefined();
-
-    // The sixteen are the user's, exactly and in order. A prompt framework draws itself
-    // out of these, so one shifted index is a prompt in the wrong colours.
-    for (const [index, key] of ANSI_ORDER.entries()) {
-      expect(imported!.ansi[key]).toBe(IMPORTED[index]);
-    }
-
-    // Named with its source, and carrying the file as evidence — a palette claiming to
-    // be the user's own colours has to say where it read them.
-    const base = findPalette(DEFAULT_PALETTE_ID);
-    expect(imported!.name).toContain("iTerm2");
-    expect(imported!.name).toContain("Solarised Work");
-    expect(imported!.note).toContain("com.googlecode.iterm2.plist");
-    // And saying what did *not* come across: the foreground and the cursor are the
-    // base's, and the background is nobody's — it belongs to the chrome now, which is
-    // why an import can no longer bring one and there is nothing to explain away.
-    expect(imported!.foreground).toBe(base.foreground);
-    expect(imported!.cursor).toBe(base.cursor);
-    expect(imported!.note).toContain(base.name);
-    expect(imported!.note).toContain("chrome");
-
-    // The claim in the name of this test. Nothing about the workspace moved.
-    expect(useWorkspace.getState().appearance.themeId).toBe(DEFAULT_PALETTE_ID);
-    // Persisted, so the offer survives a restart rather than having to be made again.
-    expect(api.settingsSet).toHaveBeenCalledWith(
-      "customThemes",
-      expect.stringContaining("imported-iterm2"),
-    );
-    // Measurable, which is what going through the registry guarantees and what an editor
-    // opened on this palette depends on.
-    expect(paletteContrast(imported!, findChrome(GRAPHITE_CHROME_ID))).toHaveLength(17);
-  });
-
-  it("an_import_builds_on_the_default_rather_than_on_whatever_is_in_force", () => {
-    // Before the split this branched on the workspace's light or dark, because the
-    // fourteen chrome colours it borrowed had to match. It borrows two colours now and
-    // both have to be ones measured against the well, so the default is the answer under
-    // either chrome — and building on an imported palette would compound borrowed text.
-    useWorkspace.setState({
-      appearance: {
-        ...useWorkspace.getState().appearance,
-        themeId: "tervin-light",
-        chromeId: PAPER_CHROME_ID,
-      },
-    });
-
-    expect(useWorkspace.getState().importPalette(ITERM2)).toBeNull();
-
-    const imported = findPalette("imported-iterm2");
-    expect(imported.foreground).toBe(findPalette(DEFAULT_PALETTE_ID).foreground);
-    expect(imported.ansi.red).toBe("#cc6666");
-  });
-
-  it("importing_the_same_terminal_twice_replaces_it_rather_than_adding_a_second", () => {
-    useWorkspace.getState().importPalette(ITERM2);
-    const retuned = [...IMPORTED];
-    retuned[1] = "#ff5f5f";
-    useWorkspace.getState().importPalette({ ...ITERM2, colors: retuned });
-
-    // A picker holding "iTerm2 · Solarised Work" twice, one of them stale, is a list
-    // nobody can choose from.
-    expect(allPalettes().filter((p) => p.id === "imported-iterm2")).toHaveLength(1);
-    expect(findPalette("imported-iterm2").ansi.red).toBe("#ff5f5f");
-  });
-
-  it("a_palette_that_is_not_sixteen_colours_is_refused_and_nothing_is_registered", () => {
-    const problem = useWorkspace.getState().importPalette({
-      source: "Ghostty",
-      path: "~/.config/ghostty/config",
-      colors: IMPORTED.slice(0, 15),
-    });
-
-    // Fifteen is not a palette: the terminal would draw the sixteenth out of whatever is
-    // underneath, which is a colour from no terminal the user has ever used.
-    expect(problem).toContain("Ghostty");
-    expect(problem).toContain("~/.config/ghostty/config");
-    expect(paletteExists("imported-ghostty")).toBe(false);
-  });
-
-  it("a_colour_that_is_not_a_colour_is_refused_with_the_slot_it_was_going_to_fill", () => {
-    const wrong = [...IMPORTED];
-    wrong[5] = "magenta";
-
-    const problem = useWorkspace.getState().importPalette({
-      source: "Alacritty",
-      path: "~/.config/alacritty/alacritty.toml",
-      colors: wrong,
-    });
-
-    // Through the registry's own validator, so an import cannot put a value in the
-    // magenta slot that a hand-written palette would have been refused for.
-    expect(problem).toContain("ansi.magenta");
-    expect(problem).toContain("alacritty.toml");
-    expect(paletteExists("imported-alacritty")).toBe(false);
-  });
-
-  it("the_order_a_palette_arrives_in_holds_the_same_sixteen_names_the_registry_requires", () => {
-    // The seam. `ANSI_ORDER` is what an index from the host is read through and
-    // `ANSI_REQUIRED` is what validation walks; a colour in one and not the other would
-    // be either an import that cannot pass or a field nothing imports. Unchanged by the
-    // split: `session_manager::palette` only ever spoke about the sixteen.
-    expect([...ANSI_ORDER].sort()).toEqual([...ANSI_REQUIRED].sort());
+    expect(useWorkspace.getState().appearance.theme).toBe("light");
   });
 });

@@ -17,14 +17,14 @@
  * how the defect presented; the second one fails by there being nowhere for a pane to
  * point.
  *
- * Driven through the whole app rather than by rendering `ThreadPanel` and `StatusRail`
+ * Driven through the whole app rather than by rendering `ThreadPanel` and `StatusBar`
  * separately, for the reason `threadpanel.handoff.dom.test.tsx` gives: the thing under
  * test is a crossing between two surfaces, and only `App` mounts and unmounts them. A
  * test that rendered both at once would assert about a window nobody has.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
@@ -98,6 +98,23 @@ function press(label: string): void {
   fireEvent.click(found);
 }
 
+/**
+ * The pane header's agent field, which is the route out of the pane.
+ *
+ * It was the status bar's thread-state field until spec 048's phase 3 moved the pane's facts
+ * into its header; the claims below are unchanged.
+ *
+ * **It was a button beside the state and it is the state.** `RailThreadLink` drew *Open the
+ * Thread* next to a word saying what that Thread was doing, which is one fact and one
+ * control with nothing joining them; the field is the link now, and the difference between
+ * the two forms, a `<button>` against a `<span>`, is exactly whether there is somewhere
+ * to go. So this returns the element only when it can be pressed, and the tests below read
+ * an absence the same way they always did.
+ */
+function threadLink(): HTMLButtonElement | null {
+  return document.querySelector<HTMLButtonElement>('button[data-testid="pane-head-agent"]');
+}
+
 /** The store's own id for the pane this window opened. */
 function windowPane(): string {
   const s = useWorkspace.getState();
@@ -157,7 +174,10 @@ describe("crossing from the Thread to its pane", () => {
     });
 
     // The premise. This button is the one that was in the source and never on a screen.
-    expect(button("Show the pane"), "the observed session offers no route to its pane").toBeTruthy();
+    // Agents is fetched when it is opened, so its controls follow the empty fallback.
+    await waitFor(() =>
+      expect(button("Show the pane"), "the observed session offers no route to its pane").toBeTruthy(),
+    );
 
     await act(async () => press("Show the pane"));
 
@@ -204,25 +224,29 @@ describe("crossing from the Thread to its pane", () => {
 });
 
 describe("crossing from the pane to its Thread", () => {
-  it("the_rail_opens_the_thread_the_focused_pane_is_running", async () => {
+  it("the_pane_headers_agent_opens_the_thread_the_pane_is_running", async () => {
     await withObservedAgent();
     // Nothing to do first: the workspace starts on the terminal with that pane focused,
     // which is where somebody typing at an agent's prompt already is.
     expect(useWorkspace.getState().surface).toBe("terminal");
 
-    await act(async () => press("Open the Thread"));
+    const link = threadLink();
+    if (!link) throw new Error("the pane header offers no route to the pane's Thread");
+    await act(async () => fireEvent.click(link));
 
     const s = useWorkspace.getState();
     expect(s.surface).toBe("agents");
     expect(s.activeThreadId).toBe(THREAD_ID);
     // And the way back is on the surface it landed on, not on the one it left.
     expect(document.querySelector('[data-testid="thread-return"]')).toBeTruthy();
-    expect(document.querySelector('[data-testid="rail-return"]')).toBeNull();
+    expect(document.querySelector('[data-testid="bar-return"]')).toBeNull();
   });
 
   it("the_way_back_returns_to_the_pane_that_was_focused", async () => {
     const paneId = await withObservedAgent();
-    await act(async () => press("Open the Thread"));
+    const link = threadLink();
+    if (!link) throw new Error("the pane header offers no route to the pane's Thread");
+    await act(async () => fireEvent.click(link));
 
     const back = document.querySelector<HTMLButtonElement>('[data-testid="thread-return"]');
     if (!back) throw new Error("the Thread offers no way back to the pane");
@@ -234,11 +258,12 @@ describe("crossing from the pane to its Thread", () => {
   });
 
   it("a_pane_running_no_agent_offers_nothing", async () => {
-    // The ordinary case, and the one that decides whether this is a route or a fixture
-    // in the rail: a shell is what most panes are, and a control offering to open a
-    // Thread that does not exist is the silent-disabled-control defect.
+    // The ordinary case, and the one that decides whether this is a route or furniture: a
+    // shell is what most panes are, and a control offering to open a Thread that does not
+    // exist is the silent-disabled-control defect. The field is still drawn where there is
+    // a state to say; what is absent is the press.
     await mountApp();
-    expect(button("Open the Thread")).toBeNull();
+    expect(threadLink()).toBeNull();
   });
 
   it("a_thread_this_window_has_forgotten_is_not_offered_as_a_destination", async () => {
@@ -249,7 +274,7 @@ describe("crossing from the pane to its Thread", () => {
     await act(async () => {
       useWorkspace.setState({ threads: {} });
     });
-    expect(button("Open the Thread")).toBeNull();
+    expect(threadLink()).toBeNull();
     expect(useWorkspace.getState().revealPaneThread(paneId)).toBe(false);
     expect(useWorkspace.getState().surface).toBe("terminal");
   });
@@ -269,7 +294,7 @@ describe("crossing to a Thread from a surface that only holds its id", () => {
     await mountApp();
     // Somewhere that is not the Agents surface, so the crossing has something to undo.
     await act(async () => {
-      useWorkspace.getState().setSurface("ledger");
+      useWorkspace.getState().setSurface("history");
     });
 
     // The store is the only source: this Thread was never observed in this window, which
@@ -287,7 +312,7 @@ describe("crossing to a Thread from a surface that only holds its id", () => {
     // The place recorded is where the press happened and not where it landed — the load
     // sets `activeThreadId` on its way through, so a place captured afterwards would send
     // the reader back to where they already are.
-    expect(s.returnPlace?.surface).toBe("ledger");
+    expect(s.returnPlace?.surface).toBe("history");
     expect(s.returnPlace?.threadId).toBeNull();
     expect(s.returnPlace?.label).toBe("Back to the Ledger");
   });
@@ -295,7 +320,7 @@ describe("crossing to a Thread from a surface that only holds its id", () => {
   it("a_thread_the_store_will_not_answer_for_leaves_the_surface_where_it_is", async () => {
     await mountApp();
     await act(async () => {
-      useWorkspace.getState().setSurface("ledger");
+      useWorkspace.getState().setSurface("history");
     });
     vi.spyOn(api, "threadEvents").mockRejectedValue(new Error("pruned"));
 
@@ -306,7 +331,7 @@ describe("crossing to a Thread from a surface that only holds its id", () => {
 
     expect(reached).toBe(false);
     const s = useWorkspace.getState();
-    expect(s.surface).toBe("ledger");
+    expect(s.surface).toBe("history");
     expect(s.returnPlace).toBeNull();
   });
 });

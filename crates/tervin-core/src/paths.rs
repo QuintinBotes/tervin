@@ -32,6 +32,18 @@ pub fn workspace_db() -> PathBuf {
     data_dir().join("workspace.sqlite3")
 }
 
+/// The board's database: Specs, Tasks, Roles, verdicts and gate requests.
+///
+/// A second file rather than a second set of tables in [`workspace_db`], and
+/// `tervin-work`'s `store.rs` opens with the argument. The mechanical half is
+/// `PRAGMA user_version`, which is one number per database: two crates migrating one
+/// file would each stamp it with their own schema version and each refuse the other's.
+/// The product half is the ledger, which lives in the file above under append-only
+/// triggers while the board's rows are edited constantly.
+pub fn board_db() -> PathBuf {
+    data_dir().join("board.sqlite3")
+}
+
 /// Generated shell-integration scripts.
 pub fn shell_dir() -> PathBuf {
     config_dir().join("shell")
@@ -187,29 +199,410 @@ pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
 /// server, which is where a server's API token ends up. The mode is set explicitly
 /// rather than left to the process umask, which on a default macOS or Linux install
 /// leaves a new file readable by every other account on the machine.
+///
+/// The old contents or the new are on disk at every instant, never an empty file: the
+/// bytes go to a temporary file beside the target, are synced, and are renamed over
+/// it. Truncating in place lost a hand-written `env` block to a crash or a full disk
+/// between the truncate and the write, and let a watcher read the file half-written.
 pub fn write_private(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        // `mode` applies only when this call creates the file, so a new file is never
-        // briefly wider than 0o600. `set_permissions` afterwards is what narrows a
-        // file that already exists — including one written before this function did.
+        use std::os::unix::fs::OpenOptionsExt;
+        // A file someone keeps as a link into their dotfiles stays a link: the rename
+        // lands on what it points at. A path that does not exist yet is used as given.
+        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        // A fresh UUID per write, so two writers in one process never share a name (spec
+        // 008, A3 as decided): a file found at it is another writer's, never a leftover.
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(
+            ".tmp-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let temp = path.with_file_name(name);
+
+        // `create_new`, so a file is never opened through a link left at this name, and
+        // `mode` on creation, so it is never briefly wider than 0o600. A file already there
+        // is an error and is not removed. A write that crashed leaves its temporary file,
+        // mode 0600 and never read.
         let mut file = std::fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
-            .open(path)?;
-        file.write_all(contents.as_ref())?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-        Ok(())
+            .open(&temp)?;
+        let written = file
+            .write_all(contents.as_ref())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| std::fs::rename(&temp, &path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&temp);
+        }
+        written
     }
     #[cfg(not(unix))]
     {
         std::fs::write(path, contents)
     }
 }
+
+/// [`write_private`] for a file only Tervin writes, under `base`: a symbolic link at `path`,
+/// or at any directory between `base` and it, is refused rather than followed, and a missing
+/// directory there is made one only its owner can enter.
+///
+/// [`write_private`] keeps a link somebody keeps into their dotfiles and writes to what it
+/// names, which is right for `agents.toml` and wrong for a file whose name is all Tervin
+/// knows of it: there a link sends the write to a file Tervin did not create (spec 008, wave 1
+/// code review, finding 3). `base` itself is trusted, as the configuration directory is,
+/// wherever the person keeps it.
+///
+/// Each directory below `base` is opened by descriptor with `O_NOFOLLOW`, so a link swapped
+/// in after a look is refused by the open rather than followed. The file is created
+/// exclusively beside its destination and renamed over it through that descriptor, and the
+/// directory is synced, so the rename is on disk when this returns. A link put at the
+/// destination between the look and the rename is replaced by the rename, never written
+/// through.
+pub fn write_private_within(
+    base: &Path,
+    path: &Path,
+    contents: impl AsRef<[u8]>,
+) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+        let names = names_below(base, path)?;
+        let Some((name, between)) = names.split_last() else {
+            return Err(invalid(format!("{} names no file", path.display())));
+        };
+        std::fs::create_dir_all(base)?;
+        let dir = open_below(base, between, true)?;
+        let name_c = c_name(name)?;
+        let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+        // SAFETY: `dir` is open, `name_c` outlives the call, and `stat` has room for one.
+        let found = retrying(|| unsafe {
+            libc::fstatat(
+                dir.as_raw_fd(),
+                name_c.as_ptr(),
+                stat.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        });
+        // SAFETY: `fstatat` returned 0, so it wrote the whole `stat`.
+        if found.is_ok() && unsafe { stat.assume_init() }.st_mode & libc::S_IFMT == libc::S_IFLNK {
+            return Err(refused_link(path));
+        }
+        // A fresh UUID per write, as `write_private` names its temporary file.
+        let mut temp = name.to_os_string();
+        temp.push(format!(
+            ".tmp-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let temp = c_name(&temp)?;
+        // SAFETY: `dir` is open, `temp` outlives the call, and `O_CREAT` reads the mode.
+        let fd = retrying(|| unsafe {
+            libc::openat(
+                dir.as_raw_fd(),
+                temp.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600 as libc::c_uint,
+            )
+        })?;
+        // SAFETY: `fd` was returned by the `openat` above and nothing else owns it.
+        let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+        let written = file
+            .write_all(contents.as_ref())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| {
+                // SAFETY: `dir` is open and both names outlive the call.
+                retrying(|| unsafe {
+                    libc::renameat(
+                        dir.as_raw_fd(),
+                        temp.as_ptr(),
+                        dir.as_raw_fd(),
+                        name_c.as_ptr(),
+                    )
+                })
+                .map(drop)
+            });
+        if written.is_err() {
+            // SAFETY: as for the rename. A failure leaves a private temporary file behind,
+            // which no reader takes for the file itself.
+            let _ = retrying(|| unsafe { libc::unlinkat(dir.as_raw_fd(), temp.as_ptr(), 0) });
+        }
+        written?;
+        std::fs::File::from(dir).sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = base;
+        write_private(path, contents)
+    }
+}
+
+/// A directory only Tervin writes, under a trusted `base`, held open by descriptor: `base` is
+/// opened as [`write_private_within`] opens it and each directory below it with `O_NOFOLLOW`
+/// and `O_DIRECTORY`, so a symbolic link at any of them is refused rather than followed. Every
+/// read, listing and removal is then made relative to that descriptor, so what the path names
+/// afterwards changes nothing (wave 1 code review round 2, N2: [`open_not_following`] alone
+/// refuses a link only at the file's own name).
+#[cfg(unix)]
+pub struct CheckedDir {
+    fd: std::os::fd::OwnedFd,
+    path: PathBuf,
+}
+
+#[cfg(unix)]
+impl CheckedDir {
+    /// `NotFound` when `dir` or a directory above it is missing: nothing is made.
+    pub fn open(base: &Path, dir: &Path) -> std::io::Result<Self> {
+        Ok(Self {
+            fd: open_below(base, &names_below(base, dir)?, false)?,
+            path: dir.to_path_buf(),
+        })
+    }
+
+    /// `name` in it, opened for reading, refusing a symbolic link rather than reading what it
+    /// names. Without blocking, so a FIFO put at the name is opened and can then be refused
+    /// as not a regular file rather than waited on for a writer that never comes; a regular
+    /// file reads the same either way.
+    pub fn open_file(&self, name: &std::ffi::OsStr) -> std::io::Result<std::fs::File> {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        let c = c_name(name)?;
+        // SAFETY: `self.fd` is open and `c` is a NUL-terminated string that outlives the call.
+        let fd = retrying(|| unsafe {
+            libc::openat(
+                self.fd.as_raw_fd(),
+                c.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            )
+        })
+        .map_err(|e| link_or(&self.path.join(name), e))?;
+        // SAFETY: `fd` was returned by the `openat` above and nothing else owns it.
+        Ok(std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+    }
+
+    /// Remove `name` from it, a link itself rather than what it names, and sync the directory
+    /// so the removal is on disk when this returns.
+    pub fn remove(&self, name: &std::ffi::OsStr) -> std::io::Result<()> {
+        use std::os::fd::AsRawFd;
+        let c = c_name(name)?;
+        // SAFETY: `self.fd` is open and `c` outlives the call.
+        retrying(|| unsafe { libc::unlinkat(self.fd.as_raw_fd(), c.as_ptr(), 0) })?;
+        // SAFETY: `self.fd` is an open descriptor.
+        retrying(|| unsafe { libc::fsync(self.fd.as_raw_fd()) }).map(drop)
+    }
+
+    /// Every name in it but `.` and `..`.
+    pub fn names(&self) -> std::io::Result<Vec<std::ffi::OsString>> {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        // `.` opened again, so the listing moves an offset of its own and not this one's.
+        // SAFETY: `self.fd` is open and the name is a NUL-terminated literal.
+        let fd = retrying(|| unsafe {
+            libc::openat(
+                self.fd.as_raw_fd(),
+                c".".as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+            )
+        })?;
+        // SAFETY: `fd` is open, and `fdopendir` takes it on success; `closedir` closes it.
+        let stream = unsafe { libc::fdopendir(fd) };
+        if stream.is_null() {
+            let error = std::io::Error::last_os_error();
+            // SAFETY: `fdopendir` failed, so `fd` is still this function's to close.
+            unsafe { libc::close(fd) };
+            return Err(error);
+        }
+        let mut names = Vec::new();
+        let listed = loop {
+            // `readdir` answers null both at the end and on an error, and only `errno` tells
+            // them apart; an error read as the end would list a directory short.
+            clear_errno();
+            // SAFETY: `stream` is open until the `closedir` below.
+            let entry = unsafe { libc::readdir(stream) };
+            if entry.is_null() {
+                let error = std::io::Error::last_os_error();
+                break match error.raw_os_error() {
+                    Some(0) => Ok(names),
+                    _ => Err(error),
+                };
+            }
+            // SAFETY: `entry` is valid until the next `readdir`, and its name NUL-terminated.
+            let name = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) };
+            let name = std::ffi::OsStr::from_bytes(name.to_bytes());
+            if name != "." && name != ".." {
+                names.push(name.to_os_string());
+            }
+        };
+        // SAFETY: `stream` came from `fdopendir` and is closed once.
+        unsafe { libc::closedir(stream) };
+        listed
+    }
+}
+
+/// The plain names of `path` below `base`, one per directory a confined operation opens: a
+/// `..`, a `.` or a root among them is refused rather than resolved.
+#[cfg(unix)]
+fn names_below<'a>(base: &Path, path: &'a Path) -> std::io::Result<Vec<&'a std::ffi::OsStr>> {
+    path.strip_prefix(base)
+        .map_err(|_| {
+            invalid(format!(
+                "{} is not under {}",
+                path.display(),
+                base.display()
+            ))
+        })?
+        .components()
+        .map(|part| match part {
+            std::path::Component::Normal(name) => Ok(name),
+            _ => Err(invalid(format!("{} is not a plain path", path.display()))),
+        })
+        .collect()
+}
+
+/// `base` opened as given, then each of `between` below it with `O_NOFOLLOW`, so a link at any
+/// of them is refused by the open rather than followed. `create` makes a missing one only its
+/// owner can enter, and sets that mode on each.
+#[cfg(unix)]
+fn open_below(
+    base: &Path,
+    between: &[&std::ffi::OsStr],
+    create: bool,
+) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::AsRawFd;
+    let mut dir = open_dir_at(libc::AT_FDCWD, &c_name(base.as_os_str())?, true)?;
+    let mut at = base.to_path_buf();
+    for part in between {
+        at.push(part);
+        let part = c_name(part)?;
+        if create {
+            // SAFETY: `dir` is open and `part` is a NUL-terminated string that outlives it.
+            if let Err(e) =
+                retrying(|| unsafe { libc::mkdirat(dir.as_raw_fd(), part.as_ptr(), 0o700) })
+            {
+                if e.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(e);
+                }
+            }
+        }
+        dir = open_dir_at(dir.as_raw_fd(), &part, false).map_err(|e| link_or(&at, e))?;
+        if create {
+            // As `create_private_dir`: the mode is the directory's whole protection.
+            // SAFETY: `dir` is an open descriptor.
+            retrying(|| unsafe { libc::fchmod(dir.as_raw_fd(), 0o700) })?;
+        }
+    }
+    Ok(dir)
+}
+
+#[cfg(unix)]
+fn open_dir_at(
+    at: libc::c_int,
+    name: &std::ffi::CStr,
+    follow: bool,
+) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC;
+    let flags = if follow {
+        flags
+    } else {
+        flags | libc::O_NOFOLLOW
+    };
+    // SAFETY: `at` is an open descriptor or `AT_FDCWD`, and `name` is a NUL-terminated string
+    // that outlives the call.
+    let fd = retrying(|| unsafe { libc::openat(at, name.as_ptr(), flags) })?;
+    // SAFETY: `fd` was returned by the `openat` above and nothing else owns it.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+#[cfg(unix)]
+fn c_name(name: &std::ffi::OsStr) -> std::io::Result<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(name.as_bytes()).map_err(|e| invalid(e.to_string()))
+}
+
+#[cfg(unix)]
+fn invalid(why: String) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, why)
+}
+
+#[cfg(unix)]
+fn clear_errno() {
+    // SAFETY: each returns this thread's `errno`, which is always writable.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    unsafe {
+        *libc::__errno_location() = 0
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    unsafe {
+        *libc::__error() = 0
+    };
+}
+
+/// Open a file only Tervin writes for reading, refusing a symbolic link rather than reading
+/// the file it names.
+pub fn open_not_following(path: &Path) -> std::io::Result<std::fs::File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)
+            .map_err(|e| link_or(path, e))
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::File::open(path)
+    }
+}
+
+fn refused_link(path: &Path) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!(
+            "{} is a symbolic link, and Tervin does not follow one to a file only it writes",
+            path.display()
+        ),
+    )
+}
+
+/// `error`, or the refusal when what failed to open is a link: the open's own `ELOOP` says
+/// "too many levels of symbolic links", which is true and is not the reason.
+fn link_or(path: &Path, error: std::io::Error) -> std::io::Error {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => refused_link(path),
+        _ => error,
+    }
+}
+
+/// Run a raw call again for as long as a signal is what stopped it, up to
+/// [`MAX_INTERRUPTIONS`] times: none of these calls restarts itself, and the one a signal
+/// lands on ordinarily succeeds the next time.
+#[cfg(unix)]
+fn retrying(mut call: impl FnMut() -> libc::c_int) -> std::io::Result<libc::c_int> {
+    let mut interrupted = 0;
+    loop {
+        let answer = call();
+        if answer != -1 {
+            return Ok(answer);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted || interrupted == MAX_INTERRUPTIONS {
+            return Err(error);
+        }
+        interrupted += 1;
+    }
+}
+
+/// A hundred signals in a row is something delivering them without pause, and a write
+/// waiting on that would hang its caller with nothing said; the interruption is the answer.
+/// The same bound as `tervin-app`'s confined saves.
+#[cfg(unix)]
+const MAX_INTERRUPTIONS: u32 = 100;
 
 /// Shorten a path for display by replacing the home prefix with `~`.
 ///
@@ -459,6 +852,235 @@ mod tests {
             0,
             "a world-readable file must not stay that way"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_private_file_is_replaced_whole_and_never_emptied_in_place() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = scratch();
+        let path = dir.join("agents.toml");
+        std::fs::write(&path, "old").expect("write failed");
+        let before = std::fs::metadata(&path).expect("stat failed").ino();
+
+        write_private(&path, "new").expect("write failed");
+
+        assert_eq!(std::fs::read_to_string(&path).expect("read failed"), "new");
+        // A different file under the same name is what a rename leaves. The same one
+        // would mean it was truncated and rewritten, which is the window a crash, a
+        // full disk or a watcher falls into.
+        assert_ne!(
+            std::fs::metadata(&path).expect("stat failed").ino(),
+            before,
+            "the file was rewritten in place"
+        );
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read_dir failed")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("agents.toml")]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_private_file_kept_as_a_link_stays_a_link_and_a_link_at_the_temporary_name_is_not_followed()
+    {
+        let dir = scratch();
+        let real = dir.join("dotfiles-agents.toml");
+        let path = dir.join("agents.toml");
+        std::fs::write(&real, "old").expect("write failed");
+        std::os::unix::fs::symlink(&real, &path).expect("symlink failed");
+
+        // Something left at the name the temporary file took before it carried a UUID,
+        // pointing elsewhere. The writer never opens that name, and never removes it.
+        let victim = dir.join("victim");
+        std::fs::write(&victim, "untouched").expect("write failed");
+        let temp = dir.join(format!("dotfiles-agents.toml.tmp-{}", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &temp).expect("symlink failed");
+
+        write_private(&path, "new").expect("write failed");
+        assert!(
+            std::fs::symlink_metadata(&temp)
+                .expect("the link at the old temporary name was removed")
+                .file_type()
+                .is_symlink(),
+            "a file another writer may own was removed"
+        );
+
+        assert!(
+            std::fs::symlink_metadata(&path)
+                .expect("stat failed")
+                .file_type()
+                .is_symlink(),
+            "the link into someone's dotfiles was replaced by a file"
+        );
+        assert_eq!(std::fs::read_to_string(&real).expect("read failed"), "new");
+        assert_eq!(
+            std::fs::read_to_string(&victim).expect("read failed"),
+            "untouched",
+            "the write went through a link left at the temporary name"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_confined_write_follows_no_link_below_its_base_and_a_confined_read_follows_none() {
+        // Wave 1 code review, round 1, finding 3. `base` stands for `config_dir()`; each
+        // link points at a file or directory outside it that holds something of its own.
+        let dir = scratch();
+        let base = dir.join("config");
+        let outside = dir.join("owner");
+        std::fs::create_dir_all(&base).expect("mkdir failed");
+        std::fs::create_dir_all(&outside).expect("mkdir failed");
+        let notes = outside.join("notes.toml");
+        std::fs::write(&notes, "kept = true\n").expect("write failed");
+
+        // A link at the destination.
+        let file = base.join("isolation.toml");
+        std::os::unix::fs::symlink(&notes, &file).expect("symlink failed");
+        let refused = write_private_within(&base, &file, "written = true\n")
+            .expect_err("a write went through a link at its destination");
+        assert!(refused.to_string().contains("symbolic link"), "{refused}");
+        assert!(
+            open_not_following(&file).is_err(),
+            "a read followed the link"
+        );
+
+        // A link at a directory between the base and the file.
+        let linked = base.join("containers");
+        std::os::unix::fs::symlink(&outside, &linked).expect("symlink failed");
+        let refused = write_private_within(&base, &linked.join("t.r.toml"), "written = true\n")
+            .expect_err("a write went through a linked directory");
+        assert!(refused.to_string().contains("symbolic link"), "{refused}");
+
+        assert_eq!(
+            std::fs::read_to_string(&notes).expect("read failed"),
+            "kept = true\n",
+            "the file a link named was changed"
+        );
+        let mut beside: Vec<_> = std::fs::read_dir(&outside)
+            .expect("read_dir failed")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        beside.sort();
+        assert_eq!(beside, vec![std::ffi::OsString::from("notes.toml")]);
+        assert!(std::fs::symlink_metadata(&file)
+            .expect("stat failed")
+            .file_type()
+            .is_symlink());
+
+        // Without links, a missing directory is made private and the file is written whole.
+        let fresh = base.join("records").join("t.r.toml");
+        write_private_within(&base, &fresh, "written = true\n").expect("write failed");
+        assert_eq!(
+            std::io::read_to_string(open_not_following(&fresh).expect("open failed"))
+                .expect("read failed"),
+            "written = true\n"
+        );
+        assert_eq!(mode_of(&fresh) & 0o077, 0);
+        assert_eq!(mode_of(&base.join("records")) & 0o777, 0o700);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_checked_directory_is_opened_through_no_link_and_reads_lists_and_removes_inside_itself() {
+        // Wave 1 code review round 2, N2. `base` stands for `config_dir()`, `owner` for a
+        // directory of someone's own outside it holding a file by the name Tervin would use.
+        let dir = scratch();
+        let (base, owner) = (dir.join("config"), dir.join("owner"));
+        std::fs::create_dir_all(base.join("real")).expect("mkdir failed");
+        std::fs::create_dir_all(owner.join("nested")).expect("mkdir failed");
+        std::fs::write(owner.join("t.r.toml"), "theirs\n").expect("write failed");
+        std::fs::write(owner.join("nested/t.r.toml"), "theirs\n").expect("write failed");
+
+        // A link at the directory, and at a directory above it.
+        std::os::unix::fs::symlink(&owner, base.join("containers")).expect("symlink failed");
+        for linked in [base.join("containers"), base.join("containers/nested")] {
+            let refused = CheckedDir::open(&base, &linked)
+                .err()
+                .unwrap_or_else(|| panic!("{} was opened through a link", linked.display()));
+            assert!(refused.to_string().contains("symbolic link"), "{refused}");
+        }
+        assert!(matches!(
+            CheckedDir::open(&base, &base.join("absent")).map(drop),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound
+        ));
+
+        // Opened, then its path moved and replaced by a link: what is done is done inside the
+        // directory that was opened, and a link in it is neither read nor followed on removal.
+        let real = base.join("real");
+        std::fs::write(real.join("a.toml"), "ours\n").expect("write failed");
+        std::os::unix::fs::symlink(owner.join("t.r.toml"), real.join("t.r.toml"))
+            .expect("symlink failed");
+        let checked = CheckedDir::open(&base, &real).expect("open failed");
+        std::fs::rename(&real, base.join("moved")).expect("rename failed");
+        std::os::unix::fs::symlink(&owner, &real).expect("symlink failed");
+        let mut names = checked.names().expect("list failed");
+        names.sort();
+        assert_eq!(names, ["a.toml", "t.r.toml"].map(std::ffi::OsString::from));
+        assert_eq!(
+            std::io::read_to_string(checked.open_file("a.toml".as_ref()).expect("open failed"))
+                .expect("read failed"),
+            "ours\n"
+        );
+        let refused = checked
+            .open_file("t.r.toml".as_ref())
+            .expect_err("a link was read");
+        assert!(refused.to_string().contains("symbolic link"), "{refused}");
+        checked.remove("t.r.toml".as_ref()).expect("remove failed");
+        assert!(!base.join("moved/t.r.toml").exists());
+        assert_eq!(
+            std::fs::read_to_string(owner.join("t.r.toml")).expect("read failed"),
+            "theirs\n"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn two_private_writes_in_one_process_never_take_each_others_temporary_file() {
+        // Spec 008, A3 as decided: one writer used to find the other's temporary file at
+        // the pid-only name, remove it as a dead process's leftover and rename over it,
+        // so a reader could see half a file and a writer could report a rename that
+        // failed. Large enough that a write is still in progress when the other starts.
+        const SIZE: usize = 256 * 1024;
+        let dir = scratch();
+        let path = dir.join("isolation.toml");
+        write_private(&path, vec![b'a'; SIZE]).expect("write failed");
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writers: Vec<_> = (*b"ab")
+            .into_iter()
+            .map(|byte| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..200 {
+                        write_private(&path, vec![byte; SIZE]).expect("a write failed");
+                    }
+                })
+            })
+            .collect();
+        let reader = {
+            let (path, stop) = (path.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    let read = std::fs::read(&path).expect("read failed");
+                    assert_eq!(read.len(), SIZE, "a reader saw a partial file");
+                    assert!(
+                        read.iter().all(|b| *b == read[0]),
+                        "a reader saw two writes in one file"
+                    );
+                }
+            })
+        };
+        for writer in writers {
+            writer.join().expect("a writer failed");
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        reader.join().expect("the reader failed");
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read_dir failed")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("isolation.toml")]);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

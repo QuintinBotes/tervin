@@ -119,6 +119,29 @@ pub const GENERIC_AGENTS: [GenericAgent; 4] = [
     },
 ];
 
+/// The program name of every agent Tervin knows, built from the lists that name them.
+///
+/// For telling a saved pane that can start an agent (#434), so one missing here is one a
+/// restore runs: `every_adapter_that_starts_a_program_is_in_the_list` holds it whole.
+pub fn agent_programs() -> Vec<String> {
+    let mut programs: Vec<String> = GENERIC_AGENTS
+        .iter()
+        .map(|agent| agent.binary.to_string())
+        .chain(known_acp_agents().into_iter().map(|spec| spec.binary))
+        .chain([
+            "claude".to_string(),
+            crate::claude::default_binary(),
+            crate::codex::runtime::DEFAULT_BINARY.to_string(),
+            crate::muse::BINARY.to_string(),
+        ])
+        // `TERVIN_CLAUDE_BINARY` can be a whole path, and a saved program is told by its name.
+        .map(|program| program.rsplit('/').next().unwrap_or_default().to_string())
+        .collect();
+    programs.sort();
+    programs.dedup();
+    programs
+}
+
 /// Adapters and discovery.
 pub struct RuntimeRegistry {
     runtimes: Vec<Arc<dyn AgentRuntime>>,
@@ -138,10 +161,12 @@ impl RuntimeRegistry {
             None => ClaudeCodeRuntime::new(),
         }));
 
-        // Codex takes no arbiter, for the same reason a model endpoint does not: there is
-        // nothing to gate. `codex exec` never asks permission, so handing it an arbiter
-        // would imply a decision that never happens.
-        runtimes.push(Arc::new(crate::codex::CodexRuntime::new()));
+        // Codex's app-server asks before running a command its sandbox would block, and
+        // Tervin Rules answer, through a person. `exec`, its fallback, never asks.
+        runtimes.push(Arc::new(match arbiter.clone() {
+            Some(a) => crate::codex::CodexRuntime::new().with_arbiter(a),
+            None => crate::codex::CodexRuntime::new(),
+        }));
 
         for spec in known_acp_agents() {
             runtimes.push(Arc::new(match arbiter.clone() {
@@ -349,6 +374,9 @@ pub async fn discover_snapshot(adapters: Vec<Arc<dyn AgentRuntime>>) -> Vec<Disc
 /// Discover a generic agent by looking for its binary.
 pub async fn discover_generic(agent: GenericAgent) -> Discovery {
     let located = crate::path::locate(agent.binary);
+    // Found is all this establishes: nothing here runs the binary.
+    let presence = crate::runtime::Presence::from(&located);
+    let checked_at = crate::runtime::checked_now();
     let path = located.path().map(|p| p.display().to_string());
     let available = path.is_some();
 
@@ -361,6 +389,8 @@ pub async fn discover_generic(agent: GenericAgent) -> Discovery {
     }
 
     Discovery {
+        presence,
+        checked_at,
         runtime_id: agent.runtime_id.to_string(),
         display_name: agent.display_name.to_string(),
         available,
@@ -370,6 +400,7 @@ pub async fn discover_generic(agent: GenericAgent) -> Discovery {
         path,
         notes,
         capabilities: Capabilities::generic_terminal(),
+        endpoint: None,
     }
 }
 
@@ -545,6 +576,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_adapter_that_starts_a_program_is_in_the_list() {
+        let programs = agent_programs();
+        for adapter in RuntimeRegistry::new(None).adapters() {
+            let id = adapter.runtime_id().to_string();
+            let program = match id.as_str() {
+                "claude-code" => "claude".to_string(),
+                "codex" => "codex".to_string(),
+                "muse" => "muse".to_string(),
+                _ if known_local_endpoints().iter().any(|e| e.runtime_id == id) => continue,
+                _ => known_acp_agents()
+                    .into_iter()
+                    .find(|spec| spec.runtime_id == id)
+                    .map(|spec| spec.binary)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "`{id}` is a new adapter: name the program it starts in \
+                             `agent_programs` and here, or a restore will run it"
+                        )
+                    }),
+            };
+            assert!(programs.contains(&program), "{program} is not listed");
+        }
+    }
+
     /// The guard, driven rather than reasoned about. An adapter registered under an id
     /// [`GENERIC_AGENTS`] also holds is the shape of the Codex defect, and what has to
     /// survive it is not just the count: the surviving row must be the *adapter's*, or
@@ -579,6 +635,90 @@ mod tests {
              runs as a pane with no structured events"
         );
         assert_eq!(rows[0].display_name, "Aider over ACP");
+    }
+
+    #[tokio::test]
+    async fn every_discovery_says_when_it_was_checked_and_which_of_three_answers_it_is() {
+        use crate::runtime::Presence;
+        // `checked_at` is written to the second, so the lower bound is too.
+        let before = chrono::DateTime::from_timestamp(chrono::Utc::now().timestamp(), 0).unwrap();
+        let mut rows = RuntimeRegistry::new(None).discover_all().await;
+        let missing = discover_generic(GenericAgent {
+            runtime_id: "missing-agent",
+            display_name: "Missing agent",
+            binary: "/nonexistent/tervin-missing-agent",
+            note: "fixture",
+        })
+        .await;
+        rows.push(missing.clone());
+        let after = chrono::Utc::now();
+        for row in &rows {
+            let at = chrono::DateTime::parse_from_rfc3339(&row.checked_at)
+                .unwrap_or_else(|e| {
+                    panic!(
+                        "{}: {:?} is not RFC 3339: {e}",
+                        row.runtime_id, row.checked_at
+                    )
+                })
+                .with_timezone(&chrono::Utc);
+            assert!(row.checked_at.ends_with('Z'), "{}: not UTC", row.runtime_id);
+            assert!(
+                before <= at && at <= after,
+                "{}: checked at {at}, outside the pass from {before} to {after}",
+                row.runtime_id
+            );
+            // A binary's path is a resolved one; an endpoint's is the address it named.
+            if row.capabilities.tier != Tier::Conversational && row.path.is_some() {
+                assert_eq!(row.presence, Presence::Observed, "{}", row.runtime_id);
+            }
+        }
+        assert_eq!(missing.presence, Presence::Absent);
+    }
+
+    #[tokio::test]
+    async fn an_available_row_is_always_found() {
+        let mut rows = RuntimeRegistry::new(None).discover_all().await;
+        rows.push(discover_generic(GENERIC_AGENTS[0]).await);
+        for row in rows {
+            if row.available {
+                assert_eq!(
+                    row.presence,
+                    crate::runtime::Presence::Observed,
+                    "{} is ready and not found",
+                    row.runtime_id
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_generic_agent_whose_interpreter_is_missing_is_found_and_never_said_to_have_answered()
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("aider");
+        std::fs::write(&script, "#!/nonexistent/interpreter\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // `GenericAgent` holds static strings, as the shipped table does.
+        let binary: &'static str = Box::leak(script.display().to_string().into_boxed_str());
+        let row = discover_generic(GenericAgent {
+            runtime_id: "aider",
+            display_name: "Aider",
+            binary,
+            note: "fixture",
+        })
+        .await;
+        // Found: it is on disk and executable. Nothing ran it, so nothing says it answered.
+        assert_eq!(row.presence, crate::runtime::Presence::Observed);
+        for line in row.notes.iter().chain([&row.display_name]) {
+            let line = line.to_lowercase();
+            assert!(
+                !line.contains("answered")
+                    && !line.contains("replied")
+                    && !line.contains("responded"),
+                "a binary nothing ran was said to have answered: {line}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -758,6 +898,24 @@ mod tests {
             registry.tier_for("local-helper-acp"),
             Some(Tier::Structured)
         );
+    }
+
+    /// #274: `rules-engine` knows no runtime, so its list of agent CLIs is its own, and this is
+    /// what stops a generic or ACP agent added here from being started unasked.
+    #[test]
+    fn starting_any_agent_named_here_is_asked_about() {
+        let mut binaries: Vec<String> = GENERIC_AGENTS.iter().map(|a| a.binary.into()).collect();
+        binaries.extend(known_acp_agents().into_iter().map(|a| a.binary));
+        binaries.extend(["claude", "codex", crate::muse::BINARY].map(String::from));
+        for binary in binaries {
+            assert_eq!(
+                rules_engine::classify(&binary, "/tmp")
+                    .matched_rule
+                    .as_deref(),
+                Some("agent.start"),
+                "name `{binary}` in `AGENT_CLIS`, in rules-engine's classify.rs"
+            );
+        }
     }
 
     #[test]

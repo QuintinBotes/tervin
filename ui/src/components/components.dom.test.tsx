@@ -10,9 +10,9 @@
  *
  * The two halves catch different things. A stylesheet rule for a component nothing
  * renders is dead code that reads as a system; a component that renders differently
- * under two chromes is the failure Paper Chrome is built to prevent — *a component never
+ * under two of them is the failure Paper Chrome is built to prevent: *a component never
  * branches on theme, only tokens do.* So the markup under one chrome is compared against
- * the markup under the other, character for character, and a `chromeId` reaching a `? :`
+ * the markup under the other, character for character, and a theme reaching a `? :`
  * anywhere in a component fails here rather than in a screenshot nobody takes.
  *
  * Two regions are cut out of that comparison and both are in Settings → Appearance, which
@@ -24,8 +24,8 @@
  *
  * **The real components, with the real store.** Nothing here is a fixture standing in
  * for a surface: `ApprovalSheet`, `ContextInspector`, `CommandPalette` and
- * `SettingsPanel` are the shipped modules, seeded through `useWorkspace` exactly as the
- * app seeds them, and the chrome is applied with `applyChrome` — the same call `App`
+ * `SettingsSurface` are the shipped modules, seeded through `useWorkspace` exactly as the
+ * app seeds them, and the theme is applied with `applyTheme`, the same call `App`
  * makes in its own effect.
  *
  * **What this cannot say.** jsdom lays nothing out and resolves no `var()`, so "the
@@ -38,12 +38,15 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
-import { CHROMES, applyChrome } from "../design/themes";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView, applyTheme, type Theme } from "../lib/store";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
-import { CommandPalette } from "./CommandPalette";
-import { SettingsPanel } from "./SettingsPanel";
+import { PasteHistory } from "./PasteHistory";
+import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
+import { terminalSurface } from "../design/themes";
+
+/** The two themes a window is drawn in. System resolves to one of them. */
+const THEMES: Theme[] = ["dark", "light"];
 
 /**
  * A command naming a secret rather than carrying one.
@@ -127,7 +130,6 @@ function seed(): void {
     inspectorForceClosed: false,
     inspectorPin: null,
     paletteOpen: true,
-    settingsOpen: true,
     gitStatus: {
       branch: "main",
       upstream: null,
@@ -165,34 +167,34 @@ afterEach(() => {
 });
 
 /**
- * Render every surface in this file's scope under one chrome, into one container.
+ * Render every surface in this file's scope under one theme, into one container.
  *
- * Both halves of what "under a chrome" means, because the app has both: `applyChrome`
- * writes the tokens on the document root, and `appearance.chromeId` is the record the
- * picker reports from. Writing only the first would leave Settings saying the workspace
- * was in the other chrome while the tokens said otherwise, which is a state the product
- * cannot be in — `App` derives the call from the record.
+ * Both halves of what "under a theme" means, because the app has both: `applyTheme`
+ * writes the root's classes, and `appearance.theme` is the record Settings reports from.
+ * Writing only the first would leave Settings naming the other theme while the root said
+ * otherwise, which is a state the product cannot be in: `App` derives the call from the
+ * record.
  */
-function renderAll(chromeId: string) {
-  applyChrome(CHROMES.find((c) => c.id === chromeId)!);
-  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, chromeId } });
+function renderAll(theme: Theme) {
+  const appearance = { ...DEFAULT_APPEARANCE, theme };
+  applyTheme(appearance, null);
+  useWorkspace.setState({ appearance });
   return render(
     <>
       <ApprovalSheet />
       <ContextInspector />
-      {/* The palette's one prop is what its "New pane" row runs, which nothing here
-          presses: these claims are about the row's geometry and about what the list
-          draws, not about opening a pane. A callback rather than a stub of the thing
-          under test — the palette itself is the shipped module. */}
-      <CommandPalette onNewPane={() => {}} />
-      <SettingsPanel />
+      {/* The picker whose list empties when a query matches nothing, which is how the
+          empty state below is reached. The command palette stood here until spec 048
+          phase 2 moved it to the stock dialog and out of this vocabulary. */}
+      <PasteHistory />
+      <SettingsSurface />
     </>,
   );
 }
 
-/** The well a chrome paints, as its `ChromeTheme` declares it. */
-function well(chromeId: string): string {
-  return CHROMES.find((c) => c.id === chromeId)!.tokens.well;
+/** The terminal surface a theme paints, as `TERMINAL_SURFACES` names it. */
+function well(theme: Theme): string {
+  return terminalSurface(theme === "dark").background;
 }
 
 /** A hex colour in the form jsdom serialises an inline `background` back out as. */
@@ -216,8 +218,8 @@ function palettePreviews(container: HTMLElement): HTMLElement[] {
  * the chrome, which is the distinction Paper Chrome's rule actually draws:
  *
  *  - The chrome picker. Saying which chrome is in force is the whole reason it exists,
- *    and its swatches draw both chromes' colours whichever one is on, so the swatch is
- *    the same markup either way and only `aria-pressed` moves.
+ *    and its swatches draw every chrome's colours whichever one is on, so the swatch is
+ *    the same markup whichever is on and only `aria-pressed` moves.
  *  - The terminal-palette previews, which spec 20.4 deliberately draws on the *real*
  *    well: a palette shown on a surface the terminal never has is a preview of something
  *    the user will not get, and the four light palettes' problem is only visible on the
@@ -232,9 +234,34 @@ function palettePreviews(container: HTMLElement): HTMLElement[] {
  */
 function comparable(container: HTMLElement): string {
   const clone = container.cloneNode(true) as HTMLElement;
-  for (const el of clone.querySelectorAll('[data-testid^="chrome-"]')) el.remove();
+  // The Theme row's segments: which one is pressed is the theme in force, by design.
+  for (const el of clone.querySelectorAll('[data-testid="settings-theme"]')) el.remove();
   for (const el of palettePreviews(clone)) el.remove();
-  return clone.innerHTML;
+  return canonicalIds(clone.innerHTML);
+}
+
+/**
+ * React's generated ids, renumbered from zero, so two renderings can be compared at all.
+ *
+ * `useId` counts up across every root in the process rather than restarting per render,
+ * so the second mounting of an identical tree gets `_r_45_` where the first got `_r_35_`.
+ * Nothing about that is a component branching on the chrome, which is what this file
+ * exists to catch, and leaving it in makes every comparison here fail the moment any
+ * component in the vocabulary renders an id at all. Glow's `Field` is the first that
+ * does: its `<label for>` is the whole reason it exists, and `Button` and `Toggle` only
+ * ever put theirs in the markup while they are disabled, which is why this went unnoticed
+ * until Settings was composed from the library.
+ *
+ * Renumbered rather than stripped, and in order of first appearance: a rendering with a
+ * *different number* of generated ids, or with the same ids in a different order, still
+ * differs here. What is thrown away is the offset and nothing else.
+ */
+function canonicalIds(html: string): string {
+  const seen = new Map<string, string>();
+  return html.replace(/_r_[0-9a-z]+_/g, (id) => {
+    if (!seen.has(id)) seen.set(id, `_id_${seen.size}_`);
+    return seen.get(id)!;
+  });
 }
 
 /**
@@ -246,81 +273,91 @@ function comparable(container: HTMLElement): string {
  * of and this file is written for the other.
  */
 const VOCABULARY: Array<[name: string, selector: string]> = [
-  ["shell button", "button.btn:not(.btn-xs):not(.btn-lg)"],
-  ["inline button", "button.btn.btn-xs"],
-  ["dialog button", "button.btn.btn-lg"],
-  ["accent fill", "button.btn-primary"],
-  ["danger outline", "button.btn-danger"],
-  ["ghost", "button.btn-ghost"],
-  ["state chip", ".chip"],
-  ["dot", ".dot"],
-  ["fact list", "dl.fact-list"],
-  ["fact key", ".fact-list dt"],
-  ["command echo", "code.command-echo"],
-  ["changed-file link", "button.file-link"],
-  ["chrome swatch", ".theme-swatch"],
-  ["palette result row", "button.palette-row"],
-  // Tightened by spec 20.10.1, and the `, .overlay-scrim` it dropped is the record of
-  // why. Three of the four surfaces mounted here opened over the scrim and drew their
-  // own card, so the only entry that could be green for all of them was one that
-  // accepted either — a component pinned by the presence of its *wrapper*. They are on
-  // the shared surface now, so the entry names it and nothing else.
-  ["overlay surface", ".overlay-surface"],
-  ["section label", ".label"],
-  ["metadata", ".meta"],
+  // Spec 048 phase 7 redrew all four surfaces mounted here on the stock components, so the
+  // list names what they are drawn from now: each Glow class it pinned before (`.btn` and
+  // its variants, `.chip`, `.dot`, `.fact-list`, `.command-echo`, `.file-link`,
+  // `.overlay-surface`, `.label`, `.meta`) has its new-system counterpart below.
+  // `design/tailwind-usage.test.ts` holds what they may wear.
+  ["button", "button[data-slot=button]"],
+  ["state chip", "[data-slot=badge]"],
+  ["switch", "[data-slot=switch]"],
+  ["segmented control", "[data-slot=toggle-group]"],
+  ["select", "[data-slot=select-trigger]"],
+  ["text input", "input[data-slot=input]"],
+  ["key cap", "kbd[data-slot=kbd]"],
+  ["fact list", "dl"],
+  ["fact key", "dl dt"],
+  ["command echo", 'code[data-testid="inspector-command"]'],
+  ["changed-file link", 'button[data-testid="inspector-changed-file"]'],
+  // The approval sheet's card and the stock dialog the paste history opens in: the two
+  // dialogs among these four surfaces, which `.overlay-surface` used to name together.
+  ["overlay surface", '[data-testid="approval-sheet-card"]'],
+  ["dialog", "[data-slot=command-dialog]"],
+  ["empty row", "[data-slot=empty-row]"],
 ];
 
-describe("every pinned component, under each chrome", () => {
-  for (const chrome of CHROMES) {
-    it(`renders_the_whole_vocabulary_under_${chrome.id}`, () => {
-      const { container } = renderAll(chrome.id);
-      const missing = VOCABULARY.filter(([, selector]) => !container.querySelector(selector)).map(
+describe("every pinned component, under each theme", () => {
+  for (const theme of THEMES) {
+    it(`renders_the_whole_vocabulary_under_${theme}`, () => {
+      renderAll(theme);
+      // The document rather than the container: a stock dialog portals into `body`.
+      const missing = VOCABULARY.filter(([, selector]) => !document.body.querySelector(selector)).map(
         ([name]) => name,
       );
       expect(
         missing,
-        `docs/COMPONENTS.md pins a component that nothing renders under ${chrome.name}. A ` +
+        `docs/COMPONENTS.md pins a component that nothing renders under ${theme}. A ` +
           `rule for a component no surface draws is dead code that reads as a system.`,
       ).toEqual([]);
     });
   }
 
-  it("draws_the_same_markup_under_both_chromes_because_no_component_branches_on_one", () => {
-    const graphite = comparable(renderAll("graphite").container);
-    cleanup();
-    seed();
-    const paper = comparable(renderAll("paper").container);
+  it("draws_the_same_markup_under_both_themes_because_no_component_branches_on_the_theme", () => {
+    const reference = comparable(renderAll(THEMES[0]!).container);
+    expect(reference.length, "nothing was rendered to compare").toBeGreaterThan(500);
 
-    expect(
-      paper,
-      `A component rendered differently under the two chromes. Paper Chrome's one rule is ` +
-        `that a component never branches on theme — only tokens do — because a branch is ` +
-        `what makes a screenshot under one chrome stop describing the other.`,
-    ).toBe(graphite);
+    for (const theme of THEMES.slice(1)) {
+      cleanup();
+      seed();
+      expect(
+        comparable(renderAll(theme).container),
+        `A component rendered differently under ${theme} than under ` +
+          `${THEMES[0]!}. The one rule of this design system is that a component ` +
+          `never branches on the theme, only tokens do, because a branch is what ` +
+          `makes a screenshot under one theme stop describing the other.`,
+      ).toBe(reference);
+    }
   });
 
   it("makes_both_of_the_differences_the_comparison_excises_and_makes_them_where_it_says", () => {
     // The complement, and what makes the two exclusions safe: each region has to be
     // genuinely present and genuinely chrome-dependent, or `comparable` above is quietly
     // deleting a control that stopped working.
-    const first = renderAll("graphite").container;
+    //
+    // One pair rather than all three, on purpose. What is being shown is that the excised
+    // regions *do* move with the chrome, and one pair that differs is a demonstration; a
+    // walk over every pair would assert that no two chromes ever agree on a ratio, which
+    // is not a rule the product holds and would fail the day two wells coincided.
+    // Glow and not Graphite: since spec 048 the Dark theme applies Glow, and Graphite is no
+    // longer a chrome the panel can be in.
+    const first = renderAll("dark").container;
     const graphiteRatios = palettePreviews(first).map(
       (b) => b.querySelector('[data-testid^="palette-weakest-"]')!.textContent,
     );
     for (const preview of palettePreviews(first)) {
       expect((preview.firstElementChild as HTMLElement).style.background).toBe(
-        rgb(well("graphite")),
+        rgb(well("dark")),
       );
     }
     cleanup();
     seed();
 
-    const container = renderAll("paper").container;
-    // 1. The picker says which chrome is in force, and only the one in force says so.
-    const pressed = [...container.querySelectorAll('[data-testid^="chrome-"]')].filter(
+    const container = renderAll("light").container;
+    // 1. The Theme row says which theme is in force, and only the one in force says so.
+    const pressed = [...container.querySelectorAll('[data-testid^="settings-theme-"]')].filter(
       (el) => el.getAttribute("aria-pressed") === "true",
     );
-    expect(pressed.map((el) => el.getAttribute("data-testid"))).toEqual(["chrome-paper"]);
+    expect(pressed.map((el) => el.getAttribute("data-testid"))).toEqual(["settings-theme-light"]);
 
     // 2. Every palette preview is drawn on the well *this* chrome paints, and the ratio
     //    beside it is measured against that well rather than printed from a store. Two
@@ -328,7 +365,7 @@ describe("every pinned component, under each chrome", () => {
     const previews = palettePreviews(container);
     expect(previews.length, "no palette preview was rendered to check").toBeGreaterThan(4);
     for (const preview of previews) {
-      expect((preview.firstElementChild as HTMLElement).style.background).toBe(rgb(well("paper")));
+      expect((preview.firstElementChild as HTMLElement).style.background).toBe(rgb(well("light")));
     }
     const paperRatios = previews.map(
       (b) => b.querySelector('[data-testid^="palette-weakest-"]')!.textContent,
@@ -336,30 +373,30 @@ describe("every pinned component, under each chrome", () => {
     expect(paperRatios).not.toEqual(graphiteRatios);
   });
 
-  for (const chrome of CHROMES) {
-    it(`draws_the_empty_state_under_${chrome.id}_when_a_query_matches_nothing`, () => {
-      // `.empty` is the one component in the table that cannot be on screen beside the
+  for (const theme of THEMES) {
+    it(`draws_the_empty_state_under_${theme}_when_a_query_matches_nothing`, () => {
+      // The empty state is the one component that cannot be on screen beside the
       // rest: it is what a surface draws *instead of* its rows. So it is rendered by
-      // driving the palette to no results rather than by seeding a fixture into it,
+      // driving a picker to no results rather than by seeding a fixture into it,
       // which is also the only way to reach the sentence it is pinned for — an empty
       // state says what would appear here and how to make it appear.
-      const { container } = renderAll(chrome.id);
-      const input = container.querySelector('[data-testid="palette-input"]') as HTMLInputElement;
+      // The document: the paste history is a stock dialog, portalled into `body`.
+      renderAll(theme);
+      const input = document.body.querySelector('[data-testid="paste-history-input"]') as HTMLInputElement;
       fireEvent.change(input, { target: { value: "qqzzxx-nothing-matches-this" } });
 
-      const empty = container.querySelector(".empty");
-      expect(empty, `nothing drew an empty state under ${chrome.name}`).toBeTruthy();
-      expect(empty!.textContent).toContain("Nothing matches");
-      expect(container.querySelector("button.palette-row")).toBeNull();
+      const empty = document.body.querySelector('[data-testid="paste-history-empty"][data-slot="empty"]');
+      expect(empty, `nothing drew an empty state under ${theme}`).toBeTruthy();
+      expect(empty!.textContent).toMatch(/Nothing you copied or pasted here matches|switched off in Settings/);
     });
   }
 
 });
 
 describe("the permission card and the value it must never draw", () => {
-  for (const chrome of CHROMES) {
-    it(`names_the_variable_and_never_its_value_under_${chrome.id}`, () => {
-      const { container } = renderAll(chrome.id);
+  for (const theme of THEMES) {
+    it(`names_the_variable_and_never_its_value_under_${theme}`, () => {
+      const { container } = renderAll(theme);
 
       // Both renderings of one request: the modal sheet, which is where a request
       // arrives, and the inspector's card, which is where it goes when the user moves
@@ -396,7 +433,7 @@ describe("the permission card and the value it must never draw", () => {
     const before = process.env.DATABASE_URL;
     process.env.DATABASE_URL = SECRET;
     try {
-      const { container } = renderAll("graphite");
+      const { container } = renderAll("dark");
       expect(container.textContent).not.toContain(SECRET);
       expect(container.querySelector('[data-testid="inspector-command"]')!.textContent).toBe(
         COMMAND,
@@ -409,10 +446,13 @@ describe("the permission card and the value it must never draw", () => {
 });
 
 describe("state reads as a word", () => {
-  for (const chrome of CHROMES) {
-    it(`puts_a_word_in_every_state_chip_under_${chrome.id}`, () => {
-      const { container } = renderAll(chrome.id);
-      const chips = [...container.querySelectorAll(".chip, .chip-waiting")];
+  for (const theme of THEMES) {
+    it(`puts_a_word_in_every_state_chip_under_${theme}`, () => {
+      renderAll(theme);
+      // The stock badge, which every state chip on these surfaces is drawn as since spec
+      // 048 phase 7 retired `.chip` from them. A selector for a class nothing draws is a
+      // selector that quietly matches nothing, which the count below refuses.
+      const chips = [...document.body.querySelectorAll("[data-slot=badge]")];
       expect(chips.length, "no chip was rendered to check").toBeGreaterThan(0);
 
       // A chip whose whole content is a glyph is an icon standing in for a state, which
@@ -434,7 +474,7 @@ describe("state reads as a word", () => {
     // A `.dot` is 6px of colour with no text in it at all, which is only honest while
     // there is a word next to it. Asserted on the inspector's permission card, which is
     // the densest place both appear.
-    const { container } = renderAll("graphite");
+    const { container } = renderAll("dark");
     const card = container.querySelector('[data-testid="inspector-permission"]')!;
     expect(card.textContent).toContain("high risk");
   });

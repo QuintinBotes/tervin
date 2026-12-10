@@ -1,22 +1,28 @@
 //! Launching Codex, and being honest about the shape of it.
 //!
+//! A Thread, new or resumed, is opened over `codex app-server` ([`super::app_server`]),
+//! which asks before acting outside its sandbox and so can be gated. This module chooses
+//! the transport and is the other one: `codex exec`, taken when `permission_mode` is
+//! `exec` or when the binary does not answer as an app-server, and observed only.
+//!
 //! `codex exec` is a **one-shot invocation**, not a long-lived session. That single fact
-//! decides almost everything here:
+//! decides almost everything on this path:
 //!
 //! - A turn is a process. It starts, streams JSONL, and exits.
 //! - A follow-up is a *new* process — `codex exec resume <thread_id> <prompt>` — which is
 //!   why multi-turn works at all, and why it is Partial rather than Supported: the model
 //!   keeps its context, but nothing is held open in between.
 //! - There is no approval channel. `codex exec` has no `--ask-for-approval`, only
-//!   `--dangerously-bypass-approvals-and-sandbox`. So Tervin cannot gate Codex, and it
-//!   says so rather than showing a control that would never fire.
+//!   `--dangerously-bypass-approvals-and-sandbox`. So Tervin cannot gate Codex on this
+//!   path, and it says so rather than showing a control that would never fire.
 //!
 //! ## What Tervin deliberately does not pass
 //!
 //! Not `--dangerously-bypass-approvals-and-sandbox`, and not `--dangerously-bypass-hook-trust`.
-//! Codex's own sandbox is the only thing standing between an agent and the filesystem here,
-//! since Tervin has no gate of its own to substitute. Turning it off to make Tervin's
-//! integration look smoother would be trading the user's safety for our convenience.
+//! On `exec` Codex's own sandbox is the only thing standing between an agent and the
+//! filesystem, and over the app-server it is what makes Codex ask at all: the gate sees
+//! only what the sandbox would block. Turning it off to make Tervin's integration look
+//! smoother would be trading the user's safety for our convenience.
 //!
 //! ## stdin is closed on purpose
 //!
@@ -28,17 +34,18 @@
 use super::normalize::CodexNormalizer;
 use crate::runtime::{
     AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession,
-    PermissionState, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata,
+    PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tervin_core::capability::{Capabilities, CapabilityLevel};
 use tervin_core::{AgentIdentity, EventPayload, TervinEvent, ThreadState, Tier};
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
+use tokio::process::Command;
+use tokio::sync::{mpsc, oneshot};
 
 /// The default executable.
 pub const DEFAULT_BINARY: &str = "codex";
@@ -49,11 +56,25 @@ pub const DEFAULT_BINARY: &str = "codex";
 /// the ones that explain a failure.
 const MAX_DIAGNOSTICS: usize = 40;
 
-pub struct CodexRuntime;
+pub struct CodexRuntime {
+    /// The catalogue and why there is none, as one value: see [`crate::runtime::Models`].
+    catalogue: Mutex<crate::runtime::Models<crate::runtime::LaunchChoice>>,
+    /// Tervin Rules, consulted when the app-server asks before running a command. `exec`
+    /// never asks, so it never reaches this.
+    arbiter: Option<Arc<dyn crate::runtime::PermissionArbiter>>,
+}
 
 impl CodexRuntime {
     pub fn new() -> Self {
-        Self
+        Self {
+            catalogue: Mutex::new(crate::runtime::Models::new()),
+            arbiter: None,
+        }
+    }
+
+    pub fn with_arbiter(mut self, arbiter: Arc<dyn crate::runtime::PermissionArbiter>) -> Self {
+        self.arbiter = Some(arbiter);
+        self
     }
 
     fn identity_for(version: Option<String>) -> AgentIdentity {
@@ -61,6 +82,153 @@ impl CodexRuntime {
         identity.version = version;
         identity
     }
+
+    async fn refresh_catalogue(&self, program: &str) -> Option<String> {
+        use crate::runtime::ModelList;
+        // Not held across the read: a lock per write, and the generation decides whose
+        // answer is kept.
+        let generation = self.catalogue.lock().begin();
+        let (list, note) = match read_catalogue(program, CATALOGUE_TIMEOUT).await {
+            Ok(models) => (ModelList::Read(models), None),
+            Err(reason) => {
+                let note = format!(
+                    "Could not enumerate Codex models: {reason} A profile's model still reaches the CLI."
+                );
+                (ModelList::Failed(note.clone()), Some(note))
+            }
+        };
+        self.catalogue.lock().finish(generation, list);
+        note
+    }
+}
+
+// Discovery already runs several probes in parallel. Allow 1.5 seconds for this
+// local subprocess (measured at 14 ms), then drop and kill it rather than delay
+// the whole discovery wave for a CLI that never answers.
+const CATALOGUE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+#[derive(serde::Deserialize)]
+struct Catalogue {
+    models: Vec<CatalogueModel>,
+}
+
+#[derive(serde::Deserialize)]
+struct CatalogueModel {
+    slug: String,
+    display_name: String,
+    description: String,
+    visibility: String,
+    /// Optional because a catalogue that names no default for a model is a thing the
+    /// empty row has to be able to say, rather than a level invented to fill the note.
+    #[serde(default)]
+    default_reasoning_level: Option<String>,
+    /// Defaulted for the same reason: a model the catalogue lists no levels for gets no
+    /// effort picker at all, which is not the same as one whose levels went unread.
+    #[serde(default)]
+    supported_reasoning_levels: Vec<CatalogueReasoningLevel>,
+}
+
+#[derive(serde::Deserialize)]
+struct CatalogueReasoningLevel {
+    effort: String,
+    description: String,
+}
+
+/// The catalogue writes a level in lower case (`xhigh`); a picker row is a label.
+fn effort_label(effort: &str) -> String {
+    let mut chars = effort.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// One model's efforts, in the catalogue's own order, behind an empty row.
+///
+/// The empty row is there for the reason the model list has one: an empty selection
+/// means "override nothing", and without a row for it a native select shows its first
+/// real effort for a state that is not that. It names the level the catalogue reports as
+/// this model's default rather than selecting it, because what runs with no override is
+/// whatever `config.toml` and the profile already set, which the catalogue cannot see.
+fn effort_choices(model: &CatalogueModel) -> Vec<crate::runtime::LaunchChoice> {
+    if model.supported_reasoning_levels.is_empty() {
+        return Vec::new();
+    }
+    let names_default = match model.default_reasoning_level.as_deref() {
+        Some(level) => format!("Codex's catalogue names {level} as this model's default."),
+        None => "Codex's catalogue names no default for this model.".to_string(),
+    };
+    let mut choices = vec![crate::runtime::LaunchChoice::new("", "Model default")
+        .with_note(format!("Nothing is overridden. {names_default}"))];
+    choices.extend(model.supported_reasoning_levels.iter().map(|level| {
+        crate::runtime::LaunchChoice::new(level.effort.as_str(), effort_label(&level.effort))
+            .with_note(level.description.as_str())
+    }));
+    choices
+}
+
+fn parse_catalogue(bytes: &[u8]) -> std::result::Result<Vec<crate::runtime::LaunchChoice>, String> {
+    let catalogue: Catalogue = serde_json::from_slice(bytes)
+        .map_err(|error| format!("Invalid catalogue JSON: {error}."))?;
+    let models: Vec<_> = catalogue
+        .models
+        .into_iter()
+        .filter(|model| model.visibility == "list")
+        .map(|model| {
+            let efforts = effort_choices(&model);
+            crate::runtime::LaunchChoice::new(model.slug, model.display_name)
+                .with_note(model.description)
+                .with_efforts(efforts)
+        })
+        .collect();
+    if models.is_empty() {
+        Err("The CLI returned no visible models; Tervin could not establish a catalogue.".into())
+    } else if models.iter().any(|model| model.value.trim().is_empty()) {
+        Err("The CLI returned a model with no slug.".into())
+    } else if models
+        .iter()
+        .flat_map(|model| &model.efforts)
+        .any(|effort| {
+            // The empty row is Tervin's own "override nothing", never sent.
+            !effort.value.is_empty() && !crate::runtime::is_effort_token(&effort.value)
+        })
+    {
+        // Without the value: it is the thing that could not be trusted.
+        Err("The CLI returned a reasoning level Tervin cannot pass as a launch flag.".into())
+    } else {
+        Ok(models)
+    }
+}
+
+async fn read_catalogue(
+    program: &str,
+    budget: std::time::Duration,
+) -> std::result::Result<Vec<crate::runtime::LaunchChoice>, String> {
+    let output = tokio::time::timeout(
+        budget,
+        Command::new(program)
+            // The CLI documents --bundled as skipping refresh. Discovery must not
+            // contact a provider, even when its cached catalogue has expired.
+            .args(["debug", "models", "--bundled"])
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| {
+        format!(
+            "`codex debug models --bundled` exceeded its {} ms budget.",
+            budget.as_millis()
+        )
+    })?
+    .map_err(|error| format!("`codex debug models --bundled` could not start: {error}."))?;
+    if !output.status.success() {
+        return Err(format!(
+            "`codex debug models --bundled` failed ({}).",
+            output.status
+        ));
+    }
+    parse_catalogue(&output.stdout)
 }
 
 impl Default for CodexRuntime {
@@ -82,9 +250,19 @@ pub fn codex_capabilities() -> Capabilities {
         plan_mode: CapabilityLevel::Partial {
             note: "Codex reports a plan when it makes one, but `codex exec` has no way to ask for plan mode.".to_string(),
         },
+        // Observed: `a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`
+        // (tests/codex_app_server.rs, live, codex-cli 0.169.0) and, on `exec`,
+        // `codex_exec_starts_each_command_in_a_fresh_shell` (tests/fresh_shell.rs, live,
+        // 2026-11-16).
         resume: CapabilityLevel::Supported,
+        // Observed: the two `codex_*_starts_each_command_in_a_fresh_shell` runs (live, codex-cli
+        // 0.169.0, 2026-11-16) read each command Codex ran from this stream, on both transports.
         tool_events: CapabilityLevel::Supported,
-        file_edits: CapabilityLevel::Supported,
+        // The item shape is the schema's (normalize.rs's header); no live run recorded one.
+        file_edits: CapabilityLevel::partial(
+            "Tervin reads the file changes Codex reports. No real Codex turn has been seen \
+             reporting one yet, so Git is the record of what changed.",
+        ),
         // The one that matters most, and the one an integration is most tempted to
         // overstate.
         native_permission_bridge: CapabilityLevel::Unsupported {
@@ -112,6 +290,7 @@ pub fn codex_capabilities() -> Capabilities {
         cost_reporting: CapabilityLevel::Partial {
             note: "Codex reports token counts, never money. Tervin shows the tokens rather than deriving a price from a list that changes.".to_string(),
         },
+        // Observed: the 2026-11-16 live runs launched codex-cli 0.169.0 with `gpt-6-luna`.
         model_selection: CapabilityLevel::Supported,
         remote_execution: CapabilityLevel::Unknown,
         // Real, but worth qualifying: each turn is a fresh process resuming the thread.
@@ -123,6 +302,15 @@ pub fn codex_capabilities() -> Capabilities {
         concurrent_turns: CapabilityLevel::Unsupported {
             reason: "`codex exec` runs one turn at a time, and nothing is held open between them: a second turn is a fresh `codex exec resume` of the same thread, so two at once would be two processes resuming the same conversation. Tervin refuses the second and says so. Start another Thread to work in parallel.".to_string(),
         },
+        steer: CapabilityLevel::unsupported(
+            "`codex exec` is one non-interactive turn with no channel to send more into it. Interrupt the turn and send the prompt as the next one.",
+        ),
+        // Shared by the app-server's set, which starts from this one: worded to be true of
+        // both, the one that asks Tervin and the one that asks nothing.
+        channel_relay: CapabilityLevel::unsupported(
+            "Tervin relays nothing Codex asks to another channel. A request Codex sends Tervin is answered in this window.",
+        ),
+        skills: crate::skills::capability("codex"),
         interrupt: CapabilityLevel::Partial {
             note: "Tervin kills the running turn. Codex is not asked to wind down first, because a one-shot invocation has nothing to ask.".to_string(),
         },
@@ -150,6 +338,12 @@ impl AgentRuntime for CodexRuntime {
             .stdin(Stdio::null())
             .output()
             .await;
+        // A binary that ran is found, whatever its exit status and whatever the search
+        // concluded: the same contradiction rule the notes below apply.
+        let presence = match &output {
+            Ok(_) => crate::runtime::Presence::Observed,
+            Err(_) => crate::runtime::Presence::from(&located),
+        };
 
         let (available, version) = match output {
             Ok(out) if out.status.success() => {
@@ -168,6 +362,12 @@ impl AgentRuntime for CodexRuntime {
             Err(_) => (false, None),
         };
 
+        if let Some(note) = self.refresh_catalogue(&program).await {
+            notes.push(note);
+        }
+        // After the catalogue read, which is this row's last probe.
+        let checked_at = crate::runtime::checked_now();
+
         // `Located` owns the wording: whether Codex is absent, or installed somewhere
         // this process's PATH does not reach, or unknown because the login shell would
         // not answer, are three different things to tell the reader. Withheld when the
@@ -181,55 +381,115 @@ impl AgentRuntime for CodexRuntime {
         if !available {
             notes.push("Install it with `npm i -g @openai/codex`.".to_string());
         } else {
-            notes.push(
-                "Tervin reads Codex but cannot gate it: `codex exec` has no approval request to answer. Codex's own sandbox decides what runs."
-                    .to_string(),
-            );
+            notes.push(discovery_note(self.arbiter.is_some()).to_string());
         }
 
         Discovery {
+            presence,
+            checked_at,
             runtime_id: "codex".to_string(),
             display_name: "Codex".to_string(),
             available,
             version: version.clone(),
             path: located.path().map(|p| p.display().to_string()),
             notes,
-            capabilities: codex_capabilities(),
+            capabilities: super::app_server::runtime_capabilities(self.arbiter.is_some()),
+            endpoint: None,
         }
     }
 
     fn capabilities(&self) -> Capabilities {
-        codex_capabilities()
+        super::app_server::runtime_capabilities(self.arbiter.is_some())
     }
 
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
+        use crate::runtime::ModelList;
+        // One lock, so the list and the sentence are from the same moment.
+        let (mut models, models_absent) = match &self.catalogue.lock().list {
+            ModelList::NotRead => (
+                Vec::new(),
+                Some(
+                    "Codex's model catalogue is read during discovery, which has not run yet."
+                        .into(),
+                ),
+            ),
+            ModelList::Reading => (
+                Vec::new(),
+                Some("Codex's model catalogue is being read.".into()),
+            ),
+            ModelList::Read(list) => (list.clone(), None),
+            ModelList::Failed(sentence) => (Vec::new(), Some(sentence.clone())),
+        };
+        if !models.is_empty() {
+            // An empty selection leaves the profile/config in charge. Without this
+            // row the native select would display its first model for that state.
+            models.insert(
+                0,
+                crate::runtime::LaunchChoice::new("", "Profile default")
+                    .with_note("Whatever the profile or the CLI's own configuration selects."),
+            );
+        }
         crate::runtime::LaunchOptions {
-            // No list. `codex --help` says `--model` "will use config default or show
-            // selection", and the CLI publishes no enumerable set — so a picker here
-            // would be Tervin's guess at a catalogue, stale by the next release. An
-            // empty list draws no control, which is the honest answer; a profile's own
-            // `model` still reaches `--model`.
-            models: Vec::new(),
-            efforts: effort_choices(),
-            // `codex exec` has no plan-mode flag and no permission mode to choose before
-            // a session. Its sandbox is decided by its own config, which
-            // `native_permission_bridge` already states rather than a control implying
-            // Tervin picks it.
-            modes: Vec::new(),
+            // Observed in tests/shutdown_wait.rs:
+            // `codex_shutdown_reaps_the_active_turn_and_stops_its_writes_before_returning`.
+            observed_termination: tervin_core::CapabilityLevel::Supported,
+            models,
+            models_absent,
+            // Empty is the true statement here rather than a missing control: Codex's
+            // catalogue defines efforts per model — two of its visible models accept
+            // different sets — so there is no one list for the runtime. Each model row
+            // carries its own, and `LaunchChoice::efforts` is where they are read.
+            efforts: Vec::new(),
+            // The two sandboxes a Thread can start in, which are the two in which Codex
+            // still asks before acting outside it. `danger-full-access` is absent because
+            // it is refused, and `exec` because it is a headless choice, not a picker row.
+            modes: vec![
+                crate::runtime::LaunchChoice::new("workspace-write", "Workspace write").with_note(
+                    "Codex may read anywhere and write inside the Thread's directory. It asks before a command that would go further.",
+                ),
+                crate::runtime::LaunchChoice::new("read-only", "Read only").with_note(
+                    "Codex may read and may not write. It asks before any command that would.",
+                ),
+            ],
         }
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
-        start(config, None).await
+        start(config, None, self.arbiter.clone()).await
     }
 
     async fn resume(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
-        start(config, Some(resume_id.to_string())).await
+        start(config, Some(resume_id.to_string()), self.arbiter.clone()).await
     }
 }
 
+/// What discovery says about the gate, before any Thread runs. Both transports are
+/// named, because which one a launch gets is decided by the binary and not by the reader.
+fn discovery_note(arbiter: bool) -> &'static str {
+    if arbiter {
+        "A Codex Thread runs over `codex app-server`: each command Codex asks to run outside its sandbox is put to you, to allow once or deny, and what the sandbox allows is observed. A `codex exec` one-shot, and a codex that does not run as an app-server, is observed only: `exec` has no approval request to answer."
+    } else {
+        "A Codex Thread runs over `codex app-server` with no Tervin Rules arbiter installed, so Tervin declines every approval Codex asks for and observes what its sandbox allows. A `codex exec` one-shot is observed only."
+    }
+}
+
+/// The permission mode that selects `codex exec` over the app-server: chosen, not
+/// fallen back to, so the session carries no fallback note.
+pub const EXEC_MODE: &str = "exec";
+
 /// Spawn one turn, and hand back the session that owns the rest of them.
-async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedSession> {
+async fn start(
+    config: LaunchConfig,
+    resume: Option<String>,
+    arbiter: Option<Arc<dyn crate::runtime::PermissionArbiter>>,
+) -> Result<LaunchedSession> {
+    // Resolved once, against Tervin's own directory, and used for everything after: Codex
+    // reads a relative `cwd` against the directory its child already runs in, so `repo`
+    // spawned in `/w/repo` and sent as `repo` means `/w/repo/repo` to it.
+    let config = LaunchConfig {
+        cwd: absolute_cwd(&config.cwd)?,
+        ..config
+    };
     let (tx, rx) = mpsc::unbounded_channel();
     let binary = config
         .binary
@@ -241,7 +501,22 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
     // reaches no npm-global or Homebrew directory. Against the profile's `PATH`
     // when it sets one, so pinning an install selects it rather than only being
     // handed to the process Tervin had already chosen.
-    let binary = crate::path::spawn_name_for(&binary, &config.env);
+    let program = crate::path::spawn_name_for(&binary, &config.env);
+
+    // A Thread, new or resumed, goes to the app-server, which asks before acting outside
+    // its sandbox; `exec` cannot be asked anything.
+    let mut fell_back = None;
+    // `exec` named as the mode is the explicit choice of the observed path.
+    let wants_exec = config.permission_mode.as_deref() == Some(EXEC_MODE);
+    if !wants_exec {
+        match super::app_server::open(&config, &binary, &program, arbiter, resume.as_deref())
+            .await?
+        {
+            super::app_server::Opened::Session(launched) => return Ok(launched),
+            super::app_server::Opened::Unavailable(why) => fell_back = Some(why),
+        }
+    }
+    let binary = program;
 
     let session = Arc::new(CodexSession {
         binary,
@@ -251,6 +526,7 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
         effort: config.effort.clone(),
         extra_args: config.extra_args.clone(),
         env: config.env.clone(),
+        container: config.container.clone(),
         events: tx,
         state: Mutex::new(Shared {
             normalizer: CodexNormalizer::new(
@@ -266,13 +542,29 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
             diagnostics: Vec::new(),
             running: false,
             last_exit: None,
+            started: false,
         }),
-        child: tokio::sync::Mutex::new(None),
+        turn: tokio::sync::Mutex::new(None),
+        stopped: AtomicBool::new(false),
     });
+
+    if let Some(why) = fell_back {
+        session.state.lock().diagnostics.push(RuntimeDiagnostic {
+            severity: tervin_core::events::Severity::Warning,
+            message: format!(
+                "This codex did not answer as an app-server ({why}), so the Thread runs on \
+                 `codex exec`, which Tervin can observe and cannot gate."
+            ),
+            at: tervin_core::now(),
+        });
+    }
 
     // A Thread may start without a prompt — the composer is where the first one is typed.
     if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
-        session.clone().run_turn(prompt, resume).await?;
+        session
+            .clone()
+            .run_turn(prompt, resume.map_or(Resume::Fresh, Resume::Thread))
+            .await?;
     }
 
     Ok(LaunchedSession {
@@ -283,6 +575,37 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
     })
 }
 
+/// The launch directory as an absolute path, read against Tervin's own when it is relative.
+/// Symlinks are kept: the comparison with `thread/read`'s answer resolves those itself.
+fn absolute_cwd(cwd: &str) -> Result<String> {
+    let launch = |source| RuntimeError::Launch {
+        runtime: "codex".into(),
+        source,
+    };
+    // A lossy spelling would name a directory nobody asked for, so it is refused instead.
+    std::path::absolute(cwd)
+        .map_err(launch)?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| {
+            launch(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Tervin's working directory is not valid UTF-8, so a relative launch directory cannot be named to Codex",
+            ))
+        })
+}
+
+/// Which conversation a turn continues.
+enum Resume {
+    /// A new one: the launch's first prompt, with no thread to resume.
+    Fresh,
+    /// The thread a resume named.
+    Thread(String),
+    /// Whatever the session has: its thread if Codex named one, a first turn if none has
+    /// run, and a refusal if one ran and named nothing. Decided under the spawn lock.
+    Next,
+}
+
 struct Shared {
     normalizer: CodexNormalizer,
     /// Codex's thread id, learned from the first `thread.started` and used to resume.
@@ -290,6 +613,10 @@ struct Shared {
     diagnostics: Vec<RuntimeDiagnostic>,
     running: bool,
     last_exit: Option<i32>,
+    /// Whether a turn has ever been spawned. A Thread launched with no prompt has not, and
+    /// its first prompt starts a fresh turn; one whose first turn ran and named no id
+    /// cannot be resumed.
+    started: bool,
 }
 
 struct CodexSession {
@@ -311,10 +638,20 @@ struct CodexSession {
     effort: Option<String>,
     extra_args: Vec<String>,
     env: Vec<(String, String)>,
+    /// A container launch's container: each turn's client starts one under this name,
+    /// and the turn's reaper removes it before the next can start (008, A1 part 1).
+    container: Option<crate::isolation::ContainerIdentity>,
     events: mpsc::UnboundedSender<TervinEvent>,
     state: Mutex<Shared>,
-    /// The turn currently running, so it can be killed.
-    child: tokio::sync::Mutex<Option<Child>>,
+    /// The reaper owns the child so waiting never prevents another caller killing it.
+    /// This lock also serializes a new spawn with permanent session shutdown.
+    turn: tokio::sync::Mutex<Option<TurnProcess>>,
+    stopped: AtomicBool,
+}
+
+struct TurnProcess {
+    stop: Option<oneshot::Sender<()>>,
+    reaped: crate::runtime::Reaped,
 }
 
 /// The arguments for one turn, after the binary and any user-supplied extra args.
@@ -322,38 +659,12 @@ struct CodexSession {
 /// Split out from the spawn so the exact argv is assertable. The shape a follow-up turn
 /// takes is the part that is easy to get wrong: `resume` is a subcommand of `exec`, and
 /// it accepts a strict subset of `exec`'s options.
-/// The reasoning efforts `codex` accepts, and the reason this list has to be exact.
-///
-/// Read out of the shipped binary rather than guessed: the five names are stored
-/// adjacent in it as `minimallowmediumhighxhigh`, which is what a Rust enum's variant
-/// names look like in a stripped binary. The same method the Claude adapter's
-/// `effort_choices` used, and for a sharper version of the same reason.
-///
-/// **Codex does not reject an unknown value — it echoes it.** `codex -c
-/// model_reasoning_effort=bogus exec` starts a session and prints `reasoning effort:
-/// bogus` in its own header, so a typo is not merely accepted quietly: it is reflected
-/// back looking exactly like a real setting. A free-text field here would let a
-/// misspelling read as correct in the runtime's own output, which is the silent
-/// mismatch Tervin exists to make visible. So this is a closed list.
-pub fn effort_choices() -> Vec<crate::runtime::LaunchChoice> {
-    use crate::runtime::LaunchChoice;
-    vec![
-        LaunchChoice::new("", "Profile default")
-            .with_note("Whatever `~/.codex/config.toml` already sets."),
-        LaunchChoice::new("minimal", "Minimal").with_note("Least thinking, least cost."),
-        LaunchChoice::new("low", "Low"),
-        LaunchChoice::new("medium", "Medium"),
-        LaunchChoice::new("high", "High"),
-        LaunchChoice::new("xhigh", "Extra high").with_note("Most thinking, and the slowest."),
-    ]
-}
-
 fn turn_args(
     resume: Option<&str>,
     model: Option<&str>,
     effort: Option<&str>,
     prompt: &str,
-) -> Vec<String> {
+) -> Result<Vec<String>> {
     let mut args = vec!["exec".to_string()];
 
     // Resume before the flags, because `resume` is a subcommand of `exec`.
@@ -376,16 +687,21 @@ fn turn_args(
     // that for one invocation. So this is the same control the CLI has, reached the way
     // the CLI reaches it, rather than a Tervin invention layered beside it.
     //
-    // Unquoted on purpose. `-c` parses the value as TOML and falls back to a bare
-    // string, and every accepted effort is a bare word; wrapping it would send the
-    // quotes as part of the value.
+    // Unquoted, and quoting would not change what Codex reads: its override parser
+    // (`codex-rs/utils/cli/src/config_override.rs` upstream, read on 2026-11-16 and not
+    // executed) parses the value as TOML first and falls back to a bare string, so a
+    // quoted string loses its delimiters. What keeps the value the word that was chosen
+    // is `is_effort_token`, which admits nothing TOML reads as anything but a bare word.
     if let Some(effort) = effort {
+        if !crate::runtime::is_effort_token(effort) {
+            return Err(crate::runtime::effort_refusal("codex"));
+        }
         args.push("-c".to_string());
         args.push(format!("model_reasoning_effort={effort}"));
     }
 
     args.push(prompt.to_string());
-    args
+    Ok(args)
 }
 
 impl CodexSession {
@@ -401,7 +717,63 @@ impl CodexSession {
     }
 
     /// Run one turn to completion, streaming its events.
-    async fn run_turn(self: Arc<Self>, prompt: String, resume: Option<String>) -> Result<()> {
+    async fn run_turn(self: Arc<Self>, prompt: String, resume: Resume) -> Result<Sent> {
+        let mut turn = self.turn.lock().await;
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
+        if self.state.lock().running {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "a second turn while one is running: `codex exec` runs one at a time"
+                    .into(),
+            }));
+        }
+        // Decided under the spawn lock, so two first prompts racing on an empty Thread cannot
+        // both see "never started" and fork it into two conversations.
+        let resume = match resume {
+            Resume::Fresh => None,
+            Resume::Thread(id) => Some(id),
+            Resume::Next => {
+                let state = self.state.lock();
+                match (state.thread_id.clone(), state.started) {
+                    (Some(id), _) => Some(id),
+                    (None, false) => None,
+                    (None, true) => {
+                        return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                            runtime: "codex".to_string(),
+                            feature: "continuing a session Codex never gave an id for; start a new Thread"
+                                .to_string(),
+                        }))
+                    }
+                }
+            }
+        };
+        if let Some(container) = &self.container {
+            // The previous turn's container was confirmed removed, or no turn starts.
+            let previous = turn.as_ref().and_then(|t| t.reaped.borrow().clone());
+            if let Some(Err(removal)) = previous {
+                self.stopped.store(true, Ordering::SeqCst);
+                return Err(RuntimeError::not_sent(RuntimeError::ContainerUnconfirmed {
+                    container: Box::new(container.clone()),
+                    cause: "the previous turn ended".into(),
+                    removal,
+                }));
+            }
+            // Cleared before every spawn, so a crash between this spawn and its record is
+            // never read as the previous, finished client (A1 part 8).
+            let record = container.record.clone();
+            let cleared =
+                tokio::task::spawn_blocking(move || crate::isolation::clear_client(&record))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+            if let Err(why) = cleared {
+                self.stopped.store(true, Ordering::SeqCst);
+                return Err(RuntimeError::not_sent(RuntimeError::Protocol(format!(
+                    "the container record could not be cleared before this turn: {why}"
+                ))));
+            }
+        }
         let mut command = Command::new(&self.binary);
         for arg in &self.extra_args {
             command.arg(arg);
@@ -411,7 +783,9 @@ impl CodexSession {
             self.model.as_deref(),
             self.effort.as_deref(),
             &prompt,
-        ) {
+        )
+        .map_err(RuntimeError::not_sent)?
+        {
             command.arg(arg);
         }
 
@@ -430,18 +804,72 @@ impl CodexSession {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let mut child = command.spawn().map_err(|source| RuntimeError::Launch {
-            runtime: self.binary.clone(),
-            source,
+        // A spawn that failed ran nothing.
+        let mut child = command.spawn().map_err(|source| {
+            RuntimeError::not_sent(RuntimeError::Launch {
+                runtime: self.binary.clone(),
+                source,
+            })
         })?;
 
+        // The prompt is on the process's command line, so a spawned turn has it. Emitted here,
+        // before the readers start, so nothing the turn prints can precede it.
+        let prompted = {
+            let mut state = self.state.lock();
+            state.started = true;
+            state.normalizer.event(
+                prompt
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(120)
+                    .collect::<String>(),
+                tervin_core::EventPayload::UserPrompted {
+                    text: prompt.clone(),
+                },
+            )
+        };
+        let prompt_event = prompted.id.clone();
+        self.emit(prompted);
+
         let stdout = child.stdout.take().ok_or_else(|| {
-            RuntimeError::Protocol("codex produced no stdout to read".to_string())
+            RuntimeError::possibly_sent(RuntimeError::Protocol(
+                "codex produced no stdout to read".to_string(),
+            ))
         })?;
         let stderr = child.stderr.take();
 
+        if let Some(container) = &self.container {
+            let (record, pid) = (container.record.clone(), child.id().unwrap_or_default());
+            let recorded =
+                tokio::task::spawn_blocking(move || crate::isolation::record_client(&record, pid))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+            if let Err(why) = recorded {
+                // Nothing was written to this client; it is stopped, and no turn follows.
+                self.stopped.store(true, Ordering::SeqCst);
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                let removed = crate::isolation::after_client_reaped(Some(container), &self.cwd);
+                return Err(RuntimeError::possibly_sent(match removed.await {
+                    Ok(()) => RuntimeError::Protocol(why),
+                    Err(removal) => RuntimeError::ContainerUnconfirmed {
+                        container: Box::new(container.clone()),
+                        cause: why,
+                        removal,
+                    },
+                }));
+            }
+        }
+
         self.state.lock().running = true;
-        *self.child.lock().await = Some(child);
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+        *turn = Some(TurnProcess {
+            stop: Some(stop_tx),
+            reaped: reaped_rx,
+        });
 
         // stdout: the protocol.
         {
@@ -449,15 +877,16 @@ impl CodexSession {
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stdout).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
-                    let events = {
-                        let mut state = session.state.lock();
-                        let events = state.normalizer.line(&line);
-                        // Learned once, then used for every following turn.
-                        if state.thread_id.is_none() {
-                            state.thread_id = state.normalizer.session_id().map(str::to_string);
-                        }
-                        events
-                    };
+                    let mut state = session.state.lock();
+                    let events = state.normalizer.line(&line);
+                    // Learned once, then used for every following turn.
+                    if state.thread_id.is_none() {
+                        state.thread_id = state.normalizer.session_id().map(str::to_string);
+                    }
+                    // Sent while the lock is held: the next turn's reader can start
+                    // before this one has finished, and a completion and the test result
+                    // read from the same line must reach the channel side by side. A send
+                    // on an unbounded channel neither blocks nor takes a lock.
                     for event in events {
                         if !session.emit(event) {
                             // Nobody is listening any more; the Thread is gone.
@@ -505,14 +934,26 @@ impl CodexSession {
         {
             let session = self.clone();
             tokio::spawn(async move {
-                let status = {
-                    let mut guard = session.child.lock().await;
-                    match guard.as_mut() {
-                        Some(child) => child.wait().await.ok(),
-                        None => None,
+                let finished = tokio::select! {
+                    status = child.wait() => Some(status),
+                    _ = stop_rx => None,
+                };
+                let status = match finished {
+                    Some(status) => status,
+                    None => {
+                        let _ = child.kill().await;
+                        child.wait().await
                     }
                 };
-                *session.child.lock().await = None;
+                // A turn's container is removed before the turn reports finished, so the
+                // next turn, under the same name, never starts beside it.
+                let (published, _) = crate::isolation::reaped_and_said(
+                    session.container.as_ref(),
+                    &session.cwd,
+                    &status,
+                )
+                .await;
+                let _ = reaped_tx.send(Some(published));
 
                 // Drained before the exit is reported, not concurrently with it: stderr
                 // reaches EOF when the process goes, so awaiting the pump is what makes
@@ -522,7 +963,7 @@ impl CodexSession {
                     None => Vec::new(),
                 };
 
-                let code = status.and_then(|s| s.code());
+                let code = status.ok().and_then(|s| s.code());
                 let mut state = session.state.lock();
                 state.running = false;
                 state.last_exit = code;
@@ -534,9 +975,13 @@ impl CodexSession {
                     let event = TervinEvent::new(
                         CodexRuntime::identity_for(None),
                         {
+                            let process = crate::isolation::exited_process(
+                                session.container.as_ref(),
+                                "codex",
+                            );
                             let exit = match code {
-                                Some(code) => format!("codex exited {code}"),
-                                None => "codex was terminated".to_string(),
+                                Some(code) => format!("{process} exited {code}"),
+                                None => format!("{process} was terminated"),
                             };
                             match crate::runtime::reason_from_stderr(&said) {
                                 Some(reason) => format!("{exit}: {reason}"),
@@ -552,7 +997,10 @@ impl CodexSession {
             });
         }
 
-        Ok(())
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
     }
 }
 
@@ -563,41 +1011,39 @@ struct CodexHandle {
 
 #[async_trait]
 impl AgentSession for CodexHandle {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        if self.inner.stopped.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
         if !attachments.is_empty() {
             // Said rather than silently dropped: `-i` applies to a first prompt, and a
             // resumed turn has no equivalent.
-            return Err(RuntimeError::Unsupported {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
                 runtime: "codex".to_string(),
                 feature: "attachments on a resumed turn (`-i` applies to the first prompt only)"
                     .to_string(),
-            });
+            }));
         }
         if self.inner.state.lock().running {
-            return Err(RuntimeError::Unsupported {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
                 runtime: "codex".to_string(),
                 feature: "a second turn while one is running: `codex exec` runs one at a time"
                     .to_string(),
-            });
+            }));
         }
 
-        // Without a thread id there is nothing to resume, which happens when the very
-        // first turn failed before Codex announced one.
-        let resume = self.inner.state.lock().thread_id.clone();
-        let resume = resume.ok_or_else(|| RuntimeError::Unsupported {
-            runtime: "codex".to_string(),
-            feature: "continuing a session Codex never gave an id for; start a new Thread"
-                .to_string(),
-        })?;
-
-        self.inner.clone().run_turn(content, Some(resume)).await
+        // Whether this is a first turn or a resume is decided inside `run_turn`, under the
+        // spawn lock.
+        self.inner.clone().run_turn(content, Resume::Next).await
     }
 
     async fn interrupt(&self) -> Result<()> {
         // Killed rather than asked to stop: a one-shot invocation has no protocol for
         // winding down, and pretending to ask would just delay the kill.
-        if let Some(child) = self.inner.child.lock().await.as_mut() {
-            let _ = child.start_kill();
+        if let Some(turn) = self.inner.turn.lock().await.as_mut() {
+            if let Some(stop) = turn.stop.take() {
+                let _ = stop.send(());
+            }
         }
         Ok(())
     }
@@ -614,7 +1060,8 @@ impl AgentSession for CodexHandle {
         let state = self.inner.state.lock();
         SessionMetadata {
             resume_id: state.thread_id.clone(),
-            model: self.inner.model.clone(),
+            // `exec --json` has not reported a model. A launch request is no report.
+            model: None,
             // Fixed at launch and not changeable, which `set_permission_mode` refuses.
             permission_mode: Some("codex sandbox".to_string()),
             runtime_version: None,
@@ -622,6 +1069,9 @@ impl AgentSession for CodexHandle {
             mcp_servers: Vec::new(),
             slash_commands: Vec::new(),
             hook_runs: Vec::new(),
+            // Tervin registers no hook on Codex (the follow-up spec's, after 029's review).
+            tervin_hook_events: Vec::new(),
+            plugins: Vec::new(),
             // No modes: `codex exec` has no plan mode to switch into, so offering a
             // picker would be offering something that cannot work.
             modes: Vec::new(),
@@ -629,6 +1079,8 @@ impl AgentSession for CodexHandle {
             // loaded. Listing a guess here would put unverified paths in the Bridge panel.
             instruction_sources: Vec::new(),
             cwd: Some(self.inner.cwd.clone()),
+            // `exec --json` has no handshake; spec 027 records the app-server's.
+            protocol: None,
         }
     }
 
@@ -672,13 +1124,16 @@ impl AgentSession for CodexHandle {
         self.inner.state.lock().running
     }
 
-    /// A thread id is the whole requirement, and it is exactly what `send_input` checks.
+    /// A stopped session accepts nothing; between turns an id makes it resumable.
     ///
     /// The trait's liveness default is wrong here: nothing is held open between turns, so
     /// `is_running` is false the moment a turn ends and stays false however resumable the
     /// session is. Keyed on liveness, every prompt after the first forked a new Thread.
     fn accepts_input(&self) -> bool {
-        self.inner.state.lock().thread_id.is_some()
+        let state = self.inner.state.lock();
+        // A Thread that has run no turn takes its first prompt; after that, only one with an
+        // id to resume.
+        !self.inner.stopped.load(Ordering::SeqCst) && (state.thread_id.is_some() || !state.started)
     }
 
     /// The condition `send_input` refuses on, read before it is met rather than after.
@@ -687,11 +1142,25 @@ impl AgentSession for CodexHandle {
     }
 
     async fn shutdown(&self) -> Result<()> {
-        if let Some(child) = self.inner.child.lock().await.as_mut() {
-            let _ = child.start_kill();
-            let _ = child.wait().await;
+        self.shutdown_and_wait().await
+    }
+
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        let reaped = {
+            let mut turn = self.inner.turn.lock().await;
+            // Closing under the spawn lock prevents a follow-up process appearing
+            // between the cleanup caller's observation and its filesystem work.
+            self.inner.stopped.store(true, Ordering::SeqCst);
+            turn.as_mut().map(|turn| {
+                if let Some(stop) = turn.stop.take() {
+                    let _ = stop.send(());
+                }
+                turn.reaped.clone()
+            })
+        };
+        if let Some(reaped) = reaped {
+            crate::runtime::wait_for_reaped(&reaped).await?;
         }
-        *self.inner.child.lock().await = None;
         self.inner.state.lock().running = false;
         Ok(())
     }
@@ -707,7 +1176,7 @@ mod effort_tests {
         // `~/.codex/config.toml` as `model_reasoning_effort`, and `-c key=value` is its
         // own documented way of overriding that for one invocation — so this is the same
         // control the CLI has, reached the way the CLI reaches it.
-        let args = turn_args(None, None, Some("xhigh"), "hi");
+        let args = turn_args(None, None, Some("xhigh"), "hi").unwrap();
         let i = args
             .iter()
             .position(|a| a == "-c")
@@ -718,30 +1187,131 @@ mod effort_tests {
     }
 
     #[test]
+    fn an_effort_outside_the_token_syntax_never_reaches_codex_argv() {
+        for effort in ["\"high\"", "true", "-x"] {
+            let refused = turn_args(None, None, Some(effort), "hi");
+            assert!(refused.is_err(), "{effort:?} became argv: {refused:?}");
+        }
+    }
+
+    #[test]
     fn no_effort_means_no_override_rather_than_an_empty_one() {
         // An empty selection is "whatever the profile or config.toml already sets", and
         // `-c model_reasoning_effort=` would be a different thing entirely.
-        let args = turn_args(None, None, None, "hi");
+        let args = turn_args(None, None, None, "hi").unwrap();
         assert!(!args.iter().any(|a| a == "-c"), "args were {args:?}");
     }
 
     #[test]
-    fn every_offered_effort_is_one_the_binary_names() {
-        // The list is closed because `codex` does not reject an unknown value — it
-        // echoes it. `-c model_reasoning_effort=bogus` starts a session and prints
-        // `reasoning effort: bogus` in its own header, so a typo would read as a real
-        // setting in the runtime's own output. These five are the names stored adjacent
-        // in the shipped binary as `minimallowmediumhighxhigh`.
-        let choices = effort_choices();
-        let offered: Vec<&str> = choices
-            .iter()
-            .map(|c| c.value.as_str())
-            .filter(|v| !v.is_empty())
-            .collect();
-        assert_eq!(offered, ["minimal", "low", "medium", "high", "xhigh"]);
-        // And the empty one, which is the default and must stay first so the picker
-        // opens on "change nothing".
-        assert_eq!(effort_choices()[0].value, "");
+    fn codex_does_not_offer_one_effort_list_for_every_model() {
+        assert!(CodexRuntime::new().launch_options().efforts.is_empty());
+    }
+
+    /// The shape `codex debug models --bundled` returns, trimmed to the fields Tervin
+    /// reads and to two of the models the installed binary lists. Their level sets
+    /// genuinely differ — `gpt-5.6-luna` takes `max` and `gpt-5.5` does not — which is
+    /// the fact that makes one runtime-wide list impossible rather than merely awkward.
+    const CATALOGUE_WITH_LEVELS: &str = r#"{"models":[
+        {"slug":"gpt-5.6-luna","display_name":"GPT-5.6-Luna","description":"Everyday work.",
+         "visibility":"list","default_reasoning_level":"medium",
+         "supported_reasoning_levels":[
+           {"effort":"low","description":"Fast responses with lighter reasoning"},
+           {"effort":"medium","description":"Balances speed and reasoning depth for everyday tasks"},
+           {"effort":"high","description":"Greater reasoning depth for complex problems"},
+           {"effort":"xhigh","description":"Extra high reasoning depth for complex problems"},
+           {"effort":"max","description":"Maximum reasoning depth for the hardest problems"}]},
+        {"slug":"gpt-5.5","display_name":"GPT-5.5","description":"The generation before it.",
+         "visibility":"list","default_reasoning_level":"medium",
+         "supported_reasoning_levels":[
+           {"effort":"low","description":"Fast responses with lighter reasoning"},
+           {"effort":"medium","description":"Balances speed and reasoning depth for everyday tasks"},
+           {"effort":"high","description":"Greater reasoning depth for complex problems"},
+           {"effort":"xhigh","description":"Extra high reasoning depth for complex problems"}]}
+    ]}"#;
+
+    fn luna() -> crate::runtime::LaunchChoice {
+        parse_catalogue(CATALOGUE_WITH_LEVELS.as_bytes())
+            .expect("the fixture is the catalogue's own shape")
+            .into_iter()
+            .find(|model| model.value == "gpt-5.6-luna")
+            .expect("the fixture lists it")
+    }
+
+    #[test]
+    fn a_codex_model_carries_the_efforts_the_catalogue_lists_for_it() {
+        let model = luna();
+        // Behind the empty row, in the catalogue's own order, with the catalogue's own
+        // description on each. Nothing here is a list written in this repository.
+        assert_eq!(
+            model
+                .efforts
+                .iter()
+                .map(|effort| (effort.value.as_str(), effort.label.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("", "Model default"),
+                ("low", "Low"),
+                ("medium", "Medium"),
+                ("high", "High"),
+                ("xhigh", "Xhigh"),
+                ("max", "Max"),
+            ]
+        );
+        assert_eq!(
+            model.efforts[3].note.as_deref(),
+            Some("Greater reasoning depth for complex problems")
+        );
+        // One level: an effort row never carries efforts of its own, and a reader that
+        // descended into one would be reading a structure nothing produces.
+        assert!(model.efforts.iter().all(|effort| effort.efforts.is_empty()));
+    }
+
+    #[test]
+    fn a_models_default_reasoning_level_is_named_rather_than_preselected() {
+        let model = luna();
+        let default = &model.efforts[0];
+        // An empty value is "override nothing", which is not the same as sending the
+        // catalogue's default: `config.toml` and the profile are what actually decide,
+        // and neither is visible from here. So the row names the level and stops.
+        assert_eq!(default.value, "");
+        assert!(
+            default
+                .note
+                .as_deref()
+                .is_some_and(|note| note.contains("medium")),
+            "{default:?}"
+        );
+        assert_ne!(model.efforts[2].value, "");
+    }
+
+    #[test]
+    fn an_effort_a_model_does_not_accept_is_not_offered_for_it() {
+        let models = parse_catalogue(CATALOGUE_WITH_LEVELS.as_bytes()).unwrap();
+        let levels = |slug: &str| {
+            models
+                .iter()
+                .find(|model| model.value == slug)
+                .unwrap()
+                .efforts
+                .iter()
+                .map(|effort| effort.value.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(levels("gpt-5.6-luna").contains(&"max".to_string()));
+        assert!(!levels("gpt-5.5").contains(&"max".to_string()));
+        assert_ne!(levels("gpt-5.6-luna"), levels("gpt-5.5"));
+    }
+
+    #[test]
+    fn a_model_the_catalogue_lists_no_levels_for_claims_none_of_its_own() {
+        // Neither field is present here. Empty means "the runtime-wide list still
+        // applies", so inventing an empty default row would turn that silence into a
+        // claim that the model has exactly one effort and it is "change nothing".
+        let models = parse_catalogue(
+            br#"{"models":[{"slug":"silent","display_name":"Silent","description":"No levels named.","visibility":"list"}]}"#,
+        )
+        .unwrap();
+        assert!(models[0].efforts.is_empty());
     }
 }
 
@@ -749,11 +1319,338 @@ mod effort_tests {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn the_models_offered_are_exactly_the_real_binarys_visible_catalogue() {
+        let Some(binary) = tervin_core::binaries::which(DEFAULT_BINARY) else {
+            return;
+        };
+        // Wider than discovery's 1.5-second budget so the reference read can survive
+        // a loaded test host, while a hung installed binary still cannot stall the suite.
+        let output = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            Command::new(binary)
+                .args(["debug", "models", "--bundled"])
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .expect("the real catalogue probe must finish")
+        .expect("the real Codex must start");
+        assert!(output.status.success(), "{output:?}");
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let expected: Vec<_> = body["models"]
+            .as_array()
+            .expect("Codex must report its catalogue")
+            .iter()
+            .filter(|model| model["visibility"] == "list")
+            .map(|model| {
+                crate::runtime::LaunchChoice::new(
+                    model["slug"].as_str().unwrap(),
+                    model["display_name"].as_str().unwrap(),
+                )
+                .with_note(model["description"].as_str().unwrap())
+            })
+            .collect();
+        assert!(
+            !expected.is_empty(),
+            "the installed catalogue offered nothing"
+        );
+        let runtime = CodexRuntime::new();
+        runtime.discover().await;
+        let offered = runtime.launch_options().models;
+        assert_eq!(offered[0].value, "");
+        // Compared without the efforts, which the reference above does not build: the
+        // claim here is about which models are offered, and the claim about which
+        // efforts travel with each is the assertion below.
+        let named: Vec<_> = offered[1..]
+            .iter()
+            .map(|choice| {
+                let mut bare = choice.clone();
+                bare.efforts = Vec::new();
+                bare
+            })
+            .collect();
+        assert_eq!(named, expected);
+
+        // Every visible model the installed binary lists carries that model's own
+        // levels, in the binary's order, behind the empty row. Read out of the same
+        // JSON the adapter parsed, so a level the catalogue names and Tervin drops is a
+        // failure here rather than an absence nobody sees.
+        for model in body["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|model| model["visibility"] == "list")
+        {
+            let slug = model["slug"].as_str().unwrap();
+            let row = offered
+                .iter()
+                .find(|choice| choice.value == slug)
+                .unwrap_or_else(|| panic!("{slug} is missing from the picker"));
+            let mut want = vec![String::new()];
+            want.extend(
+                model["supported_reasoning_levels"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|level| level["effort"].as_str().unwrap().to_string()),
+            );
+            assert_eq!(
+                row.efforts
+                    .iter()
+                    .map(|effort| effort.value.clone())
+                    .collect::<Vec<_>>(),
+                want,
+                "{slug}"
+            );
+        }
+        // And the runtime still names no single list, because the models disagree.
+        assert!(runtime.launch_options().efforts.is_empty());
+    }
+
+    const CATALOGUE: &str = r#"{"models":[
+        {"slug":"listed","display_name":"Listed","description":"Visible model",
+         "visibility":"list","supported_in_api":false},
+        {"slug":"internal","display_name":"Internal","description":"Hidden model",
+         "visibility":"hide","supported_in_api":true}
+    ]}"#;
+
+    #[test]
+    fn catalogue_visibility_decides_the_rows_not_api_availability() {
+        let models = parse_catalogue(CATALOGUE.as_bytes()).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].value, "listed");
+        assert_eq!(models[0].label, "Listed");
+        assert_eq!(models[0].note.as_deref(), Some("Visible model"));
+    }
+
+    #[test]
+    fn an_unrecognised_or_empty_catalogue_is_not_a_successful_empty_picker() {
+        for body in [
+            "not json",
+            "{}",
+            r#"{"models":[]}"#,
+            r#"{"models":[{"slug":"missing-fields"}]}"#,
+            r#"{"models":[{"slug":"hidden","display_name":"Hidden","description":"",
+                "visibility":"hide"}]}"#,
+            r#"{"models":[{"slug":" ","display_name":"Broken","description":"",
+                "visibility":"list"}]}"#,
+        ] {
+            let error = parse_catalogue(body.as_bytes()).expect_err(body);
+            assert!(!error.trim().is_empty(), "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_catalogue_refresh_explains_itself_and_removes_stale_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = CodexRuntime::new();
+        let binary = fake_codex(dir.path(), &[CATALOGUE], 0);
+        assert_eq!(runtime.refresh_catalogue(&binary).await, None);
+        assert_eq!(runtime.launch_options().models[1].value, "listed");
+        assert_eq!(runtime.launch_options().models_absent, None);
+        for (body, status) in [("broken", 0), (CATALOGUE, 2), (r#"{"models":[]}"#, 0)] {
+            fake_codex(dir.path(), &[body], status);
+            let note = runtime.refresh_catalogue(&binary).await.unwrap();
+            assert!(note.contains("Could not enumerate Codex models"), "{note}");
+            assert!(
+                note.contains("profile's model still reaches the CLI"),
+                "{note}"
+            );
+            let options = runtime.launch_options();
+            assert!(options.models.is_empty());
+            // The sentence where the picker would be is the one discovery wrote.
+            assert_eq!(options.models_absent.as_deref(), Some(note.as_str()));
+        }
+    }
+
+    #[test]
+    fn before_discovery_has_run_codex_says_its_catalogue_has_not_been_read() {
+        let options = CodexRuntime::new().launch_options();
+        assert!(options.models.is_empty());
+        assert_eq!(
+            options.models_absent.as_deref(),
+            Some("Codex's model catalogue is read during discovery, which has not run yet.")
+        );
+    }
+
+    /// A `codex` that answers with `catalogue` once `gate` no longer exists.
+    fn held_codex(dir: &std::path::Path, gate: &std::path::Path, catalogue: &str) -> String {
+        let binary = fake_codex(dir, &[], 0);
+        std::fs::write(
+            &binary,
+            format!(
+                "#!/bin/sh\nwhile [ -e {} ]; do sleep 0.02; done\nprintf '%s\\n' {}\n",
+                shell_quote(&gate.display().to_string()),
+                shell_quote(catalogue)
+            ),
+        )
+        .unwrap();
+        binary
+    }
+
+    async fn until_reading(runtime: &CodexRuntime) {
+        for _ in 0..500 {
+            if runtime.launch_options().models_absent.as_deref()
+                == Some("Codex's model catalogue is being read.")
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        panic!("the refresh never said it was reading");
+    }
+
+    #[tokio::test]
+    async fn while_the_catalogue_is_being_read_codex_says_so_and_offers_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = Arc::new(CodexRuntime::new());
+        // A list from an earlier read, which must not be offered while the next is pending.
+        let earlier = fake_codex(dir.path(), &[CATALOGUE], 0);
+        assert_eq!(runtime.refresh_catalogue(&earlier).await, None);
+
+        let held = tempfile::tempdir().unwrap();
+        let gate = held.path().join("gate");
+        std::fs::write(&gate, "").unwrap();
+        let binary = held_codex(held.path(), &gate, CATALOGUE);
+        let reading = {
+            let runtime = runtime.clone();
+            tokio::spawn(async move { runtime.refresh_catalogue(&binary).await })
+        };
+        until_reading(&runtime).await;
+        assert!(runtime.launch_options().models.is_empty());
+        std::fs::remove_file(&gate).unwrap();
+        assert_eq!(reading.await.unwrap(), None);
+        let options = runtime.launch_options();
+        assert_eq!(options.models[1].value, "listed");
+        assert_eq!(options.models_absent, None);
+    }
+
+    #[tokio::test]
+    async fn a_catalogue_read_that_started_first_and_finished_last_does_not_replace_the_newer_one()
+    {
+        let older_catalogue = CATALOGUE.replace("\"listed\"", "\"older\"");
+        let newer_catalogue = CATALOGUE.replace("\"listed\"", "\"newer\"");
+        let runtime = Arc::new(CodexRuntime::new());
+        let held = tempfile::tempdir().unwrap();
+        let gate = held.path().join("gate");
+        std::fs::write(&gate, "").unwrap();
+        let older = held_codex(held.path(), &gate, &older_catalogue);
+        let first = {
+            let runtime = runtime.clone();
+            tokio::spawn(async move { runtime.refresh_catalogue(&older).await })
+        };
+        until_reading(&runtime).await;
+
+        let quick = tempfile::tempdir().unwrap();
+        let newer = fake_codex(quick.path(), &[&newer_catalogue], 0);
+        assert_eq!(runtime.refresh_catalogue(&newer).await, None);
+        assert_eq!(runtime.launch_options().models[1].value, "newer");
+
+        std::fs::remove_file(&gate).unwrap();
+        assert_eq!(first.await.unwrap(), None);
+        assert_eq!(
+            runtime.launch_options().models[1].value,
+            "newer",
+            "a slower answer about an older moment replaced the newer one"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_catalogue_offering_a_level_outside_the_token_syntax_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = CodexRuntime::new();
+        let quoted = r#"{"models":[{"slug":"listed","display_name":"Listed","description":"Visible",
+            "visibility":"list","supported_reasoning_levels":[{"effort":"\"high\"","description":"Quoted"}]}]}"#;
+        let binary = fake_codex(dir.path(), &[quoted], 0);
+        let note = runtime.refresh_catalogue(&binary).await.unwrap();
+        assert!(
+            note.contains(
+                "The CLI returned a reasoning level Tervin cannot pass as a launch flag."
+            ),
+            "{note}"
+        );
+        assert!(
+            !note.contains("\"high\""),
+            "the refusal quoted the value: {note}"
+        );
+        assert!(runtime.launch_options().models.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_catalogue_probe_uses_bundled_mode_and_closes_stdin() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = fake_codex(dir.path(), &[], 0);
+        std::fs::write(
+            &binary,
+            format!(
+                "#!/bin/sh\n[ \"$*\" = 'debug models --bundled' ] || exit 2\n\
+                 if read -r line; then exit 3; fi\nprintf '%s\\n' {}\n",
+                shell_quote(CATALOGUE)
+            ),
+        )
+        .unwrap();
+        // Not discovery's budget: this test is about the arguments and stdin, and a loaded
+        // machine can take longer than 1500 ms to start `/bin/sh` and answer (#349).
+        let budget = std::time::Duration::from_secs(60);
+        assert_eq!(
+            read_catalogue(&binary, budget).await.unwrap()[0].value,
+            "listed"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_catalogue_probe_times_out_and_kills_the_process_it_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("outlived-probe");
+        let binary = fake_codex(dir.path(), &[], 0);
+        std::fs::write(
+            &binary,
+            format!(
+                "#!/bin/sh\nsleep 2\nprintf alive > {}\nprintf '%s\\n' {}\n",
+                shell_quote(&marker.display().to_string()),
+                shell_quote(CATALOGUE)
+            ),
+        )
+        .unwrap();
+        let note = CodexRuntime::new()
+            .refresh_catalogue(&binary)
+            .await
+            .unwrap();
+        assert!(note.contains("1500 ms budget"), "{note}");
+        // The child would write at two seconds if dropping the timed-out future
+        // forgot to kill it. Wait beyond that point to check cleanup, not just return.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        assert!(!marker.exists(), "the timed-out subprocess kept running");
+    }
+
+    #[tokio::test]
+    async fn a_requested_codex_model_is_not_a_report_from_the_session() {
+        let runtime = CodexRuntime::new();
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            dir.path().display().to_string(),
+        );
+        // A fake, so the test does not depend on a real `codex` being installed (CI has none).
+        config.binary = Some(fake_codex(dir.path(), &[], 0));
+        config.model = Some("a-model-the-cli-decides-about".into());
+        let launched = runtime.launch(config).await.unwrap();
+        assert_eq!(launched.session.session_metadata().model, None);
+        for resume in [None, Some("existing-session")] {
+            let args =
+                turn_args(resume, Some("a-model-the-cli-decides-about"), None, "hi").unwrap();
+            let model_flag = args.iter().position(|arg| arg == "--model").unwrap();
+            assert_eq!(args[model_flag + 1], "a-model-the-cli-decides-about");
+        }
+    }
+
     #[test]
     fn the_permission_capability_says_tervin_cannot_gate_codex() {
-        // The single most important thing this adapter must not overstate. `codex exec`
-        // has no approval request, so a Supported here would be a lie that shows the user
-        // a gate that never fires.
+        // Pins the `exec` path, which is the one-shot and the fallback. `codex exec` has
+        // no approval request, so a Supported here would be a lie that shows the user a
+        // gate that never fires. The app-server's set is `app_server::gate_capabilities`.
         let caps = codex_capabilities();
         match caps.native_permission_bridge {
             CapabilityLevel::Unsupported { ref reason } => {
@@ -764,6 +1661,33 @@ mod tests {
                 );
             }
             ref other => panic!("Tervin must not claim it can gate Codex: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn discovery_names_the_gate_for_threads_and_observation_for_one_shots() {
+        let gated = discovery_note(true);
+        assert!(gated.contains("codex app-server"), "{gated}");
+        assert!(gated.contains("allow once or deny"), "{gated}");
+        assert!(gated.contains("observed only"), "{gated}");
+        // With no arbiter nothing is put to anyone, and the note must not say it is.
+        let ungated = discovery_note(false);
+        assert!(ungated.contains("declines every approval"), "{ungated}");
+        assert!(!ungated.contains("allow once"), "{ungated}");
+    }
+
+    #[test]
+    fn launch_options_offer_workspace_write_and_read_only_and_nothing_wider() {
+        let modes: Vec<String> = CodexRuntime::new()
+            .launch_options()
+            .modes
+            .into_iter()
+            .map(|m| m.value)
+            .collect();
+        assert_eq!(modes, ["workspace-write", "read-only"]);
+        // Every row offered is one a launch accepts.
+        for mode in &modes {
+            assert!(super::super::app_server::SandboxMode::from_mode(Some(mode)).is_ok());
         }
     }
 
@@ -855,11 +1779,14 @@ mod tests {
             }
             match tokio::time::timeout(left, launched.events.recv()).await {
                 Ok(Some(event)) => {
+                    // `exec` ends a turn with a state, the app-server with `thread.completed`
+                    // or `thread.failed`; reading only the first waited out the budget.
                     let done = matches!(
                         event.payload,
                         EventPayload::ThreadState {
                             state: ThreadState::Completed | ThreadState::Failed
-                        }
+                        } | EventPayload::ThreadCompleted { .. }
+                            | EventPayload::ThreadFailed { .. }
                     );
                     seen.push(format!("{} · {}", event.kind(), event.summary));
                     if done {
@@ -912,6 +1839,11 @@ mod tests {
             resumed_from.is_some(),
             "a completed turn should leave an id to resume from: {first:#?}"
         );
+        // Only a held session is still alive between turns; `exec` had exited by now.
+        assert!(
+            launched.session.is_running(),
+            "the Thread's one Codex process should outlive its first turn: {first:#?}"
+        );
 
         // The second prompt is the whole point: this is the one that used to exit 2.
         launched
@@ -957,6 +1889,21 @@ mod tests {
         assert_eq!(
             crate::runtime::reason_from_stderr(&said).as_deref(),
             Some("Error: thread/resume failed: no rollout found (code -32600)")
+        );
+    }
+
+    #[test]
+    fn the_docker_clients_own_line_is_the_reason_and_not_its_usage_hint() {
+        // What docker 29 prints for `run --pull never` of an image it does not hold: the
+        // reason, a blank line, then a hint. The hint is last and is not the reason.
+        let said = vec![
+            "docker: Error response from daemon: No such image: tervin/absent:latest".to_string(),
+            String::new(),
+            "Run 'docker run --help' for more information".to_string(),
+        ];
+        assert_eq!(
+            crate::runtime::reason_from_stderr(&said).as_deref(),
+            Some("docker: Error response from daemon: No such image: tervin/absent:latest")
         );
     }
 
@@ -1112,7 +2059,8 @@ mod tests {
             None,
             None,
             "hi",
-        );
+        )
+        .unwrap();
         assert!(
             !follow_up.iter().any(|a| a == "-C" || a == "--cd"),
             "a resume turn must not ask Codex for a flag it rejects: {follow_up:?}"
@@ -1133,7 +2081,7 @@ mod tests {
 
     #[test]
     fn a_first_turn_resumes_nothing_and_still_asks_for_json() {
-        let first = turn_args(None, Some("gpt-5"), None, "hi");
+        let first = turn_args(None, Some("gpt-5"), None, "hi").unwrap();
         assert!(!first.iter().any(|a| a == "resume"));
         assert_eq!(
             first,
@@ -1165,7 +2113,8 @@ mod tests {
             None,
             None,
             "say nothing",
-        );
+        )
+        .unwrap();
         let output = tokio::process::Command::new(&binary)
             .args(&args)
             .current_dir(std::env::temp_dir())
@@ -1193,6 +2142,11 @@ mod tests {
         let found = runtime.discover().await;
         assert_eq!(found.runtime_id, "codex");
         if !found.available {
+            assert_ne!(
+                found.presence,
+                crate::runtime::Presence::Observed,
+                "a Codex nothing found or ran was called found"
+            );
             assert!(
                 found
                     .notes
@@ -1202,9 +2156,10 @@ mod tests {
                 found.notes
             );
         } else {
-            // When it is installed, the note that matters is the one about gating.
+            // When it is installed, the note that matters is the one about gating: what
+            // is put to a person, and what is only observed.
             assert!(
-                found.notes.iter().any(|n| n.contains("cannot gate")),
+                found.notes.iter().any(|n| n.contains("observed only")),
                 "an available runtime should still state its limit: {:?}",
                 found.notes
             );
@@ -1218,11 +2173,12 @@ mod tests {
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         config.binary = Some("codex-that-does-not-exist".to_string());
         config.prompt = Some("hello".to_string());
 
         match runtime.launch(config).await {
-            Err(error @ RuntimeError::Launch { .. }) => {
+            Err(error) if matches!(error.cause(), RuntimeError::Launch { .. }) => {
                 let message = error.to_string();
                 assert!(
                     message.contains("codex-that-does-not-exist"),
@@ -1239,10 +2195,11 @@ mod tests {
         // The composer is where the first prompt is often typed, so a Thread can exist
         // before there is anything to run.
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.expect("should launch");
         assert!(!launched.session.is_running());
         // Nothing has run, so Codex has issued no id to resume from yet.
@@ -1264,6 +2221,7 @@ mod tests {
         // Named so the resume that follows cannot reach a real Codex on this machine:
         // the claim under test is which refusal comes back, not what Codex would answer.
         config.binary = Some("codex-that-does-not-exist".to_string());
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime
             .resume("thread-from-an-earlier-turn", config)
             .await
@@ -1300,27 +2258,135 @@ mod tests {
         );
     }
 
+    /// A Codex `exec` session whose first turn ran and ended without naming a thread: a
+    /// fake `codex` that prints nothing and exits 1.
+    async fn first_turn_named_no_thread() -> (tempfile::TempDir, LaunchedSession) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let codex = dir.path().join("codex");
+        std::fs::write(&codex, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            dir.path().display().to_string(),
+        )
+        .with_prompt("hello");
+        config.binary = Some(codex.display().to_string());
+        config.permission_mode = Some(EXEC_MODE.to_string());
+        let launched = CodexRuntime::new()
+            .launch(config)
+            .await
+            .expect("should launch");
+        for _ in 0..100 {
+            if !launched.session.is_running() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        (dir, launched)
+    }
+
+    #[tokio::test]
+    async fn two_first_prompts_at_once_start_one_conversation_not_two() {
+        // Both see an empty Thread; only one may start a conversation. This holds the outcome,
+        // and does not reproduce the race the decision under the spawn lock closes: that needs
+        // the first turn to exit and be reaped between the second prompt taking the lock and
+        // reading the state, a window too narrow to hit here. With the decision moved back
+        // outside the lock this test still passed, so the fix rests on its construction.
+        use std::os::unix::fs::PermissionsExt;
+        for round in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let codex = dir.path().join("codex");
+            let log = dir.path().join("launches");
+            std::fs::write(
+                &codex,
+                format!("#!/bin/sh\necho launch >> '{}'\nexit 1\n", log.display()),
+            )
+            .unwrap();
+            std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mut config = LaunchConfig::new(
+                tervin_core::ThreadId::new(),
+                dir.path().display().to_string(),
+            );
+            config.binary = Some(codex.display().to_string());
+            config.permission_mode = Some(EXEC_MODE.to_string());
+            let launched = CodexRuntime::new()
+                .launch(config)
+                .await
+                .expect("should launch");
+            let (a, b) = tokio::join!(
+                launched.session.send_input("one".into(), Vec::new()),
+                launched.session.send_input("two".into(), Vec::new()),
+            );
+            assert_eq!(
+                [a.is_ok(), b.is_ok()].iter().filter(|ok| **ok).count(),
+                1,
+                "round {round}: {a:?} {b:?}"
+            );
+            for _ in 0..100 {
+                if !launched.session.is_running() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            let launches = std::fs::read_to_string(&log).unwrap_or_default();
+            assert_eq!(
+                launches.lines().count(),
+                1,
+                "round {round}: one conversation, not two"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_empty_codex_thread_takes_its_first_prompt() {
+        // Launched with no prompt, no turn has run, so the first prompt starts one rather
+        // than being refused for want of a thread to resume.
+        let runtime = CodexRuntime::new();
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            std::env::temp_dir().display().to_string(),
+        );
+        config.permission_mode = Some(EXEC_MODE.to_string());
+        config.binary = Some("codex-that-does-not-exist".to_string());
+        let launched = runtime.launch(config).await.expect("should launch");
+        assert!(launched.session.accepts_input());
+        // It tries to run the turn: the binary is missing, so the refusal is a spawn's.
+        let error = launched
+            .session
+            .send_input("first".into(), Vec::new())
+            .await
+            .expect_err("the binary is missing");
+        assert!(matches!(
+            error,
+            RuntimeError::Dispatch {
+                reached: crate::runtime::Reached::NotSent,
+                ..
+            }
+        ));
+        assert!(
+            matches!(error.cause(), RuntimeError::Launch { .. }),
+            "{error:?}"
+        );
+    }
+
     #[tokio::test]
     async fn a_codex_session_with_no_thread_id_does_not_pretend_to_accept_input() {
         // The other half. Reached when the first turn died before Codex announced an id,
         // and `send_input` has nothing to resume — so the composer must offer to start a
         // Thread rather than a control that can only fail.
-        let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
-            tervin_core::ThreadId::new(),
-            std::env::temp_dir().display().to_string(),
-        );
-        let launched = runtime.launch(config).await.expect("should launch");
+        let (_dir, launched) = first_turn_named_no_thread().await;
         assert!(!launched.session.accepts_input());
     }
 
     #[tokio::test]
     async fn a_resumed_turn_refuses_attachments_and_says_why() {
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.unwrap();
 
         let error = launched
@@ -1340,12 +2406,7 @@ mod tests {
     async fn continuing_without_a_thread_id_says_to_start_a_new_thread() {
         // Reached when the first turn died before Codex announced an id. The message has
         // to say what to do, because there is no way to recover this session.
-        let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
-            tervin_core::ThreadId::new(),
-            std::env::temp_dir().display().to_string(),
-        );
-        let launched = runtime.launch(config).await.unwrap();
+        let (_dir, launched) = first_turn_named_no_thread().await;
 
         let error = launched
             .session
@@ -1358,10 +2419,11 @@ mod tests {
     #[tokio::test]
     async fn changing_the_permission_mode_is_refused_with_a_reason() {
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.unwrap();
 
         let error = launched
@@ -1375,10 +2437,11 @@ mod tests {
     #[tokio::test]
     async fn the_permission_state_names_what_actually_decides() {
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.unwrap();
 
         let permissions = launched.session.permissions();

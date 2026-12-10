@@ -44,7 +44,7 @@ import { ApprovalSheet } from "./ApprovalSheet";
  *
  * Not from `import.meta.url`, which the neighbouring static scans use: this file is
  * jsdom, so that URL is an `http://localhost` one and its `pathname` is `/src/…`. The
- * same lookup `statusrail.dom.test.tsx` uses to find the stylesheet.
+ * same lookup `shell/statusbar.dom.test.tsx` uses to find the stylesheet.
  */
 function uiSrc(): string {
   for (const candidate of ["ui/src", "src"]) {
@@ -62,14 +62,12 @@ const UI_SRC = uiSrc();
  * Every confirmation in the product ends at one of these. They are the handle the
  * completeness check gets on "is this a confirmation" without needing to understand what
  * a component draws: a surface that answers a permission request, a clipboard request
- * raised by OSC 52, an offer to install shell integration on a remote host, consent to a
- * committed `.tervin/` directory, or the question asked before a tab with running work is
- * closed.
+ * raised by OSC 52, consent to a committed `.tervin/` directory, or the question asked
+ * before a tab with running work is closed.
  */
 const DECISION_PATHS = [
   "resolveApproval",
   "answerClipboardRequest",
-  "answerRemoteIntegration",
   "answerWorkspaceDir",
   "setPendingClose",
 ];
@@ -96,19 +94,24 @@ const CONFIRMATIONS: Confirmation[] = [
     asks: "whether an agent may run a command the rules flagged, Touch ID included",
   },
   {
-    file: "components/ApprovalInbox.tsx",
+    // The queue's rules. `components/ApprovalInbox.tsx` drew the same questions oldest
+    // first and was on this list beside the hook while phase 2c had both on disk; 2c's
+    // retirement task deleted it, and what is left is the one confirmation rather than one
+    // named twice.
+    file: "surfaces/agents/useAgents.ts",
     scopes: null,
-    asks: "the same permission requests as a queue, answered oldest first",
+    asks: "the same permission requests as the Agents surface's inbox, ordered by reach",
+  },
+  {
+    // Spec 048 phase 3: the same request, drawn in the pane where the command would run.
+    file: "design/tervin/ApprovalCard.tsx",
+    scopes: null,
+    asks: "the same permission request, in the pane whose Thread asked",
   },
   {
     file: "components/ContextInspector.tsx",
     scopes: null,
     asks: "the same permission request, from the inspector",
-  },
-  {
-    file: "components/RemoteIntegration.tsx",
-    scopes: null,
-    asks: "whether to write shell integration onto a remote host",
   },
   {
     file: "components/WorkspaceDirectory.tsx",

@@ -11,7 +11,8 @@
 //! ## Two things it deliberately does not claim
 //!
 //! **The exit code, unless a runtime actually reported one.** An ACP terminal reports a
-//! real status. Claude Code reports success or failure and nothing more, and the 0/1/130
+//! real status, and one it could not read (Tervin killed the process, or the wait failed)
+//! leaves its Block Unknown with no code rather than an outcome inferred from a stand-in. Claude Code reports success or failure and nothing more, and the 0/1/130
 //! on its events is Tervin's inference — so a Block from it carries `exit_code: None` and
 //! a status of Succeeded or Failed. A Block claiming "exit 1" that no runtime ever said
 //! would be worse than one that admits it does not know, because an exit code is the one
@@ -22,11 +23,24 @@
 //! what stops a partial log being read as the whole story.
 //!
 //! Both are visible in the UI rather than explained in a doc comment nobody reads.
+//!
+//! ## Keyed Blocks
+//!
+//! A terminal Tervin hosts for an ACP agent stamps one Block id on its start, output and
+//! completion, and that id is this Block's. Several can run at once, so they are kept by
+//! id rather than one per Thread, and only its own completion closes one: no Thread event
+//! does. A turn ending, cancelled or failed says nothing about a process that outlives it,
+//! and while the app runs the completion comes when the process ends, because the waiter
+//! that reports it is Tervin's own and a session or agent process that ends kills its
+//! terminals first. A process the kill could not reach keeps its Block running for exactly
+//! as long as it runs. A teardown that stops the runtime can cut a waiter's drain short,
+//! and the Block in memory goes with the app: nothing persisted says it is running, since
+//! a Block is written only when it completes.
 
 use block_engine::{Block, BlockOutput, BlockStatus, Store};
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use tervin_core::{EventPayload, PaneId, SessionId, ThreadId};
+use tervin_core::{BlockId, EventPayload, PaneId, SessionId, ThreadId};
 
 /// Bytes of excerpt kept for one Block, across however many output events arrive.
 ///
@@ -34,14 +48,21 @@ use tervin_core::{EventPayload, PaneId, SessionId, ThreadId};
 /// cannot make a Thread's Blocks the largest rows in the database.
 const MAX_OUTPUT: usize = 64 * 1024;
 
-/// Commands in flight, one per Thread.
-///
-/// One at a time per Thread is the right model: a runtime reports its tool calls in
-/// sequence, and a second `command.started` before a completion means the first will
-/// never be completed — so it is closed as Unknown rather than left open forever.
+/// Commands in flight.
 #[derive(Default)]
 pub struct AgentBlocks {
-    open: Mutex<HashMap<ThreadId, InFlight>>,
+    open: Mutex<Open>,
+}
+
+#[derive(Default)]
+struct Open {
+    /// Commands with no id, one per Thread. One at a time is the right model there: such
+    /// a runtime reports its tool calls in sequence, and a second `command.started` before
+    /// a completion means the first will never be completed, so it is closed as Unknown
+    /// rather than left open forever.
+    by_thread: HashMap<ThreadId, InFlight>,
+    /// Terminals Tervin hosts, by the Block id their events carry.
+    by_block: HashMap<BlockId, InFlight>,
 }
 
 struct InFlight {
@@ -72,14 +93,18 @@ impl AgentBlocks {
     /// command somewhere other than where the Thread started.
     pub fn observe(&self, thread_id: &ThreadId, event: &tervin_core::TervinEvent) -> BlockUpdate {
         let mut update = BlockUpdate::default();
-        let mut open = self.open.lock();
+        let mut guard = self.open.lock();
+        let open = &mut *guard;
 
         match &event.payload {
-            EventPayload::CommandStarted { command, .. } => {
+            EventPayload::CommandStarted { command, block_id } => {
                 // A previous command with no completion: close it as Unknown rather than
-                // leaving a row that says "running" for the rest of the session.
-                if let Some(stale) = open.remove(thread_id) {
-                    update.finished = Some(finish(stale, None, BlockStatus::Unknown, 0));
+                // leaving a row that says "running" for the rest of the session. A keyed
+                // start says nothing about it: terminals run beside the agent's own calls.
+                if block_id.is_none() {
+                    if let Some(stale) = open.by_thread.remove(thread_id) {
+                        update.finished = Some(finish(stale, None, BlockStatus::Unknown, 0));
+                    }
                 }
 
                 let mut block = Block::new(
@@ -92,6 +117,9 @@ impl AgentBlocks {
                     event.cwd.clone().unwrap_or_default(),
                     "local".to_string(),
                 );
+                if let Some(id) = block_id {
+                    block.id = id.clone();
+                }
                 block.thread_id = Some(thread_id.clone());
                 block.project = event.project.clone();
                 // No shell: the agent invoked the command, and naming one would imply
@@ -100,18 +128,25 @@ impl AgentBlocks {
                 block.status = BlockStatus::Running;
 
                 update.started = Some(block.clone());
-                open.insert(
-                    thread_id.clone(),
-                    InFlight {
-                        block,
-                        output: String::new(),
-                        over_cap: false,
-                    },
-                );
+                let flight = InFlight {
+                    block,
+                    output: String::new(),
+                    over_cap: false,
+                };
+                match block_id {
+                    Some(id) => open.by_block.insert(id.clone(), flight),
+                    None => open.by_thread.insert(thread_id.clone(), flight),
+                };
             }
 
-            EventPayload::CommandOutput { excerpt, .. } => {
-                if let Some(flight) = open.get_mut(thread_id) {
+            EventPayload::CommandOutput {
+                excerpt, block_id, ..
+            } => {
+                let flight = match block_id {
+                    Some(id) => open.by_block.get_mut(id),
+                    None => open.by_thread.get_mut(thread_id),
+                };
+                if let Some(flight) = flight {
                     let room = MAX_OUTPUT.saturating_sub(flight.output.len());
                     if room == 0 {
                         flight.over_cap = true;
@@ -134,9 +169,32 @@ impl AgentBlocks {
                 exit_code,
                 duration_ms,
                 exit_code_reported,
+                block_id: Some(id),
                 ..
             } => {
-                if let Some(flight) = open.remove(thread_id) {
+                // A terminal Tervin hosts gives a status or nothing: there is no success
+                // flag to infer an outcome from, so an unread status is Unknown.
+                let (code, status) = if *exit_code_reported {
+                    (
+                        Some(*exit_code),
+                        BlockStatus::from_exit_code(Some(*exit_code)),
+                    )
+                } else {
+                    (None, BlockStatus::Unknown)
+                };
+                if let Some(flight) = open.by_block.remove(id) {
+                    update.finished = Some(finish(flight, code, status, *duration_ms));
+                }
+            }
+
+            EventPayload::CommandCompleted {
+                exit_code,
+                duration_ms,
+                exit_code_reported,
+                block_id: None,
+                ..
+            } => {
+                if let Some(flight) = open.by_thread.remove(thread_id) {
                     // Reported: the number is real and the status follows shell
                     // convention. Not reported: the number is Tervin's inference, so the
                     // Block keeps the outcome and drops the number.
@@ -167,7 +225,7 @@ impl AgentBlocks {
                     | tervin_core::ThreadState::Interrupted
                     | tervin_core::ThreadState::Disconnected,
             } => {
-                if let Some(flight) = open.remove(thread_id) {
+                if let Some(flight) = open.by_thread.remove(thread_id) {
                     update.finished = Some(finish(flight, None, BlockStatus::Unknown, 0));
                 }
             }
@@ -180,13 +238,14 @@ impl AgentBlocks {
 
     /// Close anything still open for a Thread, for a session that ended abruptly.
     pub fn close_thread(&self, thread_id: &ThreadId) -> Option<Block> {
-        let flight = self.open.lock().remove(thread_id)?;
+        let flight = self.open.lock().by_thread.remove(thread_id)?;
         Some(finish(flight, None, BlockStatus::Unknown, 0))
     }
 
     /// How many commands are open. Exposed so a leak is observable rather than inferred.
     pub fn in_flight(&self) -> usize {
-        self.open.lock().len()
+        let open = self.open.lock();
+        open.by_thread.len() + open.by_block.len()
     }
 }
 
@@ -276,12 +335,142 @@ mod tests {
             exit_code,
             duration_ms: 1500,
             exit_code_reported: reported,
+            exit_observed: false,
             block_id: None,
         })
     }
 
     fn thread() -> ThreadId {
         ThreadId::new()
+    }
+
+    fn keyed_started(command: &str, id: &BlockId) -> TervinEvent {
+        event(EventPayload::CommandStarted {
+            command: command.to_string(),
+            block_id: Some(id.clone()),
+        })
+    }
+
+    fn keyed_output(text: &str, id: &BlockId) -> TervinEvent {
+        event(EventPayload::CommandOutput {
+            stream: tervin_core::events::OutputStream::Stdout,
+            excerpt: text.to_string(),
+            block_id: Some(id.clone()),
+        })
+    }
+
+    fn keyed_completed(exit_code: i32, reported: bool, id: &BlockId) -> TervinEvent {
+        event(EventPayload::CommandCompleted {
+            command: "cargo test".to_string(),
+            exit_code,
+            duration_ms: 1500,
+            exit_code_reported: reported,
+            exit_observed: reported,
+            block_id: Some(id.clone()),
+        })
+    }
+
+    #[test]
+    fn overlapping_terminals_each_keep_their_own_output_and_exit() {
+        let blocks = AgentBlocks::new();
+        let thread = thread();
+        let (a, b) = (BlockId::new(), BlockId::new());
+        let started_a = blocks
+            .observe(&thread, &keyed_started("make a", &a))
+            .started;
+        assert_eq!(started_a.map(|block| block.id), Some(a.clone()));
+        blocks.observe(&thread, &keyed_started("make b", &b));
+        blocks.observe(&thread, &keyed_output("from b\n", &b));
+        blocks.observe(&thread, &keyed_output("from a\n", &a));
+
+        let done_b = blocks
+            .observe(&thread, &keyed_completed(2, true, &b))
+            .finished
+            .unwrap();
+        let done_a = blocks
+            .observe(&thread, &keyed_completed(0, true, &a))
+            .finished
+            .unwrap();
+        assert_eq!((done_a.id.clone(), done_a.exit_code), (a, Some(0)));
+        assert_eq!((done_b.id.clone(), done_b.exit_code), (b, Some(2)));
+        assert_eq!(done_a.output.inline_text(), "from a\n");
+        assert_eq!(done_b.output.inline_text(), "from b\n");
+    }
+
+    #[test]
+    fn a_completion_for_another_execution_never_closes_this_block() {
+        let blocks = AgentBlocks::new();
+        let thread = thread();
+        let mine = BlockId::new();
+        blocks.observe(&thread, &keyed_started("sleep 5", &mine));
+        // An id-less completion, and a keyed one for an id never started.
+        assert!(blocks
+            .observe(&thread, &completed(0, true))
+            .finished
+            .is_none());
+        assert!(blocks
+            .observe(&thread, &keyed_completed(0, true, &BlockId::new()))
+            .finished
+            .is_none());
+        // Nor does an id-less start close it, as it would an id-less command.
+        blocks.observe(&thread, &started("ls"));
+        assert_eq!(blocks.in_flight(), 2);
+    }
+
+    #[test]
+    fn no_thread_event_closes_a_running_terminal_block() {
+        // A turn that ends, is cancelled or fails (ACP reports a cancel and a crash with
+        // the same `thread.failed`) says nothing about a process that outlives it. Its
+        // own completion closes it, with the output that arrived in between.
+        let blocks = AgentBlocks::new();
+        let thread = thread();
+        let id = BlockId::new();
+        blocks.observe(&thread, &keyed_started("cargo test", &id));
+        for ending in [
+            EventPayload::ThreadCompleted {
+                result: None,
+                duration_ms: None,
+                cost: None,
+            },
+            EventPayload::ThreadFailed {
+                reason: "Cancelled".to_string(),
+                recoverable: Some(true),
+            },
+            EventPayload::ThreadState {
+                state: tervin_core::ThreadState::Interrupted,
+            },
+        ] {
+            assert!(blocks.observe(&thread, &event(ending)).finished.is_none());
+        }
+        assert_eq!(blocks.in_flight(), 1);
+
+        blocks.observe(&thread, &keyed_output("test result: FAILED\n", &id));
+        let done = blocks
+            .observe(&thread, &keyed_completed(101, true, &id))
+            .finished
+            .expect("the terminal's own completion did not close it");
+        assert_eq!(
+            (done.exit_code, done.status),
+            (Some(101), BlockStatus::Failed)
+        );
+        assert_eq!(done.output.inline_text(), "test result: FAILED\n");
+    }
+
+    #[test]
+    fn a_terminal_that_gave_no_status_is_unknown_not_failed() {
+        // Killed by Tervin, or a wait that failed: no status and no success flag.
+        let blocks = AgentBlocks::new();
+        let thread = thread();
+        let id = BlockId::new();
+        blocks.observe(&thread, &keyed_started("sleep 120", &id));
+        let block = blocks
+            .observe(&thread, &keyed_completed(-1, false, &id))
+            .finished
+            .unwrap();
+        assert_eq!(
+            (block.exit_code, block.status),
+            (None, BlockStatus::Unknown)
+        );
     }
 
     #[test]
@@ -497,6 +686,7 @@ mod tests {
                     exit_code: 0,
                     duration_ms: 0,
                     exit_code_reported: true,
+                    exit_observed: false,
                     block_id: None,
                 }),
             )

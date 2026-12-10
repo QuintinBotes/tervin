@@ -1,0 +1,47 @@
+Design and correctness review of a planned change to my own project, Tervin (a terminal workspace
+I build and run on my own machine). I wrote this plan; I want a second reader to check it before
+I build it. Read-only: do not change any file.
+
+Repository: the current directory. Read first:
+- CLAUDE.md (the honesty rule, and the consent rule for anything Tervin writes on a person's behalf)
+- specs/013-review-in-full/plan.md, section "Protected surfaces, as built from 2026-11-19",
+  subsection "Surface 1: the IPC command surface" (pieces A to G). That is the whole change under
+  review.
+- crates/tervin-app/src/commands.rs: `confined_to_project`, `git_apply_hunks`, `git_diff`,
+  `review_attribution`, `git_log`, `TERVIN_COMMIT_MARKER`.
+- crates/git-service/src/lib.rs: `run`, `run_write`, `check_write`, `status`, `detect_operation`,
+  `apply_patch`, `stage`, `merge_squash`, `log`.
+- crates/tervin-app/src/work.rs: `GateReview`, `list_review_gates`, `live_review_threads`.
+- crates/tervin-app/tests/nothing_leaves_this_machine.rs (the outbound table).
+
+What the safeguards are for. These commands are reached from Tervin's own webview. The rule the
+owner set is: a command takes a directory only through `confined_to_project` (the open project, or
+a worktree this process created and still holds), it writes only on a person's press, a
+destructive write is confirmed in place first, nothing passes --force, nothing commits, pushes or
+resolves without a press, nothing leaves the machine, and no row claims a Task, a Role, a
+liveness, a test count or an author that nothing observed.
+
+Questions, each to be answered HOLDS or DOES NOT HOLD, with a concrete input (an argument value,
+a repository state, a file content) for every DOES NOT HOLD:
+1. Can any argument to any command in A to G make git read or write outside the confined root
+   (for example a `path` with `..`, an absolute path, a leading `-`, a pathspec magic like
+   `:(top)`, a ref name beginning with `-`, a stash index, a rebase row sha)?
+2. B: can `git_resolve_block` write bytes the person did not choose, mark a file resolved while a
+   conflict marker remains, or act on a different block from the one drawn? Is writing through
+   `git apply` with a whole-file hunk sound for files without a final newline, CRLF files, and an
+   unmerged path whose index has stages 1 to 3?
+3. B: is `git merge --abort` / `git rebase --abort` behind an in-place confirmation enough, given
+   what each can discard? Is `GIT_EDITOR=true` on continue a commit "without a press"?
+4. D: can a crafted `rows` array get any todo line other than `pick|squash|drop <sha>` written, or
+   run a rebase over a range other than the one re-read? Is `GIT_SEQUENCE_EDITOR=cp '<path>'` safe
+   when the data directory path contains spaces or a single quote? Is the todo removed on every
+   path?
+5. E: can a stash be applied, popped or dropped other than the one the person saw?
+6. A, C, G: does any field claim more than was observed (a liveness, a Role, a runtime, a test
+   result, an author or a Run)? Is "per the commit message" an honest label for trailer
+   attribution?
+7. F: does anything in `pr_compose` reach the network or require an outbound row?
+
+Severity: P1 or P2 only with a concrete input that shows the failure; everything else is P3 and
+does not block. Then give a verdict per piece, GO or NO-GO, for A, B, C, D, E, F and G
+separately, and an overall line. Keep the answer under 900 words.

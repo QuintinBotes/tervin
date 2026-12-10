@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use terminal_core::daemon::protocol::{
-    encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus, SpawnConfig,
-    PROTOCOL_VERSION,
+    encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus, Request,
+    SpawnConfig, MAX_FRAME_BYTES, PROTOCOL_VERSION,
 };
 use terminal_core::daemon::server::lock_path;
 use terminal_core::daemon::{Supervisor, SupervisorError};
@@ -167,7 +167,7 @@ impl RawClient {
     fn expect_panes(&mut self) -> Vec<PaneStatus> {
         match self.expect_control() {
             ControlMessage::Panes { panes } => panes,
-            ControlMessage::Refused { reason } => panic!("the daemon refused: {reason}"),
+            ControlMessage::Refused { reason, .. } => panic!("the daemon refused: {reason}"),
             other => panic!("expected a pane list, got {other:?}"),
         }
     }
@@ -245,11 +245,17 @@ fn open_pane(client: &mut RawClient, pane_id: &PaneId, script: &str) {
         config: shell(pane_id, script),
     });
     let panes = client.expect_panes();
+    let child = panes.first().and_then(|pane| pane.child);
+    assert!(
+        child.is_some(),
+        "a spawn is answered with its child: {panes:?}"
+    );
     assert_eq!(
         panes,
         vec![PaneStatus {
             pane_id: pane_id.clone(),
             alive: true,
+            child,
         }],
         "a spawn is answered with the pane it opened"
     );
@@ -264,11 +270,18 @@ fn attach_pane(client: &mut RawClient, pane_id: &PaneId) {
     client.send(&ControlMessage::Attach {
         pane_id: pane_id.clone(),
     });
+    let panes = client.expect_panes();
+    let child = panes.first().and_then(|pane| pane.child);
+    assert!(
+        child.is_some(),
+        "an attach is answered with the child: {panes:?}"
+    );
     assert_eq!(
-        client.expect_panes(),
+        panes,
         vec![PaneStatus {
             pane_id: pane_id.clone(),
             alive: true,
+            child,
         }],
         "an attach to a live pane is answered with that pane"
     );
@@ -399,11 +412,21 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
     let mut client = RawClient::connect(&socket);
     client.handshake();
     client.send(&ControlMessage::List);
+    let listed = client.expect_panes();
+    // Spec 040, Part B: the child a later connection is told about is the shell that printed
+    // its own `$$`, the one a reconnecting client has to recognise.
+    let child = listed.first().and_then(|pane| pane.child);
     assert_eq!(
-        client.expect_panes(),
+        child.map(|child| child.pid.to_string()),
+        Some(first_pid.clone()),
+        "the list named a different child than the one the pane runs"
+    );
+    assert_eq!(
+        listed,
         vec![PaneStatus {
             pane_id: pane.clone(),
             alive: true,
+            child,
         }],
         "the daemon lost track of a pane it is still running"
     );
@@ -416,6 +439,7 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
         vec![PaneStatus {
             pane_id: pane.clone(),
             alive: true,
+            child,
         }]
     );
 
@@ -465,6 +489,7 @@ fn closing_a_pane_ends_the_child_and_a_later_attach_is_told_why_it_is_gone() {
         vec![PaneStatus {
             pane_id: pane.clone(),
             alive: false,
+            child: None,
         }]
     );
     match client.expect_control() {
@@ -486,12 +511,100 @@ fn input_for_a_pane_the_daemon_does_not_have_is_refused_rather_than_swallowed() 
     client.send_input(&pane, b"ls\n");
 
     match client.expect_control() {
-        ControlMessage::Refused { reason } => assert!(
+        ControlMessage::Refused { reason, .. } => assert!(
             reason.contains("pane_absent"),
             "the refusal does not say which pane the input was lost for: {reason}"
         ),
         other => panic!("expected a refusal, got {other:?}"),
     }
+}
+
+/// A pane whose program never reads, with its input gate already open.
+///
+/// The gate holds input for the first moments of a pane's life, so a write that early
+/// proves nothing about a write to the terminal. The echo of one byte is the terminal
+/// itself answering: canonical mode echoes what it accepted, and it accepted this.
+fn open_a_pane_that_never_reads(client: &mut RawClient, pane_id: &PaneId) {
+    // Ten minutes, so no wait in this file can be rescued by the child exiting.
+    open_pane(client, pane_id, "exec sleep 600");
+    client.send_input(pane_id, b"@");
+    let text = client.output_until(|text| text.contains('@'));
+    assert!(
+        text.contains('@'),
+        "the terminal never echoed, so the gate may still be shut: {text:?}"
+    );
+}
+
+/// Whole lines, because that is what fills a terminal nobody reads: in canonical mode
+/// the kernel discards a line that runs past its limit and blocks on finished ones.
+fn lines_of_input(bytes: usize) -> Vec<u8> {
+    let line = [b"a".repeat(63), b"\n".to_vec()].concat();
+    line.repeat(bytes / line.len())
+}
+
+#[test]
+fn a_pane_whose_program_is_not_reading_does_not_stop_input_to_another() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+
+    let stuck = PaneId::from("pane_stuck");
+    open_a_pane_that_never_reads(&mut client, &stuck);
+    let other = PaneId::from("pane_other");
+    open_pane(&mut client, &other, "read x; echo size-$(stty size)");
+
+    client.send_input(&stuck, &lines_of_input(64 * 1024));
+    client.send(&ControlMessage::Resize {
+        pane_id: other.clone(),
+        cols: 100,
+        rows: 40,
+    });
+    client.send_input(&other, b"go\n");
+
+    let text = client.output_until(|text| text.contains("size-40 100"));
+    assert!(
+        text.contains("size-40 100"),
+        "a pane that is not reading held up the resize and the input of another: the \
+         other pane said {:?}",
+        text.replace("a".repeat(63).as_str(), "")
+    );
+}
+
+#[test]
+fn input_to_a_pane_that_stopped_reading_is_refused_past_the_bound_and_says_how_much() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+
+    let stuck = PaneId::from("pane_stuck");
+    open_a_pane_that_never_reads(&mut client, &stuck);
+
+    // One frame, or two if they arrive together, is taken by the writer and sits in a
+    // terminal nobody reads. Four more are the bound exactly, so the seventh is past it
+    // whichever way that went.
+    let frame = lines_of_input(MAX_FRAME_BYTES);
+    for _ in 0..7 {
+        client.send_input(&stuck, &frame);
+    }
+
+    let deadline = Instant::now() + TIMEOUT;
+    let reason = loop {
+        match client.next_message(deadline) {
+            Some(Message::Control(ControlMessage::Refused { reason, .. })) => break reason,
+            Some(_) => {}
+            None => panic!("input past the bound vanished without a refusal"),
+        }
+    };
+    assert!(
+        reason.contains("pane_stuck") && reason.contains(&frame.len().to_string()),
+        "the refusal does not name the pane and how many bytes were not written: {reason}"
+    );
 }
 
 #[test]
@@ -516,7 +629,7 @@ fn a_client_that_stops_reading_is_told_it_lost_output_instead_of_being_shown_a_p
         .last()
         .unwrap_or_else(|| panic!("the daemon hung up without saying anything"));
     match last {
-        ControlMessage::Refused { reason } => assert!(
+        ControlMessage::Refused { reason, .. } => assert!(
             reason.contains("behind"),
             "the client was disconnected without being told it had lost output: {reason}"
         ),
@@ -540,7 +653,7 @@ fn a_client_speaking_a_different_protocol_version_is_refused_and_told_both_numbe
         .last()
         .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
     match last {
-        ControlMessage::Refused { reason } => {
+        ControlMessage::Refused { reason, .. } => {
             assert!(
                 reason.contains(&PROTOCOL_VERSION.to_string())
                     && reason.contains(&(PROTOCOL_VERSION + 1).to_string()),
@@ -570,7 +683,7 @@ fn an_app_from_the_protocol_2_release_is_refused_not_half_understood() {
         .last()
         .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
     match last {
-        ControlMessage::Refused { reason } => assert!(
+        ControlMessage::Refused { reason, .. } => assert!(
             reason.contains("2") && reason.contains(&PROTOCOL_VERSION.to_string()),
             "the skew message has to name the old release's version and this one's: {reason}"
         ),
@@ -579,6 +692,148 @@ fn an_app_from_the_protocol_2_release_is_refused_not_half_understood() {
     assert!(
         supervisor.pane_ids().is_empty(),
         "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
+fn an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood() {
+    // Protocol 6 added `PaneStatus::child` (spec 040, Part B). A v5 peer would see no child in
+    // any pane, which is about its build and not the panes, so the skew is refused at hello.
+    // The literal 5 is the release this change leaves behind.
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.send(&ControlMessage::Hello { protocol: 5 });
+
+    let controls = client.drain_to_end();
+    match controls.last() {
+        Some(ControlMessage::Refused { reason, .. }) => assert!(
+            reason.contains("5") && reason.contains(&PROTOCOL_VERSION.to_string()),
+            "the skew message has to name the old release's version and this one's: {reason}"
+        ),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        supervisor.pane_ids().is_empty(),
+        "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
+fn an_app_from_the_release_before_program_status_is_refused_not_half_understood() {
+    // Protocol 4 added `ShellSignal::ProgramStatus` to the chunk metadata. A v3 app
+    // reading a v4 daemon's frames would fail to parse whole chunks the moment a
+    // program reported its status, which for a coding agent is every turn. The
+    // literal 3 is the release this change leaves behind, so the test keeps its
+    // meaning when a later change takes the number after 4.
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.send(&ControlMessage::Hello { protocol: 3 });
+
+    let controls = client.drain_to_end();
+    let last = controls
+        .last()
+        .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
+    match last {
+        ControlMessage::Refused { reason, .. } => assert!(
+            reason.contains("3") && reason.contains(&PROTOCOL_VERSION.to_string()),
+            "the skew message has to name the old release's version and this one's: {reason}"
+        ),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        supervisor.pane_ids().is_empty(),
+        "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
+fn an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood() {
+    // Protocol 5 added `about` to a refusal. A v4 app reads a v5 daemon well enough;
+    // it is a v5 app on a v4 daemon that would be wrong, and one number serves both
+    // directions. The literal 4 is the release this change leaves behind, so the test
+    // keeps its meaning when a later change takes the number after 5.
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.send(&ControlMessage::Hello { protocol: 4 });
+
+    let controls = client.drain_to_end();
+    let last = controls
+        .last()
+        .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
+    match last {
+        ControlMessage::Refused { reason, about } => {
+            assert!(
+                reason.contains("4") && reason.contains(&PROTOCOL_VERSION.to_string()),
+                "the skew message has to name the old release's version and this one's: {reason}"
+            );
+            assert_eq!(
+                about, &None,
+                "version skew is about the connection, and an app from any release has to \
+                 be able to read it as that"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        supervisor.pane_ids().is_empty(),
+        "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
+fn a_refusal_names_the_request_it_refuses() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+    let pane = PaneId::from("pane_absent");
+
+    // The three a client never waits on, then the one it does: none of these panes
+    // exists, so each is refused, in the order it was asked.
+    client.send(&ControlMessage::Resize {
+        pane_id: pane.clone(),
+        cols: 80,
+        rows: 24,
+    });
+    client.send_input(&pane, b"ls\n");
+    client.send(&ControlMessage::Close {
+        pane_id: pane.clone(),
+    });
+    client.send(&ControlMessage::Attach {
+        pane_id: pane.clone(),
+    });
+
+    let named: Vec<Option<Request>> = (0..4)
+        .map(|_| match client.expect_control() {
+            ControlMessage::Refused { about, .. } => about,
+            other => panic!("expected a refusal, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        named,
+        vec![
+            Some(Request::Resize {
+                pane_id: pane.clone()
+            }),
+            Some(Request::Input {
+                pane_id: pane.clone()
+            }),
+            Some(Request::Close {
+                pane_id: pane.clone()
+            }),
+            Some(Request::Attach { pane_id: pane }),
+        ]
     );
 }
 

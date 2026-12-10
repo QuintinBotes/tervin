@@ -19,10 +19,17 @@
 //!   Conversational, not agentic: they answer and cannot act.
 //! - [`mcp`] — MCP servers Tervin supplies to ACP agents, which have no config of
 //!   their own to read.
+//! - [`models`] — the five model providers and which runtime reaches which, by name
+//!   only: a key is the variable it is read from.
+//! - [`muse`] — Muse Code over its session protocol. A runtime that nothing registers
+//!   yet, and whose launch is refused until the profile that gates is known (spec 003).
 //! - [`path`] — the one PATH resolution, shared by every lookup and every spawn.
 //!   A `.app` launched from Finder has launchd's PATH, not the user's.
 //! - [`profile`] — multiple installs or accounts of the same runtime.
 //! - [`registry`] — discovery across adapters and generic agents.
+//! - [`routing`] — which runtime a launch goes to, and the rule that picked it (spec 002).
+//! - [`skills`] — Agent Skills folders on this machine and in the project, listed with the
+//!   hosts documented to read each directory and fingerprinted for consent; never run (spec 038).
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -47,17 +54,24 @@ pub mod claude;
 pub mod codex;
 pub mod handoff;
 pub mod instructions;
+pub mod isolation;
 pub mod local;
 pub mod mcp;
+pub mod models;
+pub mod muse;
 pub mod path;
 pub mod profile;
 pub mod registry;
+pub mod routing;
 pub mod runtime;
+pub mod skills;
 
 pub use acp::{known_acp_agents, AcpAgentSpec, AcpRuntime};
 pub use claude::ClaudeCodeRuntime;
 pub use codex::{CodexNormalizer, CodexRuntime};
-pub use handoff::{CommandRecord, ContextBundle, Refusal, RefusedBy};
+pub use handoff::{
+    CommandRecord, ContextBundle, Observer, ReceivedPacket, Refusal, RefusedBy, TestLine,
+};
 pub use instructions::{
     adoption_candidates, discover as discover_instructions, Discovered, InForce, InstructionFile,
     InstructionKind, McpAdoption, McpConfigFile, McpConfigKind, Readership, Scope,
@@ -66,9 +80,9 @@ pub use local::{known_local_endpoints, LocalEndpoint, LocalModelRuntime};
 pub use mcp::{McpConfig, McpServer};
 pub use path::{resolve_in, Located};
 pub use profile::{AgentProfile, ImportCandidate, ProfileConfig, SavedEndpoint};
-pub use registry::{RuntimeRegistry, GENERIC_AGENTS};
+pub use registry::{agent_programs, RuntimeRegistry, GENERIC_AGENTS};
 pub use runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
     LaunchChoice, LaunchConfig, LaunchOptions, LaunchedSession, PermissionArbiter, PermissionState,
-    RuntimeError, SessionMetadata,
+    Presence, ProtocolFamily, ProtocolSeen, Reached, RuntimeError, Sent, SessionMetadata,
 };

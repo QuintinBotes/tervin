@@ -22,21 +22,26 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Notices } from "./App";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { ToastHost } from "./shell/ToastHost";
 import { useWorkspace } from "./lib/store";
 
-/** What `document.visibilityState` answers, which jsdom fixes at "visible". */
+/**
+ * What `document.visibilityState` and `document.hidden` answer, which jsdom fixes at
+ * "visible". Both, because `ToastHost` reads `hidden`: the word "visible" in a file under
+ * `shell/` is a class name to Tailwind's scan, and the utility it emits restyles the old
+ * sheets' `.visible`.
+ */
 function visibility(state: "visible" | "hidden"): void {
-  Object.defineProperty(document, "visibilityState", {
-    value: state,
-    configurable: true,
-  });
+  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  Object.defineProperty(document, "hidden", { value: state === "hidden", configurable: true });
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
   visibility("visible");
-  useWorkspace.setState({ notices: [], dismissedNotices: [], clipboardRequests: [] });
+  useWorkspace.setState({ notices: [], dismissedNotices: [], clipboardRequests: [], toasts: [] });
 });
 
 afterEach(() => {
@@ -44,15 +49,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Push a sentence onto the rail and draw it. */
-function railWith(...notices: string[]) {
+/** Push a sentence into the host and draw it. */
+function hostWith(...notices: string[]) {
   useWorkspace.setState({ notices });
-  return render(<Notices />);
+  return render(<ToastHost />);
 }
 
 describe("a notice on the rail", () => {
   it("takes_itself_away_once_it_has_been_there_long_enough_to_read", () => {
-    railWith("Copied.");
+    hostWith("Copied.");
     expect(screen.getAllByTestId("notice")).toHaveLength(1);
 
     act(() => void vi.advanceTimersByTime(5_000));
@@ -64,7 +69,7 @@ describe("a notice on the rail", () => {
     // The claim this file exists for. `dismissNotice` writes to `dismissedNotices` and
     // the backend refuses a string it already holds, so a timeout taking that route
     // would silence the sentence permanently for a user who never saw it.
-    railWith("The clipboard refused the write, so nothing was copied.");
+    hostWith("The clipboard refused the write, so nothing was copied.");
 
     act(() => void vi.advanceTimersByTime(10_000));
 
@@ -75,9 +80,9 @@ describe("a notice on the rail", () => {
   it("records_it_as_read_when_the_dismiss_control_is_pressed", () => {
     // The other half, and what makes the assertion above a distinction rather than a
     // description: pressing Dismiss really does remember.
-    railWith("Copied.");
+    hostWith("Copied.");
 
-    fireEvent.click(screen.getByTestId("notice-dismiss"));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
     expect(useWorkspace.getState().notices).toEqual([]);
     expect(useWorkspace.getState().dismissedNotices).toEqual(["Copied."]);
@@ -85,8 +90,8 @@ describe("a notice on the rail", () => {
 
   it("stays_while_the_pointer_is_over_it", () => {
     // A sentence being read is not taken away mid-sentence.
-    railWith("Copied.");
-    fireEvent.mouseEnter(screen.getByTestId("notice"));
+    hostWith("Copied.");
+    fireEvent.pointerEnter(screen.getByTestId("notice").firstElementChild!);
 
     act(() => void vi.advanceTimersByTime(60_000));
 
@@ -94,11 +99,11 @@ describe("a notice on the rail", () => {
   });
 
   it("starts_the_clock_again_from_the_top_when_the_pointer_leaves", () => {
-    railWith("Copied.");
-    const row = screen.getByTestId("notice");
-    fireEvent.mouseEnter(row);
+    hostWith("Copied.");
+    const toast = screen.getByTestId("notice").firstElementChild!;
+    fireEvent.pointerEnter(toast);
     act(() => void vi.advanceTimersByTime(60_000));
-    fireEvent.mouseLeave(row);
+    fireEvent.pointerLeave(toast);
 
     // Not gone immediately, which is what resuming a spent remainder would do.
     act(() => void vi.advanceTimersByTime(2_000));
@@ -111,8 +116,8 @@ describe("a notice on the rail", () => {
   it("stays_while_a_keyboard_reader_is_inside_it", () => {
     // Focus and not only hover: somebody moving through the rail with the keyboard has
     // no pointer to hold still, and the Dismiss button in the row is focusable.
-    railWith("Copied.");
-    fireEvent.focus(screen.getByTestId("notice-dismiss"));
+    hostWith("Copied.");
+    fireEvent.focus(screen.getByRole("button", { name: "Dismiss" }));
 
     act(() => void vi.advanceTimersByTime(60_000));
 
@@ -124,7 +129,7 @@ describe("a notice on the rail", () => {
     // is the one you most need to still be there, and a timer that ran in the background
     // would be certain to have eaten exactly that one.
     visibility("hidden");
-    railWith("Copied.");
+    hostWith("Copied.");
 
     act(() => void vi.advanceTimersByTime(60_000));
     expect(useWorkspace.getState().notices).toEqual(["Copied."]);
@@ -147,7 +152,7 @@ describe("a notice on the rail", () => {
       "The clipboard refused the write, so nothing was copied. The selection is still " +
       "there, and Command-C copies it. This is a permission the browser decides and not " +
       "a fact about what you selected, so trying again after focusing the window works.";
-    railWith(long);
+    hostWith(long);
 
     act(() => void vi.advanceTimersByTime(5_000));
     expect(useWorkspace.getState().notices, "a long notice went at the short floor").toEqual([
@@ -175,11 +180,88 @@ describe("a notice on the rail", () => {
         },
       ],
     });
-    render(<Notices />);
+    render(<ToastHost />);
 
     act(() => void vi.advanceTimersByTime(60_000));
 
     expect(useWorkspace.getState().notices).toEqual([]);
     expect(useWorkspace.getState().clipboardRequests).toHaveLength(1);
+  });
+});
+
+/**
+ * The bound on how far the stack may grow, which the notice rail had and the move nearly lost.
+ *
+ * The rail was a band above the surface at `max-height: 25vh` with `overflow-y: auto`, so a
+ * pile-up scrolled rather than squeezing the terminal towards nothing. The host is anchored
+ * on the *bottom* edge of the window, which changes what an unbounded stack does: it grows
+ * upward, and a row past the top of the window is unreachable by any means at all, not merely
+ * inconvenient.
+ *
+ * It is reachable rather than theoretical. A toast dwells and leaves; a clipboard request is
+ * a program waiting on an answer and never leaves by itself, so a program writing repeatedly
+ * fills the stack and nothing takes a row away.
+ *
+ * Read off the stylesheet rather than measured, because jsdom lays nothing out: what goes
+ * wrong here is a rule losing a declaration, and the rule is where that shows.
+ */
+describe("the toast host's own bound", () => {
+  /** The host's own source, whose classes are the bound since spec 048 phase 7. */
+  function hostSource(): string {
+    for (const candidate of ["ui/src/shell/ToastHost.tsx", "src/shell/ToastHost.tsx"]) {
+      const path = resolve(process.cwd(), candidate);
+      if (existsSync(path)) return readFileSync(path, "utf8");
+    }
+    throw new Error(`ToastHost.tsx was not found from ${process.cwd()}`);
+  }
+
+  it("scrolls_past_a_quarter_of_the_window_rather_than_growing_off_the_top_of_it", () => {
+    const host = /className="([^"]*)"\s*data-testid="toast-host"/.exec(hostSource());
+    expect(host, "the toast host's classes were not found").not.toBeNull();
+    const classes = host![1]!.split(/\s+/);
+
+    // The rail's own number, moved rather than re-chosen: about six rows at this line
+    // height, which is more than Tervin raises at once outside a pile-up and leaves the
+    // terminal the larger part of the screen.
+    expect(classes, "the toast host grows without a bound").toContain("max-h-[25vh]");
+    expect(classes, "the toast host clips its overflow instead of scrolling it").toContain("overflow-y-auto");
+    // And the axis nothing moves along is named, so the stack does not acquire a horizontal
+    // scrollbar the moment the vertical one exists.
+    expect(classes).toContain("overflow-x-hidden");
+    // Anchored on the bottom edge, which is what makes the two above load-bearing rather
+    // than tidy: unbounded, this column grows towards the top of the window.
+    expect(classes).toContain("bottom-8");
+  });
+
+  it("draws_the_newest_sentence_nearest_the_edge_the_stack_is_anchored_on", () => {
+    // Arrival order down a column anchored at the bottom, so the newest is nearest the eye
+    // and the oldest is the one that scrolls out of view. A stack that put the newest at the
+    // top would push everything a reader had already started reading downwards, and past the
+    // bound it would be the *new* sentence that went out of sight.
+    hostWith("First.", "Second.");
+    const drawn = [...screen.getAllByTestId("notice")].map(
+      (row) => row.querySelector('[data-slot="toast-text"]')?.textContent ?? "",
+    );
+    expect(drawn).toEqual(["First.", "Second."]);
+  });
+});
+
+describe("a saved command's offer", () => {
+  it("shows_the_whole_command_as_it_will_be_typed", () => {
+    const command = `printf '%s' 'a${" ".repeat(8)}b'\u200b > typed`;
+    useWorkspace.getState().pushToast({
+      tone: "info",
+      text: `The command: ${command}`,
+      parts: ["The command: ", { untrusted: command, ltr: true }],
+    });
+    useWorkspace.getState().pushToast({ tone: "info", text: "Copied." });
+    const { container } = render(<ToastHost />);
+
+    const [offer, other] = container.querySelectorAll<HTMLElement>('[data-slot="toast-text"]');
+    const literal = offer!.querySelector<HTMLElement>("bdi")!;
+    expect(literal.textContent).toBe(command.replace("\u200b", "U+200B"));
+    expect(literal.style.whiteSpace).toBe("break-spaces");
+    expect(offer!.className).not.toContain("whitespace-nowrap");
+    expect(other!.className).toContain("whitespace-nowrap");
   });
 });

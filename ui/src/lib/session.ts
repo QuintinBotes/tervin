@@ -31,6 +31,7 @@
  * survive being wrong.
  */
 
+import { shellQuote } from "./filedrop";
 import { deserialise, listPanes, serialise, type PaneNode } from "./panes";
 
 /** The current snapshot format. Bumped when a change would misread an old file. */
@@ -69,8 +70,9 @@ export function restoreClaim(owner: PaneOwner | null): string {
   const shape =
     "Tabs, splits, each pane's directory and its recent output come back on launch.";
   const storage =
-    "Recent output is held in the same local database as Blocks, ages out on the same " +
-    "retention window, and is deleted as soon as this is switched off.";
+    "Recent output is saved unencrypted, every 30 seconds while a pane prints, in the same " +
+    "local database as Blocks, and ages out on the same retention window. Switching this off " +
+    "deletes it and says whether that worked.";
   const processes =
     owner === "daemon"
       ? "A pane whose session the daemon still holds comes back running, under a line " +
@@ -100,7 +102,7 @@ export interface SavedPane {
    */
   name?: string;
   cwd: string;
-  /** Set for SSH, tmux, serial and agent panes; absent for a plain shell. */
+  /** Set for SSH, tmux and agent panes; absent for a plain shell. */
   program?: string;
   args?: string[];
   /**
@@ -161,6 +163,60 @@ export interface SavedPane {
    * cannot happen.
    */
   backendId?: string;
+  /**
+   * The agent session that was seen in this pane, when one was (spec 055, US6).
+   *
+   * Not the agent: the pane comes back as what it was opened as, and its new shell is not
+   * bound to the old Thread. This is only what the restored pane can say about what ran
+   * there before, and the id that continues it. Both strings arrived in an OSC payload
+   * from a program in the pane and are written into a terminal again on restore, so each
+   * is kept only while it is a short token (see `agentToken`), here and in `parseSnapshot`.
+   *
+   * Optional and written only when set, under the reading `backendId` was added under, so
+   * `SESSION_VERSION` does not move.
+   */
+  agentSession?: AgentSession;
+  /**
+   * The program this pane was opened with, where no restore runs it: an agent was seen in the
+   * pane, or the program can start one (#434).
+   *
+   * Apart from `program` so that nothing which starts a pane reads it. It runs only when a
+   * person types it at the prompt or presses Reconnect on a pane that reached another host.
+   */
+  heldCommand?: HeldCommand;
+}
+
+/** A command a restore kept and did not run. */
+export interface HeldCommand {
+  program: string;
+  args: string[];
+}
+
+/** Whether a program is `ssh`, the one Tervin opens another machine with. */
+export function runsSsh(program: unknown): boolean {
+  return typeof program === "string" && /(^|\/)ssh$/.test(program);
+}
+
+/** An agent session seen in a pane: which agent, and the id its own resume command takes. */
+export interface AgentSession {
+  runtimeId: string;
+  sessionId: string;
+}
+
+/**
+ * A runtime id or a session id that is safe to keep and to write into a terminal again.
+ *
+ * A Claude Code or Codex session id is a UUID, and every runtime id Tervin names is a
+ * lowercase slug, so this refuses nothing real. It refuses an escape sequence, a space, a
+ * shell metacharacter and anything long, which is what an OSC payload can carry. A leading
+ * hyphen too: `claude --resume --some-flag` would hand the CLI a flag the payload chose.
+ */
+function agentToken(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9._][A-Za-z0-9._-]{0,127}$/.test(value);
+}
+
+function agentSessionOf(runtimeId: unknown, sessionId: unknown): AgentSession | null {
+  return agentToken(runtimeId) && agentToken(sessionId) ? { runtimeId, sessionId } : null;
 }
 
 export interface SavedTab {
@@ -178,6 +234,12 @@ export interface SavedTab {
   /** The split tree, as `panes.serialise` writes it. */
   tree: string;
   activePaneId: string | null;
+  /**
+   * The pane filling the tab when it was saved (spec 051, Q8's default: a zoom is part of
+   * an arrangement). Optional and written only when set, under the reading `titlePinned`
+   * was added under: a file from before has no zoom, which is what its absence says.
+   */
+  zoomedPaneId?: string;
 }
 
 export interface SessionSnapshot {
@@ -196,6 +258,7 @@ export interface SnapshotSource {
     titlePinned: boolean;
     root: PaneNode | null;
     activePaneId: string | null;
+    zoomedPaneId?: string | null;
   }>;
   activeTabId: string | null;
   panes: Record<
@@ -212,10 +275,13 @@ export interface SnapshotSource {
       remote?: boolean;
       backendId?: string;
       threadId: string | null;
+      heldCommand?: HeldCommand;
       /** Present on a tmux control-mode pane, which a snapshot never keeps. */
       tmuxCc?: { connectionId: string };
     }
   >;
+  /** The Threads a pane's `threadId` can name, for the session id an agent reported. */
+  threads?: Record<string, { runtimeId: string; resumeId?: string | null }>;
 }
 
 /**
@@ -232,14 +298,16 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
     if (!tab.root) continue;
     const ids = listPanes(tab.root).filter((id) => {
       const pane = state.panes[id];
-      // A pane hosting an agent Tervin launched is not restorable: the session is
-      // gone, and reopening it as a bare shell would be a different thing wearing its
-      // title. Those Threads are on disk and reachable from History instead. A tmux
-      // control-mode pane is excluded for the same shape of reason — its connection
-      // dies with this process while the session lives on under tmux, so the honest
-      // restore is the Connections row it can be attached from, not a local shell
-      // wearing its title.
-      return pane && !pane.threadId && !pane.tmuxCc;
+      // A tmux control-mode pane is left out: its connection dies with this process
+      // while the session lives on under tmux, so the honest restore is the Connections
+      // row it can be attached from, not a local shell wearing its title.
+      //
+      // A pane an agent was seen in is kept (spec 055, G2). `threadId` is written only
+      // when an agent somebody started themselves is observed in the pane, and is never
+      // cleared, so leaving such panes out lost every pane `claude` had ever run in. The
+      // pane was a shell or a program and comes back as one; `agentSession` below is what
+      // it can say about the session.
+      return pane && !pane.tmuxCc;
     });
     if (ids.length === 0) continue;
 
@@ -257,6 +325,10 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       tree: serialise(pruned),
       activePaneId:
         tab.activePaneId && ids.includes(tab.activePaneId) ? tab.activePaneId : (ids[0] ?? null),
+      // Only a pane the snapshot carries: a zoom on one that is not coming back is no zoom.
+      ...(tab.zoomedPaneId && ids.includes(tab.zoomedPaneId)
+        ? { zoomedPaneId: tab.zoomedPaneId }
+        : {}),
     });
   }
 
@@ -277,12 +349,28 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       const saved: SavedPane = { id, title: pane.title, cwd: pane.cwd };
       // Written only when set, so a snapshot of plain shells stays small and readable.
       if (pane.name) saved.name = pane.name;
-      if (pane.program) saved.program = pane.program;
-      if (pane.args?.length) saved.args = pane.args;
+      // A session never records the program of a pane an agent was seen in (T040, IPC round 3
+      // I9): it can be `claude --resume <id> "<prompt>"`, and a restore would run it with no
+      // press. Asked of `threadId` and not of `agentSession` below, which is absent when the
+      // Thread was forgotten or its id refused, and the program is the same one. A source with
+      // no Threads is a layout, which opens on a press.
+      const agentSeen = Boolean(pane.threadId && state.threads);
+      if (pane.program && !agentSeen) saved.program = pane.program;
+      if (pane.args?.length && !agentSeen) saved.args = pane.args;
+      // Not in a layout, which has no restore to hold anything back from.
+      if (state.threads && !saved.program) {
+        const held = pane.program
+          ? { program: pane.program, args: pane.args ?? [] }
+          : pane.heldCommand;
+        if (held) saved.heldCommand = held;
+      }
       if (pane.env?.length) saved.env = pane.env;
       if (pane.profileId) saved.profileId = pane.profileId;
       if (pane.remote) saved.remote = true;
       if (pane.backendId) saved.backendId = pane.backendId;
+      const thread = pane.threadId ? state.threads?.[pane.threadId] : undefined;
+      const agent = thread ? agentSessionOf(thread.runtimeId, thread.resumeId) : null;
+      if (agent) saved.agentSession = agent;
       return [saved];
     }),
     // Clamped: the index is into the *kept* tabs, and a tab may have been dropped.
@@ -347,11 +435,14 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         // string and nothing else: it is typed at a prompt for a person to read and
         // press Return on, so anything that is not text has no meaning here.
         ...(typeof p.command === "string" && p.command ? { command: p.command } : {}),
-        ...(p.remote === true ? { remote: true } : {}),
+        // A pane saved before a profile's `ssh` was marked says so by its program (#486).
+        ...(p.remote === true || runsSsh(p.program) ? { remote: true } : {}),
         // A string and nothing else. It is handed straight back to `pty_attach`,
         // which asks a supervisor about it — so a value that is not text has no
         // meaning here and dropping it costs a replay rather than a session.
         ...(typeof p.backendId === "string" && p.backendId ? { backendId: p.backendId } : {}),
+        ...agentSessionFrom(p.agentSession),
+        ...heldCommandFrom(p.heldCommand),
       });
     }
   }
@@ -371,6 +462,9 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         ...(t.titlePinned === true ? { titlePinned: true } : {}),
         tree: t.tree,
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
+        ...(typeof t.zoomedPaneId === "string" && t.zoomedPaneId
+          ? { zoomedPaneId: t.zoomedPaneId }
+          : {}),
       });
     }
   }
@@ -389,12 +483,31 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
   };
 }
 
+/** `agentSession` as read from disk: kept whole or not at all. */
+function agentSessionFrom(raw: unknown): { agentSession?: AgentSession } {
+  if (!raw || typeof raw !== "object") return {};
+  const r = raw as Record<string, unknown>;
+  const agent = agentSessionOf(r.runtimeId, r.sessionId);
+  return agent ? { agentSession: agent } : {};
+}
+
+/** `heldCommand` as read from disk: kept only where it names a program. */
+function heldCommandFrom(raw: unknown): { heldCommand?: HeldCommand } {
+  if (!raw || typeof raw !== "object") return {};
+  const { program, args } = raw as Record<string, unknown>;
+  if (typeof program !== "string" || !program) return {};
+  const words = Array.isArray(args) ? args.filter((a): a is string => typeof a === "string") : [];
+  return { heldCommand: { program, args: words } };
+}
+
 /** A pane to create while restoring, carrying the saved id it stands in for. */
 export interface RestoredPane extends SavedPane {
   /** The new id. */
   newId: string;
   /** The saved id, used to fetch that pane's stored output. */
   restoreKey: string;
+  /** Whether `heldCommand` can start an agent, and so is offered in place of being run. */
+  offerHeld?: boolean;
 }
 
 export interface RestoredTab {
@@ -402,6 +515,8 @@ export interface RestoredTab {
   titlePinned: boolean;
   root: PaneNode;
   activePaneId: string | null;
+  /** The new id of the pane that was zoomed, or null. */
+  zoomedPaneId: string | null;
   paneIds: string[];
 }
 
@@ -411,8 +526,89 @@ export interface RestorePlan {
   activeTabIndex: number;
 }
 
+/** Options of `ssh` that take the next word as their value. */
+const SSH_VALUE_OPTIONS = "BbcDEeFIiJLlmOoPpQRSWw";
+
+/**
+ * The words of an `ssh` command line that can name a program to run on the host: every `-o`
+ * value, for `RemoteCommand`, and all that follows the destination. The destination and the
+ * other options are names, so a host called `claude` is not the agent.
+ */
+function sshCommandWords(args: string[]): string[] {
+  const words: string[] = [];
+  let at = 0;
+  for (; at < args.length; at++) {
+    const arg = args[at]!;
+    if (arg === "--") {
+      at++;
+      break;
+    }
+    if (!arg.startsWith("-")) break;
+    const letters = [...arg.slice(1)];
+    const taking = letters.findIndex((letter) => SSH_VALUE_OPTIONS.includes(letter));
+    if (taking === -1) continue;
+    const attached = letters.slice(taking + 1).join("");
+    const value = attached || (args[++at] ?? "");
+    if (letters[taking] === "o") words.push(value);
+  }
+  return [...words, ...args.slice(at + 1)];
+}
+
+/**
+ * Whether running this command can start one of `agents`, the program names the host gave
+ * (#434).
+ *
+ * Asked of every word and not only of the program, because `env`, `npx` and `sh -c` reach an
+ * agent through their arguments. A match that was no agent costs a press; a miss runs one.
+ *
+ * shortcut: reads only the command's own words, so an agent behind a script, an alias, a
+ * variable or `~/.ssh/config` is missed. Stop running any saved program if that is not enough.
+ */
+export function startsAgent({ program, args }: HeldCommand, agents: string[]): boolean {
+  const names = agents.map((name) => name.toLowerCase());
+  const file = (word: string) => word.slice(word.lastIndexOf("/") + 1).toLowerCase();
+  if (names.includes(file(program))) return true;
+  const words = file(program) === "ssh" ? sshCommandWords(args) : [program, ...args];
+  return words.some((word) => {
+    const plain = word.replace(/["'\\]/g, "").toLowerCase();
+    const parts = plain.split(/[^a-z0-9._-]+/);
+    return names.some(
+      (name) =>
+        file(word) === name ||
+        parts.some(
+          (part) =>
+            part === name ||
+            part.startsWith(`${name}-`) ||
+            // An option with its value attached, as `env -Sclaude` has.
+            (part.startsWith("-") && part.endsWith(name)),
+        ) ||
+        // A name the split above cuts apart, such as one holding a space.
+        (/[^a-z0-9._-]/.test(name) && plain.includes(name)),
+    );
+  });
+}
+
+/**
+ * A held command as one line a shell reads back as the same words, or null where it depends on
+ * the shell.
+ *
+ * `env` goes first where the program itself has to be quoted: PowerShell and nushell take a
+ * quoted word in that place for a string and print it.
+ *
+ * shortcut: null for a word holding a quote or a backslash, which shells write differently.
+ * Quote for the pane's own shell once that is known here.
+ */
+export function heldCommandLine({ program, args }: HeldCommand): string | null {
+  if ([program, ...args].some((word) => /['\\]/.test(word))) return null;
+  const line = [program, ...args].map(shellQuote).join(" ");
+  return shellQuote(program) === program ? line : `env ${line}`;
+}
+
 /**
  * Turn a snapshot into the tabs and panes to create.
+ *
+ * `mayStart` says which saved programs can start an agent: those come back as a shell with the
+ * program in `heldCommand`. A layout passes nothing, because it opens on a press.
  *
  * `freshId` supplies a new pane id per saved pane, because the old ones belong to
  * processes that no longer exist. Tabs whose panes have all been dropped are left out
@@ -421,6 +617,7 @@ export interface RestorePlan {
 export function planRestore(
   snapshot: SessionSnapshot,
   freshId: (savedPane: SavedPane) => string,
+  mayStart: (command: HeldCommand) => boolean = () => false,
 ): RestorePlan {
   const bySavedId = new Map(snapshot.panes.map((p) => [p.id, p]));
   const created = new Map<string, RestoredPane>();
@@ -433,20 +630,33 @@ export function planRestore(
       // A leaf with no matching pane entry cannot be started, so it is dropped and the
       // tree collapses around it — which `deserialise` already handles.
       if (!saved) return null;
-      // One new pane per saved pane, even if a malformed tree names it twice.
-      let pane = created.get(savedId);
-      if (!pane) {
-        pane = { ...saved, newId: freshId(saved), restoreKey: savedId };
-        created.set(savedId, pane);
-      } else if (idsInTab.includes(pane.newId)) {
-        return null;
-      }
+      // One new pane per saved pane, in the first tab whose tree names it: a later reference,
+      // in this tab or another, collapses as a missing pane's does. A pane drawn in two tabs
+      // is one terminal mounted twice (spec 051 review round 1, finding 26).
+      if (created.has(savedId)) return null;
+      // The read side of the rule in `buildSnapshot`, for a file that names a program anyway:
+      // a pane an agent was seen in comes back as a plain shell (spec 055, T040). Live handback
+      // is untouched, since `backendId` is kept.
+      // So does one whose program can start an agent, seen or not (#434).
+      const { program, args, ...plain } = saved;
+      const command = program ? { program, args: args ?? [] } : saved.heldCommand;
+      const offerHeld = command !== undefined && mayStart(command);
+      const held = saved.agentSession || (program && offerHeld);
+      const base = held ? { ...plain, ...(command ? { heldCommand: command } : {}) } : saved;
+      const pane: RestoredPane = {
+        ...base,
+        newId: freshId(base),
+        restoreKey: savedId,
+        ...(offerHeld ? { offerHeld } : {}),
+      };
+      created.set(savedId, pane);
       idsInTab.push(pane.newId);
       return pane.newId;
     });
     if (!root || idsInTab.length === 0) continue;
 
     const activeSaved = tab.activePaneId ? created.get(tab.activePaneId) : undefined;
+    const zoomedSaved = tab.zoomedPaneId ? created.get(tab.zoomedPaneId) : undefined;
     tabs.push({
       title: tab.title,
       titlePinned: tab.titlePinned === true,
@@ -455,6 +665,8 @@ export function planRestore(
         activeSaved && idsInTab.includes(activeSaved.newId)
           ? activeSaved.newId
           : (idsInTab[0] ?? null),
+      zoomedPaneId:
+        zoomedSaved && idsInTab.includes(zoomedSaved.newId) ? zoomedSaved.newId : null,
       paneIds: idsInTab,
     });
   }

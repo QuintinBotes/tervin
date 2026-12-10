@@ -1,0 +1,18 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--fetch --tags --track= --master= --mirror= --no-fetch -- --no-tags --no-track --no-master --no-mirror
+## usage
+usage: git remote add [<options>] <name> <url>
+
+    -f, --[no-]fetch      fetch the remote branches
+    --[no-]tags           import all tags and associated objects when fetching
+                          or do not fetch any tag at all (--no-tags)
+    -t, --[no-]track <branch>
+                          branch(es) to track
+    -m, --[no-]master <branch>
+                          master branch
+    --[no-]mirror[=(push|fetch)]
+                          set up remote as a mirror to push to or fetch from
+
+## dry-run
+(none)

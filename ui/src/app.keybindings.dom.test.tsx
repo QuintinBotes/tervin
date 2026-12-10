@@ -57,11 +57,13 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import * as api from "./lib/api";
+import { SURFACES } from "./App";
 import { useWorkspace, type Surface } from "./lib/store";
 import {
   ACTION_STATUS,
   DEFAULT_BINDINGS,
   formatChord,
+  mergeBindings,
   parseChord,
   type BindingOverrides,
   type Chord,
@@ -280,15 +282,59 @@ function pendingRequest(): api.ApprovalRequest {
   };
 }
 
+/**
+ * The actions with an action and no default chord.
+ *
+ * `keys: ""` in `DEFAULT_BINDINGS`: the five places under More since spec 048 (spec 010
+ * added Graph and spec 011 built Usage), where the digits stop at the four primary places,
+ * and New pane and Swap pane with next since spec 051, whose chords went to New tab and
+ * Next tab. Each is bound by whoever wants it bound. Written out so that an eighth action
+ * losing its chord is a failure here rather than one fewer press.
+ */
+const NO_DEFAULT_CHORD = [
+  "pane.new",
+  "pane.swap",
+  "surface.diagnostics",
+  "surface.graph",
+  "surface.history",
+  "surface.settings",
+  "surface.usage",
+];
+
+/**
+ * The chords spec 048 took away from surfaces and gave to nothing: ⌘5 to ⌘0, ⇧⌘8, ⇧⌘9.
+ *
+ * Each is a chord a person's hands may still know, and each is free for a user to put one
+ * of the four unbound places on, which is what the tests below do with them.
+ */
+const FORMER_SURFACE_CHORDS: [string, boolean][] = [
+  ["5", false],
+  ["6", false],
+  ["7", false],
+  ["8", false],
+  ["9", false],
+  ["0", false],
+  ["8", true],
+  ["9", true],
+];
+
 describe("which bindings actually do something", () => {
   it("an_action_marked_window_consumes_its_chord_and_one_marked_none_does_not", async () => {
     let dispatched = 0;
     let inert = 0;
+    const noChord: string[] = [];
 
     for (const binding of DEFAULT_BINDINGS) {
       const status = ACTION_STATUS[binding.id];
       // That every binding has one is `keymap.test.ts`'s claim, not this file's.
       if (!status) throw new Error(`${binding.id} has no ACTION_STATUS entry`);
+      // A row with no default chord has nothing to press. It is counted, not skipped, and
+      // `a_place_with_no_default_chord_answers_the_chord_a_user_gives_it` presses each of
+      // them under an override, so "marked window" is still held for all seven.
+      if (binding.keys === "") {
+        noChord.push(binding.id);
+        continue;
+      }
       // Asserted below instead: what it reaches is not the window handler, so the
       // press proves nothing about whether the action works.
       if (status.where === "component") continue;
@@ -317,50 +363,202 @@ describe("which bindings actually do something", () => {
     // would pass by never making the claim they exist to make.
     expect(dispatched).toBeGreaterThan(0);
     expect(inert).toBeGreaterThan(0);
+    expect(noChord.sort()).toEqual(NO_DEFAULT_CHORD);
   }, EVERY_BINDING_TIMEOUT_MS);
 
-  it("mod_1_through_mod_8_reach_the_seven_surfaces_and_mod_6_reaches_the_terminal", async () => {
-    // The loop above proves each of these chords is consumed. It cannot prove they are
-    // consumed by the *right* surface, and that is the half every renumbering moves. This
-    // is the third: Debug and Tasks went in at 5 and 6, then the Ledger arrived, and then
-    // the redesign put Agents second and the Ledger third — the two surfaces whose
-    // questions have a clock on them, ahead of the ones that do not. A binding table with
-    // them in the wrong order, or a `runAction` case pasted from the row above it, would
-    // pass every other assertion in this file.
-    // Digit by digit rather than by position, because ⌘6 is now a hole. Tasks was taken
-    // out of the dock and its binding removed with it, and Debug and History deliberately
-    // kept ⌘7 and ⌘8 rather than shuffling down a rung for a removal that is meant to be
-    // temporary — so the digits are no longer the indices of the list.
-    const order: [string, Surface][] = [
-      ["1", "terminal"],
-      ["2", "agents"],
-      ["3", "ledger"],
-      ["4", "review"],
-      ["5", "plan"],
-      ["7", "debug"],
-      ["8", "history"],
+  it("a_place_with_no_default_chord_answers_the_chord_a_user_gives_it", async () => {
+    // The half of the loop above that an empty chord cannot be pressed for. Each of the
+    // five is marked as dispatched by the window handler, so each has to consume a chord
+    // and land on its own surface once somebody binds one, or Settings is offering a row
+    // that records a key and does nothing with it. Spec 051's two pane actions below hold 8
+    // and 9, so Graph is given 0 and Usage a letter no default holds.
+    const given: [string, string, Surface][] = [
+      ["surface.history", "5", "history"],
+      ["surface.graph", "0", "graph"],
+      ["surface.diagnostics", "6", "diagnostics"],
+      ["surface.settings", "7", "settings"],
+      ["surface.usage", "y", "usage"],
     ];
+    // And the two pane actions, each answered by its own change to the tab.
+    const panes: [string, string][] = [
+      ["pane.new", "8"],
+      ["pane.swap", "9"],
+    ];
+    expect([...given, ...panes].map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);
+    for (const [id] of [...given, ...panes]) expect(ACTION_STATUS[id]?.where, id).toBe("window");
 
+    withBindings(
+      Object.fromEntries([...given, ...panes].map(([id, key]) => [id, `mod+${key}`])),
+    );
     await mountApp();
-    for (const [digit, surface] of order) {
-      const { reachedTarget } = pressKey(document.body, digit, { meta: true });
-      expect(
-        { chord: `mod+${digit}`, surface: useWorkspace.getState().surface, reachedTarget },
-        `⌘${digit} did not land on ${surface}`,
-      ).toEqual({ chord: `mod+${digit}`, surface, reachedTarget: false });
+    for (const [id, key, surface] of given) {
+      const { reachedTarget } = pressKey(document.body, key, { meta: true });
+      expect({ id, surface: useWorkspace.getState().surface, reachedTarget }).toEqual({
+        id,
+        surface,
+        reachedTarget: false,
+      });
     }
 
-    // The hole itself, asserted rather than left as a gap in the loop above. An unbound
-    // chord must fall through to the terminal — that is the invariant that keeps `vim`
-    // and `emacs` usable — so the claim is not merely "the surface did not change" but
-    // "nothing handled it and the keystroke reached the target". A removal that left the
-    // key consumed would be indistinguishable from a surface that failed to draw.
+    const tab = () => useWorkspace.getState().tabs[0]!;
+    expect(pressKey(document.body, "8", { meta: true }).reachedTarget).toBe(false);
+    const root = tab().root;
+    expect(root?.type === "split" ? root.children.map((c) => c.type) : []).toEqual(["leaf", "leaf"]);
+    const before = JSON.stringify(tab().root);
+    expect(pressKey(document.body, "9", { meta: true }).reachedTarget).toBe(false);
+    expect(JSON.stringify(tab().root)).not.toBe(before);
+  });
+
+  // Was `mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces`. What it
+  // proved is kept, the chord landing on the *right* surface; the list is five long now.
+  it("mod_1_to_mod_4_and_mod_comma_reach_their_surfaces", async () => {
+    // The loop above proves each of these chords is consumed. It cannot prove they are
+    // consumed by the *right* surface, and that is the half every renumbering moves. This
+    // is the fifth: Debug and Tasks went in at 5 and 6, then the Ledger arrived, then the
+    // redesign put Agents second, then the v3 shell numbered ten digits and two shifted
+    // chords across twelve surfaces, and spec 048 keeps four. A binding table with them
+    // in the wrong order, or a dispatch pasted from the row above it, would pass every
+    // other assertion in this file.
+    //
+    // **The digits are the sidebar's four primary places, in the sidebar's order.** The
+    // places under More have no digit, which is the test above; the chords that used to
+    // reach them are the test below.
+    //
+    // **⌘, is the fifth press and is not a digit.** It is a second action id,
+    // `settings.open`, and since `surface.settings` has no default chord it is the only
+    // default that reaches Settings at all. It is pressed last, from Review, so the move
+    // it makes is a real one rather than a surface that was already showing.
+    const order: [string, Surface][] = [
+      ["1", "terminal"],
+      ["2", "board"],
+      ["3", "agents"],
+      ["4", "review"],
+      [",", "settings"],
+    ];
+    // The digits are the primary places and nothing else, read from the one list so a
+    // fifth primary place without a digit fails here.
+    expect(order.slice(0, 4).map(([, surface]) => surface)).toEqual(
+      SURFACES.filter((s) => s.primary).map((s) => s.id),
+    );
+
+    await mountApp();
+    for (const [key, surface] of order) {
+      const chord = `mod+${key}`;
+      const { reachedTarget } = pressKey(document.body, key, { meta: true });
+      expect(
+        { chord, surface: useWorkspace.getState().surface, reachedTarget },
+        `${formatChord(chord)} did not land on ${surface}`,
+      ).toEqual({ chord, surface, reachedTarget: false });
+    }
+  });
+
+  it("the_chords_that_used_to_reach_a_surface_reach_the_program_in_the_pane", async () => {
+    // ⌘5 to ⌘0, ⇧⌘8 and ⇧⌘9 were Settings, Overview, Runs, Insights, Review, the Ledger,
+    // History and Debug. Nothing is bound to them now, and the load-bearing invariant is
+    // that an unhandled key reaches the terminal: a dispatch left behind for an action
+    // that no longer exists would swallow the key and move nothing.
+    const { container } = await mountApp();
+    const input = paneInput(container);
     const before = useWorkspace.getState().surface;
-    const { reachedTarget } = pressKey(document.body, "6", { meta: true });
+
+    for (const [key, shift] of FORMER_SURFACE_CHORDS) {
+      const chord = `mod+${shift ? "shift+" : ""}${key}`;
+      const { reachedTarget } = pressKey(input, key, { meta: true, shift });
+      expect(
+        { chord, surface: useWorkspace.getState().surface, reachedTarget },
+        `${formatChord(chord)} is bound to nothing and did not reach the pane`,
+      ).toEqual({ chord, surface: before, reachedTarget: true });
+    }
+  });
+
+  it("a_stored_override_for_a_surface_that_is_gone_dispatches_nothing_and_is_kept", async () => {
+    // A record written before spec 048 can hold a chord for Specs, which is a view of
+    // Board now and has no action. The chord the user chose is not thrown away, because
+    // dropping it would lose a decision without saying so, and it is not carried to some
+    // other place either, because nobody chose that.
+    const stored: BindingOverrides = { "surface.specs": "mod+shift+y" };
+    withBindings(stored);
+    const { container } = await mountApp();
+    const before = useWorkspace.getState().surface;
+
+    const { reachedTarget } = pressKey(paneInput(container), "y", { meta: true, shift: true });
+
+    expect(reachedTarget).toBe(true);
+    expect(useWorkspace.getState().surface).toBe(before);
+    expect(useWorkspace.getState().keybindings).toEqual(stored);
+    expect(mergeBindings(useWorkspace.getState().keybindings).orphans).toEqual(["surface.specs"]);
+  });
+
+  it("a_stored_override_for_debug_reaches_diagnostics_and_the_record_is_not_rewritten", async () => {
+    // The one removed id that was a rename. The surface is the same place under a new
+    // name, so the chord the user gave it follows; the stored record keeps the old id, so
+    // an older build opened on the same settings still finds its binding.
+    const stored: BindingOverrides = { "surface.debug": "mod+shift+y" };
+    withBindings(stored);
+    const { container } = await mountApp();
+
+    const { reachedTarget } = pressKey(paneInput(container), "y", { meta: true, shift: true });
+
+    expect(reachedTarget).toBe(false);
+    expect(useWorkspace.getState().surface).toBe("diagnostics");
+    expect(useWorkspace.getState().keybindings).toEqual(stored);
+    expect(mergeBindings(stored).orphans).toEqual([]);
+  });
+
+  it("mod_k_opens_the_palette_with_a_pane_focused", async () => {
+    // ⌘K cleared the screen in a pane and opened the palette everywhere else until spec
+    // 048. The sidebar's Search row names ⌘K and is on screen beside the terminal, so
+    // the chord has to mean the palette there too; clearing moved to ⇧⌘K.
+    const { container } = await mountApp();
+
+    const { reachedTarget } = pressKey(paneInput(container), "k", { meta: true });
+
+    expect(reachedTarget).toBe(false);
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+    expect(DEFAULT_BINDINGS.find((b) => b.id === "terminal.clear")).toMatchObject({
+      keys: "mod+shift+k",
+      when: "terminal",
+    });
+  });
+
+  // Was `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does`. An
+  // action rather than a chord, because five of them have no default chord. Every surface,
+  // since spec 011 built Usage, the one that was hidden while it was not built.
+  it("every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does", () => {
+    // The two files this claim spans cannot see each other: `App.tsx` imports
+    // `lib/keymap.ts`, so the keymap writes the surface ids a second time and something
+    // outside both has to hold them together. This is that something, and it is the
+    // guard CLAUDE.md's one-list rule needs where a literal was unavoidable.
+    const ids = SURFACES.map((surface) => `surface.${surface.id}`).sort();
+    expect(ids, "Usage is in the list and has an action").toContain("surface.usage");
+
     expect(
-      { surface: useWorkspace.getState().surface, reachedTarget },
-      "⌘6 is unbound, so it must change no surface and must reach the terminal",
-    ).toEqual({ surface: before, reachedTarget: true });
+      DEFAULT_BINDINGS.filter((b) => b.id.startsWith("surface.")).map((b) => b.id).sort(),
+      "a surface in the one list with no action, or an action naming a surface that is gone",
+    ).toEqual(ids);
+    expect(
+      Object.keys(ACTION_STATUS).filter((id) => id.startsWith("surface.")).sort(),
+      "a surface in the one list with no ACTION_STATUS row, or a row for a surface that is gone",
+    ).toEqual(ids);
+  });
+
+  it("every_surface_binding_is_labelled_for_the_surface_the_one_list_names", () => {
+    // The ids agree above; this is the words. A binding's label is the sentence a person
+    // reads in the keyboard reference and in the palette, so "Plan surface" over a
+    // sidebar row saying Review is two names for one place in front of the same reader.
+    //
+    // It has a second reader that cannot say this for itself. `tests/e2e/visual.ts`'s
+    // `surfaceRoute` takes the name the navigation draws off this label, because `App.tsx`
+    // cannot be imported into a WebDriver spec without pulling the whole application into
+    // a Node process, and it takes the chord off the same row. That derivation is sound
+    // exactly while this passes.
+    expect(
+      DEFAULT_BINDINGS.filter((b) => b.id.startsWith("surface."))
+        .map((b) => `${b.id} is "${b.label}"`)
+        .sort(),
+    ).toEqual(
+      SURFACES.map((surface) => `surface.${surface.id} is "${surface.label} surface"`).sort(),
+    );
   });
 
   it("no_chord_answers_a_pending_permission_request", async () => {
@@ -410,7 +608,7 @@ describe("which bindings actually do something", () => {
     // The key cap in the menu names the chord that opened it, rather than a literal.
     expect(menu!.textContent).toContain(formatChord("mod+shift+p"));
     // Settings is not what it opened, which is the whole defect.
-    expect(useWorkspace.getState().settingsOpen).toBe(false);
+    expect(useWorkspace.getState().surface).not.toBe("settings");
 
     // A menu opened from the keyboard has a keyboard way out: it is in `overlayOpen`, so
     // Escape resolves as Close overlay rather than reaching the pane.
@@ -430,11 +628,11 @@ describe("which bindings actually do something", () => {
     await act(async () => {
       useWorkspace.getState().setWorkflowsOpen(true);
     });
-    expect(container.querySelector('[data-testid="workflows-close"]')).toBeTruthy();
+    expect(document.querySelector('[data-testid="workflows-close"]')).toBeTruthy();
 
     expect(pressKey(document.body, "Escape").reachedTarget).toBe(false);
     expect(useWorkspace.getState().workflowsOpen).toBe(false);
-    expect(container.querySelector('[data-testid="workflows-close"]')).toBeNull();
+    expect(document.querySelector('[data-testid="workflows-close"]')).toBeNull();
     // And the pane has the keyboard back, rather than Escape still being answered here.
     expect(pressKey(paneInput(container), "Escape")).toEqual({ reachedTarget: true });
   });
@@ -448,11 +646,11 @@ describe("which bindings actually do something", () => {
     await act(async () => {
       useWorkspace.getState().setWorkspaceDirOpen(true);
     });
-    expect(container.querySelector('[aria-label="Project directory"]')).toBeTruthy();
+    expect(document.querySelector('[aria-label="Project directory"]')).toBeTruthy();
 
     expect(pressKey(document.body, "Escape").reachedTarget).toBe(false);
     expect(useWorkspace.getState().workspaceDirOpen).toBe(false);
-    expect(container.querySelector('[aria-label="Project directory"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Project directory"]')).toBeNull();
     expect(pressKey(paneInput(container), "Escape")).toEqual({ reachedTarget: true });
   });
 
@@ -492,8 +690,10 @@ describe("which bindings actually do something", () => {
  * claim below is about an exact chord. `⌥⌘T` contains `⌘T`, so a substring search over
  * the row would report Detach pane as New pane's old binding still being on screen.
  */
-function paletteRows(container: HTMLElement): { label: string; hint: string | null }[] {
-  const rows = [...container.querySelectorAll('[data-testid="palette-result"]')];
+function paletteRows(): { label: string; hint: string | null }[] {
+  // Read from the document: the palette is a Base UI dialog since spec 048, and that is
+  // portalled to `document.body` rather than drawn inside the app's container.
+  const rows = [...document.querySelectorAll('[data-testid="palette-result"]')];
   if (rows.length === 0) throw new Error("the palette rendered no rows to read");
   return rows.map((row) => {
     const spans = [...row.querySelectorAll("span")];
@@ -505,6 +705,19 @@ function paletteRows(container: HTMLElement): { label: string; hint: string | nu
       hint: spans.length === 3 ? (spans[2]!.textContent ?? "") : null,
     };
   });
+}
+
+/**
+ * The rows the palette draws for a query.
+ *
+ * Typed rather than read off the untyped list, because with nothing typed each of the
+ * palette's four groups shows at most ten rows and most actions are past that.
+ */
+function paletteRowsFor(query: string): { label: string; hint: string | null }[] {
+  const input = document.querySelector('[data-testid="palette-input"]');
+  if (!input) throw new Error("the palette is not open, so there is nothing to type into");
+  fireEvent.change(input, { target: { value: query } });
+  return paletteRows();
 }
 
 /** Open the palette the way the Search button does, rather than through a chord. */
@@ -520,17 +733,18 @@ describe("the chords the interface names", () => {
     // ⇧⌘Y is bound to nothing by default, so a hint reading it can only have come from
     // the override in force.
     withBindings({ "pane.new": "mod+shift+y" });
-    const { container } = await mountApp();
+    await mountApp();
     await openPalette();
 
-    const rows = paletteRows(container);
-    const hintFor = (label: string) => rows.find((r) => r.label === label)?.hint;
+    // Every row read on the way, so the "nowhere" claim below is made over all of them.
+    const seen: { label: string; hint: string | null }[] = [];
+    const hintFor = (label: string) => {
+      const rows = paletteRowsFor(label);
+      seen.push(...rows);
+      return rows.find((r) => r.label === label)?.hint;
+    };
 
     expect(hintFor("New pane")).toBe(formatChord("mod+shift+y"));
-    // And the chord it moved off is nowhere: an exact-element check, so ⌥⌘T on Detach
-    // pane — which is still correct — is not mistaken for it.
-    expect(rows.map((r) => r.hint)).not.toContain(formatChord("mod+t"));
-
     // The three entries the palette names differently from the keymap. Their hints are
     // the binding's, looked up across the gap, and a lookup that silently found nothing
     // would leave these null rather than wrong.
@@ -540,11 +754,19 @@ describe("the chords the interface names", () => {
     // The one the palette had wrong in a second way: ⇧⌘↵, which is `pane.zoom`.
     expect(hintFor("Zoom pane")).toBe(formatChord("mod+shift+enter"));
 
+    // And the chord New pane moved off is nowhere: an exact-element check, so ⌥⌘T on
+    // Detach pane, which is still correct, is not mistaken for it. Over the rows of every
+    // query above and of "pane", which is where a stale ⌘T would be.
+    seen.push(...paletteRowsFor("pane"));
+    expect(seen.map((r) => r.label)).toContain("Detach pane to new tab");
+    expect(seen.map((r) => r.hint)).not.toContain(formatChord("mod+t"));
+
     // Modifier order, which is the other half of "comes from the keymap". `formatChord`
     // emits ⌃⌥⇧⌘ in that order and never puts Command first; two of the literals it
     // replaced were written ⌘⇧, so a single one left behind fails here by shape rather
-    // than by anyone noticing it.
-    expect(container.textContent).not.toContain("⌘⇧");
+    // than by anyone noticing it. The whole document, because the palette is portalled
+    // out of the app's container.
+    expect(document.body.textContent).not.toContain("⌘⇧");
   });
 
   it("an_action_left_unbound_has_no_chord_beside_it", async () => {
@@ -553,10 +775,10 @@ describe("the chords the interface names", () => {
     // has to stop naming a key. A stale hint here would be the worst of the three
     // outcomes: an instruction to press something that now reaches the shell.
     withBindings({ "pane.new": null });
-    const { container } = await mountApp();
+    await mountApp();
     await openPalette();
 
-    const row = paletteRows(container).find((r) => r.label === "New pane");
+    const row = paletteRowsFor("New pane").find((r) => r.label === "New pane");
     expect(row, "the unbound action lost its palette entry as well as its chord").toBeTruthy();
     expect(row!.hint).toBeNull();
   });
@@ -564,7 +786,7 @@ describe("the chords the interface names", () => {
   it("a_hint_outside_the_palette_follows_its_binding_too", async () => {
     // Two more sentences that named a chord as a literal, in the two places a user is
     // most likely to read one: the notice on a pane whose process has ended, and the
-    // Deck's own New Thread button — which was written ⌘⇧I, an order `formatChord` does
+    // Deck's own New Thread button, Start agent since spec 048 — which was written ⌘⇧I, an order `formatChord` does
     // not emit, so it was already spelling a chord nobody would find in settings.
     withBindings({ "pane.close": "mod+shift+x", "thread.new": "mod+alt+i" });
     const { container } = await mountApp();
@@ -584,7 +806,7 @@ describe("the chords the interface names", () => {
       useWorkspace.getState().setSurface("agents");
     });
     const deck = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "New Thread",
+      (b) => b.textContent === "Start agent",
     );
     expect(deck?.title).toContain(formatChord("mod+alt+i"));
   });
@@ -597,10 +819,10 @@ describe("the chords the interface names", () => {
     // asserted by `the_palette_shows_the_chord_the_user_actually_bound` above; what is
     // here is the half that a corrected literal would also have passed.
     withBindings({ "pane.zoom": "mod+alt+z" });
-    const { container } = await mountApp();
+    await mountApp();
     await openPalette();
 
-    const row = paletteRows(container).find((r) => r.label === "Zoom pane");
+    const row = paletteRowsFor("Zoom pane").find((r) => r.label === "Zoom pane");
     expect(row?.hint).toBe(formatChord("mod+alt+z"));
   });
 });
@@ -649,9 +871,10 @@ describe("the bar that names the bindings in force", () => {
     const { container } = await mountApp();
 
     expect(container.querySelector('[data-testid="key-hints"]')).toBeNull();
-    // The bar is a row of the bottom chrome, so "absent" has to mean this row and not
-    // the whole footer having failed to render — which would pass the line above.
-    expect(container.querySelector("footer")).toBeTruthy();
+    // "Absent" has to mean this row and not the whole shell having failed to render, which
+    // would pass the line above. The surface area is what the bar sits under now: it was
+    // the footer, and the footer went with the status rail.
+    expect(container.querySelector('[data-testid="surface-area"]')).toBeTruthy();
 
     // And it appears on the one thing that asks for it, which is what makes the
     // absence above a default rather than a feature that is not wired up.
@@ -709,8 +932,8 @@ describe("the bar that names the bindings in force", () => {
     // there. Listing it would be a printed instruction to press a key that does
     // something else — the same defect as a literal chord written beside a control.
     //
-    // No shipped chord is bound in two contexts any more — ⌘K was the last one and the
-    // palette moving to ⌘P retired it, which `keymap.test.ts` asserts. So the shadow
+    // No shipped chord is bound in two contexts any more. ⌘K was the last one, and spec
+    // 048 retired it by moving Clear terminal to ⇧⌘K, which `keymap.test.ts` asserts. So the shadow
     // here is made with an override: Select all owns ⌘A in a pane and New pane is moved
     // onto it, which means it has to be computed from the bindings in force rather than
     // from anything written down about a default. It also puts
@@ -738,10 +961,11 @@ describe("the bar that names the bindings in force", () => {
     // what makes it work and would go on being drawn after somebody moved it.
     //
     // A wide window, and that is load-bearing rather than incidental: the bar draws as
-    // many hints as it estimates will fit, and Find in terminal is the sixteenth global
-    // in the table. At the 1400px this file otherwise runs at the bar stops long before
-    // it, and every absence asserted below would hold because the row ran out of room.
-    setWindowWidth(2400);
+    // many hints as it estimates will fit, and Find in terminal comes after every pane and
+    // tab row in the table, which since spec 051's directional rows is near thirty of
+    // them. At the 1400px this file otherwise runs at the bar stops long before it, and
+    // every absence asserted below would hold because the row ran out of room.
+    setWindowWidth(5000);
     withHintBar();
     useWorkspace.setState({ surface: "agents" });
     const { container } = await mountApp();

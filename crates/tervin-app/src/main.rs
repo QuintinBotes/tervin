@@ -23,7 +23,14 @@
 mod daemon;
 
 fn main() {
-    // Hook mode, checked before anything else.
+    // First, so that no mode below hands one on. A descriptor this process inherited without
+    // close-on-exec, one a launcher left open on fd 3 say, would otherwise reach every program
+    // Tervin starts: agents, git, cargo, ssh. `std::process::Command` opens its own
+    // close-on-exec and `env_clear` does nothing about descriptors.
+    #[cfg(unix)]
+    close_inherited_descriptors_on_exec();
+
+    // Hook mode, checked before anything else that reads the arguments.
     //
     // The same binary doubles as the `PreToolUse` hook that Claude Code runs before
     // each tool call: that way the hook's path is exact and there is no second
@@ -66,6 +73,19 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `tervin preview open <address>`. Before the app for a reason of its own: the
+    // page it shows must be in a process that never starts Tauri, so there is no
+    // transport of Tervin's for that page to call.
+    if let Some(code) = tervin_app::preview::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
+    // `tervin route preview|run <task>`, before the app for `ctl`'s reason: it answers from
+    // files and starts at most the agent it names, never a window.
+    if let Some(code) = tervin_app::route_cli::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
     // `tervin man` and `tervin completions <shell>`, for the same reasons: both write
     // to stdout and exit. They are also how the packaging installs a manual and
     // completion scripts that cannot drift from this binary — the Homebrew formula
@@ -78,5 +98,33 @@ fn main() {
     if let Err(e) = tervin_app::run() {
         eprintln!("tervin: {e}");
         std::process::exit(1);
+    }
+}
+
+/// Mark every descriptor above stderr close-on-exec, so it ends with this process.
+///
+/// `/dev/fd` lists this process's open descriptors on macOS, and is `/proc/self/fd` on Linux.
+/// Read into a list first, so the directory's own descriptor is closed before the loop and
+/// answers `EBADF` like any other number that is not open.
+// shortcut: a process that cannot read `/dev/fd` marks nothing; upgrade to walking every number
+// below `RLIMIT_NOFILE` if Tervin is ever started where `/dev/fd` is missing.
+#[cfg(unix)]
+fn close_inherited_descriptors_on_exec() {
+    let Ok(entries) = std::fs::read_dir("/dev/fd") else {
+        return;
+    };
+    let open: Vec<i32> = entries
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|fd| *fd > 2)
+        .collect();
+    for fd in open {
+        // SAFETY: `fcntl` with `F_GETFD` and `F_SETFD` reads and sets one flag on a descriptor
+        // number and touches no memory; a number that is not open answers -1 and is skipped.
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+            }
+        }
     }
 }

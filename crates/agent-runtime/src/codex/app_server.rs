@@ -1,0 +1,1799 @@
+//! Codex over `codex app-server`: one process held open for the whole Thread.
+//!
+//! `codex exec --json` cannot be gated: it is launched with approvals off and rejects
+//! every approval request itself. The app-server is the client protocol Codex's own
+//! editors use, and it asks its client before anything leaves the sandbox, so it is the
+//! path that can be gated. This module is that path's transport and session.
+//!
+//! **What is gated and what is not.** A command Codex asks to run outside its sandbox is
+//! put to a person through the arbiter, to allow once or deny. Everything else Codex can
+//! ask for is declined unread, each with its reason ([`declined_unread`]), and with no
+//! arbiter every request is declined. What the sandbox allows never reaches Tervin as a
+//! question: it is observed. The session calls the gate proven only after Codex confirms
+//! a request Tervin decided, because an installed arbiter is configuration.
+//!
+//! The wire names were checked against `codex app-server generate-json-schema` on
+//! codex-cli 0.163.0, and `the_codex_app_server_contract_tervin_depends_on_still_exists`
+//! holds them against whichever `codex` is installed.
+
+use super::normalize::CodexNormalizer;
+use super::runtime::codex_capabilities;
+use crate::acp::protocol::{classify, Incoming};
+use crate::runtime::{
+    AgentSession, ArbiterDecision, ArbiterRequest, Attachment, LaunchConfig, LaunchedSession,
+    PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
+    SessionMetadata,
+};
+use async_trait::async_trait;
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use tervin_core::events::{DecisionAuthority, Severity};
+use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, EventPayload, TervinEvent, Tier};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::{mpsc, oneshot};
+
+/// How long `initialize` may take before Tervin falls back to `exec`.
+///
+/// The app-server answers `initialize` before it touches the network, so this is a
+/// process start and a parse. A binary that has not answered by then is either one
+/// with no `app-server` subcommand, which exits with a usage error well inside this, or
+/// one that is wedged; either way the session that can still be had is `exec`'s.
+const INITIALIZE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// How long `thread/start` and `turn/start` may take to be acknowledged. Both answer
+/// before the model is consulted; past this the process is not making progress.
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How long a session is given to exit after its stdin closes before it is killed.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// How long one write to Codex's stdin may take. A line is a few hundred bytes into a
+/// pipe; past this Codex is not reading, and a write that never returns would hold the
+/// request table, and with it shutdown, forever.
+const WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long Codex has to end a turn it was asked to interrupt before Tervin ends its
+/// process. The process is the whole Thread here, not one turn, so this is longer than
+/// the exec path's immediate kill: the price of waiting is a turn that runs a few seconds
+/// past Stop with its open questions already cancelled, and the price of not waiting is a
+/// Thread that has to be resumed. Not measured against a real Codex turn.
+const INTERRUPT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// stderr lines kept as diagnostics; the same bound as the exec path.
+const MAX_DIAGNOSTICS: usize = 40;
+
+/// Why every approval is declined in this slice, said wherever it is read.
+pub const NO_GATE: &str = "Tervin declines every approval Codex asks for until the Tervin \
+    Rules gate is wired to the app-server. Actions inside Codex's sandbox are observed.";
+
+/// JSON-RPC "method not found".
+const ERR_NO_METHOD: i64 = -32601;
+/// JSON-RPC "invalid request".
+const ERR_INVALID_REQUEST: i64 = -32600;
+
+/// The sandbox a Thread runs in. Only the two that keep Codex asking have a variant:
+/// `danger-full-access` would remove the reason it asks at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxMode {
+    WorkspaceWrite,
+    ReadOnly,
+}
+
+impl SandboxMode {
+    /// From `LaunchConfig.permission_mode`. Anything but the two names, or none, is
+    /// refused rather than mapped to the nearest thing.
+    pub fn from_mode(mode: Option<&str>) -> std::result::Result<Self, RuntimeError> {
+        match mode.map(str::trim).filter(|m| !m.is_empty()) {
+            None | Some("workspace-write") => Ok(Self::WorkspaceWrite),
+            Some("read-only") => Ok(Self::ReadOnly),
+            Some(other) => Err(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: format!(
+                    "the sandbox `{other}`: a Codex Thread runs in `workspace-write` or \
+                     `read-only`, the two in which Codex still asks before acting outside it"
+                ),
+            }),
+        }
+    }
+
+    fn wire(self) -> &'static str {
+        match self {
+            Self::WorkspaceWrite => "workspace-write",
+            Self::ReadOnly => "read-only",
+        }
+    }
+
+    /// The same mode as `turn/start.sandboxPolicy` spells it.
+    fn policy_type(self) -> &'static str {
+        match self {
+            Self::WorkspaceWrite => "workspaceWrite",
+            Self::ReadOnly => "readOnly",
+        }
+    }
+}
+
+/// The only answers Tervin gives an approval request.
+///
+/// Closed on purpose. Codex also accepts answers that widen its own cache past the one
+/// action a person read, for the session or as a standing policy amendment, and none of
+/// them has a variant, so no code path can send one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decision {
+    Accept,
+    Decline,
+    Cancel,
+}
+
+impl Decision {
+    fn wire(self) -> &'static str {
+        match self {
+            Self::Accept => "accept",
+            Self::Decline => "decline",
+            Self::Cancel => "cancel",
+        }
+    }
+
+    fn result(self) -> Value {
+        json!({ "decision": self.wire() })
+    }
+}
+
+/// What opening the app-server came to.
+pub enum Opened {
+    Session(LaunchedSession),
+    /// The binary did not speak the app-server protocol, with the reason. The caller
+    /// falls back to `exec`; nothing was sent to a model.
+    Unavailable(String),
+}
+
+struct Shared {
+    tervin_thread: tervin_core::ThreadId,
+    cwd: String,
+    /// The sandbox in force: the one the thread started in, until a turn carrying
+    /// another has started.
+    sandbox: Mutex<SandboxMode>,
+    /// A sandbox asked for mid-session, which the next `turn/start` carries.
+    pending_mode: Mutex<Option<SandboxMode>>,
+    /// The one a `turn/start` now in flight carries; in force once that turn starts.
+    applying_mode: Mutex<Option<SandboxMode>>,
+    events: mpsc::UnboundedSender<TervinEvent>,
+    /// Whole bodies of what was kept as unclassified, for the host's event store.
+    raws: mpsc::UnboundedSender<(String, String)>,
+    normalizer: Mutex<CodexNormalizer>,
+    pending: Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, String>>>>,
+    next_id: AtomicU64,
+    stdin: tokio::sync::Mutex<Option<tokio::process::ChildStdin>>,
+    diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
+    stderr_lines: Mutex<Vec<String>>,
+    codex_thread: Mutex<Option<String>>,
+    /// The model Codex last said it moved this thread to, with `model/rerouted`.
+    model: Mutex<Option<String>>,
+    active_turn: Mutex<Option<String>>,
+    running: AtomicBool,
+    stopped: AtomicBool,
+    arbiter: Option<Arc<dyn PermissionArbiter>>,
+    /// Approval requests admitted and not yet answered, by their JSON-RPC id. Held across
+    /// the write that answers one, so the arbiter's answer, Stop and shutdown cannot both
+    /// answer it, and shutdown cannot miss one that arrived while it closed.
+    requests: tokio::sync::Mutex<ServerRequests>,
+    /// Ids Tervin decided, with an arbiter installed, and delivered.
+    decided: Mutex<HashSet<String>>,
+    /// Set when Codex says a request Tervin decided was resolved: the evidence the gate
+    /// is on this session's path.
+    bridge_confirmed: AtomicBool,
+    /// Set while the Thread was last said to be waiting on an answer, so the resolution
+    /// that ends the wait is reported once and a resolution of nothing is not.
+    waiting: AtomicBool,
+    /// Set when Codex reported a collaborating-agent call in this session.
+    collab_seen: AtomicBool,
+    /// Set when Codex accepted a `turn/steer` into the turn it named, in this session.
+    steered: AtomicBool,
+    /// Every approval id ever admitted. A duplicate is ignored rather than answered again.
+    ///
+    /// shortcut: this and the item sets grow for the life of the session, one short string
+    /// per approval Codex asked about, which is a person's answers and so a few hundred at
+    /// most; bound them if sessions ever answer requests automatically.
+    seen: Mutex<HashSet<String>>,
+    /// Items Tervin declined a command for, and items it accepted one for: Codex's own
+    /// `declined` on an item only Tervin refused is not a second, provider-native refusal.
+    declined_items: Mutex<HashSet<String>>,
+    accepted_items: Mutex<HashSet<String>>,
+    /// Ends the child: closing stdin asks it to finish, this then kills it after a grace.
+    stop: Mutex<Option<oneshot::Sender<()>>>,
+}
+
+#[derive(Default)]
+struct ServerRequests {
+    open: HashMap<String, Value>,
+    closed: bool,
+}
+
+/// How an attempt to answer an approval request ended.
+enum Settled {
+    Delivered,
+    /// The pipe refused the write.
+    Failed,
+    /// Already answered, or answered by shutdown.
+    NotOpen,
+}
+
+impl Shared {
+    /// Take an approval request in. A session that is closing answers it `cancel` at once,
+    /// if the pipe is still there to answer on; a duplicate id is not answered again.
+    async fn admit(&self, id: &Value) -> bool {
+        let mut requests = self.requests.lock().await;
+        if !self.seen.lock().insert(id.to_string()) {
+            return false;
+        }
+        if requests.closed {
+            // After shutdown closed the pipe nothing can be sent, and the process is going.
+            let _ = self.reply(id, Decision::Cancel.result()).await;
+            return false;
+        }
+        requests.open.insert(id.to_string(), id.clone());
+        true
+    }
+
+    /// Answer an admitted request once, under the same lock that admitted it. `decided`
+    /// marks an answer Tervin Rules gave, recorded before the write so a fast
+    /// `serverRequest/resolved` cannot outrun it, and withdrawn if the write fails.
+    ///
+    /// `item` is the item the answer is about and whether Tervin allowed it, recorded
+    /// before the write for the same reason: Codex's `item/completed` for it can arrive
+    /// the moment the answer lands, and has to find who decided already written down.
+    async fn settle(
+        &self,
+        id: &Value,
+        decision: Decision,
+        decided: bool,
+        item: Option<(&str, bool)>,
+    ) -> Settled {
+        let mut requests = self.requests.lock().await;
+        if requests.open.remove(&id.to_string()).is_none() {
+            return Settled::NotOpen;
+        }
+        if decided {
+            self.decided.lock().insert(id.to_string());
+        }
+        let marked = item.map(|(item, allowed)| {
+            let set = if allowed {
+                &self.accepted_items
+            } else {
+                &self.declined_items
+            };
+            (set, item.to_string(), set.lock().insert(item.to_string()))
+        });
+        let delivered = self.reply(id, decision.result()).await;
+        drop(requests);
+        if delivered {
+            Settled::Delivered
+        } else {
+            self.decided.lock().remove(&id.to_string());
+            if let Some((set, item, inserted)) = marked {
+                if inserted {
+                    set.lock().remove(&item);
+                }
+            }
+            Settled::Failed
+        }
+    }
+
+    /// Answer every open request `cancel` without closing admission, for an interrupt.
+    /// Returns whether every one reached the pipe.
+    async fn cancel_open(&self) -> bool {
+        let mut requests = self.requests.lock().await;
+        let mut delivered = true;
+        for (_, id) in requests.open.drain() {
+            delivered &= self.reply(&id, Decision::Cancel.result()).await;
+        }
+        delivered
+    }
+
+    /// End the session: close admission and cancel what is open, close stdin, and let the
+    /// reaper escalate to a kill. Used by shutdown and by a delivery that failed, after
+    /// which Tervin can no longer say what Codex was told.
+    async fn terminate(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        self.close_requests().await;
+        drop(self.stdin.lock().await.take());
+        if let Some(stop) = self.stop.lock().take() {
+            let _ = stop.send(());
+        }
+    }
+
+    /// A delivery failed: say so, fail the Thread, and end the session.
+    async fn delivery_failed(&self, action: &str) {
+        self.note(
+            Severity::Error,
+            format!("Tervin decided `{action}` and could not deliver the answer to Codex."),
+        );
+        let events = {
+            let n = self.normalizer.lock();
+            vec![n.event(
+                "Failed: an answer could not be delivered".to_string(),
+                EventPayload::ThreadFailed {
+                    reason: format!(
+                        "Tervin's answer about `{action}` could not reach Codex, so the session was ended rather than left in a state Tervin cannot vouch for."
+                    ),
+                    recoverable: None,
+                },
+            )]
+        };
+        self.emit(events);
+        self.terminate().await;
+    }
+
+    /// Close admission and answer every open request `cancel`, before stdin goes.
+    async fn close_requests(&self) {
+        let mut requests = self.requests.lock().await;
+        requests.closed = true;
+        for (_, id) in requests.open.drain() {
+            let _ = self.reply(&id, Decision::Cancel.result()).await;
+        }
+    }
+
+    fn emit(&self, events: Vec<TervinEvent>) {
+        for raw in self.normalizer.lock().take_raws() {
+            let _ = self.raws.send(raw);
+        }
+        for event in events {
+            if matches!(
+                event.payload,
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::WaitingForPermission
+                }
+            ) {
+                self.waiting.store(true, Ordering::SeqCst);
+            }
+            let _ = self
+                .events
+                .send(event.with_thread(self.tervin_thread.clone()));
+        }
+    }
+
+    fn note(&self, severity: Severity, message: impl Into<String>) {
+        let mut diagnostics = self.diagnostics.lock();
+        diagnostics.push(RuntimeDiagnostic {
+            severity,
+            message: message.into(),
+            at: tervin_core::now(),
+        });
+        let excess = diagnostics.len().saturating_sub(MAX_DIAGNOSTICS);
+        diagnostics.drain(..excess);
+    }
+
+    async fn write(&self, message: &Value) -> Result<()> {
+        let mut guard = self.stdin.lock().await;
+        let stdin = guard.as_mut().ok_or(RuntimeError::SessionEnded)?;
+        let mut line = message.to_string();
+        line.push('\n');
+        let written = tokio::time::timeout(WRITE_TIMEOUT, async {
+            stdin.write_all(line.as_bytes()).await?;
+            stdin.flush().await
+        })
+        .await;
+        match written {
+            Ok(result) => Ok(result?),
+            Err(_) => Err(RuntimeError::Protocol(format!(
+                "codex app-server did not read a message within {}s",
+                WRITE_TIMEOUT.as_secs()
+            ))),
+        }
+    }
+
+    async fn notify(&self, method: &str, params: Value) -> Result<()> {
+        self.write(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
+            .await
+    }
+
+    async fn request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: std::time::Duration,
+    ) -> Result<Value> {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let (tx, rx) = oneshot::channel();
+        self.pending.lock().insert(id, tx);
+        if !self.running.load(Ordering::SeqCst) {
+            self.pending.lock().remove(&id);
+            return Err(RuntimeError::SessionEnded);
+        }
+        let sent = self
+            .write(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+            .await;
+        if let Err(e) = sent {
+            self.pending.lock().remove(&id);
+            return Err(e);
+        }
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(Ok(value))) => Ok(value),
+            Ok(Ok(Err(message))) => Err(RuntimeError::Protocol(format!("{method}: {message}"))),
+            Ok(Err(_)) => Err(RuntimeError::SessionEnded),
+            Err(_) => {
+                self.pending.lock().remove(&id);
+                Err(RuntimeError::Protocol(format!(
+                    "{method} timed out after {}s",
+                    timeout.as_secs()
+                )))
+            }
+        }
+    }
+
+    /// Returns whether the answer reached the pipe.
+    async fn reply(&self, id: &Value, result: Value) -> bool {
+        self.write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+            .await
+            .is_ok()
+    }
+
+    async fn reply_error(&self, id: &Value, code: i64, message: &str) {
+        let _ = self
+            .write(&json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": code, "message": message },
+            }))
+            .await;
+    }
+}
+
+/// Spawn `codex app-server`, complete the handshake and start a thread.
+///
+/// `program` is the resolved name the launch spawns. A launch error from `thread/start`
+/// is returned as one: the binary spoke the protocol and refused, and `exec` would be
+/// refused the same way. Only a binary that never got as far as `initialize` falls back.
+pub async fn open(
+    config: &LaunchConfig,
+    binary: &str,
+    program: &str,
+    arbiter: Option<Arc<dyn PermissionArbiter>>,
+    resume: Option<&str>,
+) -> Result<Opened> {
+    let sandbox = SandboxMode::from_mode(config.permission_mode.as_deref())?;
+
+    let mut command = tokio::process::Command::new(program);
+    crate::runtime::apply_env(&mut command, &config.env);
+    let mut child = command
+        .args(&config.extra_args)
+        .arg("app-server")
+        .current_dir(&config.cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                crate::path::not_installed(binary, &config.env)
+            } else {
+                RuntimeError::Launch {
+                    runtime: "codex".into(),
+                    source: e,
+                }
+            }
+        })?;
+
+    let stdin = child.stdin.take();
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| RuntimeError::Protocol("child stdout was not piped".into()))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| RuntimeError::Protocol("child stderr was not piped".into()))?;
+
+    let (events_tx, events_rx) = mpsc::unbounded_channel();
+    let (raws_tx, raws_rx) = mpsc::unbounded_channel();
+    let shared = Arc::new(Shared {
+        tervin_thread: config.thread_id.clone(),
+        cwd: config.cwd.clone(),
+        sandbox: Mutex::new(sandbox),
+        pending_mode: Mutex::new(None),
+        applying_mode: Mutex::new(None),
+        events: events_tx,
+        raws: raws_tx,
+        normalizer: Mutex::new(
+            CodexNormalizer::new(
+                AgentIdentity::new("codex", "Codex", Tier::Structured),
+                config.thread_id.clone(),
+                config.cwd.clone(),
+                config.project_name(),
+            )
+            // Drained by `Shared::emit`, on every batch of events.
+            .keeping_raw(),
+        ),
+        pending: Mutex::new(HashMap::new()),
+        next_id: AtomicU64::new(1),
+        stdin: tokio::sync::Mutex::new(stdin),
+        diagnostics: Mutex::new(Vec::new()),
+        stderr_lines: Mutex::new(Vec::new()),
+        codex_thread: Mutex::new(None),
+        model: Mutex::new(None),
+        active_turn: Mutex::new(None),
+        running: AtomicBool::new(true),
+        stopped: AtomicBool::new(false),
+        arbiter,
+        requests: tokio::sync::Mutex::new(ServerRequests::default()),
+        decided: Mutex::new(HashSet::new()),
+        bridge_confirmed: AtomicBool::new(false),
+        waiting: AtomicBool::new(false),
+        collab_seen: AtomicBool::new(false),
+        steered: AtomicBool::new(false),
+        seen: Mutex::new(HashSet::new()),
+        declined_items: Mutex::new(HashSet::new()),
+        accepted_items: Mutex::new(HashSet::new()),
+        stop: Mutex::new(None),
+    });
+
+    tokio::spawn(read_stdout(stdout, shared.clone()));
+    let stderr_read = {
+        let shared = shared.clone();
+        tokio::spawn(async move {
+            // Diagnostics about the runtime, never protocol: stdout is the protocol.
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                {
+                    let mut kept = shared.stderr_lines.lock();
+                    kept.push(line.clone());
+                    let excess = kept.len().saturating_sub(MAX_DIAGNOSTICS);
+                    kept.drain(..excess);
+                }
+                shared.note(Severity::Warning, line);
+            }
+        })
+    };
+
+    let (stop_tx, stop_rx) = oneshot::channel::<()>();
+    let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+    let pid = child.id();
+    {
+        let shared = shared.clone();
+        // For a container launch the child is the docker client: `reaped` waits for the
+        // container's removal too (008, A1 part 4).
+        let container = config.container.clone();
+        let worktree = config.cwd.clone();
+        tokio::spawn(async move {
+            let finished = tokio::select! {
+                status = child.wait() => Some(status),
+                _ = stop_rx => None,
+            };
+            let unasked = finished.is_some();
+            let status = match finished {
+                Some(status) => status,
+                None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
+                    Ok(status) => status,
+                    Err(_) => {
+                        let _ = child.kill().await;
+                        child.wait().await
+                    }
+                },
+            };
+            shared.running.store(false, Ordering::SeqCst);
+            shared.pending.lock().clear();
+            // Its reason is read from stderr, here and by a launch waiting on `reaped`, so the
+            // last line is in before either looks (#131). A stop that was asked for says no
+            // reason and does not wait.
+            if unasked {
+                let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, stderr_read).await;
+            }
+            let (published, _) =
+                crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+            let _ = reaped_tx.send(Some(published));
+            if shared.stopped.load(Ordering::SeqCst) {
+                return;
+            }
+            // Gone without being asked to. A turn in flight did not finish; say why in
+            // Codex's own words where it left any.
+            let said = shared.stderr_lines.lock().clone();
+            let process = crate::isolation::exited_process(container.as_ref(), "codex app-server");
+            let exit = match status {
+                Ok(s) => format!("{process} exited ({s})"),
+                Err(e) => format!("{process} could not be reaped: {e}"),
+            };
+            // A container launch's stderr is the docker client's, so its line is said as
+            // the client's exit's; a bare launch's is Codex's own and stands alone.
+            let reason = match crate::runtime::reason_from_stderr(&said) {
+                Some(line) if container.is_some() => format!("{exit}: {line}"),
+                Some(line) => line,
+                None => exit,
+            };
+            let events = {
+                let n = shared.normalizer.lock();
+                vec![n.event(
+                    format!("Failed: {reason}"),
+                    EventPayload::ThreadFailed {
+                        reason,
+                        recoverable: None,
+                    },
+                )]
+            };
+            shared.emit(events);
+        });
+    }
+
+    // A container launch's guard holds the stop sender until hand-over (A1 part 6).
+    let mut guard = match config.container.clone() {
+        Some(container) => Some(
+            crate::isolation::LaunchGuard::arm(container, pid, stop_tx, reaped_rx.clone()).await?,
+        ),
+        None => {
+            *shared.stop.lock() = Some(stop_tx);
+            None
+        }
+    };
+    let session = AppServerSession {
+        shared: shared.clone(),
+        reaped: reaped_rx,
+        raws: Mutex::new(Some(raws_rx)),
+    };
+
+    // --- handshake: the only part whose failure falls back --------------------------
+    let init = shared
+        .request(
+            "initialize",
+            json!({
+                "clientInfo": {
+                    "name": "tervin",
+                    "title": "Tervin",
+                    "version": env!("CARGO_PKG_VERSION"),
+                },
+                "capabilities": {},
+            }),
+            INITIALIZE_TIMEOUT,
+        )
+        .await;
+    if let Err(e) = init {
+        // The fallback to exec runs only once this process is confirmed stopped: a
+        // second Codex in the same worktree beside an unconfirmed first is never started.
+        let e = stopped_before_hand_over(&session, guard.take(), e).await?;
+        let said = shared.stderr_lines.lock().clone();
+        let why = crate::runtime::reason_from_stderr(&said).unwrap_or_else(|| e.to_string());
+        return Ok(Opened::Unavailable(why));
+    }
+    shared.notify("initialized", json!({})).await?;
+
+    // --- thread: from here a failure is the launch's -------------------------------
+    let mut params = json!({
+        "cwd": config.cwd,
+        "approvalPolicy": "on-request",
+        "approvalsReviewer": "user",
+        "sandbox": sandbox.wire(),
+        "serviceName": "tervin",
+    });
+    if let Some(model) = config.model.as_deref().filter(|m| !m.trim().is_empty()) {
+        params["model"] = json!(model);
+    }
+    if let Some(effort) = config.effort.as_deref().filter(|e| !e.trim().is_empty()) {
+        if !crate::runtime::is_effort_token(effort) {
+            let refusal = crate::runtime::effort_refusal("codex");
+            return Err(failed_before_hand_over(&session, guard.take(), refusal).await);
+        }
+        params["config"] = json!({ "model_reasoning_effort": effort });
+    }
+    // A resume or a fork carries the same policy, so it is gated as a new thread is.
+    let mut forked_from = None;
+    let method = match resume {
+        Some(thread_id) => {
+            params["threadId"] = json!(thread_id);
+            if let Some(object) = params.as_object_mut() {
+                // `serviceName` is `thread/start`'s alone.
+                object.remove("serviceName");
+            }
+            // Where the thread ran decides: the same directory resumes it, another one (a
+            // Task relaunched in a fresh worktree) forks it, so the earlier history stays
+            // bound to the earlier worktree. A thread Codex cannot read is not guessed at.
+            let read = shared
+                .request(
+                    "thread/read",
+                    json!({ "threadId": thread_id, "includeTurns": false }),
+                    REQUEST_TIMEOUT,
+                )
+                .await;
+            let recorded = match read {
+                Ok(read) => read
+                    .pointer("/thread/cwd")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                Err(e) => {
+                    let _ = session.shutdown_and_wait().await;
+                    return Err(e);
+                }
+            };
+            match recorded {
+                Some(recorded) if same_dir(&recorded, &config.cwd) => "thread/resume",
+                Some(recorded) => {
+                    forked_from = Some(format!("{thread_id}, which ran in {recorded}"));
+                    "thread/fork"
+                }
+                None => {
+                    let _ = session.shutdown_and_wait().await;
+                    return Err(RuntimeError::Protocol(format!(
+                        "codex app-server read thread {thread_id} and did not say which directory it ran in, so Tervin cannot tell a resume from a fork"
+                    )));
+                }
+            }
+        }
+        None => "thread/start",
+    };
+    let started = match shared.request(method, params, REQUEST_TIMEOUT).await {
+        Ok(started) => started,
+        Err(e) => return Err(failed_before_hand_over(&session, guard.take(), e).await),
+    };
+    let Some(thread_id) = started
+        .pointer("/thread/id")
+        .and_then(Value::as_str)
+        .map(String::from)
+    else {
+        let unnamed =
+            RuntimeError::Protocol("codex app-server started a thread and did not name it".into());
+        return Err(failed_before_hand_over(&session, guard.take(), unnamed).await);
+    };
+    *shared.codex_thread.lock() = Some(thread_id.clone());
+    if let Some(from) = forked_from {
+        shared.note(
+            Severity::Info,
+            format!("Forked from thread {from}, so this Thread continues as {thread_id} and the earlier one keeps its own history."),
+        );
+    }
+    let events = shared.normalizer.lock().app_server_thread(&thread_id);
+    shared.emit(events);
+
+    if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
+        if let Err(e) = async {
+            session.claim_turn()?;
+            session.start_turn(prompt).await
+        }
+        .await
+        {
+            return Err(failed_before_hand_over(&session, guard.take(), e).await);
+        }
+    }
+
+    if let Some(guard) = guard.take() {
+        *shared.stop.lock() = guard.hand_over();
+    }
+    Ok(Opened::Session(LaunchedSession {
+        session: Box::new(session),
+        events: events_rx,
+    }))
+}
+
+/// Stop a launch that failed before hand-over and wait for it: `Ok(cause)` once the
+/// client was reaped (and a container launch's container confirmed removed), otherwise
+/// the error saying what was not. Its result is never discarded (008, A1 part 1).
+async fn stopped_before_hand_over(
+    session: &AppServerSession,
+    guard: Option<crate::isolation::LaunchGuard>,
+    cause: RuntimeError,
+) -> Result<RuntimeError> {
+    match guard {
+        Some(guard) => {
+            // Asked to stop, so its reaper reports no failure of its own.
+            session.shared.stopped.store(true, Ordering::SeqCst);
+            match guard.abort(cause).await {
+                unconfirmed @ RuntimeError::ContainerUnconfirmed { .. } => Err(unconfirmed),
+                cause => Ok(cause),
+            }
+        }
+        None => session.shutdown_and_wait().await.map(|()| cause),
+    }
+}
+
+/// [`stopped_before_hand_over`] as the error a failed launch returns.
+async fn failed_before_hand_over(
+    session: &AppServerSession,
+    guard: Option<crate::isolation::LaunchGuard>,
+    cause: RuntimeError,
+) -> RuntimeError {
+    match stopped_before_hand_over(session, guard, cause).await {
+        Ok(cause) | Err(cause) => cause,
+    }
+}
+
+/// Read the protocol until the pipe closes.
+async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
+    let mut lines = BufReader::new(stdout).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            let events = shared
+                .normalizer
+                .lock()
+                .app_server_notification("not json", &json!({ "line": trimmed }));
+            shared.emit(events);
+            continue;
+        };
+        // A request whose id is not a number would classify as a notification and never
+        // be answered, which leaves Codex waiting on it with the turn held. Refused here,
+        // with its own id, so the turn can go on.
+        let has_method = value.get("method").is_some();
+        let raw_id = value.get("id").cloned().filter(|v| !v.is_null());
+        if has_method {
+            if let Some(id) = raw_id.as_ref().filter(|id| numeric_id(id).is_none()) {
+                shared
+                    .reply_error(
+                        id,
+                        ERR_INVALID_REQUEST,
+                        "Tervin answers numeric request ids only.",
+                    )
+                    .await;
+                continue;
+            }
+        }
+        match classify(&value) {
+            Some(Incoming::Response { id, result }) => {
+                if let Some(tx) = shared.pending.lock().remove(&id) {
+                    let _ = tx.send(Ok(result));
+                }
+            }
+            Some(Incoming::Error {
+                id, code, message, ..
+            }) => {
+                if let Some(tx) = shared.pending.lock().remove(&id) {
+                    let _ = tx.send(Err(format!("{message} (code {code})")));
+                }
+            }
+            Some(Incoming::Notification { method, params }) => {
+                match method.as_str() {
+                    "turn/started" => {
+                        if let Some(id) = params.pointer("/turn/id").and_then(Value::as_str) {
+                            *shared.active_turn.lock() = Some(id.to_string());
+                        }
+                        // The turn that carried a new sandbox has started: it is in force.
+                        if let Some(mode) = shared.applying_mode.lock().take() {
+                            *shared.sandbox.lock() = mode;
+                        }
+                    }
+                    // Observed, and not modelled: the item goes to the timeline as
+                    // unclassified, and the session stops saying subagents are unknown.
+                    "item/started" | "item/completed"
+                        if params.pointer("/item/type").and_then(Value::as_str)
+                            == Some("collabAgentToolCall") =>
+                    {
+                        shared.collab_seen.store(true, Ordering::SeqCst);
+                    }
+                    "turn/completed" | "thread/closed" => *shared.active_turn.lock() = None,
+                    // Codex saying a request Tervin decided was resolved is the proof the
+                    // gate is real for this session; one Tervin declined unread is not.
+                    "serverRequest/resolved" => {
+                        let ours = params.get("threadId").and_then(Value::as_str)
+                            == shared.codex_thread.lock().as_deref();
+                        let id = params.get("requestId").map(|v| v.to_string());
+                        if ours && id.is_some_and(|id| shared.decided.lock().contains(&id)) {
+                            shared.bridge_confirmed.store(true, Ordering::SeqCst);
+                        }
+                    }
+                    "model/rerouted"
+                        if params.get("threadId").and_then(Value::as_str)
+                            == shared.codex_thread.lock().as_deref() =>
+                    {
+                        if let Some((_, to)) = super::normalize::reroute(&params) {
+                            *shared.model.lock() = Some(to.to_string());
+                        }
+                    }
+                    _ => {}
+                }
+                let mut events = shared
+                    .normalizer
+                    .lock()
+                    .app_server_notification(&method, &params);
+                // The wait is over when Codex says the last open question was resolved,
+                // whoever answered it. The lock is held only across a bounded write.
+                if method == "serverRequest/resolved"
+                    && shared.requests.lock().await.open.is_empty()
+                    && shared.active_turn.lock().is_some()
+                    && shared.waiting.swap(false, Ordering::SeqCst)
+                {
+                    events.push(shared.normalizer.lock().event(
+                        "Working".to_string(),
+                        EventPayload::ThreadState {
+                            state: tervin_core::ThreadState::Executing,
+                        },
+                    ));
+                }
+                // Codex's own `declined` on an item only Tervin refused is Tervin's refusal,
+                // already recorded as Tervin's; it is not a second one by Codex.
+                if method == "item/completed" {
+                    let item = params.pointer("/item/id").and_then(Value::as_str);
+                    let only_tervin = item.is_some_and(|i| {
+                        shared.declined_items.lock().contains(i)
+                            && !shared.accepted_items.lock().contains(i)
+                    });
+                    if only_tervin {
+                        events.retain(|e| {
+                            !matches!(
+                                e.payload,
+                                EventPayload::PermissionDenied {
+                                    authority: DecisionAuthority::ProviderNative,
+                                    ..
+                                }
+                            )
+                        });
+                    }
+                }
+                shared.emit(events);
+            }
+            Some(Incoming::Request { method, params, .. }) => {
+                let id = raw_id.unwrap_or(Value::Null);
+                if method == "item/commandExecution/requestApproval"
+                    || method == "item/fileChange/requestApproval"
+                {
+                    // Off the reader: a person may take as long as they need, and the
+                    // reader has interrupt replies and notices to keep serving meanwhile.
+                    let shared = shared.clone();
+                    tokio::spawn(async move { approval(shared, id, method, params).await });
+                } else {
+                    answer_server_request(&shared, &id, &method, &params).await;
+                }
+            }
+            None => {}
+        }
+    }
+    shared.running.store(false, Ordering::SeqCst);
+    shared.pending.lock().clear();
+}
+
+/// One directory, however it is spelled: Codex records an absolute path it does not
+/// canonicalise, and `/var/…` and `/private/var/…` are one directory on macOS.
+fn same_dir(a: &str, b: &str) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(x), Ok(y)) if x == y
+        )
+}
+
+fn numeric_id(id: &Value) -> Option<u64> {
+    id.as_u64()
+        .or_else(|| id.as_str().and_then(|s| s.parse().ok()))
+}
+
+/// Answer one request from Codex, exactly once.
+async fn answer_server_request(shared: &Shared, id: &Value, method: &str, params: &Value) {
+    match method {
+        // Granting nothing is the answer that widens nothing. It is still a refusal, and
+        // it is said: a turn that stalls on permissions nobody saw refused reads as broken.
+        "item/permissions/requestApproval" => {
+            if shared
+                .reply(id, json!({ "permissions": {}, "scope": "turn" }))
+                .await
+            {
+                emit_decided(
+                    shared,
+                    "wider permissions for this turn",
+                    false,
+                    "Tervin has no form for this question yet, so it grants nothing. Codex goes on inside the sandbox it has.",
+                );
+            }
+        }
+        // Declined, and kept whole: an MCP server's question has no row of its own yet.
+        "mcpServer/elicitation/request" => {
+            let events = shared
+                .normalizer
+                .lock()
+                .app_server_notification(method, params);
+            shared.emit(events);
+            shared.reply(id, json!({ "action": "decline" })).await;
+        }
+        _ => {
+            let events = shared
+                .normalizer
+                .lock()
+                .app_server_notification(method, params);
+            shared.emit(events);
+            let message = if method == "item/tool/requestUserInput" {
+                "Tervin has no form for this question yet."
+            } else {
+                "Unsupported server request."
+            };
+            shared.reply_error(id, ERR_NO_METHOD, message).await;
+        }
+    }
+}
+
+/// Why Tervin declines a request without asking anyone, or `None` when it asks.
+///
+/// Codex asks only about what its sandbox would block. A command is shown to a person;
+/// everything else it can ask for here is declined, each for a reason a person could not
+/// weigh from the request: a file change, because Tervin can check its path only before
+/// Codex writes it, so a symlink swapped in between would defeat the check; network
+/// access and a `grantRoot`, because nothing here shows what they reach; input to a
+/// running terminal, because the text is not a command Tervin can read.
+fn declined_unread(method: &str, params: &Value, has_arbiter: bool) -> Option<String> {
+    if !has_arbiter {
+        return Some(NO_GATE.to_string());
+    }
+    if method == "item/fileChange/requestApproval" {
+        return Some(
+            "Tervin declines file changes Codex asks about: they are writes its sandbox would block, and Tervin cannot confine where Codex then writes."
+                .into(),
+        );
+    }
+    if params
+        .get("networkApprovalContext")
+        .is_some_and(|v| !v.is_null())
+    {
+        return Some("Tervin declines network access Codex asks for: the request does not show what it would reach.".into());
+    }
+    if params.get("grantRoot").is_some_and(|v| !v.is_null()) {
+        return Some(
+            "Tervin declines a wider write grant: the request does not show what it would cover."
+                .into(),
+        );
+    }
+    if params.get("kind").and_then(Value::as_str) == Some("writeStdin") {
+        return Some(
+            "Tervin declines input to a running terminal: it is not a command Tervin can read."
+                .into(),
+        );
+    }
+    match params.get("command").and_then(Value::as_str) {
+        Some(c) if !c.trim().is_empty() => None,
+        _ => Some("Tervin declines a command request that names no command.".into()),
+    }
+}
+
+/// One approval request, from admission to its single answer.
+async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value) {
+    if !shared.admit(&id).await {
+        return;
+    }
+    let command = params
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let action = if command.trim().is_empty() {
+        if method.contains("fileChange") {
+            "a file change".to_string()
+        } else {
+            "a command".to_string()
+        }
+    } else {
+        command.clone()
+    };
+
+    let item = params
+        .get("itemId")
+        .and_then(Value::as_str)
+        .map(String::from);
+    if let Some(reason) = declined_unread(&method, &params, shared.arbiter.is_some()) {
+        match shared
+            .settle(
+                &id,
+                Decision::Decline,
+                false,
+                item.as_deref().map(|i| (i, false)),
+            )
+            .await
+        {
+            Settled::Delivered => emit_decided(&shared, &action, false, &reason),
+            Settled::Failed => shared.delivery_failed(&action).await,
+            Settled::NotOpen => {}
+        }
+        return;
+    }
+
+    let cwd = params
+        .get("cwd")
+        .and_then(Value::as_str)
+        .filter(|c| !c.trim().is_empty())
+        .unwrap_or(&shared.cwd)
+        .to_string();
+    let reason = params
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(String::from);
+    let events = {
+        let n = shared.normalizer.lock();
+        vec![
+            n.event(
+                format!("Asks to run: {action}"),
+                EventPayload::PermissionRequested {
+                    request_id: tervin_core::RequestId::new(),
+                    action: action.clone(),
+                    risk: rules_engine::classify(&command, &cwd),
+                    interceptable: true,
+                },
+            ),
+            n.event(
+                "Waiting for your answer".to_string(),
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::WaitingForPermission,
+                },
+            ),
+        ]
+    };
+    shared.emit(events);
+
+    let input = json!({ "command": command, "cwd": cwd, "reason": reason });
+    let Some(arbiter) = shared.arbiter.clone() else {
+        return;
+    };
+    let thread = shared.tervin_thread.clone();
+    let decision = arbiter
+        .decide(ArbiterRequest {
+            thread_id: &thread,
+            runtime_id: "codex",
+            tool_name: "shell",
+            input: &input,
+            cwd: &cwd,
+            // Codex holds the request open until it is answered, so a person may read
+            // whatever they need first.
+            wait: None,
+            // Tervin's answer is Codex's decision here, so nothing answers on a person's
+            // behalf, and nothing standing is made from it.
+            answering: tervin_core::Answering::HumanOnce,
+        })
+        .await;
+    // An answer nobody gave is not an allowance: it cancels, which also stops the turn.
+    let (answer, allowed, said) = match decision {
+        ArbiterDecision::Allow => (Decision::Accept, Some(true), String::new()),
+        ArbiterDecision::Deny { reason } => (Decision::Decline, Some(false), reason),
+        ArbiterDecision::Unanswered { .. } => (Decision::Cancel, None, String::new()),
+    };
+    let marked = item.as_deref().zip(allowed);
+    match shared.settle(&id, answer, allowed.is_some(), marked).await {
+        Settled::Delivered => {
+            if let Some(allowed) = allowed {
+                emit_decided(&shared, &action, allowed, &said);
+            }
+        }
+        Settled::Failed => shared.delivery_failed(&action).await,
+        Settled::NotOpen => {}
+    }
+}
+
+fn emit_decided(shared: &Shared, action: &str, allowed: bool, reason: &str) {
+    let events = {
+        let n = shared.normalizer.lock();
+        vec![if allowed {
+            n.event(
+                format!("Allowed once: {action}"),
+                EventPayload::PermissionGranted {
+                    request_id: None,
+                    action: action.to_string(),
+                    authority: DecisionAuthority::Tervin,
+                    scope: "once".to_string(),
+                },
+            )
+        } else {
+            n.event(
+                format!("Declined: {action}"),
+                EventPayload::PermissionDenied {
+                    request_id: None,
+                    action: action.to_string(),
+                    authority: DecisionAuthority::Tervin,
+                    reason: Some(reason.to_string()).filter(|r| !r.is_empty()),
+                },
+            )
+        }]
+    };
+    shared.emit(events);
+}
+
+/// Releases a turn claim that never got an answer, however the send ended.
+struct ClaimGuard<'a> {
+    turn: &'a parking_lot::Mutex<Option<String>>,
+    armed: bool,
+}
+
+impl Drop for ClaimGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let mut turn = self.turn.lock();
+            if turn.as_deref() == Some("") {
+                *turn = None;
+            }
+        }
+    }
+}
+
+/// One Codex Thread held open over the app-server.
+pub struct AppServerSession {
+    shared: Arc<Shared>,
+    reaped: crate::runtime::Reaped,
+    /// Handed out once, to the one consumer that stores them.
+    raws: Mutex<Option<mpsc::UnboundedReceiver<(String, String)>>>,
+}
+
+/// Where a prompt goes.
+enum Turn {
+    /// No turn was running, and this prompt has claimed the next one.
+    Claimed,
+    /// A turn is running under this id, and the prompt is steered into it.
+    Running(String),
+}
+
+impl AppServerSession {
+    /// Claim the one turn this session runs, or name the turn already running.
+    ///
+    /// Checked and claimed under one lock: two callers (the composer and a handoff send) that
+    /// both checked first and claimed later could both start a turn, and the second one's
+    /// refusal would arrive from the peer after its write, as "possibly sent". Claimed with no
+    /// id, which `start_turn` replaces once `turn/start` answers. A turn claimed and not yet
+    /// named can be neither started again nor steered, since steering names the turn.
+    fn claim_turn(&self) -> Result<Turn> {
+        let mut turn = self.shared.active_turn.lock();
+        match turn.as_deref() {
+            None => {
+                *turn = Some(String::new());
+                Ok(Turn::Claimed)
+            }
+            Some("") => Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "a second prompt while Codex has not yet named the turn the first one started: send it again in a moment".into(),
+            })),
+            Some(id) => Ok(Turn::Running(id.to_string())),
+        }
+    }
+
+    fn prompted(&self, text: &str) -> TervinEvent {
+        self.shared.normalizer.lock().event(
+            text.lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(120)
+                .collect::<String>(),
+            EventPayload::UserPrompted {
+                text: text.to_string(),
+            },
+        )
+    }
+
+    /// Put a prompt into the turn that is running.
+    ///
+    /// Codex's refusal is returned in Codex's words and nothing is kept to send later: a
+    /// prompt queued behind a turn would arrive after work it was meant to change. The
+    /// prompt goes on the timeline only once Codex has taken it.
+    async fn steer_into(&self, text: String, turn_id: String) -> Result<Sent> {
+        let Some(thread_id) = self.shared.codex_thread.lock().clone() else {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        };
+        self.shared
+            .request(
+                "turn/steer",
+                json!({
+                    "threadId": thread_id,
+                    "input": [{ "type": "text", "text": text }],
+                    "expectedTurnId": turn_id,
+                }),
+                REQUEST_TIMEOUT,
+            )
+            .await
+            .map_err(RuntimeError::possibly_sent)?;
+        // Codex took it into the turn this named: the observation `steer` waits for.
+        self.shared.steered.store(true, Ordering::SeqCst);
+        let prompted = self.prompted(&text);
+        let prompt_event = prompted.id.clone();
+        self.shared.emit(vec![prompted]);
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
+    }
+
+    /// Start the turn [`Self::claim_turn`] claimed.
+    ///
+    /// The claim is released by a guard, not by each error arm, so a send whose future is
+    /// dropped mid-request (a closed window, a cancelled task) cannot leave the session
+    /// refusing every later prompt. Released only while the claim still has no id: a turn
+    /// `turn/start` answered, or one already ended, is left to its own notifications. A send
+    /// dropped after its request was written may leave a turn running that this session no
+    /// longer counts; a prompt sent meanwhile is then refused by Codex after its write, as
+    /// possibly sent, which is the honest answer for it.
+    async fn start_turn(&self, text: String) -> Result<Sent> {
+        let mut claim = ClaimGuard {
+            turn: &self.shared.active_turn,
+            armed: true,
+        };
+        let Some(thread_id) = self.shared.codex_thread.lock().clone() else {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        };
+        // The one `user.prompted` for this prompt, before its write so no reply precedes it.
+        // Codex's own `userMessage` echo is dropped by the normaliser, so this is the only one.
+        let prompted = self.prompted(&text);
+        let prompt_event = prompted.id.clone();
+        self.shared.emit(vec![prompted]);
+        // Already in flight, with no id yet (`claim_turn`): Codex may finish the whole turn
+        // before its answer to `turn/start` is read, and a turn marked running from that late
+        // answer would then never end, refusing every prompt after it.
+        let mut params =
+            json!({ "threadId": thread_id, "input": [{ "type": "text", "text": text }] });
+        // A sandbox asked for since the last turn travels on this one, once. Moved to
+        // `applying_mode` before the write, because `turn/started` can be read before the
+        // answer to this request is.
+        let mode = self.shared.pending_mode.lock().take();
+        if let Some(mode) = mode {
+            params["sandboxPolicy"] = json!({ "type": mode.policy_type() });
+            *self.shared.applying_mode.lock() = Some(mode);
+        }
+        let answer = match self
+            .shared
+            .request("turn/start", params, REQUEST_TIMEOUT)
+            .await
+        {
+            Ok(answer) => answer,
+            // The prompt event is out, and the request may have been written.
+            Err(e) => {
+                // Not in force, and still wanted: the next turn carries it again.
+                if let Some(mode) = self.shared.applying_mode.lock().take() {
+                    self.shared.pending_mode.lock().get_or_insert(mode);
+                }
+                return Err(RuntimeError::possibly_sent(e));
+            }
+        };
+        // Answered: the turn is Codex's now, and its notifications end it.
+        claim.armed = false;
+        if let Some(id) = answer.pointer("/turn/id").and_then(Value::as_str) {
+            // Only a turn still waiting for its id takes it; one already ended stays ended.
+            if let Some(turn) = self
+                .shared
+                .active_turn
+                .lock()
+                .as_mut()
+                .filter(|t| t.is_empty())
+            {
+                *turn = id.to_string();
+            }
+        }
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
+    }
+}
+
+/// What the gate is, said wherever a gate is installed.
+pub const COMMAND_GATE: &str = "Codex asks before running a command its sandbox would block, \
+    and Tervin puts each one to you, to allow once or deny. File changes, network access and \
+    wider grants Codex asks for are declined. What the sandbox allows runs without asking, \
+    and Tervin observes it.";
+
+/// What a held app-server session can do.
+///
+/// With no arbiter the gate is absent and says so. With one, it is `Partial` until Codex
+/// has confirmed resolving a request Tervin decided, because installed is not observed.
+pub fn app_server_capabilities() -> Capabilities {
+    gate_capabilities(false, false, false, false)
+}
+
+/// What Codex can do, said before any Thread runs: the app-server's, since that is the
+/// path a launch takes, with the fallback named, because a `codex` that does not run as an
+/// app-server lands on `exec`, which nothing can gate.
+pub fn runtime_capabilities(arbiter: bool) -> Capabilities {
+    let mut caps = gate_capabilities(arbiter, false, false, false);
+    if arbiter {
+        caps.native_permission_bridge = CapabilityLevel::partial(format!(
+            "{COMMAND_GATE} Unproven until a session has Codex confirm a request you answered. \
+             A codex that does not run as an app-server falls back to `codex exec`, which Tervin \
+             can observe and cannot gate, and the session says so."
+        ));
+    }
+    caps
+}
+
+/// `collab_seen` and `steered` are a session's own observations: Codex reported a
+/// collaborating-agent call, and Codex accepted a `turn/steer` for the turn it named.
+fn gate_capabilities(
+    arbiter: bool,
+    confirmed: bool,
+    collab_seen: bool,
+    steered: bool,
+) -> Capabilities {
+    let mut caps = codex_capabilities();
+    caps.native_permission_bridge = match (arbiter, confirmed) {
+        (false, _) => CapabilityLevel::Unsupported {
+            reason: NO_GATE.to_string(),
+        },
+        (true, false) => CapabilityLevel::partial(format!(
+            "{COMMAND_GATE} Unproven for this session until Codex confirms a request you answered."
+        )),
+        // Observed per session, on Codex's own confirmation; live on codex-cli 0.163.0 in
+        // `a_real_codex_request_is_declined_and_the_file_is_absent` (2026-11-05).
+        (true, true) => CapabilityLevel::Supported,
+    };
+    // Observed: `a_real_codex_thread_survives_its_second_prompt` (codex/runtime.rs, live,
+    // codex-cli 0.169.0, 2026-11-16), two turns in one app-server process.
+    caps.multi_turn = CapabilityLevel::Supported;
+    // Each of these is what the protocol does against Tervin's own test peer, and says
+    // so: none has been watched against a real Codex turn, so none is `Supported`.
+    caps.concurrent_turns = CapabilityLevel::partial(
+        "A prompt sent while a turn runs is steered into that turn with `turn/steer`. When Codex cannot steer it (`activeTurnNotSteerable`), the composer shows Codex's refusal and nothing is queued. Exercised against Tervin's test peer; not yet observed steering a real Codex turn.",
+    );
+    caps.steer = if steered {
+        // Observed per session: raised only once Codex accepted a `turn/steer`.
+        CapabilityLevel::Supported
+    } else {
+        CapabilityLevel::partial(
+            "A prompt sent while a turn runs goes into that turn with `turn/steer`, naming the turn. Unproven for this session until Codex accepts one; Codex can refuse (`activeTurnNotSteerable`), and then the composer shows Codex's refusal and nothing is queued.",
+        )
+    };
+    caps.interrupt = CapabilityLevel::partial(format!(
+        "Tervin cancels any open question, then asks Codex to end the turn with `turn/interrupt`, and ends Codex's process only if the turn is still running {} seconds later; the Thread then has to be resumed. Exercised against Tervin's test peer; not yet observed ending a real Codex turn.",
+        INTERRUPT_GRACE.as_secs()
+    ));
+    caps.hooks = CapabilityLevel::partial(
+        "Codex runs its own hooks and reports them as `hook/started` and `hook/completed`. Tervin lists each run and credits a blocking one to Codex's hook; it installs none of its own on Codex. Exercised against Tervin's test peer; no real Codex hook run has been observed.",
+    );
+    caps.plan_mode = CapabilityLevel::partial(
+        "Codex reports a plan when it makes one, with `turn/plan/updated`. Tervin does not ask Codex for plan mode.",
+    );
+    // Not `Partial`: `send_input` refuses every attachment on this path.
+    caps.image_input = CapabilityLevel::unsupported(
+        "Tervin sends text only to Codex's app-server and refuses an attachment rather than dropping it. Name the file's path in the prompt and Codex reads it itself.",
+    );
+    if collab_seen {
+        caps.subagents = CapabilityLevel::partial(
+            "Codex reported a collaborating-agent call in this session (a `collabAgentToolCall` item). Tervin keeps it on the timeline as unclassified and does not draw the other agent's work.",
+        );
+    }
+    caps
+}
+
+#[async_trait]
+impl AgentSession for AppServerSession {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        if self.shared.stopped.load(Ordering::SeqCst) || !self.shared.running.load(Ordering::SeqCst)
+        {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
+        if !attachments.is_empty() {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "attachments over the app-server: Tervin does not send them yet".into(),
+            }));
+        }
+        match self.claim_turn()? {
+            Turn::Claimed => self.start_turn(content).await,
+            Turn::Running(turn_id) => self.steer_into(content, turn_id).await,
+        }
+    }
+
+    /// Only into a turn Codex has named; with none running nothing is sent and no turn is
+    /// started, since a steer that became a turn would be a different press.
+    async fn steer(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        if self.shared.stopped.load(Ordering::SeqCst) || !self.shared.running.load(Ordering::SeqCst)
+        {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
+        if !attachments.is_empty() {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "attachments over the app-server: Tervin does not send them yet".into(),
+            }));
+        }
+        let turn = self.shared.active_turn.lock().clone();
+        match turn {
+            Some(turn_id) if !turn_id.is_empty() => self.steer_into(content, turn_id).await,
+            _ => Err(RuntimeError::not_sent(RuntimeError::Protocol(
+                "No Codex turn is running with an id to steer into; send the prompt as the next turn."
+                    .into(),
+            ))),
+        }
+    }
+
+    async fn interrupt(&self) -> Result<()> {
+        let thread = self.shared.codex_thread.lock().clone();
+        let turn = self.shared.active_turn.lock().clone();
+        if turn.as_deref() == Some("") {
+            return Err(RuntimeError::Protocol(
+                "The turn has not been given an id yet, so it cannot be interrupted; try again in a moment."
+                    .into(),
+            ));
+        }
+        // A question still open belongs to the turn being stopped: answered `cancel` now,
+        // so a person answering it later decides nothing.
+        // A cancel that could not be delivered leaves Codex waiting on an answer Tervin
+        // can no longer give.
+        if !self.shared.cancel_open().await {
+            self.shared
+                .delivery_failed("cancelling an open question")
+                .await;
+            return Err(RuntimeError::SessionEnded);
+        }
+        if let (Some(thread_id), Some(turn_id)) = (thread, turn) {
+            self.shared
+                .request(
+                    "turn/interrupt",
+                    json!({ "threadId": thread_id, "turnId": turn_id }),
+                    REQUEST_TIMEOUT,
+                )
+                .await?;
+            // Asked, and acknowledged. A turn still running after the grace was not
+            // stopped by asking, and the only stop left is the process.
+            let shared = self.shared.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(INTERRUPT_GRACE).await;
+                let still = shared.active_turn.lock().as_deref() == Some(turn_id.as_str());
+                if !still || shared.stopped.load(Ordering::SeqCst) {
+                    return;
+                }
+                let reason = format!(
+                    "Codex did not stop the turn within {}s of being asked to, so Tervin ended its process. Resume the Thread to continue it.",
+                    INTERRUPT_GRACE.as_secs()
+                );
+                shared.note(Severity::Error, reason.clone());
+                let events = {
+                    let n = shared.normalizer.lock();
+                    vec![n.event(
+                        "Failed: the turn did not stop when asked".to_string(),
+                        EventPayload::ThreadFailed {
+                            reason,
+                            recoverable: None,
+                        },
+                    )]
+                };
+                shared.emit(events);
+                shared.terminate().await;
+            });
+        }
+        Ok(())
+    }
+
+    /// Recorded now, sent on the next `turn/start`, and in force once that turn starts.
+    /// Only the two sandboxes in which Codex still asks are accepted.
+    async fn set_permission_mode(&self, mode: &str) -> Result<()> {
+        if mode.trim().is_empty() {
+            return Err(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "a sandbox with no name: choose `workspace-write` or `read-only`".into(),
+            });
+        }
+        let mode = SandboxMode::from_mode(Some(mode))?;
+        let in_force = *self.shared.sandbox.lock();
+        *self.shared.pending_mode.lock() = Some(mode).filter(|m| *m != in_force);
+        Ok(())
+    }
+
+    fn session_metadata(&self) -> SessionMetadata {
+        SessionMetadata {
+            resume_id: self.shared.codex_thread.lock().clone(),
+            model: self.shared.model.lock().clone(),
+            permission_mode: Some(self.shared.sandbox.lock().wire().to_string()),
+            runtime_version: None,
+            tools: Vec::new(),
+            mcp_servers: Vec::new(),
+            slash_commands: Vec::new(),
+            // Codex's own, as it reported them; Tervin installs none here.
+            hook_runs: self.shared.normalizer.lock().hook_runs(),
+            tervin_hook_events: Vec::new(),
+            plugins: Vec::new(),
+            modes: Vec::new(),
+            instruction_sources: Vec::new(),
+            cwd: Some(self.shared.cwd.clone()),
+            protocol: None,
+        }
+    }
+
+    fn permissions(&self) -> PermissionState {
+        let installed = self.shared.arbiter.is_some();
+        let confirmed = self.shared.bridge_confirmed.load(Ordering::SeqCst);
+        PermissionState {
+            mode: self.shared.sandbox.lock().wire().to_string(),
+            // Installed is configuration. The gate is claimed once Codex has confirmed a
+            // request Tervin decided, which is the same evidence the capability waits for.
+            tervin_can_intercept: installed && confirmed,
+            explanation: match (installed, confirmed) {
+                (false, _) => NO_GATE.to_string(),
+                (true, false) => format!(
+                    "Tervin Rules are installed as the reviewer of what Codex asks, and Codex has not confirmed an answer in this session yet. {COMMAND_GATE}"
+                ),
+                (true, true) => COMMAND_GATE.to_string(),
+            },
+            denials: Vec::new(),
+        }
+    }
+
+    fn diagnostics(&self) -> Vec<RuntimeDiagnostic> {
+        let mut out = self.shared.diagnostics.lock().clone();
+        let unrecognised = self.shared.normalizer.lock().unrecognised();
+        if unrecognised > 0 {
+            out.push(RuntimeDiagnostic {
+                severity: Severity::Warning,
+                message: format!(
+                    "{unrecognised} message(s) from codex app-server were not recognised. They are on the timeline as unclassified rather than dropped."
+                ),
+                at: tervin_core::now(),
+            });
+        }
+        out
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        gate_capabilities(
+            self.shared.arbiter.is_some(),
+            self.shared.bridge_confirmed.load(Ordering::SeqCst),
+            self.shared.collab_seen.load(Ordering::SeqCst),
+            self.shared.steered.load(Ordering::SeqCst),
+        )
+    }
+
+    fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {
+        self.raws.lock().take()
+    }
+
+    fn is_running(&self) -> bool {
+        self.shared.running.load(Ordering::SeqCst)
+    }
+
+    fn turn_active(&self) -> bool {
+        self.shared.active_turn.lock().is_some()
+    }
+
+    async fn shutdown(&self) -> Result<()> {
+        // Every open question answered `cancel` while the pipe is still there, then stdin
+        // closed, which asks the server to finish, then the escalation to a kill.
+        self.shared.terminate().await;
+        Ok(())
+    }
+
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        self.shutdown().await?;
+        crate::runtime::wait_for_reaped(&self.reaped).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_two_sandboxes_that_keep_codex_asking_are_accepted() {
+        assert_eq!(
+            SandboxMode::from_mode(None).unwrap(),
+            SandboxMode::WorkspaceWrite
+        );
+        assert_eq!(
+            SandboxMode::from_mode(Some("")).unwrap(),
+            SandboxMode::WorkspaceWrite
+        );
+        assert_eq!(
+            SandboxMode::from_mode(Some("read-only")).unwrap(),
+            SandboxMode::ReadOnly
+        );
+        for refused in ["danger-full-access", "bypassPermissions", "yolo"] {
+            assert!(SandboxMode::from_mode(Some(refused)).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn no_code_path_can_send_a_widening_decision() {
+        let wire = [Decision::Accept, Decision::Decline, Decision::Cancel].map(Decision::wire);
+        assert_eq!(wire, ["accept", "decline", "cancel"]);
+
+        // The module as shipped, without these tests, which have to name what they forbid.
+        let shipped = include_str!("app_server.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        for widening in [
+            "acceptForSession",
+            "acceptWithExecpolicyAmendment",
+            "applyNetworkPolicyAmendment",
+            "auto_review",
+            "\"never\"",
+        ] {
+            assert!(
+                !shipped.contains(widening),
+                "{widening} has a spelling in the adapter"
+            );
+        }
+        // One place writes an approval's answer, and one place spells `accept`.
+        assert_eq!(shipped.matches("\"decision\"").count(), 1);
+        assert_eq!(shipped.matches("\"accept\"").count(), 1);
+    }
+
+    #[test]
+    fn the_bridge_is_partial_and_names_what_is_observed_before_any_request() {
+        match gate_capabilities(true, false, false, false).native_permission_bridge {
+            CapabilityLevel::Partial { note } => {
+                assert!(note.contains("Tervin observes it"), "{note}");
+                assert!(note.contains("Unproven for this session"), "{note}");
+            }
+            other => panic!("an installed arbiter is configuration: {other:?}"),
+        }
+        assert!(matches!(
+            gate_capabilities(true, true, false, false).native_permission_bridge,
+            CapabilityLevel::Supported
+        ));
+        // Confirmation of nothing: with no arbiter there was no decision to confirm.
+        assert!(matches!(
+            gate_capabilities(false, true, false, false).native_permission_bridge,
+            CapabilityLevel::Unsupported { .. }
+        ));
+    }
+
+    #[test]
+    fn concurrent_turns_names_steer_and_its_refusal() {
+        match gate_capabilities(true, false, false, false).concurrent_turns {
+            CapabilityLevel::Partial { note } => {
+                assert!(note.contains("turn/steer"), "{note}");
+                assert!(note.contains("activeTurnNotSteerable"), "{note}");
+                assert!(note.contains("nothing is queued"), "{note}");
+            }
+            other => panic!("steering was exercised against a test peer only: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn hooks_say_codex_runs_its_own_and_tervin_installs_none() {
+        match gate_capabilities(true, false, false, false).hooks {
+            CapabilityLevel::Partial { note } => {
+                assert!(note.contains("Codex runs its own hooks"), "{note}");
+                assert!(note.contains("installs none of its own"), "{note}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn subagents_stay_unknown_until_a_collab_item_is_observed() {
+        let before = gate_capabilities(true, false, false, false);
+        assert!(matches!(before.subagents, CapabilityLevel::Unknown));
+        let after = gate_capabilities(true, false, true, false);
+        assert!(matches!(after.subagents, CapabilityLevel::Partial { .. }));
+        // A collaborating agent says nothing about where anything runs.
+        assert!(matches!(after.remote_execution, CapabilityLevel::Unknown));
+    }
+
+    #[test]
+    fn what_was_only_exercised_against_the_test_peer_is_not_called_supported() {
+        let caps = gate_capabilities(true, true, true, false);
+        for (name, level) in [
+            ("concurrent_turns", &caps.concurrent_turns),
+            ("interrupt", &caps.interrupt),
+            ("hooks", &caps.hooks),
+        ] {
+            match level {
+                CapabilityLevel::Partial { note } => {
+                    assert!(note.contains("test peer"), "{name}: {note}")
+                }
+                other => panic!("{name}: {other:?}"),
+            }
+        }
+        // Attachments are refused on this path, so nothing partial is claimed for them.
+        assert!(matches!(
+            caps.image_input,
+            CapabilityLevel::Unsupported { .. }
+        ));
+    }
+
+    #[test]
+    fn every_absent_app_server_capability_explains_itself() {
+        let caps = app_server_capabilities();
+        for (name, level) in [
+            ("native_permission_bridge", &caps.native_permission_bridge),
+            ("concurrent_turns", &caps.concurrent_turns),
+            ("interrupt", &caps.interrupt),
+            ("hooks", &caps.hooks),
+            ("plan_mode", &caps.plan_mode),
+            ("image_input", &caps.image_input),
+        ] {
+            match level {
+                CapabilityLevel::Unsupported { reason } => {
+                    assert!(!reason.trim().is_empty(), "{name}")
+                }
+                CapabilityLevel::Partial { note } => assert!(!note.trim().is_empty(), "{name}"),
+                _ => {}
+            }
+        }
+        assert!(
+            !caps.native_permission_bridge.is_usable(),
+            "no gate is wired, so none may be claimed"
+        );
+    }
+}

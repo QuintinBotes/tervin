@@ -400,10 +400,22 @@ pub enum EventPayload {
         /// reads as "not reported" rather than as authoritative.
         #[serde(default)]
         exit_code_reported: bool,
+        /// Whether Tervin itself waited on the process and read `exit_code` off it.
+        ///
+        /// Reported is not observed: Codex reports the status of a process Tervin never saw,
+        /// and a handoff packet tells the next agent which of the two a test line rests on.
+        /// True only where Tervin spawned the process and its wait returned a code, which
+        /// today is a terminal Tervin hosts for an ACP agent. Defaults to false, the safe
+        /// direction, as `exit_code_reported` does.
+        #[serde(default)]
+        exit_observed: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         block_id: Option<BlockId>,
     },
 
+    /// A read the runtime reported as completed. The adapters write it from a successful
+    /// result and never from the request, which can be refused or find no file; events an
+    /// earlier build stored were written from the request and are not rewritten.
     #[serde(rename = "file.read")]
     FileRead {
         path: String,
@@ -538,6 +550,57 @@ pub enum EventPayload {
     /// rather than dropped, and shown as unclassified rather than guessed at.
     #[serde(rename = "runtime.unclassified")]
     RuntimeUnclassified { source_type: String },
+
+    /// Tervin handed this Thread a packet it built, as the prompt `prompt_event_id` names.
+    ///
+    /// The receipt spec 028 reads back, and the only evidence of it: the text of a prompt, a
+    /// `## Packet` line or a hash inside it prove nothing, because anyone can type them. The
+    /// host writes this, and only after a send whose bytes were handed to the runtime; no
+    /// adapter's normaliser, pane observation or transcript maps onto it. It says where the
+    /// text came from and that it went, never that the agent read it. `edited` is the host's
+    /// own comparison of the bytes sent with the packet it prepared.
+    ///
+    /// `from_thread` is the Thread the packet was built from, as the host's own snapshot of it
+    /// recorded, which is what lets one record name both ends of a handoff (spec 010). Absent
+    /// on a receipt stored before it was written, and never inferred for one.
+    #[serde(rename = "handoff.received")]
+    HandoffReceived {
+        prompt_event_id: EventId,
+        edited: bool,
+        snapshot_built_at: Timestamp,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_thread: Option<ThreadId>,
+    },
+
+    /// A question an agent put to the person, one per question in what it asked.
+    ///
+    /// `options` are the labels an answer selects by, verbatim, and `selection` is the
+    /// runtime's own word for how many may be picked (`single`, `multiple`).
+    #[serde(rename = "question.asked")]
+    QuestionAsked {
+        question_id: String,
+        header: String,
+        question: String,
+        options: Vec<String>,
+        selection: String,
+    },
+
+    /// The person's answer, as the runtime recorded it settling with Tervin's own answer.
+    /// Nothing else is: an answer the runtime settled any other way is a closing.
+    #[serde(rename = "question.answered")]
+    QuestionAnswered {
+        question_id: String,
+        answers: Vec<String>,
+    },
+
+    /// A question that ended without the person's answer, by timing out, being cancelled,
+    /// or an ending Tervin has no word for, which is kept under the runtime's own name.
+    /// Never an answer, and never consent.
+    #[serde(rename = "question.closed")]
+    QuestionClosed {
+        question_id: String,
+        outcome: String,
+    },
 }
 
 impl EventPayload {
@@ -575,6 +638,10 @@ impl EventPayload {
             Self::SubagentProgress { .. } => "subagent.progress",
             Self::SubagentFinished { .. } => "subagent.finished",
             Self::RuntimeUnclassified { .. } => "runtime.unclassified",
+            Self::HandoffReceived { .. } => "handoff.received",
+            Self::QuestionAsked { .. } => "question.asked",
+            Self::QuestionAnswered { .. } => "question.answered",
+            Self::QuestionClosed { .. } => "question.closed",
         }
     }
 
@@ -609,6 +676,7 @@ impl EventPayload {
         matches!(
             self,
             Self::PermissionRequested { .. }
+                | Self::QuestionAsked { .. }
                 | Self::ThreadFailed { .. }
                 | Self::ThreadCompleted { .. }
                 | Self::PlanProposed { .. }
@@ -624,6 +692,141 @@ impl EventPayload {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_older_completion_reads_as_not_observed() {
+        // Written by a build before the field existed: it must not read as an exit Tervin saw.
+        let stored = r#"{"type":"command.completed","command":"cargo test","exit_code":0,
+            "duration_ms":12,"exit_code_reported":true}"#;
+        match serde_json::from_str::<EventPayload>(stored).unwrap() {
+            EventPayload::CommandCompleted {
+                exit_code_reported,
+                exit_observed,
+                ..
+            } => {
+                assert!(exit_code_reported);
+                assert!(
+                    !exit_observed,
+                    "an old event was read as observed by Tervin"
+                );
+            }
+            other => panic!("read as {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_handoff_receipt_names_its_prompt_and_is_quiet() {
+        let prompt = EventId::new();
+        let payload = EventPayload::HandoffReceived {
+            prompt_event_id: prompt.clone(),
+            edited: false,
+            snapshot_built_at: crate::now(),
+            from_thread: None,
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json["type"], "handoff.received");
+        assert_eq!(
+            json["prompt_event_id"],
+            serde_json::to_value(&prompt).unwrap()
+        );
+        assert_eq!(payload.kind(), "handoff.received");
+        let back: EventPayload = serde_json::from_value(json).unwrap();
+        assert!(matches!(
+            back,
+            EventPayload::HandoffReceived { edited: false, .. }
+        ));
+        // A receipt is a record, not news: it raises no Deck and announces no state.
+        assert!(!payload.is_notable());
+        assert_eq!(payload.announces_state(), None);
+    }
+
+    #[test]
+    fn a_handoff_names_the_thread_it_was_built_from() {
+        // Spec 010's handoff edge: one record that names both ends, the receipt on the
+        // receiving Thread naming the Thread the packet was built from.
+        let from = ThreadId::new();
+        let payload = EventPayload::HandoffReceived {
+            prompt_event_id: EventId::new(),
+            edited: false,
+            snapshot_built_at: crate::now(),
+            from_thread: Some(from.clone()),
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json["from_thread"], serde_json::to_value(&from).unwrap());
+        let back: EventPayload = serde_json::from_value(json).unwrap();
+        assert!(matches!(
+            back,
+            EventPayload::HandoffReceived { from_thread: Some(id), .. } if id == from
+        ));
+    }
+
+    #[test]
+    fn question_asked_and_answered_round_trip_with_their_wire_names() {
+        let asked = EventPayload::QuestionAsked {
+            question_id: "u-1/q-1".into(),
+            header: "Branch".into(),
+            question: "Which branch should I use?".into(),
+            options: vec!["main".into(), "dev".into()],
+            selection: "single".into(),
+        };
+        let json = serde_json::to_value(&asked).unwrap();
+        assert_eq!(json["type"], "question.asked");
+        assert_eq!(asked.kind(), "question.asked");
+        assert!(asked.is_notable(), "a question waits on a person");
+        assert!(matches!(
+            serde_json::from_value(json).unwrap(),
+            EventPayload::QuestionAsked { options, .. } if options == ["main", "dev"]
+        ));
+        let answered = EventPayload::QuestionAnswered {
+            question_id: "u-1/q-1".into(),
+            answers: vec!["dev".into()],
+        };
+        let json = serde_json::to_value(&answered).unwrap();
+        assert_eq!(json["type"], "question.answered");
+        assert_eq!(answered.kind(), "question.answered");
+        assert!(matches!(
+            serde_json::from_value(json).unwrap(),
+            EventPayload::QuestionAnswered { answers, .. } if answers == ["dev"]
+        ));
+    }
+
+    #[test]
+    fn a_receipt_stored_before_the_source_was_recorded_still_reads_and_names_none() {
+        // Exactly what a build before spec 010 T055 wrote. No source is inferred for it:
+        // the title "Handoff from ..." names a task, not a Thread.
+        let stored = r#"{"type":"handoff.received","prompt_event_id":"evt_1",
+            "edited":true,"snapshot_built_at":"2026-11-14T10:00:00Z"}"#;
+        let payload: EventPayload = serde_json::from_str(stored).unwrap();
+        assert!(matches!(
+            payload,
+            EventPayload::HandoffReceived {
+                from_thread: None,
+                edited: true,
+                ..
+            }
+        ));
+        // And a receipt with no source writes no key, so it reads the same both ways.
+        let json = serde_json::to_value(&payload).unwrap();
+        assert!(json.get("from_thread").is_none(), "{json}");
+    }
+
+    #[test]
+    fn question_closed_keeps_an_outcome_it_does_not_know_under_its_own_name() {
+        for outcome in ["timedOut", "cancelled", "deferredByPolicy"] {
+            let closed = EventPayload::QuestionClosed {
+                question_id: "u-1/q-1".into(),
+                outcome: outcome.into(),
+            };
+            let json = serde_json::to_value(&closed).unwrap();
+            assert_eq!(json["type"], "question.closed");
+            assert_eq!(json["outcome"], outcome);
+            assert_eq!(closed.kind(), "question.closed");
+            assert!(matches!(
+                serde_json::from_value(json).unwrap(),
+                EventPayload::QuestionClosed { outcome: kept, .. } if kept == outcome
+            ));
+        }
+    }
 
     #[test]
     fn a_finished_thread_announces_that_it_finished() {

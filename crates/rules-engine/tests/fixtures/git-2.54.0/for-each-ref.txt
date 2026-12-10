@@ -1,0 +1,41 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--shell --perl --python --tcl --omit-empty --count= --format= --start-after= --color --exclude= --sort= --points-at= --merged --no-merged --contains --no-contains --ignore-case --stdin --include-root-refs -- --no-shell --no-perl --no-python --no-tcl --no-omit-empty --no-count --no-format --no-start-after --no-color --no-exclude --no-sort --no-points-at --no-ignore-case --no-stdin --no-include-root-refs
+## usage
+usage: git for-each-ref [--count=<count>] [--shell|--perl|--python|--tcl]
+                                [(--sort=<key>)...] [--format=<format>]
+                                [--include-root-refs] [--points-at=<object>]
+                                [--merged[=<object>]] [--no-merged[=<object>]]
+                                [--contains[=<object>]] [--no-contains[=<object>]]
+                                [(--exclude=<pattern>)...] [--start-after=<marker>]
+                                [ --stdin | (<pattern>...)]
+
+    -s, --[no-]shell      quote placeholders suitably for shells
+    -p, --[no-]perl       quote placeholders suitably for perl
+    --[no-]python         quote placeholders suitably for python
+    --[no-]tcl            quote placeholders suitably for Tcl
+    --[no-]omit-empty     do not output a newline after empty formatted refs
+
+    --[no-]count <n>      show only <n> matched refs
+    --[no-]format <format>
+                          format to use for the output
+    --[no-]start-after <marker>
+                          start iteration after the provided marker
+    --[no-]color[=<when>] respect format colors
+    --[no-]exclude <pattern>
+                          exclude refs which match pattern
+    --[no-]sort <key>     field name to sort on
+    --[no-]points-at <object>
+                          print only refs which points at the given object
+    --merged <commit>     print only refs that are merged
+    --no-merged <commit>  print only refs that are not merged
+    --contains <commit>   print only refs which contain the commit
+    --no-contains <commit>
+                          print only refs which don't contain the commit
+    --[no-]ignore-case    sorting and filtering are case insensitive
+    --[no-]stdin          read reference patterns from stdin
+    --[no-]include-root-refs
+                          also include HEAD ref and pseudorefs
+
+## dry-run
+(none)

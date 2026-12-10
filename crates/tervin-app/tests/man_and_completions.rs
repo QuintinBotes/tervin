@@ -142,7 +142,8 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             // The four that take nothing are joined by the read verbs that take
             // nothing, which is the whole of what they have in common here: no
             // argument to get wrong, so recognition is proven by reaching the connect.
-            "list-panes" | "open-tab" | "list-threads" | "list-runs" | "disclosure" => {
+            "list-panes" | "open-tab" | "list-threads" | "list-runs" | "disclosure"
+            | "list-approvals" => {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
                 assert!(ran.stderr.contains("not running"), "{}", ran.stderr);
@@ -169,8 +170,28 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
             }
+            "answer" => {
+                let ran = run(home.path(), &["ctl", "answer"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
+            }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \
+                 decide what proves the parser accepts it without side effects"
+            ),
+        }
+    }
+    for verb in cli::ROUTE.verbs {
+        match verb.verb {
+            // Recognised and refused by the verb's own grammar: no task is the sentence, so
+            // the words reached it and nothing was routed or started.
+            "preview" | "run" => {
+                let ran = run(home.path(), &["route", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("no task"), "{}", ran.stderr);
+            }
+            added => panic!(
+                "`route {added}` is in the table and this test has no probe for it; \
                  decide what proves the parser accepts it without side effects"
             ),
         }
@@ -203,6 +224,13 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             unknown_shell.stderr
         );
     }
+    let unknown_route = run(home.path(), &["route", "condense"]);
+    assert_eq!(unknown_route.code, Some(cli::EXIT_USAGE));
+    assert!(
+        unknown_route.stderr.contains("usage: tervin route"),
+        "{}",
+        unknown_route.stderr
+    );
     let unknown_ctl = run(home.path(), &["ctl", "condense"]);
     assert_eq!(unknown_ctl.code, Some(cli::EXIT_USAGE));
     assert!(
@@ -233,6 +261,12 @@ fn the_man_page_and_the_parser_cannot_disagree() {
         (
             "ctl.rs",
             include_str!("../src/ctl.rs"),
+            "pub fn run_subcommand",
+            "\" =>",
+        ),
+        (
+            "route_cli.rs",
+            include_str!("../src/route_cli.rs"),
             "pub fn run_subcommand",
             "\" =>",
         ),

@@ -1,0 +1,53 @@
+You are reviewing, read-only, a design and its code in the repository in the current directory.
+Change no file. Tervin is a terminal workspace for the owner's own machine; the owner wrote this
+feature, and the program it integrates, review-voice, is also the owner's own (a Claude Code
+plugin). Tervin's first rule is that it never claims a capability it does not have. Read CLAUDE.md
+first.
+
+This is round 2 of a design and correctness review of specification 020. Round 1
+(specs/020-review-voice/reviews/round1.md) read five IPC commands and found NO-GO for all five.
+Three of them (C, D and E) are now taken out, with round 1's findings recorded against each. Round 2
+reads the two that are left, both for Settings:
+- A, review_voice_status(): runs `node <bundle> --version`, then `status` and `policy show`;
+- B, review_voice_policy(request): runs `calibrate`, `policy approve <id>` or
+  `policy rollback <n> --scope <s>`, each on one press.
+Neither reaches the network: they read and write review-voice's own SQLite store.
+
+Read specs/020-review-voice/review-gate.md, sections "Taken out after round 1", "Round 2: what is
+under review" and "What could go wrong, round 2". The section "Round 1's design, as reviewed" is the
+record only. Then read the built code, crates/tervin-app/src/review_voice.rs, which is the whole of
+A's and B's host half; the two IPC commands that will call it (in crates/tervin-app/src/commands.rs,
+registered in lib.rs) are not written yet and will do only this: resolve the data directory with
+data_dir(std::env::var_os("REVIEW_VOICE_DATA_DIR"), dirs::home_dir()), read the bundle setting with
+Store::kv_get("review_voice.bundle"), and call status(...) or policy(resolve(...), ..., &request)
+inside the existing blocking() helper, returning the result as JSON. Check against:
+- locate_cached, search_dirs and Located::note in crates/tervin-core/src/binaries.rs, and the same
+  lookup in crates/tervin-app/src/providers.rs;
+- review-voice 1.27.0's source at ~/.claude-work/plugins/cache/review-voice/review-voice/1.27.0/src/
+  (cli/status.ts, cli/policy.ts, cli/calibrate.ts, policy/versions.ts, store/db.ts, store/paths.ts,
+  diff/acquire.ts repositoryRoot).
+Do not run review-voice.
+
+Questions:
+1. Round 1's findings 1, 2, 3 (the drain half), 4, 5 and 11, and its P3 on calibrate's copy: for
+   each, does the amended design and code close it for A and B? Answer CLOSED or OPEN.
+2. The spawn in review_voice.rs (spawn, run, has_exited, signal_group): can a child outlive its
+   bound, can Tervin signal a process group that is not the child's, can the call block past its
+   bound plus the grace and the drain waits, and is the exit code reported exactly when observed?
+3. A: can opening the Settings group create a store, change a finding, feedback or policy, or draw a
+   word Tervin made up as if review-voice said it?
+4. B: can any request from the webview reach review-voice's argv as something other than the value
+   it was validated as, or act on a policy, version or scope other than the row it came from, given
+   the interface rule in the gate's section B? Can calibrate run without a press?
+5. Is anything in the gate's "What could go wrong, round 2" list inadequate?
+
+For each question answer HOLDS or DOES NOT HOLD (question 1 per finding: CLOSED or OPEN).
+
+Severity: a P1 or P2 needs a concrete input (an IPC call with its arguments, a store's contents, an
+environment, an order of events, a bundle's output) and what Tervin would then do or claim. Only a
+P1 or P2 with a concrete input blocks GO; anything else is a non-blocking P3. Do not report a finding
+that depends on the webview itself being compromised: the webview is Tervin's own interface and
+already writes every kv row through settings_set.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for A and for B, and
+for a NO-GO exactly what must change first.

@@ -1,5 +1,11 @@
 # Tervin v2 — the Run, the inbox, the fleet
 
+> **Superseded on 2026-09-02.** This document planned Tervin v2 and describes nothing that
+> is being built. The specification that replaces it is
+> `docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md`, and the live list of the
+> work is `docs/superpowers/TODO.md`. The text below is kept as a record of what was
+> planned and is not corrected.
+
 Working spec for the plan in `TERVIN.md`, corrected against the tree at `62d1050`
 (v1.0.2, 1894 Rust tests green, 3355/3359 vitest green). `TERVIN.md` is not in the
 repository; it was the strategy document this was written against.
@@ -58,7 +64,7 @@ different mechanism than the one it names.
 | "Adopt synchronized output (DEC 2026)" | **Ships**, with a documented 120 ms ceiling | `terminal-core/src/osc.rs:84`, `pty.rs:114` |
 | "Kitty keyboard protocol fixes Shift+Enter" | **Shift+Enter already works** via `ESC CR` — the same thing Claude Code's own `/terminal-setup` configures. The protocol buys progressive disambiguation, not this feature | `TerminalPane.tsx:1093`, `terminalpane.shiftenter.dom.test.tsx:34` |
 | "Build a Run ledger" | **~80% exists.** `blocks` carries 27 columns including `exit_code`, `git_repo`, `git_branch`, `parsed`; `events` + `raw_payloads` carry the agent half; `audit` carries actor/action/phase/decision/authority/scope/risk | `store.rs:85`, `:179`, `:222`, `:240` |
-| "Build a fleet view" | **Largely exists.** `AgentDeck` renders every Thread, grouped "Waiting on you" first, with a second fleet view in the menu bar | `AgentDeck.tsx:282`, `threadstate.ts:204`, `macos.rs:860` |
+| "Build a fleet view" | **Largely exists.** the Agents surface's table renders every Thread, grouped "Waiting on you" first, with a second fleet view in the menu bar | `surfaces/agents/useAgents.ts`, `threadstate.ts:204`, `macos.rs:860` |
 | "`enforceable` is modelled but unused" | It is a typed field on every assessment and already drives "observed" vs "approved" in the UI | `tervin-core/src/risk.rs:108` |
 
 **What is genuinely absent:** the hash chain, provenance export, a run identity
@@ -256,10 +262,10 @@ Depends on W3 and W4-Phase-0. All three parts have landed.
 - **Blast radius** is `crates/rules-engine/src/blast.rs`: `Reach`, `NamedPath`,
   `Widening`, and `blast_radius()` as a pure function over the assessment plus the
   command line. It reuses `classify::inspect` rather than parsing again.
-- **Approval inbox** is `ui/src/components/ApprovalInbox.tsx`, oldest first and never
-  re-sorted by risk, each row carrying its reach and whether an answer still reaches the
-  agent. `pendingDecisions` is the one derivation the inbox, the top bar's pill and the
-  Deck's badge all read.
+- **Approval inbox** is the band at the top of `ui/src/surfaces/agents/`, oldest first and
+  never re-sorted by risk, each row carrying its reach and whether an answer still reaches
+  the agent. `pendingDecisions` is the one derivation the inbox, the top bar's pill and the
+  agents table's badge all read.
 - **Fleet view gaps** closed last, and they were a counting bug rather than a display
   one. The Deck's heading still counts Threads, because that is what its rows are; a
   `deck-decisions` chip beside it counts *requests*, including the ones with
@@ -285,7 +291,7 @@ Five claims in `agentdeck.groups.dom.test.tsx`, including the two that name the 
   so a request with `thread_id: null` is counted nowhere and a Thread with three
   pending requests counts as one. Add a request-count badge *beside* the Thread
   count, never replacing it. Add per-row age using the existing 1000 ms ticker
-  (`AgentDeck.tsx:86`) — never a second clock, and never a bar
+  (`surfaces/agents/useAgents.ts`), never a second clock, and never a bar
   (`TaskProgress` has no total, by design).
 - Read state via `announces_state()`, **never `turn_active()`** — it is not
   answerable for Claude Code and defaults false (`claude/mod.rs:898`).
@@ -687,8 +693,8 @@ rather than keeping a number that had stopped being the interesting fact.
 **Two mappings were wrong and the suite caught both.** The redesign's `--raised` is a
 lifted surface; Paper Chrome's `panel2` is the opposite — it sits *between* the page and a
 panel, and the status rail is painted from it. Mapped to `--raised` it made the floor the
-brightest surface in the room, which
-`never_makes_the_floor_the_brightest_surface_either_chrome_paints` refused. It belongs on
+brightest surface in the room, which the zones test's floor claim refused (that claim went
+with the status bar in spec 048). It belongs on
 the redesign's `--sunk`. And the scrim was Paper's old well, which under an `#08080A`
 application background would have *lightened* what it covered — a scrim that brightens the
 terminal it is pushing back is not a scrim.

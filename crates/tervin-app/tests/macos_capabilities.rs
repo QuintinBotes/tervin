@@ -233,13 +233,13 @@ mod macos_capabilities {
         let rows = rows(&status);
         assert_eq!(
             rows.len(),
-            SWITCHES_IN_THE_MOCKUP + 3,
+            SWITCHES_IN_THE_MOCKUP + 4,
             "the section is {} rows against the mockup's {SWITCHES_IN_THE_MOCKUP}. The \
-             three extras are the Shortcuts/URL-scheme split, the AppleScript row the \
+             four extras are the Shortcuts/URL-scheme split, the AppleScript row the \
              mockup never drew (slice 32.2 — a scriptable surface the table did not \
-             state would be a hidden capability), and \"Close, hide and quit\", which \
+             state would be a hidden capability), \"Close, hide and quit\", which \
              states what the red button does now that it puts Tervin away instead of \
-             ending it; a further extra needs its own sentence in the module header and \
+             ending it, and spec 036's switch for a program's notifications; a further extra needs its own sentence in the module header and \
              in ARCHITECTURE.md before it lands, and a missing one is a designed switch \
              this build stopped answering: {:?}",
             rows.len(),
@@ -251,7 +251,13 @@ mod macos_capabilities {
         // what it actually does, and one answers no mockup switch at all. All are named
         // in `macos.rs`'s header — a fourth difference arriving unnamed is what this
         // catches.
-        for id in ["shortcuts", "url_scheme", "hold_sleep", "applescript"] {
+        for id in [
+            "shortcuts",
+            "url_scheme",
+            "hold_sleep",
+            "applescript",
+            "notify_program",
+        ] {
             assert!(
                 rows.iter().any(|r| r.id == id),
                 "row `{id}` is gone, and the count above is only true with it"
@@ -674,9 +680,13 @@ mod macos_capabilities {
         // catalogue pass took every sentence out of the panel and left `t("…")` keys
         // behind, so a scan of the component alone stopped finding a claim that is still
         // on screen and reported drift that had not happened. Where the sentence is
-        // stored is not what this test is about — that Appearance and the macOS row make
-        // one claim is — so both places Appearance's words can live are read.
-        let panel = repo_file("ui/src/components/SettingsPanel.tsx");
+        // stored is not what this test is about, that Appearance and the macOS row make
+        // one claim is, so both places Appearance's words can live are read.
+        //
+        // The panel is `ui/src/surfaces/settings/appearance.tsx` since phase 2c, where it
+        // was `ui/src/components/SettingsPanel.tsx` until 2c's retirement task deleted
+        // that file.
+        let panel = repo_file("ui/src/surfaces/settings/appearance.tsx");
         let catalogue = repo_file("ui/src/lib/strings.ts");
         let appearance_claims_names = panel.contains("carries roles and names")
             || catalogue.contains("carries roles and names");

@@ -1,0 +1,23 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Read CLAUDE.md first.
+
+This is round 4 of a design and correctness review of the code that finishes specification 033's ACP 1
+fixes (T066, T068, T069, T070). Round 3 is recorded in specs/033-protocol-currency/code-review-round3.md
+(against 17f2e5dc): argv coverage and provenance CLOSED; one P1 (a binary named the built-in's own with
+a trailing space passed the check and launched with `--acp` twice), and two document corrections (TODO
+said every profile under a built-in id is refused; T063 counted four more passes where there were
+three). The change since is `git diff 17f2e5dc..HEAD`.
+
+1. Round 3's P1: CLOSED or OPEN. `refuse_another_program_on_a_built_in` in
+   crates/tervin-app/src/commands.rs now compares the untrimmed binary, the string the launch spawns.
+   The test is `a_program_named_the_built_ins_own_with_a_trailing_space_is_another_program_and_is_refused`
+   in crates/tervin-app/tests/added_acp_agents.rs. Is there another spelling where the string the check
+   reads differs from the program the Thread, handoff or Task launch starts?
+2. Round 3's two document corrections: CLOSED or OPEN.
+
+Severity: a new P1 or P2 needs a concrete input (a saved agents.toml and a launch) and what Tervin
+would then start or say. Anything without one is P3.
+
+Report: each round 3 finding CLOSED or OPEN; each new finding with severity, file:line and input; then
+GO or NO-GO for merging.

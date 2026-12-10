@@ -38,6 +38,33 @@ function onApple() {
   vi.stubGlobal("navigator", { platform: "MacIntel" });
 }
 
+/**
+ * The default rows that have a chord, which is what a merge with no overrides yields.
+ *
+ * A row with `keys: ""` is an action with no default chord: it is in `DEFAULT_BINDINGS` so
+ * Settings can list it as "Not bound" and a user can give it one, and `mergeBindings`
+ * leaves it out of the keymap until they do. A function rather than a constant because one
+ * test below pushes onto the table and pops it again.
+ */
+function chorded(): KeyBinding[] {
+  return DEFAULT_BINDINGS.filter((b) => b.keys !== "");
+}
+
+/**
+ * The actions with no default chord: the five places under More, which have no digit
+ * (spec 048 left three, spec 010 added Graph, spec 011 built Usage), and New pane and Swap
+ * pane with next, whose chords spec 051 gave to New tab and Next tab.
+ */
+const NO_DEFAULT_CHORD = [
+  "pane.new",
+  "pane.swap",
+  "surface.diagnostics",
+  "surface.graph",
+  "surface.history",
+  "surface.settings",
+  "surface.usage",
+];
+
 describe("parseChord", () => {
   it("parses modifiers and a key", () => {
     expect(parseChord("mod+shift+p")).toEqual({
@@ -163,17 +190,20 @@ describe("Keymap", () => {
   it("resolves a global binding", () => {
     onApple();
     const map = new Keymap();
-    expect(map.resolve(key("p", { meta: true }), "global")).toBe("palette.open");
+    expect(map.resolve(key("k", { meta: true }), "global")).toBe("palette.open");
+    // ⌘P is the palette's previous chord, kept under an id of its own so a rebind of one
+    // does not move the other. Both are global and both open the palette.
+    expect(map.resolve(key("p", { meta: true }), "global")).toBe("palette.open.previous");
   });
 
   it("lets a context binding shadow a global one", () => {
-    // Built rather than taken from the defaults, and that is the point of the rewrite.
-    // ⌘K used to be this example: `terminal.clear` in a pane and `palette.open`
-    // everywhere else. Moving the palette to ⌘P left the shipped keymap with no chord
-    // bound twice at all, so a test reading the defaults would now be asserting that
-    // nothing shadows anything, which is a fact about today's bindings rather than
+    // Built rather than taken from the defaults, and it stays built. ⌘K was this pair
+    // in the shipped keymap twice, `terminal.clear` in a pane and `palette.open`
+    // everywhere else, and it has been away twice, the second time in spec 048 when
+    // `terminal.clear` moved to ⇧⌘K. A test reading the defaults would now be asserting
+    // that nothing shadows anything, which is a fact about a binding decision rather than
     // about resolution. The mechanism is what has to keep working, so the pair is
-    // constructed here and cannot be taken away by a binding decision.
+    // constructed here and cannot be taken away by the next one.
     onApple();
     const map = new Keymap([
       { id: "test.global", label: "Global", keys: "mod+k", when: "global" },
@@ -183,21 +213,36 @@ describe("Keymap", () => {
     expect(map.resolve(key("k", { meta: true }), "composer")).toBe("test.global");
   });
 
-  it("no_shipped_chord_is_bound_in_two_contexts_at_once", () => {
+  // Was `mod_k_is_the_one_chord_bound_twice_and_every_other_one_is_bound_once`. The sweep
+  // and the enumerated exceptions are the same; what changed is that the list is empty.
+  it("no_chord_is_bound_twice_and_seven_actions_have_no_default_chord", () => {
     // The fact the test above stopped depending on, asserted on its own so that it is
-    // recorded rather than merely true. ⌘K was the only doubly bound chord in the
-    // product and the palette moving to ⌘P retired it. If a second one appears, that is
-    // a decision worth making deliberately: a chord that does one thing in a pane and
-    // another everywhere else is the arrangement that made ⌘K advertise a palette it
-    // could not open.
-    const seen = new Map<string, string>();
-    const twice: string[] = [];
+    // recorded rather than merely true. A chord that does one thing in a pane and
+    // another everywhere else is a decision worth making deliberately, so the whole
+    // table is swept and the exceptions are enumerated.
+    //
+    // There are none since spec 048. ⌘K was the one: the pane cleared on it and the
+    // palette opened on it everywhere else, and the redrawn sidebar's Search row names ⌘K
+    // from inside the Terminal surface, where that promise was false. `terminal.clear`
+    // moved to ⇧⌘K and ⌘K opens the palette in every context.
+    const DELIBERATE: Record<string, string[]> = {};
+    const byChord = new Map<string, string[]>();
+    const unbound: string[] = [];
     for (const binding of DEFAULT_BINDINGS) {
-      const held = seen.get(binding.keys);
-      if (held !== undefined) twice.push(`${binding.keys}: ${held} and ${binding.id}`);
-      else seen.set(binding.keys, binding.id);
+      // An empty `keys` is not a chord, so seven rows sharing it share nothing. They are
+      // enumerated rather than skipped, because an eighth is an action nobody can reach
+      // from the keyboard and should be a decision too.
+      if (binding.keys === "") {
+        unbound.push(binding.id);
+        continue;
+      }
+      byChord.set(binding.keys, [...(byChord.get(binding.keys) ?? []), binding.id]);
     }
-    expect(twice).toEqual([]);
+    const twice = [...byChord].filter(([, ids]) => ids.length > 1);
+    expect(Object.fromEntries(twice.map(([keys, ids]) => [keys, ids.sort()]))).toEqual(
+      DELIBERATE,
+    );
+    expect(unbound.sort()).toEqual(NO_DEFAULT_CHORD);
   });
 
   it("only applies an overlay binding while an overlay is open", () => {
@@ -261,23 +306,26 @@ describe("Keymap", () => {
     expect(map.conflicts()).toEqual([]);
   });
 
-  it("moves a tab on the option arrows and leaves the bare ones to the shell", () => {
+  it("moves a tab on the control-shift arrows and leaves the bare ones to the shell", () => {
     // ⌘← and ⌘→ are line-start and line-end in every readline shell, which is why the
-    // move chords carry ⌥: taking the bare pair would break the two keys most used
-    // inside a command being edited, and the resolver would swallow them silently.
+    // move chords carry more than ⌘: taking the bare pair would break the two keys most
+    // used inside a command being edited, and the resolver would swallow them silently.
+    // ⌥⌘ and the arrows were the move until spec 051 gave them to focus by direction.
     onApple();
     const map = new Keymap();
-    expect(map.keysFor("tab.move.prev")).toBe("⌥⌘←");
-    expect(map.keysFor("tab.move.next")).toBe("⌥⌘→");
+    expect(map.keysFor("tab.move.prev")).toBe("⌃⇧⌘←");
+    expect(map.keysFor("tab.move.next")).toBe("⌃⇧⌘→");
 
     const bare = key("ArrowLeft", { meta: true, code: "ArrowLeft" });
     expect(map.resolve(bare, "terminal")).toBeNull();
     expect(map.resolve(bare, "global")).toBeNull();
 
-    expect(
-      map.resolve(key("ArrowRight", { meta: true, alt: true, code: "ArrowRight" }), "terminal"),
-    ).toBe("tab.move.next");
-    // ⌥ is used by nothing else, so this is the claim that adding it took nothing away.
+    const arrow = (mods: { alt?: boolean; ctrl?: boolean; shift?: boolean }) =>
+      map.resolve(key("ArrowRight", { meta: true, code: "ArrowRight", ...mods }), "terminal");
+    expect(arrow({ ctrl: true, shift: true })).toBe("tab.move.next");
+    // The three ⌘-arrow families are three actions, told apart by the second modifier.
+    expect(arrow({ alt: true })).toBe("pane.focus.right");
+    expect(arrow({ ctrl: true })).toBe("pane.resize.right");
     expect(map.conflicts()).toEqual([]);
   });
 
@@ -312,7 +360,7 @@ describe("Keymap", () => {
 
   it("exposes the chord for an action so menus can show a hint", () => {
     onApple();
-    expect(new Keymap().keysFor("palette.open")).toBe("⌘P");
+    expect(new Keymap().keysFor("palette.open")).toBe("⌘K");
     expect(new Keymap().keysFor("nope")).toBeNull();
   });
 
@@ -348,16 +396,18 @@ describe("Keymap", () => {
     const ids = inPane.map((b) => b.id);
 
     expect(ids).toContain("terminal.clear");
-    expect(map.resolve(key("k", { meta: true }), "terminal")).toBe("terminal.clear");
-    // ⌘P is no longer taken by anything in a pane, so the palette is one of the globals
-    // this list keeps. That is the whole point of moving it: the chord the hint bar
-    // prints beside Command palette is one that opens the palette from a pane.
+    // ⇧⌘K since spec 048. The pane used to take ⌘K, which made `palette.open` the global
+    // this list dropped; nothing in a pane takes ⌘K now, so the palette is listed there
+    // under both of its chords and the hint bar may print either, because either works.
+    expect(map.resolve(key("k", { meta: true, shift: true }), "terminal")).toBe("terminal.clear");
+    expect(map.resolve(key("k", { meta: true }), "terminal")).toBe("palette.open");
     expect(ids).toContain("palette.open");
-    expect(map.resolve(key("p", { meta: true }), "terminal")).toBe("palette.open");
+    expect(ids).toContain("palette.open.previous");
+    expect(map.resolve(key("p", { meta: true }), "terminal")).toBe("palette.open.previous");
 
     // The globals that nothing in the pane has taken are still there, which is what
     // makes the absence above a shadow rather than the whole global list being dropped.
-    expect(ids).toContain("pane.new");
+    expect(ids).toContain("pane.split.right");
     // Scoped first, then globals, each in table order: the pane's own four come before
     // anything global, so the bar's truncation cuts the general before the specific.
     const firstGlobal = inPane.findIndex((b) => b.when === "global");
@@ -523,11 +573,13 @@ describe("mergeBindings", () => {
 
     expect(bindings.find((b) => b.id === "palette.open")!.keys).toBe("mod+shift+k");
     // Everything else arrives untouched, label and context included.
-    for (const original of DEFAULT_BINDINGS) {
+    // "Everything else" is every default that has a chord: a row with none is not in a
+    // merge until an override names one.
+    for (const original of chorded()) {
       if (original.id === "palette.open") continue;
       expect(bindings.find((b) => b.id === original.id)).toEqual(original);
     }
-    expect(bindings).toHaveLength(DEFAULT_BINDINGS.length);
+    expect(bindings).toHaveLength(chorded().length);
   });
 
   it("a_binding_added_to_the_defaults_reaches_a_user_who_customised_something_else", () => {
@@ -581,24 +633,45 @@ describe("mergeBindings", () => {
   it("the_defaults_merged_with_no_overrides_are_the_defaults", () => {
     const { bindings, orphans } = mergeBindings({});
 
-    expect(bindings).toEqual(DEFAULT_BINDINGS);
+    // The defaults that have a chord, in table order. This read `toEqual(DEFAULT_BINDINGS)`
+    // until spec 048 put three rows in the table with no chord, for the places under More.
+    expect(bindings).toEqual(chorded());
     expect(orphans).toEqual([]);
     expect(new Keymap(bindings).conflicts()).toEqual([]);
+    // Left out rather than carried with an empty chord, which `parseSequence` would
+    // refuse and Settings would then report as three typos nobody made.
     expect(new Keymap(bindings).invalid).toEqual([]);
+    expect(new Keymap().invalid).toEqual([]);
+  });
+
+  it("an_action_with_no_default_chord_is_absent_until_an_override_gives_it_one", () => {
+    onApple();
+    const stock = mergeBindings({}).bindings;
+    for (const id of NO_DEFAULT_CHORD) {
+      expect(DEFAULT_BINDINGS.find((b) => b.id === id)?.keys, id).toBe("");
+      expect(stock.some((b) => b.id === id), id).toBe(false);
+      expect(new Keymap(stock).keysFor(id), id).toBeNull();
+    }
+
+    const { bindings, orphans } = mergeBindings({ "surface.history": "mod+shift+y" });
+    const map = new Keymap(bindings);
+    expect(orphans).toEqual([]);
+    expect(map.resolve(key("y", { meta: true, shift: true }), "global")).toBe("surface.history");
+    expect(bindings).toHaveLength(chorded().length + 1);
   });
 
   it("an_override_that_collides_with_another_binding_is_reported_as_a_conflict", () => {
     // Not refused here: `conflicts()` is what settings shows, and refusing silently
     // inside the merge would hide the collision from the person who caused it.
-    // ⌘P rather than ⌘K, which is what this was: the palette moved there, and ⌘K is now
-    // `terminal.clear` alone. A collision is same keys *in the same context*, so an
-    // override onto ⌘K would no longer be one, and the test would have gone quiet while
-    // still looking like it asserted something.
+    // ⌘P, which is global, so an override onto it from another global action is same
+    // keys *in the same context* and a real collision. It was chosen over ⌘K while ⌘K
+    // was `palette.open` globally against `terminal.clear` in a pane, a shadow rather
+    // than a collision; that pair is gone since spec 048 and ⌘P is still the right key.
     const { bindings } = mergeBindings({ "search.open": "mod+p" });
     const conflicts = new Keymap(bindings).conflicts();
 
     expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]!.ids.sort()).toEqual(["palette.open", "search.open"]);
+    expect(conflicts[0]!.ids.sort()).toEqual(["palette.open.previous", "search.open"]);
   });
 
   it("a_user_authored_binding_joins_the_merge_without_touching_the_stock_table", () => {
@@ -620,8 +693,9 @@ describe("mergeBindings", () => {
     expect(row.label).toBe("Go to tab 3");
     // Not an orphan: orphans are stock overrides whose action left the table.
     expect(orphans).toEqual([]);
-    expect(bindings).toHaveLength(DEFAULT_BINDINGS.length + 1);
-    for (const original of DEFAULT_BINDINGS) {
+    // Counted against the defaults that have a chord, which is what a merge yields.
+    expect(bindings).toHaveLength(chorded().length + 1);
+    for (const original of chorded()) {
       expect(bindings.find((b) => b.id === original.id)).toEqual(original);
     }
   });
@@ -816,11 +890,19 @@ describe("reservedByTerminal", () => {
     onApple();
     // The rule the editor will enforce, applied to the table it starts from: if a
     // default were refused, either the default or the rule would be wrong.
+    const noChord: string[] = [];
     for (const binding of DEFAULT_BINDINGS) {
+      // No chord is nothing the terminal could need, so there is nothing to ask the rule.
+      // Named rather than skipped, so a default that lost its chord by accident is seen.
+      if (binding.keys === "") {
+        noChord.push(binding.id);
+        continue;
+      }
       const chord = parseChord(binding.keys)!;
       expect(reservedByTerminal(chord, binding.when), `${binding.id} (${binding.keys})`)
         .toBeNull();
     }
+    expect(noChord.sort()).toEqual(NO_DEFAULT_CHORD);
   });
 });
 

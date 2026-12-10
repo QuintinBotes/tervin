@@ -55,6 +55,18 @@ const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 const NOT_SCANNED = ["docs/v1/research/docs-drift.md"];
 
 /**
+ * Two directories of documents about what is not built yet, skipped as directories.
+ *
+ * `docs/superpowers/` holds specifications, and a specification's whole purpose is to
+ * name the chord it asks to be bound before the binding exists: the v3 specification puts
+ * five surfaces on ⌘6 to ⌘0 and two on ⇧⌘8 and ⇧⌘9, and the commit that binds them is
+ * the one that would turn this scan green, which is backwards. `docs/research/` holds
+ * notes that quote other products' bindings by design. Neither is a document a user of
+ * the shipped product reads for what to press, which is the claim this file holds.
+ */
+const NOT_SHIPPED_DOCUMENTS = ["docs/superpowers/", "docs/research/"];
+
+/**
  * Every document the product ships, as repository-relative paths.
  *
  * `docs/` in full — including `docs/v1/specs/`, where two specifications wrote Tervin's
@@ -75,7 +87,10 @@ function documents(): string[] {
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
     .map((entry) => entry.name);
 
-  return [...root, ...walk("docs")].filter((path) => !NOT_SCANNED.includes(path)).sort();
+  return [...root, ...walk("docs")]
+    .filter((path) => !NOT_SCANNED.includes(path))
+    .filter((path) => !NOT_SHIPPED_DOCUMENTS.some((dir) => path.startsWith(dir)))
+    .sort();
 }
 
 /**
@@ -119,29 +134,62 @@ const NOT_TERVINS: Record<string, Record<string, string>> = {
  * A sentence telling a reader to press one of these belongs in neither table.
  */
 const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
+  "CHANGELOG.md": {
+    "⇧⌘U":
+      "the 1.0.0 entry announcing the Unicode picker's arrival, which spec 12 has this " +
+      "phase remove along with `unicode-table.ts`. The line is a record of what 1.0.0 " +
+      "shipped, not an instruction to press anything now that the picker is gone, and " +
+      "the chord has to stay in the sentence for the record to say which feature the " +
+      "release added.",
+    "⌘7":
+      "the 1.0.0 entry listing the seven surfaces that release shipped on ⌘1 to ⌘7. Spec " +
+      "048 phase 2 left four places on ⌘1 to ⌘4 and unbound the rest; the entry is the " +
+      "record of what was bound then.",
+  },
+  "ROADMAP.md": {
+    "⌘5":
+      "a quotation of the redesign prototype's own dock, `plan ⌘5`, made to correct a " +
+      "misreading of it. It is a record of what a mock-up drew, and spec 048 phase 2 " +
+      "unbound ⌘5 to ⌘0.",
+    "⌘6": "`tasks ⌘6` in the same quotation.",
+    "⌘7": "`debug ⌘7` in the same quotation.",
+    "⌘8":
+      "the dated record that the Ledger surface was built on ⌘8 and that History stayed " +
+      "there. Neither is a surface chord since spec 048 phase 2, where the Ledger became " +
+      "a view of History and History went under More with no default chord.",
+  },
+  "docs/specs/UI-UX-2026-08.md": {
+    "⇧⌘N":
+      "the dated finding that ⇧⌘N, labelled New tab, made a pane. Fixed then, and unbound by " +
+      "spec 051, which put New tab on ⌘T; the passage is the record of the defect.",
+    "⌘6":
+      "an implementation spec dated 2026-08-29 recording that ⌘6 was a hole in the run " +
+      "and offering two ways to close it. Phase 2b bound it to Overview and spec 048 " +
+      "phase 2 unbound it again with the surface; the passage is the record of the " +
+      "question, not an instruction to press the key.",
+    "⌘7": "the renumbering that passage offered as its second option, `⌘6` and `⌘7`.",
+  },
   "docs/DESIGN.md": {
     "⇧⌘A":
       "named as a row that was *removed* from the shortcut table because `agent.approve` " +
       "is `where: \"none\"`. The paragraph is the record of the removal; the chord has to " +
       "appear in it for the record to say which row went.",
     "⇧⇥": "the other removed row, `agent.mode`, in the same sentence.",
+    "⌘5":
+      "named as the first of the eight surface chords spec 048 phase 2 unbound, in the " +
+      "paragraph that records which chords left the table and what each opened. The " +
+      "range has to be printed for the record to say which keys now reach the pane.",
+    "⌘0":
+      "the end of that range, and the chord Reset font size was on before the Ledger " +
+      "took it, in the same paragraph.",
+    "⇧⌘8": "History's chord until that phase, in the same sentence.",
+    "⇧⌘9": "Debug's chord until that phase, in the same sentence.",
   },
-  "docs/specs/UI-UX-2026-08.md": {
-    "⌘6":
-      "the finding is that ⌘6 answers nothing and is a visible hole between ⌘5 and ⌘7. " +
-      "The passage has to print the chord to say which one is missing, and it offers two " +
-      "ways to close the gap. When one is taken this entry goes: either ⌘6 becomes a " +
-      "binding and the rule stops firing on its own, or the surfaces renumber and the " +
-      "passage is rewritten around the new run.",
-  },
-  "ROADMAP.md": {
-    "⌘6":
-      "quoted from the redesign prototype's own `dockDef()`, which is what that passage " +
-      "is correcting an earlier misreading of — it is a record of what the mockup drew, " +
-      "not an instruction to press anything. Tasks has since been taken out of Tervin's " +
-      "dock and its binding removed, so ⌘6 answers nothing; the quote has to keep the " +
-      "chord for the correction to say which item sat where.",
-  },
+  // The `ROADMAP.md` and `docs/specs/UI-UX-2026-08.md` entries above are back for the
+  // reason they once left. Both stood here for ⌘6 while it was unbound, and went when
+  // phase 2b bound it to Overview; spec 048 phase 2 removed Overview and unbound ⌘5 to
+  // ⌘0, so the same dated passages print dead chords again and are excused as the records
+  // they are.
 };
 
 describe("the chords the documentation prints", () => {

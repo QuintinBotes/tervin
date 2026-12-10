@@ -1,0 +1,460 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Settings' own chrome: the framed lists, the headings, and the state a choice carries.
+ *
+ * Spec 20.10.6 is the last slice of the design pass and it owns the largest single file
+ * in the interface. The other fifteen `settings.*.dom.test.tsx` files own what this
+ * panel *says*; this one owns how it is drawn, and it exists because three of the four
+ * things it asserts were invisible to every one of them.
+ *
+ * The claims are made against the rendered elements' classes and attributes. jsdom
+ * performs no layout and does not resolve `var()`, so what a class paints is the
+ * window's claim; what is asserted here is which elements exist, in which state.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, applyTheme, useWorkspace, type Theme } from "../../lib/store";
+import { PALETTES } from "../../design/themes";
+import { SettingsSurface } from "./SettingsSurface";
+
+/** The two themes a window can be drawn in. System resolves to one of them. */
+const THEMES: readonly Theme[] = ["dark", "light"];
+
+/**
+ * How many renderings the walk below compares: the one page, and each of the fourteen
+ * groups it files opened in turn (Model providers and Isolation defaults joined Agent tools,
+ * and Board rules joined Advanced in spec 012).
+ */
+const SECTION_COUNT = 15;
+
+/** The sections a page files under it, read off the page rather than written out here. */
+function groupsOn(dialog: HTMLElement): string[] {
+  return [...dialog.querySelectorAll<HTMLElement>("[data-testid^='settings-group-']")].map(
+    (el) => el.getAttribute("data-testid")!.slice("settings-group-".length),
+  );
+}
+
+const MACOS_STATUS: api.MacosStatus = {
+  on_macos: true,
+  platform: "macos",
+  not_applicable: null,
+  groups: [
+    {
+      title: "Notification Center",
+      rows: [
+        {
+          id: "notifications",
+          label: "Notifications",
+          detail: "A banner when an agent stops to ask something.",
+          level: { level: "supported" },
+        },
+        {
+          id: "system_appearance",
+          label: "Follow system appearance",
+          detail: "The chrome follows the system light/dark setting.",
+          level: { level: "partial", note: "Observed once, at launch." },
+        },
+      ],
+    },
+  ],
+};
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+});
+
+beforeEach(() => {
+  useWorkspace.setState({
+    appearance: { ...DEFAULT_APPEARANCE },
+    systemAppearance: null,
+    customPalettes: [],
+    keybindings: {},
+    recordingBinding: null,
+    clipboardAllowedHosts: [],
+    agents: null,
+    agentsDiscovery: null,
+    agentsUnclassified: null,
+    terminalProfiles: null,
+    environment: undefined,
+    notices: [],
+  });
+
+  // The host. Every one of these is a Tauri command with no bridge behind it in jsdom;
+  // `lib/ipc.registered.test.ts` is what proves each exists on the Rust side. They are
+  // stubbed so the panel settles rather than to stand in for anything under test — the
+  // component, the store and the stylesheet are all the shipped ones.
+  vi.spyOn(api, "hotkeyStatus").mockResolvedValue({
+    accelerator: null,
+    registered: false,
+    problem: null,
+  });
+  vi.spyOn(api, "settingsGet").mockResolvedValue(null);
+  vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+  vi.spyOn(api, "macosStatus").mockResolvedValue(MACOS_STATUS);
+  vi.spyOn(api, "rulesList").mockResolvedValue([]);
+  vi.spyOn(api, "auditRecent").mockResolvedValue([]);
+  vi.spyOn(api, "agentsUnclassified").mockResolvedValue([]);
+  vi.spyOn(api, "projectInstructions").mockResolvedValue({
+    discovered: { files: [], mcp: [], truncated: false },
+    adoptable: [],
+    project_root: "/Users/dev/proj",
+  });
+  vi.spyOn(api, "triggersList").mockResolvedValue({
+    triggers: [],
+    project: [],
+    project_consent: { state: "unasked" },
+    problems: [],
+    in_force: 0,
+    max_enabled: 24,
+    max_stored: 200,
+    unreadable: null,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  // The theme is written on the document root, which outlives `cleanup()`.
+  document.documentElement.removeAttribute("style");
+  document.documentElement.className = "";
+});
+
+/** Mount the panel with a theme applied, exactly as `App` applies it. */
+function open(theme: Theme = "dark") {
+  const appearance = { ...DEFAULT_APPEARANCE, theme };
+  applyTheme(appearance, null);
+  useWorkspace.setState({ appearance });
+  return render(<SettingsSurface />);
+}
+
+describe("a choice among alternatives", () => {
+  it("says_which_option_is_current_rather_than_leaving_it_to_a_border_colour", () => {
+    const view = open();
+
+    // The rows in Settings that choose between two and four fixed labels are a
+    // ToggleGroup whose state is `aria-pressed`, as are the design's Theme and Terminal
+    // colours. Either way the state is one attribute, not a border colour.
+    const dialog = view.getByTestId("settings-surface");
+    const lists = () =>
+      [...dialog.querySelectorAll('[data-slot="toggle-group"]')].filter(
+        (g) => !["settings-theme", "settings-terminal-colours"].includes(g.getAttribute("data-testid") ?? ""),
+      );
+
+    // Tab position, the `+` button, the composer's three modes and the renderers in
+    // Appearance; the disclosure level and clipboard writes, inline in Approvals since
+    // Settings became one page, and how a rule you add matches (spec 006). The explorer's
+    // two sides appear only while it is shown.
+    expect(lists().length, "a choice row on the page lost its control").toBe(7);
+    for (const list of lists()) {
+      const options = [...list.querySelectorAll("[aria-pressed]")];
+      expect(options.length, "a choice offers nothing to choose between").toBeGreaterThan(1);
+      expect(
+        options.filter((o) => o.getAttribute("aria-pressed") === "true").length,
+        "a choice row says two options are current, or none",
+      ).toBe(1);
+    }
+
+    act(() => {
+      useWorkspace.setState({
+        appearance: { ...useWorkspace.getState().appearance, explorerVisible: true },
+      });
+    });
+    expect(lists().length, "the explorer's two sides do not say which one is current").toBe(8);
+
+    // The theme's three, the terminal colours' two, and the palette grid's previews.
+    const pressed = [...dialog.querySelectorAll("[aria-pressed]")].filter(
+      (el) => !lists().some((g) => g.contains(el)),
+    );
+    expect(pressed.length, "the theme rows or the palette grid lost their state").toBe(
+      3 + 2 + PALETTES.length,
+    );
+    expect(
+      pressed.filter((el) => el.getAttribute("aria-pressed") === "true").length,
+      "a theme, a terminal colour or a palette is current twice, or not at all",
+    ).toBe(3);
+
+    // A palette card that says it is applied and draws no outline is the half a screen
+    // reader gets right and the eye does not: the outline is written against the same
+    // attribute, so the two cannot come apart.
+    const cards = pressed.filter((el) => el.className.includes("aria-pressed:border-primary"));
+    expect(cards.length, "the palette cards stopped drawing their applied edge").toBe(
+      PALETTES.length,
+    );
+
+    // And the theme segments carry their state in the attribute alone: no inline style.
+    for (const id of ["system", "dark", "light"]) {
+      const button = dialog.querySelector(`[data-testid="settings-theme-${id}"]`)!;
+      expect((button as HTMLElement).getAttribute("style")).toBeNull();
+    }
+  });
+});
+
+describe("a field's list", () => {
+  it("rules_between_its_rows_and_never_under_the_last_one", () => {
+    const view = open();
+    fireEvent.click(view.getByTestId("settings-nav-keys"));
+
+    // Redrawn in phase 7: a framed list is `bodyparts.tsx`'s `LIST`, which rules between
+    // its rows with `divide-y` (Tailwind writes it as `> :not(:last-child)`, so never under
+    // the last row) where `.field-list` did the same in `base.css`.
+    const lists = [
+      ...view.getByTestId("settings-surface").querySelectorAll<HTMLElement>(".divide-y.rounded-lg.border"),
+    ];
+    expect(lists.length, "the keybinding editor draws no framed list").toBeGreaterThan(0);
+
+    for (const list of lists) {
+      const rows = [...list.children] as HTMLElement[];
+      expect(rows.length, "a framed list with nothing in it is a 2px box").toBeGreaterThan(0);
+      // Seven of thirteen lists in this panel used to write the hairline on each row,
+      // which leaves the last one with a rule under it and nothing beneath — a line
+      // separating a row from the *field below* rather than from another row. The list
+      // owns it now, which is the half no call site can express.
+      for (const row of rows) {
+        expect(
+          [...row.classList].filter((c) => /^border-[btxy]?$|^border-[bt]-/.test(c)),
+          "a row writes the hairline itself again",
+        ).toEqual([]);
+        expect(row.style.borderBottom, "a row writes the hairline itself again").toBe("");
+      }
+    }
+  });
+
+  it("is_an_inner_card_rather_than_a_control", () => {
+    const view = open();
+    fireEvent.click(view.getByTestId("settings-nav-keys"));
+    const list = view.getByTestId("settings-surface").querySelector<HTMLElement>(".divide-y.rounded-lg.border")!;
+    expect(list, "the keybinding editor draws no framed list").toBeTruthy();
+    // A card of rows inside the page rather than a box you press. Since phase 7 it is a
+    // bordered, rounded box that is not itself a control: no role, nothing focusable. Its corner is
+    // `rounded-lg`, which is also the stock Button's, so the corner no longer tells the two
+    // apart the way `--radius-chip` against a button's 8px did.
+    expect(list.tagName).toBe("DIV");
+    expect(list.getAttribute("role")).toBeNull();
+    expect(list.getAttribute("tabindex")).toBeNull();
+  });
+});
+
+describe("the terminal font picker", () => {
+  it("still_offers_a_nerd_font_after_the_pass", () => {
+    const view = open();
+    // Spec 20.6 forbids reducing this list to four Plex names, which would delete both
+    // Nerd Fonts — and the specimen under it makes a claim that only a Nerd Font can
+    // answer: four private-use glyphs that draw as boxes without one.
+    const labels = [...view.getByTestId("settings-surface").querySelectorAll("button")].map(
+      (b) => b.textContent ?? "",
+    );
+    expect(labels).toContain("MesloLGS NF");
+    expect(labels).toContain("JetBrainsMono Nerd Font");
+
+    // And the specimen still carries the four codepoints its sentence is about, which is
+    // the half that makes the picker's claim checkable: the meta line under it says "if
+    // the four glyphs after the arrows show as boxes, the selected font is not a Nerd
+    // Font", and these are the four. Written as escapes rather than as characters
+    // because `design/glyphs.test.ts` requires a coverage decision for every non-ASCII
+    // character in `ui/src`, and a test file asserting about a glyph is not a call site
+    // that draws one.
+    const specimen = view.getByTestId("terminal-font-preview").textContent ?? "";
+    for (const codepoint of ["\ue0b0", "\uf09b", "\uf126", "\uf015"]) {
+      expect(
+        specimen,
+        `the Nerd Font specimen lost U+${codepoint.codePointAt(0)!.toString(16).toUpperCase()}`,
+      ).toContain(codepoint);
+    }
+  });
+});
+
+describe("the whole panel under every theme", () => {
+  /** Every element, as tag, classes, testid and order — the shape, without the paint. */
+  function shape(root: HTMLElement): string[] {
+    return [...root.querySelectorAll("*")].map((el) => {
+      const id = el.getAttribute("data-testid");
+      const role = el.getAttribute("role") ?? el.getAttribute("type") ?? "";
+      return `${el.tagName}.${el.className || "-"}${role && `[${role}]`}${id ? `#${id}` : ""}`;
+    });
+  }
+
+  it("draws_the_same_elements_under_every_theme_on_every_section", async () => {
+    // Spec 20.10's exit criterion over the surface with the most branches in it: no
+    // component branches on the theme.
+    //
+    // **What this compares and why it is the structure rather than the markup.** Two
+    // things in this panel legitimately carry the theme's *values* into what is drawn:
+    // every palette preview is painted on the terminal surface in force, so it shows what
+    // the terminal will look like, and the contrast figure under each preview is measured
+    // against that surface, so it moves with it. A byte-for-byte comparison would fail on
+    // both. What cannot legitimately differ is which elements exist, in which order,
+    // wearing which classes — that is what a branch on the theme in a render changes.
+    // The one page, then each group on it opened one at a time. The names are collected
+    // as the walk goes rather than listed, so a group filed under a different section is
+    // still covered.
+    const drawn: Record<string, string[][]> = {};
+    const walked: string[] = [];
+    for (const theme of THEMES) {
+      drawn[theme] = [];
+      const view = open(theme);
+      const dialog = view.getByTestId("settings-surface");
+
+      /**
+       * Let a section's own reads land, by rendering until the shape stops changing.
+       *
+       * The older form waited for the word "Reading" to leave the dialog, and that stopped
+       * being a pending state when a page began keeping its body mounted under an open
+       * group: `ProjectInstructions` draws a *label* reading "Reading as", which never goes
+       * away. Settling on the thing actually being compared has no such coupling.
+       *
+       * Twenty rounds is a ceiling rather than a count. One round flushes a generation of
+       * microtasks, and the deepest chain in this panel is a read whose result sets state
+       * that starts a second — so it settles in three or four, and twenty is cheap
+       * headroom that still fails rather than hangs if something never stops re-rendering.
+       */
+      const settle = async () => {
+        let previous = "";
+        for (let round = 0; round < 20; round += 1) {
+          await act(async () => {});
+          const now = shape(dialog).join("\n");
+          if (now === previous) return;
+          previous = now;
+        }
+      };
+
+      // Settle the reads the page fires on mount, so the comparison is of two finished
+      // renderings rather than of two races.
+      await settle();
+      drawn[theme]!.push(shape(dialog));
+      if (theme === THEMES[0]) walked.push("page");
+
+      for (const group of groupsOn(dialog)) {
+        fireEvent.click(view.getByTestId(`settings-nav-${group}`));
+        await settle();
+        drawn[theme]!.push(shape(dialog));
+        if (theme === THEMES[0]) walked.push(group);
+        // Shut it again, so the next group is compared against the same page rather
+        // than against a page that has grown whatever the last one drew.
+        fireEvent.click(view.getByTestId(`settings-nav-${group}`));
+      }
+      cleanup();
+    }
+
+    for (const [i, id] of walked.entries()) {
+      expect(
+        drawn.dark![i],
+        `the ${id} section draws different elements under the dark theme than the light`,
+      ).toEqual(drawn.light![i]);
+      expect(
+        drawn.light![i]!.length,
+        `the ${id} section rendered nothing, so the comparison proved nothing`,
+      ).toBeGreaterThan(3);
+    }
+
+    // And the walk really reached every section, rather than proving twenty things
+    // about nine: a section whose groups stopped being drawn would shorten this silently.
+    expect(walked.length, "the walk did not reach every section").toBe(SECTION_COUNT);
+  });
+
+  it("asks_which_theme_is_in_force_nowhere_in_the_sources_this_dialog_is_built_from", () => {
+    // The other half, and the one that catches a branch the structural walk cannot: a
+    // ternary picking between two *strings* changes no element. Scanned over the four
+    // files the dialog is assembled from rather than over `ui/src`, because this is the
+    // slice that owns them; `design/overlays.test.ts` makes the same claim for the
+    // dialogs it mounts.
+    const files = [
+      "components/ThemeEditor.tsx",
+      "components/Triggers.tsx",
+      "components/ProjectInstructions.tsx",
+      "surfaces/settings/SettingsSurface.tsx",
+      "surfaces/settings/controls.tsx",
+      "surfaces/settings/appearance.tsx",
+      "surfaces/settings/keyboard.tsx",
+      "surfaces/settings/terminal.tsx",
+      "surfaces/settings/agents.tsx",
+      "surfaces/settings/rules.tsx",
+      "surfaces/settings/ledger.tsx",
+      "surfaces/settings/macos.tsx",
+      "surfaces/settings/about.tsx",
+    ];
+    let read = 0;
+    for (const file of files) {
+      for (const candidate of [`ui/src/${file}`, `src/${file}`]) {
+        const path = resolve(process.cwd(), candidate);
+        if (!existsSync(path)) continue;
+        const text = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+        // The old chrome ids as well as the theme field, so neither question comes back.
+        expect(
+          text,
+          `${file} decides something by asking which theme is in force. A theme is a ` +
+            `token set on the document root; a component that reads it is a surface ` +
+            `that has to be re-checked every time a theme moves.`,
+        ).not.toMatch(
+          /chromeId|_CHROME_ID|\.theme\s*===|===\s*["'](?:glow|graphite|paper)["']/,
+        );
+        read += 1;
+        break;
+      }
+    }
+    // Non-vacuity: a path that stopped resolving would leave the loop reading nothing and
+    // this test passing on a scan of no files at all.
+    expect(read, "the sources this surface is built from were not found").toBe(files.length);
+  });
+});
+
+describe("a section's own heading", () => {
+  it("is_not_drawn_smaller_than_the_rows_underneath_it", async () => {
+    const view = open();
+    const dialog = view.getByTestId("settings-surface");
+
+    // A section named smaller than the rows inside it is the inversion spec 20.10.1
+    // found. The design's numbers: a 15px heading in 600 over rows whose label is 14px
+    // in 500. Read off the classes, since jsdom lays nothing out.
+    const heading = view.getByTestId("settings-section-advanced").querySelector("h2")!;
+    expect(heading.textContent).toBe("Advanced");
+    expect(heading.className).toContain("text-[15px]");
+    expect(heading.className).toContain("font-semibold");
+    const label = view.getByTestId("settings-group-about").querySelector("span.font-medium")!;
+    expect(label.textContent).toBe("About");
+    expect(label.className).not.toMatch(/text-(?:base|lg|xl|\[)/);
+
+    // And macOS is still named exactly once: the row that opens it is that one name.
+    fireEvent.click(view.getByTestId("settings-nav-macos"));
+    await waitFor(() =>
+      expect(dialog.querySelector("#settings-group-body-macos")).not.toBeNull(),
+    );
+    const section = dialog.querySelector("#settings-group-body-macos")!;
+    expect(
+      section.querySelectorAll(".section-title, .surface-title, h2").length,
+      "the macOS section names itself twice again",
+    ).toBe(0);
+    expect(view.getByTestId("settings-group-macos").textContent).toContain("macOS");
+  });
+
+  it("opens_every_section_with_a_heading_and_a_line_and_every_group_with_one_sentence", () => {
+    const view = open();
+    const dialog = view.getByTestId("settings-surface");
+    const sections = [...dialog.querySelectorAll<HTMLElement>("[data-testid^='settings-section-']")];
+    expect(sections.length).toBe(6);
+    for (const section of sections) {
+      const heading = section.querySelector("h2")!;
+      expect(heading.textContent!.length).toBeGreaterThan(0);
+      // The line the design writes under each heading, there and not empty.
+      const line = heading.nextElementSibling!;
+      expect(line.tagName, `${heading.textContent} has no line`).toBe("P");
+      expect(line.textContent!.length).toBeGreaterThan(0);
+    }
+
+    // A group's row *is* its header: the name and one sentence, read before the press.
+    for (const group of groupsOn(dialog)) {
+      const row = view.getByTestId(`settings-group-${group}`);
+      const clause = row.querySelector("span.text-xs")!.textContent!;
+      expect(clause.length, `the ${group} row opens with no line`).toBeGreaterThan(0);
+      expect(
+        [...clause.matchAll(/[.?!](?=$|\s+[A-Z])/g)].length,
+        `the ${group} row explains itself in more than one sentence: "${clause}"`,
+      ).toBe(1);
+    }
+  });
+});

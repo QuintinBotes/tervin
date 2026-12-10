@@ -30,6 +30,8 @@ struct PendingTool {
     command: Option<String>,
     /// For file tools, the path.
     path: Option<String>,
+    /// For `Read`, the line limit the request asked for, said on the result's `file.read`.
+    lines: Option<u32>,
     /// The markdown of a plan, for a `Write` into the runtime's plans directory.
     ///
     /// Carried from the request to the result rather than re-derived, because the
@@ -55,6 +57,8 @@ pub struct Normalizer {
     pub tools: Vec<String>,
     pub mcp_servers: Vec<crate::runtime::McpServerState>,
     pub slash_commands: Vec<String>,
+    /// The plugins `init` names, which Claude Code lists in every session (research R13).
+    pub plugins: Vec<String>,
     pub cost: CostSnapshot,
     pub denials: Vec<String>,
     /// Raw payloads to persist, keyed by the pointer referenced from events.
@@ -83,7 +87,64 @@ pub struct Normalizer {
     /// The type is carried because the completion does not repeat it, and an entry
     /// is removed when the finish is reported, so a repeat cannot report it twice.
     detached_subagents: HashMap<String, String>,
+    /// One record per subagent, keyed by the id the hook calls `agent_id` and the stream
+    /// calls `task_id`: the one key both carry (research R14). It is what lets the hook
+    /// and the stream describe one subagent without either saying it twice.
+    subagents: HashMap<String, SubagentRecord>,
+    /// The last time the agent tried to stop, and the transcript it named. An attempt and
+    /// not the end of a turn: another hook can keep the model working past it, so the
+    /// boundary is the `result` line.
+    pub stop_attempt: Option<(tervin_core::Timestamp, String)>,
     seq: u64,
+}
+
+/// One subagent as the hook and the stream together describe it (review-gate D5).
+///
+/// `started` is the record existing; `finished` is terminal, and nothing about a finished
+/// subagent is reported again.
+#[derive(Debug, Clone)]
+struct SubagentRecord {
+    /// The id the timeline already knows it by: the stream's `tool_use_id` when the stream
+    /// announced it, the hook's `agent_id` when the hook did. Every later event about it
+    /// carries this one, because the Thread panel draws a live subagent per id.
+    timeline_id: String,
+    /// The `Agent` call that launched it, once a stream line has said.
+    tool_use_id: Option<String>,
+    /// The `SubagentStop` hook's input. An attempt to stop that another hook can refuse,
+    /// kept for the finish's raw because it names the subagent's own transcript.
+    stop: Option<Value>,
+    finished: bool,
+}
+
+/// The event and the hook's command line of a `system/informational` line saying a hook
+/// that timed out blocked the event, read only in the exact format recorded for it.
+///
+/// The whole line is read: `level`, `prevent_continuation`, a `content` of exactly two
+/// lines, and the field the event carries to agree. Admitted per event only where the
+/// line was recorded: `UserPromptSubmit` (research R13, R14). `PreToolUse` blocks through
+/// an error tool result and writes no such line (R14), so a line naming it is a format
+/// nobody has seen, and stays unclassified.
+fn timed_out_block(value: &Value) -> Option<(String, String)> {
+    if value.get("level")?.as_str()? != "warning"
+        || !value.get("prevent_continuation")?.as_bool()?
+    {
+        return None;
+    }
+    let (head, tail) = value.get("content")?.as_str()?.split_once('\n')?;
+    let event = head.strip_suffix(" operation blocked by hook:")?;
+    let command = tail
+        .strip_prefix('[')?
+        .strip_suffix("]: timed out; blocking because onFailure is \"block\"")?;
+    let agrees = match event {
+        "UserPromptSubmit" => {
+            value
+                .pointer("/prompt_submit_outcome/no_verdict_kind")
+                .and_then(Value::as_str)
+                == Some("hook_timed_out")
+        }
+        _ => false,
+    };
+    (agrees && !command.contains('\n')).then(|| (event.to_string(), command.to_string()))
 }
 
 /// What is known about a running subagent, carried so its end can be reported.
@@ -128,6 +189,7 @@ impl Normalizer {
             tools: Vec::new(),
             mcp_servers: Vec::new(),
             slash_commands: Vec::new(),
+            plugins: Vec::new(),
             cost: CostSnapshot::default(),
             denials: Vec::new(),
             raw_sink: Vec::new(),
@@ -136,6 +198,8 @@ impl Normalizer {
             hook_runs: Vec::new(),
             subagent: None,
             detached_subagents: HashMap::new(),
+            subagents: HashMap::new(),
+            stop_attempt: None,
             seq: 0,
         }
     }
@@ -189,6 +253,85 @@ impl Normalizer {
             self.state = next;
             out.push(self.event(next.label(), EventPayload::ThreadState { state: next }));
         }
+    }
+
+    /// Consume one hook input Tervin's server observed and did not answer: a subagent
+    /// starting or stopping, the agent stopping, or an event Tervin did not register.
+    ///
+    /// The same state machine as [`Normalizer::ingest`], because the hook and the stream
+    /// describe the same subagents and only one place may decide what has been said about
+    /// each (review-gate D5).
+    pub fn hook_event(&mut self, payload: &Value) -> Vec<TervinEvent> {
+        let mut out = Vec::new();
+        let text = |key: &str| {
+            payload
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let event = text("hook_event_name");
+        let agent_id = text("agent_id");
+        match event.as_str() {
+            // Started once, by whichever of the hook and `task_started` arrives first;
+            // the other only fills in the record.
+            "SubagentStart" if !agent_id.is_empty() => {
+                if self.subagents.contains_key(&agent_id) {
+                    return out;
+                }
+                self.subagents.insert(
+                    agent_id.clone(),
+                    SubagentRecord {
+                        timeline_id: agent_id.clone(),
+                        tool_use_id: None,
+                        stop: None,
+                        finished: false,
+                    },
+                );
+                let subagent_type = Some(text("agent_type"))
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| "subagent".to_string());
+                let raw = self.stash_raw(payload);
+                out.push(
+                    self.event(
+                        format!("{subagent_type} started"),
+                        EventPayload::SubagentProgress {
+                            tool_use_id: agent_id,
+                            subagent_type,
+                            description: String::new(),
+                            tool_uses: 0,
+                            total_tokens: 0,
+                            elapsed_ms: 0,
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+            // An attempt, never a finish: kept on the record and nothing said.
+            "SubagentStop" if self.subagents.contains_key(&agent_id) => {
+                if let Some(record) = self.subagents.get_mut(&agent_id) {
+                    record.stop = Some(payload.clone());
+                }
+            }
+            "Stop" => {
+                self.stop_attempt = Some((tervin_core::now(), text("transcript_path")));
+            }
+            // A stop for a subagent nothing started, a start with no key, or an event
+            // Tervin did not register: kept whole, and not guessed at.
+            _ => {
+                let raw = self.stash_raw(payload);
+                out.push(
+                    self.event(
+                        format!("Hook: {event}"),
+                        EventPayload::RuntimeUnclassified {
+                            source_type: format!("hook/{event}"),
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+        }
+        out
     }
 
     /// Consume one parsed JSON line.
@@ -260,6 +403,15 @@ impl Normalizer {
                     self.cwd = cwd.to_string();
                 }
                 self.tools = string_array(value.get("tools"));
+                self.plugins = value
+                    .get("plugins")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.get("name")?.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 self.slash_commands = value
                     .get("slash_commands")
                     .and_then(Value::as_array)
@@ -380,6 +532,7 @@ impl Normalizer {
                 };
 
                 let tool_use_id = text("tool_use_id");
+                let task_id = text("task_id");
                 let subagent_type = {
                     let t = text("subagent_type");
                     if t.is_empty() {
@@ -389,6 +542,28 @@ impl Normalizer {
                     }
                 };
                 let description = text("description");
+
+                // The hook announced it first: the stream fills in the launching call and
+                // says nothing a second time. A start replayed after the finish re-arms
+                // nothing, because `finished` is terminal.
+                if let Some(record) = self.subagents.get_mut(&task_id) {
+                    if !record.finished {
+                        record.tool_use_id = Some(tool_use_id.clone());
+                        self.detached_subagents.insert(tool_use_id, subagent_type);
+                    }
+                    return;
+                }
+                if !task_id.is_empty() {
+                    self.subagents.insert(
+                        task_id,
+                        SubagentRecord {
+                            timeline_id: tool_use_id.clone(),
+                            tool_use_id: Some(tool_use_id.clone()),
+                            stop: None,
+                            finished: false,
+                        },
+                    );
+                }
 
                 // Recorded as detached rather than seeded into `self.subagent`, and
                 // the difference is a false claim. `self.subagent` is what the parent
@@ -427,6 +602,27 @@ impl Normalizer {
             // here — what it is, what it is doing, how much it has done — and all of
             // it used to be discarded as unclassified, which is why a Thread running
             // a subagent looked like a Thread that had stopped.
+            // A report about a subagent that has finished would put it back on the Thread
+            // panel as working. Kept, and not reported.
+            "task_progress"
+                if value
+                    .get("task_id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| self.subagents.get(id))
+                    .is_some_and(|r| r.finished) =>
+            {
+                let raw = self.stash_raw(value);
+                out.push(
+                    self.event(
+                        format!("Runtime: {subtype}"),
+                        EventPayload::RuntimeUnclassified {
+                            source_type: format!("system/{subtype}"),
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+
             "task_progress" => {
                 let raw = self.stash_raw(value);
                 let text = |key: &str| {
@@ -457,6 +653,15 @@ impl Normalizer {
                 let tool_uses = num("tool_uses");
                 let total_tokens = num("total_tokens");
                 let elapsed_ms = num("duration_ms");
+                let timeline_id = match self.subagents.get_mut(&text("task_id")) {
+                    Some(record) => {
+                        record
+                            .tool_use_id
+                            .get_or_insert_with(|| tool_use_id.clone());
+                        record.timeline_id.clone()
+                    }
+                    None => tool_use_id.clone(),
+                };
 
                 self.subagent = Some(SubagentRun {
                     tool_use_id: tool_use_id.clone(),
@@ -475,7 +680,7 @@ impl Normalizer {
                     self.event(
                         summary,
                         EventPayload::SubagentProgress {
-                            tool_use_id,
+                            tool_use_id: timeline_id,
                             subagent_type,
                             description,
                             tool_uses,
@@ -501,15 +706,39 @@ impl Normalizer {
             // has no outcome field, so anything else would report a failure as a
             // success, and those fall through to unclassified with their payload kept.
             // And the entry is removed, so the same completion arriving twice is
-            // reported once.
+            // reported once; a record already finished is refused here as well, so the
+            // finish stays single whatever re-arms the entry.
             "task_notification"
                 if value.get("status").and_then(Value::as_str) == Some("completed")
                     && value
                         .get("tool_use_id")
                         .and_then(Value::as_str)
-                        .is_some_and(|id| self.detached_subagents.contains_key(id)) =>
+                        .is_some_and(|id| self.detached_subagents.contains_key(id))
+                    && !value
+                        .get("task_id")
+                        .and_then(Value::as_str)
+                        .and_then(|id| self.subagents.get(id))
+                        .is_some_and(|r| r.finished) =>
             {
-                let raw = self.stash_raw(value);
+                let record = value
+                    .get("task_id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| self.subagents.get_mut(id));
+                let (timeline_id, stop) = match record {
+                    Some(record) => {
+                        record.finished = true;
+                        (Some(record.timeline_id.clone()), record.stop.take())
+                    }
+                    None => (None, None),
+                };
+                // The stream's line, and beside it the subagent's own stop, which names its
+                // transcript. Both verbatim.
+                let raw = match stop {
+                    Some(stop) => {
+                        self.stash_raw(&serde_json::json!({ "line": value, "subagent_stop": stop }))
+                    }
+                    None => self.stash_raw(value),
+                };
                 #[allow(
                     clippy::expect_used,
                     reason = "both lookups are the match guard immediately above"
@@ -559,7 +788,7 @@ impl Normalizer {
                             "{subagent_type} finished · {tool_uses} tools · {total_tokens} tokens"
                         ),
                         EventPayload::SubagentFinished {
-                            tool_use_id,
+                            tool_use_id: timeline_id.unwrap_or(tool_use_id),
                             subagent_type,
                             tool_uses,
                             total_tokens,
@@ -569,6 +798,55 @@ impl Normalizer {
                     .with_raw(raw),
                 );
             }
+
+            // A hook that timed out under `onFailure: "block"`. The runtime blocked, and
+            // this line is the only place it says so (research R13); the `cancelled`
+            // `hook_response` before it keeps its own diagnostic, and the refusal is added
+            // beside it rather than tied to that one run, because hooks run in parallel and
+            // one hook's failure must not vanish under another's block (review-gate D9).
+            "informational" => match timed_out_block(value) {
+                Some((event, command)) => {
+                    let reason = if command.contains(crate::claude::hooks::HOOK_FLAG) {
+                        format!(
+                            "Claude Code blocked {event}: Tervin's hook timed out, and \
+                             onFailure is \"block\"."
+                        )
+                    } else {
+                        format!(
+                            "Claude Code blocked {event}: your `{command}` hook timed out, \
+                             and onFailure is \"block\"."
+                        )
+                    };
+                    let action = format!("{event} (a hook timed out)");
+                    self.denials.push(format!("{action}: {reason}"));
+                    let raw = self.stash_raw(value);
+                    out.push(
+                        self.event(
+                            format!("{event} blocked: a hook timed out"),
+                            EventPayload::PermissionDenied {
+                                request_id: None,
+                                action,
+                                // The runtime enforced it, through a setting on the hook.
+                                authority: DecisionAuthority::ProviderNative,
+                                reason: Some(reason),
+                            },
+                        )
+                        .with_raw(raw),
+                    );
+                }
+                None => {
+                    let raw = self.stash_raw(value);
+                    out.push(
+                        self.event(
+                            format!("Runtime: {subtype}"),
+                            EventPayload::RuntimeUnclassified {
+                                source_type: format!("system/{subtype}"),
+                            },
+                        )
+                        .with_raw(raw),
+                    );
+                }
+            },
 
             // Named here rather than left to the catch-all so a reader can see they
             // were recognised and still not modelled. Each is a restatement, not a
@@ -674,6 +952,27 @@ impl Normalizer {
         });
 
         if is_tervin {
+            // Tervin's own server sent a reply its client refused, or could not answer the
+            // input as its event: a fault in the gate, which the hook list alone would
+            // leave for nobody to see (review-gate D1).
+            let fault = format!("{}protocol ", crate::claude::hooks::HOOK_STDERR_PREFIX);
+            if let Some(message) = stderr.filter(|s| s.contains(&fault)) {
+                let raw = self.stash_raw(value);
+                out.push(
+                    self.event(
+                        format!("Tervin's `{name}` hook could not answer"),
+                        EventPayload::DiagnosticDetected {
+                            diagnostic_id: DiagnosticId::new(),
+                            severity: Severity::Error,
+                            message,
+                            path: None,
+                            line: None,
+                            source: Some("tervin/hook".to_string()),
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
             return;
         }
 
@@ -703,11 +1002,14 @@ impl Normalizer {
 
         // Anything else non-zero is a hook that did not work. The session is now
         // running differently than configured, and nothing else would say so.
+        //
+        // Whose it was is not said. A failure echoes no command line, and a Tervin hook the
+        // runtime killed for its timeout leaves no stderr, so this run can be Tervin's.
         if exit_code != 0 || outcome != "success" {
             let raw = self.stash_raw(value);
             out.push(
                 self.event(
-                    format!("Your `{name}` hook failed (exit {exit_code})"),
+                    format!("A `{name}` hook failed (exit {exit_code})"),
                     EventPayload::DiagnosticDetected {
                         diagnostic_id: DiagnosticId::new(),
                         severity: Severity::Warning,
@@ -731,8 +1033,18 @@ impl Normalizer {
             .and_then(Value::as_str)
             .map(String::from);
 
-        if let Some(usage) = message.and_then(|m| m.get("usage")) {
-            self.absorb_usage(usage);
+        // One API call's usage, repeated on each content block of its message. The prompt
+        // that call sent is how full the context is; a subagent's calls fill its own.
+        if parent.is_none() {
+            if let Some(usage) = message.and_then(|m| m.get("usage")) {
+                let get = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
+                let used = get("input_tokens")
+                    + get("cache_read_input_tokens")
+                    + get("cache_creation_input_tokens");
+                if used > 0 {
+                    self.cost.context_used = Some(used);
+                }
+            }
         }
 
         let blocks = message
@@ -857,6 +1169,7 @@ impl Normalizer {
                 summary: summary.clone(),
                 command: command.clone(),
                 path: path.clone(),
+                lines: input.get("limit").and_then(Value::as_u64).map(|n| n as u32),
                 plan,
                 started_at: tervin_core::now(),
             },
@@ -915,24 +1228,9 @@ impl Normalizer {
                 }
             }
 
-            "Read" | "NotebookRead" => {
-                self.transition(ThreadState::Reading, out);
-                if let Some(p) = path {
-                    out.push(self.event_with_links(
-                        format!("Read {}", short_path(&p, &self.cwd)),
-                        EventPayload::FileRead {
-                            path: p.clone(),
-                            lines: input.get("limit").and_then(Value::as_u64).map(|n| n as u32),
-                        },
-                        vec![Link::File {
-                            path: p,
-                            line: None,
-                        }],
-                    ));
-                }
-            }
-
-            "Glob" | "Grep" | "WebSearch" | "WebFetch" => {
+            // `file.read` waits for the result, as `patch.applied` does: a request can be
+            // refused or find no file, and the code map draws this event as "read".
+            "Glob" | "Grep" | "WebSearch" | "WebFetch" | "Read" | "NotebookRead" => {
                 self.transition(ThreadState::Reading, out);
             }
 
@@ -1061,16 +1359,25 @@ impl Normalizer {
             let content = tool_result_text(&block);
 
             let pending = self.pending_tools.remove(&id);
-            let (name, summary, command, path, plan, started_at) = match pending {
+            let (name, summary, command, path, lines, plan, started_at) = match pending {
                 Some(p) => (
                     p.name,
                     p.summary,
                     p.command,
                     p.path,
+                    p.lines,
                     p.plan,
                     Some(p.started_at),
                 ),
-                None => ("tool".to_string(), String::new(), None, None, None, None),
+                None => (
+                    "tool".to_string(),
+                    String::new(),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ),
             };
             let duration_ms =
                 started_at.map(|t| (tervin_core::now() - t).num_milliseconds().max(0) as u64);
@@ -1105,19 +1412,32 @@ impl Normalizer {
                 // same id cannot report the subagent finishing twice.
                 #[allow(clippy::expect_used, reason = "the `is_some_and` guard is one line up")]
                 let run = self.subagent.take().expect("checked just above");
-                out.push(self.event(
-                    format!(
-                        "{} finished · {} tools · {} tokens",
-                        run.subagent_type, run.tool_uses, run.total_tokens
+                let record = self
+                    .subagents
+                    .values_mut()
+                    .find(|r| r.tool_use_id.as_deref() == Some(id.as_str()));
+                let (timeline_id, already) = match record {
+                    Some(record) => (
+                        record.timeline_id.clone(),
+                        std::mem::replace(&mut record.finished, true),
                     ),
-                    EventPayload::SubagentFinished {
-                        tool_use_id: run.tool_use_id,
-                        subagent_type: run.subagent_type,
-                        tool_uses: run.tool_uses,
-                        total_tokens: run.total_tokens,
-                        elapsed_ms: run.elapsed_ms,
-                    },
-                ));
+                    None => (run.tool_use_id.clone(), false),
+                };
+                if !already {
+                    out.push(self.event(
+                        format!(
+                            "{} finished · {} tools · {} tokens",
+                            run.subagent_type, run.tool_uses, run.total_tokens
+                        ),
+                        EventPayload::SubagentFinished {
+                            tool_use_id: timeline_id,
+                            subagent_type: run.subagent_type,
+                            tool_uses: run.tool_uses,
+                            total_tokens: run.total_tokens,
+                            elapsed_ms: run.elapsed_ms,
+                        },
+                    ));
+                }
             }
 
             match name.as_str() {
@@ -1172,16 +1492,19 @@ impl Normalizer {
                             // Derived above from `is_error` and `interrupted`. Claude Code
                             // never reports a status, so a Block from this shows none.
                             exit_code_reported: false,
+                            exit_observed: false,
                             block_id: None,
                         },
                     ));
 
-                    if looks_like_tests(&cmd) {
-                        let summary = block_engine::parse::extract(stdout, &self.cwd).tests;
-                        let (passed, failed, skipped) = summary
-                            .as_ref()
-                            .map(|t| (t.passed, t.failed, t.skipped))
-                            .unwrap_or((0, 0, 0));
+                    // Only a summary that parsed: a run that never printed one (it failed
+                    // to compile, say) has no count, and 0/0/0 would read as one.
+                    let summary = looks_like_tests(&cmd)
+                        .then(|| block_engine::parse::extract(stdout, &self.cwd).tests)
+                        .flatten();
+                    if let Some(summary) = summary {
+                        let (passed, failed, skipped) =
+                            (summary.passed, summary.failed, summary.skipped);
                         let outcome = if is_error || failed > 0 {
                             TestOutcome::Failed
                         } else {
@@ -1231,6 +1554,22 @@ impl Normalizer {
                                 source: d.source,
                             },
                             links,
+                        ));
+                    }
+                }
+
+                "Read" | "NotebookRead" if !is_error => {
+                    if let Some(p) = path {
+                        out.push(self.event_with_links(
+                            format!("Read {}", short_path(&p, &self.cwd)),
+                            EventPayload::FileRead {
+                                path: p.clone(),
+                                lines,
+                            },
+                            vec![Link::File {
+                                path: p,
+                                line: None,
+                            }],
                         ));
                     }
                 }
@@ -1311,8 +1650,48 @@ impl Normalizer {
     }
 
     fn ingest_result(&mut self, value: &Value, out: &mut Vec<TervinEvent>) {
-        if let Some(usage) = value.get("usage") {
-            self.absorb_usage(usage);
+        // A snapshot is the session's running total, which the window's last-turn figure is
+        // the difference of. `modelUsage` is that total, subagents included; `usage` is this
+        // turn's main thread alone. In the recorded two-turn session the second `usage` is
+        // smaller than the first while `modelUsage` grows, and taking the larger of each
+        // field read the second turn as adding nothing (#194).
+        match value.get("modelUsage").and_then(Value::as_object) {
+            Some(models) if !models.is_empty() => {
+                let sum = |key: &str| {
+                    models
+                        .values()
+                        .filter_map(|m| m.get(key).and_then(Value::as_u64))
+                        .reduce(|a, b| a + b)
+                };
+                let cost = &mut self.cost;
+                for (field, key) in [
+                    (&mut cost.input_tokens, "inputTokens"),
+                    (&mut cost.output_tokens, "outputTokens"),
+                    (&mut cost.cache_read_tokens, "cacheReadInputTokens"),
+                    (&mut cost.cache_write_tokens, "cacheCreationInputTokens"),
+                ] {
+                    if let Some(total) = sum(key) {
+                        *field = Some(total);
+                    }
+                }
+            }
+            // shortcut: without `modelUsage` the turns' own counts are added up, which leaves
+            // out a subagent's tokens; upgrade if a release is seen sending `usage` alone.
+            _ => {
+                if let Some(usage) = value.get("usage") {
+                    let cost = &mut self.cost;
+                    for (field, key) in [
+                        (&mut cost.input_tokens, "input_tokens"),
+                        (&mut cost.output_tokens, "output_tokens"),
+                        (&mut cost.cache_read_tokens, "cache_read_input_tokens"),
+                        (&mut cost.cache_write_tokens, "cache_creation_input_tokens"),
+                    ] {
+                        if let Some(turn) = usage.get(key).and_then(Value::as_u64) {
+                            *field = Some(field.unwrap_or(0) + turn);
+                        }
+                    }
+                }
+            }
         }
         if let Some(cost) = value.get("total_cost_usd").and_then(Value::as_f64) {
             self.cost.total_cost_usd = Some(cost);
@@ -1420,29 +1799,6 @@ impl Normalizer {
         }
     }
 
-    fn absorb_usage(&mut self, usage: &Value) {
-        let get = |k: &str| usage.get(k).and_then(Value::as_u64);
-        // Accumulate rather than overwrite: usage arrives per message.
-        if let Some(v) = get("input_tokens") {
-            self.cost.input_tokens = Some(self.cost.input_tokens.unwrap_or(0).max(v));
-        }
-        if let Some(v) = get("output_tokens") {
-            self.cost.output_tokens = Some(self.cost.output_tokens.unwrap_or(0).max(v));
-        }
-        if let Some(v) = get("cache_read_input_tokens") {
-            self.cost.cache_read_tokens = Some(self.cost.cache_read_tokens.unwrap_or(0).max(v));
-        }
-        if let Some(v) = get("cache_creation_input_tokens") {
-            self.cost.cache_write_tokens = Some(self.cost.cache_write_tokens.unwrap_or(0).max(v));
-        }
-        let used = self.cost.input_tokens.unwrap_or(0)
-            + self.cost.cache_read_tokens.unwrap_or(0)
-            + self.cost.cache_write_tokens.unwrap_or(0);
-        if used > 0 {
-            self.cost.context_used = Some(used);
-        }
-    }
-
     /// Record the user's own turn.
     pub fn user_prompt(
         &mut self,
@@ -1530,16 +1886,10 @@ impl Normalizer {
     /// The markdown of a plan file, when this write is one.
     ///
     /// Keyed on the directory and not on the file's name: the runtime names these
-    /// files itself, from a word list, so the name carries no signal. The
-    /// separator after the prefix is required — without it `~/.claude/plans.md`
-    /// and `~/.claude/plansomething/` would both be read as plans.
+    /// files itself, from a word list, so the name carries no signal. What "in the
+    /// directory" means is [`super::names_a_file_under`]'s to say.
     fn plan_text(&self, path: &str, input: &Value) -> Option<String> {
-        let dir = self.plans_dir.as_deref()?.trim_end_matches('/');
-        if dir.is_empty() {
-            return None;
-        }
-        let rest = path.strip_prefix(dir)?.strip_prefix('/')?;
-        if rest.is_empty() {
+        if !super::names_a_file_under(self.plans_dir.as_deref()?, path) {
             return None;
         }
         let content = input.get("content").and_then(Value::as_str)?;
@@ -1841,6 +2191,53 @@ mod tests {
     }
 
     #[test]
+    fn a_second_turn_in_a_recorded_session_adds_its_tokens_to_the_running_total() {
+        // #194, on the session T001b recorded from Claude Code 2.1.325: two `result`s in one
+        // process, the second for the turn a finished background subagent started. Its
+        // `usage` (304 out, 19180 cache read) is that turn's alone and smaller than the
+        // first's, while `modelUsage` and `total_cost_usd` grow. A snapshot that kept the
+        // largest value seen read the second turn as adding nothing, and the window's
+        // last-turn figure, the difference of two snapshots, as 0.
+        let mut n = normalizer();
+        let snapshots: Vec<CostSnapshot> =
+            include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl")
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .flat_map(|line| n.ingest(&line))
+                .filter_map(|e| match e.payload {
+                    EventPayload::CostUpdated { snapshot } => Some(snapshot),
+                    _ => None,
+                })
+                .collect();
+        let tokens = |s: &CostSnapshot| {
+            [
+                s.input_tokens,
+                s.output_tokens,
+                s.cache_read_tokens,
+                s.cache_write_tokens,
+            ]
+        };
+        assert_eq!(snapshots.len(), 2, "one report per recorded result");
+        // The session's running totals as `modelUsage` states them, subagents included.
+        assert_eq!(
+            tokens(&snapshots[0]),
+            [Some(8), Some(1458), Some(47041), Some(17974)]
+        );
+        assert_eq!(
+            tokens(&snapshots[1]),
+            [Some(14), Some(2127), Some(76165), Some(20216)]
+        );
+        let total = |s: &CostSnapshot| tokens(s).iter().map(|t| t.unwrap()).sum::<u64>();
+        assert_eq!(
+            total(&snapshots[1]) - total(&snapshots[0]),
+            32041,
+            "the second turn's tokens are not the difference of the two reports"
+        );
+        // The prompt of the newest main-thread call, not a total: 4 + 19180 + 1249.
+        assert_eq!(snapshots[1].context_used, Some(20433));
+    }
+
+    #[test]
     fn every_event_carries_its_thread_and_location() {
         let mut n = normalizer();
         let mut all = Vec::new();
@@ -1973,6 +2370,34 @@ mod tests {
     }
 
     #[test]
+    fn a_test_run_that_printed_no_summary_reports_no_count() {
+        // It failed to compile: no summary, so no count. A 0/0/0 here would reach a
+        // handoff packet as "0 failed, as reported by Claude Code" for a failed run.
+        let mut n = normalizer();
+        n.ingest(&serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": "t1", "name": "Bash",
+                "input": {"command": "cargo test"}
+            }]}
+        }));
+        let events = n.ingest(&serde_json::json!({
+            "type": "user",
+            "message": {"content": [{
+                "type": "tool_result", "tool_use_id": "t1", "is_error": true,
+                "content": "error[E0425]: cannot find value `x` in this scope"
+            }]},
+            "tool_use_result": {"stdout": "error[E0425]: cannot find value `x` in this scope", "stderr": ""}
+        }));
+        assert!(events.iter().any(|e| e.kind() == "command.completed"));
+        assert!(
+            !events.iter().any(|e| e.kind() == "test.completed"),
+            "{:?}",
+            kinds(&events)
+        );
+    }
+
+    #[test]
     fn a_failing_command_reports_that_the_exit_status_was_not_given() {
         // Claude Code reports success or failure, not an exit code. The derived
         // value must not be presented as something the runtime stated.
@@ -2031,6 +2456,81 @@ mod tests {
             _ => unreachable!(),
         }
         assert!(matches!(applied.links.first(), Some(Link::File { .. })));
+    }
+
+    fn read_request(id: &str) -> Value {
+        serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": id, "name": "Read",
+                "input": {"file_path": "/Users/dev/proj/src/private.rs", "limit": 40}
+            }]}
+        })
+    }
+
+    #[test]
+    fn a_read_is_recorded_only_once_its_result_says_it_succeeded() {
+        // The request is the agent asking. Until the result arrives nothing has been read,
+        // and the code map draws `file.read` as "read" (spec 053, review round 1 finding 3).
+        let mut n = normalizer();
+        let requested = n.ingest(&read_request("r1"));
+        assert!(
+            !requested.iter().any(|e| e.kind() == "file.read"),
+            "a read was recorded from the request: {:?}",
+            kinds(&requested)
+        );
+        assert_eq!(n.state(), ThreadState::Reading);
+
+        let events = n.ingest(&serde_json::json!({
+            "type": "user",
+            "message": {"content": [{
+                "type": "tool_result", "tool_use_id": "r1", "is_error": false,
+                "content": "     1\tpub fn private() {}\n"
+            }]}
+        }));
+        let read = events
+            .iter()
+            .find(|e| e.kind() == "file.read")
+            .expect("a successful read recorded no file.read");
+        match &read.payload {
+            EventPayload::FileRead { path, lines } => {
+                assert_eq!(path, "/Users/dev/proj/src/private.rs");
+                // The request's limit, carried to the result rather than lost on the way.
+                assert_eq!(*lines, Some(40));
+            }
+            other => unreachable!("{other:?}"),
+        }
+        assert!(matches!(read.links.first(), Some(Link::File { .. })));
+    }
+
+    #[test]
+    fn a_read_that_was_refused_or_found_nothing_records_no_read() {
+        for (id, content) in [
+            (
+                "r1",
+                "Read of /Users/dev/proj/src/private.rs was blocked: permission denied by hook",
+            ),
+            (
+                "r2",
+                "<tool_use_error>File does not exist.</tool_use_error>",
+            ),
+        ] {
+            let mut n = normalizer();
+            let mut events = n.ingest(&read_request(id));
+            events.extend(n.ingest(&serde_json::json!({
+                "type": "user",
+                "message": {"content": [{
+                    "type": "tool_result", "tool_use_id": id, "is_error": true, "content": content
+                }]}
+            })));
+            assert!(
+                !events.iter().any(|e| e.kind() == "file.read"),
+                "{content}: a failed read was recorded as a read: {:?}",
+                kinds(&events)
+            );
+            // What did happen is still said: the call failed.
+            assert!(events.iter().any(|e| e.kind() == "tool.completed"));
+        }
     }
 
     #[test]
@@ -2213,6 +2713,30 @@ mod tests {
     }
 
     #[test]
+    fn a_path_that_climbs_out_of_the_plans_directory_is_not_a_plan() {
+        // The prefix is the plans directory and the file is wherever `..` leads, which
+        // is the one thing the prefix was there to rule out.
+        let (mut n, _) = planner();
+        n.ingest(&serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": "w4", "name": "Write",
+                "input": {
+                    "file_path": "/Users/dev/.claude/plans/../../other/plans/victim.md",
+                    "content": "# Plan\n"
+                }
+            }]}
+        }));
+        // The result and not the request, which is where a plan is announced.
+        let events = n.ingest(&write_result("w4", false));
+        assert!(events.iter().any(|e| e.kind() == "patch.applied"));
+        assert!(
+            !events.iter().any(|e| e.kind() == "plan.proposed"),
+            "a path that leaves the plans directory was read as a plan"
+        );
+    }
+
+    #[test]
     fn a_normalizer_told_no_plans_directory_recognises_no_plans() {
         // The honest state when the adapter could not resolve a home directory:
         // recognition off, rather than a guessed path that matches by accident.
@@ -2262,7 +2786,7 @@ mod tests {
         // The most common way a working setup stops working. As a bare
         // "Failed: API Error: 401" it reads as a bug in Tervin.
         let mut n = normalizer();
-        n.set_account_hint(Some("the account in ~/.claude-work".to_string()));
+        n.set_account_hint(Some("the account in ~/.claude".to_string()));
         let events = n.ingest(&serde_json::json!({
             "type": "result",
             "subtype": "success",
@@ -2287,7 +2811,7 @@ mod tests {
                 recoverable,
             } => {
                 // Names the account, says what to run, and keeps the original error.
-                assert!(reason.contains("~/.claude-work"), "{reason}");
+                assert!(reason.contains("~/.claude"), "{reason}");
                 assert!(reason.contains("/login"), "{reason}");
                 // And points at the fix that is usually the right one.
                 assert!(reason.contains("Settings"), "{reason}");
@@ -2886,6 +3410,248 @@ mod tests {
         );
     }
 
+    /// One line of the session T001b recorded with Tervin's hooks beside the stream:
+    /// a worktree-isolated subagent launched, reporting once, stopping and completing
+    /// (research R14). The hook stdin for the same subagent is in `claude-hooks/`.
+    fn recorded_line(subtype: &str) -> serde_json::Value {
+        include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl")
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v["subtype"] == subtype)
+            .unwrap_or_else(|| panic!("no recorded {subtype}"))
+    }
+
+    fn recorded_hook(event: &str) -> serde_json::Value {
+        let text = match event {
+            "SubagentStart" => include_str!("../../tests/fixtures/claude-hooks/SubagentStart.json"),
+            "SubagentStop" => include_str!("../../tests/fixtures/claude-hooks/SubagentStop.json"),
+            "Stop" => include_str!("../../tests/fixtures/claude-hooks/Stop.json"),
+            "SessionStart" => include_str!("../../tests/fixtures/claude-hooks/SessionStart.json"),
+            other => panic!("no recorded {other}"),
+        };
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// The `tool_use_id` of every subagent event, in order: the key the Thread panel
+    /// draws a live subagent by, so one subagent has to be one id.
+    fn subagent_ids(events: &[TervinEvent]) -> Vec<(&'static str, String)> {
+        events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::SubagentProgress { tool_use_id, .. } => {
+                    Some(("subagent.progress", tool_use_id.clone()))
+                }
+                EventPayload::SubagentFinished { tool_use_id, .. } => {
+                    Some(("subagent.finished", tool_use_id.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_subagent_is_started_once_whichever_source_arrives_first() {
+        // The hook's `agent_id` is the stream's `task_id` (research R14), which is the one
+        // key both carry; the two arrive on different channels and either can be first.
+        let tool_use_id = recorded_line("task_started")["tool_use_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let agent_id = recorded_hook("SubagentStart")["agent_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(recorded_line("task_started")["task_id"], agent_id.as_str());
+        assert_ne!(
+            tool_use_id, agent_id,
+            "the key is not the launching call's id"
+        );
+
+        for hook_first in [false, true] {
+            let mut n = normalizer();
+            let mut all = Vec::new();
+            if hook_first {
+                all.extend(n.hook_event(&recorded_hook("SubagentStart")));
+                all.extend(n.ingest(&recorded_line("task_started")));
+            } else {
+                all.extend(n.ingest(&recorded_line("task_started")));
+                all.extend(n.hook_event(&recorded_hook("SubagentStart")));
+            }
+            all.extend(n.ingest(&recorded_line("task_progress")));
+            all.extend(n.ingest(&recorded_line("task_notification")));
+
+            let first = if hook_first { &agent_id } else { &tool_use_id };
+            assert_eq!(
+                subagent_ids(&all),
+                [
+                    ("subagent.progress", first.clone()),
+                    ("subagent.progress", first.clone()),
+                    ("subagent.finished", first.clone()),
+                ],
+                "hook first: {hook_first}; one start, one report, one finish, one id"
+            );
+        }
+    }
+
+    #[test]
+    fn a_subagent_stop_is_not_a_finish() {
+        // `SubagentStop` fires when a subagent tries to stop, and another hook can send it
+        // back to work (research R13), so it is an attempt and never the end.
+        let mut n = normalizer();
+        n.ingest(&recorded_line("task_started"));
+        let stopped = n.hook_event(&recorded_hook("SubagentStop"));
+        assert!(stopped.is_empty(), "{:?}", kinds(&stopped));
+    }
+
+    #[test]
+    fn a_subagent_finishes_once_from_its_completion_with_the_transcript_in_raw() {
+        let mut n = normalizer();
+        n.ingest(&recorded_line("task_started"));
+        n.hook_event(&recorded_hook("SubagentStop"));
+        let finished = n.ingest(&recorded_line("task_notification"));
+        let finish = finished
+            .iter()
+            .find(|e| e.kind() == "subagent.finished")
+            .expect("the completion is the finish");
+        let pointer = &finish.raw.as_ref().expect("a finish keeps its raw").pointer;
+        let body = &n
+            .raw_sink
+            .iter()
+            .find(|(p, _)| p == pointer)
+            .expect("the raw was stashed")
+            .1;
+        let transcript = recorded_hook("SubagentStop")["agent_transcript_path"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(body.contains(&transcript), "{body}");
+        assert!(
+            body.contains("\"task_notification\""),
+            "the stream's own line is kept: {body}"
+        );
+
+        let again = n.ingest(&recorded_line("task_notification"));
+        assert!(!again.iter().any(|e| e.kind() == "subagent.finished"));
+    }
+
+    #[test]
+    fn counts_arriving_after_the_start_update_it_and_nothing_after_the_finish_does() {
+        let agent_id = recorded_hook("SubagentStart")["agent_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut n = normalizer();
+        n.hook_event(&recorded_hook("SubagentStart"));
+        let report = n.ingest(&recorded_line("task_progress"));
+        match &report
+            .iter()
+            .find(|e| e.kind() == "subagent.progress")
+            .expect("a report after the start is still news")
+            .payload
+        {
+            EventPayload::SubagentProgress {
+                tool_use_id,
+                tool_uses,
+                ..
+            } => {
+                assert_eq!(tool_use_id, &agent_id, "the id the timeline already knows");
+                assert_eq!(*tool_uses, 1);
+            }
+            other => panic!("got {other:?}"),
+        }
+        n.ingest(&recorded_line("task_started"));
+        n.ingest(&recorded_line("task_notification"));
+
+        // A report after the finish would put a finished subagent back on the panel.
+        let late = n.ingest(&recorded_line("task_progress"));
+        assert!(subagent_ids(&late).is_empty(), "{:?}", kinds(&late));
+        assert!(
+            late.iter().any(|e| e.kind() == "runtime.unclassified"),
+            "kept rather than dropped: {:?}",
+            kinds(&late)
+        );
+    }
+
+    #[test]
+    fn a_replayed_start_does_not_bring_a_finished_subagent_back_to_finish_again() {
+        // Code review round 1, finding 2: the hook's start, then the stream's lines 22, 46,
+        // 22, 46 (start, completion, the same start, the same completion). The repeated
+        // start found the finished record and re-armed its detached entry, so the repeated
+        // completion reported a second `subagent.finished`.
+        let line = |n: usize| -> serde_json::Value {
+            let text = include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl")
+                .lines()
+                .nth(n - 1)
+                .unwrap();
+            serde_json::from_str(text).unwrap()
+        };
+        assert_eq!(line(22)["subtype"], "task_started");
+        assert_eq!(line(46)["subtype"], "task_notification");
+        let agent_id = recorded_hook("SubagentStart")["agent_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let tool_use_id = line(22)["tool_use_id"].as_str().unwrap().to_string();
+
+        for hook_first in [true, false] {
+            let mut n = normalizer();
+            let mut all = Vec::new();
+            if hook_first {
+                all.extend(n.hook_event(&recorded_hook("SubagentStart")));
+            }
+            for at in [22, 46, 22] {
+                all.extend(n.ingest(&line(at)));
+            }
+            let last = n.ingest(&line(46));
+            all.extend(last.clone());
+
+            let id = if hook_first { &agent_id } else { &tool_use_id };
+            assert_eq!(
+                subagent_ids(&all),
+                [
+                    ("subagent.progress", id.clone()),
+                    ("subagent.finished", id.clone()),
+                ],
+                "hook first: {hook_first}; one start and one finish, whatever is replayed"
+            );
+            assert_eq!(kinds(&last), ["runtime.unclassified"], "kept, not dropped");
+            assert!(last[0].raw.is_some());
+        }
+    }
+
+    #[test]
+    fn a_stop_for_an_unknown_subagent_stays_unclassified() {
+        let mut n = normalizer();
+        let events = n.hook_event(&recorded_hook("SubagentStop"));
+        assert_eq!(kinds(&events), ["runtime.unclassified"]);
+        assert!(events[0].raw.is_some(), "the payload is kept");
+    }
+
+    #[test]
+    fn a_stop_is_an_attempt_and_the_turn_ends_at_the_result_line() {
+        // Another hook can keep the model working past its own stop (research R13), so
+        // the boundary a reader can rely on is the `result` line, never this.
+        let mut n = normalizer();
+        n.ingest(&recorded_line("init"));
+        let state = n.state();
+        let events = n.hook_event(&recorded_hook("Stop"));
+        assert!(events.is_empty(), "{:?}", kinds(&events));
+        assert_eq!(n.state(), state);
+        let (_, transcript) = n.stop_attempt.clone().expect("the attempt is recorded");
+        assert_eq!(
+            transcript,
+            recorded_hook("Stop")["transcript_path"].as_str().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_hook_event_tervin_did_not_register_is_kept_unclassified() {
+        let mut n = normalizer();
+        let events = n.hook_event(&recorded_hook("SessionStart"));
+        assert_eq!(kinds(&events), ["runtime.unclassified"]);
+        assert!(events[0].raw.is_some());
+    }
+
     #[test]
     fn a_backgrounded_shell_command_is_never_reported_as_a_subagent() {
         // The fourth `task_started` in the owner's session is not a subagent at all:
@@ -3027,6 +3793,267 @@ mod tests {
             "exit_code": 1, "outcome": "error"
         }));
         assert!(n.hook_runs[0].is_tervin);
+    }
+
+    #[test]
+    fn a_tervin_hook_run_that_names_a_protocol_fault_is_an_error_diagnostic() {
+        // Tervin's own server sent a reply the client refused, or input arrived that it
+        // could not answer as its event. The hook list alone is not where anyone would
+        // see a server bug, so it is raised beside it (review-gate D1, "Loud").
+        for (event, line) in [
+            (
+                "Stop",
+                "protocol violation: Tervin answered \"Stop\" with a reply that event does not admit.",
+            ),
+            (
+                "PreToolUse",
+                "protocol error: PreToolUse arrived without a tool name and an object of tool \
+                 input, so Tervin could not answer it.",
+            ),
+        ] {
+            let mut n = normalizer();
+            let stderr = format!("{}{line}", crate::claude::hooks::HOOK_STDERR_PREFIX);
+            let events = n.ingest(&serde_json::json!({
+                "type": "system", "subtype": "hook_response",
+                "hook_name": event, "hook_event": event,
+                "output": "", "stdout": "", "stderr": stderr,
+                "exit_code": if event == "PreToolUse" { 2 } else { 1 },
+                "outcome": "error"
+            }));
+            assert!(n.hook_runs[0].is_tervin, "{event}");
+            let diagnostic = events
+                .iter()
+                .find_map(|e| match &e.payload {
+                    EventPayload::DiagnosticDetected {
+                        severity, message, ..
+                    } => Some((*severity, message.clone())),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{event}: no diagnostic in {:?}", kinds(&events)));
+            assert_eq!(diagnostic.0, Severity::Error, "{event}");
+            assert_eq!(diagnostic.1, stderr, "{event}");
+            assert!(
+                !events.iter().any(|e| e.kind() == "permission.denied"),
+                "a fault is not a refusal by anyone: {:?}",
+                kinds(&events)
+            );
+        }
+    }
+
+    /// A `UserPromptSubmit` hook that timed out under `onFailure: "block"`, recorded with
+    /// no model turn (research R14): as the user's `/bin/sleep 8`, and as a command line
+    /// carrying Tervin's hook flag.
+    fn timed_out_recording(whose: &str) -> Vec<serde_json::Value> {
+        let text = match whose {
+            "user" => include_str!(
+                "../../tests/fixtures/claude-stream/user-prompt-submit-timed-out-user.jsonl"
+            ),
+            "tervin" => include_str!(
+                "../../tests/fixtures/claude-stream/user-prompt-submit-timed-out-tervin.jsonl"
+            ),
+            other => panic!("no recording for {other}"),
+        };
+        text.lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
+    fn denial(events: &[TervinEvent]) -> Option<(String, DecisionAuthority, String)> {
+        events.iter().find_map(|e| match &e.payload {
+            EventPayload::PermissionDenied {
+                action,
+                authority,
+                reason,
+                ..
+            } => Some((
+                action.clone(),
+                *authority,
+                reason.clone().unwrap_or_default(),
+            )),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn init_plugins_are_read_into_the_session_metadata() {
+        // Every 2.1.325 session names its built-ins here (research R13, R14). Read, and
+        // nothing concluded from them: a plugin list is not evidence of an overrule.
+        let mut n = normalizer();
+        n.ingest(&recorded_line("init"));
+        assert_eq!(
+            n.plugins,
+            [
+                "cc-plugin-agents-md",
+                "cc-plugin-privacy",
+                "cc-plugin-plugin-authoring"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_hook_that_timed_out_under_block_is_a_refusal_enforced_by_claude() {
+        // The runtime blocked the prompt and says so only in this line. It was kept as
+        // unclassified, so the refusal was in the raw timeline and credited to nobody.
+        let mut n = normalizer();
+        let events: Vec<TervinEvent> = timed_out_recording("user")
+            .iter()
+            .flat_map(|line| n.ingest(line))
+            .collect();
+        let (action, authority, reason) = denial(&events).expect("a block is a refusal");
+        assert_eq!(action, "UserPromptSubmit (a hook timed out)");
+        // Claude Code enforced it, through the user's own setting: not Tervin's decision.
+        assert_eq!(authority, DecisionAuthority::ProviderNative);
+        assert_eq!(
+            reason,
+            "Claude Code blocked UserPromptSubmit: your `/bin/sleep 8` hook timed out, and \
+             onFailure is \"block\"."
+        );
+        assert!(
+            !events.iter().any(|e| matches!(
+                &e.payload,
+                EventPayload::RuntimeUnclassified { source_type } if source_type == "system/informational"
+            )),
+            "the line is classified now: {:?}",
+            kinds(&events)
+        );
+    }
+
+    #[test]
+    fn the_timed_out_hooks_failure_is_still_reported() {
+        // Nothing is suppressed: the `cancelled` run is a true report that a hook timed
+        // out, and the refusal stands beside it rather than replacing it.
+        let mut n = normalizer();
+        let events: Vec<TervinEvent> = timed_out_recording("user")
+            .iter()
+            .flat_map(|line| n.ingest(line))
+            .collect();
+        assert!(
+            events.iter().any(|e| e.kind() == "diagnostic.detected"),
+            "{:?}",
+            kinds(&events)
+        );
+        assert!(denial(&events).is_some());
+    }
+
+    #[test]
+    fn a_timed_out_tervin_hook_is_never_called_your_hook() {
+        // Every line of the recording, in order, and every sentence it produces. The
+        // `cancelled` run carries no command line and no stderr, so nothing in it says whose
+        // hook it was, and its diagnostic is kept (D9) in words that name no owner.
+        let mut n = normalizer();
+        let events: Vec<TervinEvent> = timed_out_recording("tervin")
+            .iter()
+            .flat_map(|line| n.ingest(line))
+            .collect();
+        let said: Vec<(&str, String, Option<String>)> = events
+            .iter()
+            .map(|e| {
+                let text = match &e.payload {
+                    EventPayload::DiagnosticDetected { message, .. } => Some(message.clone()),
+                    EventPayload::PermissionDenied { reason, .. } => reason.clone(),
+                    EventPayload::ThreadCompleted { result, .. } => result.clone(),
+                    _ => None,
+                };
+                (e.kind(), e.summary.clone(), text)
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (
+                    "diagnostic.detected",
+                    "A `UserPromptSubmit` hook failed (exit 1)".to_string(),
+                    Some("`UserPromptSubmit` exited 1 with no explanation.".to_string()),
+                ),
+                (
+                    "thread.started",
+                    "Session started · claude-opus-5-5".to_string(),
+                    None
+                ),
+                ("thread.state", "Understanding".to_string(), None),
+                (
+                    "permission.denied",
+                    "UserPromptSubmit blocked: a hook timed out".to_string(),
+                    Some(
+                        "Claude Code blocked UserPromptSubmit: Tervin's hook timed out, and \
+                         onFailure is \"block\"."
+                            .to_string()
+                    ),
+                ),
+                ("cost.updated", "Usage updated".to_string(), None),
+                (
+                    "thread.completed",
+                    "Completed".to_string(),
+                    Some(
+                        "UserPromptSubmit operation blocked by hook:\n[/bin/bash -c sleep 8 \
+                         --tervin-hook /run/h.sock]: timed out; blocking because onFailure is \
+                         \"block\""
+                            .to_string()
+                    ),
+                ),
+            ]
+        );
+        // And nowhere else in any payload either.
+        for event in &events {
+            let whole = serde_json::to_string(event).unwrap().to_lowercase();
+            assert!(!whole.contains("your"), "{whole}");
+        }
+        let (_, authority, _) = denial(&events).expect("a block is a refusal");
+        assert_eq!(authority, DecisionAuthority::ProviderNative);
+    }
+
+    #[test]
+    fn a_line_that_differs_from_the_recorded_format_stays_unclassified() {
+        let recorded = timed_out_recording("user")
+            .into_iter()
+            .find(|v| v["subtype"] == "informational")
+            .unwrap();
+        let near_misses: Vec<serde_json::Value> = vec![
+            {
+                let mut v = recorded.clone();
+                v["level"] = serde_json::json!("info");
+                v
+            },
+            {
+                let mut v = recorded.clone();
+                v["prevent_continuation"] = serde_json::json!(false);
+                v
+            },
+            {
+                let mut v = recorded.clone();
+                v["content"] =
+                    serde_json::json!(format!("{}\nand more", v["content"].as_str().unwrap()));
+                v
+            },
+            {
+                let mut v = recorded.clone();
+                v["prompt_submit_outcome"]["no_verdict_kind"] = serde_json::json!("hook_failed");
+                v
+            },
+            // `PreToolUse` blocks through an error tool result and writes no such line
+            // (research R14), so a line naming it is not one this recogniser has seen.
+            {
+                let mut v = recorded.clone();
+                v["content"] = serde_json::json!(
+                    "PreToolUse operation blocked by hook:\n[/bin/sleep 8]: timed out; blocking because onFailure is \"block\""
+                );
+                v.as_object_mut().unwrap().remove("prompt_submit_outcome");
+                v
+            },
+            {
+                let mut v = recorded.clone();
+                v["content"] = serde_json::json!(
+                    "UserPromptSubmit operation blocked by hook:\n[/bin/sleep 8]: exited 3"
+                );
+                v
+            },
+        ];
+        for line in near_misses {
+            let mut n = normalizer();
+            let events = n.ingest(&line);
+            assert_eq!(kinds(&events), ["runtime.unclassified"], "{line}");
+            assert!(events[0].raw.is_some(), "kept whole: {line}");
+        }
     }
 
     #[test]

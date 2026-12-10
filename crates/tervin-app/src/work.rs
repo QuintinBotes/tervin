@@ -1,0 +1,6841 @@
+//! The work model's IPC: Specs, board Tasks, launch previews, verdicts, and Runs.
+//!
+//! **A Spec is a file and a row, and the split is decision 6.** The text lives at
+//! `.tervin/specs/<slug>.md`, versioned with the code it describes and arriving with
+//! `git clone`; `block-engine`'s `spec_file.rs` reads it and may never write it. The
+//! review state, which is not in the file, lives in `tervin-work`'s SQLite board:
+//! where the Spec is in its lifecycle, what text was approved, and the resolution
+//! written against each open question. Neither half is moved into the other. This
+//! module is the only place the two meet, which is why it is here rather than in
+//! either crate: `block-engine` does not know the board exists and `tervin-work`
+//! cannot reach a file.
+//!
+//! **Spec editing classifies no risk and runs nothing.** Its six reads and three
+//! writes over a directory and a database. The one write that leaves the database is
+//! [`save_spec_text`], and it is the user editing a document in front of them and
+//! pressing Save, which is the same argument `plan_save` makes for not going through
+//! Tervin Rules: the destructive actions the rules engine exists for are the ones an
+//! *agent* takes on a user's files.
+//!
+//! ## Every path, and what bounds it
+//!
+//! The audit `commands.rs` opens with covers the commands in that file, and this
+//! module is a second file with commands in it, so it carries its own. The rule is the
+//! same: which of them check anything is not a question a reader should have to answer
+//! by reading every function body.
+//! `every_command_here_is_named_in_the_path_argument_above` fails when a command is
+//! added without a line here.
+//!
+//! **The rule is applied to the paths beside the one in question, and the first round of
+//! this module got that wrong three times.** A save checked its destination and not the
+//! temporary file next to it; a listing declined to read an oversized file and the read
+//! path then read it; a slug could not escape the specs directory and the specs
+//! directory itself could be a link out of the project. A rule applied to one path and
+//! not to the path next to it is not a rule, so the list below is by *path* rather than
+//! by command.
+//!
+//! *No command takes a path from the webview.* Every one of the six names a `SpecId`
+//! and nothing else, so there is no path parameter to traverse with:
+//!
+//! - [`spec_list`] takes nothing. It reads `<project>/.tervin/specs/`, composed here
+//!   from `AppState::project_root` and two constants, and is the only route in this
+//!   module that discovers anything.
+//! - [`spec_read`], [`spec_approve`], [`spec_resolve_question`] and [`spec_validate`]
+//!   take an id, look the row up in the board, and read the file its stored slug names.
+//! - [`spec_save`] takes an id and the text.
+//!
+//! [`launch_preview`] fetches Git remotes and records a host-owned preview.
+//! [`task_launch`] consumes it, checks out its pinned SHA below the host worktrees
+//! directory, and starts the selected runtime. Neither takes a filesystem path
+//! from the webview; both scope the Task through [`task_row`].
+//!
+//! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
+//! board's `verdicts` and `gate_requests`, scoped to the open project's key as the `task_*`
+//! commands are; it returns no text read from a row.
+//! [`isolation_probe`] asks docker what it has (spec 008): `Read` starts no container,
+//! and `CheckImage` names a profile by id, which must be one of the loaded profiles, and
+//! starts the short version read and observation containers, each bounded and removed.
+//! [`isolation_defaults_save`] writes this project's table in `config_dir()/isolation.toml`
+//! and nothing else. Each takes extra mounts as data and runs nothing on them; the project is
+//! `project_key` of the root `AppState` holds, never one the webview names.
+//!
+//! [`gate_list`] reads this project's review Tasks and their Pr gates. [`gate_answer`]
+//! and [`task_verdict`] scope that same identity before deciding anything. An approval
+//! squashes into the project's current checkout, validates the stored worktree against
+//! Git's own listing, and cleans up only after the merge and decision have landed.
+//! They accept no filesystem path. The verdict table records the human decision;
+//! ruling AF deliberately adds nothing to the sealed command ledger.
+//!
+//! [`run_list`], [`run_trace`] and [`run_trace_markdown`] read the machine's ledger,
+//! like `ledger_recent`; their ids and optional Task/Spec filters are SQL values, never
+//! paths. Pages contain at most 200 Runs and a trace reads at most 1000 Thread event
+//! rows, stating the bound and undecodable count. No spill file, raw payload pointer,
+//! parent Run or mutable board row is followed. Markdown is returned to the window
+//! for an explicit clipboard copy, not sent to MCP or ctl.
+//!
+//! [`pr_compose`] takes a Task id, never a path. It reads that Task's row, its Spec through
+//! [`spec_file`] as the Spec reads do, its newest Run's trace under the bounds above and the
+//! project's remote URL, and returns a draft to the window. Nothing is sent anywhere.
+//!
+//! [`pr_status`], [`pr_create`], [`pr_check_log`] and [`pr_merge`] take a Task id, never a
+//! path, and run the person's own `gh` through `pull_request.rs`, which opens the audit of
+//! what each sends and what it refuses.
+//!
+//! *The other `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
+//! [`task_list`], [`task_create`], [`task_update`] and [`task_move`],
+//! [`task_delete`], [`task_criteria_set`] and [`plan_gate_approve`] are reads and writes
+//! over the board's database and nothing else, which is why they are one line here rather
+//! than eight. What bounds them instead is the project scope below: the id they take
+//! names a row, and a row on another project's board is not found.
+//! [`task_archive`] also retires a rejected Task's registered Git checkout without
+//! forcing worktree removal or branch deletion; uncommitted work remains on disk.
+//!
+//! *The three `role_*` commands take no path and open no file either.* [`role_list`],
+//! [`role_save`] and [`role_delete`] are reads and writes over the board's `roles` table.
+//! What bounds them is the same project scope: [`role_save`] reads the row it is about to
+//! overwrite through `Store::role`, which is scoped, so a Role belonging to another
+//! project is not found rather than adopted, and [`role_delete`] is scoped inside the
+//! store's own `DELETE`. What they check beyond that is input the form can get wrong: a
+//! name, a colour and a glyph. See the Role section below.
+//!
+//! *The two `board_rule_*` commands take no path and open no file.* [`board_rule_list`]
+//! and [`board_rule_save`] read and write the board's `board_rules` table, scoped to the
+//! project key of the root `AppState` holds, never one the webview names; the draft
+//! refuses any field it does not name, so a window cannot set a trip, a time or a project.
+//!
+//! *The slug*, on every route including the read ones, goes through [`spec_file`],
+//! which checks it component by component rather than by canonicalising: a Spec saved
+//! for the first time names a file that does not exist, and `confined_to_project`
+//! needs one that does. The check is on the read routes as well as the write one,
+//! because a row written by something other than a listing is the case it exists for.
+//!
+//! *The directory*, on every route that reads, goes through [`held_specs`], which opens
+//! the resolved project root and then `.tervin` and `specs` below it, each by descriptor
+//! with no link followed, and holds the last. A cloned repository can make either a link
+//! to anywhere on the disk, and a slug that cannot escape a directory buys nothing if the
+//! directory is the escape; held, a name swapped afterwards moves a name and not the
+//! directory read from (#245). Missing is not a failure: a project with no
+//! `.tervin/specs` has no Specs. The save
+//! does not use it: it reaches and makes the directory through the notebook's walk,
+//! `commands::tervin_directory_inside_after`, one name at a time below a directory it
+//! holds, because a check by path and a `mkdir` by path are two looks at a name that a
+//! rename can change between them.
+//!
+//! *The file itself*, on every route, goes through [`read_snapshot`], which is ruling
+//! R19: opened relative to the held directory refusing a link and without blocking, a
+//! regular-file check and the `MAX_MEMBER_BYTES` bound on the opened file's own `fstat`,
+//! and then **one** read, itself stopped one byte past the bound so a file that grows is
+//! refused rather than read to its end (#245). Every field a caller gets is derived from that one snapshot, the
+//! parsed sections and the editor's text alike, because two reads of a file somebody is
+//! editing are two documents and an approval bound to one of them is bound to nothing.
+//!
+//! *The temporary file* a save writes through has two defences and they are separated
+//! so that each can be exercised. [`temp_path`] mints a name carrying a fresh uuid, so a
+//! planted link is never the path a save touches and two windows never race on one name;
+//! `commands::replace_beside` creates it with `O_CREAT | O_EXCL | O_NOFOLLOW` relative to
+//! the directory it holds, which refuses an existing name, a symlink included, whatever
+//! chose it. The second is the guarantee and the first is a convenience, because a
+//! property of a *name* holds only while the name stays unguessable. They were one
+//! function until fix round 2, and the cost of that was measured: the exclusive create
+//! could be removed and the whole crate stayed green, because the only test aimed at the
+//! hole aims at a name the uuid means the save never touches. The Spec save had its own
+//! `replace_file` until spec 037's T034, which checked and wrote by path; it writes the
+//! way the other three saves of project text do now. The destination is checked whether
+//! or not it exists, which the first round did not: the check was an `if let Ok(meta)`,
+//! so a missing path skipped it entirely, and a missing path is exactly what a first save
+//! is aimed at.
+//!
+//! *Bounds on a directory somebody else wrote.* `.tervin/` arrives with `git clone`, so
+//! the specs directory is untrusted input in exactly the sense ARCHITECTURE.md's
+//! `.tervin/` section means. [`spec_list`] reuses `workspace_dir`'s own two numbers
+//! rather than inventing a second pair: at most `MAX_MEMBERS` files, and
+//! `MAX_MEMBER_BYTES` per file.
+//!
+//! **The listing says when it was cut short.** A file left out of a list looks exactly
+//! like a file that is not there, and a Spec silently missing from the surface is the
+//! honesty rule broken in the quietest available way. So a file too large to read is
+//! listed with the reason, and a directory holding more than the cap sets
+//! [`SpecSummary::listing_truncated`] on every row it did return. The flag is the same
+//! fact repeated rather than a field on a wrapper, because `spec_list` answers with a
+//! list; the surface reads it off the first row and draws one sentence.
+//!
+//! *Consent is not asked here, and the `.tervin/` section says why.* The gate is on
+//! submission: `workflow_plan` and `notebook_plan` refuse until consent is on record
+//! because they turn a committed file into command lines a shell will run. Reading a
+//! document is not that, and neither is saving one, which is the same line
+//! `notebook_save` sits on.
+//!
+//! ## What identifies a Spec, which is ruling R16
+//!
+//! **The project root and the slug together, and never the id in the frontmatter.**
+//! `paths::board_db()` is one file for the whole machine. A row found by slug alone made
+//! two projects that each hold a `design.md` into one Spec: reviewing one gave the other
+//! its identity and its approval, approving one promoted the other's Tasks, and saving
+//! one wrote the other's row. Every Spec file operation is scoped by the project root,
+//! and `tervin-work`'s Spec listing requires that root as well.
+//!
+//! The frontmatter id is not the key either, and that is the same ruling from the other
+//! side: it is the file's claim about itself, so a file a stranger wrote would otherwise
+//! name a row in your database, and a copy of a spec file keeping its frontmatter took
+//! over the original's review state on the next listing. It is stored as `declared_id`
+//! and reported: two files in one project claiming one id is a fact about the repository,
+//! and the honest answer is to say so on both rows rather than to pick a winner.
+//!
+//! Host operations by id compare the row's root with the canonical current root before
+//! any file or question access. Spec operations also hold the board's persistent lock
+//! sidecar across reads, invalidation, replacement, approval and promotion. Separate
+//! hosts share it; SQLite commits remain separate so a crash cannot restore an approval
+//! after file replacement. The lock lives beside the board, not in the project, and is
+//! never unlinked. See [`spec_operation`].
+//!
+//! ## A Task is scoped the same way, and by its own column
+//!
+//! **Every `task_*` command is scoped by the project root, and the scope is read off the
+//! Task rather than off its Spec.** `Task::project_root` is a column in `tervin-work` for
+//! that reason, added in phase 3 task 7, and the alternative was considered and does not
+//! work: a Task's Spec cannot carry the scope, because the two kinds of Task that have no
+//! Spec are the one a person files directly (decision 25 gives it a status of its own) and
+//! the one a deleted Spec leaves behind, since `tasks.spec_id` is `ON DELETE SET NULL`
+//! precisely so that deleting a Spec keeps the work done under it. A board scoped through
+//! the Spec draws neither, which is rows kept and unreachable. The column also makes the
+//! key usable: `<PREFIX>-<n>` takes its prefix from the repository's own name, so two
+//! checkouts whose directories start alike both want `TERV-1`.
+//!
+//! [`task_row`] is the one door. It reads the row, compares its `project_root` to the
+//! open project's key, and answers "there is no Task <id> on this project's board" for a
+//! row belonging to another project as well as for one that does not exist. One sentence
+//! for both, because both are true and because the difference is a fact about somebody
+//! else's board.
+//!
+//! ## A Role is scoped the same way, and three of its columns are the host's
+//!
+//! **A Role belongs to one project**, which is ruling R11 reaching the third board noun
+//! and is what `roles.project_root` was added for at schema 5: the board's file is one
+//! per machine, so without the column a `TESTER` written for one repository is offered at
+//! every launch in every other, and two projects cannot each have a `Reviewer`. The
+//! webview never names the root. It is read from `AppState` here exactly as the `task_*`
+//! commands read it, so the only project a window can write a Role into is the one it is
+//! open on.
+//!
+//! **A Role written before that column carries the empty root**, is listed in every
+//! project, and is bound to one by being saved. That is the store's decision and this
+//! module is the route that acts on it: [`role_save`] always writes the open project's
+//! root, so editing such a Role in this window is what adopts it. Until somebody does,
+//! it is offered everywhere, which is exactly the reach it had before the column existed.
+//!
+//! **`project_root`, `created_at` and `updated_at` are not on [`RoleDraft`]** and each is
+//! absent for its own reason. The root is half of what identifies the row. `created_at`
+//! is when the Role was created, and a form that rebuilt a `Role` with a fresh timestamp
+//! would move it forward on every edit — the store's upsert no longer overwrites it, and
+//! this is the other half of that fix: the value written back is the one read out.
+//! `updated_at` is now, and a caller able to name it could record an edit as having
+//! happened yesterday.
+//!
+//! **A glyph is required of a new Role and never removed from one that has one.**
+//! [`checked_glyph`] is the whole of that rule and carries the argument.
+//!
+//! ## What decides a new Task's status, which is R5 and decision 25
+//!
+//! Never the caller. [`status_for`] is the one place it is decided and it reads the Spec:
+//! `ready_for_agent` under a Spec somebody approved, `backlog` under one nobody has, and
+//! `ready_for_agent` for a Task with no Spec at all, which is a Task nobody is waiting on
+//! a review for. A `status` field on [`TaskDraft`] would let the webview file a card
+//! straight into `in_progress` under an unapproved Spec, which is the thing the gate
+//! exists to stop.
+//!
+//! ## A file with no row is adopted, and that is a write on a read
+//!
+//! [`spec_list`] files a `Draft` row for a spec file the board has never seen. It is
+//! worth stating plainly because a listing that writes is surprising. The alternative is
+//! a summary with no `SpecStatus` at all, and then every command that names a Spec would
+//! have to carry a second arm for a Spec that has no identity yet. `Draft` is not a
+//! guess: it is "being written, not yet asked to be reviewed", which is the true state of
+//! a file nobody in this database has reviewed.
+//!
+//! **Adoption creates and never overwrites.** `Store::adopt_spec` is one transaction
+//! that inserts or does nothing and then reads back whichever row is there, so two
+//! windows opening one project cannot both decide the row is absent, and a listing can
+//! never write `Draft` over an approval. The one field a listing does keep in step with
+//! the file is `declared_id`, which decides nothing and is the input to the duplicate
+//! report; the status, the approval and the approved digest are what somebody decided
+//! and a listing does not touch them.
+//!
+//! The row's id is minted here and is **not** written back into the file: section 8.2
+//! says the file is written only by `spec_save` on an explicit Save, and a listing that
+//! edited somebody's committed document would be exactly the write this module's other
+//! half refuses.
+//!
+//! ## An approval names a document, which is ruling R17
+//!
+//! [`spec_approve`] takes the digest of the text the surface displayed. The host reads
+//! one bounded snapshot, hashes it, and refuses a mismatch with a sentence saying the
+//! file changed since it was read. Without that, an edit landing between the surface
+//! drawing the Spec and the reader pressing Approve was approved unseen and every Task
+//! under the Spec was promoted on it, which is the honesty rule in its plainest form:
+//! approving a document you were not shown is the interface claiming a certainty the
+//! user never gave it.
+//!
+//! The digest is `block_engine::run::spec_hash`, which is the function `runs.spec_hash`
+//! is computed with, so a Run and an approval can be said to be about one document
+//! rather than about one row. Two hash functions for one concept is the drift the
+//! one-list rule exists to prevent.
+//!
+//! ## A save invalidates before it replaces, which is ruling R18
+//!
+//! The rename that replaces a spec file commits before any database write could, so a
+//! database error or a process killed between the two left a replacement document on
+//! disk under a row still reading `Approved` with the previous text's digest in it, and
+//! the error neither restored the file nor invalidated the approval.
+//!
+//! So the order is: take the approval off durably, replace the file, then record the
+//! metadata the new text implies. A process that dies at any point leaves a Spec that is
+//! not approved beside a file that is either the old one or the new one, and no
+//! combination of those is a claim about a document nobody agreed to. A retry tells the
+//! interrupted state from a save that never happened by the pair `status` and
+//! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
+//! was interrupted leaves `Clarifying` with none.
+use crate::commands::{blocking, CommandError, Result};
+use crate::pull_request::{
+    CreateDraft, Created, Gh, MergeShown, Merged, PullRequestView, PullRequests,
+};
+use crate::state::AppState;
+use block_engine::run::Gate;
+use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::State;
+use tervin_core::{ThreadId, Timestamp, ToolKind, Verdict};
+use tervin_work::{
+    Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
+    MoveActor, NewCard, PullRequestState, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion,
+    SpecStatus, Store as Board, Task, TaskEdit, TaskFilter, TaskId, TaskStatus, VerdictCounts,
+};
+
+/// The directory a Spec's file lives in, under the project's `.tervin/`.
+///
+/// Beside `workspace_dir::Member`'s five locations rather than one of them, for the
+/// reason `spec_file.rs` opens with: a Spec is board vocabulary and not a workflow, a
+/// notebook, saved commands or a layout.
+const SPECS_DIR: &str = "specs";
+
+/// The extension a spec file has, and the only one this module lists.
+///
+/// A directory under somebody else's control holds whatever they put there, and a
+/// `.png` read as markdown would be a screenful of bytes in a surface. The parser
+/// itself has no opinion on the name; the discovery is where the question belongs.
+const SPEC_EXTENSION: &str = "md";
+
+/// What a save's temporary file is called, after the slug and a fresh uuid.
+///
+/// Deliberately not `md`, so a temporary file that survived a crash is not listed as a
+/// Spec by the next launch.
+const TEMP_EXTENSION: &str = "tervin-tmp";
+
+/// How long a slug may be.
+///
+/// A slug is a file name a person types, and this is far past any of them and far
+/// short of a path a filesystem would refuse outright. The bound exists because "it is
+/// checked character by character" is not a bound on length.
+const MAX_SLUG: usize = 100;
+
+/// A board-wide gate also covers adoption, before a Spec has an id. Its file lives
+/// beside the canonical database, never in a cloned project. Never unlink it: a
+/// replacement inode would let two hosts each believe they held the same lock.
+/// SQLite writes still commit separately so a crash cannot undo invalidation after
+/// a file replacement. External editors do not participate in this host protocol.
+struct SpecOperation {
+    _file: Option<std::fs::File>,
+    _memory: Option<parking_lot::MutexGuard<'static, ()>>,
+}
+
+fn spec_operation(board: &Board) -> Result<SpecOperation> {
+    let Some(path) = board.path() else {
+        // In-memory boards cannot be shared across processes. This conservative
+        // gate also avoids retaining one registry entry for every temporary board.
+        static MEMORY: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        return Ok(SpecOperation {
+            _file: None,
+            _memory: Some(MEMORY.lock()),
+        });
+    };
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut name = path.canonicalize()?.into_os_string();
+        name.push(".spec-lock");
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            // The sidecar contains no data, but must never follow a planted link.
+            .custom_flags(libc::O_NOFOLLOW)
+            .mode(0o600)
+            .open(PathBuf::from(name))?;
+        if !file.metadata()?.is_file() {
+            return Err(CommandError::new(
+                "spec_lock",
+                "The board's Spec lock is not a regular file.",
+            ));
+        }
+        #[cfg(test)]
+        {
+            // Report actual contention so race regressions need no sleeps or guesses
+            // about whether the other worker has reached its lock yet.
+            // SAFETY: the live file owns the fd for the duration of this probe.
+            let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if result != 0
+                && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+            {
+                tests::spec_checkpoint(tests::SpecPoint::Contended);
+            }
+        }
+        loop {
+            // SAFETY: the open file owns this fd until the guard is dropped. flock
+            // releases on close, including when the host process is killed.
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0 {
+                return Ok(SpecOperation {
+                    _file: Some(file),
+                    _memory: None,
+                });
+            }
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(CommandError::new("spec_lock", error));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Err(CommandError::new(
+            "spec_lock",
+            "Spec file operations need the Unix host's process lock on this build.",
+        ))
+    }
+}
+
+/// One Spec, as a row in the list.
+///
+/// Every count here is a count of something read from the file rather than of
+/// something the board decided: the open questions are the ones with no resolution,
+/// the criteria are the checklist items, and `unparsed_lines` is how many lines this
+/// build could not classify. `criteria_met` has a denominator and it is the only one
+/// in this module, because the criteria somebody wrote are the criteria.
+#[derive(Debug, Clone, Serialize)]
+pub struct SpecSummary {
+    /// The board's own id for this Spec, minted when the row was filed.
+    ///
+    /// Not the id in the file's frontmatter, which is [`SpecSummary::declared_id`] and
+    /// is the file's claim about itself: ruling R16.
+    pub id: SpecId,
+    /// The project this Spec belongs to, as the key the board is scoped by.
+    pub project_root: String,
+    /// The `<slug>` of the file, which is how the Spec is found on disk.
+    pub slug: String,
+    /// The id the file's frontmatter claims, where it claims one. Reported, never used
+    /// to find anything.
+    pub declared_id: Option<SpecId>,
+    pub title: String,
+    pub status: SpecStatus,
+    /// The file's path as text, for the provenance line. Absolute, because that is
+    /// what a reader copies and pastes into an editor.
+    pub path: String,
+    pub repos: Vec<String>,
+    pub execution_mode: ExecutionMode,
+    pub skill_profile: Option<String>,
+    pub open_questions: usize,
+    pub criteria_total: usize,
+    pub criteria_met: usize,
+    /// How many lines of the file this build could not place in a section.
+    pub unparsed_lines: usize,
+    /// Why this file could not be read or its header could not be parsed, where
+    /// either is true. `None` is "nothing went wrong", never "nothing was checked".
+    pub problem: Option<String>,
+    /// Whether the directory held more spec files than [`MAX_MEMBERS`].
+    ///
+    /// The same value on every row, deliberately: see the note in the module header.
+    pub listing_truncated: bool,
+    /// The digest of the snapshot this summary was built from, or `None` where there
+    /// was no snapshot to hash.
+    ///
+    /// What [`spec_approve`] is given back: an approval names the text that was shown,
+    /// and this is how the surface says which text that was. `block_engine::run::spec_hash`,
+    /// which is the function `runs.spec_hash` is computed with.
+    pub hash: Option<String>,
+    /// The digest that was approved, where an approval is current.
+    ///
+    /// Beside `hash` rather than instead of it, because the interesting case is the two
+    /// differing: a Spec approved and then edited on disk is still `Approved` and is no
+    /// longer the document anybody approved, and only a surface holding both can say so.
+    pub approved_hash: Option<String>,
+    pub updated_at: Timestamp,
+    pub approved_at: Option<Timestamp>,
+}
+
+/// One acceptance criterion, as the checklist item the file holds.
+#[derive(Debug, Clone, Serialize)]
+pub struct SpecCriterion {
+    pub text: String,
+    pub met: bool,
+    /// The test the item named, where it named one.
+    pub test_name: Option<String>,
+}
+
+/// One open question, joined to the resolution the board holds for it.
+///
+/// `id` is the board's row id and not an index into the file, because
+/// `spec_resolve_question` names one question and an index moves when somebody adds a
+/// question above it.
+#[derive(Debug, Clone, Serialize)]
+pub struct SpecQuestionView {
+    pub id: String,
+    pub text: String,
+    /// From the board where somebody answered it here, else from the file's own
+    /// `resolution:` line. The file wins nothing and loses nothing: it is read first
+    /// when the row has no answer, so a question resolved in the document is resolved.
+    pub resolution: Option<String>,
+    pub resolved_at: Option<Timestamp>,
+}
+
+/// A Spec in full: the row, the file, and what the two say together.
+#[derive(Debug, Clone, Serialize)]
+pub struct SpecDetail {
+    pub summary: SpecSummary,
+    /// The file exactly as it is on disk, which is what the editor edits. Empty where
+    /// the file could not be read, with `read_problem` saying why.
+    pub text: String,
+    pub requirements: String,
+    pub criteria: Vec<SpecCriterion>,
+    pub questions: Vec<SpecQuestionView>,
+    pub constraints: String,
+    pub decisions: String,
+    /// Every line this build could not classify, verbatim and in the file's order.
+    ///
+    /// Section 6's clause for this surface: unparsed lines are shown raw. Dropping
+    /// them would make the surface quietly incomplete about somebody's own document.
+    pub raw: Vec<String>,
+    pub read_problem: Option<String>,
+    pub frontmatter_problem: Option<String>,
+    pub findings: Vec<Finding>,
+    /// How many Tasks the board holds under this Spec.
+    ///
+    /// A count and not the rows. A card is drawn on the Board, and a second rendering
+    /// of one here would be a second list: the surface says how many there are and
+    /// names where they are. Zero is the ordinary answer in this phase, because nothing
+    /// in task 6 creates a Task at all, and the surface draws that as an absence with
+    /// the sentence naming what fills it rather than as a control that does nothing.
+    pub task_count: usize,
+}
+
+/// Something validation found, and whether it stands between this Spec and approval.
+///
+/// `blocks_approval` is a field rather than a severity word with a rule attached,
+/// because the two questions have different answers: a Spec with no acceptance
+/// criteria is worth saying out loud and does not stop anybody approving it, and an
+/// unresolved question does stop them. A reader of one field cannot mistake which is
+/// which.
+#[derive(Debug, Clone, Serialize)]
+pub struct Finding {
+    /// A short stable word the surface can group on: `frontmatter`, `section`,
+    /// `question`, `file`, `identity`.
+    pub kind: String,
+    pub message: String,
+    pub blocks_approval: bool,
+}
+
+/// What `spec_approve` did, or why it did nothing.
+///
+/// Not an error for the refusal, because "this Spec has an open question" is an answer
+/// the surface draws rather than a failure it reports: the reader is looking at the
+/// question and can resolve it without leaving the screen.
+#[derive(Debug, Clone, Serialize)]
+pub struct ApprovalResult {
+    pub approved: bool,
+    /// Why not, in the words the surface shows. `None` when it was approved.
+    pub refused_because: Option<String>,
+    /// How many Tasks moved out of `backlog` into `ready_for_agent`, per decision 25.
+    pub promoted: usize,
+    /// The Spec as it stands after the attempt, approved or not.
+    pub spec: SpecDetail,
+}
+
+/// A card: the Task, and what it is judged by.
+///
+/// **A departure from the plan's `task_list(filter) -> Vec<Task>`, and the reason is the
+/// bar.** Decision 8 draws a card's progress as criteria met over criteria written, and
+/// no criteria means no bar, so a board that had only the Tasks would have to ask for
+/// every card's criteria one at a time: a hundred cards is a hundred IPC calls on every
+/// open of the surface that opens at launch. The criteria come with the card instead.
+///
+/// The rows themselves rather than a fraction, because the card shows the bar and the
+/// expansion shows the criteria, and two counts and a list would be three renderings of
+/// one thing. `met_at` is the timestamp the model keeps, so "how many are met" is a
+/// filter on this and never a number this struct decided.
+///
+/// **Nothing here says which moves are legal**, and that is the point of task 7 rather
+/// than an omission: the transition table is mirrored in `ui/src/lib/board.ts`, so a drag
+/// decides what it may do without asking the host, and a `legal_targets` field would be a
+/// third copy of the table that the mirror's own test does not read.
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskCard {
+    pub task: Task,
+    /// Every criterion, in the order they were written.
+    pub criteria: Vec<Criterion>,
+}
+
+/// Which cards a listing is asking for.
+///
+/// The project is **not** a field. It is the open project, read from `AppState`, and a
+/// webview that could name one would be a webview that could read another project's
+/// board: see the scope section of this module's header.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskQuery {
+    /// Only cards filed under this Spec.
+    #[serde(default)]
+    pub spec_id: Option<String>,
+    /// Only cards in one of these statuses. Empty is every status.
+    #[serde(default)]
+    pub statuses: Vec<TaskStatus>,
+    /// Whether archived cards are included. `false` is what the board wants.
+    #[serde(default)]
+    pub include_archived: bool,
+}
+
+/// What a new card is filed with.
+///
+/// **No `status` and no `key`.** The status is decided by [`status_for`] from the Spec,
+/// which is ruling R5 and decision 25; the key is minted by [`next_key`] from the project.
+/// Both were fields on the first draft of this struct and both are the same mistake: a
+/// caller that can choose either can put a card into `in_progress` under a Spec nobody
+/// approved, or give two cards on one board the same name.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskDraft {
+    /// The Spec this Task is filed under, where it has one.
+    #[serde(default)]
+    pub spec_id: Option<String>,
+    pub title: String,
+    /// What the Task asks for, in full. The launch prompt is composed from it.
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub role_id: Option<String>,
+    /// How many agents a launch under this Task runs with. The Spec's own mode where the
+    /// draft names none and the Spec is known, and `single_agent` otherwise.
+    #[serde(default)]
+    pub execution_mode: Option<ExecutionMode>,
+    #[serde(default)]
+    pub isolation: Option<Isolation>,
+}
+
+/// What an edit may change about a card.
+///
+/// Every field is `None` for "leave it alone". Four things a Task carries are deliberately
+/// absent and each for its own reason: `status` belongs to [`task_move`], which is what
+/// writes a transition row; `project_root` is half of what identifies the row;
+/// `branch`, `worktree`, `port` and `thread_id` are written by a launch and are a record
+/// of what happened rather than a setting; and `spec_id` is absent because moving a Task
+/// between Specs can move it between projects, and the two roots would then disagree.
+///
+/// **A Role can be set here and not cleared**, which is a real limitation rather than an
+/// oversight. `Some(None)` and absent are the same value to `serde` without a
+/// `deserialize_with` of their own, and nothing in this phase draws a control that
+/// removes a Role, so the second spelling would be a field with no caller.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskPatch {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub role_id: Option<String>,
+    #[serde(default)]
+    pub execution_mode: Option<ExecutionMode>,
+    #[serde(default)]
+    pub isolation: Option<Isolation>,
+}
+
+/// One acceptance criterion as the caller states it.
+///
+/// `id` is carried so a re-parse of the Spec's checklist keeps what has already been met:
+/// [`Store::set_criteria`](tervin_work::Store::set_criteria) replaces the list wholesale,
+/// and a criterion whose id comes back keeps the moment it was met rather than being met
+/// again now.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CriterionDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub text: String,
+    /// The test that proves it, where the checklist item named one.
+    #[serde(default)]
+    pub test_name: Option<String>,
+    /// Whether it is met. The *moment* is the board's and is never taken from the caller:
+    /// a criterion already met keeps the timestamp it was met at.
+    #[serde(default)]
+    pub met: bool,
+}
+
+/// One of this project's Roles, and what deleting it would cost.
+///
+/// **The count is a prediction and is labelled as one everywhere it is drawn.** It is
+/// `Store::tasks_using_role` read at the moment of the listing, which is the question the
+/// confirmation sentence has to answer *before* anything happens; what a delete actually
+/// unassigned comes back from [`role_delete`], counted inside the transaction that did it.
+/// The store split those two methods for exactly this reason and this view keeps the
+/// split: reporting the first as the second is a prediction dressed as an observation, and
+/// a board that changed in between would make it a wrong one.
+#[derive(Debug, Clone, Serialize)]
+pub struct RoleView {
+    pub role: Role,
+    /// How many Tasks held this Role when the listing was read.
+    pub usage: RoleUsageView,
+}
+
+/// How many Tasks hold one Role, split by whether they are still on the board.
+///
+/// `tervin_work::RoleUsage` with `Serialize` on it. The store's own type deliberately
+/// derives none — it is a count, not a wire shape — and adding a `serde` attribute to
+/// another crate's struct to save nine lines here would make this module's wire format
+/// that crate's problem.
+///
+/// **The split survives the crossing**, which is the whole of why it is two numbers:
+/// `task_archive` leaves `role_id` intact and the board's listing hides archived cards, so
+/// one total would let this interface say "51 Tasks" about a board showing one, and send
+/// somebody looking for fifty cards that are not there.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct RoleUsageView {
+    /// Tasks still on the board.
+    pub live: u32,
+    /// Tasks that have been archived and keep their Role.
+    pub archived: u32,
+}
+
+impl From<tervin_work::RoleUsage> for RoleUsageView {
+    fn from(usage: tervin_work::RoleUsage) -> Self {
+        Self {
+            live: usage.live,
+            archived: usage.archived,
+        }
+    }
+}
+
+/// What the webview may say about a Role.
+///
+/// **No `id` means a Role that does not exist yet**, and the host mints one. An `id` is an
+/// edit, and the row it names is read before it is written: that read is the project scope
+/// check, and it is also where `created_at` comes from.
+///
+/// See this module's header for the three columns that are absent and why each is the
+/// host's rather than the caller's.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleDraft {
+    /// The Role being edited, or absent for one that does not exist yet.
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    /// The accent, as a hex colour. Checked here: see [`checked_colour`].
+    pub colour: String,
+    /// Which of the design's five tiles this Role is drawn with.
+    ///
+    /// `Option` because a Role written before schema 5 has none and must stay saveable
+    /// without one being invented for it. What may arrive here is [`checked_glyph`]'s
+    /// decision, not this type's.
+    #[serde(default)]
+    pub glyph: Option<RoleGlyph>,
+    pub default_mode: ExecutionMode,
+    /// What the Role would be told at launch, stored verbatim.
+    ///
+    /// **Round-tripped and composed into nothing in this build**, which is ruling R14.
+    /// `launch_prompt` writes "Role path: unavailable (roles are stored in the board
+    /// database)" and `LaunchRole` does not carry this field, so the editor that writes it
+    /// says beside the box that a launch does not yet read it. Saving the text and
+    /// admitting that is the honest half; an editable box that silently changes nothing is
+    /// the fake parity the design rules reject by name.
+    #[serde(default)]
+    pub instructions: String,
+    /// When this Role hands off, and to whom. Read by the launch preview's pattern
+    /// sentence and by nothing that acts: no handoff is proposed or launched from them.
+    #[serde(default)]
+    pub handoff_rules: Vec<String>,
+    /// What this Role's Thread may spawn beneath it. Text, for the model's reason.
+    #[serde(default)]
+    pub subagent_policy: String,
+    /// The kinds of action this Role's Thread may take, as the six words (spec 012, IPC B5).
+    /// Words rather than `ToolKind`, so a word outside the six is refused by name rather
+    /// than as a payload that did not parse. Stored and shown, and not enforced: the check
+    /// that would hold them was deferred (spec 012, plan.md D17).
+    pub tools: Vec<String>,
+}
+
+/// One Task a plan proposed.
+///
+/// A title, a body and the Role the person chose for the row. Criteria are named in section
+/// 7's description of the plan gate and are carried by no event in this tree, so a field for
+/// them would be one nothing fills: [`task_criteria_set`] writes criteria once the card
+/// exists.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposedTask {
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    /// The Role chosen on this row in the Specs view (spec 012, IPC B1), or none. Checked
+    /// inside the filing's transaction, and applied only by a new filing: a replay hands
+    /// back the cards as they stand and applies no Role.
+    #[serde(default)]
+    pub role_id: Option<String>,
+}
+
+/// What approving a plan filed.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlanGateResult {
+    /// The cards that were filed, in the order they were proposed.
+    pub created: Vec<TaskCard>,
+    /// The status every one of them was created in.
+    ///
+    /// A field rather than something read off the first card, because it is the answer
+    /// the surface says out loud and it is an answer about the Spec: `ready_for_agent`
+    /// under one somebody approved, `backlog` under one nobody has.
+    pub status: TaskStatus,
+    /// Whether this plan had already been approved, and these are the cards it filed.
+    ///
+    /// **An answer rather than an error**, which is the honest reading of a double click:
+    /// the plan is filed, these are its cards, and nothing was filed twice. The surface
+    /// says so rather than reporting a failure for an action that had already succeeded.
+    pub replayed: bool,
+}
+
+/// The Runs list is over the machine's ledger, like `ledger_recent`, not the current
+/// project's mutable board. Task and Spec attribution are sealed values, never joins.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RunFilter {
+    pub task_id: Option<TaskId>,
+    pub spec_hash: Option<String>,
+    pub limit: u32,
+    /// Exclusive ledger sequence, encoded as decimal text so it is not a JS float.
+    pub cursor: Option<String>,
+}
+
+/// Observations assembled by identity. Neither the Block nor the Thread events are
+/// sealed by the Run's hash; only the Run row is. No parent or time-window inference.
+#[derive(Debug, Clone, Serialize)]
+pub struct Trace {
+    pub run: block_engine::run::SealedRun,
+    pub block: Option<block_engine::model::Block>,
+    pub events: Vec<tervin_core::TervinEvent>,
+    /// SQL rows inspected, including rows this build could not decode.
+    pub event_rows_read: usize,
+    pub event_limit: usize,
+    pub event_limit_reached: bool,
+    /// Row existence, not whether this build can decode the Thread's metadata.
+    pub thread_present: bool,
+}
+
+// One history-sized page bounds assembly and rendering. This is a read ceiling, never
+// a claim that the Thread ended here; both renderings state when it is reached.
+const TRACE_EVENT_LIMIT: usize = 1000;
+
+pub fn list_runs(
+    store: &block_engine::Store,
+    filter: &RunFilter,
+) -> Result<Vec<block_engine::run::SealedRun>> {
+    // The list fits one ledger-sized page. Rejecting a bad bound keeps an accidental
+    // zero or enormous value from quietly changing the caller's intended query.
+    if !(1..=200).contains(&filter.limit) {
+        return Err(CommandError::new(
+            "invalid_run_filter",
+            "A Runs page must request between 1 and 200 rows.",
+        ));
+    }
+    let before = filter
+        .cursor
+        .as_deref()
+        .map(|cursor| {
+            cursor
+                .parse::<i64>()
+                .ok()
+                .filter(|value| *value > 0 && value.to_string() == cursor)
+                .ok_or_else(|| {
+                    CommandError::new(
+                        "invalid_run_filter",
+                        "A Runs cursor must be a positive ledger sequence in decimal text.",
+                    )
+                })
+        })
+        .transpose()?;
+    store
+        .list_runs(
+            filter.task_id.as_ref(),
+            filter.spec_hash.as_deref(),
+            filter.limit,
+            before,
+        )
+        .map_err(CommandError::from)
+}
+
+pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> Result<Trace> {
+    let run = store.get_run(id)?.ok_or_else(|| {
+        CommandError::new("no_such_run", format!("There is no recorded Run {id}."))
+    })?;
+    // `run_from_row` is the ledger's one reader. Normalizing even an empty optional
+    // field here changes the canonical bytes while retaining the old seal.
+    let block = run
+        .run
+        .block_id
+        .as_ref()
+        .map(|id| store.get_block(id))
+        .transpose()?
+        .flatten();
+    let (events, event_rows_read, thread_present) = match run.run.thread_id.as_ref() {
+        Some(thread) => {
+            let (events, read) = store.thread_events_read(thread, TRACE_EVENT_LIMIT)?;
+            (events, read, store.thread_exists(thread)?)
+        }
+        None => (Vec::new(), 0, false),
+    };
+    Ok(Trace {
+        run,
+        block,
+        events,
+        event_rows_read,
+        event_limit: TRACE_EVENT_LIMIT,
+        event_limit_reached: event_rows_read == TRACE_EVENT_LIMIT,
+        thread_present,
+    })
+}
+
+/// A local copy of this assembly only. The JSON fence keeps untrusted command and
+/// event text as data: serde escapes line breaks, so payloads cannot close the fence.
+/// Spill files and raw payload pointers are never followed by this read.
+pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
+    let run = &trace.run.run;
+    let mut text = format!(
+        "# Run trace\n\nGate: {}. Enforceable: {}.\nOutcome: {}.\n\n\
+         These are the Thread's events, not events attributed to this Run.\n\
+         Read {} Thread event rows (limit {}); {} events decoded.\n",
+        run.gate.as_str(),
+        run.gate.was_enforceable(),
+        run.outcome.as_str(),
+        trace.event_rows_read,
+        trace.event_limit,
+        trace.events.len(),
+    );
+    if trace.event_limit_reached {
+        text.push_str("The read reached its limit; more Thread events may exist.\n");
+    }
+    if trace.event_rows_read > trace.events.len() {
+        text.push_str("Some stored event rows could not be decoded by this build.\n");
+    }
+    for (index, event) in trace.events.iter().enumerate() {
+        let observed = match &event.payload {
+            tervin_core::EventPayload::CommandProposed { risk, .. } => !risk.enforceable,
+            tervin_core::EventPayload::PermissionRequested {
+                risk,
+                interceptable,
+                ..
+            } => !risk.enforceable || !interceptable,
+            _ => false,
+        };
+        if observed {
+            let gate = block_engine::run::Gate::Observed;
+            text.push_str(&format!(
+                "Thread event {}: {}. Enforceable: {}.\n",
+                index + 1,
+                gate.as_str(),
+                gate.was_enforceable(),
+            ));
+        }
+    }
+    match (&run.block_id, &trace.block) {
+        (None, _) => text.push_str("No Block was recorded for this Run.\n"),
+        (Some(_), None) => text.push_str("The Block this Run names is unavailable.\n"),
+        (Some(_), Some(_)) => text.push_str("The Block is the one this Run names; its inline output is base64 in the record below. Spill files were not read.\n"),
+    }
+    if run.thread_id.is_none() {
+        text.push_str("No Thread was recorded for this Run.\n");
+    } else {
+        if !trace.thread_present {
+            text.push_str("The Thread row this Run names is unavailable.\n");
+        }
+        text.push_str("Retention can remove Thread events while Runs and Blocks remain; absent events do not establish that nothing happened.\n");
+    }
+    text.push_str("\nRole attribution is absent from Run records; roles belong to phase 5.\n\
+        Nested run timelines belong to phase 5; this build records no parent relationships and this read follows none.\n");
+    if run.task_id.is_none() {
+        text.push_str("No Task attribution was recorded on this Run; phase 3 Task 12 records it for Board launch attempts.\n");
+    }
+    if run.spec_hash.is_none() {
+        text.push_str("No Spec hash was recorded on this Run; phase 3 Task 12 records the approved hash when present at launch.\n");
+    }
+    if run.cost_json.is_none() {
+        text.push_str("No cost was recorded on this Run; pricing belongs to phase 4.\n");
+    }
+    text.push_str("\nSeals are included, not verified by this read. They cover the Run row, not the attached Block or events.\n\
+        The ledger is tamper-evident, not signed; someone who can write the database can reseal it.\n\
+        This copy contains the local trace records and does not export the ledger as a whole.\n\n```json\n");
+    text.push_str(&serde_json::to_string_pretty(trace)?);
+    text.push_str("\n```\n");
+    Ok(text)
+}
+
+// ===================================================================== commands
+
+/// Read one bounded page of the machine's ledger, newest sequence first.
+#[tauri::command]
+pub async fn run_list(
+    state: State<'_, Arc<AppState>>,
+    filter: RunFilter,
+) -> Result<Vec<block_engine::run::SealedRun>> {
+    let store = state.store.clone();
+    blocking(move || list_runs(&store, &filter)).await
+}
+
+/// Read one Run, its named Block and a bounded page of its Thread's events.
+#[tauri::command]
+pub async fn run_trace(state: State<'_, Arc<AppState>>, id: String) -> Result<Trace> {
+    let store = state.store.clone();
+    blocking(move || read_run_trace(&store, &tervin_core::RunId::from_external(id))).await
+}
+
+/// Copy one trace locally; no external disclosure or filesystem route is added.
+#[tauri::command]
+pub async fn run_trace_markdown(state: State<'_, Arc<AppState>>, id: String) -> Result<String> {
+    let store = state.store.clone();
+    blocking(move || {
+        let trace = read_run_trace(&store, &tervin_core::RunId::from_external(id))?;
+        render_run_trace_markdown(&trace)
+    })
+    .await
+}
+
+/// Where a pull request drafted for a Task would go, read from `origin`'s configured URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PrDestination {
+    /// `owner/repo` on github.com.
+    Github { repo: String },
+    /// A path on this machine: a `file://` URL or a bare path.
+    Local { path: String },
+    /// Any other host, with any user and password taken out of the URL.
+    Other { url: String },
+    /// No `origin` remote.
+    None,
+}
+
+/// A pull request composed from the board and the ledger, for a person to read. Composing
+/// sends nothing: [`pr_create`] does, on a press.
+#[derive(Debug, Clone, Serialize)]
+pub struct PrDraft {
+    pub title: String,
+    pub body: String,
+    pub destination: PrDestination,
+}
+
+/// Name `origin`'s URL as a destination, never contacting it.
+pub fn pr_destination(url: Option<&str>) -> PrDestination {
+    let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) else {
+        return PrDestination::None;
+    };
+    if let Some(path) = url.strip_prefix("file://") {
+        return PrDestination::Local { path: path.into() };
+    }
+    if url.starts_with('/') || url.starts_with('.') || url.starts_with('~') {
+        return PrDestination::Local { path: url.into() };
+    }
+    let github = |rest: &str| -> Option<String> {
+        let repo = rest.trim_end_matches('/').trim_end_matches(".git");
+        let (owner, name) = repo.split_once('/')?;
+        (!owner.is_empty() && !name.is_empty() && !name.contains('/')).then(|| repo.to_string())
+    };
+    let scheme_less = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    // `user:password@` is configuration a person may have typed, and never belongs on
+    // a sheet someone else might be looking at.
+    let (userinfo, host_and_path) = match scheme_less.split_once('/') {
+        Some((authority, path)) => match authority.rsplit_once('@') {
+            Some((user, host)) => (Some(user), format!("{host}/{path}")),
+            None => (None, scheme_less.to_string()),
+        },
+        None => (None, scheme_less.to_string()),
+    };
+    if let Some(rest) = url.strip_prefix("git@github.com:") {
+        if let Some(repo) = github(rest) {
+            return PrDestination::Github { repo };
+        }
+    }
+    // With no scheme it is a path on this machine that happens to be named like the host.
+    let host_and_github_path = host_and_path
+        .strip_prefix("github.com/")
+        .or_else(|| host_and_path.strip_prefix("www.github.com/"))
+        .filter(|_| url.contains("://"));
+    if let Some(rest) = host_and_github_path {
+        if let Some(repo) = github(rest) {
+            return PrDestination::Github { repo };
+        }
+    }
+    let url = match (userinfo, url.split_once("://")) {
+        (Some(_), Some((scheme, _))) => format!("{scheme}://{host_and_path}"),
+        _ => url.to_string(),
+    };
+    PrDestination::Other { url }
+}
+
+/// Compose the draft for one Task from its Spec, its newest Run's trace and `origin`.
+pub fn compose_pr(
+    board: &Board,
+    store: &block_engine::Store,
+    git: &git_service::GitService,
+    root: &Path,
+    task_id: &TaskId,
+) -> Result<PrDraft> {
+    let task = task_row(board, &project_key(root), task_id)?;
+    let mut body = String::new();
+    if !task.body.trim().is_empty() {
+        body.push_str(task.body.trim());
+        body.push_str("\n\n");
+    }
+    match &task.spec_id {
+        Some(id) => {
+            let spec = read_spec(board, root, id)?;
+            body.push_str(&format!(
+                "Spec: {} (`.tervin/specs/{}.md`)\n\n",
+                spec.summary.title, spec.summary.slug
+            ));
+        }
+        None => body.push_str("No Spec: this Task was filed on the board directly.\n\n"),
+    }
+    let newest = store
+        .list_runs(Some(&task.id), None, 1, None)
+        .map_err(|e| CommandError::new("ledger_unreadable", e))?
+        .into_iter()
+        .next();
+    match newest {
+        Some(run) => body.push_str(&render_run_trace_markdown(&read_run_trace(
+            store,
+            &run.run.id,
+        )?)?),
+        None => body.push_str("No Run is recorded for this Task.\n"),
+    }
+    let repo = git.repo_root(root).unwrap_or_else(|| root.to_path_buf());
+    Ok(PrDraft {
+        title: format!("{}: {}", task.key, task.title),
+        body,
+        destination: pr_destination(git.remote_url(&repo).as_deref()),
+    })
+}
+
+/// A pull-request draft for a Task, composed on this machine and sent nowhere.
+#[tauri::command]
+pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Result<PrDraft> {
+    let board = state.work.clone();
+    let store = state.store.clone();
+    let git = state.git.clone();
+    let root = state.project_root();
+    let id = TaskId::from_external(task_id);
+    blocking(move || compose_pr(&board, &store, &git, &root, &id)).await
+}
+
+/// Everything a pull request command touches. `permit` runs once, on the press, and puts the
+/// exact command to Rules as the person's own.
+async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
+    let app = state.clone();
+    let gh = blocking(|| Ok(Gh::find())).await?;
+    Ok(PullRequests {
+        gh,
+        board: state.work.clone(),
+        store: state.store.clone(),
+        git: state.git.clone(),
+        root: state.project_root(),
+        permit: Arc::new(move |command| permit(&app, command)),
+    })
+}
+
+/// What Rules says about a command the person has just pressed for. The press is the answer to
+/// a rule that asks, and goes through the same route as any other, so a rule that wants a
+/// fingerprint still gets one.
+pub fn permit(state: &Arc<AppState>, command: &str) -> Result<Gate> {
+    let cwd = state.project_root().display().to_string();
+    let ground = state.ground_for(None, &cwd);
+    let context = rules_engine::ActionContext::user(&cwd).standing_in(
+        ground.worktree_root,
+        ground.project_root,
+        ground.home,
+    );
+    let refused =
+        |reason: &str| CommandError::new("rules", format!("Tervin Rules stopped it: {reason}"));
+    match state
+        .rules
+        .evaluate(command, rules_engine::ActionKind::Command, &context)
+    {
+        rules_engine::Decision::Allow { .. } => Ok(Gate::Ungated),
+        rules_engine::Decision::Deny { reason, .. } => Err(refused(&reason)),
+        rules_engine::Decision::RequireApproval { request } => {
+            let answer = crate::commands::resolve_request(
+                state,
+                request.id.as_str(),
+                rules_engine::ApprovalOutcome::Approve {
+                    scope: rules_engine::ApprovalScope::Once,
+                },
+                "user",
+            );
+            if answer["result"] == "approved" {
+                return Ok(Gate::EnforcedAllow);
+            }
+            // Nobody is going to answer it: the press that asked is being refused here.
+            state.rules.resolve(
+                &request.id,
+                rules_engine::ApprovalOutcome::Deny { reason: None },
+            );
+            Err(refused(
+                answer["reason"].as_str().unwrap_or("it was not approved."),
+            ))
+        }
+    }
+}
+
+/// Read a Task's pull request through `gh`.
+#[tauri::command]
+pub async fn pr_status(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+) -> Result<PullRequestView> {
+    let requests = pull_requests(&state).await?;
+    read_pull_request(
+        &requests,
+        verdict_host(&state),
+        &TaskId::from_external(task_id),
+    )
+    .await
+}
+
+/// The body of [`pr_status`]. One that GitHub merged at the commit the newest Approve is of,
+/// after a press that could not see it land or on GitHub itself, finishes its Task: the person
+/// has already said yes to that commit.
+pub async fn read_pull_request(
+    requests: &PullRequests,
+    host: VerdictHost<'_>,
+    id: &TaskId,
+) -> Result<PullRequestView> {
+    let mut view = requests.status(id).await?;
+    let Some(head) = view
+        .pull_request
+        .as_ref()
+        .filter(|pr| pr.state == PullRequestState::Merged)
+        .map(|pr| pr.head.clone())
+    else {
+        return Ok(view);
+    };
+    let _serial = host.serial.lock().await;
+    let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
+    let approved = blocking(move || {
+        let task = task_row(&board, &project, &of)?;
+        let newest = board
+            .verdicts(&of)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .pop();
+        Ok(task.status == TaskStatus::InReview
+            && task.archived_at.is_none()
+            && newest.is_some_and(|v| v.verdict == Verdict::Approve && v.head == Some(head)))
+    })
+    .await?;
+    if approved {
+        match finish_merged(&host, id).await {
+            Ok(()) => view.finished = true,
+            Err(e) => view.problem = Some(not_finished(&e)),
+        }
+    }
+    Ok(view)
+}
+
+fn not_finished(e: &CommandError) -> String {
+    format!(
+        "GitHub merged it, and the Task is still in Review: {} Approve finishes it.",
+        e.message
+    )
+}
+
+/// Open a Task's pull request, as it was shown.
+#[tauri::command]
+pub async fn pr_create(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    draft: CreateDraft,
+) -> Result<Created> {
+    pull_requests(&state)
+        .await?
+        .create(&TaskId::from_external(task_id), &draft, &state.verdicts)
+        .await
+}
+
+/// The end of a failed check's log, read through `gh`.
+#[tauri::command]
+pub async fn pr_check_log(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    link: String,
+) -> Result<String> {
+    pull_requests(&state)
+        .await?
+        .check_log(&TaskId::from_external(task_id), &link)
+        .await
+}
+
+/// Merge a Task's pull request at the commit that was approved, and finish the Task.
+#[tauri::command]
+pub async fn pr_merge(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    shown: MergeShown,
+) -> Result<Merged> {
+    let requests = pull_requests(&state).await?;
+    merge_pull_request(
+        &requests,
+        verdict_host(&state),
+        &TaskId::from_external(task_id),
+        &shown,
+    )
+    .await
+}
+
+/// The body of [`pr_merge`]. One hold of the verdict lock to the end, so no verdict lands
+/// between GitHub merging and the Task finishing.
+pub async fn merge_pull_request(
+    requests: &PullRequests,
+    host: VerdictHost<'_>,
+    id: &TaskId,
+    shown: &MergeShown,
+) -> Result<Merged> {
+    let _serial = host.serial.lock().await;
+    let mut merged = requests.merge(id, shown).await?;
+    if merged.merged {
+        if let Err(e) = finish_merged(&host, id).await {
+            merged.problem = Some(not_finished(&e));
+        }
+    }
+    Ok(merged)
+}
+
+/// Move a Task whose pull request GitHub merged to Done. Its worktree and branch stay: GitHub
+/// has the work, and nothing here has checked that it has all of it. The caller holds the
+/// verdict lock.
+async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
+    let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
+    let task = blocking(move || task_row(&board, &project, &of)).await?;
+    stop_task_thread(host, &task, live_thread(host, &task).as_ref()).await?;
+    crate::containers::quarantine(&host.containers.dir, &task.id, task.thread_id.is_some())?;
+    let board = host.board.clone();
+    blocking(move || {
+        board
+            .finish_merged(&task, chrono::Utc::now())
+            .map(drop)
+            .map_err(|e| CommandError::new("verdict_failed", e))
+    })
+    .await
+}
+
+/// Every Spec in the open project, newest file first.
+#[tauri::command]
+pub async fn spec_list(state: State<'_, Arc<AppState>>) -> Result<Vec<SpecSummary>> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || list_specs(&board, &root)).await
+}
+
+/// One Spec in full: its row, its file, and everything validation has to say.
+#[tauri::command]
+pub async fn spec_read(state: State<'_, Arc<AppState>>, spec_id: String) -> Result<SpecDetail> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    let id = SpecId::from_external(spec_id);
+    blocking(move || read_spec(&board, &root, &id)).await
+}
+
+/// Write a Spec's file back, and send it for review again.
+#[tauri::command]
+pub async fn spec_save(
+    state: State<'_, Arc<AppState>>,
+    spec_id: String,
+    text: String,
+) -> Result<SpecDetail> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    let id = SpecId::from_external(spec_id);
+    blocking(move || save_spec_text(&board, &root, &id, &text)).await
+}
+
+/// Approve a Spec, naming the text that was reviewed, and promote every Task under it.
+#[tauri::command]
+pub async fn spec_approve(
+    state: State<'_, Arc<AppState>>,
+    spec_id: String,
+    reviewed: String,
+) -> Result<ApprovalResult> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    let id = SpecId::from_external(spec_id);
+    blocking(move || approve_spec(&board, &root, &id, reviewed)).await
+}
+
+/// Answer one of a Spec's open questions.
+#[tauri::command]
+pub async fn spec_resolve_question(
+    state: State<'_, Arc<AppState>>,
+    spec_id: String,
+    question_id: String,
+    reviewed: String,
+    resolution: String,
+) -> Result<SpecDetail> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    let id = SpecId::from_external(spec_id);
+    blocking(move || {
+        resolve_spec_question(&board, &root, &id, &question_id, &reviewed, &resolution)
+    })
+    .await
+}
+
+/// What is missing from a Spec, and which of it stops an approval.
+#[tauri::command]
+pub async fn spec_validate(
+    state: State<'_, Arc<AppState>>,
+    spec_id: String,
+) -> Result<Vec<Finding>> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    let id = SpecId::from_external(spec_id);
+    blocking(move || validate_spec(&board, &root, &id)).await
+}
+
+/// Every card on this project's board, oldest first.
+#[tauri::command]
+pub async fn task_list(
+    state: State<'_, Arc<AppState>>,
+    filter: Option<TaskQuery>,
+) -> Result<Vec<TaskCard>> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    let filter = filter.unwrap_or_default();
+    blocking(move || list_tasks(&board, &project, &filter)).await
+}
+
+/// File a new card on this project's board.
+#[tauri::command]
+pub async fn task_create(state: State<'_, Arc<AppState>>, draft: TaskDraft) -> Result<TaskCard> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || create_task(&board, &project, &draft)).await
+}
+
+/// Edit a card, without moving it.
+#[tauri::command]
+pub async fn task_update(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    patch: TaskPatch,
+) -> Result<TaskCard> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    let id = TaskId::from_external(task_id);
+    blocking(move || update_task(&board, &project, &id, &patch)).await
+}
+
+/// Move a card, or refuse the move.
+///
+/// **No actor parameter, which is a departure from the plan's `task_move(id, status,
+/// actor)`.** Every mover that reaches this command is a person: a drag on the board, or
+/// the palette doing the same thing. The actors that are not a person are written from
+/// inside the host, by `spec_approve` and by the verdict, and a webview that could name
+/// one could record its own drag as somebody else's approval.
+#[tauri::command]
+pub async fn task_move(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    status: TaskStatus,
+    note: Option<String>,
+) -> Result<TaskCard> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    let id = TaskId::from_external(task_id);
+    blocking(move || move_task(&board, &project, &id, status, note.as_deref())).await
+}
+
+/// Take a card off the board, keeping everything it recorded.
+#[tauri::command]
+pub async fn task_archive(state: State<'_, Arc<AppState>>, task_id: String) -> Result<TaskCard> {
+    archive_with_cleanup(verdict_host(&state), &TaskId::from_external(task_id)).await
+}
+
+/// Remove a card and everything that hangs off it.
+#[tauri::command]
+pub async fn task_delete(state: State<'_, Arc<AppState>>, task_id: String) -> Result<()> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    let id = TaskId::from_external(task_id);
+    // Read before crossing `blocking`, because the map is this window's and the closure
+    // is not. A snapshot rather than a lock held across the write, which is the honest
+    // shape anyway: what it answers is "was a Thread running when you asked", and a
+    // Thread that starts in the millisecond after is a race no lock here would settle.
+    let live: HashSet<ThreadId> = state.threads.read().keys().cloned().collect();
+    let records = state.containers.dir.clone();
+    blocking(move || delete_task(&board, &project, &id, &live, &records)).await
+}
+
+/// Replace a card's acceptance criteria with the list given.
+#[tauri::command]
+pub async fn task_criteria_set(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    criteria: Vec<CriterionDraft>,
+) -> Result<TaskCard> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    let id = TaskId::from_external(task_id);
+    blocking(move || set_task_criteria(&board, &project, &id, &criteria)).await
+}
+
+/// Approve a proposed plan, filing every Task in it.
+///
+/// `plan_id` names the plan being approved and is what makes a second approval file
+/// nothing: see [`approve_plan_gate`].
+#[tauri::command]
+pub async fn plan_gate_approve(
+    state: State<'_, Arc<AppState>>,
+    plan_id: String,
+    spec_id: Option<String>,
+    tasks: Vec<ProposedTask>,
+) -> Result<PlanGateResult> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    let project = project_key(&root);
+    let id = spec_id.map(SpecId::from_external);
+    blocking(move || approve_plan_gate(&board, &project, &plan_id, id.as_ref(), &tasks)).await
+}
+
+/// Task identity travels with the request, never inferred from a branch spelling.
+#[derive(Debug, Clone, Serialize)]
+pub struct GateReview {
+    pub gate: Option<GateRequest>,
+    pub task: Task,
+    pub thread_live: bool,
+    pub merge_target: Option<String>,
+    /// The Role the Task holds now: its current assignment, not proof of who did the work.
+    pub role_name: Option<String>,
+    pub role_colour: Option<String>,
+    /// The runtime of the Task's Thread, and where that name was read.
+    pub runtime_name: Option<String>,
+    pub runtime_source: Option<RuntimeSource>,
+    /// The newest test summary a Block of the Task's Thread reported, parsed from that
+    /// Block's output, with the command it came from. `None` when no Block reported one,
+    /// which is never the same as zero tests.
+    pub tests: Option<block_engine::model::TestSummary>,
+    pub tests_command: Option<String>,
+}
+
+/// Where a Gate review's runtime name came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeSource {
+    /// A Thread this window holds.
+    Thread,
+    /// The newest Run in the ledger for the Task: the runtime last recorded.
+    Run,
+}
+
+/// How many of a Thread's newest Blocks are read for a test summary. The same bound
+/// Review's own test line uses (`TEST_LOOKBACK` in `useChanges.ts`): a test run older than
+/// an agent's last fifty commands is not found, and the field is absent, never zero.
+const TEST_LOOKBACK: usize = 50;
+
+/// Fill each row's Role, runtime and tests from the board, this window's Threads and the
+/// stores, so nothing in `ui/src` guesses them (spec 013 FR-003).
+pub fn describe_review_gates(
+    rows: &mut [GateReview],
+    board: &Board,
+    store: &block_engine::Store,
+    root: &Path,
+    runtimes: &HashMap<ThreadId, String>,
+    names: &HashMap<String, String>,
+) {
+    let roles = board.roles(&project_key(root)).unwrap_or_default();
+    let named = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
+    for row in rows {
+        if let Some(role) = row
+            .task
+            .role_id
+            .as_ref()
+            .and_then(|id| roles.iter().find(|role| &role.id == id))
+        {
+            row.role_name = Some(role.name.clone());
+            row.role_colour = Some(role.colour.clone());
+        }
+        let live = row.task.thread_id.as_ref().and_then(|id| runtimes.get(id));
+        if let Some(runtime) = live {
+            row.runtime_name = Some(named(runtime));
+            row.runtime_source = Some(RuntimeSource::Thread);
+        } else if let Some(runtime) = store
+            .list_runs(Some(&row.task.id), None, 1, None)
+            .ok()
+            .and_then(|runs| runs.into_iter().next())
+            .and_then(|run| match run.run.actor {
+                block_engine::run::Actor::Agent { runtime_id } => Some(runtime_id),
+                _ => None,
+            })
+        {
+            row.runtime_name = Some(named(&runtime));
+            row.runtime_source = Some(RuntimeSource::Run);
+        }
+        if let Some(thread) = &row.task.thread_id {
+            let found = store
+                .query_blocks(&block_engine::BlockFilter {
+                    thread_id: Some(thread.clone()),
+                    limit: TEST_LOOKBACK,
+                    ..Default::default()
+                })
+                .unwrap_or_default()
+                .into_iter()
+                .find(|block| block.tests.is_some());
+            if let Some(block) = found {
+                row.tests = block.tests;
+                row.tests_command = Some(block.command);
+            }
+        }
+    }
+}
+
+/// Dependencies shared by the IPC route and tests against real Git and agent pipes.
+pub struct VerdictHost<'a> {
+    pub board: Arc<Board>,
+    pub git: git_service::GitService,
+    pub root: PathBuf,
+    pub threads: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
+    pub worktrees: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadWorktree>>,
+    pub serial: &'a tokio::sync::Mutex<()>,
+    /// The reaper whose directory holds the container records a releasing verdict reads
+    /// first (008, A1 part 7), and which takes a removal a stop could not confirm.
+    pub containers: &'a crate::containers::Reaper,
+}
+
+pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
+    VerdictHost {
+        board: state.work.clone(),
+        git: state.git.clone(),
+        root: state.project_root(),
+        threads: &state.threads,
+        worktrees: &state.worktrees,
+        serial: &state.verdicts,
+        containers: &state.containers,
+    }
+}
+
+/// Stop a Task's Thread and see its container launch's cleanup to the end (wave 1 code
+/// review, finding 5). `Ok` once the client was reaped and the container confirmed removed,
+/// by the session or since by the reaper, with the record of that cleanup removed. A removal
+/// that failed after the client was reaped is handed to the reaper, which retries it while
+/// Tervin runs, and the error says so; the record stays, and so does the quarantine it holds.
+async fn stop_confirmed(
+    host: &VerdictHost<'_>,
+    session: &Arc<dyn agent_runtime::runtime::AgentSession>,
+    task: &TaskId,
+    thread: &ThreadId,
+) -> std::result::Result<(), String> {
+    if let Err(e) = session.shutdown_and_wait().await {
+        // The session keeps answering with the removal it saw fail; the reaper's later
+        // confirmation is what ends it.
+        if !host.containers.confirmed(thread) {
+            return Err(match host.containers.take_after_failed_stop(task, thread) {
+                true => format!(
+                    "{e} Tervin retries the removal every {} s while it runs.",
+                    crate::containers::REMOVE_RETRY.as_secs()
+                ),
+                false => e.to_string(),
+            });
+        }
+    }
+    crate::containers::forget(&host.containers.dir, task, thread).map_err(|e| {
+        // Cleaned up and still on disk: the reaper removes it, as for a launch it was handed.
+        host.containers.hand(thread);
+        e.message
+    })
+}
+
+#[tauri::command]
+pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview>> {
+    let board = state.work.clone();
+    let git = state.git.clone();
+    let root = state.project_root();
+    let live = live_review_threads(&state.threads);
+    let store = state.store.clone();
+    let names = crate::commands::runtime_display_names(&state.agents.read());
+    let runtimes: HashMap<ThreadId, String> = state
+        .threads
+        .read()
+        .iter()
+        .map(|(id, runtime)| (id.clone(), runtime.runtime_id.clone()))
+        .collect();
+    blocking(move || {
+        let mut rows = list_review_gates(&board, &git, &root, &live)?;
+        describe_review_gates(&mut rows, &board, &store, &root, &runtimes, &names);
+        Ok(rows)
+    })
+    .await
+}
+
+/// A retained registry entry proves ownership, while the adapter observes whether
+/// another prompt can continue this session, including Codex between turns.
+pub fn live_review_threads(
+    threads: &parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
+) -> HashSet<ThreadId> {
+    threads
+        .read()
+        .iter()
+        .filter(|(_, runtime)| session_can_continue(runtime.session.as_ref()))
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+fn session_can_continue(session: &dyn agent_runtime::runtime::AgentSession) -> bool {
+    session.is_running() || session.accepts_input()
+}
+
+#[tauri::command]
+pub async fn task_verdict(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    verdict: Verdict,
+    note: Option<String>,
+    head: Option<String>,
+) -> Result<Task> {
+    give_verdict_on(
+        verdict_host(&state),
+        &TaskId::from_external(task_id),
+        None,
+        verdict,
+        note.as_deref(),
+        head.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn gate_answer(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    outcome: GateAnswer,
+    note: Option<String>,
+    head: Option<String>,
+) -> Result<Task> {
+    answer_review_gate_on(
+        verdict_host(&state),
+        &id,
+        outcome,
+        note.as_deref(),
+        head.as_deref(),
+    )
+    .await
+}
+
+/// Every Role in the open project, by name, each with what deleting it would cost.
+///
+/// The project is read here and is never a parameter, for the reason the `task_*` commands
+/// give: a webview that could name a project root could fill this window's launch picker
+/// with another project's Roles, and the user would then consent to a launch against a row
+/// they misread.
+#[tauri::command]
+pub async fn role_list(state: State<'_, Arc<AppState>>) -> Result<Vec<RoleView>> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || list_roles(&board, &project)).await
+}
+
+/// Create or edit one of this project's Roles.
+#[tauri::command]
+pub async fn role_save(state: State<'_, Arc<AppState>>, draft: RoleDraft) -> Result<RoleView> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || save_role(&board, &project, &draft, chrono::Utc::now())).await
+}
+
+/// Delete one of this project's Roles, answering with what it actually unassigned.
+#[tauri::command]
+pub async fn role_delete(
+    state: State<'_, Arc<AppState>>,
+    role_id: String,
+) -> Result<RoleUsageView> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    let id = RoleId::from_external(role_id);
+    blocking(move || delete_role(&board, &project, &id)).await
+}
+
+/// This project's board rules. The project is read here, never sent, as `role_list` reads it.
+#[tauri::command]
+pub async fn board_rule_list(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<tervin_work::BoardRule>> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || list_board_rules(&board, &project)).await
+}
+
+/// Create a board rule, or change or turn one of this project's on or off.
+#[tauri::command]
+pub async fn board_rule_save(
+    state: State<'_, Arc<AppState>>,
+    draft: tervin_work::BoardRuleDraft,
+) -> Result<tervin_work::BoardRule> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || save_board_rule(&board, &project, &draft, chrono::Utc::now())).await
+}
+
+// ============================================================ insights (spec 011)
+
+/// The longest window [`read_insights`] answers for, in hours: 31 days.
+///
+/// Usage asks for the last 30 local days, today included so far. Where a zone moves by one
+/// hour that is at most 721 hours: 29 whole days, up to 24 hours of today, and the one hour an
+/// autumn change adds, which 30 days hold at most once. 744 leaves a day to spare for a zone
+/// whose rules move by more, and refuses a span no surface here asks for.
+const MAX_SPAN_HOURS: i64 = 744;
+
+/// Everything a refused window is told. The request's text is not in it: a sentence that
+/// echoed it would hand the window text it did not write as the host's own.
+pub const REFUSED_WINDOW: &str = "The start of the window must be an RFC 3339 instant before \
+     now and no more than 31 days before it.";
+pub const VERDICTS_UNREAD: &str = "The board's verdicts could not be read.";
+pub const GATES_UNREAD: &str = "The board's gates could not be read.";
+
+/// One figure of [`InsightsSeries`], or the fixed sentence for why it is missing.
+///
+/// A `&'static str` and not the error, because `WorkError::Unreadable` formats a stored value
+/// into its message and that value must not reach the window (review round 1, finding 8). The
+/// error is not logged either: a log is a file that gets attached to an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Member<T> {
+    Ok(T),
+    Failed(&'static str),
+}
+
+/// Verdict outcomes and how long board gates waited, for the open project over one window.
+///
+/// Two members read by two statements, each answered or failed in place: a board write landing
+/// between them can be in one and not the other, which is acceptable because neither figure is
+/// derived from the other. Built from counts alone; no text read from a row is in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InsightsSeries {
+    pub verdicts: Member<VerdictCounts>,
+    pub gate_waits: Member<GateWaits>,
+}
+
+/// Verdict outcomes and how long board gates waited, for this project from `since` to now.
+///
+/// The project and `now` are taken here, once, and both reads use them. Window-only: `ctl`,
+/// the MCP server and the disclosure path each list what they serve, and this is on none.
+#[tauri::command]
+pub async fn insights_series(
+    state: State<'_, Arc<AppState>>,
+    since: String,
+) -> Result<InsightsSeries> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    let now = tervin_core::now();
+    blocking(move || read_insights(&board, &project, &since, now))
+        .await
+        // A join error formats the panic's own message, and nothing from here may carry text
+        // this module did not write (review round 2).
+        .map_err(|error| match error.code.as_str() {
+            "panic" => CommandError::new("panic", "The board's figures could not be read."),
+            _ => error,
+        })
+}
+
+/// The body of `insights_series`, with `now` handed in so a test can stand on a boundary.
+///
+/// `since` is parsed and converted to UTC, so two spellings of one instant are one request,
+/// and refused whole, in one fixed sentence, unless it is before `now` and at most
+/// [`MAX_SPAN_HOURS`] before it. Both reads take the same `project` and `now`.
+pub fn read_insights(
+    board: &Board,
+    project: &str,
+    since: &str,
+    now: Timestamp,
+) -> Result<InsightsSeries> {
+    let since = chrono::DateTime::parse_from_rfc3339(since)
+        .ok()
+        .map(|since| since.with_timezone(&chrono::Utc))
+        .filter(|since| *since < now && now - *since <= chrono::Duration::hours(MAX_SPAN_HOURS))
+        .ok_or_else(|| CommandError::new("invalid_request", REFUSED_WINDOW))?;
+    Ok(InsightsSeries {
+        verdicts: board
+            .verdict_counts(project, since, now)
+            .map_or(Member::Failed(VERDICTS_UNREAD), Member::Ok),
+        gate_waits: board
+            .gate_waits(project, since, now)
+            .map_or(Member::Failed(GATES_UNREAD), Member::Ok),
+    })
+}
+
+/// The Review surface's pending Pr requests, including cards predating gate creation.
+/// Spec and Plan approval keep their own reviewed-document and proposal interfaces.
+pub fn list_review_gates(
+    board: &Board,
+    git: &git_service::GitService,
+    root: &Path,
+    live: &HashSet<ThreadId>,
+) -> Result<Vec<GateReview>> {
+    let tasks = board
+        .tasks(&TaskFilter {
+            project_root: Some(project_key(root)),
+            statuses: vec![TaskStatus::InReview],
+            ..Default::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let gates = board
+        .open_gates()
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let merge_target = git
+        .status(root)
+        .ok()
+        .filter(|s| !s.detached)
+        .and_then(|s| s.branch);
+    Ok(tasks
+        .into_iter()
+        .map(|task| GateReview {
+            gate: gates
+                .iter()
+                .find(|gate| gate.kind == GateKind::Pr && gate.task_id.as_ref() == Some(&task.id))
+                .cloned(),
+            thread_live: task.thread_id.as_ref().is_some_and(|id| live.contains(id)),
+            task,
+            merge_target: merge_target.clone(),
+            role_name: None,
+            role_colour: None,
+            runtime_name: None,
+            runtime_source: None,
+            tests: None,
+            tests_command: None,
+        })
+        .collect())
+}
+
+pub async fn answer_review_gate(
+    host: VerdictHost<'_>,
+    id: &str,
+    outcome: GateAnswer,
+    note: Option<&str>,
+) -> Result<Task> {
+    answer_review_gate_on(host, id, outcome, note, None).await
+}
+
+/// [`answer_review_gate`], with the commit the person was shown. See [`give_verdict_on`].
+pub async fn answer_review_gate_on(
+    host: VerdictHost<'_>,
+    id: &str,
+    outcome: GateAnswer,
+    note: Option<&str>,
+    head: Option<&str>,
+) -> Result<Task> {
+    let board = host.board.clone();
+    let project = project_key(&host.root);
+    let gate_id = id.to_owned();
+    let (task, verdict) = blocking(move || {
+        let gate = board.gate(&gate_id).map_err(|e| CommandError::new("board_unreadable", e))?
+            .ok_or_else(|| CommandError::new("gate_not_found", "There is no Pr gate with that identity on this project's board."))?;
+        let task = gate.task_id.as_ref().ok_or_else(|| CommandError::new("gate_kind", "Use the Spec or Plan review to answer that gate; this command answers Pr gates."))?;
+        task_row(&board, &project, task)?;
+        let verdict = outcome.verdict().filter(|_| gate.kind == GateKind::Pr)
+            .ok_or_else(|| CommandError::new("gate_kind", "A Pr gate takes approve, send_back or reject. Approved belongs to a Spec or Plan review."))?;
+        Ok((task.clone(), verdict))
+    }).await?;
+    give_verdict_on(host, &task, Some(id), verdict, note, head).await
+}
+
+/// Apply the decision once, then perform the effects that cannot be in SQLite.
+///
+/// The adapter observes liveness and resumability; a retained registration is only
+/// ownership. No claim about other processes follows from its absence. Only the
+/// supplied note reaches an agent.
+pub async fn give_verdict(
+    host: VerdictHost<'_>,
+    id: &TaskId,
+    gate_id: Option<&str>,
+    verdict: Verdict,
+    note: Option<&str>,
+) -> Result<Task> {
+    give_verdict_on(host, id, gate_id, verdict, note, None).await
+}
+
+/// [`give_verdict`], with the commit the person was shown.
+///
+/// `head` is sent where Review drew an open pull request, and only there: an Approve then
+/// records that commit, leaves the branch and the Task where they are, and leaves the merge to
+/// [`pr_merge`]. A `head` that disagrees with what the board holds is refused, so a person who
+/// pressed one of the two never gets the other.
+pub async fn give_verdict_on(
+    host: VerdictHost<'_>,
+    id: &TaskId,
+    gate_id: Option<&str>,
+    verdict: Verdict,
+    note: Option<&str>,
+    head: Option<&str>,
+) -> Result<Task> {
+    let _serial = host.serial.lock().await;
+    let board = host.board.clone();
+    let project = project_key(&host.root);
+    let task_id = id.clone();
+    let requested_gate = gate_id.map(str::to_owned);
+    let task = blocking(move || {
+        let task = task_row(&board, &project, &task_id)?;
+        // An old gate must not stop the Thread of the next review cycle.
+        if let Some(id) = requested_gate {
+            let gate = board
+                .gate(&id)
+                .map_err(|e| CommandError::new("board_unreadable", e))?;
+            if !gate.is_some_and(|g| {
+                g.kind == GateKind::Pr && g.task_id.as_ref() == Some(&task.id) && g.is_open()
+            }) {
+                return Err(CommandError::new(
+                    "gate_answered",
+                    "That Pr gate is absent or has already been answered. Refresh Review.",
+                ));
+            }
+        }
+        Ok(task)
+    })
+    .await?;
+    let note = note
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if verdict != Verdict::Approve && note.is_none() {
+        return Err(CommandError::new(
+            "verdict_note",
+            "Send back and Reject require a note explaining the decision.",
+        ));
+    }
+    if task.status != TaskStatus::InReview || task.archived_at.is_some() {
+        return Err(CommandError::new(
+            "verdict_state",
+            "Only an unarchived Task in Review can receive a verdict.",
+        ));
+    }
+    let merged_on_github = if verdict == Verdict::Approve {
+        match approve_commit(&host, &task, head, note.as_deref()).await? {
+            OnGithub::Open => return Ok(task),
+            OnGithub::Merged => true,
+            OnGithub::No => false,
+        }
+    } else {
+        false
+    };
+    let live = live_thread(&host, &task);
+    let thread_live = live
+        .as_ref()
+        .is_some_and(|(session, _)| session_can_continue(session.as_ref()));
+    // A closed protocol stream can make an adapter unable to continue before its
+    // process exits. Ready for agent must not release that process's launch claim.
+    // Reject stops here too, so its cleanup is confirmed before the check below and
+    // before anything is recorded; one that cannot be confirmed records nothing.
+    if matches!(verdict, Verdict::Approve | Verdict::Reject)
+        || (verdict == Verdict::SendBack && !thread_live)
+    {
+        stop_task_thread(&host, &task, live.as_ref()).await?;
+    }
+    // A verdict that releases the Task's claim or checkout refuses while a container
+    // started for it is not confirmed removed (008, A1 part 7).
+    if verdict != Verdict::SendBack || !thread_live {
+        crate::containers::quarantine(&host.containers.dir, &task.id, task.thread_id.is_some())?;
+    }
+    let board = host.board.clone();
+    let git = host.git.clone();
+    let root = host.root.clone();
+    let records = host.containers.dir.clone();
+    let expected = task.clone();
+    let gate_id = gate_id.map(str::to_owned);
+    let submitted_note = note.clone();
+    // A stopped Thread need not still have a runtime record. Naming that absence is
+    // preferable to attributing its commit to whichever profile is now selected.
+    let runtime_id = live
+        .as_ref()
+        .map(|(_, runtime)| runtime.clone())
+        .unwrap_or_else(|| "unknown-agent".into());
+    let decided = blocking(move || {
+        let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
+            .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
+        let mut merged = None;
+        let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, chrono::Utc::now(), |current| {
+            if verdict == Verdict::Approve && !merged_on_github {
+                merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id)
+                    .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
+            }
+            Ok(())
+        }).map_err(|e| CommandError::new("verdict_failed", format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying.")))?;
+        if let Some(merged) = merged {
+            cleanup_approved(&git, &merged, &records).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
+        }
+        Ok(result)
+    }).await;
+    forget_removed_checkout(&host, &task);
+    let decided = decided?;
+    if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
+        match verdict {
+            Verdict::SendBack if thread_live => {
+                let delivered = session
+                    .send_input(note.clone().unwrap_or_default(), Vec::new())
+                    .await;
+                // A broken pipe can precede the adapter's reaper observation. Even
+                // a successful write can finish after the process's observed exit.
+                // Read through `Dispatch`, which a send now wraps its failures in, so the
+                // disconnection underneath is still what decides.
+                let cause = delivered.as_ref().err().map(|e| e.cause());
+                let disconnected = matches!(
+                    cause,
+                    Some(agent_runtime::runtime::RuntimeError::SessionEnded)
+                ) || matches!(cause, Some(agent_runtime::runtime::RuntimeError::Io(e)) if matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::NotConnected));
+                if disconnected || !session_can_continue(session.as_ref()) {
+                    let delivery_note = delivered
+                        .as_ref()
+                        .err()
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| "The session ended during delivery".into());
+                    // Observe termination, and a container's removal, before releasing the
+                    // claim that prevents a second agent from sharing this Task's work.
+                    stop_confirmed(&host, &session, &task.id, thread).await.map_err(|stop| CommandError::new("verdict_stop", format!("Send back is recorded, but {delivery_note} and the Thread could not be confirmed stopped: {stop}. Its launch claim is kept.")))?;
+                    let board = host.board.clone();
+                    let expected = decided.clone();
+                    let recovered = blocking(move || {
+                        board
+                            .recover_ended_return(&expected, chrono::Utc::now())
+                            .map_err(|e| CommandError::new("verdict_recovery", e))
+                    })
+                    .await?;
+                    remove_verdict_thread(&host, &task, &session);
+                    return Ok(recovered);
+                }
+                if let Err(error) = delivered {
+                    return Err(CommandError::new("verdict_prompt", format!("Send back is recorded and the Task is in progress, but the Thread did not accept the note as its next prompt: {error}. Open the Thread to send it explicitly; do not repeat the verdict.")));
+                }
+            }
+            // Each stopped before the decision; a Send back without a live Thread delivers
+            // nothing.
+            Verdict::SendBack | Verdict::Reject | Verdict::Approve => {}
+        }
+    }
+    Ok(decided)
+}
+
+/// A Task's Thread and the id of its runtime, where one is registered.
+fn live_thread(host: &VerdictHost<'_>, task: &Task) -> Option<LiveThread> {
+    host.threads
+        .read()
+        .get(task.thread_id.as_ref()?)
+        .map(|runtime| (runtime.session.clone(), runtime.runtime_id.clone()))
+}
+
+type LiveThread = (Arc<dyn agent_runtime::runtime::AgentSession>, String);
+
+/// Stop a Task's Thread before its claim is released, or refuse.
+async fn stop_task_thread(
+    host: &VerdictHost<'_>,
+    task: &Task,
+    live: Option<&LiveThread>,
+) -> Result<()> {
+    if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
+        // Stopped with its cleanup confirmed, so its record, if a container launch
+        // left one, goes before the check below reads the records.
+        stop_confirmed(host, session, &task.id, thread)
+            .await
+            .map_err(|e| {
+                CommandError::new(
+                    "verdict_stop",
+                    format!("The Thread could not be confirmed stopped, so no verdict was recorded: {e}"),
+                )
+            })?;
+        remove_verdict_thread(host, task, session);
+    }
+    Ok(())
+}
+
+/// What an Approve finds on GitHub, as of the last read of it.
+enum OnGithub {
+    /// Open, and this recorded the commit.
+    Open,
+    /// Merged, so there is nothing to squash.
+    Merged,
+    No,
+}
+
+async fn approve_commit(
+    host: &VerdictHost<'_>,
+    task: &Task,
+    head: Option<&str>,
+    note: Option<&str>,
+) -> Result<OnGithub> {
+    let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
+    let (task, head, note) = (
+        task.clone(),
+        head.map(str::to_owned),
+        note.map(str::to_owned),
+    );
+    blocking(move || {
+        let state = board
+            .pull_request(&task.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .map(|pr| pr.state);
+        let moved = |why: &str| Err(CommandError::new("pull_request_moved", why));
+        match (state, head) {
+            (Some(PullRequestState::Open), None) => moved(
+                "This Task has an open pull request, so an Approve names the commit it is of. Refresh Review and approve from there.",
+            ),
+            (Some(PullRequestState::Open), Some(head)) => {
+                if crate::pull_request::branch_tip(&git, &root, &task).as_ref() != Some(&head) {
+                    return moved("The branch has moved since it was shown. Refresh Review and read it again.");
+                }
+                board
+                    .record_verdict(&tervin_work::VerdictRecord {
+                        id: tervin_work::mint_id("vd"),
+                        task_id: task.id.clone(),
+                        verdict: Verdict::Approve,
+                        note,
+                        head: Some(head),
+                        actor: MoveActor::Person,
+                        created_at: chrono::Utc::now(),
+                    })
+                    .map_err(|e| CommandError::new("verdict_failed", e))?;
+                Ok(OnGithub::Open)
+            }
+            (_, Some(_)) => moved(
+                "The pull request is no longer open. Refresh Review and read it again.",
+            ),
+            (Some(PullRequestState::Merged), None) => Ok(OnGithub::Merged),
+            (Some(PullRequestState::Closed) | None, None) => Ok(OnGithub::No),
+        }
+    })
+    .await
+}
+
+fn remove_verdict_thread(
+    host: &VerdictHost<'_>,
+    task: &Task,
+    session: &Arc<dyn agent_runtime::runtime::AgentSession>,
+) {
+    if let Some(id) = &task.thread_id {
+        let mut threads = host.threads.write();
+        if threads
+            .get(id)
+            .is_some_and(|runtime| Arc::ptr_eq(&runtime.session, session))
+        {
+            threads.remove(id);
+        }
+    }
+}
+
+/// The Stop Thread body, shared with lifecycle tests. The command serializes this
+/// with verdicts through the same mutex before it retires any checkout.
+pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Result<()> {
+    let session = host
+        .threads
+        .read()
+        .get(id)
+        .map(|runtime| runtime.session.clone());
+    if let Some(session) = session {
+        let board = host.board.clone();
+        let thread = id.clone();
+        let path = host.worktrees.read().get(id).map(|w| w.path.clone());
+        let owner = blocking(move || {
+            let tasks = board
+                .tasks(&TaskFilter {
+                    include_archived: true,
+                    ..Default::default()
+                })
+                .map_err(|e| CommandError::new("board_unreadable", e))?;
+            Ok(tasks
+                .into_iter()
+                .find(|task| {
+                    task.thread_id.as_ref() == Some(&thread)
+                        || path.as_ref().is_some_and(|path| {
+                            task.worktree.as_deref().map(Path::new) == Some(path.as_path())
+                        })
+                })
+                .map(|task| task.id))
+        })
+        .await?;
+        // A stopped Task Thread becomes eligible for a later approval. Removing its
+        // registration before it exits would let that approval race its final writes.
+        if let Some(task) = owner {
+            stop_confirmed(&host, &session, &task, id).await.map_err(|e| CommandError::new("thread_stop", format!("The Task's Thread could not be confirmed stopped; its registration and worktree are kept: {e}")))?;
+        } else {
+            session
+                .shutdown()
+                .await
+                .map_err(|e| CommandError::new("thread_stop", e))?;
+        }
+        let mut threads = host.threads.write();
+        if threads
+            .get(id)
+            .is_some_and(|runtime| Arc::ptr_eq(&runtime.session, &session))
+        {
+            threads.remove(id);
+        }
+    }
+    Ok(())
+}
+
+struct VerdictMerge {
+    repo: PathBuf,
+    path: PathBuf,
+    branch: String,
+    source_tip: String,
+}
+
+fn squash_for_verdict(
+    git: &git_service::GitService,
+    root: &Path,
+    task: &Task,
+    spec_slug: Option<&str>,
+    runtime_id: &str,
+) -> Result<Option<VerdictMerge>> {
+    let (Some(path), Some(branch)) = (&task.worktree, &task.branch) else {
+        if task.worktree.is_none() && task.branch.is_none() && task.thread_id.is_none() {
+            return Ok(None);
+        }
+        return Err(CommandError::new("verdict_checkout", "This Task has incomplete checkout metadata. Reconcile its worktree and branch before approving."));
+    };
+    let repo = git.repo_root(root).ok_or_else(|| {
+        CommandError::new(
+            "verdict_checkout",
+            "The Task's project is no longer a Git repository.",
+        )
+    })?;
+    let path = Path::new(path)
+        .canonicalize()
+        .map_err(|e| CommandError::new("verdict_checkout", e))?;
+    let checkout = git.worktrees(&repo).map_err(|e| CommandError::new("git", e))?.into_iter()
+        .find(|w| Path::new(&w.path) == path && w.branch.as_ref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
+        .ok_or_else(|| CommandError::new("verdict_checkout", "Git does not list the Task's exact worktree and branch as a removable checkout. Nothing was merged."))?;
+    if path == repo {
+        return Err(CommandError::new("verdict_checkout", "The Task names the project checkout rather than an isolated worktree. Nothing was merged."));
+    }
+    let status = git.status(&repo).map_err(|e| CommandError::new("git", e))?;
+    if status.detached
+        || status.branch.is_none()
+        || !status.files.is_empty()
+        || status.operation_in_progress.is_some()
+    {
+        return Err(CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."));
+    }
+    let source_tip = checkout.head_sha.ok_or_else(|| {
+        CommandError::new(
+            "verdict_checkout",
+            "The Task's branch has no commit to merge.",
+        )
+    })?;
+    git.merge_squash(&repo, &source_tip, &git_service::SquashMessage {task_key:&task.key, task_title:&task.title, spec_slug, runtime_id})
+        .map_err(|e| CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")))?;
+    Ok(Some(VerdictMerge {
+        repo,
+        path,
+        branch: branch.clone(),
+        source_tip,
+    }))
+}
+
+/// The one way a Thread's worktree is removed: the quarantine check, then
+/// `git worktree remove` without `--force`. Callers delete the branch afterwards, if
+/// they do.
+pub(crate) fn remove_thread_worktree(
+    git: &git_service::GitService,
+    repo: &Path,
+    path: &Path,
+    records: &Path,
+) -> std::result::Result<(), String> {
+    // A checkout a container may still be writing is never retired (008, A1 part 7).
+    crate::containers::worktree_quarantine(records, path)?;
+    git.remove_worktree(repo, path, false)
+        .map_err(|e| e.to_string())
+}
+
+fn cleanup_approved(
+    git: &git_service::GitService,
+    merged: &VerdictMerge,
+    records: &Path,
+) -> std::result::Result<(), String> {
+    let unchanged = || -> std::result::Result<(), String> {
+        let tip = git
+            .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
+            .map_err(|e| e.to_string())?;
+        if tip != merged.source_tip {
+            return Err(format!(
+                "Branch {} advanced after the squash and has been kept.",
+                merged.branch
+            ));
+        }
+        Ok(())
+    };
+    unchanged()?;
+    // Non-force removal is the defence for an agent's uncommitted work. A successful
+    // squash proves nothing about edits made after its source commit.
+    remove_thread_worktree(git, &merged.repo, &merged.path, records).map_err(|e| {
+        format!(
+            "Worktree {} and branch {} were kept: {e}",
+            merged.path.display(),
+            merged.branch
+        )
+    })?;
+    unchanged()?;
+    git.delete_branch_force(&merged.repo, &merged.branch)
+        .map_err(|e| e.to_string())
+}
+
+fn forget_removed_checkout(host: &VerdictHost<'_>, task: &Task) {
+    if let (Some(thread), Some(path)) = (&task.thread_id, &task.worktree) {
+        let mut worktrees = host.worktrees.write();
+        if worktrees
+            .get(thread)
+            .is_some_and(|w| w.path == Path::new(path) && matches!(w.path.try_exists(), Ok(false)))
+        {
+            worktrees.remove(thread);
+        }
+    }
+}
+
+/// Stopping a Thread is not archiving its Task. Keep the checkout available for its
+/// verdict even when Git would happily remove it because every edit was committed.
+pub fn retire_unowned_worktree(
+    board: &Board,
+    git: &git_service::GitService,
+    worktree: &crate::state::ThreadWorktree,
+    thread: Option<&ThreadId>,
+) -> Result<crate::commands::WorktreeOutcome> {
+    let tasks = board
+        .tasks(&TaskFilter {
+            include_archived: false,
+            ..Default::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    if let Some(task) = tasks.iter().find(|task| {
+        // A launched process can outlive a refused launch-completion write.
+        // Its Thread claim then owns the checkout before its path is stored.
+        thread.is_some_and(|id| task.thread_id.as_ref() == Some(id))
+            || task.worktree.as_deref().map(Path::new) == Some(worktree.path.as_path())
+    }) {
+        return Ok(crate::commands::WorktreeOutcome::Kept {
+            path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
+            uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
+            reason: format!("{} still owns this worktree. Its verdict or archive decides when it can be removed.", task.key),
+        });
+    }
+    Ok(crate::commands::retire_worktree(git, worktree))
+}
+
+pub async fn archive_with_cleanup(host: VerdictHost<'_>, id: &TaskId) -> Result<TaskCard> {
+    let _serial = host.serial.lock().await;
+    let task = task_row(&host.board, &project_key(&host.root), id)?;
+    if task.status == TaskStatus::InReview {
+        return Err(CommandError::new(
+            "verdict_pending",
+            "A verdict is pending. Answer it in the Review verdict bar before archiving this Task.",
+        ));
+    }
+    let live = task
+        .thread_id
+        .as_ref()
+        .is_some_and(|id| host.threads.read().contains_key(id));
+    let board = host.board.clone();
+    let git = host.git.clone();
+    let root = host.root.clone();
+    let expected = task.clone();
+    let result = blocking(move || {
+        let card = archive_task(&board, &project_key(&root), &expected.id)?;
+        if expected.status == TaskStatus::Cancelled && !live {
+            if let (Some(path), Some(branch)) = (&expected.worktree, &expected.branch) {
+                let repo = git.repo_root(&root).ok_or_else(|| CommandError::new("archive_cleanup", "Task archived, but its project is no longer a Git repository. Its checkout is kept."))?;
+                let listed = git.worktrees(&repo).map_err(|e| CommandError::new("archive_cleanup", e))?;
+                if let Some(checkout) = listed.iter().find(|w| w.path == *path && w.branch.as_ref() == Some(branch) && !w.is_current) {
+                    let worktree = crate::state::ThreadWorktree {path:PathBuf::from(&checkout.path), cwd:PathBuf::from(&checkout.path), repo, branch:branch.clone()};
+                    if let crate::commands::WorktreeOutcome::Kept {reason, ..} = retire_unowned_worktree(&board, &git, &worktree, expected.thread_id.as_ref())? {
+                        return Err(CommandError::new("archive_cleanup", format!("Task archived; its worktree and branch are kept: {reason}")));
+                    }
+                }
+            }
+        }
+        Ok(card)
+    }).await;
+    forget_removed_checkout(&host, &task);
+    result
+}
+
+// ======================================================================= bodies
+//
+// Each command's body is `pub` and reachable without a webview, for the reason
+// `plan_file_text` and `save_scrollback` are: a `#[tauri::command]` takes a `State`, a
+// `State` exists only inside a webview call, and a rule only a command could reach is
+// a rule no test can drive. Every refusal in this module is in one of these.
+
+/// Where a project's spec files are, whether or not the directory exists.
+///
+/// The path alone. [`held_specs`] is what opens it.
+fn specs_path(root: &Path) -> PathBuf {
+    root.join(block_engine::workspace_dir::DIR_NAME)
+        .join(SPECS_DIR)
+}
+
+/// The specs directory of the project keyed `project`, held open, for a route that reads.
+///
+/// A cloned repository can make `.tervin` or `.tervin/specs` a symlink to anywhere on
+/// the disk, and a slug that cannot escape a directory buys nothing when the directory
+/// is the escape. The resolved project root is opened, then `.tervin` and `specs` below
+/// it each by descriptor with `O_NOFOLLOW`, and the last is held: every file a route then
+/// reads is opened relative to it, so a name swapped for a link after this moves a name
+/// and not the directory read from. It used to check each level by path and then use the
+/// path, which is two looks at a name (#245).
+///
+/// `project` is the row's key, the root resolved once for the operation, so the directory
+/// read is under the root the row was matched against rather than a second resolution.
+///
+/// `Ok(None)` for a directory that is simply not there, which is the ordinary case:
+/// most repositories have no `.tervin/specs`, and a project with none has no Specs
+/// rather than a failure. Nothing is made here. A save makes what it needs through
+/// `commands::tervin_directory_inside_after`, below a directory it holds.
+fn held_specs(project: &str) -> Result<Option<tervin_core::paths::CheckedDir>> {
+    let base = Path::new(project);
+    let dir = base
+        .join(block_engine::workspace_dir::DIR_NAME)
+        .join(SPECS_DIR);
+    match tervin_core::paths::CheckedDir::open(base, &dir) {
+        Ok(held) => Ok(Some(held)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(CommandError::new(
+            "not_a_directory",
+            format!(
+                "{} could not be opened as a directory ({e}). Tervin will not follow a link \
+                 out of the project to find a Spec, because a cloned repository chooses \
+                 where that link points.",
+                dir.display()
+            ),
+        )),
+    }
+}
+
+/// One spec file, read once, under every bound this module has.
+///
+/// **Ruling R19: every read path is bounded, or none of them is.** The listing declined
+/// to read an oversized file and named it instead, which is right, and the read path
+/// then parsed the same file in full on selection with no check at all. So the check
+/// lives here and every route goes through it: a link is not followed, a path that is
+/// not a regular file is reported, a file past `MAX_MEMBER_BYTES` is named and not read,
+/// and what comes back is exactly one snapshot.
+///
+/// One snapshot and not two, which is the other half. The editor's text and the parsed
+/// sections are derived from the same bytes, so a file being edited cannot be shown as
+/// one document and parsed as another, and an approval can be bound to the thing that
+/// was displayed.
+struct Snapshot {
+    /// The bytes, where there were bytes this module was willing to read.
+    text: Option<String>,
+    /// Why there were not, in a sentence. `None` is "nothing went wrong".
+    problem: Option<String>,
+}
+
+impl Snapshot {
+    /// The digest of the text, or `None` where there is none to hash.
+    fn hash(&self) -> Option<String> {
+        self.text.as_deref().map(block_engine::run::spec_hash)
+    }
+
+    /// The file parsed, or the empty document where it could not be read.
+    fn parsed(&self) -> block_engine::ParsedSpec {
+        match &self.text {
+            Some(text) => block_engine::spec_file::parse_str(text),
+            None => block_engine::ParsedSpec {
+                read_problem: self.problem.clone(),
+                ..block_engine::ParsedSpec::default()
+            },
+        }
+    }
+}
+
+/// Read `path`'s file from `dir`, where it lives, never by `path`: `path` is what the
+/// sentences name. `dir` is `None` when there is no `.tervin/specs` at all.
+fn read_snapshot(dir: Option<&tervin_core::paths::CheckedDir>, path: &Path) -> Snapshot {
+    use std::io::Read;
+    let refused = |problem: String| Snapshot {
+        text: None,
+        problem: Some(problem),
+    };
+    let not_a_file = || {
+        refused(format!(
+            "{} is not a regular file, so Tervin did not read it. A link here points \
+             wherever the repository that carried it chose.",
+            path.display()
+        ))
+    };
+    let Some(dir) = dir else {
+        return refused(std::io::Error::from_raw_os_error(libc::ENOENT).to_string());
+    };
+    // `O_NOFOLLOW` refuses a link at the name, and the descriptor is what every check below
+    // asks, so they are about the file read and not about whatever has the name later.
+    let file = match dir.open_file(path.file_name().unwrap_or_default()) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return refused(e.to_string()),
+        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return not_a_file(),
+        // `open_file` answers a link with a sentence of its own; asked by name, which is a
+        // second look, and decides only which sentence this one says.
+        Err(e) => {
+            return if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+                not_a_file()
+            } else {
+                refused(e.to_string())
+            }
+        }
+    };
+    let meta = match file.metadata() {
+        Ok(meta) => meta,
+        Err(e) => return refused(e.to_string()),
+    };
+    if !meta.is_file() {
+        return not_a_file();
+    }
+    if meta.len() > MAX_MEMBER_BYTES {
+        return refused(format!(
+            "This file is {} bytes, which is too large to read: the bound on anything \
+             under .tervin/ is {MAX_MEMBER_BYTES} bytes per file.",
+            meta.len()
+        ));
+    }
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Checked);
+    // One byte past the bound, so a file that grew after the `fstat` is told from one that
+    // ends there, and is refused rather than read to whatever its end now is.
+    let mut bytes = Vec::new();
+    if let Err(e) = file.take(MAX_MEMBER_BYTES + 1).read_to_end(&mut bytes) {
+        return refused(e.to_string());
+    }
+    if bytes.len() as u64 > MAX_MEMBER_BYTES {
+        return refused(format!(
+            "This file grew past {MAX_MEMBER_BYTES} bytes while it was being read, which \
+             is the bound on anything under .tervin/, so it was not used."
+        ));
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Snapshot {
+            text: Some(text),
+            problem: None,
+        },
+        Err(_) => refused("stream did not contain valid UTF-8".to_string()),
+    }
+}
+
+/// The key a Spec's rows are scoped by, which is ruling R16.
+///
+/// Canonical where the directory is there to canonicalise, so two spellings of one
+/// project are one key; the path as given otherwise, because a project whose directory
+/// has gone still needs its Specs to be findable rather than to silently become a
+/// second set. The path a summary *shows* is built from the root as the user named it,
+/// which is what they would paste into an editor.
+pub(crate) fn project_key(root: &Path) -> String {
+    std::fs::canonicalize(root)
+        .unwrap_or_else(|_| root.to_path_buf())
+        .display()
+        .to_string()
+}
+
+/// Where a Spec's file is, for a slug that is allowed to name one.
+///
+/// Checked component by component rather than by canonicalising, for
+/// `notebook_file`'s reason: a Spec saved for the first time names a file that does
+/// not exist yet, and `confined_to_project` canonicalises and therefore needs one that
+/// does. `..` is not a case to catch under this rule, because it starts with a dot.
+fn spec_file(root: &Path, slug: &str) -> Result<PathBuf> {
+    let refuse = |detail: &str| {
+        Err(CommandError::new(
+            "bad_spec_slug",
+            format!(
+                "{slug:?} is not the name of a spec file. {detail} A Spec lives at \
+                 .tervin/specs/<slug>.md: letters, digits, dots, dashes and underscores."
+            ),
+        ))
+    };
+
+    if slug.is_empty() || slug.starts_with('.') {
+        return refuse("It is empty or begins with a dot.");
+    }
+    if slug.len() > MAX_SLUG {
+        return refuse("It is longer than a file name this reads.");
+    }
+    if !slug
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+    {
+        return refuse("It has a character a file name may not have.");
+    }
+
+    Ok(specs_path(root).join(format!("{slug}.{SPEC_EXTENSION}")))
+}
+
+/// Every Spec in the project, each file joined to the board's row for it.
+///
+/// The listing is the authority on which Specs exist: a row whose file has gone is not
+/// returned, because the file is the Spec and the row is the review state for one. The
+/// row is not deleted either, for the same reason a Thread's worktree outlives its
+/// Thread: a branch somebody has not checked out yet is not a Spec that never was.
+pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
+    let _operation = spec_operation(board)?;
+    let project = project_key(root);
+    let Some(dir) = held_specs(&project)? else {
+        return Ok(Vec::new());
+    };
+    // Named from the held directory, so a `.tervin/specs` swapped after it was opened
+    // cannot put another directory's names in the listing.
+    let names = dir.names().map_err(|e| {
+        CommandError::new(
+            "no_such_path",
+            format!("{}: {e}", specs_path(root).display()),
+        )
+    })?;
+
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
+    let mut truncated = false;
+    for name in names {
+        if found.len() >= MAX_MEMBERS {
+            truncated = true;
+            break;
+        }
+        let path = specs_path(root).join(name);
+        if path.extension().and_then(|e| e.to_str()) != Some(SPEC_EXTENSION) {
+            continue;
+        }
+        let Some(slug) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        // The same check the write route uses. A file whose name this module could not
+        // hand back to `spec_file` is one no command could then act on, and listing it
+        // would be offering a row every control on it refuses.
+        if spec_file(root, slug).is_err() {
+            continue;
+        }
+        // Whether it is a regular file is `read_snapshot`'s question now, not a second
+        // answer here: a link is skipped by the listing and reported by the read, and
+        // one rule with one wording is what stops those two disagreeing.
+        found.push((slug.to_string(), path));
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let now = chrono::Utc::now();
+    let mut out = Vec::with_capacity(found.len());
+    for (slug, path) in found {
+        let snapshot = read_snapshot(Some(&dir), &path);
+        // A link is not listed at all, which is the one place the listing is narrower
+        // than the read: a Spec drawn from outside the project would be this project
+        // claiming somebody else's document, where selecting one is a reader asking
+        // about a row that is already there.
+        if snapshot
+            .problem
+            .as_deref()
+            .is_some_and(|p| p.contains("not a regular file"))
+        {
+            continue;
+        }
+        let parsed = snapshot.parsed();
+        let spec = board
+            .adopt_spec(&adopt(&project, &slug, &parsed, now))
+            .map_err(|e| CommandError::new("board_unwritable", e))?;
+        // The one field a listing keeps in step with the file, because it decides
+        // nothing and is the input to the duplicate report. The status, the approval and
+        // the approved digest are what somebody decided, and a listing does not touch
+        // them: writing `Draft` over an approval is what made a copy of a spec file take
+        // over the original's review state.
+        let declared = parsed.frontmatter.id.clone();
+        if declared != spec.declared_id {
+            board
+                .set_declared_id(&spec.id, declared.as_ref().map(SpecId::as_str))
+                .map_err(|e| CommandError::new("board_unwritable", e))?;
+        }
+        let questions = questions_for(board, &spec, &parsed, now)?;
+        out.push(summarise(
+            &spec, &parsed, &snapshot, &path, &questions, truncated,
+        ));
+    }
+    Ok(out)
+}
+
+/// The row a file with no review state is adopted under.
+///
+/// The id is minted here and is never the one in the frontmatter, which is ruling R16:
+/// that id is the file's claim about itself, so a file a stranger wrote would otherwise
+/// name a row in this database, and a copy of a spec file keeping its frontmatter took
+/// over the original's review state on the next listing.
+fn adopt(project: &str, slug: &str, parsed: &block_engine::ParsedSpec, now: Timestamp) -> Spec {
+    Spec {
+        id: SpecId::new(),
+        project_root: project.to_string(),
+        slug: slug.to_string(),
+        declared_id: parsed.frontmatter.id.clone(),
+        // The slug where the file names no title, because a row drawn with no name at
+        // all is a Spec the reader cannot tell from the one beside it.
+        title: parsed
+            .frontmatter
+            .title
+            .clone()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| slug.to_string()),
+        status: SpecStatus::Draft,
+        repos: parsed.frontmatter.repos.clone(),
+        execution_mode: parsed
+            .frontmatter
+            .execution_mode
+            .unwrap_or(ExecutionMode::SingleAgent),
+        skill_profile: parsed.frontmatter.skill_profile.clone(),
+        spec_hash: None,
+        created_at: now,
+        updated_at: now,
+        approved_at: None,
+    }
+}
+
+/// A Spec's questions: the file's, with the board's answers written over them.
+///
+/// The file decides which questions exist, because the file is the Spec. The board
+/// decides which are answered, because an answer is review state. A question in the
+/// board whose text is no longer in the file is dropped from the view and left in the
+/// database, which is the same rule the listing follows about a Spec whose file is
+/// gone.
+fn questions_for(
+    board: &Board,
+    spec: &Spec,
+    parsed: &block_engine::ParsedSpec,
+    now: Timestamp,
+) -> Result<Vec<SpecQuestionView>> {
+    let stored = board
+        .questions(&spec.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let mut out = Vec::with_capacity(parsed.questions.len());
+    for question in &parsed.questions {
+        let row = match stored.iter().find(|row| row.text == question.text) {
+            Some(row) => row.clone(),
+            None => {
+                // A question the board has never seen gets a row now, so
+                // `spec_resolve_question` has an id to name. Minted here for the same
+                // reason the Spec's row is: the alternative is a question the surface
+                // can draw and no command can act on.
+                let row = SpecQuestion {
+                    id: tervin_work::mint_id("specq"),
+                    spec_id: spec.id.clone(),
+                    text: question.text.clone(),
+                    resolution: question.resolution.clone(),
+                    created_at: now,
+                    resolved_at: question.resolution.as_ref().map(|_| now),
+                };
+                board
+                    .save_question(&row)
+                    .map_err(|e| CommandError::new("board_unwritable", e))?;
+                row
+            }
+        };
+        out.push(SpecQuestionView {
+            // The board's answer first, then the file's own `resolution:` line. A
+            // question answered in the document is answered; a question answered here
+            // is not written back into somebody's committed file.
+            // A blank answer is none: a parser before #251 stored `resolution:` with
+            // nothing after it as "", and those rows are still in boards.
+            resolution: row
+                .resolution
+                .clone()
+                .filter(|answer| !answer.trim().is_empty())
+                .or_else(|| question.resolution.clone()),
+            resolved_at: row.resolved_at,
+            id: row.id,
+            text: question.text.clone(),
+        });
+    }
+    Ok(out)
+}
+
+/// The answers the board holds to a question in this file that no row drawn shows.
+///
+/// A file that held one text twice was minted a row for each, and every later read joins both
+/// to the first (#250), so an answer given to the second is stored and drawn nowhere. It is
+/// said rather than drawn as the question's answer: nobody gave it to the bullet that is left.
+fn undrawn_answers(
+    board: &Board,
+    spec: &Spec,
+    questions: &[SpecQuestionView],
+) -> Result<Vec<Finding>> {
+    let stored = board
+        .questions(&spec.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(stored
+        .into_iter()
+        .filter_map(|row| {
+            let answer = row.resolution.filter(|answer| !answer.trim().is_empty())?;
+            let mut asked = questions.iter().filter(|q| q.text == row.text).peekable();
+            asked.peek()?;
+            let drawn = asked.any(|q| q.id == row.id || q.resolution.as_ref() == Some(&answer));
+            (!drawn).then(|| Finding {
+                kind: "question".to_string(),
+                message: format!(
+                    "Tervin also holds this answer to “{}”, which no question here shows: {answer}",
+                    row.text
+                ),
+                blocks_approval: false,
+            })
+        })
+        .collect())
+}
+
+/// Each question the file's own `resolution:` line answers otherwise than the answer drawn.
+///
+/// The board's answer is drawn over the file's, so a line written or edited after it would
+/// otherwise say nothing anywhere but in the document (#451).
+fn differing_answers(
+    parsed: &block_engine::ParsedSpec,
+    questions: &[SpecQuestionView],
+) -> Vec<Finding> {
+    parsed
+        .questions
+        .iter()
+        .zip(questions)
+        .filter_map(|(asked, drawn)| {
+            let file = asked.resolution.as_deref()?.trim();
+            let board = drawn.resolution.as_deref()?.trim();
+            (file != board).then(|| Finding {
+                kind: "question".to_string(),
+                message: format!(
+                    "Tervin reads the file's answer to “{}” as: {file}. It holds another, and \
+                     shows that one: {board}",
+                    asked.text
+                ),
+                blocks_approval: false,
+            })
+        })
+        .collect()
+}
+
+/// Each question the file holds more than once, by the text [`questions_for`] joins it to its
+/// row with, in the order the file repeats them.
+fn doubled_questions(parsed: &block_engine::ParsedSpec) -> Vec<&str> {
+    let mut seen = HashSet::new();
+    let mut doubled = Vec::new();
+    for question in &parsed.questions {
+        let text = question.text.as_str();
+        if !seen.insert(text) && !doubled.contains(&text) {
+            doubled.push(text);
+        }
+    }
+    doubled
+}
+
+/// The row of the list, from the row, the snapshot and the file's own path.
+fn summarise(
+    spec: &Spec,
+    parsed: &block_engine::ParsedSpec,
+    snapshot: &Snapshot,
+    path: &Path,
+    questions: &[SpecQuestionView],
+    listing_truncated: bool,
+) -> SpecSummary {
+    // The file first for everything the file decides. The row's copy of the title and
+    // the frontmatter is written when the Spec is adopted and when it is saved, and a
+    // listing does not refresh it, so reading it here would draw a title the file
+    // stopped having. What the row decides is the review state, and that is read from
+    // the row exactly because the file has no opinion about it.
+    let title = parsed
+        .frontmatter
+        .title
+        .clone()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| spec.title.clone());
+    SpecSummary {
+        id: spec.id.clone(),
+        project_root: spec.project_root.clone(),
+        slug: spec.slug.clone(),
+        declared_id: parsed
+            .frontmatter
+            .id
+            .clone()
+            .or_else(|| spec.declared_id.clone()),
+        title,
+        status: spec.status,
+        path: path.display().to_string(),
+        repos: if parsed.frontmatter.repos.is_empty() {
+            spec.repos.clone()
+        } else {
+            parsed.frontmatter.repos.clone()
+        },
+        execution_mode: parsed
+            .frontmatter
+            .execution_mode
+            .unwrap_or(spec.execution_mode),
+        skill_profile: parsed
+            .frontmatter
+            .skill_profile
+            .clone()
+            .or_else(|| spec.skill_profile.clone()),
+        open_questions: questions.iter().filter(|q| q.resolution.is_none()).count(),
+        criteria_total: parsed.criteria.len(),
+        criteria_met: parsed.criteria.iter().filter(|c| c.met).count(),
+        unparsed_lines: parsed.raw.len(),
+        problem: snapshot
+            .problem
+            .clone()
+            .or_else(|| parsed.frontmatter_problem.clone()),
+        listing_truncated,
+        hash: snapshot.hash(),
+        approved_hash: spec.spec_hash.clone(),
+        updated_at: spec.updated_at,
+        approved_at: spec.approved_at,
+    }
+}
+
+/// The row for one id, or the error naming it.
+fn row(board: &Board, root: &Path, id: &SpecId) -> Result<Spec> {
+    board
+        .spec(id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .filter(|spec| spec.project_root == project_key(root))
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_such_spec",
+                format!("There is no Spec {id} in this project's board."),
+            )
+        })
+}
+
+/// A Spec's row, its one snapshot, and that snapshot parsed.
+///
+/// Every route that names a Spec goes through this, so the slug check, the directory
+/// check and the bound are asked once each rather than once per command, and the text
+/// a caller shows is the text a caller parsed.
+fn open_spec(board: &Board, root: &Path, id: &SpecId) -> Result<(Spec, Snapshot)> {
+    let spec = row(board, root, id)?;
+    let path = spec_file(root, &spec.slug)?;
+    // The directory is held even on a read: a `.tervin/specs` that has become a link
+    // would otherwise be followed by every route but the save.
+    let dir = held_specs(&spec.project_root)?;
+    let snapshot = read_snapshot(dir.as_ref(), &path);
+    Ok((spec, snapshot))
+}
+
+/// One Spec in full.
+pub fn read_spec(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetail> {
+    let _operation = spec_operation(board)?;
+    read_spec_locked(board, root, id)
+}
+
+fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetail> {
+    let (spec, snapshot) = open_spec(board, root, id)?;
+    let path = spec_file(root, &spec.slug)?;
+    let parsed = snapshot.parsed();
+    let now = chrono::Utc::now();
+    let questions = questions_for(board, &spec, &parsed, now)?;
+    let task_count = board
+        .tasks(&TaskFilter {
+            project_root: Some(spec.project_root.clone()),
+            spec_id: Some(spec.id.clone()),
+            ..TaskFilter::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .len();
+
+    let clashing = clashing_slugs(board, &spec, &parsed)?;
+    let mut findings = findings_for(&parsed, &snapshot, &questions, &clashing);
+    findings.extend(undrawn_answers(board, &spec, &questions)?);
+    findings.extend(differing_answers(&parsed, &questions));
+    Ok(SpecDetail {
+        summary: summarise(&spec, &parsed, &snapshot, &path, &questions, false),
+        // The snapshot's own text, never a second read: what the editor shows and what
+        // was parsed and hashed have to be one document.
+        text: snapshot.text.clone().unwrap_or_default(),
+        requirements: parsed.requirements.clone(),
+        criteria: parsed
+            .criteria
+            .iter()
+            .map(|c| SpecCriterion {
+                text: c.text.clone(),
+                met: c.met,
+                test_name: c.test_name.clone(),
+            })
+            .collect(),
+        questions,
+        constraints: parsed.constraints.clone(),
+        decisions: parsed.decisions.clone(),
+        raw: parsed.raw.clone(),
+        read_problem: snapshot.problem.clone(),
+        frontmatter_problem: parsed.frontmatter_problem.clone(),
+        findings,
+        task_count,
+    })
+}
+
+/// The other files in this project whose frontmatter claims this one's id.
+fn clashing_slugs(
+    board: &Board,
+    spec: &Spec,
+    parsed: &block_engine::ParsedSpec,
+) -> Result<Vec<String>> {
+    let Some(declared) = parsed
+        .frontmatter
+        .id
+        .clone()
+        .or_else(|| spec.declared_id.clone())
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(board
+        .specs_declaring(&spec.project_root, declared.as_str(), &spec.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .map(|other| other.slug)
+        .collect())
+}
+
+/// Write a Spec's file back, and send it for review again.
+///
+/// **Ruling R18, and the order is the whole of it.** The approval comes off durably
+/// before anything replaces the file, so there is no moment where a replacement
+/// document sits on disk under a row still saying `Approved` with the previous text's
+/// digest in it. A process that dies at any point leaves a Spec that is not approved
+/// beside a file that is either the old one or the new one.
+///
+/// Atomic, for `plan_save`'s reason: a half-written Spec is worse than an unchanged one,
+/// and this is a committed document somebody else may be reading. Unlike `plan_save` it
+/// *creates*: a Spec listed from a file that has since been deleted is restored by
+/// saving it, which is what the editor in front of the reader implies.
+///
+/// **The fourth save of project text, and it writes the way the other three do.**
+/// `.tervin` and `.tervin/specs` are reached by the notebook's walk, one name at a time
+/// below the held project directory and made there if missing, never by path; the file
+/// is then written by `replace_beside`, relative to the directory it holds and has asked
+/// the kernel the location of, which must be this project's `.tervin/specs` and no other.
+/// A refusal from the walk comes before the approval is touched; a refusal from the
+/// write comes after it, and leaves the Spec `Clarifying` with no digest, which claims
+/// nothing about the text on disk and is not undone.
+///
+/// The status goes to `Clarifying` and not back to `Draft`. `SpecStatus`'s own doc
+/// comment puts `spec_save` there, and the distinction is real: `Draft` is a Spec nobody
+/// has asked anyone to look at, and an edited one has been asked about and now has a
+/// change in it.
+pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Result<SpecDetail> {
+    let _operation = spec_operation(board)?;
+    let spec = row(board, root, id)?;
+    let path = spec_file(root, &spec.slug)?;
+    let target = crate::commands::tervin_directory_inside_after(
+        root,
+        &path,
+        &path.display().to_string(),
+        crate::commands::SPEC_SAVE,
+        |_moment| {
+            #[cfg(test)]
+            if matches!(_moment, crate::commands::WalkMoment::TervinHeld) {
+                tests::spec_checkpoint(tests::SpecPoint::TervinHeld);
+            }
+        },
+    )?;
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Walked);
+
+    // Checked whether or not it is there. The first form of this was `if let Ok(meta)`,
+    // so a path that does not exist skipped the check entirely, which is exactly the
+    // case a first save is in. The walk has refused a link already; this is the sentence
+    // for a directory or anything else that is not a file.
+    match std::fs::symlink_metadata(&target) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => {
+            return Err(CommandError::new(
+                "not_a_file",
+                format!(
+                    "{} is not a regular file, so Tervin will not write through it.",
+                    path.display()
+                ),
+            ))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(CommandError::new(
+                "no_such_path",
+                format!("{}: {e}", path.display()),
+            ))
+        }
+    }
+
+    let now = chrono::Utc::now();
+    // **First, and durably.** See the ruling above: the alternative order leaves a
+    // replacement document under an approval nobody gave it, and an error on this line
+    // neither restores the file nor invalidates the approval because neither has
+    // happened yet.
+    board
+        .invalidate_approval(id, now)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+
+    // This project's `.tervin/specs`, reached from the project's resolved name through the
+    // two fixed names below it, neither a link, and compared by device and inode with the
+    // directory the write holds, so a directory anywhere else, inside the project or not, is
+    // not where the file goes, and the one it is goes under whatever spelling the volume
+    // gives it. The kernel's name for the held directory is not read: it is a name.
+    crate::commands::replace_beside(&target, text, None, None, &|_, held| {
+        crate::commands::is_directory_below(
+            root,
+            &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
+            held,
+        )
+    })?;
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Written);
+
+    // The text this save wrote, parsed, and not the file read back by path: a
+    // `.tervin/specs` swapped for a link after the write would have handed the row another
+    // file's frontmatter (#216). The read below is held to the directory, refuses that
+    // link and reports the save refused.
+    let parsed = block_engine::spec_file::parse_str(text);
+    // The header may have been edited too, so the row follows the file rather than
+    // keeping what it was adopted with. The slug does not: renaming a Spec's file is not
+    // something a text edit may do from inside the document. Neither does the project
+    // root, which is what identifies the row.
+    board
+        .save_spec(&Spec {
+            title: parsed
+                .frontmatter
+                .title
+                .clone()
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| spec.slug.clone()),
+            declared_id: parsed.frontmatter.id.clone(),
+            status: SpecStatus::Clarifying,
+            repos: parsed.frontmatter.repos.clone(),
+            execution_mode: parsed
+                .frontmatter
+                .execution_mode
+                .unwrap_or(spec.execution_mode),
+            skill_profile: parsed.frontmatter.skill_profile.clone(),
+            spec_hash: None,
+            updated_at: now,
+            ..spec
+        })
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+
+    read_spec_locked(board, root, id)
+}
+
+/// Where one save's temporary file goes: the slug, a fresh uuid, and the extension.
+///
+/// **The first of the two defences the write path carries, and it is the weaker one.**
+/// An unguessable name means a planted link is never the path a save touches. What makes
+/// that a convenience rather than the guarantee is that it is a property of a *name*: it
+/// holds only for as long as the name stays unguessable, and a later reason to make it
+/// predictable again would be a reason that sounded good at the time. The guarantee is
+/// the exclusive, no-follow create in `commands::replace_beside`, which does not care how
+/// the name was chosen.
+///
+/// Separated from the write for exactly that reason. With the name minted where nothing
+/// could see it there was no way to put a link at it first, so the exclusive create could
+/// be deleted and every test still passed: the planted-link test aims at a name the uuid
+/// means the save never touches, and it passes whether or not the second defence is
+/// there. `replace_beside`'s test seam is handed this name for that reason, and one test
+/// each is what stops one claiming the other's coverage.
+///
+/// `pub` for the same reason the bodies below are: a rule only a private function could
+/// reach is a rule no test can drive.
+pub fn temp_path(dir: &Path, slug: &str) -> PathBuf {
+    dir.join(format!(
+        "{slug}.{}.{TEMP_EXTENSION}",
+        uuid::Uuid::new_v4().simple()
+    ))
+}
+
+/// Approve a Spec, and promote every Task filed under it.
+///
+/// **Ruling R17: the approval names the text that was reviewed.** `reviewed` is the
+/// digest of the snapshot the surface displayed, and this reads one bounded snapshot of
+/// its own and refuses a mismatch. Without it an edit landing between the surface
+/// drawing the Spec and the reader pressing Approve was approved unseen.
+///
+/// Two writes and they are deliberately in this order: the Spec's status first, then the
+/// Tasks. Decision 25 makes the promotion a consequence of the approval, so a process
+/// that died between them leaves a Spec that is approved and Tasks that are not yet
+/// promoted, which the next approval fixes. The other order would leave Tasks promoted
+/// under a Spec nobody approved.
+pub fn approve_spec(
+    board: &Board,
+    root: &Path,
+    id: &SpecId,
+    reviewed: String,
+) -> Result<ApprovalResult> {
+    let _operation = spec_operation(board)?;
+    let (spec, snapshot) = open_spec(board, root, id)?;
+    let parsed = snapshot.parsed();
+    let now = chrono::Utc::now();
+    let questions = questions_for(board, &spec, &parsed, now)?;
+    let clashing = clashing_slugs(board, &spec, &parsed)?;
+
+    let refuse = |because: String| -> Result<ApprovalResult> {
+        Ok(ApprovalResult {
+            approved: false,
+            refused_because: Some(because),
+            promoted: 0,
+            spec: read_spec_locked(board, root, id)?,
+        })
+    };
+
+    let Some(hash) = snapshot.hash() else {
+        return refuse(
+            snapshot
+                .problem
+                .clone()
+                .unwrap_or_else(|| "This Spec's file could not be read.".to_string()),
+        );
+    };
+    if hash != reviewed {
+        return refuse(
+            "This file changed since it was read, so nothing was approved. Read it \
+             again, and approve what it says now."
+                .to_string(),
+        );
+    }
+
+    let blocking: Vec<String> = findings_for(&parsed, &snapshot, &questions, &clashing)
+        .into_iter()
+        .filter(|finding| finding.blocks_approval)
+        .map(|finding| finding.message)
+        .collect();
+    if !blocking.is_empty() {
+        return refuse(blocking.join(" "));
+    }
+
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Validated);
+    board
+        .record_approval(id, &hash, now)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Approved);
+
+    let actor = MoveActor::SpecApproval {
+        spec_id: id.clone(),
+    };
+    let mut promoted = 0usize;
+    let backlog = board
+        .tasks(&TaskFilter {
+            project_root: Some(spec.project_root.clone()),
+            spec_id: Some(id.clone()),
+            statuses: vec![TaskStatus::Backlog],
+            include_archived: false,
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    for task in backlog {
+        board
+            .move_task(&task.id, TaskStatus::ReadyForAgent, &actor, None, now)
+            .map_err(|e| CommandError::new("board_unwritable", e))?;
+        promoted += 1;
+    }
+
+    // An open Spec gate is answered by the approval that answers it. A row left open
+    // beside an approved Spec would sit in the inbox for ever asking a question somebody
+    // has already answered.
+    for gate in board
+        .open_gates()
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .filter(|gate| {
+            matches!(gate.kind, tervin_work::GateKind::Spec) && gate.spec_id.as_ref() == Some(id)
+        })
+    {
+        board
+            .answer_gate(&gate.id, GateAnswer::Approved, now)
+            .map_err(|e| CommandError::new("board_unwritable", e))?;
+    }
+
+    Ok(ApprovalResult {
+        approved: true,
+        refused_because: None,
+        promoted,
+        spec: read_spec_locked(board, root, id)?,
+    })
+}
+
+/// Answer one of a Spec's open questions.
+///
+/// The answer is the board's and the file is not touched, which is section 8.2's rule
+/// and is the one thing about this command worth stating twice: a resolution written
+/// into somebody's committed markdown is an edit nobody asked for, and Save is the
+/// control that edits the file.
+///
+/// `reviewed` is the digest of the text the question was drawn from, as [`approve_spec`]'s is.
+/// A question's row is found by its words, so in a file edited since, its answer could land on
+/// another bullet that has them now (#476).
+pub fn resolve_spec_question(
+    board: &Board,
+    root: &Path,
+    id: &SpecId,
+    question_id: &str,
+    reviewed: &str,
+    resolution: &str,
+) -> Result<SpecDetail> {
+    let _operation = spec_operation(board)?;
+    let trimmed = resolution.trim();
+    if trimmed.is_empty() {
+        return Err(CommandError::new(
+            "empty_resolution",
+            "A resolution cannot be blank. Leave the question open rather than \
+             answering it with nothing.",
+        ));
+    }
+    let (_, snapshot) = open_spec(board, root, id)?;
+    if let Some(problem) = &snapshot.problem {
+        return Err(CommandError::new("spec_unreadable", problem.clone()));
+    }
+    if snapshot.hash().as_deref() != Some(reviewed) {
+        return Err(CommandError::new(
+            "spec_changed",
+            "This file changed since it was read, so the question was not answered. Check the \
+             file again, and answer what it asks now.",
+        ));
+    }
+    // A question the file asks, and not any it ever asked. Read without `questions_for`,
+    // which files an answer it finds in the document: a refusal writes nothing.
+    let asked = snapshot.parsed().questions;
+    if !board
+        .questions(id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .iter()
+        .any(|row| row.id == question_id && asked.iter().any(|question| question.text == row.text))
+    {
+        return Err(CommandError::new(
+            "no_such_question",
+            "That question does not belong to this Spec. Read the Spec again.",
+        ));
+    }
+    let now = chrono::Utc::now();
+    // Answering a question is a change to what the Spec says, so the approval comes off
+    // exactly as an edit takes it off. `SpecStatus`'s doc comment names both.
+    board
+        .invalidate_approval(id, now)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    board
+        .resolve_question(question_id, trimmed, now)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    read_spec_locked(board, root, id)
+}
+
+/// What is missing from a Spec, and which of it stops an approval.
+pub fn validate_spec(board: &Board, root: &Path, id: &SpecId) -> Result<Vec<Finding>> {
+    Ok(read_spec(board, root, id)?.findings)
+}
+
+// ========================================================================= tasks
+
+/// One Task on this project's board, or the error naming it.
+///
+/// **The one door, and the scope is checked here rather than in each command.** The
+/// sentence is the same for a Task that does not exist and for one on another project's
+/// board, because both are true of this board and the difference is a fact about somebody
+/// else's.
+///
+/// Reading the scope outside the transaction that then acts is safe here and only here:
+/// `project_root` is half of what identifies a row and nothing in the product writes it
+/// after the insert, so there is no window for it to change in. Every *other* field this
+/// module used to read and write across two locks now moves inside one, which is
+/// `Store::patch_task` and `Store::file`.
+pub fn task_row(board: &Board, project: &str, id: &TaskId) -> Result<Task> {
+    let found = board
+        .task(id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    match found {
+        Some(task) if task.project_root == project => Ok(task),
+        _ => Err(CommandError::new(
+            "no_such_task",
+            format!("There is no Task {id} on this project's board."),
+        )),
+    }
+}
+
+/// A Spec of this project, or the error naming it. `None` for a caller that named none.
+///
+/// Used where a *reader* needs to tell "this Spec has no Tasks" from "that Spec is not in
+/// this project". It is deliberately **not** what a filing uses to decide a status: the
+/// status is read from the Spec inside `Store::file`'s own transaction.
+fn spec_in_project(board: &Board, project: &str, spec_id: Option<&str>) -> Result<Option<Spec>> {
+    let Some(spec_id) = spec_id else {
+        return Ok(None);
+    };
+    let id = SpecId::from_external(spec_id);
+    let found = board
+        .spec(&id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    match found {
+        Some(spec) if spec.project_root == project => Ok(Some(spec)),
+        _ => Err(CommandError::new(
+            "no_such_spec",
+            format!("There is no Spec {id} in this project's board."),
+        )),
+    }
+}
+
+/// The row plus what it is judged by.
+fn card(board: &Board, task: Task) -> Result<TaskCard> {
+    let criteria = board
+        .criteria(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(TaskCard { task, criteria })
+}
+
+/// The prefix this project's Task keys carry.
+///
+/// The accepted default: `<PREFIX>-<n>` with the prefix per project, defaulting to the
+/// first four letters of the repository name in capitals. Letters and digits only,
+/// because the key is read aloud and quoted into a branch name.
+///
+/// `TASK` where the directory's name offers none, which is a directory named `.` or one
+/// made entirely of punctuation. A prefix is better than an empty one: `-1` is not a name.
+///
+/// This is the one half of the key that is the command layer's, because it is derived from
+/// a path. The *number* is `tervin-work`'s and is minted inside the write.
+pub fn key_prefix(project: &str) -> String {
+    let name = Path::new(project)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let letters: String = name
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(4)
+        .collect();
+    if letters.is_empty() {
+        "TASK".to_string()
+    } else {
+        letters.to_ascii_uppercase()
+    }
+}
+
+/// The title a draft names, or the refusal.
+fn checked_title(title: &str) -> Result<String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return Err(CommandError::new(
+            "empty_title",
+            "A Task needs a title. A card with no name is one nobody can find again.",
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// The card a draft describes, before it has a key or a status.
+///
+/// Neither is here and neither is on [`TaskDraft`]: `Store::file` mints the key and
+/// `status_for` decides the status, both inside the transaction that writes the row.
+fn new_card(title: String, body: &str, draft: &TaskDraft) -> NewCard {
+    NewCard {
+        title,
+        body: body.trim().to_string(),
+        role_id: draft.role_id.clone().map(RoleId::from_external),
+        execution_mode: draft.execution_mode,
+        // The worktree tier is the default the morning brief names, and it is the only
+        // tier task 12 cuts. `Container` and `Gvisor` are refused at the launch, per R10,
+        // and not here.
+        isolation: draft.isolation.unwrap_or(Isolation::Worktree),
+    }
+}
+
+/// Turn a filing's `WorkError` into the sentence and the code the surface reads.
+///
+/// `plan_conflict` is its own code because the surface has a use for the difference: it is
+/// not a write that failed, it is an identity that has already been used for a different
+/// list or under a different Spec, and the host's own sentence says which. Drawing that as
+/// "could not write to the board" would send a reader looking for a disk.
+fn filing_failed(e: tervin_work::WorkError) -> CommandError {
+    match e {
+        tervin_work::WorkError::SpecNotFound(id) => CommandError::new(
+            "no_such_spec",
+            format!("There is no Spec {id} in this project's board."),
+        ),
+        tervin_work::WorkError::Invalid(message) => CommandError::new("plan_conflict", message),
+        // A Role to change on the row rather than a write that failed; the sentence names it.
+        e @ tervin_work::WorkError::RoleNotInProject { .. } => {
+            CommandError::new("role_not_in_project", e)
+        }
+        other => CommandError::new("board_unwritable", other),
+    }
+}
+
+/// Every card on this project's board, oldest first.
+pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec<TaskCard>> {
+    // Asked even though the project filter below would answer "none" on its own: "this
+    // Spec has no Tasks" and "that Spec is not in this project" are different sentences,
+    // and the second is the one a caller passing a stale id needs.
+    let spec = spec_in_project(board, project, query.spec_id.as_deref())?;
+    let tasks = board
+        .tasks(&TaskFilter {
+            project_root: Some(project.to_string()),
+            spec_id: spec.map(|spec| spec.id),
+            statuses: query.statuses.clone(),
+            include_archived: query.include_archived,
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    // One criteria query per card. In-process SQLite over an indexed column, which is the
+    // cost this shape was chosen to pay: the round trip worth avoiding is the IPC one,
+    // and a board that asked the *host* per card would make one call per card on every
+    // open of the surface the window opens on.
+    let mut out = Vec::with_capacity(tasks.len());
+    for task in tasks {
+        out.push(card(board, task)?);
+    }
+    Ok(out)
+}
+
+/// File a new card on this project's board.
+///
+/// The Spec is named and never read here: `Store::file` reads its status inside the write,
+/// so no approval can be granted or withdrawn between the decision and the row.
+pub fn create_task(board: &Board, project: &str, draft: &TaskDraft) -> Result<TaskCard> {
+    let title = checked_title(&draft.title)?;
+    let spec = draft.spec_id.as_deref().map(SpecId::from_external);
+    let cards = [new_card(title, &draft.body, draft)];
+    let filed = board
+        .file(&Filing {
+            project_root: project,
+            spec_id: spec.as_ref(),
+            // A card filed by hand has no plan to be idempotent about: two presses of New
+            // task are two cards, which is what the person asked for both times.
+            plan_id: None,
+            key_prefix: &key_prefix(project),
+            actor: &MoveActor::Person,
+            at: chrono::Utc::now(),
+            cards: &cards,
+        })
+        .map_err(filing_failed)?;
+    let task = filed
+        .tasks
+        .into_iter()
+        .next()
+        .ok_or_else(|| CommandError::new("board_unwritable", "the filing wrote no card"))?;
+    card(board, task)
+}
+
+/// Edit a card, without moving it.
+///
+/// Every absent field is left as it is, and that is now enforced by the `UPDATE` rather
+/// than reconstructed from a snapshot: `Store::patch_task` names the columns the patch
+/// named and no others, so a body edit or an archive that commits while somebody is
+/// renaming a card is not quietly reverted, and the row that comes back is the row as it
+/// now stands.
+pub fn update_task(
+    board: &Board,
+    project: &str,
+    id: &TaskId,
+    patch: &TaskPatch,
+) -> Result<TaskCard> {
+    task_row(board, project, id)?;
+    let title = patch.title.as_deref().map(checked_title).transpose()?;
+    let edited = board
+        .patch_task(
+            id,
+            &TaskEdit {
+                title,
+                body: patch.body.as_ref().map(|body| body.trim().to_string()),
+                role_id: patch.role_id.clone().map(RoleId::from_external),
+                execution_mode: patch.execution_mode,
+                isolation: patch.isolation,
+            },
+            chrono::Utc::now(),
+        )
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    card(board, edited)
+}
+
+/// Move a card, or refuse the move.
+///
+/// The refusal carries its own code, because the interface has a use for the difference:
+/// `illegal_move` is a drop the board should not have offered, and the mirror in
+/// `ui/src/lib/board.ts` is what stops it being offered. This is the second line of that
+/// defence rather than the first, which is why it is an error and not a sentence beside a
+/// control: nobody should be able to reach it through the board.
+pub fn move_task(
+    board: &Board,
+    project: &str,
+    id: &TaskId,
+    to: TaskStatus,
+    note: Option<&str>,
+) -> Result<TaskCard> {
+    let task = task_row(board, project, id)?;
+    let moved = board
+        // `MoveActor::Person` and not a parameter: see the command above.
+        .move_task(&task.id, to, &MoveActor::Person, note, chrono::Utc::now())
+        .map_err(|e| match e {
+            tervin_work::WorkError::IllegalTransition { .. } => {
+                CommandError::new("illegal_move", e)
+            }
+            other => CommandError::new("board_unwritable", other),
+        })?;
+    card(board, moved)
+}
+
+/// Take a card off the board, keeping everything it recorded.
+pub fn archive_task(board: &Board, project: &str, id: &TaskId) -> Result<TaskCard> {
+    let task = task_row(board, project, id)?;
+    let now = chrono::Utc::now();
+    board
+        .archive_task(&task.id, now)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    card(
+        board,
+        Task {
+            archived_at: Some(now),
+            updated_at: now,
+            ..task
+        },
+    )
+}
+
+/// Remove a card and everything that hangs off it.
+///
+/// **Refused while an agent is working on it**, which is the accepted default's own
+/// sentence. `live` is the set of Threads this window is running, so what the refusal
+/// rests on is an observation rather than a guess; a Thread under a daemon that this
+/// window never started is not in it, and the honest reading of a permitted delete is
+/// "no Thread this window is running has this Task", not "no agent anywhere is".
+///
+/// Nothing outside the database is removed either way. A worktree the Task launched is on
+/// disk and is the launch flow's to clean up, and the Ledger rows it caused are sealed.
+pub fn delete_task(
+    board: &Board,
+    project: &str,
+    id: &TaskId,
+    live: &HashSet<ThreadId>,
+    records: &Path,
+) -> Result<()> {
+    let task = task_row(board, project, id)?;
+    crate::containers::quarantine(records, &task.id, task.thread_id.is_some())?;
+    if let Some(thread) = task.thread_id.as_ref().filter(|id| live.contains(id)) {
+        return Err(CommandError::new(
+            "thread_running",
+            format!(
+                "Stop the agent first. Thread {thread} is working on {}, and deleting the \
+                 Task would leave it running with nothing to report back to.",
+                task.key
+            ),
+        ));
+    }
+    board
+        .delete_task(&task.id)
+        .map_err(|e| CommandError::new("board_unwritable", e))
+}
+
+/// Replace a card's acceptance criteria with the list given.
+///
+/// **The moment a criterion was met is the board's and never the caller's.** `met` is a
+/// boolean on the way in; a criterion that was already met keeps the timestamp it was met
+/// at, and one that has just been met takes now. Letting a caller send the moment would
+/// let a re-parse of a Spec file rewrite when something happened.
+pub fn set_task_criteria(
+    board: &Board,
+    project: &str,
+    id: &TaskId,
+    drafts: &[CriterionDraft],
+) -> Result<TaskCard> {
+    let task = task_row(board, project, id)?;
+    let existing = board
+        .criteria(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let now = chrono::Utc::now();
+
+    let mut rows = Vec::with_capacity(drafts.len());
+    for draft in drafts {
+        let text = draft.text.trim();
+        if text.is_empty() {
+            return Err(CommandError::new(
+                "empty_criterion",
+                "A criterion cannot be blank. Delete it rather than leaving a line that \
+                 counts towards the bar and says nothing.",
+            ));
+        }
+        let row_id = draft
+            .id
+            .clone()
+            .unwrap_or_else(|| tervin_work::mint_id("crit"));
+        let met_at = draft.met.then(|| {
+            existing
+                .iter()
+                .find(|row| row.id == row_id)
+                .and_then(|row| row.met_at)
+                .unwrap_or(now)
+        });
+        rows.push(Criterion {
+            id: row_id,
+            task_id: task.id.clone(),
+            text: text.to_string(),
+            test_name: draft.test_name.clone(),
+            met_at,
+        });
+    }
+
+    board
+        .set_criteria(&task.id, &rows)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    card(board, task)
+}
+
+/// The longest a Role's name may be.
+///
+/// Sixty because a name is drawn on one line in three places — the launch picker's row,
+/// the Settings list, and the Block header the design labels `TESTER` — and none of them
+/// is a paragraph. It is a bound on the *field* and not a claim about layout: what keeps a
+/// long name from breaking a row is the row's own truncation, and what this stops is a
+/// document being stored where a label goes. The design's own five are at most eight
+/// characters, so the bound is seven times the longest thing anyone has asked for.
+const MAX_ROLE_NAME: usize = 60;
+
+/// The name a draft gives a Role, or the refusal.
+///
+/// Trimmed, because the unique key is `(project_root, name)` and `"Tester "` and `"Tester"`
+/// are one name to a reader and two to SQLite: a person who typed a trailing space would
+/// otherwise get a second Role they cannot tell from the first.
+fn checked_role_name(name: &str) -> Result<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(CommandError::new(
+            "empty_role_name",
+            "A Role needs a name. The name is what a launch picker offers and what the \
+             Block header shows, so a Role with none is one nobody can choose.",
+        ));
+    }
+    if trimmed.chars().count() > MAX_ROLE_NAME {
+        return Err(CommandError::new(
+            "role_name_too_long",
+            format!(
+                "A Role's name is at most {MAX_ROLE_NAME} characters. It is drawn on one \
+                 line beside a tile; what belongs in a longer text is the instructions."
+            ),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// The colour a draft gives a Role, or the refusal.
+///
+/// **Refused on write rather than stored and drawn as nothing.** `Role.colour` is a free
+/// string in the model on the argument that a Role's accent is the user's where the chrome
+/// tokens are the design system's, and it has exactly one reader: `ui/src/design/glow/
+/// Select.tsx` sets it as an inline `background` beside the name. A value CSS cannot parse
+/// yields no background at all — an invisible swatch, with nothing said about why — which
+/// is a silent disabled control in miniature. So the form the editor offers is the form
+/// the host accepts, and the refusal says which.
+///
+/// **A hex colour and not a `var(--tervin-…)` token name**, though the one reader would
+/// expand either. Two reasons and the second is the load-bearing one: the model says a
+/// Role's colour is the user's and the tokens are the design system's, and a token this
+/// build does not define expands to nothing, which is the invisible swatch again wearing a
+/// name that looks deliberate. Hex is also what a colour control produces.
+///
+/// Stored as it was typed, less the surrounding space. Case is not normalised: `#7C5CFF`
+/// is what somebody pasted out of the design and it is not this module's to rewrite.
+fn checked_colour(colour: &str) -> Result<String> {
+    let trimmed = colour.trim();
+    let digits = trimmed.strip_prefix('#').unwrap_or_default();
+    // 3, 4, 6 and 8: the four lengths CSS hex notation has. The four-digit forms carry
+    // alpha, which a swatch over a panel is entitled to want.
+    let readable =
+        matches!(digits.len(), 3 | 4 | 6 | 8) && digits.chars().all(|c| c.is_ascii_hexdigit());
+    if !readable {
+        return Err(CommandError::new(
+            "bad_colour",
+            format!(
+                "{trimmed:?} is not a colour this build can draw. A Role's accent is a hex \
+                 colour — #7C5CFF, #7c5cffcc or #abc — because the one place it is drawn \
+                 sets it directly, and a value the drawing cannot read is a swatch that is \
+                 simply not there."
+            ),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// A draft's tool words as kinds: a word outside the six is refused by name, and so is a
+/// set without `read` (spec 012, plan.md A1, items 2 and 3). Nothing enforces the set yet
+/// (plan.md D17); this decides only what is stored.
+fn checked_tools(words: &[String]) -> Result<BTreeSet<ToolKind>> {
+    let tools = words
+        .iter()
+        .map(|word| {
+            serde_json::from_value(serde_json::Value::String(word.clone())).map_err(|_| {
+                CommandError::new(
+                    "unknown_tool_kind",
+                    format!(
+                        "{word:?} is not a tool kind this build knows. A Role's tools are \
+                         read, edit, shell, web, mcp and subagent."
+                    ),
+                )
+            })
+        })
+        .collect::<Result<BTreeSet<ToolKind>>>()?;
+    if !tools.contains(&ToolKind::Read) {
+        return Err(CommandError::new(
+            "read_required",
+            "Every Role holds read. ACP agents and Codex read files without asking Tervin, \
+             so turning read off could not be held even once a Role's tools are enforced.",
+        ));
+    }
+    Ok(tools)
+}
+
+/// The glyph a save may write, or the refusal.
+///
+/// **A new Role must name one of the five, and a Role that has one never loses it.** The
+/// store stays total either way — it has to, because it must be able to write a row from
+/// schema 4 back unchanged — so which of the two rules binds is the command layer's, and
+/// this is it.
+///
+/// The argument is what `None` *means*. It is the record that a row was written before the
+/// column existed, which is a fact about this database's history; minting one for a Role
+/// somebody is creating in front of a picker of five would manufacture that record for a
+/// row whose author was present and could have answered. There is always an answer
+/// available, too: `Custom` is the design's own escape hatch and choosing it is a choice,
+/// which is the one thing `None` is not. `ui/src/lib/store.ts` refuses "a fifth role
+/// meaning we could not say" in those words, and this is the same refusal one layer down
+/// — the difference being that here it is `None` rather than `Custom` that would be the
+/// lie, because a reader that cannot draw a tile draws none and says nothing at all.
+///
+/// So the third case is the one that matters: a Role that already has no glyph may be
+/// saved again without one. Renaming, recolouring or binding a pre-schema-5 Role must not
+/// force somebody to invent a shape for a row they did not write, and the editor draws
+/// that option only for a Role that already has none, so nothing can newly acquire it.
+fn checked_glyph(draft: Option<RoleGlyph>, existing: Option<&Role>) -> Result<Option<RoleGlyph>> {
+    if draft.is_some() {
+        return Ok(draft);
+    }
+    match existing {
+        // Saving a row written before schema 5 back as it is: permitted, and the only way
+        // such a Role is ever renamed or bound to a project.
+        Some(role) if role.glyph.is_none() => Ok(None),
+        Some(_) => Err(CommandError::new(
+            "glyph_required",
+            "This Role has a tile and cannot be saved without one. Removing it would leave \
+             a Role that looks like one written before Tervin recorded a shape, which is a \
+             claim about when the row was made rather than about what the Role is.",
+        )),
+        None => Err(CommandError::new(
+            "glyph_required",
+            "Pick a tile for this Role. The five are the shapes the interface can draw, \
+             and Custom is the one for a Role none of the other four describes — a Role \
+             with no tile at all is how this build records a Role written before it kept \
+             one, and nothing new is allowed to look like that.",
+        )),
+    }
+}
+
+/// Every Role in this project, by name, with what deleting each would cost.
+///
+/// **A Role at the empty project root is in this list**, which is the store's decision and
+/// is worth knowing here: such a Role was written before Roles were per project and was
+/// offered at every launch on the machine, so listing it in every project is the reach it
+/// had rather than a new claim. The row carries its empty root, so the editor can mark it
+/// and say what saving it does.
+///
+/// One usage query per Role, for [`list_tasks`]'s reason: this is in-process SQLite over
+/// an indexed column, and the round trip worth avoiding is the IPC one. A board with
+/// enough Roles for this to matter is a board with more Roles than a picker can offer.
+pub fn list_roles(board: &Board, project: &str) -> Result<Vec<RoleView>> {
+    let roles = board
+        .roles(project)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let mut out = Vec::with_capacity(roles.len());
+    for role in roles {
+        let usage = board
+            .tasks_using_role(&role.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        out.push(RoleView {
+            role,
+            usage: usage.into(),
+        });
+    }
+    Ok(out)
+}
+
+/// Create or edit one of this project's Roles.
+///
+/// **One command rather than a create and an update**, which is ruling R15 and is
+/// `spec_save`'s precedent. The store's write is a single upsert over every column, so two
+/// commands would be two spellings of one write and the second would be free to omit a
+/// column — which is the defect that was found in the plan's own first draft, where a
+/// four-field payload silently emptied `handoff_rules` and `subagent_policy` on every
+/// edit. A draft carries every column a person can set, so there is no partial form of
+/// this call to get wrong.
+///
+/// **The row is read before it is written and that read is the scope check.**
+/// `Store::role` is scoped by project, so an id belonging to another project's board is
+/// not found, and the refusal does not say whether it exists elsewhere — the same sentence
+/// [`task_row`] gives, for the same reason. Without the read this command would be a way
+/// to *take* another project's Role: the store's upsert writes `project_root` from the row
+/// it is given, deliberately, because that is the one route by which a pre-schema-5 Role
+/// is bound to a project, and an unscoped edit would use it to rebind somebody else's.
+///
+/// The read is also where `created_at` comes from, which is the second half of the store's
+/// own fix: the conflict clause no longer overwrites it, and the value written back here
+/// is the value read out rather than a fresh one from the form.
+pub fn save_role(
+    board: &Board,
+    project: &str,
+    draft: &RoleDraft,
+    now: Timestamp,
+) -> Result<RoleView> {
+    let name = checked_role_name(&draft.name)?;
+    let colour = checked_colour(&draft.colour)?;
+
+    let existing = match draft.id.as_deref() {
+        None => None,
+        Some(id) => {
+            let id = RoleId::from_external(id);
+            let found = board
+                .role(project, &id)
+                .map_err(|e| CommandError::new("board_unreadable", e))?;
+            Some(found.ok_or_else(|| {
+                CommandError::new(
+                    "no_such_role",
+                    format!("There is no Role {id} on this project's board."),
+                )
+            })?)
+        }
+    };
+    let glyph = checked_glyph(draft.glyph, existing.as_ref())?;
+    let tools = checked_tools(&draft.tools)?;
+
+    let role = Role {
+        id: existing
+            .as_ref()
+            .map(|role| role.id.clone())
+            .unwrap_or_else(RoleId::new),
+        // The open project, on every save including an edit. A Role at the empty root is
+        // bound to this project by being saved here, which is the only route to it.
+        project_root: project.to_string(),
+        name,
+        colour,
+        glyph,
+        default_mode: draft.default_mode,
+        // Verbatim, and bounded by nothing. These three are a document somebody typed
+        // into their own board, not a label with a row to fit in, and a cap on any of
+        // them would be a refusal at a length nobody can predict. What bounds the write
+        // is that the only writer is this window.
+        instructions: draft.instructions.clone(),
+        handoff_rules: draft.handoff_rules.clone(),
+        subagent_policy: draft.subagent_policy.clone(),
+        tools,
+        created_at: existing.as_ref().map_or(now, |role| role.created_at),
+        updated_at: now,
+    };
+
+    board.save_role(&role).map_err(|e| match e {
+        // The one `Invalid` this write produces: `roles_project_name` is UNIQUE, and the
+        // store's sentence already names the key it reports. A code of its own because
+        // the editor has a use for the difference — it is a name to change, not a disk to
+        // go looking at.
+        tervin_work::WorkError::Invalid(message) => CommandError::new("role_name_taken", message),
+        other => CommandError::new("board_unwritable", other),
+    })?;
+
+    let usage = board
+        .tasks_using_role(&role.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(RoleView {
+        role,
+        usage: usage.into(),
+    })
+}
+
+/// Delete one of this project's Roles, and answer with what that cost.
+///
+/// **It does not refuse while Tasks hold the Role**, and that is the schema's decision
+/// rather than this command's: `tasks.role_id` is `REFERENCES roles(id) ON DELETE SET
+/// NULL` with `foreign_keys` on, so the Tasks keep everything except the Role. A stricter
+/// policy here would also be inescapable in practice, because an archived Task keeps its
+/// `role_id` and is off the board, so a refusal naming a count would often name cards the
+/// person cannot open to change.
+///
+/// Consent moves in front of it instead: [`list_roles`] carries the prediction, the
+/// interface states it in the confirmation, and the [`RoleUsageView`] returned here is
+/// what the delete actually unassigned, counted inside the transaction that did it. The
+/// caller reports *this* number afterwards, never the one it showed beforehand.
+/// One project's board rules, in the order they act (spec 012, US6).
+pub fn list_board_rules(board: &Board, project: &str) -> Result<Vec<tervin_work::BoardRule>> {
+    board
+        .board_rules(project)
+        .map_err(|e| CommandError::new("board_unreadable", e))
+}
+
+/// Save a board rule from a person's draft, or say why not (IPC B5). The project, the
+/// times and the trip are the host's; the store's refusals are sentences the row shows.
+pub fn save_board_rule(
+    board: &Board,
+    project: &str,
+    draft: &tervin_work::BoardRuleDraft,
+    at: Timestamp,
+) -> Result<tervin_work::BoardRule> {
+    board
+        .save_board_rule(project, draft, at)
+        .map_err(|e| match e {
+            tervin_work::WorkError::Invalid(why) => CommandError::new("board_rule_refused", why),
+            tervin_work::WorkError::NotFound { .. } => CommandError::new(
+                "no_such_rule",
+                "There is no such rule on this project's board.",
+            ),
+            other => CommandError::new("board_unwritable", other),
+        })
+}
+
+pub fn delete_role(board: &Board, project: &str, id: &RoleId) -> Result<RoleUsageView> {
+    board
+        .delete_role(project, id)
+        .map(RoleUsageView::from)
+        .map_err(|e| match e {
+            // Either there is no such Role or it is another project's, and which one is a
+            // fact about somebody else's board.
+            tervin_work::WorkError::NotFound { .. } => CommandError::new(
+                "no_such_role",
+                format!("There is no Role {id} on this project's board."),
+            ),
+            other => CommandError::new("board_unwritable", other),
+        })
+}
+
+/// Approve a proposed plan, filing every Task in it.
+///
+/// **The gate decides that the cards exist and the Spec decides where they land**, which
+/// is ruling R5 read together with decision 25. `status_for` is the whole of that decision,
+/// it lives in `tervin-work`, and it is asked inside the transaction that writes the rows.
+///
+/// Every title is checked before anything is written, so a plan with a blank line in it is
+/// refused whole rather than filing the cards above it and stopping.
+///
+/// **`plan_id` is what makes approving twice file once.** The caller names the plan it is
+/// approving, the first approval records that name, and every later one hands back the
+/// cards the first made with [`PlanGateResult::replayed`] set. Without it a double click
+/// files the whole plan twice and a retry after a partial failure files the prefix that
+/// committed a second time. It is a parameter rather than something derived here because
+/// the identity is a fact about the proposal, not about its text: the same plan proposed
+/// again after an edit is a new plan, and two Threads proposing identical lists are two
+/// plans. `ui/src/surfaces/specs` builds it from the Thread and the moment of the
+/// `plan.proposed` event, which is append-only and so cannot be rewritten under it.
+pub fn approve_plan_gate(
+    board: &Board,
+    project: &str,
+    plan_id: &str,
+    spec_id: Option<&SpecId>,
+    tasks: &[ProposedTask],
+) -> Result<PlanGateResult> {
+    if plan_id.trim().is_empty() {
+        return Err(CommandError::new(
+            "no_plan_id",
+            "This plan has no identity, so approving it twice would file it twice. The \
+             caller names the plan it is approving.",
+        ));
+    }
+    if tasks.is_empty() {
+        return Err(CommandError::new(
+            "empty_plan",
+            "There is nothing in this plan to file. Approving an empty list would create \
+             no Tasks and say it had.",
+        ));
+    }
+
+    let blank = TaskDraft {
+        spec_id: None,
+        title: String::new(),
+        body: String::new(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let cards = tasks
+        .iter()
+        .map(|proposed| {
+            checked_title(&proposed.title).map(|title| NewCard {
+                // Checked by the store inside the filing, and applied only by a new one.
+                role_id: proposed.role_id.clone().map(RoleId::from_external),
+                ..new_card(title, &proposed.body, &blank)
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    let filed = board
+        .file(&Filing {
+            project_root: project,
+            spec_id,
+            plan_id: Some(plan_id),
+            key_prefix: &key_prefix(project),
+            actor: &MoveActor::Person,
+            at: chrono::Utc::now(),
+            cards: &cards,
+        })
+        .map_err(filing_failed)?;
+
+    let mut created = Vec::with_capacity(filed.tasks.len());
+    for task in filed.tasks {
+        created.push(card(board, task)?);
+    }
+    Ok(PlanGateResult {
+        created,
+        status: filed.status,
+        replayed: filed.replayed,
+    })
+}
+
+/// The findings for a Spec, from the file and the joined questions.
+///
+/// Nothing here is inferred from the board's own state except the clash, which the
+/// board is the only thing that can see: a Spec that is already approved reports the
+/// same list as one that is not, because the list is about the document.
+fn findings_for(
+    parsed: &block_engine::ParsedSpec,
+    snapshot: &Snapshot,
+    questions: &[SpecQuestionView],
+    clashing: &[String],
+) -> Vec<Finding> {
+    let mut out = Vec::new();
+
+    if let Some(problem) = &snapshot.problem {
+        out.push(Finding {
+            kind: "file".to_string(),
+            message: format!("This Spec's file could not be read: {problem}"),
+            blocks_approval: true,
+        });
+        // Nothing below this line is knowable without the bytes, and reporting the
+        // absence of every section of a file nobody read would be a list of guesses.
+        return out;
+    }
+
+    if let Some(problem) = &parsed.frontmatter_problem {
+        out.push(Finding {
+            kind: "frontmatter".to_string(),
+            message: format!("The frontmatter did not parse: {problem}"),
+            blocks_approval: true,
+        });
+    }
+
+    if parsed.frontmatter.id.is_none() {
+        out.push(Finding {
+            kind: "frontmatter".to_string(),
+            message: "The frontmatter names no id, so nothing in the file says which \
+                      Spec it is; Tervin finds it by its path and its file name."
+                .to_string(),
+            blocks_approval: false,
+        });
+    }
+    if !clashing.is_empty() {
+        // Reported and not resolved, which is ruling R16's other half: two files
+        // claiming one id is a fact about the repository, and picking a winner would
+        // hand one Spec's review state to a copy nobody has read.
+        out.push(Finding {
+            kind: "identity".to_string(),
+            message: format!(
+                "Another file in this project claims the same frontmatter id: {}. \
+                 Tervin keeps them apart by their file names and has changed neither.",
+                clashing.join(", ")
+            ),
+            blocks_approval: false,
+        });
+    }
+
+    if parsed.frontmatter.title.is_none() {
+        out.push(Finding {
+            kind: "frontmatter".to_string(),
+            message: "The frontmatter names no title, so the board shows the file name."
+                .to_string(),
+            blocks_approval: false,
+        });
+    }
+    if parsed.frontmatter.repos.is_empty() {
+        out.push(Finding {
+            kind: "frontmatter".to_string(),
+            message: "The frontmatter names no repos, so a launch under this Spec has \
+                      nowhere named to run."
+                .to_string(),
+            blocks_approval: false,
+        });
+    }
+    if parsed.requirements.trim().is_empty() {
+        out.push(Finding {
+            kind: "section".to_string(),
+            message: "There is no Requirements section, so this Spec says what to \
+                      build nowhere."
+                .to_string(),
+            blocks_approval: false,
+        });
+    }
+    if parsed.criteria.is_empty() {
+        out.push(Finding {
+            kind: "section".to_string(),
+            message: "There are no acceptance criteria, so no card under this Spec can \
+                      draw a progress bar: the criteria somebody writes are the only \
+                      denominator there is."
+                .to_string(),
+            blocks_approval: false,
+        });
+    }
+    if !parsed.raw.is_empty() {
+        out.push(Finding {
+            kind: "section".to_string(),
+            message: format!(
+                "{} line(s) of this file are under a heading Tervin does not read \
+                 structurally. They are shown below exactly as written.",
+                parsed.raw.len()
+            ),
+            blocks_approval: false,
+        });
+    }
+
+    // The owner's decision of 2026-12-10 (#250): a question carries no id in the file, so its
+    // text is all that joins it to its answer, and two of one text cannot be told apart.
+    for text in doubled_questions(parsed) {
+        out.push(Finding {
+            kind: "question".to_string(),
+            message: format!(
+                "The question “{text}” is in the file more than once, so an answer to one \
+                 cannot be told from an answer to the other. Reword one in the file."
+            ),
+            blocks_approval: true,
+        });
+    }
+    for question in questions.iter().filter(|q| q.resolution.is_none()) {
+        out.push(Finding {
+            kind: "question".to_string(),
+            message: format!("One open question has no resolution: {}", question.text),
+            blocks_approval: true,
+        });
+    }
+
+    out
+}
+
+// ------------------------------------------------------ the composed launch
+
+/// T004's default, said in every container preview: nothing is mounted for git, and a
+/// worktree's `.git` names a directory outside its checkout.
+const GIT_IN_CONTAINER: &str =
+    "git: not available inside the container; the repository's git directory is not mounted";
+const COST_BASIS: &str =
+    "Phase 4 adds pricing sources and cost estimates; this build has no pricing table.";
+
+/// Why a container launch cannot take this profile's environment, or `None` (008 T048).
+///
+/// Each variable crosses into the container by name, `-e NAME`, so a name has to be one;
+/// the refusal does not repeat it, because a malformed entry can hold a value. A `DOCKER_`
+/// name is the docker client's own setting, which could move it off the pinned socket,
+/// and is never the agent's.
+fn container_env_refusal(profile: &agent_runtime::profile::AgentProfile) -> Option<String> {
+    let is_variable = |name: &str| {
+        let mut chars = name.chars();
+        chars
+            .next()
+            .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
+            && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+    };
+    let names = profile.env.keys().chain(&profile.secrets_from_env);
+    for name in names {
+        if !is_variable(name) {
+            return Some(format!(
+                "Profile {} sets an environment entry whose name is not a variable name, \
+                 which a container launch cannot pass by name. Fix it in Settings, or launch \
+                 in a worktree.",
+                profile.name
+            ));
+        }
+        if name.starts_with("DOCKER_") {
+            return Some(format!(
+                "Profile {} sets {name}, a setting of the docker client rather than of the \
+                 agent; a container launch reaches docker only through the socket Tervin \
+                 pinned. Remove it from the profile, or launch in a worktree.",
+                profile.name
+            ));
+        }
+    }
+    None
+}
+
+/// The one `Plan` a container launch of `tier` would run, or why there is none (008 T019).
+///
+/// Composed at preview, before the worktree exists: the mount is the checkout path with
+/// its longest existing ancestor made canonical, so docker is told the path that will
+/// exist, and the `uid:gid` is the repository's, which `attempt_launch` checks the new
+/// checkout against. The image is the saved one's pinned id while its tag still names it
+/// (T037), and each saved extra mount's source is made canonical, refused when it does not
+/// resolve. Nothing here runs docker.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Each is a separate fact the Plan is composed from, and the preview holds them apart."
+)]
+fn container_plan(
+    tier: Isolation,
+    docker: &LaunchIsolation,
+    profile: &agent_runtime::profile::AgentProfile,
+    root: &Path,
+    repo: &Path,
+    worktree: &Path,
+    project_subdir: &Path,
+    thread: &ThreadId,
+) -> std::result::Result<agent_runtime::isolation::Plan, String> {
+    use agent_runtime::isolation as iso;
+    use std::os::unix::fs::MetadataExt;
+    if let Some(hold) = iso::container_hold(&profile.runtime_id, &profile.binary) {
+        return Err(hold.into());
+    }
+    let saved = crate::isolation_defaults::image(&docker.defaults, &docker.probe, root);
+    if let Some(Err(why)) = saved {
+        return Err(why);
+    }
+    if let Some(why) = iso::unmet(&docker.probe, tier) {
+        return Err(why);
+    }
+    // Only this project's own saved selection names the image. The probe on `AppState`
+    // answered for whichever project's saved tag it was last read with, so its image alone
+    // is never this project's.
+    let Some(Ok(image)) = saved else {
+        return Err(iso::NO_IMAGE.into());
+    };
+    let Some(pinned) = docker.probe.pinned() else {
+        return Err(iso::COULD_NOT_CHECK.into());
+    };
+    let agent = Path::new(&profile.binary)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "Profile {} names no agent to run in the image",
+                profile.name
+            )
+        })?;
+    let owner = std::fs::metadata(repo)
+        .map_err(|e| format!("the repository {} could not be read: {e}", repo.display()))?;
+    let mount = iso::canonical_through_ancestor(worktree);
+    let mut plan = iso::Plan {
+        tier,
+        docker: pinned,
+        image,
+        mounts: Vec::new(),
+        network: iso::Network::Bridge,
+        agent: agent.to_string(),
+        uid: owner.uid(),
+        gid: owner.gid(),
+        name: None,
+        labels: Vec::new(),
+        // `join("")` would add a trailing separator the checkout's own path does not have.
+        workdir: if project_subdir.as_os_str().is_empty() {
+            mount.clone()
+        } else {
+            mount.join(project_subdir)
+        },
+    }
+    .named("launch", thread.as_str());
+    plan.add_mount(iso::Mount::same_path(mount, iso::Mode::Rw))?;
+    for written in extra_mounts(docker) {
+        if let Some(why) = iso::reaches_a_config_location(written, &docker.config_locations) {
+            return Err(why);
+        }
+        let host = std::fs::canonicalize(&written.host)
+            .map_err(|_| format!("the mount source {} does not exist", written.host.display()))?;
+        plan.add_mount(iso::Mount {
+            host,
+            ..written.clone()
+        })?;
+    }
+    for mount in &plan.mounts {
+        if let Some(why) = iso::reaches_a_config_location(mount, &docker.config_locations) {
+            return Err(why);
+        }
+    }
+    Ok(plan)
+}
+
+/// The saved extra mounts as the person wrote them, in the order the Plan mounts them.
+fn extra_mounts(docker: &LaunchIsolation) -> &[agent_runtime::isolation::Mount] {
+    docker
+        .defaults
+        .defaults()
+        .map_or(&[], |d| d.extra_mounts.as_slice())
+}
+
+/// What the preview and the Ledger row say about `plan`, from it and from what the probe
+/// and the observations said about the same destination, tier, image and agent.
+fn isolation_detail(
+    plan: &agent_runtime::isolation::Plan,
+    docker: &LaunchIsolation,
+    runtime_id: &str,
+) -> IsolationDetail {
+    // Each mount as the Plan holds it and, for an extra one, as it was written, so a link
+    // cannot carry `~/.ssh` past the sentence.
+    let spellings = plan.mounts.iter().chain(extra_mounts(docker));
+    let probe = &docker.probe;
+    let observed = docker.observations.iter().rev().find(|o| {
+        o.destination == plan.docker.destination
+            && o.tier == plan.tier
+            && o.image_id == plan.image.digest
+            && o.agent == plan.agent
+    });
+    let configured = match plan.tier {
+        Isolation::Gvisor => probe.gvisor.clone(),
+        _ => probe.container.clone(),
+    };
+    let read_for_this_agent = probe.agent.as_deref() == Some(plan.agent.as_str())
+        && probe.image.as_ref().map(|i| &i.digest) == Some(&plan.image.digest);
+    IsolationDetail {
+        image: plan.image.tag.clone(),
+        digest: plan.image.digest.clone(),
+        destination: plan.docker.destination.sentence(),
+        network: plan.network.sentence().into(),
+        agent: plan.agent.clone(),
+        agent_in_image: probe.agent_in_image.clone().filter(|_| read_for_this_agent),
+        git: GIT_IN_CONTAINER.into(),
+        gate_note: agent_runtime::isolation::gate_note(runtime_id).map(String::from),
+        widened: {
+            let mut widened: Vec<String> = spellings
+                .filter_map(|m| {
+                    agent_runtime::isolation::widens_reach(m)
+                        .map(|why| format!("{}: {why}", m.host.display()))
+                })
+                .collect();
+            widened.dedup();
+            widened
+        },
+        level: match observed {
+            Some(o) => o.level.clone(),
+            // A Plan exists only where the probe found nothing in the way, so what is left to
+            // say is which observation is missing: one made for this agent and image here.
+            None if docker.observations.iter().any(|o| {
+                o.tier == plan.tier && o.image_id == plan.image.digest && o.agent == plan.agent
+            }) =>
+            {
+                tervin_core::CapabilityLevel::partial(
+                    "observed earlier on another docker daemon, not through this socket",
+                )
+            }
+            None => tervin_core::CapabilityLevel::partial(format!(
+                "{}, which is configuration: not yet checked for {} in this image",
+                configured
+                    .note()
+                    .unwrap_or("docker answered and the image is present"),
+                plan.agent
+            )),
+        },
+        evidence: observed.map(|o| Evidence {
+            check: o.check.clone(),
+            observed_at: o.observed_at.to_rfc3339(),
+            destination: o.destination.sentence(),
+        }),
+    }
+}
+
+/// The submit-time check (008 T019): the retained Plan may be refused, never replaced. The
+/// tier must still be offered by the probe as it is now, the daemon behind the pinned
+/// socket must be the one the Plan names, and the image id must still be in its store.
+fn plan_refusal(
+    plan: &agent_runtime::isolation::Plan,
+    profile: &agent_runtime::profile::AgentProfile,
+    probe: &agent_runtime::isolation::Probe,
+) -> Option<String> {
+    use agent_runtime::isolation as iso;
+    if let Some(hold) = iso::container_hold(&profile.runtime_id, &profile.binary) {
+        return Some(hold.into());
+    }
+    if let Some(why) = iso::unmet(probe, plan.tier) {
+        return Some(why);
+    }
+    let deadline = std::time::Instant::now() + iso::READ_DEADLINE;
+    if let Err(why) = iso::check_destination(&plan.docker, deadline) {
+        return Some(why);
+    }
+    let digest = &plan.image.digest;
+    match iso::inspect_image(&plan.docker, digest, deadline) {
+        Some(image) if &image.digest == digest => None,
+        _ => Some(format!(
+            "image {} ({digest}) is no longer in docker's local store",
+            plan.image.tag
+        )),
+    }
+}
+
+fn lifecycle_refusal(options: &agent_runtime::runtime::LaunchOptions) -> Option<String> {
+    match &options.observed_termination {
+        tervin_core::CapabilityLevel::Supported => None,
+        capability => Some(capability.note().unwrap_or(
+            "This runtime has not demonstrated termination for Board Stop, Approve and Reject. Use it in Threads instead.",
+        ).to_owned()),
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchDraft {
+    pub task_id: String,
+    pub profile_id: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub role_id: Option<String>,
+    pub isolation: Option<Isolation>,
+    pub branch: Option<String>,
+    pub base_branch: Option<String>,
+    pub preview_id: Option<String>,
+}
+
+/// Sanitized profile metadata: env and secret values never cross this command.
+#[derive(Debug, Clone, Serialize)]
+pub struct LaunchProfile {
+    pub id: String,
+    pub name: String,
+    pub runtime_id: String,
+    pub models: Vec<agent_runtime::runtime::LaunchChoice>,
+    /// The runtime-wide list, for a model row that carries none of its own.
+    pub efforts: Vec<agent_runtime::runtime::LaunchChoice>,
+    /// The adapter's own sentence for an empty `models`, drawn where the picker would be.
+    pub models_absent: Option<String>,
+    pub default_model: Option<String>,
+    pub located: Option<tervin_core::binaries::Located>,
+    pub note: Option<String>,
+    pub conversational: bool,
+    pub lifecycle_unmet: Option<String>,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct LaunchRole {
+    pub id: RoleId,
+    pub name: String,
+    pub colour: String,
+    /// `None` for a Role written before glyphs were kept: the picker draws its name alone.
+    pub glyph: Option<RoleGlyph>,
+    pub default_mode: ExecutionMode,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct IsolationOption {
+    pub value: Isolation,
+    pub label: String,
+    pub unmet: Option<String>,
+}
+
+/// What a container preview shows beside the mounts, derived from the retained `Plan` as
+/// the argv is, and written into the Ledger row as the same value (008 T019, SC-002).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IsolationDetail {
+    /// The tag the image was chosen by.
+    pub image: String,
+    /// The image id the container starts from.
+    pub digest: String,
+    /// The pinned socket and the daemon's `ID`; never a place.
+    pub destination: String,
+    pub network: String,
+    /// The executable the entrypoint names.
+    pub agent: String,
+    /// What the image printed for that agent's version, bounded; never a claim.
+    pub agent_in_image: Option<String>,
+    pub git: String,
+    pub gate_note: Option<String>,
+    /// One sentence per mount that reaches past a worktree.
+    pub widened: Vec<String>,
+    /// Observed or configured, never "approved".
+    pub level: tervin_core::CapabilityLevel,
+    /// What `level` rests on, and when.
+    pub evidence: Option<Evidence>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Evidence {
+    /// The check that produced the level.
+    pub check: String,
+    /// RFC 3339, when that check returned; not the preview's time.
+    pub observed_at: String,
+    /// The docker it ran against.
+    pub destination: String,
+}
+
+/// What a launch reads about docker (008 T019): the probe and the observations `AppState`
+/// holds, never a fresh probe, so a preview starts no container; where a container
+/// launch's record is written; and the Claude configuration locations no mount may reach.
+#[derive(Debug, Clone)]
+pub struct LaunchIsolation {
+    pub probe: agent_runtime::isolation::Probe,
+    pub observations: Vec<agent_runtime::isolation::Observation>,
+    pub records: PathBuf,
+    pub config_locations: Vec<PathBuf>,
+    /// This project's saved defaults as `isolation.toml` was read for this preview (T037).
+    pub defaults: crate::isolation_defaults::Saved,
+}
+
+impl Default for LaunchIsolation {
+    fn default() -> Self {
+        Self {
+            probe: agent_runtime::isolation::Probe::from_parts(
+                tervin_core::binaries::Located::Unproven {
+                    reason: NOT_PROBED.into(),
+                },
+                None,
+                Vec::new(),
+                None,
+                None,
+                None,
+            ),
+            observations: Vec::new(),
+            records: agent_runtime::isolation::records_dir(),
+            config_locations: config_locations(&[]),
+            defaults: Default::default(),
+        }
+    }
+}
+
+/// What a launch in the project at `root` reads about docker: the probe and observations
+/// `AppState` holds, the Claude configuration locations its profiles name, and `root`'s
+/// saved defaults as `isolation.toml` holds them now. The one place a preview and a submit
+/// assemble it, so neither can launch without the project's own defaults.
+pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
+    let mut docker = state.isolation.read().clone();
+    docker.config_locations = config_locations(&state.profiles.read().profiles);
+    docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
+    docker
+}
+
+/// Docker before anything asked it: a preview runs no docker, so this is what both tiers
+/// say until the probe has been read.
+const NOT_PROBED: &str = "docker has not been checked since Tervin started";
+
+/// `~/.claude`, `~/.claude.json`, and each directory a profile names by `CLAUDE_CONFIG_DIR`
+/// (T003 as decided, "Every mount").
+pub fn config_locations(profiles: &[agent_runtime::profile::AgentProfile]) -> Vec<PathBuf> {
+    let named = profiles.iter().filter_map(|p| {
+        p.env
+            .get("CLAUDE_CONFIG_DIR")
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+    });
+    match dirs::home_dir() {
+        Some(home) => agent_runtime::isolation::claude_config_locations(&home, named),
+        None => named.collect(),
+    }
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct LaunchPreview {
+    pub preview_id: String,
+    pub task_id: TaskId,
+    pub task_title: String,
+    pub task_key: String,
+    pub profiles: Vec<LaunchProfile>,
+    pub roles: Vec<LaunchRole>,
+    pub profile_id: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub role_id: Option<RoleId>,
+    pub isolation: Isolation,
+    pub branch: String,
+    pub base_branch: String,
+    pub base_sha: String,
+    pub base_choices: Vec<String>,
+    pub fetch_note: String,
+    pub worktree: String,
+    pub mounts: Vec<String>,
+    /// `None` for the worktree tier. Derived from the retained `Plan`, as the argv is.
+    pub isolation_detail: Option<IsolationDetail>,
+    /// What set the tier, when anything but the Task did: the saved default, a consented
+    /// `.tervin/Dockerfile`, the modal lowering it, or saved defaults that could not be read.
+    pub isolation_note: Option<String>,
+    pub cost_basis: String,
+    pub isolation_options: Vec<IsolationOption>,
+    pub prompt: String,
+    pub launch_unmet: Option<String>,
+    pub approval_note: String,
+    /// The pattern this launch runs under, as the coordinator reads the launched Role's
+    /// rules (spec 012, IPC B2). A sentence to draw; nothing is chosen from it.
+    pub pattern: tervin_work::coordinator::CoordinationPlan,
+}
+
+/// The opaque ticket retains what was reviewed, including the effective profile.
+/// It is never serialized: profile env may contain secrets. Only `view` crosses IPC.
+#[derive(Clone)]
+pub struct PreparedLaunch {
+    pub view: LaunchPreview,
+    pub profile: agent_runtime::profile::AgentProfile,
+    draft: LaunchDraft,
+    task: Task,
+    criteria: Vec<Criterion>,
+    approved_hash: Option<String>,
+    spec_path: Option<String>,
+    notes_path: String,
+    review_note: Option<String>,
+    /// The Role the preview resolved, as it read it; `None` where the launch has none.
+    role: Option<Role>,
+    repo: PathBuf,
+    /// The ref `view.base_sha` was read from, so the launch can read it again.
+    base_ref: String,
+    project_subdir: PathBuf,
+    pub thread_id: ThreadId,
+    env: Vec<(String, String)>,
+    runtime: Option<Arc<dyn agent_runtime::runtime::AgentRuntime>>,
+    lifecycle_unmet: Option<String>,
+    /// The one value a container launch is composed from: the argv, the Task's and the
+    /// placement's tier and the Ledger's detail are derived from it, and the submit never
+    /// composes another. `None` for a worktree launch.
+    pub plan: Option<agent_runtime::isolation::Plan>,
+    /// Each saved extra mount's source as written, in the Plan's order after the worktree's,
+    /// so the submit can resolve it again and refuse one that moved.
+    mount_sources: Vec<PathBuf>,
+}
+
+/// Tickets survive out-of-order completion of previews for the same Task. The
+/// bound prevents abandoned requests retaining profile snapshots forever. Thirty-two exceeds simultaneous visible
+/// dialogs (one), allowing independent in-flight previews without unbounded growth.
+#[derive(Default)]
+pub struct Launches(parking_lot::Mutex<Vec<PreparedLaunch>>);
+impl Launches {
+    pub fn remember(&self, prepared: PreparedLaunch) {
+        const MAX_PREVIEWS: usize = 32;
+        let mut held = self.0.lock();
+        if held.len() >= MAX_PREVIEWS {
+            held.remove(0);
+        }
+        held.push(prepared);
+    }
+    pub fn take(&self, draft: &LaunchDraft, root: &Path) -> Result<PreparedLaunch> {
+        let mut held = self.0.lock();
+        let at = held
+            .iter()
+            .position(|entry| Some(&entry.view.preview_id) == draft.preview_id.as_ref())
+            .ok_or_else(|| {
+                CommandError::new(
+                    "stale_preview",
+                    "This launch preview expired or was already submitted. Preview again.",
+                )
+            })?;
+        let mut asked = draft.clone();
+        asked.preview_id = None;
+        if held[at].draft != asked || held[at].task.project_root != project_key(root) {
+            return Err(CommandError::new(
+                "stale_preview",
+                "The project or launch fields changed. Preview again.",
+            ));
+        }
+        Ok(held.remove(at))
+    }
+}
+
+/// A Planner's plan opens its Spec's Plan gate (spec 012, T045's answer).
+///
+/// The event pump hands every event a launched Thread emits here; anything but a
+/// `plan.proposed` asks nothing. A Thread no Task under a supervised Spec holds opens
+/// nothing, and neither does a plan while that Spec's gate is already open.
+pub fn observe_planner(
+    board: &Board,
+    thread: &ThreadId,
+    event: &tervin_core::TervinEvent,
+) -> Result<Option<tervin_work::GateRequest>> {
+    if !matches!(
+        event.payload,
+        tervin_core::EventPayload::PlanProposed { .. }
+    ) {
+        return Ok(None);
+    }
+    board
+        .open_plan_gate(thread, chrono::Utc::now())
+        .map_err(|e| CommandError::new("board_unwritable", e))
+}
+
+/// Name the exact commit the launch will check out, from what is already on disk. A
+/// preview reaches no remote: it runs on every change to the form, and a fetch is an
+/// outbound call nobody pressed a button for. `attempt_launch` fetches, and refuses a
+/// base that is no longer this commit. The tracking ref is named explicitly: a fetch
+/// does not advance the local branch.
+/// Nothing here reads Spec contents; the approval's snapshot digest is the cause.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Explicit stores and roots let tests use real temporary Git and SQLite without opening the user's application state."
+)]
+pub fn preview_launch(
+    board: &Board,
+    git: &git_service::GitService,
+    root: &Path,
+    worktrees: &Path,
+    profiles: &[agent_runtime::profile::AgentProfile],
+    options: &std::collections::HashMap<String, agent_runtime::runtime::LaunchOptions>,
+    draft: &LaunchDraft,
+    docker: &LaunchIsolation,
+) -> Result<PreparedLaunch> {
+    let task = task_row(
+        board,
+        &project_key(root),
+        &TaskId::from_external(&draft.task_id),
+    )?;
+    let spec = spec_in_project(
+        board,
+        &task.project_root,
+        task.spec_id.as_ref().map(SpecId::as_str),
+    )?;
+    let criteria = board.criteria(&task.id)?;
+    let project = root.canonicalize()?;
+    let repo = git
+        .repo_root(&project)
+        .ok_or_else(|| {
+            CommandError::new(
+                "not_a_repository",
+                "This project has no Git repository to launch from.",
+            )
+        })?
+        .canonicalize()?;
+    let project_subdir = project
+        .strip_prefix(&repo)
+        .map_err(|_| {
+            CommandError::new(
+                "project_escape",
+                "The selected project is not inside its Git repository.",
+            )
+        })?
+        .to_path_buf();
+    let branches = git.branches(root)?;
+    let chosen_base = draft
+        .base_branch
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            ["main", "master"]
+                .into_iter()
+                .find(|name| branches.iter().any(|b| b.name == *name))
+        })
+        .ok_or_else(|| {
+            CommandError::new(
+                "base_required",
+                "No main or master base exists. Choose a base branch before launching.",
+            )
+        })?;
+    let base = branches
+        .iter()
+        .find(|b| b.name == chosen_base)
+        .ok_or_else(|| {
+            CommandError::new("base_required", "Choose an existing local base branch.")
+        })?;
+    let reference = git
+        .upstream_ref(root, &base.name)?
+        .unwrap_or_else(|| format!("refs/heads/{}", base.name));
+    let base_sha = git.resolve_commit(root, &reference)?;
+    let fetch_note = format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.");
+    let profile = profiles
+        .iter()
+        .find(|p| draft.profile_id.as_ref().is_some_and(|id| id == &p.id))
+        .or_else(|| {
+            if draft.profile_id.is_none() {
+                profiles.first()
+            } else {
+                None
+            }
+        })
+        .cloned()
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_profile",
+                "Choose an agent profile in Settings before launching.",
+            )
+        })?;
+    // Each id once, as its first profile in file order: every lookup by id, this one's
+    // included, takes the first, so a second row sharing the id is a control that never
+    // takes effect (#258). Settings still lists it, marked shadowed.
+    let mut seen = std::collections::HashSet::new();
+    let profile_views: Vec<_> = profiles
+        .iter()
+        .filter(|p| seen.insert(p.id.as_str()))
+        .map(|p| {
+            let conversational = p.endpoint.is_some();
+            // In the profile's own environment, as the adapter's spawn resolves it: the Task's
+            // assembly starts the path found here (#221).
+            let env = p.resolved_env();
+            let located =
+                (!conversational).then(|| tervin_core::binaries::locate_for(&p.binary, &env));
+            let lifecycle_unmet = options.get(&p.runtime_id).and_then(lifecycle_refusal);
+            let note = lifecycle_unmet.clone().or_else(|| {
+                located
+                    .as_ref()
+                    .and_then(|found| tervin_core::binaries::note_for(found, &p.binary, &env))
+            });
+            let mut models = options
+                .get(&p.runtime_id)
+                .map(|o| o.models.clone())
+                .unwrap_or_default();
+            // A configured model is a real profile value even when an adapter has no
+            // catalogue. Naming it adds no claim that a provider reported a model list.
+            if let Some(model) = p.model.as_ref().filter(|s| !s.trim().is_empty()) {
+                if !models.iter().any(|m| &m.value == model) {
+                    models.push(
+                        agent_runtime::runtime::LaunchChoice::new(model, model)
+                            .with_note("Configured in this profile"),
+                    );
+                }
+            }
+            LaunchProfile {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                runtime_id: p.runtime_id.clone(),
+                models,
+                efforts: options
+                    .get(&p.runtime_id)
+                    .map(|o| o.efforts.clone())
+                    .unwrap_or_default(),
+                models_absent: options
+                    .get(&p.runtime_id)
+                    .and_then(|o| o.models_absent.clone()),
+                default_model: p.model.clone(),
+                located,
+                note,
+                conversational,
+                lifecycle_unmet,
+            }
+        })
+        .collect();
+    let selected = profile_views
+        .iter()
+        .find(|p| p.id == profile.id)
+        .ok_or_else(|| CommandError::new("no_profile", "The selected profile disappeared."))?;
+    let model = draft
+        .model
+        .clone()
+        .or_else(|| profile.model.clone())
+        .filter(|s| !s.trim().is_empty());
+    // Not trimmed or case-folded: `" high "` and `"HIGH"` are in no list, so both are refused.
+    let effort = draft.effort.clone().filter(|s| !s.trim().is_empty());
+    // The precedence rule (T037): the modal's choice, else the highest of the Task's tier,
+    // the saved default and a consented `.tervin/Dockerfile`'s proposal.
+    let decided =
+        crate::isolation_defaults::tier(draft.isolation, task.isolation, &docker.defaults, root);
+    let isolation = decided.tier;
+    let role_id = draft
+        .role_id
+        .as_deref()
+        .map(RoleId::from_external)
+        .or_else(|| task.role_id.clone());
+    // The Task's own project and not `project_key(root)`, though `task_row` above looked
+    // the card up by that and the two are the same string here. It is the value the Spec
+    // was fetched with two statements up, and reading the scope off the row the picker is
+    // being built for is what keeps the two from drifting if the lookup ever changes.
+    let project_roles = board.roles(&task.project_root)?;
+    // The row this preview is composed from, kept so the launch sends what was shown.
+    let role = role_id
+        .as_ref()
+        .and_then(|id| project_roles.iter().find(|r| &r.id == id).cloned());
+    let launched = role.as_ref();
+    let supervised = spec
+        .as_ref()
+        .is_some_and(|s| s.execution_mode == ExecutionMode::SupervisedMultiAgent);
+    let pattern = tervin_work::coordinator::pattern(&tervin_work::coordinator::Launch {
+        // The profile's name, which is what the modal's picker names the runtime by.
+        runtime: profile.name.clone(),
+        role: launched.map(|r| r.name.clone()),
+        rules: launched
+            .map(|r| r.handoff_rules.clone())
+            .unwrap_or_default(),
+        supervised,
+        plan_filed: match &spec {
+            Some(s) if supervised => board.plan_filed(&s.id)?,
+            _ => false,
+        },
+        roles: project_roles
+            .iter()
+            .map(|r| tervin_work::coordinator::RoleTools {
+                name: r.name.clone(),
+                tools: r.tools.clone(),
+            })
+            .collect(),
+    });
+    let roles: Vec<_> = project_roles
+        .into_iter()
+        .map(|role| LaunchRole {
+            id: role.id,
+            name: role.name,
+            colour: role.colour,
+            glyph: role.glyph,
+            default_mode: role.default_mode,
+        })
+        .collect();
+    let thread_id = ThreadId::new();
+    let worktree = worktrees.join(thread_id.as_str()).display().to_string();
+    let plan_for = |tier| {
+        container_plan(
+            tier,
+            docker,
+            &profile,
+            root,
+            &repo,
+            Path::new(&worktree),
+            &project_subdir,
+            &thread_id,
+        )
+    };
+    let plan = (isolation != Isolation::Worktree).then(|| plan_for(isolation));
+    let plan_unanswered = match &spec {
+        Some(s) if s.execution_mode == ExecutionMode::SupervisedMultiAgent => {
+            board.plan_gate_open(&s.id, &task.id)?
+        }
+        _ => false,
+    };
+    let mut unmet = None;
+    if task.archived_at.is_some() {
+        unmet = Some("Restore this archived Task before launching.".into());
+    } else if task.thread_id.is_some() {
+        unmet = Some("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into());
+    } else if !tervin_work::status::can_transition(task.status, TaskStatus::InProgress) {
+        unmet = Some("This Task cannot move to In progress from its current status.".into());
+    } else if spec.as_ref().is_some_and(|s| {
+        s.approved_at.is_none()
+            || s.spec_hash.is_none()
+            || !matches!(s.status, SpecStatus::Approved | SpecStatus::Executing)
+    }) {
+        unmet = Some("Approve the Spec before launching this Task.".into());
+    } else if plan_unanswered {
+        unmet = Some(tervin_work::store::PLAN_GATE_OPEN.into());
+    } else if let Some(why) = decided.unmet.clone() {
+        unmet = Some(why);
+    } else if let Some(why) = plan
+        .as_ref()
+        .and_then(|plan| container_env_refusal(&profile).or_else(|| plan.as_ref().err().cloned()))
+    {
+        unmet = Some(why);
+    } else if !options.contains_key(&profile.runtime_id) {
+        unmet = Some(
+            "This profile has no structured adapter. Run it in a managed pane instead.".into(),
+        );
+    } else if selected.lifecycle_unmet.is_some() {
+        unmet = selected.lifecycle_unmet.clone();
+    } else if selected
+        .located
+        .as_ref()
+        .is_some_and(|l| l.path().is_none())
+    {
+        unmet = selected.note.clone();
+    } else if model.is_none() {
+        unmet = Some("Pick a model to launch.".into());
+    } else if let Some(refusal) = options[&profile.runtime_id].choice_refusal(
+        profile.model.as_deref(),
+        model.as_deref(),
+        effort.as_deref(),
+    ) {
+        unmet = Some(refusal.into());
+    } else if role_id
+        .as_ref()
+        .is_some_and(|id| !roles.iter().any(|r| &r.id == id))
+    {
+        unmet = Some("The selected role no longer exists.".into());
+    } else if !profile.missing_secrets().is_empty() {
+        unmet = Some(format!(
+            "Profile {} needs environment variables: {}.",
+            profile.name,
+            profile.missing_secrets().join(", ")
+        ));
+    }
+    let branch = draft
+        .branch
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            let first = format!("task/{}", task.key.to_lowercase());
+            // Send back keeps the previous checkout. Each later attempt needs its
+            // own branch, named in the preview before anything is created.
+            if task.branch.is_some() || branches.iter().any(|branch| branch.name == first) {
+                format!("{first}-{}", thread_id.as_str())
+            } else {
+                first
+            }
+        });
+    let working_directory = if project_subdir.as_os_str().is_empty() {
+        PathBuf::from(&worktree)
+    } else {
+        Path::new(&worktree).join(&project_subdir)
+    };
+    let spec_path = spec
+        .as_ref()
+        .map(|s| format!(".tervin/specs/{}.md", s.slug));
+    let notes_path = format!(
+        ".tervin/memory/{}.md",
+        root.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let review_note = board
+        .verdicts(&task.id)?
+        .last()
+        .filter(|record| record.verdict == Verdict::SendBack)
+        .and_then(|record| record.note.clone());
+    let prompt = launch_prompt(
+        &task,
+        &criteria,
+        spec_path.as_deref(),
+        &notes_path,
+        &branch,
+        task.port,
+        review_note.as_deref(),
+    );
+    let mut normalized_draft = draft.clone();
+    normalized_draft.preview_id = None;
+    let env = profile.resolved_env();
+    let lifecycle_unmet = selected.lifecycle_unmet.clone();
+    // A refused preview retains no Plan: nothing can be launched from it.
+    let plan = plan.and_then(|plan| plan.ok()).filter(|_| unmet.is_none());
+    let isolation_detail = plan
+        .as_ref()
+        .map(|plan| isolation_detail(plan, docker, &profile.runtime_id));
+    let isolation_options = [
+        (Isolation::Worktree, "Worktree"),
+        (Isolation::Container, "Container"),
+        (Isolation::Gvisor, "gVisor"),
+    ]
+    .into_iter()
+    .map(|(value, label)| IsolationOption {
+        value,
+        label: label.into(),
+        unmet: (value != Isolation::Worktree)
+            .then(|| plan_for(value).err())
+            .flatten(),
+    })
+    .collect();
+    Ok(PreparedLaunch { view: LaunchPreview {
+        preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
+        profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
+        base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
+        mounts: if let Some(plan) = &plan {
+            plan.mounts
+                .iter()
+                .map(|m| {
+                    let mode = match m.mode {
+                        agent_runtime::isolation::Mode::Rw => "read-write",
+                        agent_runtime::isolation::Mode::Ro => "read-only",
+                    };
+                    if m.host == m.guest {
+                        format!("Mounted at its own path: {} ({mode})", m.host.display())
+                    } else {
+                        format!("Mounted: {} at {} ({mode})", m.host.display(), m.guest.display())
+                    }
+                })
+                .chain([format!("Working directory in the container: {}", plan.workdir.display())])
+                .collect()
+        } else {
+            // The working directory is the worktree in every launch this build makes, so
+            // naming the path twice in one breath was one fact wearing two labels and a
+            // paragraph nobody could scan. Say it once, and say so when they differ.
+            let wd = working_directory.display().to_string();
+            if wd == worktree {
+                vec![format!("Worktree, and the working directory: {worktree}"), "Direct host access; no container mounts or container sandbox.".into()]
+            } else {
+                vec![format!("Worktree: {worktree}"), format!("Working directory: {wd}"), "Direct host access; no container mounts or container sandbox.".into()]
+            }
+        }, isolation_detail, isolation_note: decided.line, worktree,
+        cost_basis:COST_BASIS.into(), isolation_options,
+        pattern,
+        prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
+}
+
+fn launch_prompt(
+    task: &Task,
+    criteria: &[Criterion],
+    spec_path: Option<&str>,
+    notes: &str,
+    branch: &str,
+    port: Option<u16>,
+    review_note: Option<&str>,
+) -> String {
+    // The accepted default is a whitelist, not the Task body or a Spec attachment.
+    // Roles are SQLite rows today, so a role-file path would be an invented file.
+    let mut prompt = format!("Task: {}: {}\nSpec path: {}\nRole path: unavailable (roles are stored in the board database)\nCriteria:\n{}\nNotes file path: {}\nBranch: {}\nPort: {}", task.key, task.title, spec_path.unwrap_or("none"),
+        criteria.iter().map(|c| format!("- {}", c.text)).collect::<Vec<_>>().join("\n"), notes, branch,
+        port.map(|p| p.to_string()).unwrap_or_else(|| "allocated at launch in 49152..65535; this is not a listening-socket observation".into()));
+    // This is the person's explicit Send back note, displayed again in launch
+    // consent. Neither the Task body nor implicit file contents are attached.
+    if let Some(note) = review_note {
+        prompt.push_str("\nReview note: ");
+        prompt.push_str(note);
+    }
+    prompt
+}
+
+/// A runtime's launch failure as the command reports it. A container that could not be
+/// confirmed removed has its own code, because what may be released differs (008, A1 part 2).
+pub fn launch_error(error: agent_runtime::runtime::RuntimeError) -> CommandError {
+    let code = match error {
+        agent_runtime::runtime::RuntimeError::ContainerUnconfirmed { .. } => {
+            "container_unconfirmed"
+        }
+        _ => "launch",
+    };
+    CommandError::new(code, error)
+}
+
+/// Write the launch's outcome into its record (A1 part 9).
+fn record_outcome(
+    path: &Path,
+    outcome: agent_runtime::isolation::Outcome,
+    code: Option<&str>,
+) -> std::result::Result<(), String> {
+    let mut record = agent_runtime::isolation::read_record(path).map_err(|e| {
+        format!(
+            "the container record {} could not be read: {e}",
+            path.display()
+        )
+    })?;
+    record.outcome = Some(outcome);
+    record.error_code = code.map(String::from);
+    agent_runtime::isolation::write_record(path, &record)
+}
+
+pub struct LaunchAttempt<T> {
+    pub task: Task,
+    /// The Role this launch ran under, as the preview showed it: the Thread's record.
+    pub role: Option<tervin_core::ThreadRole>,
+    pub worktree: crate::state::ThreadWorktree,
+    /// The retained Plan's tier, or `Worktree` when there is none: what the placement says.
+    pub tier: Isolation,
+    pub launched: T,
+    /// A process did start. Keep it registered even if persistence then failed.
+    pub problem: Option<String>,
+}
+
+/// Blocking composition, independent of Tauri, with only the external runtime as
+/// a seam. The command runs the ENTIRE function on `blocking`, including SQLite,
+/// Git and the callback's async runtime bridge.
+///
+/// The row describes the launch attempt, not the future agent turn. A process killed
+/// during the attempt itself leaves no row: the honest cost of an append-only seal.
+/// The approved digest is carried from the Spec row, never from a second file read.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Explicit stores, the current options and the current probe let tests use real Git, SQLite and docker without opening the user's application state."
+)]
+pub fn attempt_launch<T>(
+    board: &Board,
+    ledger: &block_engine::Store,
+    git: &git_service::GitService,
+    prepared: &PreparedLaunch,
+    current: &agent_runtime::runtime::LaunchOptions,
+    docker: &LaunchIsolation,
+    start: impl FnOnce(agent_runtime::runtime::LaunchConfig) -> Result<T>,
+) -> Result<LaunchAttempt<T>> {
+    use block_engine::run::{Actor, Gate, Outcome, Run};
+    // The runtime as it is now, read once by the caller, so the lifecycle and the choices
+    // are checked against one snapshot and before any claim, checkout, fetch or Ledger row.
+    if let Some(reason) = lifecycle_refusal(current) {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    if let Some(reason) = &prepared.lifecycle_unmet {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    if let Some(reason) = &prepared.view.launch_unmet {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    let view = &prepared.view;
+    // A catalogue refreshed since the preview can withdraw what it showed. The retained
+    // choices are sent exactly or not at all: never substituted, never checked against the
+    // draft, and the profile that authorises a configured model is the one retained.
+    if let Some(refusal) = current.choice_refusal(
+        prepared.profile.model.as_deref(),
+        view.model.as_deref(),
+        view.effort.as_deref(),
+    ) {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!("The runtime's model list changed since the preview: {refusal} Preview again."),
+        ));
+    }
+    // Second, and before anything is claimed: the retained Plan, refused or run exactly.
+    let plan = prepared.plan.as_ref();
+    if let Some(why) = plan.and_then(|plan| plan_refusal(plan, &prepared.profile, &docker.probe)) {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!("The container this preview showed cannot run as shown: {why}. Preview again."),
+        ));
+    }
+    let tier = plan.map_or(Isolation::Worktree, |plan| plan.tier);
+    // Before the claim and before the Ledger row: a base that moved is a preview to
+    // redo, not a launch that was attempted. The person was shown `base_sha`, so a
+    // newer tip is never checked out in its place and an older one is never started on
+    // knowingly.
+    git.fetch_if_remote(&prepared.repo)?;
+    if git.resolve_commit(&prepared.repo, &prepared.base_ref)? != view.base_sha {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!(
+                "{} is no longer the commit this preview showed. Preview again.",
+                prepared.base_ref
+            ),
+        ));
+    }
+    let now = chrono::Utc::now();
+    // One nested value beside `mounts`, the same the preview carried, and no key at all
+    // for a worktree launch, so its row is the string it always was (review-gate item 7).
+    let intent = |prompt: &str, error: Option<&str>| {
+        let mut row = serde_json::json!({"kind":"task_launch", "prompt":prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
+        if let Some(detail) = &view.isolation_detail {
+            row["isolation_detail"] = serde_json::json!(detail);
+        }
+        row.to_string()
+    };
+    let mut run = Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        actor: Actor::Human,
+        intent: intent(&view.prompt, None),
+        cwd: if prepared.project_subdir.as_os_str().is_empty() {
+            view.worktree.clone()
+        } else {
+            Path::new(&view.worktree)
+                .join(&prepared.project_subdir)
+                .display()
+                .to_string()
+        },
+        repo_root: Some(prepared.repo.display().to_string()),
+        worktree: Some(view.worktree.clone()),
+        branch: Some(view.branch.clone()),
+        started_at: now,
+        ended_at: now,
+        exit_code: None,
+        outcome: Outcome::Failed,
+        gate: Gate::Ungated,
+        thread_id: Some(prepared.thread_id.clone()),
+        block_id: None,
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+    }
+    .caused_by(
+        Some(prepared.task.id.clone()),
+        prepared.approved_hash.clone(),
+    )
+    .map_err(|refused| CommandError::new("refused_cause", refused))?;
+    board.claim_task_launch(
+        &prepared.task,
+        &prepared.criteria,
+        prepared.approved_hash.as_deref(),
+        &prepared.thread_id,
+    )?;
+    let mut created = None;
+    let mut recorded = None;
+    let mut allocated_port = None;
+    let mut submitted_prompt = view.prompt.clone();
+    let attempt = (|| {
+        let path = Path::new(&view.worktree);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        // No shared fallback: the preview promised an isolated checkout. The SHA is
+        // the one shown, and a ref that moves after the check above does not change it.
+        let checkout = git.add_worktree_from(&prepared.repo, path, &view.branch, &view.base_sha)?;
+        let mut worktree = crate::state::ThreadWorktree {
+            path: PathBuf::from(&checkout.path),
+            cwd: if prepared.project_subdir.as_os_str().is_empty() {
+                PathBuf::from(&checkout.path)
+            } else {
+                Path::new(&checkout.path).join(&prepared.project_subdir)
+            },
+            repo: prepared.repo.clone(),
+            branch: view.branch.clone(),
+        };
+        // Retain ownership before validation: a base missing the project directory
+        // must retire this checkout as well as refusing to start at the repo root.
+        created = Some(worktree.clone());
+        let checkout_root = worktree.path.canonicalize()?;
+        let cwd = worktree.cwd.canonicalize().map_err(|error| {
+            CommandError::new(
+                "missing_project_directory",
+                format!(
+                    "The project directory {} could not be resolved in the reviewed base: {error}",
+                    worktree.cwd.display()
+                ),
+            )
+        })?;
+        // A different base can replace a real project directory with a symlink.
+        // Existence is not confinement; only a directory within this checkout is.
+        if !cwd.starts_with(&checkout_root) {
+            return Err(CommandError::new("project_escape", "The project directory in the reviewed base resolves outside its checkout. Nothing was started."));
+        }
+        if !cwd.metadata()?.is_dir() {
+            return Err(CommandError::new(
+                "missing_project_directory",
+                "The project path in the reviewed base is not a directory. Nothing was started.",
+            ));
+        }
+        if let Some(plan) = plan {
+            // The checkout must be where the preview mounted it: nothing is derived anew.
+            // The worktree's mount is the Plan's first, by construction.
+            let mounted = &plan.mounts[0].host;
+            if &checkout_root != mounted || cwd != plan.workdir {
+                return Err(CommandError::new(
+                    "stale_preview",
+                    format!(
+                        "The worktree resolves to {}, not the {} the preview mounted. Nothing was started; preview again.",
+                        cwd.display(),
+                        plan.workdir.display()
+                    ),
+                ));
+            }
+            // Each extra mount's source, resolved again from its written spelling, must be the
+            // one the preview mounted, and still reach no Claude configuration location.
+            for (written, mounted) in prepared.mount_sources.iter().zip(&plan.mounts[1..]) {
+                let now = std::fs::canonicalize(written).ok();
+                if now.as_ref() != Some(&mounted.host) {
+                    return Err(CommandError::new(
+                        "stale_preview",
+                        format!(
+                            "The mount source {} no longer resolves to the {} the preview mounted. Nothing was started; preview again.",
+                            written.display(),
+                            mounted.host.display()
+                        ),
+                    ));
+                }
+            }
+            for mount in &plan.mounts {
+                if let Some(why) = agent_runtime::isolation::reaches_a_config_location(
+                    mount,
+                    &docker.config_locations,
+                ) {
+                    return Err(CommandError::new(
+                        "stale_preview",
+                        format!("{why}. Nothing was started; preview again."),
+                    ));
+                }
+            }
+            use std::os::unix::fs::MetadataExt;
+            let owner = checkout_root.metadata()?;
+            if (owner.uid(), owner.gid()) != (plan.uid, plan.gid) {
+                return Err(CommandError::new(
+                    "worktree_owner",
+                    format!(
+                        "The worktree is owned by {}:{}, not the {}:{} the container would run as. Nothing was started.",
+                        owner.uid(),
+                        owner.gid(),
+                        plan.uid,
+                        plan.gid
+                    ),
+                ));
+            }
+        }
+        worktree.path = checkout_root;
+        worktree.cwd = cwd;
+        run.cwd = worktree.cwd.display().to_string();
+        run.worktree = Some(worktree.path.display().to_string());
+        let (port, newly_allocated) =
+            crate::ports::allocate_for_launch(board, &prepared.task.id, &prepared.thread_id)?;
+        allocated_port = newly_allocated.then_some(port);
+        let mut config = agent_runtime::runtime::LaunchConfig::new(
+            prepared.thread_id.clone(),
+            worktree.cwd.display().to_string(),
+        );
+        config.project = crate::commands::thread_project(Path::new(&prepared.task.project_root));
+        config.prompt = Some(launch_prompt(
+            &prepared.task,
+            &prepared.criteria,
+            prepared.spec_path.as_deref(),
+            &prepared.notes_path,
+            &view.branch,
+            Some(port),
+            prepared.review_note.as_deref(),
+        ));
+        submitted_prompt = config.prompt.clone().unwrap_or_default();
+        config.task_title = Some(prepared.task.title.clone());
+        config.model = view.model.clone();
+        config.effort = view.effort.clone();
+        config.permission_mode = prepared.profile.permission_mode.clone();
+        config.env = prepared.env.clone();
+        config.binary = view
+            .profiles
+            .iter()
+            .find(|p| p.id == prepared.profile.id)
+            .and_then(|p| p.located.as_ref())
+            .and_then(|l| l.path())
+            .map(|p| p.display().to_string())
+            .or_else(|| Some(prepared.profile.binary.clone()).filter(|p| !p.is_empty()));
+        config.extra_args = prepared.profile.args.clone();
+        let mut config = config.with_port(Some(port));
+        if let Some(plan) = plan {
+            // On disk before the client is spawned, so a crash after the spawn leaves the
+            // container findable (A1 part 7). Written or nothing is started.
+            use agent_runtime::isolation as iso;
+            let name = plan.name.clone().unwrap_or_default();
+            let path = iso::record_path(
+                &docker.records,
+                prepared.task.id.as_str(),
+                prepared.thread_id.as_str(),
+            );
+            iso::write_record(
+                &path,
+                &iso::ContainerRecord {
+                    container: name.clone(),
+                    docker: plan.docker.path.clone(),
+                    socket: plan.docker.destination.socket.clone(),
+                    daemon_id: plan.docker.destination.daemon_id.clone(),
+                    task: prepared.task.id.to_string(),
+                    thread: prepared.thread_id.to_string(),
+                    worktree: worktree.path.clone(),
+                    branch: view.branch.clone(),
+                    port: allocated_port,
+                    owner_pid: std::process::id(),
+                    written_at: chrono::Utc::now(),
+                    outcome: None,
+                    error_code: None,
+                    cleaned_at: None,
+                    client: None,
+                },
+            )
+            .map_err(|e| CommandError::new("container_record", e))?;
+            recorded = Some(path.clone());
+            config.container = Some(iso::ContainerIdentity {
+                name,
+                thread: prepared.thread_id.clone(),
+                docker: plan.docker.clone(),
+                record: path,
+            });
+            config = iso::wrap(config, plan);
+        }
+        let launched = start(config)?;
+        Ok((worktree, launched))
+    })();
+    run.ended_at = chrono::Utc::now();
+    run.intent = intent(&submitted_prompt, None);
+    match attempt {
+        Ok((worktree, launched)) => {
+            run.outcome = Outcome::Ok;
+            let mut problems = Vec::new();
+            if let Err(e) = ledger.append_run(&run) {
+                problems.push(format!("launch ledger row could not be written: {e}"));
+            }
+            let task = match board.finish_task_launch(
+                &prepared.task.id,
+                &prepared.thread_id,
+                &worktree.branch,
+                &worktree.path.display().to_string(),
+                view.role_id.as_ref(),
+                tier,
+            ) {
+                Ok(task) => task,
+                Err(e) => {
+                    problems.push(format!("Task launch metadata could not be completed: {e}"));
+                    board
+                        .task(&prepared.task.id)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_else(|| prepared.task.clone())
+                }
+            };
+            if let Some(path) = &recorded {
+                if let Err(e) =
+                    record_outcome(path, agent_runtime::isolation::Outcome::Launched, None)
+                {
+                    problems.push(e);
+                }
+            }
+            let role = prepared.role.as_ref().map(|role| tervin_core::ThreadRole {
+                id: role.id.clone(),
+                name: role.name.clone(),
+                glyph: role.glyph,
+                colour: role.colour.clone(),
+            });
+            Ok(LaunchAttempt {task, role, worktree, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
+        }
+        Err(error) => {
+            let error: CommandError = error;
+            let code = error.code;
+            let mut message = error.message;
+            // Before the Ledger row and before anything is released (A1 part 9). A write
+            // that fails leaves no outcome, which recovery reads as uncertain.
+            if let Some(path) = &recorded {
+                if let Err(e) =
+                    record_outcome(path, agent_runtime::isolation::Outcome::Failed, Some(&code))
+                {
+                    message.push_str(&format!(" {e}."));
+                }
+            }
+            let unconfirmed = code == "container_unconfirmed";
+            if unconfirmed {
+                if let Some(worktree) = &created {
+                    message.push_str(&format!(
+                        " It may still be running with {} mounted, so the worktree, its branch and the Task's launch claim are kept until it is.",
+                        worktree.path.display()
+                    ));
+                }
+            }
+            run.intent = intent(&submitted_prompt, Some(&message));
+            if let Err(e) = ledger.append_run(&run) {
+                message.push_str(&format!(" Launch ledger row could not be written: {e}"));
+            }
+            if unconfirmed {
+                return Err(CommandError::new(&code, message));
+            }
+            // An adapter's ordinary error comes only after it saw the container gone, so the
+            // record goes first and then the checkout; a record that stays is the reaper's.
+            if let Some(path) = &recorded {
+                if let Err(e) = agent_runtime::isolation::remove_record(path) {
+                    message.push_str(&format!(" {e}, so the worktree, its branch and the Task's launch claim are kept until Tervin removes it."));
+                    return Err(CommandError::new("container_unconfirmed", message));
+                }
+            }
+            if let Some(worktree) = created {
+                // Git owns the dirty-work refusal. A failed runtime may have written
+                // before refusing, so never force-delete this checkout or its branch.
+                if let Err(e) =
+                    remove_thread_worktree(git, &worktree.repo, &worktree.path, &docker.records)
+                {
+                    message.push_str(&format!(
+                        " Worktree kept at {}: {e}",
+                        worktree.path.display()
+                    ));
+                } else if let Err(e) = git.delete_branch(&worktree.repo, &worktree.branch) {
+                    message.push_str(&format!(" Branch kept: {e}"));
+                }
+            }
+            if let Err(e) =
+                board.release_task_launch(&prepared.task.id, &prepared.thread_id, allocated_port)
+            {
+                message.push_str(&format!(" Launch claim could not be released: {e}"));
+            }
+            Err(CommandError::new(&code, message))
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn launch_preview(
+    state: State<'_, Arc<AppState>>,
+    draft: LaunchDraft,
+) -> Result<LaunchPreview> {
+    let state = state.inner().clone();
+    let root = state.project_root();
+    blocking(move || {
+        let profiles = state.profiles.read().profiles.clone();
+        let runtimes: std::collections::HashMap<_, _> = profiles
+            .iter()
+            .filter_map(|p| {
+                state
+                    .agents
+                    .read()
+                    .get(&p.runtime_id)
+                    .map(|r| (p.runtime_id.clone(), r))
+            })
+            .collect();
+        let options = runtimes
+            .iter()
+            .map(|(id, runtime)| (id.clone(), runtime.launch_options()))
+            .collect();
+        let docker = launch_isolation(&state, &root);
+        let mut prepared = preview_launch(
+            &state.work,
+            &state.git,
+            &root,
+            &tervin_core::paths::worktrees_dir(),
+            &profiles,
+            &options,
+            &draft,
+            &docker,
+        )?;
+        prepared.runtime = runtimes.get(&prepared.profile.runtime_id).cloned();
+        let view = prepared.view.clone();
+        state.launches.remember(prepared);
+        Ok(view)
+    })
+    .await
+}
+
+/// What `isolation_probe` may do: a closed choice, so nothing else selects a container.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProbeAction {
+    /// `docker info` and `image inspect` of the saved image. Starts no container; what
+    /// Settings and the launch modal send when they open.
+    Read,
+    /// The above, then the version read and an observation for one profile's agent, each a
+    /// container under the launch's own flags. Sent only by a press.
+    CheckImage { profile_id: String },
+}
+
+/// A container whose cleanup the reaper has not confirmed, as it last found it.
+#[derive(Debug, Clone, Serialize)]
+pub struct UnconfirmedContainer {
+    pub record: PathBuf,
+    pub said: String,
+}
+
+/// What Settings and the launch modal read about docker (008 T036).
+#[derive(Debug, Clone, Serialize)]
+pub struct IsolationStatus {
+    pub probe: agent_runtime::isolation::Probe,
+    /// Every observation kept, each with what it was about and when it was taken.
+    pub observed: Vec<agent_runtime::isolation::Observation>,
+    pub defaults: crate::isolation_defaults::Saved,
+    pub unconfirmed: Vec<UnconfirmedContainer>,
+}
+
+/// What `probe` answered for `action`, and the observations a check made. `probe` is
+/// `isolation::probe` in the app and a stand-in docker in a test. The saved image is the one
+/// asked about, so the preview can compare its pinned id with what the tag names now.
+pub fn read_docker(
+    action: &ProbeAction,
+    profiles: &[agent_runtime::profile::AgentProfile],
+    saved: &crate::isolation_defaults::Saved,
+    probe: impl FnOnce(
+        Option<&str>,
+        Option<&str>,
+        std::time::Instant,
+    ) -> agent_runtime::isolation::Probe,
+) -> Result<(
+    agent_runtime::isolation::Probe,
+    Vec<agent_runtime::isolation::Observation>,
+)> {
+    use agent_runtime::isolation as iso;
+    let image = saved.defaults().and_then(|d| d.image.as_deref());
+    let ProbeAction::CheckImage { profile_id } = action else {
+        return Ok((
+            probe(image, None, std::time::Instant::now() + iso::READ_DEADLINE),
+            Vec::new(),
+        ));
+    };
+    let profile = profiles
+        .iter()
+        .find(|p| &p.id == profile_id)
+        .ok_or_else(|| CommandError::new("no_profile", "No profile has that id."))?;
+    if let Some(hold) = iso::container_hold(&profile.runtime_id, &profile.binary) {
+        return Err(CommandError::new("held_back", hold));
+    }
+    let agent = Path::new(&profile.binary)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_agent",
+                format!(
+                    "Profile {} names no agent to run in the image.",
+                    profile.name
+                ),
+            )
+        })?;
+    let deadline = std::time::Instant::now() + iso::CHECK_DEADLINE;
+    let found = probe(image, Some(agent), deadline);
+    let (Some(docker), Some(image)) = (found.pinned(), found.image.clone()) else {
+        return Ok((found, Vec::new()));
+    };
+    // A directory of this process's own, mounted in place of a worktree: what is observed
+    // is the flags and the image, and nobody's checkout is a place to write a probe.
+    let scratch =
+        std::env::temp_dir().join(format!("tervin-observe-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir(&scratch)?;
+    let scratch_real = scratch.canonicalize()?;
+    let mut observed = Vec::new();
+    for tier in [Isolation::Container, Isolation::Gvisor] {
+        if iso::unmet(&found, tier).is_none() {
+            let mut plan = iso::Plan::for_probe(docker.clone(), image.clone(), agent);
+            plan.tier = tier;
+            observed.push(iso::observe(&plan, &scratch_real, deadline));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    Ok((found, observed))
+}
+
+/// Keep `observed`, each replacing an earlier one about the same destination, tier, image
+/// and agent, so the list is bounded by what was asked about rather than by presses.
+pub fn keep_observations(
+    held: &mut Vec<agent_runtime::isolation::Observation>,
+    observed: Vec<agent_runtime::isolation::Observation>,
+) {
+    for o in observed {
+        held.retain(|k| {
+            !(k.destination == o.destination
+                && k.tier == o.tier
+                && k.image_id == o.image_id
+                && k.agent == o.agent)
+        });
+        held.push(o);
+    }
+}
+
+#[tauri::command]
+pub async fn isolation_probe(
+    state: State<'_, Arc<AppState>>,
+    action: ProbeAction,
+) -> Result<IsolationStatus> {
+    let state = state.inner().clone();
+    let root = state.project_root();
+    blocking(move || {
+        let saved = crate::isolation_defaults::read(&crate::isolation_defaults::path(), &root);
+        let profiles = state.profiles.read().profiles.clone();
+        let (probe, observed) =
+            read_docker(&action, &profiles, &saved, agent_runtime::isolation::probe)?;
+        let mut held = state.isolation.write();
+        held.probe = probe;
+        keep_observations(&mut held.observations, observed);
+        Ok(IsolationStatus {
+            probe: held.probe.clone(),
+            observed: held.observations.clone(),
+            defaults: saved,
+            unconfirmed: crate::containers::notes()
+                .into_iter()
+                .map(|(record, said)| UnconfirmedContainer { record, said })
+                .collect(),
+        })
+    })
+    .await
+}
+
+/// What Settings saves for this project (008 T036).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IsolationDefaultsDraft {
+    pub default_tier: Isolation,
+    pub image: Option<String>,
+    pub image_source: Option<crate::isolation_defaults::ImageSource>,
+    #[serde(default)]
+    pub extra_mounts: Vec<agent_runtime::isolation::Mount>,
+    /// The `.tervin/Dockerfile` digest the window showed when the person consented.
+    pub consented_digest: Option<String>,
+}
+
+/// Save `draft` as the project's defaults at `root`, in `path`. Consent is to the bytes the
+/// window showed, so the file is read again and a different digest stores nothing. The image
+/// is pinned by the id docker prints for it now, through the socket `probe` pinned.
+pub fn save_defaults(
+    path: &Path,
+    root: &Path,
+    draft: &IsolationDefaultsDraft,
+    probe: &agent_runtime::isolation::Probe,
+) -> Result<crate::isolation_defaults::ProjectIsolation> {
+    use crate::isolation_defaults::ImageSource;
+    use agent_runtime::isolation as iso;
+    if let Some(shown) = &draft.consented_digest {
+        let now = block_engine::workspace_dir::dockerfile(root).and_then(|read| read.ok());
+        if now.map(|file| file.digest).as_ref() != Some(shown) {
+            return Err(CommandError::new(
+                "consent_stale",
+                "`.tervin/Dockerfile` changed after you read it; read it again. Nothing was saved.",
+            ));
+        }
+    } else if draft.image_source == Some(ImageSource::Dockerfile) {
+        return Err(CommandError::new(
+            "consent_required",
+            "An image built from `.tervin/Dockerfile` is used only after you consent to the file's bytes. Nothing was saved.",
+        ));
+    }
+    for mount in &draft.extra_mounts {
+        if !mount.host.is_absolute() || !mount.guest.is_absolute() {
+            return Err(CommandError::new(
+                "mount_relative",
+                format!(
+                    "A mount is written as two absolute paths; {} at {} is not.",
+                    mount.host.display(),
+                    mount.guest.display()
+                ),
+            ));
+        }
+    }
+    let image = draft
+        .image
+        .as_deref()
+        .map(str::trim)
+        .filter(|tag| !tag.is_empty());
+    let image_id = match image {
+        None => None,
+        // Passed to `docker image inspect` as an argument, so it may not read as a flag.
+        Some(tag)
+            if tag.starts_with('-') || tag.chars().any(|c| c.is_whitespace() || c.is_control()) =>
+        {
+            return Err(CommandError::new(
+                "image_name",
+                format!("{tag:?} is not an image name."),
+            ));
+        }
+        Some(tag) => {
+            let docker = probe.pinned().ok_or_else(|| {
+                CommandError::new(
+                    "docker_unchecked",
+                    format!(
+                        "The image's id could not be read, so it was not saved: {}.",
+                        iso::unmet(probe, Isolation::Container)
+                            .unwrap_or_else(|| iso::COULD_NOT_CHECK.into())
+                    ),
+                )
+            })?;
+            let found = iso::inspect_image(&docker, tag, std::time::Instant::now() + iso::READ_DEADLINE)
+                .ok_or_else(|| {
+                    CommandError::new(
+                        "no_image",
+                        format!("Docker did not report image {tag} in its local store, so it was not saved: build it with `docker build -t {tag} .tervin`. Tervin never pulls an image."),
+                    )
+                })?;
+            Some(found.digest)
+        }
+    };
+    let defaults = crate::isolation_defaults::ProjectIsolation {
+        default_tier: draft.default_tier,
+        image: image.map(String::from),
+        image_id,
+        image_source: image.and(draft.image_source),
+        consented_digest: draft.consented_digest.clone(),
+        extra_mounts: draft.extra_mounts.clone(),
+    };
+    crate::isolation_defaults::save(path, root, &defaults)
+        .map_err(|why| CommandError::new("defaults_unsaved", why))?;
+    Ok(defaults)
+}
+
+/// Save `draft` as the open project's defaults, only while the open project is still
+/// `expected_project`, the root Settings read the draft's fields for. The value is compared
+/// and never written to: the destination is the host's own root.
+pub fn save_project_defaults(
+    state: &AppState,
+    expected_project: &str,
+    draft: &IsolationDefaultsDraft,
+) -> Result<crate::isolation_defaults::ProjectIsolation> {
+    let root = state.project_root();
+    if Path::new(expected_project) != root {
+        return Err(CommandError::new(
+            "project_moved",
+            format!(
+                "These defaults were read for {expected_project}, and the open project is now \
+                 {}. Nothing was saved.",
+                root.display()
+            ),
+        ));
+    }
+    let probe = state.isolation.read().probe.clone();
+    save_defaults(&crate::isolation_defaults::path(), &root, draft, &probe)
+}
+
+#[tauri::command]
+pub async fn isolation_defaults_save(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    draft: IsolationDefaultsDraft,
+) -> Result<crate::isolation_defaults::ProjectIsolation> {
+    let state = state.inner().clone();
+    blocking(move || save_project_defaults(&state, &expected_project, &draft)).await
+}
+
+#[tauri::command]
+pub async fn task_launch(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    draft: LaunchDraft,
+) -> Result<Task> {
+    let state = state.inner().clone();
+    let prepared = state.launches.take(&draft, &state.project_root())?;
+    crate::commands::refuse_another_program_on_a_built_in(&prepared.profile)?;
+    let runtime = prepared.runtime.clone().ok_or_else(|| {
+        CommandError::new(
+            "no_adapter",
+            "The selected runtime is no longer registered.",
+        )
+    })?;
+    let current = runtime.launch_options();
+    let docker = launch_isolation(&state, &state.project_root());
+    let host = state.clone();
+    let bridge = tokio::runtime::Handle::current();
+    let identity = runtime.identity();
+    let profile = prepared.profile.clone();
+    let thread_id = prepared.thread_id.clone();
+    let title = prepared.task.title.clone();
+    let handed = thread_id.clone();
+    let attempt = blocking(move || {
+        attempt_launch(
+            &host.work,
+            &host.store,
+            &host.git,
+            &prepared,
+            &current,
+            &docker,
+            |config| {
+                bridge
+                    .block_on(runtime.launch(config))
+                    .map_err(launch_error)
+            },
+        )
+    })
+    .await;
+    // The reaper now owns the container's cleanup and what the record's outcome says
+    // happens to the Task after it (A1 parts 3 and 9).
+    if attempt
+        .as_ref()
+        .is_err_and(|e| e.code == "container_unconfirmed")
+    {
+        state.containers.hand(&handed);
+    }
+    let attempt = attempt?;
+    let problem = attempt.problem.clone();
+    let role = attempt.role.clone();
+    let placement = crate::commands::ThreadPlacement::Isolated {
+        worktree: attempt.worktree,
+        tier: attempt.tier,
+    };
+    let registration = crate::commands::register_launched_thread(
+        &state,
+        &app,
+        profile,
+        identity,
+        thread_id,
+        title,
+        placement,
+        attempt.launched,
+        true,
+        role,
+    )
+    .await;
+    if let Some(problem) = problem {
+        let problem = match registration {
+            Ok(_) => problem,
+            Err(error) => format!("{problem} {}", error.message),
+        };
+        return Err(CommandError::new("launch_persistence", problem));
+    }
+    registration?;
+    Ok(attempt.task)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum SpecPoint {
+        Validated,
+        Approved,
+        Contended,
+        /// A save holds `.tervin` and has found it inside the project, and has made
+        /// nothing below it.
+        TervinHeld,
+        /// A save has reached `.tervin/specs` and has not yet checked the file, taken the
+        /// approval off or written anything.
+        Walked,
+        /// A read has made every check it makes on a spec file and has not read its bytes.
+        Checked,
+        /// A save's write has returned, both location samples taken, and nothing has been
+        /// read back.
+        Written,
+    }
+
+    type SpecHook = Box<dyn Fn(SpecPoint)>;
+    thread_local! {
+        static SPEC_HOOK: std::cell::RefCell<Option<SpecHook>> = const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) fn spec_checkpoint(point: SpecPoint) {
+        SPEC_HOOK.with(|hook| {
+            if let Some(hook) = hook.borrow().as_ref() {
+                hook(point);
+            }
+        });
+    }
+
+    fn approval_interleaving(pause: SpecPoint, resolve: bool) {
+        use std::sync::mpsc;
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir_all(root.join(".tervin/specs")).unwrap();
+        let text = "## Requirements\n\nReviewed.\n\n## Open questions\n\n- Which option?\n";
+        let replacement = "## Requirements\n\nNobody reviewed this replacement.\n";
+        std::fs::write(root.join(".tervin/specs/test.md"), text).unwrap();
+        let path = root.join("board.sqlite3");
+        let board = Board::open(&path).unwrap();
+        let id = list_specs(&board, root).unwrap()[0].id.clone();
+        let question = read_spec(&board, root, &id).unwrap().questions[0]
+            .id
+            .clone();
+        let hash = block_engine::run::spec_hash(text);
+        resolve_spec_question(&board, root, &id, &question, &hash, "Initial answer").unwrap();
+        let task = board
+            .file(&tervin_work::Filing {
+                project_root: &project_key(root),
+                spec_id: Some(&id),
+                plan_id: None,
+                key_prefix: "RACE",
+                actor: &MoveActor::Person,
+                at: chrono::Utc::now(),
+                cards: &[tervin_work::NewCard {
+                    title: "Implement reviewed requirements".into(),
+                    body: String::new(),
+                    role_id: None,
+                    execution_mode: None,
+                    isolation: Isolation::Worktree,
+                }],
+            })
+            .unwrap()
+            .tasks
+            .remove(0);
+        let approving = Board::open(&path).unwrap();
+        let editing = Board::open(&path).unwrap();
+        let (paused_tx, paused_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let (progress_tx, progress_rx) = mpsc::channel();
+        let blocked = std::thread::scope(|scope| {
+            let id = &id;
+            let approval = scope.spawn(move || {
+                SPEC_HOOK.with(|hook| {
+                    *hook.borrow_mut() = Some(Box::new(move |point| {
+                        if point == pause {
+                            paused_tx.send(()).unwrap();
+                            resume_rx.recv().unwrap();
+                        }
+                    }))
+                });
+                let answer = approve_spec(&approving, root, id, block_engine::run::spec_hash(text));
+                SPEC_HOOK.with(|hook| *hook.borrow_mut() = None);
+                answer.unwrap()
+            });
+            paused_rx.recv().unwrap();
+            let edit = scope.spawn(move || {
+                let contended = progress_tx.clone();
+                SPEC_HOOK.with(|hook| {
+                    *hook.borrow_mut() = Some(Box::new(move |point| {
+                        if point == SpecPoint::Contended {
+                            contended.send(true).unwrap();
+                        }
+                    }))
+                });
+                let answer = if resolve {
+                    resolve_spec_question(&editing, root, id, &question, &hash, "Revised answer")
+                } else {
+                    save_spec_text(&editing, root, id, replacement)
+                };
+                SPEC_HOOK.with(|hook| *hook.borrow_mut() = None);
+                progress_tx.send(false).unwrap();
+                answer.unwrap()
+            });
+            // No sleep or scheduling race: either the real file lock reports contention,
+            // or the edit finishes while approval is paused at the chosen boundary.
+            let blocked = progress_rx.recv().unwrap();
+            resume_tx.send(()).unwrap();
+            let approval = approval.join().unwrap();
+            edit.join().unwrap();
+            assert!(approval.approved);
+            blocked
+        });
+        let current = board.spec(&id).unwrap().unwrap();
+        assert_eq!(
+            current.spec_hash, None,
+            "in-flight approval restored the invalidated digest"
+        );
+        assert_eq!(current.status, SpecStatus::Clarifying);
+        assert!(
+            blocked,
+            "invalidation finished between approval validation and task promotion"
+        );
+        assert_eq!(
+            board.task(&task.id).unwrap().unwrap().status,
+            TaskStatus::ReadyForAgent
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/specs/test.md")).unwrap(),
+            if resolve { text } else { replacement }
+        );
+    }
+
+    #[test]
+    fn a_save_cannot_finish_inside_an_in_flight_spec_approval() {
+        approval_interleaving(SpecPoint::Validated, false);
+    }
+
+    #[test]
+    fn a_question_resolution_cannot_finish_inside_an_in_flight_spec_approval() {
+        approval_interleaving(SpecPoint::Validated, true);
+    }
+
+    #[test]
+    fn a_save_cannot_invalidate_the_approval_between_recording_and_promoting_tasks() {
+        approval_interleaving(SpecPoint::Approved, false);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_operation_waits_for_another_host_even_through_a_database_symlink() {
+        use std::io::{BufRead, Write};
+        use std::process::{Command, Stdio};
+        use std::sync::mpsc;
+        let python = "/usr/bin/python3";
+        if !Path::new(python).is_file() {
+            eprintln!("skipped: independent lock owner needs /usr/bin/python3");
+            return;
+        }
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir_all(root.join(".tervin/specs")).unwrap();
+        std::fs::write(
+            root.join(".tervin/specs/test.md"),
+            "## Requirements\n\nOriginal.",
+        )
+        .unwrap();
+        let path = root.join("board.sqlite3");
+        let board = Board::open(&path).unwrap();
+        let id = list_specs(&board, root).unwrap()[0].id.clone();
+        let alias = root.join("alias.sqlite3");
+        std::os::unix::fs::symlink(&path, &alias).unwrap();
+        let editing = Board::open(&alias).unwrap();
+        let mut owner = Command::new(python)
+            .args([
+                "-c",
+                r#"
+import fcntl, sys
+with open(sys.argv[1], 'a') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    print('locked', flush=True)
+    sys.stdin.buffer.read(1)
+"#,
+            ])
+            .arg(root.join("board.sqlite3.spec-lock"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = String::new();
+        std::io::BufReader::new(owner.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        assert_eq!(ready.trim(), "locked");
+        let (progress_tx, progress_rx) = mpsc::channel();
+        let blocked = std::thread::scope(|scope| {
+            let edit = scope.spawn(move || {
+                let contended = progress_tx.clone();
+                SPEC_HOOK.with(|hook| {
+                    *hook.borrow_mut() = Some(Box::new(move |point| {
+                        if point == SpecPoint::Contended {
+                            contended.send(true).unwrap();
+                        }
+                    }))
+                });
+                let answer = save_spec_text(&editing, root, &id, "## Requirements\n\nChanged.");
+                SPEC_HOOK.with(|hook| *hook.borrow_mut() = None);
+                progress_tx.send(false).unwrap();
+                answer.unwrap();
+            });
+            let blocked = progress_rx.recv().unwrap();
+            owner.stdin.take().unwrap().write_all(b"x").unwrap();
+            assert!(owner.wait().unwrap().success());
+            edit.join().unwrap();
+            blocked
+        });
+        assert!(
+            blocked,
+            "a different host's Spec lock was bypassed through a database alias"
+        );
+    }
+
+    #[test]
+    fn no_thread_worktree_is_removed_except_through_the_function_that_checks_its_quarantine() {
+        // Split so this test's own text is not a call it finds.
+        let needle = concat!(".remove_", "worktree(");
+        fn walk(dir: &Path, found: &mut Vec<(PathBuf, usize)>, needle: &str) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, found, needle);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let calls = text.matches(needle).count();
+                    if calls > 0 {
+                        found.push((path, calls));
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+            needle,
+        );
+        let work = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/work.rs");
+        assert_eq!(
+            found,
+            [(work, 1)],
+            "a Thread worktree removed anywhere but `remove_thread_worktree` skips the \
+             check that a container is not still writing it; call that function instead"
+        );
+    }
+
+    /// This module's own source, for the audit check below.
+    fn source_of_this_module() -> (PathBuf, String) {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/work.rs");
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        (path, text)
+    }
+
+    #[test]
+    fn every_command_here_is_named_in_the_path_argument_above() {
+        // The audit in `commands.rs` reads `commands.rs`. This is a second file with
+        // commands in it, so the same rule needs a second reader or the argument stops
+        // covering the half that moved.
+        let (path, source) = source_of_this_module();
+        let header: String = source
+            .lines()
+            .take_while(|line| line.starts_with("//!") || line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            header.contains("Every path, and what bounds it"),
+            "the module header scan is broken in {}",
+            path.display()
+        );
+
+        // The signature is found at the start of a line, which is `commands.rs`'s own
+        // fix one level along: this file's scanner writes the same words inside a string
+        // literal, and a search that ignored the line start found itself.
+        let opening = "\npub async fn ";
+        let mut commands = Vec::new();
+        for (index, _) in source.match_indices("\n#[tauri::command]\n") {
+            let rest = &source[index..];
+            let Some(at) = rest.find(opening) else {
+                continue;
+            };
+            let after = &rest[at + opening.len()..];
+            let Some(paren) = after.find('(') else {
+                continue;
+            };
+            commands.push(after[..paren].trim().to_string());
+        }
+        assert_eq!(
+            commands.len(),
+            35,
+            "the command scan found {commands:?}, which is not the six Spec commands, the \
+             seven board Task commands, the plan gate, two launch commands, two isolation \
+             commands, three verdict commands, three Role commands, two board rule commands, \
+             three Run read commands, insights_series, pr_compose and four pull request commands"
+        );
+
+        let missing: Vec<&String> = commands
+            .iter()
+            .filter(|name| !header.contains(&format!("[`{name}`]")))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "these commands are not named in the path argument at the top of {}: {missing:?}",
+            path.display()
+        );
+    }
+
+    #[test]
+    fn a_slug_that_is_not_a_file_name_is_refused_before_anything_is_opened() {
+        let root = Path::new("/tmp/tervin-test-project");
+        for bad in ["", ".", "..", "../escape", "a/b", "spec name", "~"] {
+            assert!(
+                spec_file(root, bad).is_err(),
+                "{bad:?} was accepted as a spec slug"
+            );
+        }
+        let good = spec_file(root, "work-model").expect("an ordinary slug");
+        assert!(good.ends_with(".tervin/specs/work-model.md"), "{good:?}");
+    }
+
+    /// Run `save` with `act` called once, on this thread, at `point`.
+    fn at_spec_point<T>(point: SpecPoint, act: impl Fn() + 'static, save: impl FnOnce() -> T) -> T {
+        SPEC_HOOK.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |reached| {
+                if reached == point {
+                    act();
+                }
+            }))
+        });
+        let answer = save();
+        SPEC_HOOK.with(|hook| *hook.borrow_mut() = None);
+        answer
+    }
+
+    /// The names in a directory, for "nothing was put here".
+    fn names_in(dir: &Path) -> Vec<std::ffi::OsString> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_does_not_write_through_a_specs_directory_swapped_for_a_link() {
+        // File-writes review round 1: every check the save made was by path and so was
+        // every write, so `.tervin/specs` renamed away after its check, and a link to a
+        // directory outside left at its name, took the create and the rename with it.
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let specs = root.join(".tervin/specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::write(specs.join("demo.md"), "## Requirements\n\nOriginal.\n").unwrap();
+        let board = Board::open(&root.join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, root).unwrap()[0].id.clone();
+        let outside = elsewhere.path().to_path_buf();
+        let moved = root.join(".tervin/specs.old");
+
+        let saved = at_spec_point(
+            SpecPoint::Walked,
+            {
+                let (specs, moved, outside) = (specs.clone(), moved.clone(), outside.clone());
+                move || {
+                    std::fs::rename(&specs, &moved).unwrap();
+                    std::os::unix::fs::symlink(&outside, &specs).unwrap();
+                }
+            },
+            || save_spec_text(&board, root, &id, "## Requirements\n\nChanged.\n"),
+        );
+
+        assert!(
+            names_in(&outside).is_empty(),
+            "the save wrote into a directory outside the project: {:?}",
+            names_in(&outside)
+        );
+        saved.expect_err("a save through a swapped specs directory was reported done");
+        assert_eq!(
+            std::fs::read_to_string(moved.join("demo.md")).unwrap(),
+            "## Requirements\n\nOriginal.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_never_makes_a_directory_outside_the_project() {
+        // File-writes review round 1, finding 1, as it gave it: `.tervin` is real and has
+        // no `specs`, and the repository commits `escape -> /outside`. After `.tervin` is
+        // checked it is renamed to `.tervin.old` and `escape` is moved to its name, so a
+        // `mkdir` by path made `/outside/specs`, and nothing refused afterwards could undo
+        // that.
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let tervin = root.join(".tervin");
+        std::fs::create_dir_all(&tervin).unwrap();
+        let outside = elsewhere.path().to_path_buf();
+        let escape = root.join("escape");
+        std::os::unix::fs::symlink(&outside, &escape).unwrap();
+        let board = Board::open(&root.join("board.sqlite3")).unwrap();
+        // A row whose file and directory are gone, which a save restores.
+        let id = SpecId::from("spec_restored");
+        let now = chrono::Utc::now();
+        board
+            .save_spec(&Spec {
+                id: id.clone(),
+                project_root: project_key(root),
+                declared_id: None,
+                slug: "restored".to_string(),
+                title: "Restored".to_string(),
+                status: SpecStatus::Draft,
+                repos: Vec::new(),
+                execution_mode: tervin_work::ExecutionMode::SingleAgent,
+                skill_profile: None,
+                spec_hash: None,
+                created_at: now,
+                updated_at: now,
+                approved_at: None,
+            })
+            .unwrap();
+
+        let saved = at_spec_point(
+            SpecPoint::TervinHeld,
+            {
+                let (tervin, escape) = (tervin.clone(), escape.clone());
+                move || {
+                    std::fs::rename(&tervin, tervin.with_extension("old")).unwrap();
+                    std::fs::rename(&escape, &tervin).unwrap();
+                }
+            },
+            || save_spec_text(&board, root, &id, "## Requirements\n\nRestored.\n"),
+        );
+
+        assert!(
+            names_in(&outside).is_empty(),
+            "the save made something outside the project: {:?}",
+            names_in(&outside)
+        );
+        saved.expect_err("a save whose .tervin left the project was reported done");
+    }
+
+    /// A project in a temporary directory whose specs directory is `.tervin/<spelled>`,
+    /// holding `demo.md`, and its one Spec listed; `None` on a case-sensitive volume, where
+    /// `.tervin/specs` does not open a directory spelled any other way.
+    fn spelled_specs(spelled: &str) -> Option<(tempfile::TempDir, Board, SpecId)> {
+        let project = tempfile::tempdir().unwrap();
+        let specs = project.path().join(".tervin").join(spelled);
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::write(specs.join("demo.md"), "## Requirements\n\nOriginal.\n").unwrap();
+        if !project.path().join(".tervin/SPECS").is_dir() {
+            eprintln!("this volume is case-sensitive, so no other spelling opens .tervin/{spelled}; not exercised");
+            return None;
+        }
+        let board = Board::open(&project.path().join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, project.path()).unwrap()[0].id.clone();
+        Some((project, board, id))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_writes_into_a_committed_specs_directory_spelled_in_another_case() {
+        // T034's code review, item 2, as it gave it: a case-insensitive volume, macOS's
+        // default, and a committed `.tervin/Specs` with no link anywhere. `.tervin/specs`
+        // opens it and the kernel names it `Specs`, so a comparison by spelling refused the
+        // save after the approval had been taken off, and wrote nothing.
+        let Some((project, board, id)) = spelled_specs("Specs") else {
+            return;
+        };
+        let root = project.path();
+
+        save_spec_text(&board, root, &id, "## Requirements\n\nChanged.\n")
+            .expect("a save into the project's own specs directory was refused");
+
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/Specs/demo.md")).unwrap(),
+            "## Requirements\n\nChanged.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_writes_through_a_case_only_rename_of_its_specs_directory() {
+        // The review's second input: a lowercase layout, renamed `specs` to `Specs` once the
+        // walk has reached it. The same directory, and the save still goes into it.
+        let Some((project, board, id)) = spelled_specs("specs") else {
+            return;
+        };
+        let root = project.path();
+        let (lower, upper) = (root.join(".tervin/specs"), root.join(".tervin/Specs"));
+
+        at_spec_point(
+            SpecPoint::Walked,
+            move || std::fs::rename(&lower, &upper).unwrap(),
+            || save_spec_text(&board, root, &id, "## Requirements\n\nRenamed.\n"),
+        )
+        .expect("a save into the project's own specs directory, renamed by case, was refused");
+
+        assert_eq!(names_in(&root.join(".tervin")), ["Specs"]);
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/Specs/demo.md")).unwrap(),
+            "## Requirements\n\nRenamed.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_does_not_write_through_a_tervin_directory_swapped_for_a_link_after_the_walk() {
+        // What comparing by identity must keep: the anchor and the refusal of a link. After
+        // the walk, `.tervin` is renamed away and a link to a directory outside holding its
+        // own `specs` is left at its name. The specs directory a write by path then reaches
+        // is that one, and the directory at `.tervin/specs` read through the link is the
+        // same one, so an identity taken by path would match it.
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let tervin = root.join(".tervin");
+        std::fs::create_dir_all(tervin.join("specs")).unwrap();
+        std::fs::write(
+            tervin.join("specs/demo.md"),
+            "## Requirements\n\nOriginal.\n",
+        )
+        .unwrap();
+        let board = Board::open(&root.join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, root).unwrap()[0].id.clone();
+        let outside = elsewhere.path().join("specs");
+        std::fs::create_dir(&outside).unwrap();
+
+        let saved = at_spec_point(
+            SpecPoint::Walked,
+            {
+                let (tervin, elsewhere) = (tervin.clone(), elsewhere.path().to_path_buf());
+                move || {
+                    std::fs::rename(&tervin, tervin.with_extension("old")).unwrap();
+                    std::os::unix::fs::symlink(&elsewhere, &tervin).unwrap();
+                }
+            },
+            || save_spec_text(&board, root, &id, "## Requirements\n\nChanged.\n"),
+        );
+
+        assert!(
+            names_in(&outside).is_empty(),
+            "the save wrote into a directory outside the project: {:?}",
+            names_in(&outside)
+        );
+        saved.expect_err("a save through a .tervin swapped for a link was reported done");
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin.old/specs/demo.md")).unwrap(),
+            "## Requirements\n\nOriginal.\n"
+        );
+    }
+
+    /// A project with `.tervin/specs/demo.md` reading "Inside.", a directory outside it
+    /// holding a `demo.md` with a title of its own, and the Spec listed.
+    fn inside_and_outside() -> (tempfile::TempDir, tempfile::TempDir, Board, SpecId) {
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let specs = project.path().join(".tervin/specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::write(specs.join("demo.md"), "## Requirements\n\nInside.\n").unwrap();
+        std::fs::write(
+            elsewhere.path().join("demo.md"),
+            "---\ntitle: Outside title\n---\n## Requirements\n\nOutside secret.\n",
+        )
+        .unwrap();
+        let board = Board::open(&project.path().join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, project.path()).unwrap()[0].id.clone();
+        (project, elsewhere, board, id)
+    }
+
+    /// `act`, run the first time `point` is reached and never again.
+    fn once(act: impl Fn() + 'static) -> impl Fn() + 'static {
+        let done = std::cell::Cell::new(false);
+        move || {
+            if !done.replace(true) {
+                act();
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_read_does_not_follow_a_link_swapped_in_for_its_file_after_the_check() {
+        // #245: the file was checked by name and then read by name, so a link put at the
+        // name between the two was followed.
+        let (project, elsewhere, board, id) = inside_and_outside();
+        let root = project.path();
+        let file = root.join(".tervin/specs/demo.md");
+        let outside = elsewhere.path().join("demo.md");
+
+        let read = at_spec_point(
+            SpecPoint::Checked,
+            once(move || {
+                std::fs::remove_file(&file).unwrap();
+                std::os::unix::fs::symlink(&outside, &file).unwrap();
+            }),
+            || read_spec(&board, root, &id),
+        );
+
+        if let Ok(detail) = read {
+            assert!(
+                !detail.text.contains("Outside secret"),
+                "a spec read followed a link swapped in after its check: {:?}",
+                detail.text
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_read_does_not_follow_a_specs_directory_swapped_for_a_link_after_the_check() {
+        // #245, the ancestor half: `.tervin/specs` checked by path and then used by path.
+        let (project, elsewhere, board, id) = inside_and_outside();
+        let root = project.path();
+        let specs = root.join(".tervin/specs");
+        let outside = elsewhere.path().to_path_buf();
+
+        let read = at_spec_point(
+            SpecPoint::Checked,
+            once(move || {
+                std::fs::rename(&specs, specs.with_extension("old")).unwrap();
+                std::os::unix::fs::symlink(&outside, &specs).unwrap();
+            }),
+            || read_spec(&board, root, &id),
+        );
+
+        if let Ok(detail) = read {
+            assert!(
+                !detail.text.contains("Outside secret"),
+                "a spec read followed a specs directory swapped for a link: {:?}",
+                detail.text
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_read_stops_at_the_bound_when_the_file_grows_after_the_check() {
+        // #245: the bound was on the size the name had when it was checked, and the read
+        // went on to the end of whatever the file had become.
+        let (project, _elsewhere, board, id) = inside_and_outside();
+        let root = project.path();
+        let file = root.join(".tervin/specs/demo.md");
+
+        let detail = at_spec_point(
+            SpecPoint::Checked,
+            once(move || {
+                use std::io::Write;
+                let mut grown = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&file)
+                    .unwrap();
+                grown
+                    .write_all(&vec![b'x'; MAX_MEMBER_BYTES as usize + 4096])
+                    .unwrap();
+            }),
+            || read_spec(&board, root, &id),
+        )
+        .unwrap();
+
+        assert!(
+            detail.text.len() as u64 <= MAX_MEMBER_BYTES,
+            "a spec read took {} bytes, past the bound of {MAX_MEMBER_BYTES}",
+            detail.text.len()
+        );
+        assert!(detail.read_problem.is_some(), "the growth was not reported");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_keeps_no_frontmatter_from_outside_when_its_directory_is_swapped_after_the_write()
+    {
+        // #216, the review's sequence: the write lands in the held directory and its second
+        // sample passes; then `.tervin/specs` is renamed away and the committed
+        // `escape -> /outside` moved to its name. The read-back by path followed it and the
+        // outside file's title reached the board.
+        let (project, elsewhere, board, id) = inside_and_outside();
+        let root = project.path();
+        let specs = root.join(".tervin/specs");
+        let escape = root.join("escape");
+        std::os::unix::fs::symlink(elsewhere.path(), &escape).unwrap();
+
+        let saved = at_spec_point(
+            SpecPoint::Written,
+            once(move || {
+                std::fs::rename(&specs, specs.with_extension("old")).unwrap();
+                std::fs::rename(&escape, &specs).unwrap();
+            }),
+            || {
+                save_spec_text(
+                    &board,
+                    root,
+                    &id,
+                    "---\ntitle: Edited here\n---\n## Requirements\n\nChanged.\n",
+                )
+            },
+        );
+
+        let row = board.spec(&id).unwrap().unwrap();
+        assert_ne!(
+            row.title, "Outside title",
+            "a save stored a title read from outside the project"
+        );
+        saved.expect_err("a save whose read-back met a link was reported done");
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/specs.old/demo.md")).unwrap(),
+            "---\ntitle: Edited here\n---\n## Requirements\n\nChanged.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_at_a_spec_name_is_refused_rather_than_waited_on() {
+        // The descriptor-bound read opens before it can ask what it opened, so the open must
+        // not block: a FIFO's read end otherwise waits for a writer that never comes.
+        let (project, _elsewhere, board, id) = inside_and_outside();
+        let file = project.path().join(".tervin/specs/demo.md");
+        std::fs::remove_file(&file).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&file).status();
+        if !made.is_ok_and(|status| status.success()) {
+            eprintln!("mkfifo is not available here; not exercised");
+            return;
+        }
+        let root = project.path().to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_spec(&board, &root, &id).map(|detail| detail.read_problem));
+        });
+        let problem = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the read waited on the FIFO for a writer")
+            .unwrap();
+        assert!(
+            problem
+                .as_deref()
+                .is_some_and(|p| p.contains("not a regular file")),
+            "{problem:?}"
+        );
+    }
+}

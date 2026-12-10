@@ -19,12 +19,16 @@
 all-features = true
 
 [advisories]
-# No ignore, blanket or otherwise. An advisory filed against a crate already in
+# No blanket ignore. An advisory filed against a crate already in
 # `Cargo.lock` is news that arrives with no commit here, and the whole value of this
 # check is that it is allowed to go red for that reason. An entry added below must name
 # the advisory id, the crate, and what would let the entry be removed again — an ignore
 # with no exit condition is a permanent decision written as a temporary one.
-ignore = []
+ignore = [
+  # chrono, filed 2026-09-14: unmaintained, no patched release, and every crate here names it.
+  # Remove when the workspace moves its timestamps to `jiff` or chrono is maintained again.
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; no fix exists, migration to jiff not yet scoped" },
+]
 
 # A yanked crate is one its author withdrew from crates.io, usually because it was
 # broken or because it was the version an advisory names. `Cargo.lock` still pins it, so

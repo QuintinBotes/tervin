@@ -25,7 +25,7 @@
 //! So the model cannot express one. A `total` field is added when a source exists
 //! that reports one, and not before.
 
-use crate::{ids::TaskId, Timestamp};
+use crate::{ids::BackgroundTaskId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 /// What kind of work a task is.
@@ -99,7 +99,7 @@ impl TaskProgress {
 /// One unit of background work, as the rail and the Deck show it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {
-    pub id: TaskId,
+    pub id: BackgroundTaskId,
     pub kind: TaskKind,
     /// One line naming this work, concrete enough to tell two tasks of the same
     /// kind apart — which project was indexed, not "Indexing".
@@ -126,7 +126,7 @@ impl Task {
     /// A task that has just started.
     pub fn new(kind: TaskKind, title: impl Into<String>) -> Self {
         Self {
-            id: TaskId::new(),
+            id: BackgroundTaskId::new(),
             kind,
             title: title.into(),
             state: TaskState::Running,

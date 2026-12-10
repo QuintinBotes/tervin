@@ -129,8 +129,9 @@ const COMMIT_PARSE: api.CommandInspection = {
 /**
  * The same, for `sudo rm -rf /tmp/x && git push` — the line 03.8 exists for.
  *
- * Two commands from one line, one critical and one low, and every assessment
- * unenforceable because nothing gates what a user types at their own prompt.
+ * Two commands from one line, one critical and one high (spec 054 asks before every
+ * push), and every assessment unenforceable because nothing gates what a user types at
+ * their own prompt.
  */
 const SUDO_AND_PUSH_PARSE: api.CommandInspection = {
   commands: [
@@ -162,11 +163,11 @@ const SUDO_AND_PUSH_PARSE: api.CommandInspection = {
       arguments: [{ text: "push", role: "first" }],
       unparsed: false,
       risk: {
-        level: "low",
+        level: "high",
         categories: [],
-        reasons: [],
-        side_effects: [],
-        matched_rule: null,
+        reasons: ["Tervin did not read the refs this push changes on a remote it cannot read."],
+        side_effects: ["Unknown: Tervin could not read what this runs."],
+        matched_rule: "execution.unread",
         enforceable: false,
       },
     },
@@ -174,8 +175,14 @@ const SUDO_AND_PUSH_PARSE: api.CommandInspection = {
   line: {
     level: "critical",
     categories: ["privilege"],
-    reasons: ["Runs with elevated privileges via `sudo`."],
-    side_effects: ["Can modify any file on the system, outside this project."],
+    reasons: [
+      "Runs with elevated privileges via `sudo`.",
+      "Tervin did not read the refs this push changes on a remote it cannot read.",
+    ],
+    side_effects: [
+      "Can modify any file on the system, outside this project.",
+      "Unknown: Tervin could not read what this runs.",
+    ],
     matched_rule: "privilege.escalation",
     enforceable: false,
   },
@@ -502,10 +509,9 @@ describe("the completion menu", () => {
     pressKey(panel, "Enter");
 
     // `--amend` against a typed `-`: the tail, not the whole flag. Sending the flag
-    // whole would leave `git commit ---amend` on the line.
+    // whole would send `--amend` after the typed `-`.
     expect(written()).toEqual(["-amend"]);
-    // The newline is the user's to send. This is a picker, not a way to run a command
-    // somebody has not finished reading.
+    // The newline is the user's to send: the bytes carry no Return.
     expect(written().join("")).not.toMatch(/[\r\n]/);
     // And it closes, handing the keyboard back to the pane.
     await waitFor(() => expect(useWorkspace.getState().completionMenu).toBeNull());
@@ -573,7 +579,7 @@ describe("the command inspector", () => {
     await waitFor(() => expect(inspected(container)).toHaveLength(2));
     expect(inspected(container)).toEqual([
       { program: "sudo", tier: "critical", gate: "observed" },
-      { program: "git", tier: "low", gate: "observed" },
+      { program: "git", tier: "high", gate: "observed" },
     ]);
     // Asked about the line as typed and about the pane's directory: `rm -rf .` in the
     // project root is a different sentence from `rm -rf .` anywhere else, and the
@@ -712,6 +718,36 @@ describe("the command inspector", () => {
 
     await waitFor(() => expect(inspected(container)).toHaveLength(1));
     expect(container.querySelector('[data-testid="inspector-line-tier"]')).toBeNull();
+  });
+
+  it("shows_the_line_tier_where_the_only_command_is_not_the_whole_line", async () => {
+    // `echo |` is one low command and a line that is not all there (#366).
+    vi.mocked(api.commandInspect).mockResolvedValue({
+      ...COMMIT_PARSE,
+      line: { ...COMMIT_PARSE.line, level: "moderate" },
+    });
+    const { container } = await atACommitPrompt();
+
+    pressKey(paneInput(container), "e", { meta: true });
+
+    await waitFor(() => expect(inspected(container)).toHaveLength(1));
+    expect(container.querySelector('[data-testid="inspector-line-tier"]')?.textContent).toBe("moderate");
+  });
+
+  it("shows_the_line_tier_where_there_is_no_command_row", async () => {
+    // `X=1 &&` (#366).
+    vi.mocked(api.commandInspect).mockResolvedValue({
+      ...COMMIT_PARSE,
+      commands: [],
+      line: { ...COMMIT_PARSE.line, level: "moderate" },
+    });
+    const { container } = await atACommitPrompt();
+
+    pressKey(paneInput(container), "e", { meta: true });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="inspector-line-tier"]')?.textContent).toBe("moderate"),
+    );
   });
 
   it("discloses_an_alias_table_it_could_not_read", async () => {

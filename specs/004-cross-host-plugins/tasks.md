@@ -1,0 +1,120 @@
+# Tasks: One plugin source for three hosts
+
+**Input**: [plan.md](plan.md), [spec.md](spec.md)
+
+**Tests**: required (Principle II). Each test task comes before the implementation it proves, is
+named as a claim, and must be watched failing first.
+
+**Gate**: T003 writes `review-gate.md` and runs the adversarial review (read-only Codex, `codex exec
+--sandbox read-only`, allowed by the owner on 2026-11-14) before every `[REVIEW]` task: the
+`project_instructions` reshape, the new `host_plugins` command, and the install sequences' clone
+through the steprunner.
+
+**IPC rule**: a reshaped or new command lands in the same commit as its first `invoke()` caller, as
+`ipc.registered.test.ts` and `exports.reachable.test.ts` require.
+
+**Out of repository**: tasks naming `~/Projects/<repo>` change that repository, are committed
+there, and are ticked here when its check passed.
+
+## Format: `[ID] [P?] [Story] Description`
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 Fixtures, no behaviour: `crates/tervin-app/tests/fixtures/host-plugins/claude` as an executable that prints a captured `claude plugin list --json` (2.1.325 shape: `id`, `version`, `scope`, `enabled`, `installPath`, `installedAt`, `lastUpdated`, `projectEnabled`) and exits 0, plus variants that exit 1 with a stderr line, print `[]`, and sleep past the bound; a new `crates/tervin-app/tests/host_plugins.rs` that builds a test PATH from the fixture directory. Compiles with zero tests.
+- [ ] T002 [P] [BLOCKED: codex not available to check; muse not available to check] Capture `codex plugin list --json` and `muse plugins list --json` and `muse skills list --workspace <project> --json` on this machine into `crates/tervin-app/tests/fixtures/host-plugins/`, with each binary's `--version` in a `VERSIONS` file beside them. Both binaries resolve on PATH; running them was refused in the planning session.
+
+## Phase 2: Foundational
+
+- [ ] T003 Write `specs/004-cross-host-plugins/review-gate.md` and run the adversarial review before every `[REVIEW]` task. The brief covers: (a) `Readership::Ignored` becoming `Ignored { evidence: Option<String> }` in `crates/agent-runtime/src/instructions.rs` and `{ readership: "ignored"; evidence?: string }` in `ui/src/lib/api.ts`, and every reader of the unit form; (b) the Claude sibling check placed in `Discovered::for_runtime` so a `CLAUDE.md` or `CLAUDE.local.md` at or above the root turns `AGENTS.md` to `Ignored`, and why a wrong `Native` is the most damaging answer (`instructions.rs:225-230`); (c) the new `host_plugins` command: binaries resolved through `tervin_core::binaries::locate`, only `plugin list --json` / `plugins list --json` / `skills list --json` spawned, never `--available` (which reads marketplaces), a 10 s bound per spawn, no file contents read under an install path; (d) the install sequences: composed as `StepRunRequest` and submitted by `startStepRun` alone, each step passing Rules as a workflow step does, the git clone they cause as an outbound call the person starts by Run, and the SC-005 scan that holds it. Record findings and resolutions in the same file.
+
+**Checkpoint**: the review is on record; nothing has changed shape.
+
+---
+
+## Phase 3: User Story 1 - Every plugin loads on every host from one checkout (Priority: P1)
+
+- [ ] T004 [US1] [BLOCKED: muse not available to check] The probe (SC-003), before any root manifest: a scratch package with a root `plugin.json` carrying the exact 1.0.0 `$schema`, a `.claude-plugin/plugin.json` and a `hooks/hooks.json`; `muse plugins validate <dir> --json`; write `manifest_family` and `capabilities.hooks` into plan.md's "Muse precedence" section.
+- [ ] T005 [P] [US1] In `~/Projects/orbit/plugin/hooks/hooks.json`, rewrite the two exec-form handlers (`:9-10`, `:22-23`) to `"command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs\""` and `".../hooks/guard.mjs"` with no `args`. Check: `claude plugin validate --strict plugin` exits 0. The Muse half of the check is T010.
+- [ ] T006 [P] [US1] In `~/Projects/claude-stack/plugins/stack/hooks/hooks.json:8`, quote the placeholder: `"\"${CLAUDE_PLUGIN_ROOT}/bin/stack-session\""`. Check: `claude plugin validate --strict plugins/stack` exits 0, recording the exit before the change.
+- [ ] T007 [P] [US1] [BLOCKED: unknot not checked out on this machine] unknot: the eight exec-form handlers in `hooks/hooks.json` to shell form; `mcp.json` with `${PLUGIN_ROOT}` beside `.mcp.json`; then bisect `agents/*.md` against Muse's `invalid-plugin-package` until `muse plugins validate . --json` reports `valid: true` (FR-004). Until then unknot is excluded from SC-001 and its row says so.
+- [ ] T008 [P] [US1] [BLOCKED: claude-plugins not checked out on this machine] publish-guard: `plugins/publish-guard/hooks/hooks.json`'s two handlers to shell form; `validate.yml` runs the three host checks per catalog entry (FR-005); the README's orbit pin to the released version.
+- [ ] T009 [US1] Root Agent Plugins 1.0.0 `plugin.json` (FR-002) in `~/Projects/review-voice/plugins/review-voice/`, `~/Projects/orbit/plugin/` and `~/Projects/claude-stack/plugins/stack/`, only if T004 shows Muse keeps `.claude-plugin`'s hooks when both are present. review-voice is hook-bearing (plan.md, "Where the spec is wrong" 2), so it waits too. Blocked on T004.
+- [ ] T010 [US1] [BLOCKED: muse not available to check; codex not available to check] The CI job (FR-005) in `~/Projects/orbit`, `~/Projects/claude-stack` and `~/Projects/review-voice` as `.github/workflows/hosts.yml`: `claude plugin validate --strict <dir>` (exit 0); `muse plugins validate <dir> --json` (exit 0, `valid: true`, no `severity: error`, named accepted warnings); with Codex's config directory pointed at a temporary directory, `codex plugin marketplace add <path>`, `codex plugin add <name>@<marketplace>`, `codex plugin list --json` showing it installed. Each half returns early with the reason when its binary is absent. The Codex config-directory variable and both hosts' flags are read from their `--help` first; none is written from the research notes.
+- [ ] T011 [US1] [BLOCKED: circuit-breaker not checked out on this machine] The same CI job in circuit-breaker.
+
+---
+
+## Phase 4: User Story 2 - Every command is a skill (Priority: P1)
+
+- [ ] T012 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [US2] [was BLOCKED: owner] Drop `commands/` outright or keep it one release beside the skills? Default: drop; keeping both is ten pairs to hold in step.
+- [ ] T013 [US2] Failing check first, in `~/Projects/review-voice`'s own test suite: `every_command_is_a_skill_and_no_commands_directory_remains` (ten `plugins/review-voice/skills/<name>/SKILL.md`, each with `disable-model-invocation: true` and no `$ARGUMENTS`; `commands/` absent). Then move the ten `commands/*.md` (`calibrate`, `draft-review`, `explain`, `feedback`, `init`, `policy`, `purge`, `review`, `status`, `sync`); the GitHub write stays behind `--confirm --event` and `writes.github_posting_enabled`. Check: `claude plugin validate --strict plugins/review-voice` exits 0 and a Claude session lists `/review-voice:review` once. After T012.
+- [ ] T014 [US2] [BLOCKED: codex not available to check; muse not available to check] After T013: `codex plugin add` from the checkout leaves ten native `skills/` directories and no `.codex-plugin/migrated-command-skills/`, `draft-review` listed as a skill; `muse plugins validate plugins/review-voice --json` reports no commands and eleven skills.
+
+---
+
+## Phase 5: User Story 5 - One instruction source (Priority: P2, built first in this repository)
+
+- [ ] T015 [US5] Live, gated: `the_real_claude_ignores_agents_md_beside_a_claude_md` in `crates/agent-runtime/tests/instructions_live.rs` behind `TERVIN_LIVE_CLAUDE=1`: a temporary project whose `CLAUDE.md` and `AGENTS.md` each hold a different nonce; `claude -p` asked to repeat any nonce it was given; assert only the `CLAUDE.md` nonce appears; a second project with only `AGENTS.md` yields its nonce. Record the `claude --version` it ran against. This is the observation T017 needs.
+- [ ] T016 [REVIEW] [US5] Failing unit tests in `crates/agent-runtime/src/instructions.rs` (after T003): `claude_code_ignores_agents_md_beside_a_claude_md`, `claude_code_ignores_agents_md_beside_a_claude_local_md`, `claude_code_reads_agents_md_when_no_claude_md_is_at_or_above_the_root`, `the_ignored_answer_names_the_rule_and_that_instruction_files_is_not_read`, `a_nested_claude_md_does_not_silence_the_root_agents_md`; `claude_code_reads_agents_md_natively_so_tervin_must_not_inject_it` narrowed to the only-`AGENTS.md` case; `codex_reads_agents_md_but_not_claude_md` unchanged.
+- [ ] T017 [REVIEW] [US5] Implement (FR-008, one commit): `Readership::Ignored { evidence: Option<String> }`; the sibling check in `Discovered::for_runtime` for `claude-code` and `claude-code-acp` over files with `Scope::User` or `Scope::ProjectRoot`; `CC_HARDCODED` and `VERIFIED_AGAINST`'s `claude-code` entry moved to the version T015 observed; `ui/src/lib/api.ts`'s `Readership` with the optional `evidence`; `docs/AGENTS.md:594-595` rewritten to the rule; a committed `AGENTS.md` under 40 lines that names `CLAUDE.md` in its first five and says only what differs per host. T016 passes. After T015.
+- [ ] T018 [US5] Failing then passing `ui/src/lib/docs.agentsmd.test.ts`: `agents_md_is_a_pointer_under_forty_lines_naming_claude_md_in_its_first_five` (SC-004). Commits with T017.
+- [ ] T019 [US5] [BLOCKED: muse not available to check; spec 003 runtime id] The Muse arm in `readership`: `AGENTS.md` and `CLAUDE.md` `Native`, `CLAUDE.md` only where no `AGENTS.md` sits at that level, read after workspace trust. Tests `muse_reads_agents_md_and_claude_md_only_where_no_agents_md_sits_beside_it` and a `VERIFIED_AGAINST` entry from a `muse --version` read when the task runs. The arm keys on spec 003's runtime id, which is not registered.
+- [ ] T020 [US5] [UI: after 048 phase 7] The per-host readership sentence in the instructions overlay (`ui/src/components/ProjectInstructions.tsx`, as 048 T096 redraws it): "Claude: ignored, CLAUDE.md is present. Codex: read." plus Muse once T019 lands. Test in `ui/src/components/projectinstructions.dom.test.tsx`: `the_claude_answer_says_ignored_and_names_the_claude_md_beside_it`.
+
+---
+
+## Phase 6: User Story 3 - Settings shows what each host reports (Priority: P1)
+
+- [ ] T021 [REVIEW] [US3] Failing tests in `crates/tervin-app/tests/host_plugins.rs` (after T003, T001): `the_rows_equal_the_union_of_what_each_host_listed_with_the_host_each_cell_came_from`, `a_plugin_from_two_marketplaces_names_the_marketplace_in_each_cell`, `a_disabled_plugin_carries_enabled_false_from_the_hosts_own_answer`, `a_host_that_exits_non_zero_gives_its_first_stderr_line_and_no_row_says_none_installed`, `a_host_missing_from_the_path_gives_the_located_sentence`, `an_unproven_host_is_never_reported_not_installed`, `a_list_that_hangs_reads_did_not_answer_in_10_s`, `an_empty_list_reads_reports_no_plugins`, `skills_are_directory_names_and_no_file_under_an_install_path_is_opened`; live `the_rows_equal_what_the_installed_hosts_say`, returning early per host when `binaries::locate` does not resolve it.
+- [ ] T022 [REVIEW] [US3] Implement `crates/tervin-app/src/host_plugins.rs`: `HostPluginRow { name, claude, codex, muse, read_at }`, `HostAnswer = Listed { version, enabled, marketplace, install_path } | NotInstalled | Unproven { reason } | Failed { reason } | NoPlugins | TimedOut`, `HOST_LIST_TIMEOUT = 10 s` with its reason beside it, the Claude reader over the 2.1.325 fields; `host_plugins` in `commands.rs` beside `agents_discovery`, registered in `lib.rs`; `hostPlugins()` in `ui/src/lib/api.ts`; the module named in `docs/ARCHITECTURE.md` (bound by `docs.cratemap.test.ts`). Commits with T024. The Claude-backed tests in T021 pass.
+- [ ] T023 [US3] [BLOCKED: codex not available to check; muse not available to check] The Codex and Muse readers in `host_plugins.rs` (version, enabled, family, hook trust as each answers it) and Muse's skills line from `muse skills list --workspace <project> --json`'s own diagnostic, over T002's captures. The fields are not written until captured.
+- [ ] T024 [US3] [UI: after 048 phase 6] Failing then passing `ui/src/surfaces/settings/settings.hostplugins.dom.test.tsx`: `a_row_names_the_plugin_in_mono_and_one_line_per_host`, `a_disabled_plugin_reads_its_version_and_disabled_with_a_disabled_pill`, `a_plugin_only_muse_lists_has_no_control_that_writes`, `each_absence_is_one_of_the_four_sentences`, `a_host_that_could_not_be_checked_never_reads_not_installed`. Implement the rows in the Agent tools section after the runtime rows (048 T089), from `hostPlugins()`.
+- [x] T025 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [US3] [was BLOCKED: owner] Where do the plugin rows live, given 048's Settings has no Context panel? Default: Agent tools, after the runtime rows; listed in 048's `seen.md` as composed, not drawn.
+
+---
+
+## Phase 7: User Story 4 - Install with consent, through the one submitting path (Priority: P2)
+
+- [x] T026 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [US4] [was BLOCKED: owner] May Tervin offer "Install on <host>" for a fixed marketplace URL? Default: no fixed URL. A row offers Install on a host only when another host reports the plugin from a marketplace whose source is a git URL, and the sequence names that URL on screen.
+- [ ] T027 [US4] Failing tests first: `ui/src/lib/hostinstall.test.ts`: `the_claude_sequence_is_marketplace_add_then_install_with_user_scope`, `the_git_url_is_a_listed_line_in_every_sequence`; `ui/src/lib/hostinstall.scan.test.ts`: `no_host_install_add_or_approve_verb_is_spawned_outside_the_steprunner` (scans `ui/src` and `crates` for `plugin install`, `plugin add`, `plugins install`, `plugins approve` outside `hostinstall.ts`) (SC-005).
+- [ ] T028 [US4] Implement `ui/src/lib/hostinstall.ts`: a `StepRunRequest` named "Install <plugin> on Claude" with steps `claude plugin marketplace add <url>` and `claude plugin install <plugin>@<marketplace> --scope user`, `origin: null`, `trigger` unset, as checked against `claude` 2.1.325's `--help`. T027 passes. After T026.
+- [ ] T029 [US4] [BLOCKED: codex not available to check; muse not available to check] The Codex and Muse sequences: Codex `marketplace add` and `add`, with the row's "hooks untrusted until you trust them in codex" and never `--dangerously-bypass-hook-trust`; Muse `marketplace add`, `install`, and a second "Activate on Muse" sequence of `approve` lines. Each verb and argument order read from the host's `--help` when the task runs.
+- [ ] T030 [US4] [UI: after 048 phase 6] Failing then passing `ui/src/surfaces/settings/settings.hostinstall.dom.test.tsx`: `every_step_line_is_visible_before_run_is_enabled`, `the_steps_sent_equal_the_lines_listed`, `nothing_is_submitted_until_run`, `a_halted_step_reads_the_halt_sentence_and_no_later_step_was_sent`, `after_the_sequence_the_row_is_read_again`. The Install control on a row in Agent tools opens the steprunner's consent surface.
+
+---
+
+## Phase 8: Gates
+
+- [ ] T031 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
+- [ ] T032 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` for T022, `ipc.registered.test.ts` for T022, `exports.reachable.test.ts` for T028).
+- [ ] T033 `TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime --test instructions_live` and the live `host_plugins` test on this machine; record which hosts resolved and which returned early.
+- [ ] T034 Out of repository: record each checked-out plugin repository's `claude plugin validate --strict` exit and, once T010 is unblocked, the Muse and Codex halves (SC-001), naming any repository still absent.
+- [ ] T035 Real window, after 048 phase 6: Agent tools rows equal `claude plugin list --json` on this machine, a disabled plugin reads disabled, the Install sequence's lines are all on screen before Run. Write what was and was not seen.
+- [ ] T036 Real window, after 048 phase 7: the instructions overlay in this repository says Claude ignores `AGENTS.md` because `CLAUDE.md` is present.
+
+---
+
+## Dependencies and execution order
+
+- T001 first; T002 when the tools can be run. T003 before every `[REVIEW]` task.
+- US1: T004 before T009. T005, T006 need nothing. T007, T008, T011 when the repositories are checked out. T010 when Codex and Muse can be run.
+- US2: T012 before T013; T014 after T013 and the tools.
+- US5: T015 before T017; T016, T017, T018 after T003, one commit; T019 after spec 003 registers Muse; T020 after 048 phase 7.
+- US3: T021, T022 after T001 and T003; T023 after T002; T024 after 048 phase 6 and T022; T025 any time.
+- US4: T026 before T028; T027 before T028; T029 after the tools; T030 after 048 phase 6 and T028.
+
+## Parallel opportunities
+
+- T005, T006 (other repositories) beside T001 and T003.
+- T015 (live, needs quota) beside T016.
+- T021 beside T016.
+
+## Implementation strategy
+
+1. MVP: T005, T006, T015 to T018. The hook files that can be fixed are fixed, and Tervin stops telling the person Claude reads a file it does not.
+2. Review (T003), then the Claude half of the rows (T021, T022) and the Claude install sequence (T027, T028).
+3. When Codex and Muse can be run: T002, T004, T010, T014, T023, T029, then T009.
+4. Interface with 048 phases 6 and 7.
+5. Gates.

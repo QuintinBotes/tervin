@@ -24,6 +24,15 @@ use serde_json::Value;
 /// Sent during `initialize`; the agent replies with the version it will use.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// The error a newer agent answers `initialize` with when it supports no version at or
+/// below the one requested, carrying `{requested, supported}` in its `data`. Defined by
+/// the ACP v2 draft's negotiation rules, which a v1 client still has to recognise.
+pub const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+
+/// The longest text a request may have for an id. Each one waits in memory to be sent back until
+/// the agent reads it, and a name or a UUID is far shorter.
+const MAX_ID_BYTES: usize = 256;
+
 // ---------------------------------------------------------------- envelopes
 
 /// A JSON-RPC request or notification Tervin sends.
@@ -68,10 +77,16 @@ pub enum Incoming {
     /// A response to something Tervin asked.
     Response { id: u64, result: Value },
     /// An error response to something Tervin asked.
-    Error { id: u64, code: i64, message: String },
+    Error {
+        id: u64,
+        code: i64,
+        message: String,
+        data: Value,
+    },
     /// A request *from* the agent, which Tervin must answer.
     Request {
-        id: u64,
+        /// A whole number, or text, and answered as it was sent (#448).
+        id: Value,
         method: String,
         params: Value,
     },
@@ -85,46 +100,124 @@ pub enum Incoming {
 /// caller records as runtime noise rather than treating as a protocol failure —
 /// some agents print diagnostics on stdout.
 pub fn classify(value: &Value) -> Option<Incoming> {
-    let method = value.get("method").and_then(Value::as_str);
-    // An id may be a number or a string; only numeric ids are minted by Tervin,
-    // and a string id from an agent is still answerable.
-    let id = value.get("id").and_then(|v| {
-        v.as_u64()
-            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-    });
-
-    match (method, id) {
-        // A request from the agent: has both a method and an id.
-        (Some(method), Some(id)) => Some(Incoming::Request {
-            id,
-            method: method.to_string(),
-            params: value.get("params").cloned().unwrap_or(Value::Null),
-        }),
-        // A notification: method, no id.
-        (Some(method), None) => Some(Incoming::Notification {
-            method: method.to_string(),
-            params: value.get("params").cloned().unwrap_or(Value::Null),
-        }),
-        // A response: id, no method.
-        (None, Some(id)) => {
-            if let Some(error) = value.get("error") {
-                Some(Incoming::Error {
-                    id,
-                    code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
-                    message: error
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown error")
-                        .to_string(),
-                })
-            } else {
-                Some(Incoming::Response {
-                    id,
-                    result: value.get("result").cloned().unwrap_or(Value::Null),
-                })
+    if let Some(method) = value.get("method").and_then(Value::as_str) {
+        let method = method.to_string();
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        let id = match value.get("id") {
+            Some(Value::String(text)) if text.len() > MAX_ID_BYTES => {
+                text.parse::<u64>().ok().map(Value::from)
             }
+            Some(id @ Value::String(_)) => Some(id.clone()),
+            Some(id @ Value::Number(number)) => whole(number).map(|_| id.clone()),
+            _ => None,
+        };
+        return Some(match id {
+            Some(id) => Incoming::Request { id, method, params },
+            None => Incoming::Notification { method, params },
+        });
+    }
+
+    // Only numeric ids are minted by Tervin, and an agent may send one back as text.
+    let id = value.get("id")?;
+    let id = id.as_u64().or_else(|| id.as_str()?.parse().ok())?;
+    Some(match value.get("error") {
+        Some(error) => Incoming::Error {
+            id,
+            code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
+            message: error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown error")
+                .to_string(),
+            data: error.get("data").cloned().unwrap_or(Value::Null),
+        },
+        None => Incoming::Response {
+            id,
+            result: value.get("result").cloned().unwrap_or(Value::Null),
+        },
+    })
+}
+
+/// The whole number this is, however it is spelled: JSON has one kind of number, and `1e0` is 1
+/// (#465).
+pub fn whole(number: &serde_json::Number) -> Option<u64> {
+    let float = || {
+        number
+            .as_f64()
+            .filter(|n| n.fract() == 0.0 && (0.0..u64::MAX as f64).contains(n))
+    };
+    number.as_u64().or_else(|| float().map(|n| n as u64))
+}
+
+/// What can be told of a message from the start of it, when the rest was too long to keep.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// A request, which has to be answered for the agent to go on.
+    Request { id: u64 },
+    /// An answer to something Tervin asked.
+    Answer { id: u64 },
+    /// A notification, or a message whose id is not a number or was not in what was kept.
+    Other,
+}
+
+/// [`classify`], for a message cut short (#465).
+pub fn classify_cut(start: &[u8]) -> Cut {
+    let mut seen = Seen::default();
+    // It ends in the middle of something, so this fails. What was read by then is what counts.
+    let mut json = serde_json::Deserializer::from_slice(start);
+    let _ = serde::Deserializer::deserialize_map(&mut json, &mut seen);
+    match seen {
+        Seen {
+            id: Some(id),
+            asks: true,
+            ..
+        } => Cut::Request { id },
+        Seen {
+            id: Some(id),
+            answers: true,
+            ..
+        } => Cut::Answer { id },
+        _ => Cut::Other,
+    }
+}
+
+#[derive(Default)]
+struct Seen {
+    id: Option<u64>,
+    asks: bool,
+    answers: bool,
+}
+
+impl<'de> serde::de::Visitor<'de> for &mut Seen {
+    type Value = ();
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a JSON-RPC envelope")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(
+        self,
+        mut map: A,
+    ) -> std::result::Result<(), A::Error> {
+        let mut id = None;
+        while let Some(key) = map.next_key::<String>()? {
+            // Only now: what came before another name came whole, and `7` may be the start of 78.
+            self.id = id;
+            match key.as_str() {
+                // As a number, so that an id of some other kind is not built to be thrown away.
+                "id" => {
+                    id = map.next_value::<serde_json::Number>()?.as_u64();
+                    continue;
+                }
+                "method" | "params" => self.asks = true,
+                // Not "error", which is never this long, and which a diagnostic may have too.
+                "result" => self.answers = true,
+                _ => {}
+            }
+            map.next_value::<serde::de::IgnoredAny>()?;
         }
-        (None, None) => None,
+        self.id = id;
+        Ok(())
     }
 }
 
@@ -412,17 +505,19 @@ pub struct PermissionRequest {
 pub struct PermissionOption {
     pub id: String,
     pub name: String,
-    /// `allow_once`, `allow_always`, `reject_once`, `reject_always`.
+    /// `allow_once`, `allow_always`, `reject_once` or `reject_always` as the agent sent
+    /// it; empty when it sent none. Only the two once-only kinds are ever selected, by
+    /// exact match, so a missing or unknown kind is never read as either.
     pub kind: String,
 }
 
 impl PermissionOption {
-    pub fn is_allow(&self) -> bool {
-        self.kind.starts_with("allow")
+    pub fn is_allow_once(&self) -> bool {
+        self.kind == "allow_once"
     }
 
-    pub fn is_always(&self) -> bool {
-        self.kind.ends_with("always")
+    pub fn is_reject_once(&self) -> bool {
+        self.kind == "reject_once"
     }
 }
 
@@ -446,7 +541,7 @@ pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
                         kind: o
                             .get("kind")
                             .and_then(Value::as_str)
-                            .unwrap_or("allow_once")
+                            .unwrap_or_default()
                             .to_string(),
                     })
                 })
@@ -521,6 +616,57 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn a_whole_number_is_an_id_however_it_is_spelled() {
+        let id = |id: &str| {
+            let request = format!(r#"{{"id":{id},"method":"fs/read_text_file"}}"#);
+            match classify(&serde_json::from_str(&request).unwrap()) {
+                Some(Incoming::Request { id, .. }) => id.as_f64().map(|n| n as u64),
+                _ => None,
+            }
+        };
+        for (spelled, read) in [
+            ("1e0", Some(1)),
+            ("42", Some(42)),
+            ("1e16", Some(10_000_000_000_000_000)),
+            ("1.5", None),
+            ("-1", None),
+            ("18446744073709551616", None),
+        ] {
+            assert_eq!(id(spelled), read, "{spelled}");
+        }
+    }
+
+    #[test]
+    fn a_message_cut_short_is_known_by_what_came_first() {
+        let cut = |start: &str| classify_cut(start.as_bytes());
+        let request = Cut::Request { id: 7 };
+        assert_eq!(
+            cut(r#"{"jsonrpc":"2.0","id":7,"method":"m","params":{"a":"x"#),
+            request
+        );
+        assert_eq!(cut(r#"{"method":"m","id":7,"params":[1,2"#), request);
+        assert_eq!(cut(r#"{"id":7,"params":{"result":"x"#), request);
+        let answer = Cut::Answer { id: 7 };
+        assert_eq!(cut(r#"{"id":7,"result":{"method":"x"#), answer);
+        assert_eq!(cut(r#"{"result":{},"id":7,"x":"y"#), answer);
+        assert_eq!(cut(r#"{"result":{},"id":7}   "#), answer);
+        for other in [
+            r#"{"result":{"id":8,"a":"x"#,
+            r#"{"result":{},"id":7"#,
+            r#"{"result":{},"id":"7","x":"y"#,
+            r#"{"id":7,"level":"warn","error":"a diagnostic"#,
+            r#"{"jsonrpc":"2.0","method":"m","params":{"a":"x"#,
+            r#"{"id":[1,1,1,1,1"#,
+            r#"{"id":null,"method":"m","params":"x"#,
+            r#"{"x":"id\":7,\"result"#,
+            "[7, 7, 7",
+            "a banner",
+        ] {
+            assert_eq!(cut(other), Cut::Other, "{other}");
+        }
+    }
+
+    #[test]
     fn classifies_a_response() {
         let value = json!({"jsonrpc": "2.0", "id": 7, "result": {"ok": true}});
         match classify(&value) {
@@ -537,7 +683,9 @@ mod tests {
         let value =
             json!({"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"no such method"}});
         match classify(&value) {
-            Some(Incoming::Error { id, code, message }) => {
+            Some(Incoming::Error {
+                id, code, message, ..
+            }) => {
                 assert_eq!(id, 3);
                 assert_eq!(code, -32601);
                 assert_eq!(message, "no such method");
@@ -574,12 +722,28 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_string_id_from_an_agent() {
-        // Tervin mints numeric ids, but an agent's own request may use a string.
-        let value = json!({"jsonrpc":"2.0","id":"42","method":"fs/read_text_file","params":{}});
+    fn a_request_keeps_the_id_it_came_with() {
+        // #448. `"42"` was answered as 42, and `"read-1"` not at all.
+        for id in [json!("42"), json!("read-1"), json!(42), json!(1.0)] {
+            let value = json!({"jsonrpc":"2.0","id":id,"method":"fs/read_text_file","params":{}});
+            match classify(&value) {
+                Some(Incoming::Request { id: kept, .. }) => assert_eq!(kept, id),
+                other => panic!("expected a request, got {other:?}"),
+            }
+        }
+        // One too long to send back is the number it spells, as it was, or no id.
+        let long = |id: String| match classify(&json!({"id":id,"method":"m"})) {
+            Some(Incoming::Request { id, .. }) => Some(id),
+            _ => None,
+        };
+        assert_eq!(long("a".repeat(256)), Some(json!("a".repeat(256))));
+        assert_eq!(long("a".repeat(257)), None);
+        assert_eq!(long(format!("{}7", "0".repeat(256))), Some(json!(7)));
+        // An answer to Tervin's own request is found by its number either way.
+        let value = json!({"jsonrpc":"2.0","id":"42","result":{}});
         assert!(matches!(
             classify(&value),
-            Some(Incoming::Request { id: 42, .. })
+            Some(Incoming::Response { id: 42, .. })
         ));
     }
 
@@ -739,10 +903,39 @@ mod tests {
         assert_eq!(request.raw_input["command"], json!("rm -rf build"));
         assert_eq!(request.options.len(), 3);
 
-        let allow_once = &request.options[0];
-        assert!(allow_once.is_allow() && !allow_once.is_always());
-        assert!(request.options[1].is_allow() && request.options[1].is_always());
-        assert!(!request.options[2].is_allow());
+        assert!(request.options[0].is_allow_once());
+        assert!(!request.options[1].is_allow_once() && !request.options[1].is_reject_once());
+        assert!(request.options[2].is_reject_once());
+    }
+
+    #[test]
+    fn an_option_without_a_kind_is_never_an_allowance() {
+        // `kind` is the only thing that says what an option grants. One with none, or
+        // with a kind this build does not know, says nothing a decision can be matched
+        // to, so it is neither a once-only allowance nor a once-only refusal.
+        let request = parse_permission_request(&json!({
+            "sessionId":"s1",
+            "toolCall":{"title":"Run `ls`","rawInput":{"command":"ls"}},
+            "options":[
+                {"optionId":"none","name":"Always"},
+                {"optionId":"odd","name":"Allow","kind":"allow_sometimes"},
+                {"optionId":"odder","name":"Reject","kind":"reject_maybe"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(
+            request.options.len(),
+            3,
+            "an unreadable kind drops no option"
+        );
+        for option in &request.options {
+            assert!(!option.is_allow_once(), "{} read as allow_once", option.id);
+            assert!(
+                !option.is_reject_once(),
+                "{} read as reject_once",
+                option.id
+            );
+        }
     }
 
     #[test]

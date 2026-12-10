@@ -420,7 +420,7 @@ describe("a tab whose shell Tervin has no hook for", () => {
     await settle();
     expect(spawnedIn).not.toContain("/unopened");
 
-    const strip = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const strip = [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')];
     await act(async () => {
       fireEvent.click(strip[1]!.querySelector("[data-tab-close]")!);
     });
@@ -432,8 +432,8 @@ describe("a tab whose shell Tervin has no hook for", () => {
 
 describe("the ✕ in the tab strip", () => {
   it("appears_on_the_tab_under_the_pointer_rather_than_on_all_of_them", async () => {
-    // Twenty tabs each wearing a cross is a row of crosses. The selected tab keeps
-    // its own, because that is where the pointer is already heading.
+    // Twenty tabs each wearing a cross is a row of crosses. The selected tab has none at
+    // rest either, as the design draws it (spec 048); the pointer or the keyboard shows one.
     backend();
     const { container } = await mountApp();
     await panesReady(1);
@@ -442,12 +442,12 @@ describe("the ✕ in the tab strip", () => {
       useWorkspace.getState().setActiveTab(useWorkspace.getState().tabs[0]!.id);
     });
 
-    const tabs = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const tabs = [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')];
     const background = tabs[1]!;
     const cross = background.querySelector<HTMLElement>("[data-tab-close]")!;
     expect(cross.style.visibility).toBe("hidden");
     expect(tabs[0]!.querySelector<HTMLElement>("[data-tab-close]")!.style.visibility).toBe(
-      "visible",
+      "hidden",
     );
 
     await act(async () => {
@@ -474,7 +474,7 @@ describe("the ✕ in the tab strip", () => {
       useWorkspace.getState().setActiveTab(first);
     });
 
-    const background = [...container.querySelectorAll<HTMLElement>('[role="tab"]')][1]!;
+    const background = [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')][1]!;
     await act(async () => {
       fireEvent.click(background.querySelector("[data-tab-close]")!);
     });

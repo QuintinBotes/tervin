@@ -1,0 +1,272 @@
+/**
+ * Board: the tasks in four columns, or the Specs behind them (`design/screens/Board.html`).
+ *
+ * The header, the columns and the cards are drawn by `design/tervin/Board.tsx`, which
+ * Tailwind reads; this file holds what is not drawing: where the keyboard goes, the two
+ * dialogs, and the empty states, whose sentences stay literal here because
+ * `components/empty.dom.test.tsx` reads them out of this file. Every word on a card comes
+ * from `useBoard()`.
+ */
+
+import { lazy, useEffect, useRef, useState, type RefObject } from "react";
+import { LaunchModal } from "../../components/LaunchModal";
+import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { useWorkspace, type BoardView as BoardShows } from "../../lib/store";
+import { t } from "../../lib/strings";
+import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../../components/ui/dialog";
+import { Empty } from "../../design/tervin/Empty";
+import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
+import { PageHeader } from "../../design/tervin/PageHeader";
+import { useBoard } from "./useBoard";
+
+/**
+ * Specs, which was a surface of its own until spec 048 and is a view of this one.
+ *
+ * Lazy, as it was: a launch that never opens a spec never fetches it. The component is
+ * the Specs surface unchanged, so it reads `spec_list` and the plan gate as it always did.
+ */
+const SpecsSurface = lazy(() =>
+  import("../specs/SpecsSurface").then((m) => ({ default: m.SpecsSurface })),
+);
+
+/**
+ * Board: the tasks in their columns, or the specs behind them.
+ *
+ * The switch is two tabs above whichever is showing. Which one is in the store and not in
+ * this component, because three routes outside Board open the specs: a plan waiting in
+ * the sidebar, the Agents surface's plan link, and the palette.
+ */
+export function BoardSurface() {
+  const view = useWorkspace((s) => s.boardView);
+  const show = useWorkspace((s) => s.showBoard);
+  /**
+   * The board's own heading, which is where the keyboard lands when the last card goes.
+   *
+   * Focusable but not a Tab stop, the same arrangement the dialog gives its card: Tab still
+   * walks from here into the first real control rather than stopping on a title.
+   */
+  const heading = useRef<HTMLHeadingElement>(null);
+  return (
+    <SurfaceFrame
+      header={
+        <PageHeader title="Board" headingRef={heading} headingTestId="board-heading">
+          <Tabs value={view} onValueChange={(next) => show(next as BoardShows)}>
+            <TabsList aria-label={t("board.view.label")}>
+              <TabsTrigger value="tasks">{t("board.view.tasks")}</TabsTrigger>
+              <TabsTrigger value="specs">{t("board.view.specs")}</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </PageHeader>
+      }
+    >
+      {view === "specs" ? <SpecsSurface /> : <BoardTasks heading={heading} />}
+    </SurfaceFrame>
+  );
+}
+
+function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
+  const board = useBoard();
+  const root = useRef<HTMLDivElement>(null);
+  /**
+   * The control the confirm dialog gives the keyboard back to.
+   *
+   * **Queried by the card it belongs to, never read off `document.activeElement`.** Reading
+   * the active element gave the dialog itself: React runs a child's effects before its
+   * parent's, so `Modal` had already focused its own card by the time this ran, and
+   * cancelling then returned the keyboard to a node that was being removed, landing it on
+   * `document.body` with the Task still there. Naming the element by the card it belongs to
+   * does not depend on that ordering at all, which is why it is the whole fix and there is
+   * no second one: a layout effect would reach the same outcome by a different route, and
+   * two mechanisms for one rule is a mechanism no test can hold on its own.
+   *
+   * Cleared whenever this surface moves the keyboard itself, below. The dialog returns focus
+   * after its exit animation, which is long after a removal's own focus request has
+   * landed, so a stale value here would take the keyboard back off the card this surface
+   * had just put it on.
+   *
+   * State rather than a ref, and that is load-bearing: `Modal` copies `returnFocusTo` into
+   * a ref during *its* render, so a value written to a ref after that render is one it
+   * never sees. Setting state in a layout effect re-renders before paint, which is early
+   * enough for `Modal` to have the element and still before its passive focus effect runs.
+   */
+  const [cameFrom, setCameFrom] = useState<HTMLElement | null>(null);
+  const [launchFrom, setLaunchFrom] = useState<HTMLElement | null>(null);
+  const launchId = board.pendingLaunch?.id;
+  const launchSource = board.pendingLaunch?.source;
+  useEffect(() => {
+    if (!launchId) return;
+    // A drag returns to its own focusable card: no pointer element owns the gesture.
+    // The chord returns there too; the menu returns to its surviving kebab trigger.
+    // A partial-start failure can move the card while this dialog remains open, so a
+    // refreshed column set also resolves the target against the card's new DOM node.
+    const selector = launchSource === "menu" ? '[data-slot="row-menu-trigger"]' : "[data-card-body]";
+    setLaunchFrom(root.current?.querySelector<HTMLElement>(`[data-testid="board-card-${launchId}"] ${selector}`) ?? null);
+  }, [launchId, launchSource, board.columns]);
+  const askingAbout = board.pendingDelete?.id ?? null;
+  useEffect(() => {
+    if (askingAbout === null) return;
+    setCameFrom(
+      root.current?.querySelector<HTMLElement>(
+        `[data-testid="board-card-${askingAbout}"] [data-slot="row-menu-trigger"]`,
+      ) ?? null,
+    );
+  }, [askingAbout]);
+
+  /**
+   * The keyboard, put back on something that still exists after a card has gone.
+   *
+   * In an effect rather than in the action, because the neighbour is only in the tree once
+   * the read that followed the removal has rendered. Two rules beyond that, and both are
+   * about a value being trusted after an await:
+   *
+   * - **Deferred while a dialog owns the keyboard.** An archive finishing behind an open
+   *   confirmation moved focus to a card *behind* the modal, where Tab containment does not
+   *   stop the other keys. The request is not consumed, so it is applied when the dialog
+   *   goes and is re-resolved against the board as it is then.
+   * - **Resolved against the cards that actually rendered.** The preferred card may itself
+   *   have been removed by a second removal already in flight; a query that returned null
+   *   and consumed the request anyway left the keyboard on `document.body` with other cards
+   *   on screen. So the fallbacks are walked in order and the request is consumed only once
+   *   something has been focused.
+   */
+  useEffect(() => {
+    const wanted = board.focus;
+    if (!wanted) return;
+    // The dialog has the keyboard and is going to give it back to `cameFrom`. Leaving the
+    // request standing is the point: it is applied, and re-resolved, once the dialog goes.
+    if (board.pendingDelete !== null || board.pendingLaunch !== null) return;
+    const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
+    const target =
+      (wanted.kind === "card"
+        ? find(`[data-testid="board-card-${wanted.id}"] [data-slot="row-menu-trigger"]`) ??
+          find(`[data-board-column="${wanted.column}"] [data-task-id] [data-slot="row-menu-trigger"]`) ??
+          find('[data-task-id] [data-slot="row-menu-trigger"]')
+        : null) ?? heading.current;
+    if (!target) return;
+    target.focus();
+    // Nothing left for the dialog to return the keyboard to: this surface has just decided
+    // where it goes, and `Modal`'s own return fires later.
+    setCameFrom(null);
+    setLaunchFrom(null);
+    board.focusDone();
+  }, [board.focus, board.pendingDelete, board.focusDone, board, heading]);
+
+  return (
+    // `display: contents`: the frame lays the board out, and this node is only the root the
+    // focus rules query and the region the tests mount against.
+    <div ref={root} data-testid="board-surface" style={{ display: "contents" }}>
+      {board.problem !== null && (
+        <div data-testid="board-unreadable" className="flex-none">
+          <Empty
+            absent="The board could not be read"
+            route={{ kind: "control", label: "Read the board again", onPress: board.reload }}
+          >
+            {/* The host's own words. A sentence of this surface's would be a second
+                account of one failure, and the useful half is the part Tervin did not
+                write. */}
+            <p className="m-0 text-xs text-muted-foreground">{board.problem}</p>
+          </Empty>
+        </div>
+      )}
+
+      {board.empty && (
+        <div data-testid="board-empty" className="flex-none">
+          <Empty
+            absent="Nothing on the board yet."
+            // A control and not a chord: Specs is a view of this surface since spec 048,
+            // and approving a plan there is what files its Tasks here. The label is a
+            // literal because `empty.dom.test.tsx` reads every empty state's route here.
+            route={{
+              kind: "control",
+              label: "Open Specs",
+              onPress: () => useWorkspace.getState().showBoard("specs"),
+            }}
+          >
+            <p className="m-0 text-xs text-muted-foreground">
+              A Task is one piece of delegated work: a spec somebody wrote, a Role, and a
+              branch it runs on. Specs are the files under .tervin/specs/ in this project,
+              and Tervin reads them rather than writing them. Approving a plan under Specs
+              is what files its Tasks here.
+            </p>
+          </Empty>
+        </div>
+      )}
+
+      {board.loaded && board.problem === null && !board.empty && (
+        <BoardColumns board={board} />
+      )}
+
+      {board.offBoard !== null && (
+        <p className="m-0 flex-none text-xs text-muted-foreground" data-testid="board-offboard">
+          {board.offBoard}
+        </p>
+      )}
+
+      {/* Like the delete dialog, the dialog owns Tab containment and Escape here; this is
+          a local surface dialog, so overlayOpen does not gain a workspace flag. */}
+      <LaunchModal taskId={board.pendingLaunch?.id ?? null} returnFocusTo={launchFrom}
+        onClose={board.cancelLaunch} onLaunched={board.launched} onFailure={board.reload} />
+
+      {/* The delete confirmation. A delete cascades to the
+          criteria, the transitions, the verdicts and the gate requests, there is no undo,
+          and Archive is the reversible path one row above it in the same menu. The sentence
+          is the one the notice afterwards says, in the future tense: what goes, and what
+          the product cannot take back for you either way.
+
+          Deliberately not in `overlayOpen`, and for the reason Settings is not: that guard
+          exists so a keystroke cannot fall through a layer into a pane, and Board is a
+          surface, so the terminal is already off screen when this is on. `Modal` contains
+          Tab and stops Escape itself, so nothing here reaches the workspace behind. */}
+      <Dialog
+        open={board.pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) board.cancelDelete();
+        }}
+      >
+        <DialogContent
+          aria-modal="true"
+          showCloseButton={false}
+          finalFocus={cameFrom ? () => cameFrom : undefined}
+          className="w-[440px] max-w-[92vw] sm:max-w-[92vw]"
+        >
+          <DialogHeader>
+            <DialogTitle>Delete this Task?</DialogTitle>
+            {board.pendingDelete?.key && (
+              <DialogDescription>{board.pendingDelete.key}</DialogDescription>
+            )}
+          </DialogHeader>
+          <p className="m-0 text-xs text-muted-foreground">
+            {board.pendingDelete === null
+              ? ""
+              : board.pendingDelete.criteria === 0
+                ? `${board.pendingDelete.key} goes, with its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`
+                : `${board.pendingDelete.key} goes, with its ${board.pendingDelete.criteria} acceptance criteria, its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`}
+          </p>
+          <p className="m-0 text-xs text-muted-foreground">
+            Archive keeps the card and everything it recorded, and takes it off the board.
+          </p>
+          <DialogFooter>
+            {/* **The safe answer is the primary one**, which is `ApprovalSheet`'s own
+                arrangement and its argument: that sheet used to draw the destructive red
+                on the control that stops an action rather than on the one that lets it
+                through, and the accent now sits on the refusal. Exactly one primary per
+                view, so Delete beside it is a plain ghost. The word on it is the whole of
+                what it says it does. */}
+            <Button onClick={board.cancelDelete}>Keep it</Button>
+            <Button variant="ghost" onClick={board.confirmDelete} data-testid="board-delete-confirm">
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

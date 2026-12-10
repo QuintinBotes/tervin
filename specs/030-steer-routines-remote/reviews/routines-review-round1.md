@@ -1,0 +1,72 @@
+# Spec 030 design review: routines, round 1
+
+Run on 2026-11-17 by the coordinating session with `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-17-030-review-brief-routines.txt` (codex-cli 0.169.0; 131,605 tokens) against cd5f916a on wave-4-030-steer. The final answer is recorded below unedited.
+
+```
+
+Read-only review completed. No files changed, tests run, or agents started. These are findings about the proposed design; part B and 012’s table are absent.
+
+1. **Schema and duplicate fires — P2 for preserving board rules; P3 for the incomplete fire-claim contract.**
+
+   Preservation is not yet specified sufficiently. A concrete previous-version row is `id=b1, kind=board, when_status=ready_for_agent, action=move(backlog), enabled=true`, with its existing project and guard fields. Those are 012’s automation fields; there is no `config_json`. The proposed replacement table requires `config_json TEXT NOT NULL` without specifying a default or backfill. Copying the existing columns into that shape fails the required-column constraint. Backfilling a placeholder also needs an explicit rule that `board` rows retain their existing interpretation and bypass routine-config/profile validation. Otherwise an existing board rule can become unreadable or unsaveable. See [012/spec.md:115](/Users/quintinbotes/Projects/tervin-w4-030/specs/012-coordinator/spec.md:115), [data-model.md:37](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/data-model.md:37), and [data-model.md:62](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/data-model.md:62).
+
+   The existing migration machinery provides the right foundation: schema changes and the version stamp share an immediate transaction, with the version rechecked under its write lock. That protects concurrent migration, but the unbuilt rebuild’s copy mapping and preservation of 012’s constraints/indexes cannot yet be checked. See [store.rs:702](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-work/src/store.rs:702).
+
+   A local-date key prevents repeated ticks and a clock rollback **once that key is durably reserved before launch**. Across windows, the check and reservation must serialize in SQLite; an in-memory `fired_keys` set is insufficient. The text promises a transactional first insert, but does not define a reservation row, its outcome, or its placement relative to launches. Moreover, it specifies one detail row per considered Task: at 02:00 with zero ready Tasks, that writes no row, so a 02:00:30 tick has no recorded key. Do not put `UNIQUE(routine_id, fire_key)` on these detail rows: multiple Tasks intentionally share the pair. Define a separate durable claim or an equally explicit equivalent, including empty fires and interruption recovery. The current text cannot settle the two-window guarantee. See [research.md:118](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/research.md:118) and [data-model.md:79](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/data-model.md:79).
+
+2. **Shared launch and attribution — P2 for incomplete preparation wiring; actor and seal design otherwise sound.**
+
+   Concrete sequence: a valid ACP routine becomes due, calls `preview_launch`, applies `by_routine`, and passes the ticket into the proposed extraction of `task_launch`. The existing preview returns `runtime: None`; the UI’s `launch_preview` command separately attaches the runtime. The extracted body immediately requires that field, so the sequence as described returns `no_adapter` and starts nothing. The plan needs a shared preparation helper that performs this attachment. Also reconcile T023’s direct `attempt_launch` instruction with B.3’s shared `launch_prepared`: direct use must not bypass Thread registration and event draining. See [work.rs:4270](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/work.rs:4270), [work.rs:4764](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/work.rs:4764), [work.rs:5055](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/work.rs:5055), and [tasks.md:62](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/tasks.md:62).
+
+   The proposed attribution itself has no specified crossover: a fresh ticket defaults to Human; only the scheduled/event caller applies `by_routine`; fire-now keeps Human. `LaunchDraft` has no actor input, and `PreparedLaunch` is not serialized. Keep routine tickets outside the UI ticket cache and carry the actor unchanged through the shared helper. Actual caller discipline remains unverified until implemented. See [work.rs:3695](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/work.rs:3695), [work.rs:3868](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/work.rs:3868), and [plan.md:191](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/plan.md:191).
+
+   **The seal claim holds.** Its existing canonical form includes `actor.kind()` and `actor.name()`. The cited trigger-command test exercises an existing producer; using that vocabulary for a launch requires no canonical-format change. See [run.rs:358](/Users/quintinbotes/Projects/tervin-w4-030/crates/block-engine/src/run.rs:358) and [ledger.rs:605](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/ledger.rs:605).
+
+3. **No gate answered — P3: sound boundary, but qualify “every request parks.”**
+
+   ACP’s permission handler calls its arbiter with `wait: None` and `Answering::Policy`. The application evaluates Rules using the Thread’s agent identity. A decision requiring approval registers a hold and awaits its answer; the adapter then delivers the matching option or cancellation. See [acp/mod.rs:1219](/Users/quintinbotes/Projects/tervin-w4-030/crates/agent-runtime/src/acp/mod.rs:1219), [state.rs:2649](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/state.rs:2649), [state.rs:2721](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/state.rs:2721), and [acp/mod.rs:1789](/Users/quintinbotes/Projects/tervin-w4-030/crates/agent-runtime/src/acp/mod.rs:1789).
+
+   Codex app-server uses `wait: None` and `Answering::HumanOnce`: allow rules, standing grants and low-risk allowance cannot approve its request. Unanswered becomes cancellation, never acceptance. See [app_server.rs:1119](/Users/quintinbotes/Projects/tervin-w4-030/crates/agent-runtime/src/codex/app_server.rs:1119) and [policy.rs:573](/Users/quintinbotes/Projects/tervin-w4-030/crates/rules-engine/src/policy.rs:573).
+
+   No proposed tick/fire/fire-now call reaches `RulesEngine::resolve`, `resolve_request`, `gate_answer`, or `task_verdict`. The existing decision path calls `resolve` and releases holds explicitly in `resolve_request`. This is a design conclusion, not verification of absent routines code. See [commands.rs:2982](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/commands.rs:2982).
+
+   ACP can nevertheless receive an allowance from existing Rules policy without a person answering. Therefore “the routine never answers” is accurate; “every permission request parks” and an unconditional absence of `permission.granted` are too broad. Preserve policy evaluation and qualify those claims. See [policy.rs:639](/Users/quintinbotes/Projects/tervin-w4-030/crates/rules-engine/src/policy.rs:639).
+
+4. **Eligible hosts — P3: distinguish admission safety from capability evidence.**
+
+   Adapter-level `Supported` is a defensible conservative default and admits **ACP alone**. It is not precisely the property FR-006 asks for: `Partial` can mean “not yet observed,” rather than “fails open.” Conversely, ACP’s Supported declaration guarantees binding answers when asked; it does not guarantee every action raises a request. See [plan.md:199](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/plan.md:199) and [acp/mod.rs:243](/Users/quintinbotes/Projects/tervin-w4-030/crates/agent-runtime/src/acp/mod.rs:243).
+
+   I recommend the explicit admission test: **this launch has a gate, and an unanswered request cannot proceed**, without upgrading the displayed capability merely to enable routines.
+
+   That could admit ACP; Codex app-server with an arbiter **and no fallback to exec**; Muse once registered with its required gating profile; and sufficiently new Claude with the fail-closed hook actually established. Version alone does not establish Claude’s gate: missing hook infrastructure or ignored settings remain relevant. Claude’s hold budget is 58.5 seconds under a 60-second hook timeout. See [codex/runtime.rs:481](/Users/quintinbotes/Projects/tervin-w4-030/crates/agent-runtime/src/codex/runtime.rs:481), [muse/mod.rs:1122](/Users/quintinbotes/Projects/tervin-w4-030/crates/agent-runtime/src/muse/mod.rs:1122), [claude/mod.rs:294](/Users/quintinbotes/Projects/tervin-w4-030/crates/agent-runtime/src/claude/mod.rs:294), and [hooks.rs:90](/Users/quintinbotes/Projects/tervin-w4-030/crates/agent-runtime/src/claude/hooks.rs:90).
+
+   Today’s generic Codex launch can fall back to ungated exec, so simply accepting its Partial capability would be unsafe. Old/unknown Claude, exec, generic terminals and endpoints without a gate remain refused. The text does not establish all prerequisites for admitting the additional hosts; retaining ACP-only is acceptable until they are established.
+
+5. **Delete, fire-now and repeated validation — P3: intended behavior is clear; storage details are not.**
+
+   Delete is not a launch path. Fire-now is another entry point and should use the same preparation and `launch_prepared`, retaining Human attribution. Its contract explicitly says so. The text does not define whether manual fires consume a scheduled date key; that must be decided explicitly. See [routines-ipc.md:10](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/contracts/routines-ipc.md:10).
+
+   Save **and fire** validation are explicitly required by R6 and the data model, even though B.2 and T024 emphasize save. Both scheduled and manual fire should revalidate the current profile/runtime before side effects. See [research.md:103](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/research.md:103) and [data-model.md:62](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/data-model.md:62).
+
+   Retaining fire rows requires compatible deletion semantics. `routine_id` “references” the automation, but the text does not settle whether that means a foreign key, nor how deleted routines retain display identity. Cascade deletion would contradict the contract; restrictive deletion would prevent the command. Specify this before writing the schema.
+
+6. **Thread origin — P3: a reply field is enough as transport, not as the implementation.**
+
+   `launched_by` can carry the answer, provided it comes from immutable metadata for that **exact Thread launch**, including a snapshot of the routine’s name. It must not be inferred from the current routine, Task association, profile, or mere existence of a fire row—fire-now creates Human launches.
+
+   No such source/setter is specified today. Current `thread_info` reads `ThreadRuntime`, which has no origin field. Registration publishes the Thread before draining events, so the origin should be installed before publication. The deadline formatter currently receives only a request and time; its callers must also receive the corresponding origin. See [state.rs:71](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/state.rs:71), [commands.rs:5532](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/commands.rs:5532), [commands.rs:5274](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/commands.rs:5274), and [deadline.ts:41](/Users/quintinbotes/Projects/tervin-w4-030/ui/src/lib/deadline.ts:41).
+
+   Launch origin proves unattended initiation, not physical absence when a later request arrives. The wording should be understood accordingly, particularly after a person continues that Thread. The plan cannot establish actual presence.
+
+7. **Machine edge and clone input — P3: disclosure is candid, with one prompt mismatch.**
+
+   Items 5–7 explicitly disclose unattended fetch, provider submission and forwarding of GitHub-derived input. Saving is standing authorization for future selected Tasks, including text filed later by others; it is broader than attaching one fixed prompt. The existing output-trigger exception separately requires `attach_output`. See [plan.md:227](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/plan.md:227) and [SECURITY.md:625](/Users/quintinbotes/Projects/tervin-w4-030/SECURITY.md:625).
+
+   Fetch contacts configured remotes and happens before the Task claim and launch Run construction; it can therefore occur even when no agent ultimately starts. See [git-service/lib.rs:654](/Users/quintinbotes/Projects/tervin-w4-030/crates/git-service/src/lib.rs:654) and [work.rs:4394](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/work.rs:4394).
+
+   The event description currently overstates what reaches the initial prompt: the shared composer includes title and criteria, paths, branch, port and any review note, **excluding Task body**. Thus the check name can travel in the title, but putting URL/conclusion in the body does not send them through today’s launch path. Reconcile the event contract without silently expanding the shared prompt. Notification-post contents remain explicitly delegated to 015 and cannot be settled here. See [work.rs:4282](/Users/quintinbotes/Projects/tervin-w4-030/crates/tervin-app/src/work.rs:4282) and [plan.md:231](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/plan.md:231).
+
+   A cloned `.tervin/` file has no designed route to create or change routines. The spec explicitly forbids it, and the existing reader has neither routine membership nor write/process behavior. Preserve that structural boundary. See [spec.md:253](/Users/quintinbotes/Projects/tervin-w4-030/specs/030-steer-routines-remote/spec.md:253) and [workspace_dir.rs:19](/Users/quintinbotes/Projects/tervin-w4-030/crates/block-engine/src/workspace_dir.rs:19).
+
+**NO-GO** for starting part B after 012 lands until the plan specifies preservation of existing board rows, a durable pre-launch fire claim, and shared preparation with runtime attachment. No P1 found.
+```

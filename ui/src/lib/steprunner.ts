@@ -23,33 +23,31 @@
  * user, and `layouts.ts` says why in its own header: the command was written at one time
  * and read at another, so the person at the keyboard gets the last word.
  *
- * The precedent that allows submitting is `RemoteIntegration`, and its argument carries
- * over exactly. Consent is given to a thing that was shown in full beforehand, because
- * the thing cannot be read at a prompt: four kilobytes of encoded install script there,
- * and here a sequence whose second step is meaningless until the first one has run.
- * Typing step one and waiting for a Return, then typing step two, is not a smaller claim
- * — it is the same sequence with the user made into its scheduler. So the consent is
- * given to the sequence, in a surface that lists every line it will submit, and this
- * module appends the carriage return. Nothing else in `ui/src` does.
+ * This module is the one thing that submits, and the argument for it has to stand on its
+ * own. Consent is given to a thing that was shown in full beforehand, because the thing
+ * cannot be read at a prompt: a sequence whose second step is meaningless until the first
+ * one has run. Typing step one and waiting for a Return, then typing step two, is not a
+ * smaller claim; it is the same sequence with the user made into its scheduler. So the
+ * consent is given to the sequence, in a surface that lists every line it will submit,
+ * and this module appends the carriage return. Nothing else in `ui/src` does.
  *
- * ## One step is one command, and a newline is where that stops being free
+ * ## One step is one line
  *
  * A Warp `command:` is frequently several lines — `block-engine`'s `workflow.rs` keeps
  * them as one step on purpose, because splitting them would cut a heredoc in half — and a
- * newline written straight to a prompt is accept-line to both zsh's ZLE and readline. So
- * the obvious write submits *several* commands, produces several Blocks, and leaves the
- * rest queued in a tty that the run has already stopped watching. Measured, in
+ * newline written straight to a prompt is accept-line to both zsh's ZLE and readline, so
+ * the obvious write submits *several* commands. Measured, in
  * `crates/shell-integration/tests/real_shells.rs`.
  *
- * What makes it one command again is the framing a paste gets: between `ESC[200~` and
- * `ESC[201~` the same bytes land in the line editor's buffer as text, and the carriage
- * return after them runs the whole buffer as one accept-line — one preexec, one prompt,
- * one Block. That framing only means anything to a program that asked for it, which is
- * why {@link StepPorts.bracketedPaste} is a question about the pane rather than an
- * assumption about the shell: without it the markers would be typed in as literal
- * characters, so a step that needs framing and cannot have it is refused with nothing
- * submitted. `pasteNeedsConfirmation` in `links.ts` decides the same question the same
- * way for a paste the user makes by hand.
+ * A bracketed-paste frame used to make such a step one command, on the strength of
+ * xterm's reading of `CSI ? 2004 h`. That reading is the last program's request, not the
+ * current editor's: a nested zsh killed with SIGKILL leaves it on for a bash 3.2 that has
+ * no bracketed paste, whose vi-mode Readline then read the frame's ESC as leaving insert
+ * mode and ran text nobody listed (#223; the transition is driven in
+ * `crates/terminal-core/tests/pty_roundtrip.rs`). No terminal-side signal says which
+ * editor will read the bytes, so a step is submitted as exactly the one line it lists
+ * plus one carriage return, and a step that is not one visible line is refused with
+ * nothing submitted. A heredoc step no longer runs from here; it can be run by hand.
  *
  * ## The pane has to be reporting, and that is a refusal rather than a fallback
  *
@@ -140,22 +138,6 @@ export const PANE_CHECK_MS = 2000;
  * requests without limit if something on the other side ever answers on its own.
  */
 export const MAX_EDITS_PER_STEP = 8;
-
-/**
- * What a terminal puts around a paste, and what a line editor reads as "this is text".
- *
- * DEC private mode 2004. A program that has turned it on — every zsh and every readline
- * new enough to default it on — takes everything between these two markers into its
- * buffer without acting on any of it, so the newlines inside a multi-line step stop being
- * accept-line and the carriage return after `ESC[201~` runs the whole buffer once.
- *
- * Written here rather than taken from `term.paste`, which is xterm's own framing and
- * would be the natural source: that path goes out through the terminal's data event, and
- * under an active broadcast it fans the bytes out to every other pane in the set. A
- * sequence is gated against one pane and watched in one pane, so it writes to one pane.
- */
-const PASTE_BEGIN = "\x1b[200~";
-const PASTE_END = "\x1b[201~";
 
 /** One command a sequence will submit, with the name its author gave it. */
 export interface Step {
@@ -252,8 +234,8 @@ export type StepRunOutcome =
   /**
    * The step is several command lines and this pane cannot take them as one.
    *
-   * Nothing was submitted for it. `lines` is how many the shell would have run, which is
-   * the fact that makes the refusal readable rather than a rule the user has to trust.
+   * Nothing was submitted for it. No run ends this way since #223, which refuses such a
+   * step before or at the gate; kept so a record an earlier build filed still reads.
    */
   | { kind: "not_one_line"; at: number; lines: number }
   /** The pane stopped being able to report before the step could finish. */
@@ -298,7 +280,7 @@ export interface StepRunRequest {
    * than leave it out.** Which rules a step is put to Tervin Rules under, what the
    * approval sheet says under "Who requested this", and what the ledger's *Who* column
    * says about every Block the run produces. Leaving it absent is the claim that a person
-   * asked for this sequence — which is true of the three surfaces, because each is a Run
+   * asked for this sequence, which is true of the two panels, because each is a Run
    * button under a listing of every line, and is why a `.tervin/` step is `human` in the
    * ledger by decision rather than by default. A caller with nobody at the keyboard that
    * does not set this puts a person's name on work they were not present for, which is the
@@ -340,7 +322,7 @@ export interface StepRun {
 /**
  * Everything outside this module that a run touches.
  *
- * Six functions, and the split is not arbitrary: the first two are a pane, the next two
+ * Seven functions, and the split is not arbitrary: the first two are a pane, the next two
  * are Tervin Rules, and the last two are the two feeds a run has to hear from. See
  * {@link livePorts} for what the product passes.
  */
@@ -348,16 +330,11 @@ export interface StepPorts {
   /** Whether Tervin would see a command start in this pane. */
   observe(paneId: string): PaneReadiness;
   /**
-   * Whether the program in this pane has bracketed paste on.
+   * Put text at this pane's prompt. The carriage return is the caller's.
    *
-   * Asked of the pane rather than of the shell's name, because the answer belongs to
-   * whatever is reading the tty right now: an editor, a REPL, or an `ssh` to a host whose
-   * shell is older than the mode. It decides one thing — see this file's header — and it
-   * is false for a pane with no terminal at all, which is the safe reading of "cannot".
+   * `origin` is the one the gate's answer carried, so the host knows whose write it is.
    */
-  bracketedPaste(paneId: string): boolean;
-  /** Put text at this pane's prompt. The carriage return is the caller's. */
-  submit(paneId: string, text: string): void;
+  submit(paneId: string, text: string, origin: number | null): void;
   /**
    * What Tervin Rules makes of a command that has not run.
    *
@@ -391,14 +368,12 @@ export interface StepPorts {
   report(run: StepRun): void;
 }
 
-/** The four things only the pane component can answer. */
+/** The three things only the pane component can answer. */
 export interface PaneAccess {
   /** `paneObservability` from `components/TerminalPane`. */
   observe(paneId: string): PaneReadiness;
-  /** `paneFramesPaste` from `components/TerminalPane`, which reads xterm's own mode. */
-  bracketedPaste(paneId: string): boolean;
-  /** `writeToPane` from `components/TerminalPane`. */
-  submit(paneId: string, text: string): void;
+  /** `submitToPane` from `components/TerminalPane`, which keeps the carriage return. */
+  submit(paneId: string, text: string, origin: number | null): void;
   /** The id `pty_spawn` gave this pane's session, which is what events name it by. */
   backendId(paneId: string): string | null;
 }
@@ -432,7 +407,6 @@ export interface StepRunHandle {
 export function livePorts(access: PaneAccess): StepPorts {
   return {
     observe: access.observe,
-    bracketedPaste: access.bracketedPaste,
     submit: access.submit,
 
     async evaluate(command, cwd, trigger) {
@@ -703,30 +677,74 @@ function refusal(readiness: PaneReadiness): string {
 }
 
 /**
- * How many command lines a step is, counting the way a shell would.
+ * A control character, the first one found, as `U+000D`. Newline is counted by
+ * {@link stepLine} rather than reported here.
  *
- * A trailing newline is not a second command — it is how a `command:` written as a YAML
- * block scalar ends — so it does not count. Anything above one needs the framing this
- * file's header describes.
+ * The terminal acts on these rather than typing them. A carriage return is a Return, so a
+ * step listed as one command would run two; a tab is completion to every line editor; an
+ * escape starts a key sequence. DEL and C1 because no command line needs them and the
+ * line editor treats each as a key.
  */
-function lineCount(command: string): number {
-  const body = command.endsWith("\n") ? command.slice(0, -1) : command;
-  return body.length === 0 ? 0 : body.split("\n").length;
+const CONTROL = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/;
+
+/**
+ * A character that draws nothing, or draws as an ordinary space while being another one.
+ *
+ * The review screen lists a step as text, and these are the characters that make the
+ * line it shows differ from the bytes the shell receives: `'report\u200bfinal.txt'` reads
+ * as `'reportfinal.txt'`. A no-break space looks like the space a shell splits on and is
+ * not one.
+ */
+const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]|[^\P{Zs} ]/u;
+
+/** The first character `pattern` finds in `text`, as `U+200B`, or null. */
+function codePoint(pattern: RegExp, text: string): string | null {
+  const found = pattern.exec(text)?.[0];
+  return found === undefined
+    ? null
+    : `U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
 }
 
 /**
- * Whether this pane would run `command` as the one command the step claims to be.
+ * The exact line a step submits, or why it cannot be submitted as the line it lists.
  *
- * `lines` comes back either way, because the caller needs it twice: to say how many
- * commands a refusal is about, and to decide whether the write needs framing at all.
+ * One trailing newline is not a second command — it is how a `command:` written as a YAML
+ * block scalar ends — so it is dropped rather than written. `which` names the step in the
+ * refusal ("Step 2 of 3", "The edited command"); the command itself is never quoted in
+ * one, because it holds the very character the refusal is about.
  */
-function submittableAsOneCommand(
-  ports: StepPorts,
-  paneId: string,
-  command: string,
-): { ok: boolean; lines: number } {
-  const lines = lineCount(command);
-  return { ok: lines <= 1 || ports.bracketedPaste(paneId), lines };
+function stepLine(command: string, which: string): { line: string } | { refusal: string } {
+  const line = command.endsWith("\n") ? command.slice(0, -1) : command;
+  const control = codePoint(CONTROL, line);
+  if (control !== null) {
+    return {
+      refusal:
+        `${which} contains the control character ${control}, which a terminal acts on as ` +
+        `a key rather than typing as text, so it would not arrive as the one command listed.`,
+    };
+  }
+  const unseen = codePoint(UNSEEN, line);
+  if (unseen !== null) {
+    return {
+      refusal:
+        `${which} contains ${unseen}, which is not drawn as itself where the step is ` +
+        `listed, so what ran would not be the line shown.`,
+    };
+  }
+  if (line.includes("\n")) {
+    const lines = line.split("\n").length;
+    return {
+      refusal:
+        `${which} is ${count(lines, "command line")}, and Tervin submits a step as one ` +
+        `line: their newlines would each be a Return, or be read as keys by an editor ` +
+        `Tervin cannot see. Run it by hand, or split it into steps.`,
+    };
+  }
+  if (line.trim() === "") {
+    // A Return at a prompt runs whatever is already typed there, which nobody listed.
+    return { refusal: `${which} is blank, so its Return would run whatever is typed at the prompt.` };
+  }
+  return { line };
 }
 
 /** Everything one run's steps share, so the driver's helpers take one argument. */
@@ -795,27 +813,16 @@ async function drive(
     // Every step, before the first one is submitted. A sequence that ran two steps and
     // then discovered it could not submit the third would have left the pane half way
     // through something the user asked for as a whole; this is the same refusal one turn
-    // earlier, while "nothing was submitted" is still true of all of it. Asked again per
-    // step regardless, because an edited command can arrive with newlines in it and a
-    // program can turn the mode off between one step and the next.
+    // earlier, while "nothing was submitted" is still true of all of it.
+    const lines: string[] = [];
     for (let at = 0; at < request.steps.length; at++) {
-      const step = request.steps[at]!;
-      const one = submittableAsOneCommand(ports, request.paneId, step.command);
-      if (!one.ok) {
-        return finish({
-          kind: "refused",
-          reason:
-            `The program in this pane has not turned bracketed paste on, and ` +
-            `${place(run, at)} is ${count(one.lines, "command line")}. They would arrive ` +
-            `at its prompt as ${count(one.lines, "separate command")}, and a sequence ` +
-            `cannot stop at a failure it has already typed past.`,
-        });
-      }
+      const one = stepLine(request.steps[at]!.command, `Step ${at + 1} of ${request.steps.length}`);
+      if ("refusal" in one) return finish({ kind: "refused", reason: one.refusal });
+      lines.push(one.line);
     }
     report();
 
     for (let at = 0; at < request.steps.length; at++) {
-      const step = request.steps[at]!;
       run.at = at;
       run.phase = "gating";
       report();
@@ -830,14 +837,10 @@ async function drive(
         return finish({ kind: "pane_lost", at, reason: refusal(still) });
       }
 
-      const gate = await passGate(ctx, step.command, at);
+      // The line checked above, or an edit `passGate` checked the same way before it was
+      // put to Tervin Rules.
+      const gate = await passGate(ctx, lines[at]!, at);
       if (gate.kind !== "allowed") return finish(gate.outcome);
-
-      // The command the gate allowed, which is not the one checked above when the answer
-      // was an edit — and the mode is a fact about the program at this prompt, which is
-      // free to have changed while the question was on screen.
-      const one = submittableAsOneCommand(ports, request.paneId, gate.command);
-      if (!one.ok) return finish({ kind: "not_one_line", at, lines: one.lines });
 
       run.phase = "running";
       report();
@@ -857,13 +860,9 @@ async function drive(
       // called off in any turn: cancelling is a promise that nothing *further* is
       // submitted, and this is the last moment that promise can still be kept.
       if (control.cancelled) return finish({ kind: "cancelled", at });
-      // The one carriage return in the product. See this file's header, including why a
-      // step of several lines is wrapped in the framing a paste gets: without it every
-      // newline in it is a second Return, and the run would be watching a prompt that had
-      // already gone past the step it is waiting for.
-      const submitted =
-        one.lines > 1 ? `${PASTE_BEGIN}${gate.command}${PASTE_END}\r` : `${gate.command}\r`;
-      ports.submit(request.paneId, submitted);
+      // The one carriage return in the product, after exactly the line that was listed.
+      wait.submitting();
+      ports.submit(request.paneId, `${gate.command}\r`, gate.origin);
       const arrived = await wait.done;
 
       switch (arrived.kind) {
@@ -929,7 +928,7 @@ async function drive(
 
 /** What the gate concluded about one step. */
 type GateResult =
-  | { kind: "allowed"; command: string; expanded: string | null }
+  | { kind: "allowed"; command: string; expanded: string | null; origin: number | null }
   | { kind: "halt"; outcome: StepRunOutcome };
 
 /**
@@ -970,7 +969,9 @@ async function passGate(
     // substituted: submitting the expansion would put text on screen nobody wrote.
     const expanded = evaluation.expansion?.expanded ?? null;
 
-    if (decision.decision === "allow") return { kind: "allowed", command, expanded };
+    if (decision.decision === "allow") {
+      return { kind: "allowed", command, expanded, origin: evaluation.origin ?? null };
+    }
 
     if (decision.decision === "deny") {
       return { kind: "halt", outcome: { kind: "denied", at, reason: decision.reason } };
@@ -993,7 +994,8 @@ async function passGate(
       if (still.kind !== "observed") {
         return { kind: "halt", outcome: { kind: "pane_lost", at, reason: refusal(still) } };
       }
-      return { kind: "allowed", command, expanded };
+      // A question a person answered is not a dispatch the host recorded, so it has none.
+      return { kind: "allowed", command, expanded, origin: null };
     }
 
     if (answer.result === "denied") {
@@ -1014,7 +1016,13 @@ async function passGate(
           },
         };
       }
-      command = answer.command;
+      // Checked before Tervin Rules sees it: an edit that cannot be submitted as one line
+      // would otherwise raise a second question only to be refused once it was answered.
+      const edited = stepLine(answer.command, "The edited command");
+      if ("refusal" in edited) {
+        return { kind: "halt", outcome: { kind: "not_decided", at, reason: edited.refusal } };
+      }
+      command = edited.line;
       run.phase = "gating";
       report();
       continue;
@@ -1127,9 +1135,10 @@ type BlockWait =
  * Watch for the Block a submitted command produces.
  *
  * Started before the command is submitted, so the caller holds the promise across the
- * write. A Block for a command this run did not submit ends the wait too: it is evidence
- * that something else is using the pane, and submitting the next step into a prompt that
- * is busy with someone else's work is exactly what a sequence must not do.
+ * write, which `submitting` marks. A Block after it for a command this run did not submit
+ * ends the wait too: it is evidence that something else is using the pane, and submitting
+ * the next step into a prompt that is busy with someone else's work is exactly what a
+ * sequence must not do.
  */
 async function beginBlockWait(
   ports: StepPorts,
@@ -1137,7 +1146,7 @@ async function beginBlockWait(
   command: string,
   timeoutMs: number,
   control: RunControl,
-): Promise<{ done: Promise<BlockWait> }> {
+): Promise<{ done: Promise<BlockWait>; submitting(): void }> {
   let wait!: Wait<BlockWait>;
   // The executor runs before the constructor returns, so `wait` is assigned by the time
   // anything below can reach it. A `{ done }` wrapper rather than the promise itself,
@@ -1146,13 +1155,23 @@ async function beginBlockWait(
   const done = new Promise<BlockWait>((settle) => {
     wait = beginWait<BlockWait>(settle);
   });
+  let submitted = false;
+  const handle = {
+    done,
+    submitting: () => {
+      submitted = true;
+    },
+  };
   if (control.cancelled) {
     wait.done({ kind: "cancelled" });
-    return { done };
+    return handle;
   }
 
   wait.whenDone(
     await ports.watchBlocks(paneId, (block) => {
+      // Over before the step was written, so it is not the step, and not something using
+      // the prompt the step is written at either (#495).
+      if (!submitted) return;
       wait.done(
         isThisStep(block.command, command)
           ? { kind: "block", block }
@@ -1173,5 +1192,5 @@ async function beginBlockWait(
   wait.whenDone(() => clearInterval(check));
 
   wait.whenDone(control.onCancel(() => wait.done({ kind: "cancelled" })));
-  return { done };
+  return handle;
 }

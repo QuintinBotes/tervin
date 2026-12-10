@@ -100,10 +100,8 @@ beforeEach(() => {
       ssh_hosts: [],
       ssh_warnings: [],
       multiplexers: [],
-      serial: [],
       wsl: [],
       tmux_control_mode: { level: "unknown" },
-      zellij: { level: "unknown" },
     },
   });
 });
@@ -308,3 +306,37 @@ describe("launching a saved arrangement", () => {
     expect(container.textContent).toContain("save the arrangement again");
   });
 });
+
+describe("layouts that belong to a project (spec 051, US7)", () => {
+  /** `stored()`, saved as though the window had been in `root`. */
+  function storedUnder(id: string, name: string, root: string): LaunchConfiguration {
+    return { ...stored(), id, name, projectRoot: root };
+  }
+
+  it("this_projects_layouts_are_listed_first_under_its_name", async () => {
+    // Listed in the table's order (most recently written first), and the project the
+    // window is in pulls its own to the top, each row saying whose it is.
+    listing([
+      storedUnder("layout:web", "Web dev", "/code/shop-web"),
+      storedUnder("layout:api", "API dev", "/code/shop-api"),
+    ]);
+    useWorkspace.setState({
+      environment: { aliases: {}, project_root: "/code/shop-api" } as unknown as ReturnType<
+        typeof useWorkspace.getState
+      >["environment"],
+    });
+
+    const { container } = render(<ConnectionsPanel />);
+    await waitFor(() => expect(container.textContent).toContain("Web dev"));
+
+    const rows = [...container.querySelectorAll('[data-testid="connection-row"]')]
+      .map((row) => row.textContent ?? "")
+      .filter((text) => text.includes(" dev"));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("API dev");
+    expect(rows[0]).toContain("shop-api");
+    expect(rows[1]).toContain("Web dev");
+    expect(rows[1]).toContain("shop-web");
+  });
+});
+

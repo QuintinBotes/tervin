@@ -210,6 +210,15 @@ pub fn parse(yaml: &str) -> Result<Workflow, WorkflowError> {
         ),
         (None, None) => return Err(WorkflowError::NoCommands),
     };
+    // A bare CR is a Return to a shell, so a step carrying one is several lines whether
+    // or not it was written as `\n`; read it as one, as `notebook::parse` does.
+    let steps: Vec<Step> = steps
+        .into_iter()
+        .map(|step| Step {
+            command: step.command.replace("\r\n", "\n").replace('\r', "\n"),
+            ..step
+        })
+        .collect();
 
     if steps.is_empty() {
         return Err(WorkflowError::NoCommands);
@@ -636,6 +645,15 @@ shells: []
         let w = ok(WARP_DELETE_BRANCH);
         assert_eq!(w.steps.len(), 1);
         assert!(w.steps[0].command.contains('\n'));
+    }
+
+    #[test]
+    fn a_carriage_return_in_a_step_is_read_as_the_line_break_it_acts_as() {
+        // A bare CR is a Return to every shell, so a step carrying one is two commands;
+        // as `\n` it is counted as two and framed as one, the way notebook.rs reads it.
+        let w = ok("name: Tidy\nsteps:\n  - command: \"echo ok\\rrm -rf build\"\n  - command: \"make\\r\\ntest\"\n");
+        assert_eq!(w.steps[0].command, "echo ok\nrm -rf build");
+        assert_eq!(w.steps[1].command, "make\ntest");
     }
 
     #[test]

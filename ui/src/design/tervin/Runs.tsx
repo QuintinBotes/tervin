@@ -1,0 +1,253 @@
+/**
+ * History's Runs view: the sealed Runs, newest first, and the trace of the one selected.
+ *
+ * **Presentational.** Every word and every action comes from `useRuns()` in `surfaces/runs`;
+ * this lives here because Tailwind reads this folder and not that one. The empty states stay
+ * in `surfaces/runs/RunsSurface.tsx`, where `components/empty.dom.test.tsx` reads them.
+ */
+
+import type { ReactNode } from "react";
+import { CircleAlert, Eye } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { GATE_LABEL, OUTCOME_LABEL, gateWasEnforceable, type Trace } from "@/lib/api";
+import type { useRuns } from "@/surfaces/runs/useRuns";
+
+type Runs = ReturnType<typeof useRuns>;
+
+const MUTED = "m-0 text-xs text-muted-foreground";
+const PRE = "m-0 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]";
+
+export function RunsView({
+  runs,
+  problem,
+  empty,
+  traceProblem,
+}: {
+  runs: Runs;
+  /** The unreadable state, drawn by the surface. */
+  problem: ReactNode;
+  empty: ReactNode;
+  traceProblem: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-testid="runs-surface">
+      <form
+        aria-label="Filter runs"
+        onSubmit={(event) => { event.preventDefault(); runs.apply(); }}
+        className="flex flex-wrap items-end gap-2"
+      >
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          Task id
+          <Input value={runs.taskId} onChange={(event) => runs.setTaskId(event.target.value)} className="w-48" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          Spec hash
+          <Input value={runs.specHash} onChange={(event) => runs.setSpecHash(event.target.value)} className="w-48" />
+        </label>
+        <Button type="button" variant="outline" onClick={runs.apply}>Apply filters</Button>
+        <Button type="button" variant="ghost" onClick={runs.reset}>Reset filters</Button>
+        <Button type="button" variant="ghost" onClick={runs.reload}>Refresh runs</Button>
+        <span className="flex-1" />
+        {/* Not dimmed while it runs: a second press supersedes the first walk's answer. */}
+        <Button type="button" variant="outline" onClick={runs.verify}>Verify chain</Button>
+      </form>
+      <p className={MUTED}>{runs.line}</p>
+      <p className={MUTED}>Tamper-evident, not signed. Anything that can write this database can also reseal its rows.</p>
+      {runs.checking && <p className={MUTED} role="status">Walking the chain…</p>}
+      {runs.verification && <p className="m-0 text-sm" data-testid="runs-verification">{runs.verification}</p>}
+      {runs.reading && <p className={MUTED} role="status">Reading runs...</p>}
+      {problem}
+      {empty}
+      {!runs.reading && !runs.problem && runs.rows.length > 0 && (
+        <>
+          <p className={MUTED} data-testid="runs-count">{runs.count}</p>
+          <div className="flex min-w-0 flex-wrap items-start gap-4">
+            <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-2">
+              <div className="overflow-x-auto rounded-xl border bg-card">
+                <table aria-label="Recorded runs" className="w-full border-collapse text-sm">
+                  <thead className="text-left text-xs text-muted-foreground">
+                    <tr>
+                      {["Run", "Actor", "Outcome", "Gate", "Started", "Duration"].map((name) => (
+                        <th key={name} className="border-b px-3 py-2 font-medium">{name}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {runs.rows.map((row) => (
+                      <tr key={row.id} aria-selected={row.selected} className={cn("border-b align-top last:border-b-0", row.selected && "bg-accent")}>
+                        <td className="px-3 py-2">
+                          <button type="button" onClick={row.select} className="flex flex-col items-start gap-0.5 text-left">
+                            <span className="font-mono text-xs text-muted-foreground">{row.id}</span>
+                            <span className="[overflow-wrap:anywhere]">{row.intent}</span>
+                            {row.task !== null && <span className="text-xs text-muted-foreground">Task {row.task}</span>}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2">{row.actor}</td>
+                        <td className="px-3 py-2">{row.outcome}</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className="inline-flex items-center gap-1.5"
+                            title={row.enforceable ? "Tervin could stop this action." : "This was not an enforceable gate."}
+                          >
+                            {row.gate === GATE_LABEL.observed && <Eye aria-hidden className="size-3.5 text-muted-foreground" />}
+                            {row.gate}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 font-mono text-xs tabular-nums">{row.started}</td>
+                        <td className="px-3 py-2 tabular-nums">{row.duration}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {runs.hasOlder && <Button variant="outline" className="self-start" onClick={runs.older}>Older runs</Button>}
+            </div>
+            <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-2">
+              {runs.selectedId === null && <p className={MUTED}>Select a Run to read its trace.</p>}
+              {runs.traceReading && <p className={MUTED} role="status">Reading the selected trace...</p>}
+              {traceProblem}
+              {runs.trace && (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" onClick={runs.copy}>Copy as Markdown</Button>
+                    {runs.copying && <span className={MUTED} role="status">Copying the selected trace…</span>}
+                  </div>
+                  {runs.copyResult && <p className={MUTED} role="status">{runs.copyResult}</p>}
+                  <RunTrace trace={runs.trace} />
+                  {runs.trace.run.thread_id !== null && (
+                    <Replay thread={runs.trace.run.thread_id} onReplay={runs.replay} />
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function inlineText(encoded: string): string {
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0)));
+  } catch {
+    return "The stored inline output could not be decoded.";
+  }
+}
+
+function Recorded({ summary, value }: { summary: string; value: unknown }) {
+  return (
+    <details className="text-xs">
+      <summary className="cursor-default text-muted-foreground">{summary}</summary>
+      <pre className={cn(PRE, "mt-1 text-muted-foreground")}>{JSON.stringify(value, null, 2)}</pre>
+    </details>
+  );
+}
+
+/**
+ * The design's Replay panel (D:1344-1345, spec 017 US4), under a Run whose Thread is named. The
+ * name is the eight characters after the id's prefix, as the Thread's branch carries them.
+ */
+function Replay({ thread, onReplay }: { thread: string; onReplay: (thread: string) => void }) {
+  const name = `run_${thread.replace(/^[a-z]+_/, "").slice(0, 8)}`;
+  return (
+    <section
+      data-testid="run-replay"
+      aria-label="Replay"
+      className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card px-4 py-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m-0 text-sm font-semibold">Replay</h2>
+        <Button variant="outline" onClick={() => onReplay(thread)}>{`Replay ${name}`}</Button>
+      </div>
+      <p className="m-0 text-sm">Replay is deterministic</p>
+      <p className={MUTED}>
+        Tervin re-runs the recorded events in order. It calls no model and writes no file, so a replay proves what happened, not what would happen now.
+      </p>
+    </section>
+  );
+}
+
+/** One Run's trace: its row, its named Block, and its Thread's events in stored order. */
+export function RunTrace({ trace }: { trace: Trace }) {
+  const { run, block } = trace;
+  const unreadable = trace.event_rows_read - trace.events.length;
+  const field = (label: string, value: ReactNode) => (
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="m-0 [overflow-wrap:anywhere]">{value}</dd>
+    </div>
+  );
+  return (
+    <section
+      data-testid="run-trace"
+      aria-label="Selected run trace"
+      className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card px-4 py-3.5"
+    >
+      <h2 className="m-0 text-[15px] font-semibold">Run {run.id}</h2>
+      <p className={PRE}>{run.intent}</p>
+      <p className={MUTED}>{OUTCOME_LABEL[run.outcome]} · <span>{GATE_LABEL[run.gate]}</span></p>
+      <p className={MUTED}>{gateWasEnforceable(run.gate) ? "Tervin could stop this action." : run.gate === "observed" ? "Tervin observed this action and could not stop it." : "No gate was asked."}</p>
+      <dl className="m-0 flex flex-col gap-1 text-xs">
+        {field("Started", run.started_at)}
+        {field("Ended", run.ended_at)}
+        {field("Exit code", run.exit_code ?? "No exit code was recorded.")}
+        {field("Role", "Role was not recorded on this Run; phase 5 adds role presentation.")}
+        {field("Task", run.task_id !== null ? run.task_id : "Task linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.")}
+        {field("Spec hash", run.spec_hash !== null ? run.spec_hash : "Spec linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.")}
+        {field("Cost", run.cost_json !== null ? <pre className={PRE}>{run.cost_json}</pre> : "Cost was not recorded; phase 4 adds the cost basis.")}
+      </dl>
+      <p className={MUTED}>Nested timelines belong to phase 5; this build records no parent Run links.</p>
+      <p className={MUTED}>The seal covers the Run row, not its mutable Block or Thread events.</p>
+      <Recorded summary="Recorded Run row and seal" value={run} />
+
+      <h3 className="m-0 text-sm font-semibold">Named Block</h3>
+      {block ? (
+        <>
+          <p className={PRE}>{block.command}</p>
+          <p className={MUTED}>Block {block.id} · {block.status} · exit {block.exit_code ?? "not recorded"} · {block.duration_ms !== null ? `${block.duration_ms} ms` : "duration not recorded"}</p>
+          <p className={MUTED}>Stored inline output only; spill files are not read. {block.output.total_bytes} total bytes recorded.{block.output.truncated ? " Output was truncated." : ""}</p>
+          <pre className={cn(PRE, "rounded-lg bg-terminal px-3 py-2 text-terminal-foreground")}>{inlineText(block.output.inline)}</pre>
+          <Recorded summary="Recorded Block fields" value={block} />
+        </>
+      ) : <p className={MUTED}>{run.block_id === null ? "This Run names no Block." : `The named Block is not available: ${run.block_id}.`}</p>}
+
+      <h3 className="m-0 text-sm font-semibold">Thread events</h3>
+      <p className={MUTED}>These are the Thread&apos;s events in stored order, not a causal timeline of this Run.</p>
+      <p className={MUTED}>{trace.event_rows_read} stored event rows read, limit {trace.event_limit}; {trace.events.length} decoded.{unreadable > 0 ? ` ${unreadable} could not be decoded.` : ""}</p>
+      {trace.event_limit_reached && (
+        <p className="m-0 inline-flex items-center gap-1.5 text-xs">
+          <CircleAlert aria-hidden className="size-3.5 flex-none" />
+          The read reached its limit; more Thread events may remain.
+        </p>
+      )}
+      {run.thread_id === null ? <p className={MUTED}>This Run names no Thread.</p> : !trace.thread_present && <p className={MUTED}>The Thread record is not present.</p>}
+      {trace.event_rows_read === 0 && run.thread_id !== null && (
+        <p className={MUTED}>No Thread events were retained in this read. Retention may have pruned them; this does not mean nothing happened.</p>
+      )}
+      <ol className="m-0 flex flex-col gap-3 pl-5">
+        {trace.events.map((event) => {
+          const risk = event.payload.risk;
+          // A classifier's risk cannot grant an adapter the ability to hold a permission.
+          const observed = (event.payload.type === "permission.requested" && event.payload.interceptable === false)
+            || (typeof risk === "object" && risk !== null && "enforceable" in risk && risk.enforceable === false);
+          return (
+            <li key={event.id} className="flex flex-col gap-1">
+              <div className="font-mono text-xs text-muted-foreground">{event.ts} · {event.payload.type}</div>
+              <p className="m-0 [overflow-wrap:anywhere]">{event.summary}</p>
+              {observed && (
+                <p className="m-0 inline-flex items-center gap-1.5 text-xs">
+                  <Eye aria-hidden className="size-3.5 flex-none" />
+                  observed: Tervin could not stop this action
+                </p>
+              )}
+              <Recorded summary="Recorded event" value={event} />
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}

@@ -1,10 +1,15 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { fileURLToPath } from "node:url";
 
 // The UI lives in ui/ and builds to ui-dist/, which tauri.conf.json points at.
 export default defineConfig({
   root: "ui",
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  // `@/` is where the shadcn CLI writes its imports (`components.json`), and it has to be
+  // one answer for the build, for Vitest and for `tsc` (`paths` in `tsconfig.json`).
+  resolve: { alias: { "@": fileURLToPath(new URL("ui/src", import.meta.url)) } },
   clearScreen: false,
   server: {
     port: 5173,
@@ -39,6 +44,11 @@ export default defineConfig({
     // red suite trains people to re-run rather than read, and it hides the failures
     // that mean something. Per-test speed is not what this suite is watching.
     testTimeout: 30_000,
+    // Node 26 has its own `localStorage` global on by default, and it shadows the one
+    // jsdom installs: on Node 26 every dom test that touches storage threw at
+    // `localStorage.setItem`, 110 files of them. This spelling is the one both Node 22,
+    // which CI runs, and Node 26 accept; `--no-webstorage` is refused by Node 22.
+    execArgv: ["--no-experimental-webstorage"],
   },
   build: {
     outDir: "../ui-dist",
@@ -62,5 +72,25 @@ export default defineConfig({
     // brings them back, which is the same shape as every other opt-in in this
     // repository — the expensive thing is available and is not the default.
     sourcemap: process.env.TERVIN_SOURCEMAPS === "1",
+    // On, so that the chunk table in `docs/PERFORMANCE.md` has something to read.
+    //
+    // Nothing in the application fetches it. Tauri serves `index.html`, and this file
+    // exists for the measurement rather than for the runtime. Vite's console summary is
+    // not enough on its own: it rounds to two decimals and names output files rather than
+    // the modules that produced them, and what the table records is which *surface* left
+    // the entry chunk. `ui-dist/.vite/manifest.json` answers that directly, and
+    // `app.codesplit.test.ts` reads the same file when a build is present.
+    //
+    // A few KB of JSON inside the `.app`, which buys a number somebody can take again.
+    manifest: true,
+    // Two pages: the workspace, and the quick terminal's window, which `crates/tervin-app/
+    // src/quick.rs` loads as `quick.html`. A page of its own rather than the workspace with
+    // a flag, so the quick window runs none of `App`'s listeners; see `ui/src/quick.tsx`.
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("ui/index.html", import.meta.url)),
+        quick: fileURLToPath(new URL("ui/quick.html", import.meta.url)),
+      },
+    },
   },
 });

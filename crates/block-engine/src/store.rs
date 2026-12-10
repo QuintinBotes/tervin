@@ -24,17 +24,25 @@ const PREVIEW_CHARS: usize = 2000;
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// One rather than a number counted back through the schema's history. Nothing this
-/// project has ever written to disk records a `user_version` at all, so there is no
-/// earlier number for this one to be distinct from: every database in existence is
-/// either this shape or empty, and numbering from here makes the first version the one
-/// a running build can actually name.
-const SCHEMA_VERSION: i64 = 1;
+/// One was the first number, and it was one rather than a count back through the
+/// schema's history: nothing this project had written to disk recorded a `user_version`
+/// at all, so there was no earlier number for it to be distinct from.
+///
+/// **Two is phase 3's `runs.task_id` and `runs.spec_hash`, and the bump is about the
+/// seal rather than about the columns.** A column an older build cannot see is usually
+/// harmless, since it writes NULL into it and reads the rest positionally. These two are
+/// inside the hash chain. An older binary opening a file this one has written would
+/// recompute the seal of a row carrying a `task_id` without that field in the canonical
+/// form, find a digest that does not match, and tell its user the ledger has been
+/// tampered with. Refusing the file says the true thing instead, which is that this
+/// build is older than the one that wrote it.
+const SCHEMA_VERSION: i64 = 2;
 
 /// The version a database written before versioning existed is taken to be at.
 ///
-/// Also one, and it stops tracking [`SCHEMA_VERSION`] the moment a second version
-/// exists, which is why it is a separate name rather than a reuse of that one.
+/// Still one now that [`SCHEMA_VERSION`] is two, which is the moment this was a separate
+/// name for: a file nothing ever stamped was written by a build at schema 1, whatever
+/// the current build is at, and an ordered step numbered 2 would have to run on it.
 ///
 /// **Adopting such a file is safe rather than optimistic, and the reason is in the
 /// schema's history.** By the time this number is used, the batch in
@@ -105,6 +113,18 @@ pub enum StoreError {
         /// What the person who opened it is shown.
         message: String,
     },
+    /// A lock [`Store::open`] needs was still held when the busy timeout ran out, so nothing
+    /// was run, or what was run was rolled back.
+    ///
+    /// The sentence says a connection rather than a Tervin process or a migration,
+    /// because SQLite's single-writer lock says neither who holds it nor why: an older
+    /// build's ordinary write holds it exactly as a migration does.
+    #[error(
+        "Another connection is writing to this database ({}); nothing was changed. Open it \
+         again when that finishes.",
+        .path.display()
+    )]
+    Busy { path: PathBuf },
 }
 
 type Result<T> = std::result::Result<T, StoreError>;
@@ -118,7 +138,14 @@ impl Store {
     /// Open (and migrate) the database at `path`.
     ///
     /// Fails with [`StoreError::FutureSchema`] when the file was written by a newer
-    /// Tervin, and writes nothing to it in that case.
+    /// Tervin, and with [`StoreError::Busy`] when another connection held its write lock
+    /// past the busy timeout, or a reader held its commit past it where SQLite declined
+    /// WAL. Either way the migration wrote nothing: no step, no table, index or column, no
+    /// stamp. That is the migration's guarantee and not the whole
+    /// open's: `configure` runs before the lock is taken and can switch the file to WAL,
+    /// which persists, so a `Busy`, or a newer stamp found after `configure`, can follow a
+    /// journal-mode change. Only a newer stamp seen before `configure` leaves the file
+    /// untouched.
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -129,8 +156,10 @@ impl Store {
         // one it must not write to for its own convenience either. `migrate` asks the
         // same question again, which is not redundant — it is what makes the refusal a
         // property of migrating rather than of the order of two lines in this function.
-        Self::refuse_a_future_schema(&conn, Some(path))?;
-        Self::configure(&conn)?;
+        // A read a writer outlasts is named like the migration's lock is (#311).
+        Self::refuse_a_future_schema(&conn, Some(path))
+            .map_err(|err| Self::busy_by_name(err, Some(path)))?;
+        Self::configure(&conn, Some(path))?;
         Self::migrate(&mut conn, Some(path))?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
@@ -140,7 +169,7 @@ impl Store {
     /// An ephemeral database, used by tests.
     pub fn open_in_memory() -> Result<Self> {
         let mut conn = Connection::open_in_memory()?;
-        Self::configure(&conn)?;
+        Self::configure(&conn, None)?;
         Self::migrate(&mut conn, None)?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
@@ -222,30 +251,67 @@ impl Store {
         Ok(tables > 0)
     }
 
-    fn configure(conn: &Connection) -> Result<()> {
+    fn configure(conn: &Connection, path: Option<&Path>) -> Result<()> {
         // WAL keeps reads from blocking while a Block is being written, which is
         // what stops history queries stalling during heavy output.
-        conn.pragma_update(None, "journal_mode", "WAL")?;
+        //
+        // A busy here is named like the migration's lock (#311). On a file not yet in WAL
+        // the switch waits for every reader, and SQLite refuses one of two openers
+        // switching at once without waiting at all, to avoid a deadlock; either way the
+        // header was not changed.
+        let mode: String = conn
+            .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))
+            .map_err(|err| Self::named_if_busy(err, path))?;
+        // SQLite declines by answering with the mode it kept, not with an error. The store
+        // works in that mode, so it is said rather than refused (#371).
+        if let Some(path) = path.filter(|_| mode != "wal") {
+            tracing::warn!(
+                path = %path.display(),
+                mode,
+                "SQLite declined WAL, so reads and writes of this database wait for each other"
+            );
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // Also how long `migrate` waits for its write lock when another connection holds
+        // it. Past it the open fails as `StoreError::Busy` having run nothing, because no
+        // wait can promise to outlast a migration of unbounded length.
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(())
     }
 
     /// Bring the database to [`SCHEMA_VERSION`], or refuse it.
     ///
-    /// Three things in order, and the order is load-bearing. The version is read first,
-    /// because the batch below erases the evidence of what the file used to be. The
-    /// batch then supplies everything a fresh database needs and everything an existing
-    /// one is missing. Only then do the ordered steps run, inside the same transaction
-    /// as the stamp, so a step that fails leaves a file at the version it already had
-    /// rather than one claiming a shape it does not have.
+    /// **All of it happens under one write lock, taken before the version is read.** The
+    /// app and a `tervin mcp` process open this file independently, and each used to read
+    /// the stamp and then write without a lock: a second opener could add a column the
+    /// first had just added, interleave its annotation reindex with the first one's, or,
+    /// being an older build that read the stamp before a newer one committed, write to a
+    /// file stamped beyond it. An immediate transaction makes a second opener wait for
+    /// the first, and everything below it reads the file as the first one left it. A
+    /// wait longer than the busy timeout `configure` sets fails as [`StoreError::Busy`]
+    /// before any statement has run.
+    ///
+    /// Then, in order, and the order is load-bearing. A stamp from a newer build is
+    /// refused again, now that nothing can change it. The version is read before the
+    /// batch, because the batch erases the evidence of what the file used to be. The
+    /// batch supplies everything a fresh database needs and everything an existing one
+    /// is missing, and the columns, indexes and annotation reindex after it run on every
+    /// open, a current file included: they are added without a version step, and the
+    /// reindex is what repairs an index an earlier race left doubled. Only the ordered
+    /// steps and the stamp are skipped on a current file. Every statement is inside the
+    /// one transaction, so a step that fails leaves a file at the version and the shape
+    /// it already had rather than one claiming a shape it does not have.
     fn migrate(conn: &mut Connection, path: Option<&Path>) -> Result<()> {
-        Self::refuse_a_future_schema(conn, path)?;
-        let stamped = Self::schema_version(conn)?;
-        let from = Self::version_to_upgrade_from(conn)?;
+        Self::refuse_a_future_schema(conn, path).map_err(|err| Self::busy_by_name(err, path))?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|err| Self::named_if_busy(err, path))?;
+        Self::refuse_a_future_schema(&tx, path)?;
+        let stamped = Self::schema_version(&tx)?;
+        let from = Self::version_to_upgrade_from(&tx)?;
 
-        conn.execute_batch(
+        tx.execute_batch(
             r#"
             CREATE TABLE IF NOT EXISTS blocks (
                 id               TEXT PRIMARY KEY,
@@ -511,7 +577,16 @@ impl Store {
                 block_id    TEXT,
                 cost        TEXT,
                 prev_hash   TEXT NOT NULL,
-                hash        TEXT NOT NULL
+                hash        TEXT NOT NULL,
+                -- Appended at the end, and appended to `ADDED` in the same commit so a
+                -- database that already exists gains them too. Spec section 8.3 puts
+                -- both inside the hash chain: `run.rs` pushes each only where it is
+                -- present, so a row written before they existed seals to the bytes it
+                -- sealed to then. NULL is no Task and no Spec; an empty string is
+                -- refused by `append_run` rather than stored, because the seal can tell
+                -- the two apart and a reader cannot.
+                task_id     TEXT,
+                spec_hash   TEXT
             );
             -- The ledger is read newest-first and walked oldest-first to verify, so the
             -- one index serves both: SQLite reads an index backwards as happily as
@@ -550,25 +625,56 @@ impl Store {
             "#,
         )?;
 
-        Self::add_missing_columns(conn)?;
-        Self::reindex_annotations(conn)?;
+        Self::add_missing_columns(&tx)?;
+        // Schema 1 has neither attribution column until the addition above. These
+        // additive indexes also run on current files, without rewriting a sealed row.
+        tx.execute_batch(
+            "-- A Task's runs are read by exclusive sequence cursor, newest first.
+             CREATE INDEX IF NOT EXISTS runs_task_seq ON runs(task_id, seq);
+             -- A Spec-only filter must seek without scanning Tasks it did not name.
+             CREATE INDEX IF NOT EXISTS runs_spec_seq ON runs(spec_hash, seq);
+             -- Both filters together must not scan one attribution to find the other.
+             CREATE INDEX IF NOT EXISTS runs_task_spec_seq ON runs(task_id, spec_hash, seq);",
+        )?;
+        Self::reindex_annotations(&tx)?;
 
-        // Nothing left to do once the file already says it is current. `from` equals
+        // No step and no stamp once the file already says it is current. `from` equals
         // `stamped` on that path and every step is numbered at or below
         // `SCHEMA_VERSION`, so no step could apply — and re-stamping a version that has
         // not changed would write a header page on every launch for no reason.
-        if stamped == SCHEMA_VERSION {
-            return Ok(());
+        if stamped != SCHEMA_VERSION {
+            Self::apply_upgrades(&tx, from, UPGRADES)?;
+            // The stamp is inside the transaction with the steps, so the two cannot
+            // disagree: a version recorded without the step that earns it is a database
+            // that will never be offered that step again.
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-
-        let tx = conn.transaction()?;
-        Self::apply_upgrades(&tx, from, UPGRADES)?;
-        // The stamp is inside the transaction with the steps, so the two cannot
-        // disagree: a version recorded without the step that earns it is a database
-        // that will never be offered that step again.
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        tx.commit()?;
+        // Where WAL was declined, a commit waits for every reader as well (#371).
+        tx.commit().map_err(|err| Self::named_if_busy(err, path))?;
         Ok(())
+    }
+
+    /// [`Self::named_if_busy`], for an error already converted.
+    fn busy_by_name(err: StoreError, path: Option<&Path>) -> StoreError {
+        match err {
+            StoreError::Sqlite(err) => Self::named_if_busy(err, path),
+            other => other,
+        }
+    }
+
+    /// [`StoreError::Busy`] for a lock still held when the busy timeout ran out, and the
+    /// error as it came for anything else.
+    fn named_if_busy(err: rusqlite::Error, path: Option<&Path>) -> StoreError {
+        match err {
+            rusqlite::Error::SqliteFailure(e, _) if e.code == rusqlite::ErrorCode::DatabaseBusy => {
+                StoreError::Busy {
+                    // An in-memory database has one connection, so this arm is unreachable
+                    // for it; SQLite's own name for one is what it would be called.
+                    path: path.map_or_else(|| PathBuf::from(":memory:"), Path::to_path_buf),
+                }
+            }
+            other => other.into(),
+        }
     }
 
     /// Run the steps a database at `from` has not had, in slice order.
@@ -623,7 +729,15 @@ impl Store {
     /// for a change this loop cannot express.
     fn add_missing_columns(conn: &Connection) -> Result<()> {
         // (table, column, definition)
-        const ADDED: &[(&str, &str, &str)] = &[("threads", "resume_id", "TEXT")];
+        const ADDED: &[(&str, &str, &str)] = &[
+            ("threads", "resume_id", "TEXT"),
+            // Phase 3, spec 8.3. `ALTER TABLE ADD COLUMN` puts each at the end, which is
+            // where the batch above puts them too, so an adopted database and a fresh
+            // one hold the same column order and the positional reader below is reading
+            // the same shape in both.
+            ("runs", "task_id", "TEXT"),
+            ("runs", "spec_hash", "TEXT"),
+        ];
 
         // Both statements in this loop are built with `format!`, and the only thing
         // that makes them safe is `ADDED` being string literals in this file. A name
@@ -1366,8 +1480,39 @@ impl Store {
     /// an agent transcript is large and stops being useful quickly. Treating them the
     /// same would either throw away the valuable half or keep the expensive one forever.
     pub fn prune_events(&self, days: u32) -> Result<usize> {
-        let cutoff = tervin_core::now() - chrono::Duration::days(days as i64);
+        self.prune_events_reporting(days, &[])
+            .map(|(removed, _)| removed)
+    }
+
+    /// [`Self::prune_events`], sparing `held`, and the Threads whose rows it deleted.
+    ///
+    /// `held` is the Threads whose sessions the host still holds: their events and rows
+    /// are left whole however old, because a window draws and stops a held session from
+    /// its row (#355).
+    ///
+    /// Named inside the transaction that deletes them, because a caller asking afterwards
+    /// which rows survived can be answered by a row a still-running pump has upserted again
+    /// since: what has to be invalidated is what this prune deleted, not what is absent now.
+    pub fn prune_events_reporting(
+        &self,
+        days: u32,
+        held: &[ThreadId],
+    ) -> Result<(usize, Vec<ThreadId>)> {
+        let Some(cutoff) = days_ago(days) else {
+            return Ok((0, Vec::new()));
+        };
         let cutoff = rfc3339(&cutoff);
+        let places = (2..held.len() + 2)
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        // An event with no Thread belongs to no held session, and `NOT IN` alone is NULL for it.
+        let spared = format!("(thread_id IS NULL OR thread_id NOT IN ({places}))");
+        let aged = format!("ts < ?1 AND {spared}");
+        let binds: Vec<&str> = std::iter::once(cutoff.as_str())
+            .chain(held.iter().map(|id| id.as_str()))
+            .collect();
+        let binds = || params_from_iter(binds.iter());
 
         let mut conn = self.conn.lock();
 
@@ -1390,31 +1535,53 @@ impl Store {
             .prepare_cached("SELECT 1 FROM events WHERE ts < ?1 LIMIT 1")?
             .exists(params![cutoff])?;
         if !anything {
-            return Ok(0);
+            return Ok((0, Vec::new()));
         }
 
         let tx = conn.transaction()?;
 
+        // Only these can lose their last event here. A sweep of every row with no events
+        // also took a Thread persisted at launch before its first event, whose row a later
+        // state change only updates and so never comes back (#355).
+        let touched: Vec<String> = tx
+            .prepare(&format!(
+                "SELECT DISTINCT thread_id FROM events WHERE {aged} AND thread_id IS NOT NULL"
+            ))?
+            .query_map(binds(), |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+
         // Raw payloads and the search index first: both are reached through `events`,
         // so deleting that first would orphan them permanently.
         tx.execute(
-            "DELETE FROM raw_payloads WHERE pointer IN              (SELECT raw_pointer FROM events WHERE ts < ?1 AND raw_pointer IS NOT NULL)",
-            params![cutoff],
+            &format!(
+                "DELETE FROM raw_payloads WHERE pointer IN \
+                 (SELECT raw_pointer FROM events WHERE {aged} AND raw_pointer IS NOT NULL)"
+            ),
+            binds(),
         )?;
         tx.execute(
-            "DELETE FROM prompts_fts WHERE event_id IN (SELECT id FROM events WHERE ts < ?1)",
-            params![cutoff],
+            &format!(
+                "DELETE FROM prompts_fts WHERE event_id IN (SELECT id FROM events WHERE {aged})"
+            ),
+            binds(),
         )?;
-        let removed = tx.execute("DELETE FROM events WHERE ts < ?1", params![cutoff])?;
+        let removed = tx.execute(&format!("DELETE FROM events WHERE {aged}"), binds())?;
 
         // A Thread with no remaining events is a title and nothing else.
-        tx.execute(
-            "DELETE FROM threads WHERE id NOT IN              (SELECT DISTINCT thread_id FROM events WHERE thread_id IS NOT NULL)",
-            [],
-        )?;
+        let mut threads = Vec::new();
+        for id in touched {
+            let gone = tx.execute(
+                "DELETE FROM threads WHERE id = ?1 \
+                 AND NOT EXISTS (SELECT 1 FROM events WHERE thread_id = ?1)",
+                params![id],
+            )?;
+            if gone > 0 {
+                threads.push(ThreadId::from(id));
+            }
+        }
 
         tx.commit()?;
-        Ok(removed)
+        Ok((removed, threads))
     }
 
     /// A Thread's timeline in insertion order.
@@ -1423,19 +1590,66 @@ impl Store {
         thread_id: &ThreadId,
         limit: usize,
     ) -> Result<Vec<tervin_core::TervinEvent>> {
+        self.thread_events_read(thread_id, limit)
+            .map(|(events, _)| events)
+    }
+
+    /// A bounded Thread timeline and the number of stored rows inspected.
+    ///
+    /// An unreadable row still consumes the SQL limit. Counting only decoded events
+    /// would let a caller report a partial page as the Thread's complete history.
+    pub fn thread_events_read(
+        &self,
+        thread_id: &ThreadId,
+        limit: usize,
+    ) -> Result<(Vec<tervin_core::TervinEvent>, usize)> {
+        let conn = self.conn.lock();
+        read_thread_events(&conn, thread_id, limit)
+    }
+
+    /// [`Self::thread_events_read`], and how many events the Thread has stored, from one hold
+    /// of the connection, so the count and the page describe the same instant. A packet built
+    /// from them can then name exactly what it left out of the record as it stood when it was
+    /// read; anything recorded later is after the packet, not missing from it.
+    pub fn thread_events_counted(
+        &self,
+        thread_id: &ThreadId,
+        limit: usize,
+    ) -> Result<(Vec<tervin_core::TervinEvent>, usize, usize)> {
+        let conn = self.conn.lock();
+        let (events, rows_read) = read_thread_events(&conn, thread_id, limit)?;
+        let stored: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM events WHERE thread_id = ?1",
+            params![thread_id.as_str()],
+            |r| r.get(0),
+        )?;
+        Ok((events, rows_read, stored as usize))
+    }
+
+    /// A Thread's events from its newest of `kind` on, in insertion order, at most `limit`.
+    ///
+    /// For a question about a Thread's latest something, its plan above all. Searching the
+    /// oldest `limit` events backwards answered from an older one in a Thread longer than
+    /// the limit (#211). Empty when the Thread has none of that kind.
+    pub fn thread_events_from_newest(
+        &self,
+        thread_id: &ThreadId,
+        kind: &str,
+        limit: usize,
+    ) -> Result<Vec<tervin_core::TervinEvent>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
-               FROM events WHERE thread_id = ?1 ORDER BY rowid ASC LIMIT ?2"#,
+               FROM events WHERE thread_id = ?1 AND rowid >=
+                 (SELECT MAX(rowid) FROM events WHERE thread_id = ?1 AND kind = ?2)
+               ORDER BY rowid ASC LIMIT ?3"#,
         )?;
-        let rows = stmt.query_map(params![thread_id.as_str(), limit as i64], |row| {
+        let rows = stmt.query_map(params![thread_id.as_str(), kind, limit as i64], |row| {
             Ok(row_to_event(row))
         })?;
         let mut out = Vec::new();
-        for r in rows {
-            if let Some(ev) = r? {
-                out.push(ev);
-            }
+        for row in rows {
+            out.extend(row?);
         }
         Ok(out)
     }
@@ -1592,6 +1806,19 @@ impl Store {
             ],
         )?;
         Ok(())
+    }
+
+    /// Whether the Thread row exists, independently of whether its JSON is readable.
+    ///
+    /// A trace's missing-history notice must not turn malformed JSON into a claim
+    /// that the Thread row is gone.
+    pub fn thread_exists(&self, id: &ThreadId) -> Result<bool> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM threads WHERE id = ?1)",
+            params![id.as_str()],
+            |row| row.get(0),
+        )?)
     }
 
     /// Find a Thread by the handle its runtime uses to resume it.
@@ -1804,22 +2031,46 @@ impl Store {
     /// Append one run to the ledger, sealing it against the row before it.
     ///
     /// **The whole of the write path, and the only one.** The seal is computed inside the
-    /// same lock that reads the previous row and assigns the sequence number, because the
-    /// three are one operation: two threads appending at once with the read outside the
-    /// lock would compute both seals from the same predecessor, and the second row would
-    /// be a break in the chain that nobody caused.
+    /// same transaction that reads the previous row and assigns the sequence number, because
+    /// the three are one operation: two appends with the read outside it would compute both
+    /// seals from the same predecessor and choose the same `seq`, and `seq`'s uniqueness
+    /// would refuse the second, losing that recording.
     ///
-    /// The store holds one `Connection` behind one mutex and there is exactly one writer
-    /// process, so this lock is the whole of the concurrency story — see the type's own
-    /// documentation. That is what makes a chain feasible here at all.
+    /// **Two processes append, so the store's mutex is not enough.** It orders this
+    /// process's appends; the app and `tervin mcp` each open the file with a connection of
+    /// their own (#208). The transaction is immediate, so SQLite's write lock is taken before
+    /// the tail is read and a second process's append waits for it on the busy timeout
+    /// [`Store::configure`] sets, then reads the row the first one wrote. A wait past that
+    /// timeout fails the append with nothing written, as any write past it does.
     ///
     /// Returns the sealed row, so a caller can show the position and the seal without
-    /// reading back what it just wrote.
+    /// reading back what it just wrote. Its id is the caller's with a mark on the end
+    /// ([`crate::run::Run::marked_id`]), and is the one the row is found by.
     pub fn append_run(&self, run: &crate::run::Run) -> Result<crate::run::SealedRun> {
-        let conn = self.conn.lock();
+        // Before the lock and before the seal, because the row must not exist. `None`
+        // and `Some("")` are the same sentence to a reader and different bytes to the
+        // seal, and `Run::caused_by` refuses the pair for a caller that goes through
+        // it. Every field on `Run` is public, though, a struct literal can set one
+        // directly, and this is the only door into the table. A stored empty string
+        // would be a sealed field whose whole content is absence, and the first code that
+        // normalised it to NULL on its way in or out would break that row's seal and
+        // report the file tampered with.
+        if let Some(refused) = run.refused_cause() {
+            return Err(StoreError::Invalid(refused.to_string()));
+        }
+        if run.has_mark() {
+            return Err(StoreError::Invalid(format!(
+                "{} is the id of a run already in the ledger",
+                run.id.as_str()
+            )));
+        }
+        let mut run = run.clone();
+        run.id = run.marked_id();
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         // `ORDER BY seq DESC LIMIT 1` rather than `MAX(seq)`, so the hash comes from the
         // same row as the number and the two cannot describe different rows.
-        let tail: Option<(i64, String)> = conn
+        let tail: Option<(i64, String)> = tx
             .query_row(
                 "SELECT seq, hash FROM runs ORDER BY seq DESC LIMIT 1",
                 [],
@@ -1832,13 +2083,13 @@ impl Store {
         };
         let hash = run.seal(&prev_hash);
 
-        conn.execute(
+        tx.execute(
             r#"INSERT INTO runs (id, seq, parent_id, actor_kind, actor_name, intent, cwd,
                                  repo_root, worktree, branch, started_at, ended_at,
                                  exit_code, outcome, gate, thread_id, block_id, cost,
-                                 prev_hash, hash)
+                                 prev_hash, hash, task_id, spec_hash)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                       ?16, ?17, ?18, ?19, ?20)"#,
+                       ?16, ?17, ?18, ?19, ?20, ?21, ?22)"#,
             params![
                 run.id.as_str(),
                 seq,
@@ -1860,63 +2111,31 @@ impl Store {
                 run.cost_json,
                 prev_hash,
                 hash,
+                run.task_id.as_ref().map(|t| t.as_str()),
+                run.spec_hash,
             ],
         )?;
+        tx.commit()?;
 
         Ok(crate::run::SealedRun {
-            run: run.clone(),
+            run,
             seq,
             prev_hash,
             hash,
         })
     }
 
-    /// What the gate decided about `action` in `thread_id`, if it decided anything.
-    ///
-    /// **Read from the audit table rather than remembered in a map**, and that is the
-    /// whole point of the function. The arbiter already writes a `decided` row for every
-    /// agent action it sees, so a second in-memory record of the same fact would be a
-    /// second source that could disagree with the first — and the one thing a ledger may
-    /// not do is disagree with the audit trail about whether a gate was real.
-    ///
-    /// `None` means Tervin has no record of a gate for this action, which a caller must
-    /// read as "no gate was recorded" and never as "no gate ran". The two are the same in
-    /// practice for a command a person typed and are not the same for an action whose
-    /// audit row was written by a build that spelled the decision differently.
-    ///
-    /// Newest first, because an action can be asked about more than once — approved for
-    /// this task, then run again — and the decision that bears on the run that just ended
-    /// is the most recent one.
-    pub fn gate_for(&self, thread_id: &ThreadId, action: &str) -> Result<Option<crate::run::Gate>> {
-        let conn = self.conn.lock();
-        let decision: Option<String> = conn
-            .query_row(
-                r#"SELECT decision FROM audit
-                   WHERE thread_id = ?1 AND action = ?2 AND phase = 'decided'
-                   ORDER BY ts DESC, rowid DESC LIMIT 1"#,
-                params![thread_id.as_str(), action],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(decision.as_deref().and_then(gate_recorded_as))
-    }
-
     /// What the gate decided in one named `decided` row.
     ///
-    /// **The sibling [`Store::gate_for`] needs for an action with no Thread to be keyed
-    /// by.** A trigger's command and a `send-text --submit` arriving over the control
-    /// socket are both gated by the same arbiter, in the same words, and both write their
-    /// pair with `thread_id` NULL — so the key above could not reach either, and every
-    /// such Run said `Ungated`: *no rule asked about this*, beside a command an
-    /// enforceable rule had just allowed. The decision was in this table the whole time
-    /// and there was no way to ask for it.
-    ///
-    /// The key is the row's own id, kept by whoever wrote it, and it is deliberately the
-    /// narrowest key available rather than the loosest one that would usually work. The
-    /// alternative — the action text and a window around it — cannot tell two decisions
-    /// about one command line apart, and the pair it would confuse is an `allowed` and a
-    /// `denied`. Reporting `EnforcedDeny` beside a command that ran is wrong in a way a
-    /// reader cannot detect, and `EnforcedAllow` beside one nothing let through is the
+    /// **The only way a decision is found.** The key is the row's own id, kept by whoever
+    /// wrote it, and it is deliberately the narrowest key available rather than the
+    /// loosest one that would usually work. The alternative — the action text, within a
+    /// Thread or a window — cannot tell two decisions about one command line apart, and
+    /// the pair it would confuse is an `allowed` and a `denied`. A lookup by Thread and
+    /// text was here until #226 and #313: it sealed a later run of a line with whatever
+    /// the newest decision about that line in that Thread had been, of any age.
+    /// Reporting `EnforcedDeny` beside a command that ran is wrong in a way a reader
+    /// cannot detect, and `EnforcedAllow` beside one nothing let through is the
     /// mis-attribution this whole area exists to avoid. `Ungated` is the under-claim it
     /// is documented to fail towards; a confident wrong verdict is not.
     ///
@@ -1940,6 +2159,37 @@ impl Store {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(&format!("{RUN_COLUMNS} ORDER BY seq DESC LIMIT ?1"))?;
         let rows = stmt.query_map(params![limit as i64], run_from_row)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    /// One named sealed row, read with the same field preservation as the ledger.
+    pub fn get_run(&self, id: &tervin_core::RunId) -> Result<Option<crate::run::SealedRun>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            &format!("{RUN_COLUMNS} WHERE id = ?1"),
+            params![id.as_str()],
+            run_from_row,
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    /// A bounded newest-first page, optionally restricted to a Task and Spec hash.
+    ///
+    /// The exclusive sequence cursor is stable when newer rows arrive. An offset
+    /// would move under an append and repeat rows on the next page.
+    pub fn list_runs(
+        &self,
+        task_id: Option<&tervin_core::TaskId>,
+        spec_hash: Option<&str>,
+        limit: u32,
+        before_seq: Option<i64>,
+    ) -> Result<Vec<crate::run::SealedRun>> {
+        let (sql, binds) = run_list_query(task_id, spec_hash, limit, before_seq)?;
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(binds.iter()), run_from_row)?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
     }
@@ -1968,11 +2218,15 @@ impl Store {
     }
 
     /// Recent audit records, newest first.
+    ///
+    /// By the order they were written and not by `ts`, which is a clock somebody can set
+    /// back: the newest of two decisions about one request is the one that stood (#440).
+    /// The table is append-only, so its `rowid` is that order.
     pub fn recent_audit(&self, limit: usize) -> Result<Vec<AuditRecord>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             r#"SELECT id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail
-               FROM audit ORDER BY ts DESC, rowid DESC LIMIT ?1"#,
+               FROM audit ORDER BY rowid DESC LIMIT ?1"#,
         )?;
         let rows = stmt.query_map(params![limit as i64], |r| {
             Ok(AuditRecord {
@@ -1987,6 +2241,7 @@ impl Store {
                 scope: r.get(8)?,
                 risk: r.get(9)?,
                 detail: r.get(10)?,
+                unrecorded: None,
             })
         })?;
         let mut out = Vec::new();
@@ -2123,11 +2378,26 @@ impl Store {
     /// and restoring a shell's history into what is now an SSH session — or an agent's
     /// TUI — would show output that never belonged to it.
     pub fn load_scrollback(&self, pane_key: &str, program: Option<&str>) -> Result<Option<String>> {
+        self.load_scrollback_within(pane_key, program, 0)
+    }
+
+    /// [`Self::load_scrollback`], for output no older than `days`, where 0 is any age.
+    ///
+    /// The window [`Self::prune_scrollback`] deletes by, asked again here because that can
+    /// fail and only its caller's log says so: a row it left behind is not restored.
+    pub fn load_scrollback_within(
+        &self,
+        pane_key: &str,
+        program: Option<&str>,
+        days: u32,
+    ) -> Result<Option<String>> {
+        let oldest = days_ago(days).filter(|_| days > 0).map(|ts| rfc3339(&ts));
         let conn = self.conn.lock();
         let row: Option<(Option<String>, String)> = conn
             .query_row(
-                "SELECT program, body FROM pane_scrollback WHERE pane_key = ?1",
-                params![pane_key],
+                "SELECT program, body FROM pane_scrollback
+                 WHERE pane_key = ?1 AND (?2 IS NULL OR saved_at >= ?2)",
+                params![pane_key, oldest],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -2164,10 +2434,9 @@ impl Store {
 
     /// Drop saved output older than the retention window.
     pub fn prune_scrollback(&self, days: u32) -> Result<usize> {
-        if days == 0 {
+        let Some(cutoff) = days_ago(days).filter(|_| days > 0) else {
             return Ok(0);
-        }
-        let cutoff = tervin_core::now() - chrono::Duration::days(days as i64);
+        };
         let conn = self.conn.lock();
         Ok(conn.execute(
             "DELETE FROM pane_scrollback WHERE saved_at < ?1",
@@ -2380,6 +2649,18 @@ impl Store {
         Ok(())
     }
 
+    /// Set a key only if it is there, and say whether it was.
+    ///
+    /// One statement, so no other connection can remove the key in between.
+    pub fn kv_replace(&self, key: &str, value: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        let set = conn.execute(
+            "UPDATE kv SET value = ?2 WHERE key = ?1",
+            params![key, value],
+        )?;
+        Ok(set == 1)
+    }
+
     pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
         let conn = self.conn.lock();
         conn.query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| {
@@ -2387,6 +2668,64 @@ impl Store {
         })
         .optional()
         .map_err(StoreError::from)
+    }
+
+    /// Write settings and the audit row each one is recorded by, all of them or none (spec 006).
+    ///
+    /// One transaction, so a rule never comes back at the next launch, or fails to, without a
+    /// row that says a person did it.
+    pub fn record_settings(&self, changes: &[RecordedSetting]) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        for c in changes {
+            match &c.value {
+                Some(value) => tx.execute(
+                    "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, ?2)",
+                    params![c.key, value],
+                )?,
+                None => tx.execute("DELETE FROM kv WHERE key = ?1", params![c.key])?,
+            };
+            tx.execute(
+                "INSERT INTO audit (id, ts, actor, action, phase, decision, authority, detail)
+                 VALUES (?1, ?2, 'user', ?3, ?4, ?5, 'tervin', ?6)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    rfc3339(&tervin_core::now()),
+                    c.action,
+                    c.phase,
+                    c.decision,
+                    c.detail,
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Every key under `prefix` and its value, in the order they were first stored. A row that
+    /// is not text is an error of its own, and the others are still read.
+    pub fn kv_under(
+        &self,
+        prefix: &str,
+    ) -> Result<Vec<std::result::Result<(String, String), String>>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            // A key stored as bytes is not the text one a removal would name.
+            "SELECT CAST(key AS BLOB), CAST(value AS BLOB), typeof(key) = 'text' FROM kv
+             WHERE substr(CAST(key AS BLOB), 1, length(?1)) = ?1 ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map(params![prefix.as_bytes()], |r| {
+            let (key, value, is_text): (Vec<u8>, Vec<u8>, bool) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            let text = |bytes: Vec<u8>| {
+                String::from_utf8(bytes)
+                    .map_err(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+            };
+            Ok(text(key).and_then(|key| match text(value) {
+                Ok(value) if is_text => Ok((key, value)),
+                _ => Err(key),
+            }))
+        })?;
+        rows.map(|row| row.map_err(StoreError::from)).collect()
     }
 
     /// Remove a key, whether or not it was there.
@@ -2402,8 +2741,20 @@ impl Store {
     }
 }
 
+/// One setting a person changed, for [`Store::record_settings`], and what the audit says of it.
+#[derive(Debug, Clone)]
+pub struct RecordedSetting {
+    pub key: String,
+    /// `None` removes the key.
+    pub value: Option<String>,
+    pub action: String,
+    pub phase: &'static str,
+    pub decision: &'static str,
+    pub detail: String,
+}
+
 /// One row of the audit log.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct AuditRecord {
     pub id: String,
     pub ts: String,
@@ -2416,6 +2767,9 @@ pub struct AuditRecord {
     pub scope: Option<String>,
     pub risk: Option<String>,
     pub detail: Option<String>,
+    /// Why this row is not in the database, for one that is not. No row read from it has one.
+    #[serde(default)]
+    pub unrecorded: Option<String>,
 }
 
 // ------------------------------------------------------------------ helpers
@@ -2429,7 +2783,52 @@ pub struct AuditRecord {
 /// be believed about.
 const RUN_COLUMNS: &str = "SELECT id, seq, parent_id, actor_kind, actor_name, intent, cwd, \
      repo_root, worktree, branch, started_at, ended_at, exit_code, outcome, gate, \
-     thread_id, block_id, cost, prev_hash, hash FROM runs";
+     thread_id, block_id, cost, prev_hash, hash, task_id, spec_hash FROM runs";
+
+/// The actual listing query is also what the planner tests inspect, so an index
+/// existing is not mistaken for SQLite using it. Optional predicates are omitted,
+/// rather than written as nullable OR clauses that prevent an attribution seek.
+fn run_list_query(
+    task_id: Option<&tervin_core::TaskId>,
+    spec_hash: Option<&str>,
+    limit: u32,
+    before_seq: Option<i64>,
+) -> Result<(String, Vec<rusqlite::types::Value>)> {
+    // A page holds at most 200 sealed rows so opening Runs stays bounded as the
+    // append-only ledger grows. This bounds rows, not each recorded intent's size.
+    if !(1..=200).contains(&limit) {
+        return Err(StoreError::Invalid(
+            "A run page limit must be between 1 and 200.".into(),
+        ));
+    }
+    if before_seq.is_some_and(|seq| seq <= 0) {
+        return Err(StoreError::Invalid(
+            "A run cursor must be a positive ledger sequence.".into(),
+        ));
+    }
+    let mut predicates = Vec::new();
+    let mut binds = Vec::new();
+    if let Some(task_id) = task_id {
+        predicates.push("task_id = ?");
+        binds.push(rusqlite::types::Value::Text(task_id.as_str().to_string()));
+    }
+    if let Some(spec_hash) = spec_hash {
+        predicates.push("spec_hash = ?");
+        binds.push(rusqlite::types::Value::Text(spec_hash.to_string()));
+    }
+    if let Some(before_seq) = before_seq {
+        predicates.push("seq < ?");
+        binds.push(rusqlite::types::Value::Integer(before_seq));
+    }
+    let mut sql = RUN_COLUMNS.to_string();
+    if !predicates.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&predicates.join(" AND "));
+    }
+    sql.push_str(" ORDER BY seq DESC LIMIT ?");
+    binds.push(rusqlite::types::Value::Integer(i64::from(limit)));
+    Ok((sql, binds))
+}
 
 /// One ledger row, as [`RUN_COLUMNS`] selects it.
 ///
@@ -2447,6 +2846,7 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
     let parent: Option<String> = r.get(2)?;
     let thread: Option<String> = r.get(15)?;
     let block: Option<String> = r.get(16)?;
+    let task: Option<String> = r.get(20)?;
     let actor_kind: String = r.get(3)?;
     let actor_name: String = r.get(4)?;
     let started: String = r.get(10)?;
@@ -2474,6 +2874,13 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
             thread_id: thread.map(tervin_core::ThreadId::from_external),
             block_id: block.map(tervin_core::BlockId::from_external),
             cost_json: r.get(17)?,
+            // Verbatim, and an empty string is never folded into `None` here. The row
+            // was sealed over whatever is stored, so a reader that tidied one value on
+            // the way out would recompute a different seal and report the file tampered
+            // with. `append_run` is where an empty one is refused, which is before it
+            // can be stored rather than after.
+            task_id: task.map(tervin_core::TaskId::from_external),
+            spec_hash: r.get(21)?,
         },
         seq: r.get(1)?,
         prev_hash: r.get(18)?,
@@ -2483,10 +2890,8 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
 
 /// The gate a `decided` audit row's `decision` column records, or nothing.
 ///
-/// One function because there are two ways to reach such a row — [`Store::gate_for`] by
-/// the Thread that owns it, [`Store::gate_of_decision`] by its own id — and a ledger
-/// whose answer depended on which key found the row would be a ledger disagreeing with
-/// itself about whether a gate was real.
+/// Its own function so the reading of a verdict word has one implementation, beside the
+/// one reader ([`Store::gate_of_decision`]) and its tests.
 ///
 /// `held` is not a decision: it is the row written on the way *into* a wait, and the
 /// wait's own outcome is a later row. Reading it as one would report a decision that had
@@ -2500,6 +2905,12 @@ fn gate_recorded_as(decision: &str) -> Option<crate::run::Gate> {
         "unanswered" => crate::run::Gate::EnforcedUnanswered,
         _ => return None,
     })
+}
+
+/// When a window of `days` starts. `None` for one longer than the calendar goes back, which
+/// only a database edited by hand names (#505): nothing is older than that.
+fn days_ago(days: u32) -> Option<Timestamp> {
+    tervin_core::now().checked_sub_signed(chrono::Duration::days(days.into()))
 }
 
 fn rfc3339(ts: &Timestamp) -> String {
@@ -2797,6 +3208,30 @@ fn row_to_event(row: &Row<'_>) -> Option<tervin_core::TervinEvent> {
     })
 }
 
+/// One Thread's events in insertion order, at most `limit` rows, and how many rows were read.
+fn read_thread_events(
+    conn: &rusqlite::Connection,
+    thread_id: &ThreadId,
+    limit: usize,
+) -> Result<(Vec<tervin_core::TervinEvent>, usize)> {
+    let mut stmt = conn.prepare(
+        r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
+           FROM events WHERE thread_id = ?1 ORDER BY rowid ASC LIMIT ?2"#,
+    )?;
+    let rows = stmt.query_map(params![thread_id.as_str(), limit as i64], |row| {
+        Ok(row_to_event(row))
+    })?;
+    let mut out = Vec::new();
+    let mut rows_read = 0;
+    for r in rows {
+        rows_read += 1;
+        if let Some(ev) = r? {
+            out.push(ev);
+        }
+    }
+    Ok((out, rows_read))
+}
+
 #[cfg(test)]
 mod ledger_tests {
     use super::*;
@@ -2828,6 +3263,8 @@ mod ledger_tests {
             thread_id: None,
             block_id: None,
             cost_json: None,
+            task_id: None,
+            spec_hash: None,
         }
     }
 
@@ -2898,6 +3335,123 @@ mod ledger_tests {
         );
     }
 
+    /// The variable that turns this test binary into the second process of
+    /// [`two_processes_appending_at_once_both_keep_every_run_in_one_chain`].
+    const SECOND_WRITER: &str = "TERVIN_TEST_LEDGER_SECOND_WRITER";
+
+    /// Rows each process appends. Enough that the two loops overlap for many appends on a
+    /// fast machine once both have passed the barrier; one collision is the failure.
+    const APPENDS_EACH: usize = 400;
+
+    #[test]
+    fn two_processes_appending_at_once_both_keep_every_run_in_one_chain() {
+        // The app and `tervin mcp` open this file with a connection each, so the store's
+        // mutex orders one process's appends and not the other's. Two real processes, the
+        // second being this test binary re-executed, because two connections in one process
+        // would be a weaker stand-in for the case the issue (#208) names.
+        let wait_for = |path: &std::path::Path| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !path.exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{} never appeared",
+                    path.display()
+                );
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        if let Ok(dir) = std::env::var(SECOND_WRITER) {
+            let dir = std::path::PathBuf::from(dir);
+            let store = Store::open(&dir.join("workspace.sqlite3")).unwrap();
+            std::fs::write(dir.join("ready"), "").unwrap();
+            wait_for(&dir.join("go"));
+            for i in 0..APPENDS_EACH {
+                store.append_run(&run(&format!("second {i}"))).unwrap();
+            }
+            return;
+        }
+
+        let (store, dir) = store();
+        let second = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "store::ledger_tests::two_processes_appending_at_once_both_keep_every_run_in_one_chain",
+                "--test-threads",
+                "1",
+                "--nocapture",
+            ])
+            .env(SECOND_WRITER, dir.path())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_for(&dir.path().join("ready"));
+        std::fs::write(dir.path().join("go"), "").unwrap();
+        let mut lost = Vec::new();
+        for i in 0..APPENDS_EACH {
+            if let Err(e) = store.append_run(&run(&format!("first {i}"))) {
+                lost.push(e.to_string());
+            }
+        }
+        let out = second.wait_with_output().unwrap();
+
+        assert!(
+            lost.is_empty(),
+            "this process lost {} runs: {:?}",
+            lost.len(),
+            lost.first()
+        );
+        assert!(
+            out.status.success(),
+            "the second process lost a run: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // Every intent submitted, each exactly once: a count alone would pass a lost row
+        // beside a duplicated one.
+        let mut stored: Vec<String> = store
+            .all_runs()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.run.intent)
+            .collect();
+        let mut submitted: Vec<String> = (0..APPENDS_EACH)
+            .flat_map(|i| [format!("first {i}"), format!("second {i}")])
+            .collect();
+        stored.sort();
+        submitted.sort();
+        assert_eq!(stored, submitted);
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact {
+                checked: 2 * APPENDS_EACH
+            }
+        );
+    }
+
+    #[test]
+    fn a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one() {
+        // What verification cannot detect, pinned so every sentence that says so cites
+        // this rather than reasoning: it walks the rows present, and a chain cut at its
+        // tail is a shorter chain that still agrees with itself. Removing rows needs no
+        // knowledge of the seal, only the trigger dropped, which anything that can write
+        // the file can do — here a second connection, as something other than Tervin would.
+        let (store, dir) = store();
+        for i in 0..50 {
+            store.append_run(&run(&format!("echo {i}"))).unwrap();
+        }
+        let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        other
+            .execute_batch("DROP TRIGGER runs_refuse_delete; DELETE FROM runs WHERE seq > 40;")
+            .unwrap();
+        drop(other);
+
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 40 }
+        );
+    }
+
     #[test]
     fn a_row_edited_behind_the_stores_back_is_named_when_the_ledger_is_checked() {
         // The threat the seal is actually for: something that is not Tervin editing the
@@ -2924,6 +3478,49 @@ mod ledger_tests {
         };
         assert_eq!(at_seq, 2);
         assert_eq!(run_id, second.run.id);
+    }
+
+    #[test]
+    fn an_absent_column_made_empty_is_named_when_the_ledger_is_checked() {
+        for column in [
+            "parent_id",
+            "repo_root",
+            "worktree",
+            "branch",
+            "thread_id",
+            "block_id",
+            "cost",
+        ] {
+            let (store, _dir) = store();
+            let mut sparse = run("ls");
+            sparse.repo_root = None;
+            sparse.worktree = None;
+            sparse.branch = None;
+            let sealed = store.append_run(&sparse).unwrap();
+            assert!(
+                store.append_run(&sealed.run).is_err(),
+                "one run went in twice"
+            );
+            let conn = store.conn.lock();
+            let edited = conn
+                .execute_batch("DROP TRIGGER runs_refuse_update;")
+                .and_then(|()| {
+                    conn.execute(
+                        &format!("UPDATE runs SET {column} = '' WHERE {column} IS NULL"),
+                        [],
+                    )
+                })
+                .unwrap();
+            assert_eq!(edited, 1, "{column} was not absent to begin with");
+            drop(conn);
+            assert!(
+                matches!(
+                    store.verify_ledger().unwrap(),
+                    Verification::Broken { at_seq: 1, .. }
+                ),
+                "an edit to {column} verified"
+            );
+        }
     }
 
     #[test]
@@ -2967,8 +3564,9 @@ mod ledger_tests {
         full.block_id = Some(tervin_core::BlockId::new());
         full.cost_json = Some(r#"{"total_cost_usd":0.12}"#.to_string());
         store.append_run(&full).unwrap();
+        full.id = full.marked_id();
 
-        let sparse = Run {
+        let mut sparse = Run {
             parent_id: None,
             repo_root: None,
             worktree: None,
@@ -2981,6 +3579,7 @@ mod ledger_tests {
             ..run("a shell that went away")
         };
         store.append_run(&sparse).unwrap();
+        sparse.id = sparse.marked_id();
 
         let back = store.recent_runs(10).unwrap();
         // Newest first.
@@ -3001,6 +3600,586 @@ mod ledger_tests {
             store.verify_ledger().unwrap(),
             Verification::Intact { checked: 0 }
         );
+    }
+
+    /// A workspace database as a build that had never heard of `task_id` or `spec_hash`
+    /// left it, committed as the bytes that build wrote.
+    ///
+    /// **Made before the canonical form was touched, and by the code that predates it.**
+    /// It was written at ab4d001 by a throwaway `tests/` binary that opened a `Store`,
+    /// appended six runs through `Store::append_run` and copied the file here: a person
+    /// at a prompt with nothing gating them, an agent's turn with a Thread, a Block, a
+    /// cost and an enforceable allow, a refusal that never ran, a trigger in a worktree
+    /// whose end nobody saw, a self-reported external tool under a parent run with a
+    /// newline and a curly quote in its intent, and a sparse row with every optional
+    /// field absent. The ids and the timestamps are fixed, so the same code at that
+    /// commit produces the same seals again.
+    ///
+    /// A fixture generated by the code it is meant to test is worth nothing, and this
+    /// file says on its own face that it is not one:
+    /// `a_ledger_written_before_these_columns_existed_still_verifies` reads its
+    /// `user_version` and its `runs` columns before opening it, and a database written
+    /// after this commit carries a 2 and two more columns. It is binary, which no
+    /// reviewer can read in a diff, so it is `sqlite3 <path> .dump` that shows what is in
+    /// it; `CLAUDE.md`'s NUL sweep walks `*.rs`, `*.ts` and `*.tsx` and does not reach
+    /// here.
+    const LEDGER_SCHEMA_1: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/ledger-schema-1.sqlite3"
+    );
+
+    /// The fixture copied somewhere writable, because opening one migrates it.
+    ///
+    /// `Store::open` sets the journal mode, adds the two columns and stamps the version,
+    /// so a test that opened the committed file would rewrite the evidence it exists to
+    /// hold and would pass a second time for the wrong reason.
+    fn schema_1_ledger() -> (PathBuf, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.sqlite3");
+        std::fs::copy(LEDGER_SCHEMA_1, &path).unwrap();
+        (path, dir)
+    }
+
+    #[test]
+    fn a_ledger_written_before_these_columns_existed_still_verifies() {
+        // **The test this whole change exists for.** `Run::canonical` is positional and
+        // carries no version, so two fields appended unconditionally would change the
+        // bytes of every row ever sealed and every ledger on every machine would report
+        // itself broken at seq 1, which reads as tampering in the one record the product
+        // asks to be believed about, caused by an upgrade. The fields are pushed only
+        // where they are present, and this is a real file written before they existed,
+        // opened and migrated by the build that has them.
+        let (path, _dir) = schema_1_ledger();
+
+        // Read first, so the claim about the fixture's provenance is made against the
+        // file as committed rather than against what the open below turns it into.
+        {
+            let conn = Connection::open(&path).unwrap();
+            let version: i64 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 1, "the fixture was not written at schema 1");
+            let columns = conn
+                .prepare("SELECT name FROM pragma_table_info('runs')")
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert_eq!(columns.len(), 20);
+            for absent in ["task_id", "spec_hash"] {
+                assert!(
+                    !columns.contains(&absent.to_string()),
+                    "the fixture already has {absent}, so it was written after this change"
+                );
+            }
+        }
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 6 },
+            "a ledger written before these columns existed no longer verifies"
+        );
+
+        // The rows are the old ones rather than a table the migration recreated, and
+        // the two new columns are absent on every one of them, which is what makes them
+        // seal to the bytes they sealed to then.
+        let rows = store.all_runs().unwrap();
+        assert_eq!(rows[0].run.id.as_str(), "run_fixture_01");
+        assert_eq!(rows[0].prev_hash, crate::run::GENESIS);
+        // Checked rather than assumed, because the rule that no sealed field carries a
+        // NUL is now asked at verification and would fail a real ledger that broke it.
+        // These six rows are the evidence available here that rows Tervin actually
+        // writes are clean; they are not evidence about anybody else's file, and a file
+        // that does hold one is meant to stop verifying, since such a row cannot be
+        // sealed unambiguously and its attribution is what an attacker would move.
+        for row in &rows {
+            assert_eq!(
+                row.run.field_carrying_the_separator(),
+                None,
+                "the fixture's own row {} carries the separator",
+                row.seq
+            );
+        }
+        assert!(rows.iter().all(|r| r.run.task_id.is_none()));
+        assert!(rows.iter().all(|r| r.run.spec_hash.is_none()));
+        assert_eq!(
+            rows[4].run.intent,
+            "deploy \u{201c}staging\u{201d}\nmake release"
+        );
+
+        // The upgrade is the whole of what an existing file gets, and it has to be able
+        // to take a new row beside the old ones without the chain noticing a seam.
+        let mut caused = run("cargo build");
+        caused.task_id = Some(tervin_core::TaskId::from_external("task_seven"));
+        caused.spec_hash = Some("a".repeat(64));
+        store.append_run(&caused).unwrap();
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 7 }
+        );
+    }
+
+    #[test]
+    fn the_two_new_columns_agree_across_the_three_places_that_are_positional() {
+        // `RUN_COLUMNS`, `run_from_row`'s hand-indexed read and `append_run`'s INSERT
+        // agree by position and by nothing else, so a column added to one and not the
+        // others mis-assigns a field silently, and the fields either side of these two
+        // are the seal itself. A row written and read back carrying what it was given is
+        // what says the three agree.
+        let (store, _dir) = store();
+        let mut caused = run("cargo test -p tervin-work");
+        caused.task_id = Some(tervin_core::TaskId::from_external("task_0c3f"));
+        caused.spec_hash = Some("bd1f".repeat(16));
+        let sealed = store.append_run(&caused).unwrap();
+        caused.id = caused.marked_id();
+
+        let back = store.recent_runs(1).unwrap();
+        assert_eq!(back[0].run, caused, "a field landed in the wrong column");
+        assert_eq!(back[0].hash, sealed.hash);
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 1 },
+            "what was read back does not reseal to what was written"
+        );
+    }
+
+    #[test]
+    fn a_task_id_carrying_the_separator_cannot_be_substituted_for_two_fields() {
+        // **The forgery an adversarial review found, and the reason the two fields are
+        // counted rather than only named.** A tag tells two ordinary values apart and
+        // can do nothing about a delimiter carried inside one of them: with the values
+        // alone, `task_id = "task_x\0spec_hash\0abc"` beside no spec hash produced the
+        // same canonical bytes as `task_id = "task_x"` beside `spec_hash = "abc"`, so
+        // one could be substituted for the other and the chain still verified. That is
+        // changed attribution with no resealing, which is the one thing this table
+        // exists to make impossible.
+        //
+        // Written as an edit made outside the store, because that is the seal's own
+        // threat model: the guards in `Run::caused_by` and `append_run` stop Tervin
+        // producing such a row, and neither is in the way of something else writing the
+        // file.
+        let (store, _dir) = store();
+        let mut caused = run("cargo build");
+        caused.task_id = Some(tervin_core::TaskId::from_external("task_x"));
+        caused.spec_hash = Some("abc".to_string());
+        let sealed = store.append_run(&caused).unwrap();
+
+        {
+            let conn = store.conn.lock();
+            conn.execute_batch("DROP TRIGGER runs_refuse_update;")
+                .unwrap();
+            conn.execute(
+                "UPDATE runs SET task_id = ?1, spec_hash = NULL WHERE id = ?2",
+                params!["task_x\u{0}spec_hash\u{0}abc", sealed.run.id.as_str()],
+            )
+            .unwrap();
+        }
+
+        // The substitution has to have survived storage for the rest of this to mean
+        // anything: SQLite keeps a NUL inside a TEXT value, and so does the reader.
+        let back = store.all_runs().unwrap();
+        assert_eq!(
+            back[0].run.task_id.as_ref().map(|t| t.as_str()),
+            Some("task_x\u{0}spec_hash\u{0}abc"),
+            "the NUL did not survive the round trip, so this test proves nothing"
+        );
+        assert!(back[0].run.spec_hash.is_none());
+
+        // `Unsealable` rather than `Broken`, and the difference is the honest one: this
+        // row's hash agrees with its own bytes, because those bytes are what the other
+        // arrangement sealed. Nothing here observed a change to it. What is true is that
+        // its seal cannot decide, and that is what the answer says.
+        let Verification::Unsealable { at_seq, field, .. } = store.verify_ledger().unwrap() else {
+            panic!("a run's attribution was rewritten and the chain still verified");
+        };
+        assert_eq!(at_seq, 1);
+        assert_eq!(field, "task_id");
+    }
+
+    #[test]
+    fn a_cost_carrying_a_counted_suffix_cannot_stand_in_for_the_fields_after_it() {
+        // **The second forgery the review found, one field to the left of the first.**
+        // Counting makes the two new fields unambiguous among themselves and cannot
+        // defend them from the field in front of them, because that one is separated and
+        // not counted: its own bytes can spell a well-formed counted sequence. A row with
+        // no cost, `task_id = "task_x"` and `spec_hash = "abc"` has exactly the canonical
+        // bytes of a row whose cost is "\0task_id\06\0task_x\0spec_hash\03\0abc" and whose
+        // attribution is cleared, so an edit made outside the product erases which Task
+        // caused a run with nothing resealed.
+        //
+        // What closes it is the rule that no field entering the canonical form may carry
+        // the separator, checked at verification as well as on the way in. A check that
+        // only ran on the way in could not see this at all: the row was written clean.
+        let (store, _dir) = store();
+        let mut caused = run("cargo build");
+        caused.cost_json = None;
+        caused.task_id = Some(tervin_core::TaskId::from_external("task_x"));
+        caused.spec_hash = Some("abc".to_string());
+        let sealed = store.append_run(&caused).unwrap();
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 1 },
+            "the row this test moves was not intact to begin with"
+        );
+
+        {
+            let conn = store.conn.lock();
+            conn.execute_batch("DROP TRIGGER runs_refuse_update;")
+                .unwrap();
+            conn.execute(
+                "UPDATE runs SET cost = ?1, task_id = NULL, spec_hash = NULL WHERE id = ?2",
+                params![
+                    "\u{0}task_id\u{0}6\u{0}task_x\u{0}spec_hash\u{0}3\u{0}abc",
+                    sealed.run.id.as_str()
+                ],
+            )
+            .unwrap();
+        }
+
+        let back = store.all_runs().unwrap();
+        assert!(
+            back[0].run.task_id.is_none() && back[0].run.spec_hash.is_none(),
+            "the attribution was not cleared, so this test proves nothing"
+        );
+        assert!(
+            back[0]
+                .run
+                .cost_json
+                .as_deref()
+                .is_some_and(|c| c.contains('\u{0}')),
+            "the NUL did not survive the round trip, so this test proves nothing"
+        );
+
+        let outcome = store.verify_ledger().unwrap();
+        assert!(
+            !matches!(outcome, Verification::Intact { .. }),
+            "a run's attribution was erased through the field in front of it and the \
+             chain still verified: {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn the_ledger_refuses_a_row_whose_task_or_spec_is_an_empty_string() {
+        // `Run::caused_by` refuses the same pair, and this is the guard that holds when
+        // nobody went through it: every field on `Run` is public, a struct literal can
+        // set one directly, and `append_run` is the only door into the table. A stored
+        // `Some("")` would seal over a field whose whole content is absence, and the
+        // first thing that normalised it to NULL on the way in or out would break that
+        // row's seal and report the file tampered with.
+        let (store, _dir) = store();
+        let mut empty_task = run("ls");
+        empty_task.task_id = Some(tervin_core::TaskId::from_external(""));
+        let Err(StoreError::Invalid(message)) = store.append_run(&empty_task) else {
+            panic!("a row with an empty task id was written to the ledger");
+        };
+        assert!(
+            message.contains("task"),
+            "the refusal should say which: {message}"
+        );
+
+        let mut empty_spec = run("ls");
+        empty_spec.spec_hash = Some(String::new());
+        assert!(matches!(
+            store.append_run(&empty_spec),
+            Err(StoreError::Invalid(_))
+        ));
+
+        assert!(
+            store.recent_runs(10).unwrap().is_empty(),
+            "a refused row reached the table anyway"
+        );
+    }
+
+    #[test]
+    fn the_ledger_refuses_a_time_it_could_not_read_back() {
+        // #384: a year-10000 time renders `+10000-…`, which `parse_ts` cannot read, so the
+        // untouched row verified `Broken`. Refused at the door instead.
+        let (store, _dir) = store();
+        let far = chrono::DateTime::parse_from_rfc3339("9999-12-31T23:59:59Z")
+            .unwrap()
+            .with_timezone(&Utc)
+            + chrono::Duration::seconds(1);
+        let mut late_start = run("ls");
+        late_start.started_at = far;
+        late_start.ended_at = far;
+        let Err(StoreError::Invalid(message)) = store.append_run(&late_start) else {
+            panic!("a row whose time cannot be read back was written to the ledger");
+        };
+        assert!(message.contains("started_at"), "{message}");
+        let mut late_end = run("ls");
+        late_end.ended_at = far;
+        let Err(StoreError::Invalid(message)) = store.append_run(&late_end) else {
+            panic!("a row whose end cannot be read back was written to the ledger");
+        };
+        assert!(message.contains("ended_at"), "{message}");
+        assert!(store.recent_runs(10).unwrap().is_empty());
+
+        // The last second the reader can parse is still recorded, and verifies.
+        let mut last = run("ls");
+        last.ended_at = far - chrono::Duration::seconds(1);
+        store.append_run(&last).unwrap();
+        assert!(matches!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 1 }
+        ));
+    }
+
+    #[test]
+    fn a_run_lookup_returns_only_the_named_sealed_row_and_preserves_every_field() {
+        let (store, _dir) = store();
+        let mut selected = run("selected");
+        selected.parent_id = Some(tervin_core::RunId::from_external(""));
+        selected.thread_id = Some(ThreadId::from_external(""));
+        selected.block_id = Some(BlockId::from_external(""));
+        selected.repo_root = Some(String::new());
+        selected.worktree = Some(String::new());
+        selected.branch = Some(String::new());
+        selected.cost_json = Some(" { \"tokens\" : 2 } \n".to_string());
+        let mut sealed = store.append_run(&selected).unwrap();
+        let other = store.append_run(&run("unrelated")).unwrap();
+        assert_ne!(
+            sealed.run.id, other.run.id,
+            "the fixture needs two distinct runs"
+        );
+
+        // A pre-existing row may carry values today's writer refuses. Reading it must
+        // preserve the bytes its seal covers, even if another program wrote the row.
+        selected.task_id = Some(tervin_core::TaskId::from_external(""));
+        selected.spec_hash = Some(String::new());
+        selected.id = sealed.run.id.clone();
+        sealed.run = selected;
+        sealed.hash = sealed.run.seal(&sealed.prev_hash);
+        {
+            let conn = store.conn.lock();
+            conn.execute_batch("DROP TRIGGER runs_refuse_update;")
+                .unwrap();
+            conn.execute(
+                "UPDATE runs SET task_id = '', spec_hash = '', hash = ?1 WHERE id = ?2",
+                params![sealed.hash, sealed.run.id.as_str()],
+            )
+            .unwrap();
+        }
+
+        let back = store.get_run(&sealed.run.id).unwrap().unwrap();
+        assert_eq!(back.run, sealed.run);
+        assert_eq!(back.seq, sealed.seq);
+        assert_eq!(back.prev_hash, sealed.prev_hash);
+        assert_eq!(back.hash, sealed.hash);
+        assert_eq!(back.run.seal(&back.prev_hash), back.hash);
+        assert!(store.get_run(&tervin_core::RunId::new()).unwrap().is_none());
+        let listed = store.list_runs(None, None, 2, None).unwrap();
+        assert_eq!(
+            listed[1].run, sealed.run,
+            "listing also preserves sealed fields"
+        );
+    }
+
+    #[test]
+    fn run_filters_select_task_and_spec_separately_and_together_newest_first() {
+        let (store, _dir) = store();
+        let task_a = tervin_core::TaskId::from_external("task_a");
+        let task_b = tervin_core::TaskId::from_external("task_b");
+        let cases = [
+            (None, None),
+            (Some(task_a.clone()), Some("spec_a")),
+            (Some(task_b.clone()), Some("spec_a")),
+            (Some(task_a.clone()), Some("spec_b")),
+            (Some(task_a.clone()), Some("spec_a")),
+        ];
+        for (task_id, spec_hash) in cases {
+            let mut row = run("filtered");
+            row.task_id = task_id;
+            row.spec_hash = spec_hash.map(str::to_string);
+            store.append_run(&row).unwrap();
+        }
+        let seqs = |rows: Vec<crate::run::SealedRun>| {
+            rows.into_iter().map(|row| row.seq).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            store.all_runs().unwrap().len(),
+            5,
+            "the fixture must distinguish both filters"
+        );
+        assert_eq!(
+            seqs(store.list_runs(None, None, 200, None).unwrap()),
+            [5, 4, 3, 2, 1]
+        );
+        assert_eq!(
+            seqs(store.list_runs(Some(&task_a), None, 200, None).unwrap()),
+            [5, 4, 2]
+        );
+        assert_eq!(
+            seqs(store.list_runs(None, Some("spec_a"), 200, None).unwrap()),
+            [5, 3, 2]
+        );
+        assert_eq!(
+            seqs(
+                store
+                    .list_runs(Some(&task_a), Some("spec_a"), 200, None)
+                    .unwrap()
+            ),
+            [5, 2]
+        );
+        assert!(store
+            .list_runs(Some(&task_b), Some("spec_b"), 200, None)
+            .unwrap()
+            .is_empty());
+        assert!(store
+            .list_runs(None, Some("' OR 1=1 --"), 200, None)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn run_pages_use_an_exclusive_sequence_cursor_even_after_a_new_append() {
+        let (store, _dir) = store();
+        for intent in ["oldest", "middle", "newest"] {
+            store.append_run(&run(intent)).unwrap();
+        }
+        let first = store.list_runs(None, None, 2, None).unwrap();
+        assert_eq!(first.iter().map(|row| row.seq).collect::<Vec<_>>(), [3, 2]);
+        store
+            .append_run(&run("arrived after the first page"))
+            .unwrap();
+        let second = store.list_runs(None, None, 2, Some(first[1].seq)).unwrap();
+        assert_eq!(second.iter().map(|row| row.seq).collect::<Vec<_>>(), [1]);
+        assert!(store.list_runs(None, None, 2, Some(1)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn run_listing_refuses_a_limit_or_cursor_that_would_make_its_bound_untrue() {
+        let (store, _dir) = store();
+        for limit in [0, 201, u32::MAX] {
+            assert!(matches!(
+                store.list_runs(None, None, limit, None),
+                Err(StoreError::Invalid(_))
+            ));
+        }
+        for cursor in [0, -1, i64::MIN] {
+            assert!(matches!(
+                store.list_runs(None, None, 1, Some(cursor)),
+                Err(StoreError::Invalid(_))
+            ));
+        }
+        for limit in [1, 200] {
+            assert!(store
+                .list_runs(None, None, limit, Some(i64::MAX))
+                .unwrap()
+                .is_empty());
+        }
+    }
+
+    fn assert_run_filter_indexes(store: &Store) {
+        let conn = store.conn.lock();
+        for (index, expected) in [
+            ("runs_task_seq", vec!["task_id", "seq"]),
+            ("runs_spec_seq", vec!["spec_hash", "seq"]),
+            ("runs_task_spec_seq", vec!["task_id", "spec_hash", "seq"]),
+        ] {
+            let columns = conn
+                .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
+                .unwrap()
+                .query_map(params![index], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert_eq!(
+                columns, expected,
+                "{index} must serve its filter and sequence cursor"
+            );
+        }
+    }
+
+    #[test]
+    fn run_filter_indexes_exist_on_a_fresh_database() {
+        let (store, _dir) = store();
+        assert_run_filter_indexes(&store);
+    }
+
+    #[test]
+    fn run_filter_indexes_are_added_when_a_current_database_reopens() {
+        let (store, dir) = store();
+        {
+            let conn = store.conn.lock();
+            assert_eq!(Store::schema_version(&conn).unwrap(), SCHEMA_VERSION);
+            conn.execute_batch(
+                "DROP INDEX IF EXISTS runs_task_seq;
+                DROP INDEX IF EXISTS runs_spec_seq;
+                DROP INDEX IF EXISTS runs_task_spec_seq;",
+            )
+            .unwrap();
+            let count: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN
+                ('runs_task_seq', 'runs_spec_seq', 'runs_task_spec_seq')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                count, 0,
+                "the fixture must lack the indexes before reopening"
+            );
+        }
+        drop(store);
+        assert_run_filter_indexes(&Store::open(&dir.path().join("workspace.sqlite3")).unwrap());
+    }
+
+    #[test]
+    fn run_filter_indexes_are_created_after_schema_one_gains_their_columns() {
+        let (path, _dir) = schema_1_ledger();
+        {
+            let conn = Connection::open(&path).unwrap();
+            assert_eq!(Store::schema_version(&conn).unwrap(), 1);
+            let columns: i64 = conn.query_row(
+                "SELECT count(*) FROM pragma_table_info('runs') WHERE name IN ('task_id', 'spec_hash')",
+                [], |r| r.get(0),
+            ).unwrap();
+            assert_eq!(
+                columns, 0,
+                "the fixture already has the columns whose migration must precede indexes"
+            );
+        }
+        let store = Store::open(&path).unwrap();
+        assert_run_filter_indexes(&store);
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 6 }
+        );
+    }
+
+    #[test]
+    fn every_run_filter_seeks_its_index_instead_of_scanning_the_ledger() {
+        let (store, _dir) = store();
+        let task = tervin_core::TaskId::from_external("task_a");
+        for (task_id, spec_hash, index) in [
+            (Some(&task), None, "runs_task_seq"),
+            (None, Some("spec_a"), "runs_spec_seq"),
+            (Some(&task), Some("spec_a"), "runs_task_spec_seq"),
+        ] {
+            let (sql, binds) = run_list_query(task_id, spec_hash, 200, Some(99)).unwrap();
+            let conn = store.conn.lock();
+            let plan = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(params_from_iter(binds.iter()), |row| {
+                    row.get::<_, String>(3)
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+                .join("\n");
+            assert!(
+                plan.contains(&format!("SEARCH runs USING INDEX {index}")),
+                "{plan}"
+            );
+            assert!(
+                !plan.contains("SCAN runs") && !plan.contains("TEMP B-TREE"),
+                "{plan}"
+            );
+        }
     }
 }
 
@@ -3028,6 +4207,79 @@ mod history_tests {
             },
             days_ago,
         )
+    }
+
+    #[test]
+    fn a_bounded_thread_read_counts_unreadable_rows_and_excludes_other_threads() {
+        let store = Store::open_in_memory().unwrap();
+        let thread = ThreadId::new();
+        let other_thread = ThreadId::new();
+        assert_ne!(thread, other_thread, "the fixture needs two Threads");
+        let mut selected = prompt("selected", 0);
+        selected.thread_id = Some(thread.clone());
+        let mut unreadable = prompt("unreadable", 0);
+        unreadable.thread_id = Some(thread.clone());
+        let mut later = prompt("past the cap", 0);
+        later.thread_id = Some(thread.clone());
+        let mut other = prompt("unrelated", 0);
+        other.thread_id = Some(other_thread.clone());
+        for event in [&other, &selected, &unreadable, &later] {
+            store.append_event(event, None).unwrap();
+        }
+        {
+            let conn = store.conn.lock();
+            conn.execute(
+                "UPDATE events SET payload = 'invalid JSON' WHERE id = ?1",
+                params![unreadable.id.as_str()],
+            )
+            .unwrap();
+            let count: i64 = conn
+                .query_row("SELECT count(*) FROM events", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(
+                count, 4,
+                "the fixture must retain an unreadable event beside three readable ones"
+            );
+        }
+        let (events, rows_read) = store.thread_events_read(&thread, 2).unwrap();
+        assert_eq!(
+            rows_read, 2,
+            "an unreadable row still consumes the read cap"
+        );
+        assert_eq!(
+            events.iter().map(|event| &event.id).collect::<Vec<_>>(),
+            [&selected.id]
+        );
+        assert!(events
+            .iter()
+            .all(|event| event.id != other.id && event.id != later.id));
+        let (events, rows_read) = store.thread_events_read(&thread, 3).unwrap();
+        assert_eq!(rows_read, 3);
+        assert_eq!(
+            events.iter().map(|event| &event.id).collect::<Vec<_>>(),
+            [&selected.id, &later.id]
+        );
+        assert_eq!(store.thread_events(&thread, 2).unwrap().len(), 1);
+        assert_eq!(store.thread_events_read(&ThreadId::new(), 2).unwrap().1, 0);
+    }
+
+    #[test]
+    fn thread_presence_counts_a_stored_row_even_when_its_json_cannot_be_read() {
+        let store = Store::open_in_memory().unwrap();
+        let thread = ThreadId::new();
+        {
+            let conn = store.conn.lock();
+            conn.execute(
+                "INSERT INTO threads (id, updated_at, state, json) VALUES (?1, ?2, 'idle', 'not JSON')",
+                params![thread.as_str(), rfc3339(&tervin_core::now())],
+            ).unwrap();
+        }
+        assert!(
+            store.get_thread(&thread).unwrap().is_none(),
+            "the fixture's JSON must actually be unreadable"
+        );
+        assert!(store.thread_exists(&thread).unwrap());
+        assert!(!store.thread_exists(&ThreadId::new()).unwrap());
     }
 
     #[test]
@@ -4737,6 +5989,47 @@ mod migration_tests {
     }
 
     #[test]
+    fn a_thread_stored_before_its_role_field_reads_back_with_no_role_and_keeps_one_through_a_state_change(
+    ) {
+        // Spec 005: `Thread.role` rides in the JSON column with no step, so a row written
+        // before the key existed must read as "no Role", and `set_thread_state`'s
+        // `json_set` must leave a recorded one where the launch put it.
+        let store = Store::open_in_memory().unwrap();
+        let mut old: serde_json::Value =
+            serde_json::from_str(&thread_json("thr_before", None)).unwrap();
+        old.as_object_mut().unwrap().remove("role");
+        store
+            .conn
+            .lock()
+            .execute(
+                "INSERT INTO threads (id, updated_at, state, json) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    "thr_before",
+                    "2026-07-01T00:00:00Z",
+                    "\"idle\"",
+                    old.to_string()
+                ],
+            )
+            .unwrap();
+        let mut launched: tervin_core::thread::Thread =
+            serde_json::from_str(&thread_json("thr_role", None)).unwrap();
+        launched.role = Some(tervin_core::ThreadRole {
+            id: tervin_core::RoleId::from_external("role_t".to_string()),
+            name: "tester".into(),
+            glyph: Some(tervin_core::RoleGlyph::Tester),
+            colour: "#4ADE80".into(),
+        });
+        store.upsert_thread(&launched).unwrap();
+        store
+            .set_thread_state(&launched.id, tervin_core::ThreadState::Completed)
+            .unwrap();
+        let read = store.list_threads(10).unwrap();
+        let by = |id: &str| read.iter().find(|t| t.id.as_str() == id).unwrap();
+        assert_eq!(by("thr_before").role, None);
+        assert_eq!(by("thr_role").role, launched.role);
+    }
+
+    #[test]
     fn opening_twice_is_harmless() {
         // `ALTER TABLE ADD COLUMN` fails on a column that already exists, so the
         // second open is the one that would break.
@@ -4770,6 +6063,599 @@ mod migration_tests {
         // matched them, the first observed pane session would adopt an unrelated
         // Thread and append its events to someone else's conversation.
         assert!(store.thread_by_resume_id("").unwrap().is_none());
+    }
+
+    // ------------------------------------------- two openers, one lock (spec 037 US9.2)
+    //
+    // The app and a `tervin mcp` process open this file independently, so each test below
+    // is two real connections to one real file, and one is a real second process. The
+    // deterministic ones release a held lock only once every opener is known to be
+    // waiting on it, which is what a busy handler that reports its first call is for: a
+    // sleep before the release would let an opener that had not reached the lock yet
+    // pass for the wrong reason.
+
+    /// The committed schema-1 workspace file: every table, the attribution columns
+    /// `task_id` and `spec_hash` missing, stamped 1. The same file `tests` reads for the
+    /// ledger; that module's own constant is private to it.
+    const SCHEMA_1: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/ledger-schema-1.sqlite3"
+    );
+
+    fn schema_1_copy(dir: &Path) -> PathBuf {
+        let path = dir.join("workspace.db");
+        std::fs::copy(SCHEMA_1, &path).unwrap();
+        path
+    }
+
+    /// Test threads that have met a held write lock, by thread name. A busy handler is a
+    /// plain `fn` and can reach nothing but statics, and the tests in this binary run in
+    /// parallel, so each test names its own threads and looks only for those.
+    static WAITED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    thread_local! {
+        /// How many five-millisecond retries this thread's busy handler allows: the short
+        /// busy timeout each waiting opener sets on its own connection.
+        static PATIENCE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn note_the_wait(tries: i32) -> bool {
+        if tries == 0 {
+            let name = std::thread::current().name().unwrap_or("").to_string();
+            WAITED.lock().unwrap().push(name);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tries < PATIENCE.with(std::cell::Cell::get)
+    }
+
+    /// Open `path` as a second opener would, and migrate it, on a connection whose busy
+    /// handler says when it starts waiting and gives up after `patience` retries.
+    fn open_waiting(path: &Path, patience: i32) -> Result<()> {
+        let mut conn = Connection::open(path)?;
+        Store::configure(&conn, Some(path))?;
+        PATIENCE.with(|p| p.set(patience));
+        conn.busy_handler(Some(note_the_wait))?;
+        Store::migrate(&mut conn, Some(path))
+    }
+
+    /// An opener on a thread of its own, named so `until_waiting` can find it.
+    fn opener(name: &str, path: &Path, patience: i32) -> std::thread::JoinHandle<Result<()>> {
+        let path = path.to_path_buf();
+        std::thread::Builder::new()
+            .name(name.to_string())
+            .spawn(move || open_waiting(&path, patience))
+            .unwrap()
+    }
+
+    /// Block until every named thread has met the lock.
+    fn until_waiting(names: &[&str]) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !names
+            .iter()
+            .all(|name| WAITED.lock().unwrap().iter().any(|w| w == name))
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{names:?} never reached the lock"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// A connection holding the write lock, standing in for whatever else is writing.
+    fn holder(path: &Path) -> Connection {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        conn
+    }
+
+    /// A patience long enough that only the holder letting go ends the wait.
+    const OUTWAITS_THE_HOLDER: i32 = 6_000;
+
+    fn columns_named(path: &Path, table: &str, column: &str) -> i64 {
+        Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2",
+                params![table, column],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn has_index(path: &Path, name: &str) -> bool {
+        Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                params![name],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+            == 1
+    }
+
+    /// Each annotation's index rows, grouped by annotation id rather than counted in
+    /// total, so a doubled row and a missing one cannot cancel out.
+    fn index_rows_by_annotation(path: &Path) -> BTreeMap<String, Vec<String>> {
+        let conn = Connection::open(path).unwrap();
+        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (id, text) in conn
+            .prepare("SELECT annotation_id, text FROM annotations_fts")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+        {
+            out.entry(id).or_default().push(text);
+        }
+        out
+    }
+
+    /// What the index must hold: each annotation once, with its own text.
+    fn annotations_by_id(path: &Path) -> BTreeMap<String, Vec<String>> {
+        Connection::open(path)
+            .unwrap()
+            .prepare("SELECT id, text FROM block_annotations")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, vec![row.get::<_, String>(1)?]))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<BTreeMap<_, _>>>()
+            .unwrap()
+    }
+
+    fn the_named_sentence(path: &Path) -> String {
+        format!(
+            "Another connection is writing to this database ({}); nothing was changed. \
+             Open it again when that finishes.",
+            path.display()
+        )
+    }
+
+    #[test]
+    fn a_workspace_opener_waits_for_a_migration_in_progress_and_then_finds_it_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+
+        // Another opener partway through bringing the file to schema 2.
+        let migrating = holder(&path);
+        migrating
+            .execute_batch(
+                "ALTER TABLE runs ADD COLUMN task_id TEXT;
+                 ALTER TABLE runs ADD COLUMN spec_hash TEXT;
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+
+        let waiting = opener("workspace-finds-it-done", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["workspace-finds-it-done"]);
+        migrating.execute_batch("COMMIT;").unwrap();
+
+        // An opener that read the file before the lock would add a column the first one
+        // already added, and SQLite refuses a column twice.
+        waiting
+            .join()
+            .unwrap()
+            .expect("an opener that waited for the migration could not open the file");
+        assert_eq!(columns_named(&path, "runs", "task_id"), 1);
+        assert_eq!(columns_named(&path, "runs", "spec_hash"), 1);
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_newer_stamp_committed_while_a_workspace_opener_waits_is_refused_and_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        {
+            let store = Store::open(&path).unwrap();
+            let block = stored_block(&store, "ls");
+            store.add_annotation(&block, 1, 1, "kept").unwrap();
+        }
+
+        // A newer build migrating the file while this one waits.
+        let newer = holder(&path);
+        newer
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        let waiting = opener("workspace-newer-stamp", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["workspace-newer-stamp"]);
+        newer.execute_batch("COMMIT;").unwrap();
+        let before = (shape(&path), index_rows_by_annotation(&path));
+
+        // The early, unlocked check passed: the file read 2 when the opener began. Only a
+        // second look under the lock sees what the newer build committed.
+        match waiting.join().unwrap() {
+            Err(StoreError::FutureSchema { found, .. }) => {
+                assert_eq!(found, SCHEMA_VERSION + 1)
+            }
+            Err(other) => panic!("the wrong error came back: {other}"),
+            Ok(()) => panic!("an opener wrote to a file a newer build had just stamped"),
+        }
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION + 1);
+        assert_eq!(
+            before,
+            (shape(&path), index_rows_by_annotation(&path)),
+            "the refused file was changed"
+        );
+    }
+
+    /// A file not yet in WAL, a reader that outlasts the wait for the switch: the open
+    /// fails by name, not with SQLite's own busy error (#311).
+    #[test]
+    fn an_opener_whose_switch_to_wal_is_outlasted_fails_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let reader = Connection::open(&path).unwrap();
+        reader
+            .execute_batch("CREATE TABLE held (x); BEGIN; SELECT count(*) FROM held;")
+            .unwrap();
+        let err = Store::open(&path)
+            .map(|_| ())
+            .expect_err("the switch got past a reader");
+        assert!(
+            matches!(err, StoreError::Busy { .. }),
+            "a held read came back as something other than the named error: {err}"
+        );
+        let mode: String = reader
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        assert_ne!(mode.to_lowercase(), "wal", "the header changed");
+    }
+
+    /// Where SQLite declines WAL, a reader lets the migration take its lock and run, and
+    /// blocks only its commit. That busy is named too, and the rollback changes nothing (#371).
+    #[test]
+    fn a_migration_whose_commit_is_outlasted_in_rollback_mode_fails_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+        let before = shape(&path);
+        let reader = Connection::open(&path).unwrap();
+        reader
+            .execute_batch("PRAGMA journal_mode = DELETE; BEGIN; SELECT count(*) FROM blocks;")
+            .unwrap();
+
+        // Not `configure`d, so it stays in the mode a volume that declines WAL leaves it in.
+        let mut conn = Connection::open(&path).unwrap();
+        conn.busy_timeout(std::time::Duration::from_millis(20))
+            .unwrap();
+        let err = Store::migrate(&mut conn, Some(&path)).expect_err("a commit got past a reader");
+        assert!(
+            matches!(err, StoreError::Busy { .. }),
+            "a held read came back as something other than the named error: {err}"
+        );
+        drop(reader);
+        assert_eq!(before, shape(&path), "the file's schema changed");
+    }
+
+    /// A writer that outlasts the wait before the first read is named too (#311).
+    #[test]
+    fn an_opener_whose_first_read_is_outlasted_fails_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let holder = Connection::open(&path).unwrap();
+        holder
+            .execute_batch("CREATE TABLE held (x); BEGIN EXCLUSIVE; INSERT INTO held VALUES (1);")
+            .unwrap();
+        let err = Store::open(&path)
+            .map(|_| ())
+            .expect_err("an opener read past an exclusive lock");
+        assert!(
+            matches!(err, StoreError::Busy { .. }),
+            "a held lock came back as something other than the named error: {err}"
+        );
+    }
+
+    #[test]
+    fn a_workspace_opener_that_cannot_get_the_lock_fails_by_name_and_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+        let before = shape(&path);
+
+        let writing = holder(&path);
+        // Twenty retries: a short wait, so the holder outlasts it.
+        let err = open_waiting(&path, 20).expect_err("an opener got a lock that was held");
+        assert!(
+            matches!(err, StoreError::Busy { .. }),
+            "a held lock came back as something other than the named error: {err}"
+        );
+        assert_eq!(err.to_string(), the_named_sentence(&path));
+        drop(writing);
+
+        assert_eq!(stamped_version(&path), 1, "the file was stamped");
+        assert_eq!(before, shape(&path), "the file's schema changed");
+    }
+
+    #[test]
+    fn opening_a_current_workspace_still_repairs_a_doubled_annotation_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let id = {
+            let store = Store::open(&path).unwrap();
+            let block = stored_block(&store, "make");
+            store
+                .add_annotation(&block, 1, 1, "the flaky step")
+                .unwrap()
+                .id
+        };
+        // What two opens racing without the lock could leave: the annotation indexed twice.
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO annotations_fts (annotation_id, block_id, text)
+                      SELECT id, block_id, text FROM block_annotations",
+                [],
+            )
+            .unwrap();
+        assert_eq!(index_rows_by_annotation(&path)[&id].len(), 2, "no fixture");
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+
+        // A file already at the current version still gets its maintenance: a lock that
+        // skipped everything on a current file would leave this doubled for good.
+        drop(Store::open(&path).unwrap());
+        assert_eq!(index_rows_by_annotation(&path), annotations_by_id(&path));
+    }
+
+    #[test]
+    fn two_openers_of_a_schema_one_workspace_add_its_attribution_columns_and_indexes_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+
+        let writing = holder(&path);
+        let a = opener("schema-one-a", &path, OUTWAITS_THE_HOLDER);
+        let b = opener("schema-one-b", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["schema-one-a", "schema-one-b"]);
+        writing.execute_batch("ROLLBACK;").unwrap();
+
+        a.join().unwrap().expect("the first opener failed");
+        b.join().unwrap().expect("the second opener failed");
+        // `UPGRADES` is empty, so the claim is about the columns and the three indexes
+        // `migrate` adds outside any numbered step, not about a step.
+        assert_eq!(columns_named(&path, "runs", "task_id"), 1);
+        assert_eq!(columns_named(&path, "runs", "spec_hash"), 1);
+        for index in ["runs_task_seq", "runs_spec_seq", "runs_task_spec_seq"] {
+            assert!(has_index(&path, index), "{index} is missing");
+        }
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn the_annotation_index_holds_each_annotation_once_after_two_opens_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        {
+            let store = Store::open(&path).unwrap();
+            let block = stored_block(&store, "cargo test");
+            store.add_annotation(&block, 1, 1, "first note").unwrap();
+            store.add_annotation(&block, 1, 1, "second note").unwrap();
+        }
+
+        let writing = holder(&path);
+        let a = opener("two-opens-a", &path, OUTWAITS_THE_HOLDER);
+        let b = opener("two-opens-b", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["two-opens-a", "two-opens-b"]);
+        writing.execute_batch("ROLLBACK;").unwrap();
+        a.join().unwrap().expect("the first opener failed");
+        b.join().unwrap().expect("the second opener failed");
+
+        assert_eq!(index_rows_by_annotation(&path), annotations_by_id(&path));
+    }
+
+    #[test]
+    fn a_second_process_holding_the_write_lock_makes_a_workspace_opener_fail_by_name_and_then_open_once_it_lets_go(
+    ) {
+        let sqlite3 = Path::new("/usr/bin/sqlite3");
+        if !sqlite3.exists() {
+            eprintln!("skipped: /usr/bin/sqlite3 is not here to be the second process");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+        // `-bail`, so a BEGIN that fails ends the process and its output rather than leaving
+        // one that holds nothing.
+        let mut other = std::process::Command::new(sqlite3)
+            .arg("-bail")
+            .arg(&path)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = other.stdin.take().unwrap();
+        let mut output = std::io::BufReader::new(other.stdout.take().unwrap());
+        std::io::Write::write_all(&mut input, b"BEGIN IMMEDIATE;\n.print locked\n").unwrap();
+        // Known held when the other process says so, after its BEGIN succeeded. A probe of
+        // our own raced it: sqlite3 waits for no lock, so a BEGIN landing while the probe held
+        // one failed for good, and a probe failing for another reason read as the lock held.
+        let mut said = String::new();
+        std::io::BufRead::read_line(&mut output, &mut said).unwrap();
+        assert_eq!(said, "locked\n", "the other process did not take the lock");
+
+        let err = open_waiting(&path, 20).expect_err("an opener got a lock another process held");
+        assert_eq!(err.to_string(), the_named_sentence(&path));
+        assert_eq!(stamped_version(&path), 1, "the file was stamped");
+
+        std::io::Write::write_all(&mut input, b"ROLLBACK;\n").unwrap();
+        drop(input);
+        assert!(other.wait().unwrap().success());
+
+        drop(Store::open(&path).expect("the file did not open once the other process let go"));
+        assert_eq!(columns_named(&path, "runs", "task_id"), 1);
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+    }
+
+    /// Stress, and named as such: it is not the proof, the deterministic tests above are.
+    /// Twenty rounds of two openers released together, each through `Store::open` and its
+    /// own five-second wait, on a schema-1 file holding one annotation.
+    #[test]
+    fn stress_two_workspace_openers_released_together_twenty_times() {
+        for round in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = schema_1_copy(dir.path());
+            Connection::open(&path)
+                .unwrap()
+                .execute_batch(
+                    "INSERT INTO blocks (id, pane_id, session_id, command, cwd, host,
+                         started_at, status, output_inline, output_total, output_truncated,
+                         parsed, tags, artifacts)
+                     VALUES ('blk_stress', 'pane', 'session', 'ls', '/proj', 'local',
+                         '2026-11-16T00:00:00Z', '\"finished\"', x'', 0, 0, '{}', '[]', '[]');
+                     INSERT INTO block_annotations (id, block_id, first_line, last_line,
+                         text, created_at)
+                     VALUES ('ann_stress', 'blk_stress', 1, 1, 'a note',
+                         '2026-11-16T00:00:00Z');",
+                )
+                .unwrap();
+
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let both: Vec<_> = (0..2)
+                .map(|_| {
+                    let (path, barrier) = (path.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        Store::open(&path).map(drop)
+                    })
+                })
+                .collect();
+            for opened in both {
+                if let Err(err) = opened.join().unwrap() {
+                    panic!("round {round}: an opener failed: {err}");
+                }
+            }
+            assert_eq!(columns_named(&path, "runs", "task_id"), 1, "round {round}");
+            assert_eq!(
+                index_rows_by_annotation(&path),
+                annotations_by_id(&path),
+                "round {round}"
+            );
+            assert_eq!(stamped_version(&path), SCHEMA_VERSION, "round {round}");
+        }
+    }
+
+    /// Set in the second process of the test below: the file it brings forward.
+    const SECOND_PROCESS_FILE: &str = "TERVIN_BLOCK_ENGINE_SECOND_PROCESS_FILE";
+
+    /// The second process's busy handler: one flushed line the first time it waits. A
+    /// thread name does not cross a process boundary and a line on a pipe does, and
+    /// `--nocapture` is what lets it through. Thirty seconds of patience, after which the
+    /// process fails and exits, so the first process's read of the pipe always ends.
+    fn say_waiting(tries: i32) -> bool {
+        if tries == 0 {
+            println!("waiting for the lock");
+            std::io::Write::flush(&mut std::io::stdout()).ok();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tries < OUTWAITS_THE_HOLDER
+    }
+
+    /// #163 with two real processes, because the app and `tervin mcp` are two programs and
+    /// the tests above stand the second one in with a thread or with `/usr/bin/sqlite3`.
+    /// This test binary runs itself again as the second process.
+    ///
+    /// The claim is narrower than two launches. Each process runs `configure` and `migrate`,
+    /// not `Store::open`, with a busy handler in place of the five-second timeout so it can
+    /// say when it is waiting, on the committed schema-1 fixture, which is in WAL mode as
+    /// every file a Tervin build wrote is. What it shows is that two migrations of one file a
+    /// version behind, in two processes, both succeed and leave the schema and the
+    /// annotation index as one migration would.
+    #[test]
+    fn two_processes_bringing_a_schema_one_workspace_forward_at_once_both_succeed_and_index_each_annotation_once(
+    ) {
+        if let Some(file) = std::env::var_os(SECOND_PROCESS_FILE) {
+            let path = PathBuf::from(file);
+            let mut conn = Connection::open(&path).expect("the second process's connection");
+            Store::configure(&conn, Some(&path)).expect("the second process's configure");
+            conn.busy_handler(Some(say_waiting)).unwrap();
+            Store::migrate(&mut conn, Some(&path)).expect("the second process's migration");
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO blocks (id, pane_id, session_id, command, cwd, host,
+                     started_at, status, output_inline, output_total, output_truncated,
+                     parsed, tags, artifacts)
+                 VALUES ('blk_two', 'pane', 'session', 'make', '/proj', 'local',
+                     '2026-11-20T00:00:00Z', '\"finished\"', x'', 0, 0, '{}', '[]', '[]');
+                 INSERT INTO block_annotations (id, block_id, first_line, last_line,
+                     text, created_at)
+                 VALUES ('ann_one', 'blk_two', 1, 1, 'the flaky step',
+                         '2026-11-20T00:00:00Z'),
+                        ('ann_two', 'blk_two', 2, 2, 'passed on rerun',
+                         '2026-11-20T00:00:00Z');",
+            )
+            .unwrap();
+
+        // Both meet a held lock, so neither can finish before the other has started.
+        let writing = holder(&path);
+        let mut second = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "store::migration_tests::two_processes_bringing_a_schema_one_workspace_forward_at_once_both_succeed_and_index_each_annotation_once",
+                "--nocapture",
+            ])
+            .env(SECOND_PROCESS_FILE, &path)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("the second process");
+        // Read on a thread of its own, so this process's wait for the line has a deadline
+        // even if the second one stalls before it prints anything.
+        let (lines, said) = std::sync::mpsc::channel();
+        let pipe = second.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            for line in std::io::BufRead::lines(std::io::BufReader::new(pipe))
+                .map_while(std::result::Result::ok)
+            {
+                if lines.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        // Twice the second process's own thirty seconds of patience.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        // The harness prints its own lines first.
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match said.recv_timeout(left) {
+                Ok(line) if line == "waiting for the lock" => break,
+                Ok(_) => continue,
+                Err(_) => {
+                    let _ = second.kill();
+                    panic!("the second process never reached the lock");
+                }
+            }
+        }
+        let mine = opener("two-processes-this-one", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["two-processes-this-one"]);
+        writing.execute_batch("ROLLBACK;").unwrap();
+
+        mine.join()
+            .unwrap()
+            .expect("this process's migration failed");
+        let status = second.wait().unwrap();
+        // The pipe closed with the process, so this ends.
+        let rest: Vec<String> = said.iter().collect();
+        assert!(status.success(), "the second process failed: {rest:?}");
+        assert!(
+            rest.iter().any(|line| line.contains("1 passed")),
+            "the second process ran no test: {rest:?}"
+        );
+
+        // Read through plain connections: another `Store::open` would repair a doubled index.
+        assert_eq!(columns_named(&path, "runs", "task_id"), 1);
+        assert_eq!(columns_named(&path, "runs", "spec_hash"), 1);
+        for index in ["runs_task_seq", "runs_spec_seq", "runs_task_spec_seq"] {
+            assert!(has_index(&path, index), "{index} is missing");
+        }
+        assert_eq!(index_rows_by_annotation(&path), annotations_by_id(&path));
+        assert_eq!(index_rows_by_annotation(&path).len(), 2, "no fixture");
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
     }
 }
 
@@ -4924,6 +6810,30 @@ mod scrollback_tests {
         // destroy data.
         assert_eq!(store.prune_scrollback(0).unwrap(), 0);
         assert!(store.load_scrollback("recent", None).unwrap().is_some());
+    }
+
+    #[test]
+    fn output_older_than_the_window_is_not_loaded_though_nothing_pruned_it() {
+        // The startup prune can fail, and what it failed to delete is still past its window.
+        let store = Store::open_in_memory().unwrap();
+        store.save_scrollback("old", None, None, "x").unwrap();
+        store.save_scrollback("recent", None, None, "x").unwrap();
+        let past = tervin_core::now() - chrono::Duration::days(31);
+        store
+            .conn
+            .lock()
+            .execute(
+                "UPDATE pane_scrollback SET saved_at = ?1 WHERE pane_key = 'old'",
+                params![rfc3339(&past)],
+            )
+            .unwrap();
+
+        let within = |key: &str, days| store.load_scrollback_within(key, None, days).unwrap();
+        assert_eq!(within("old", 30), None);
+        assert!(within("recent", 30).is_some());
+        assert!(within("old", 60).is_some());
+        // 0 keeps indefinitely, as it does for the prune.
+        assert!(within("old", 0).is_some());
     }
 
     #[test]

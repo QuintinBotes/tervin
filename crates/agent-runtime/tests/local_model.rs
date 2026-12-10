@@ -35,6 +35,7 @@ enum Behaviour {
 
 struct Endpoint {
     base_url: String,
+    behaviour: Arc<tokio::sync::Mutex<Behaviour>>,
     /// How many chat completions were requested, for multi-turn assertions.
     turns: Arc<AtomicUsize>,
     /// The request bodies received, so the conversation sent can be inspected.
@@ -56,17 +57,19 @@ async fn endpoint(models: &[&str], behaviour: Behaviour) -> Endpoint {
 
     let turns = Arc::new(AtomicUsize::new(0));
     let bodies = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let behaviour = Arc::new(tokio::sync::Mutex::new(behaviour));
 
     {
         let turns = turns.clone();
         let bodies = bodies.clone();
+        let behaviour = behaviour.clone();
         tokio::spawn(async move {
             loop {
                 let Ok((mut socket, _)) = listener.accept().await else {
                     break;
                 };
                 let model_json = model_json.clone();
-                let behaviour = behaviour.clone();
+                let behaviour = behaviour.lock().await.clone();
                 let turns = turns.clone();
                 let bodies = bodies.clone();
 
@@ -169,6 +172,7 @@ async fn endpoint(models: &[&str], behaviour: Behaviour) -> Endpoint {
 
     Endpoint {
         base_url: format!("http://127.0.0.1:{port}/v1"),
+        behaviour,
         turns,
         bodies,
     }
@@ -233,6 +237,185 @@ fn text_of(events: &[TervinEvent]) -> String {
 }
 
 // ---------------------------------------------------------------------- tests
+
+#[tokio::test]
+async fn local_launch_choices_reuse_observed_models_and_name_the_scrubbed_endpoint() {
+    let server = probe_server(
+        0,
+        vec![("/v1/models", models_body(&["qwen3-8b", "org/llama-3.3"]))],
+    )
+    .await;
+    // The origin, without the route: a key can sit in a configured path (spec 007, C4).
+    let shown = format!("http://127.0.0.1:{}", server.port);
+    let runtime = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://someone:hunter2@127.0.0.1:{}/v1", server.port),
+    );
+    assert!(runtime.launch_options().models.is_empty());
+    assert!(server.paths().await.is_empty());
+    assert!(runtime.discover().await.available);
+    let paths = server.paths().await;
+
+    let choices = runtime.launch_options().models;
+    assert_eq!(
+        choices
+            .iter()
+            .map(|row| row.value.as_str())
+            .collect::<Vec<_>>(),
+        ["", "qwen3-8b", "org/llama-3.3"]
+    );
+    assert_eq!(choices[0].label, "Profile default");
+    for choice in choices {
+        if !choice.value.is_empty() {
+            assert_eq!(choice.label, choice.value);
+        }
+        assert_eq!(choice.note.as_deref(), Some(shown.as_str()));
+    }
+    assert_eq!(
+        server.paths().await,
+        paths,
+        "reading choices sent a request"
+    );
+    server.stop().await;
+    assert_eq!(runtime.launch_options().models.len(), 3);
+}
+
+#[tokio::test]
+async fn local_model_choices_replace_the_previous_probe_and_clear_after_failed_refreshes() {
+    let server = probe_server(0, vec![("/v1/models", models_body(&["first"]))]).await;
+    let port = server.port;
+    let runtime = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    );
+    assert!(runtime.discover().await.available);
+    assert_eq!(runtime.launch_options().models[1].value, "first");
+    server.stop().await;
+
+    // A valid replacement, an HTTP error, a malformed body and an empty list
+    // all replace what the previous probe observed rather than preserving it.
+    for routes in [
+        Vec::new(),
+        vec![("/v1/models", "not JSON".into())],
+        vec![("/v1/models", models_body(&[]))],
+    ] {
+        let server = probe_server(port, vec![("/v1/models", models_body(&["second"]))]).await;
+        assert!(runtime.discover().await.available);
+        let choices = runtime.launch_options().models;
+        assert_eq!(choices.len(), 2);
+        assert_eq!(choices[1].value, "second");
+        server.stop().await;
+
+        let server = probe_server(port, routes).await;
+        assert!(!runtime.discover().await.available);
+        assert!(runtime.launch_options().models.is_empty());
+        server.stop().await;
+    }
+
+    let server = probe_server(port, vec![("/v1/models", models_body(&["last"]))]).await;
+    assert!(runtime.discover().await.available);
+    assert_eq!(runtime.launch_options().models.len(), 2);
+    server.stop().await;
+    assert!(!runtime.discover().await.available);
+    assert!(runtime.launch_options().models.is_empty());
+}
+
+#[tokio::test]
+async fn local_session_reports_no_model_before_the_endpoint_reports_one() {
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", "http://127.0.0.1:1");
+    let mut config = LaunchConfig::new(ThreadId::new(), "/tmp");
+    config.model = Some("requested-alias".into());
+    let launched = runtime.launch(config).await.expect("launch failed");
+    assert_eq!(launched.session.session_metadata().model, None);
+}
+
+#[tokio::test]
+async fn local_session_uses_the_sse_model_report_and_sends_an_unknown_requested_alias() {
+    let reported = "data: {\"model\":\"served-model\",\"choices\":[]}\n\n";
+    let (head, tail) = reported.split_at(reported.len() / 2);
+    let endpoint = endpoint(
+        &["loaded"],
+        Behaviour::Stream(vec![
+            head.into(),
+            tail.into(),
+            "data: {\"model\":null,\"choices\":[]}\n\n".into(),
+            "data: {\"model\":\" \",\"choices\":[]}\n\n".into(),
+            delta("done"),
+            "data: {\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1}}\n\n".into(),
+            "data: [DONE]\n\n".into(),
+        ]),
+    )
+    .await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+    let mut config = LaunchConfig::new(ThreadId::new(), "/tmp").with_prompt("hi");
+    config.model = Some("unknown-requested-alias".into());
+    let mut launched = runtime.launch(config).await.expect("launch failed");
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the turn never ended");
+    assert_eq!(
+        launched.session.session_metadata().model.as_deref(),
+        Some("served-model")
+    );
+    let bodies = endpoint.bodies.lock().await;
+    let request: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+    assert_eq!(request["model"], "unknown-requested-alias");
+    let cost = events
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::CostUpdated { snapshot } => Some(snapshot),
+            _ => None,
+        })
+        .expect("no cost.updated");
+    assert_eq!(cost.model.as_deref(), Some("served-model"));
+}
+
+#[tokio::test]
+async fn local_session_forgets_the_previous_model_report_when_a_new_turn_says_nothing() {
+    let endpoint = endpoint(
+        &["loaded"],
+        Behaviour::Stream(vec![
+            "data: {\"model\":\"served-model\",\"choices\":[]}\n\n".into(),
+            delta("first answer"),
+            "data: [DONE]\n\n".into(),
+        ]),
+    )
+    .await;
+    let mut launched = launch(&endpoint, "hi").await;
+    let _ = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the first turn never ended");
+    assert_eq!(
+        launched.session.session_metadata().model.as_deref(),
+        Some("served-model")
+    );
+
+    *endpoint.behaviour.lock().await = Behaviour::Stream(vec![
+        delta("second answer"),
+        "data: {\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2}}\n\n".into(),
+        "data: [DONE]\n\n".into(),
+    ]);
+    launched
+        .session
+        .send_input("again".into(), Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(launched.session.session_metadata().model, None);
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the second turn never ended");
+    assert_eq!(launched.session.session_metadata().model, None);
+    let cost = events
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::CostUpdated { snapshot } => Some(snapshot),
+            _ => None,
+        })
+        .expect("no cost.updated");
+    assert_eq!(cost.model, None);
+}
 
 #[tokio::test]
 async fn discovery_reports_the_models_the_server_actually_has() {
@@ -358,7 +541,7 @@ async fn token_counts_are_reported_but_no_price_is_invented() {
         "a local model has no price: {:?}",
         cost.total_cost_usd
     );
-    assert_eq!(cost.model.as_deref(), Some("m"));
+    assert_eq!(cost.model, None, "the endpoint sent no model report");
 }
 
 #[tokio::test]
@@ -996,4 +1179,498 @@ async fn an_unidentified_answer_on_a_port_macos_already_owns_says_it_is_probably
         "the row offered {:?} for an address where something else answered: {row}",
         endpoint.install_hint
     );
+}
+
+#[tokio::test]
+async fn a_local_prompt_is_queued_not_claimed_as_handed_over() {
+    // reqwest says a request was taken only when headers arrive, and the send does not wait
+    // for them, so it says queued rather than handed over, and names its one event.
+    let endpoint = endpoint(&["m"], Behaviour::Stream(vec![delta("hi")])).await;
+    let mut launched = launch(&endpoint, "first").await;
+    drain_until_settled(&mut launched).await;
+    let sent = launched
+        .session
+        .send_input("second".into(), Vec::new())
+        .await
+        .expect("second prompt");
+    assert!(!sent.handed_over, "queued is not handed over");
+    let events = drain_until_settled(&mut launched).await;
+    let prompted: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e.payload, EventPayload::UserPrompted { .. }))
+        .collect();
+    assert_eq!(prompted.len(), 1);
+    assert_eq!(prompted[0].id, sent.prompt_event);
+}
+
+#[tokio::test]
+async fn a_shut_down_local_session_refuses_and_records_nothing() {
+    let endpoint = endpoint(&["m"], Behaviour::Stream(vec![delta("hi")])).await;
+    let mut launched = launch(&endpoint, "first").await;
+    drain_until_settled(&mut launched).await;
+    launched.session.shutdown().await.unwrap();
+    while launched.events.try_recv().is_ok() {}
+    let error = launched
+        .session
+        .send_input("too late".into(), Vec::new())
+        .await
+        .expect_err("a shut-down session takes nothing");
+    assert!(matches!(
+        error,
+        agent_runtime::runtime::RuntimeError::Dispatch {
+            reached: agent_runtime::runtime::Reached::NotSent,
+            ..
+        }
+    ));
+    assert!(std::iter::from_fn(|| launched.events.try_recv().ok())
+        .all(|e| !matches!(e.payload, EventPayload::UserPrompted { .. })));
+}
+
+// ------------------------------------------- what stands where the picker would be
+
+/// A port nothing holds: bound to learn a free number, then released, so a connection
+/// to it is refused by the host's own stack.
+async fn refused_port() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("no port");
+    listener.local_addr().unwrap().port()
+}
+
+/// How an any-path server answers every request.
+#[derive(Clone)]
+enum Answer {
+    Models(String),
+    Status500,
+    /// Accept, read the request, and say nothing.
+    Silent,
+}
+
+/// A server that answers every path the same way, so a base URL whose path or query carries
+/// a token still reaches it. Counts the connections it accepted.
+async fn any_path_server(answer: Answer) -> (u16, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("no port");
+    let port = listener.local_addr().unwrap().port();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let count = accepted.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            count.fetch_add(1, Ordering::SeqCst);
+            let answer = answer.clone();
+            tokio::spawn(async move {
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                while find(&raw, b"\r\n\r\n").is_none() {
+                    match socket.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => raw.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let response = match answer {
+                    Answer::Models(body) => format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    ),
+                    Answer::Status500 => "HTTP/1.1 500 Internal Server Error\r\n\
+                                          Content-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_string(),
+                    Answer::Silent => {
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        return;
+                    }
+                };
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    (port, accepted)
+}
+
+/// A listener whose replies the test releases. Each connection, in the order it arrived,
+/// hands the test a sender, and its response is written when the test sends it a body.
+async fn held_server() -> (
+    u16,
+    tokio::sync::mpsc::UnboundedReceiver<tokio::sync::oneshot::Sender<String>>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("no port");
+    let port = listener.local_addr().unwrap().port();
+    let (pending, arrived) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let (reply, body) = tokio::sync::oneshot::channel::<String>();
+            if pending.send(reply).is_err() {
+                return;
+            }
+            tokio::spawn(async move {
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                while find(&raw, b"\r\n\r\n").is_none() {
+                    match socket.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => raw.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let Ok(body) = body.await else { return };
+                let _ = socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+            });
+        }
+    });
+    (port, arrived)
+}
+
+#[tokio::test]
+async fn an_endpoint_nothing_answers_at_says_so_where_its_models_would_be() {
+    let port = refused_port().await;
+    let runtime = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    );
+    runtime.discover().await;
+    let options = runtime.launch_options();
+    assert!(options.models.is_empty());
+    assert_eq!(
+        options.models_absent,
+        Some(format!("Nothing is answering at http://127.0.0.1:{port}."))
+    );
+}
+
+#[tokio::test]
+async fn an_endpoint_with_no_model_loaded_says_that_and_not_that_it_is_absent() {
+    let endpoint = endpoint(&[], Behaviour::Stream(vec![])).await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+    runtime.discover().await;
+    let options = runtime.launch_options();
+    assert!(options.models.is_empty());
+    assert_eq!(
+        options.models_absent.as_deref(),
+        Some("The endpoint answered but has no model loaded. Load one and refresh.")
+    );
+}
+
+#[tokio::test]
+async fn an_endpoint_tervin_could_not_read_says_what_it_could_not_establish() {
+    let (port, _) = any_path_server(Answer::Silent).await;
+    let runtime = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    );
+    runtime.discover().await;
+    let options = runtime.launch_options();
+    assert!(options.models.is_empty());
+    let sentence = options
+        .models_absent
+        .expect("an empty list with nothing said");
+    assert!(
+        sentence.starts_with(&format!(
+            "Could not establish what is at http://127.0.0.1:{port}: "
+        )),
+        "{sentence}"
+    );
+}
+
+#[tokio::test]
+async fn an_endpoint_that_listed_models_carries_no_absence_sentence() {
+    let endpoint = endpoint(&["qwen3-8b"], Behaviour::Stream(vec![])).await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+    runtime.discover().await;
+    let options = runtime.launch_options();
+    assert_eq!(options.models.len(), 2);
+    assert_eq!(options.models_absent, None);
+}
+
+#[tokio::test]
+async fn before_its_first_probe_an_endpoint_says_its_models_have_not_been_read() {
+    let options = LocalModelRuntime::custom("test-local", "Test model", "http://127.0.0.1:1/v1")
+        .launch_options();
+    assert!(options.models.is_empty());
+    assert_eq!(
+        options.models_absent.as_deref(),
+        Some("This endpoint's models are read during discovery, which has not run yet.")
+    );
+}
+
+/// Every string a discovery and a launch option put in front of a person, with the
+/// presence reason a probe of the same endpoint gives.
+async fn everything_shown(runtime: &LocalModelRuntime) -> Vec<String> {
+    let discovery = runtime.discover().await;
+    let options = runtime.launch_options();
+    let mut shown = discovery.notes.clone();
+    shown.push(discovery.display_name.clone());
+    shown.extend(discovery.path.clone());
+    shown.extend(options.models_absent.clone());
+    shown.extend(options.models.iter().filter_map(|m| m.note.clone()));
+    if let agent_runtime::runtime::Presence::Unproven { reason } =
+        agent_runtime::runtime::Presence::from(&runtime.probe().await)
+    {
+        shown.push(reason);
+    }
+    shown
+}
+
+#[tokio::test]
+async fn the_absence_sentence_never_carries_a_credential_from_the_configured_url() {
+    for answer in [
+        None,
+        Some(Answer::Status500),
+        Some(Answer::Silent),
+        Some(Answer::Models(models_body(&["m"]))),
+    ] {
+        let port = match &answer {
+            None => refused_port().await,
+            Some(answer) => any_path_server(answer.clone()).await.0,
+        };
+        for base in [
+            // Joined at run time so the secret scanner does not read a fixture as a leak.
+            ["http://someone", &format!(":hunter2@127.0.0.1:{port}/v1")].concat(),
+            format!("http://127.0.0.1:{port}/v1?api_key=SENTINEL"),
+            format!("http://127.0.0.1:{port}/key/SENTINEL/v1"),
+            // The request parser reads a backslash as a path separator; a string splitter
+            // would have kept the path in the "origin".
+            format!("http://127.0.0.1:{port}\\key\\SENTINEL/v1"),
+        ] {
+            let runtime = LocalModelRuntime::custom("test-local", "Test model", &base);
+            for line in everything_shown(&runtime).await {
+                assert!(
+                    !line.contains("SENTINEL") && !line.contains("hunter2"),
+                    "{base} leaked into {line:?}"
+                );
+            }
+        }
+    }
+
+    // Schemes reqwest does not send, whose origin is not their own host's: each is named
+    // the configured address and nothing of it is printed.
+    for base in [
+        "blob:https://SENTINEL.invalid/v1",
+        "ftp://SENTINEL.invalid/v1",
+        "file:///SENTINEL/v1",
+    ] {
+        let runtime = LocalModelRuntime::custom("test-local", "Test model", base);
+        let discovery = runtime.discover().await;
+        assert_eq!(
+            discovery.path.as_deref(),
+            Some("the configured address"),
+            "{base}"
+        );
+        let absent = runtime.launch_options().models_absent.unwrap();
+        assert!(
+            absent.contains("the configured address"),
+            "{base}: {absent}"
+        );
+        for line in everything_shown(&runtime).await {
+            assert!(!line.contains("SENTINEL"), "{base} leaked into {line:?}");
+        }
+    }
+
+    // And the display and the request agree that a blob URL addresses nothing: it is named
+    // the configured address, and the listener its inner URL points at is never reached.
+    let (port, accepted) = any_path_server(Answer::Models(models_body(&["m"]))).await;
+    let base = format!("blob:http://127.0.0.1:{port}/v1");
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &base);
+    for line in everything_shown(&runtime).await {
+        assert!(
+            !line.contains(&format!("127.0.0.1:{port}")),
+            "{base} leaked into {line:?}"
+        );
+    }
+    assert_eq!(
+        runtime.discover().await.path.as_deref(),
+        Some("the configured address")
+    );
+    assert_eq!(
+        accepted.load(Ordering::SeqCst),
+        0,
+        "a blob URL was requested"
+    );
+}
+
+#[tokio::test]
+async fn while_a_refresh_is_in_flight_the_list_is_empty_and_says_it_is_being_read() {
+    let (port, mut arrived) = held_server().await;
+    let runtime = Arc::new(LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    ));
+    let probing = {
+        let runtime = runtime.clone();
+        tokio::spawn(async move { runtime.probe().await })
+    };
+    let reply = arrived.recv().await.expect("the probe never connected");
+    let during = runtime.launch_options();
+    assert!(during.models.is_empty());
+    assert_eq!(
+        during.models_absent.as_deref(),
+        Some("This endpoint's models are being read."),
+        "an empty list with nothing said, or a sentence from another refresh"
+    );
+    reply.send(models_body(&["m"])).unwrap();
+    probing.await.unwrap();
+    let after = runtime.launch_options();
+    assert_eq!(after.models[1].value, "m");
+    assert_eq!(after.models_absent, None);
+}
+
+#[tokio::test]
+async fn a_refresh_that_started_first_and_finished_last_does_not_replace_the_newer_answer() {
+    let (port, mut arrived) = held_server().await;
+    let runtime = Arc::new(LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    ));
+    let first = {
+        let runtime = runtime.clone();
+        tokio::spawn(async move { runtime.probe().await })
+    };
+    let older = arrived
+        .recv()
+        .await
+        .expect("the first probe never connected");
+    let second = {
+        let runtime = runtime.clone();
+        tokio::spawn(async move { runtime.probe().await })
+    };
+    let newer = arrived
+        .recv()
+        .await
+        .expect("the second probe never connected");
+    // Released in reverse order: the probe that started last answers first.
+    newer.send(models_body(&["newer"])).unwrap();
+    second.await.unwrap();
+    older.send(models_body(&["older"])).unwrap();
+    first.await.unwrap();
+    assert_eq!(
+        runtime.launch_options().models[1].value,
+        "newer",
+        "a slower answer about an older moment replaced the newer one"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_endpoint_is_absent_and_one_tervin_could_not_read_is_unproven_with_its_reason() {
+    use agent_runtime::runtime::Presence;
+    let port = refused_port().await;
+    let refused = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    )
+    .discover()
+    .await;
+    assert_eq!(refused.presence, Presence::Absent);
+
+    let (port, _) = any_path_server(Answer::Silent).await;
+    let silent = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    )
+    .discover()
+    .await;
+    match silent.presence {
+        Presence::Unproven { reason } => assert!(!reason.trim().is_empty()),
+        other => panic!("an endpoint that said nothing was {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn an_endpoint_that_answered_with_no_model_is_observed_though_it_is_not_available() {
+    let endpoint = endpoint(&[], Behaviour::Stream(vec![])).await;
+    let found = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url)
+        .discover()
+        .await;
+    assert_eq!(found.presence, agent_runtime::runtime::Presence::Observed);
+    assert!(!found.available);
+}
+
+// ------------------------------------- what the Local provider row is drawn from (spec 009)
+
+#[tokio::test]
+async fn a_discovery_row_carries_how_many_models_the_answer_listed() {
+    let endpoint = endpoint(&["qwen3-8b", "llama-3.3-70b"], Behaviour::Stream(vec![])).await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+    let discovery = runtime.discover().await;
+    let observed = discovery
+        .endpoint
+        .expect("a model endpoint's discovery carries what its probe observed");
+    assert_eq!(observed.models, 2);
+}
+
+#[tokio::test]
+async fn a_refused_port_carries_no_address_and_no_observation_of_models() {
+    let port = refused_port().await;
+    let runtime = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    );
+    let discovery = runtime.discover().await;
+    assert_eq!(discovery.presence, agent_runtime::runtime::Presence::Absent);
+    assert_eq!(discovery.path, None, "a refusal names no address");
+    let observed = discovery
+        .endpoint
+        .expect("an observation, if only of nothing");
+    assert_eq!(observed.models, 0);
+    assert_eq!(observed.product, None);
+}
+
+#[tokio::test]
+async fn an_endpoint_that_answered_with_nothing_loaded_is_found_with_zero_models() {
+    let endpoint = endpoint(&[], Behaviour::Stream(vec![])).await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+    let discovery = runtime.discover().await;
+    // Found, and not ready: the two are different answers and the row needs both.
+    assert_eq!(
+        discovery.presence,
+        agent_runtime::runtime::Presence::Observed
+    );
+    assert!(!discovery.available);
+    assert_eq!(discovery.endpoint.expect("an observation").models, 0);
+}
+
+/// The observation is counts and names only. Where the endpoint is and why it could not be
+/// read travel in `path` and `presence`, under spec 007's display rule; a second copy here
+/// would be a second place a configured URL's secret could leak through.
+#[tokio::test]
+async fn no_endpoint_field_carries_an_address_or_a_reason() {
+    let body = models_body(&["qwen3-8b"]);
+    for answer in [Answer::Models(body), Answer::Status500, Answer::Silent] {
+        let (port, _) = any_path_server(answer).await;
+        let runtime = LocalModelRuntime::custom(
+            "test-local",
+            "Test model",
+            // Userinfo assembled at run time, so the source holds no credential-shaped URL
+            // for the pre-commit scanner to stop on.
+            format!(
+                "http://{}@127.0.0.1:{port}/key/SENTINEL/v1?api_key=SENTINEL",
+                ["user", "SENTINEL"].join(":")
+            ),
+        )
+        .with_api_key_from_env(Some("TERVIN_TEST_009_NEVER_SET".to_string()));
+        let discovery = runtime.discover().await;
+        let observed = serde_json::to_value(discovery.endpoint.expect("an observation")).unwrap();
+        let keys: Vec<&str> = observed
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, ["models", "product", "unset_key_variable"]);
+        let text = observed.to_string();
+        assert!(!text.contains("SENTINEL"), "{text}");
+        assert!(!text.contains(&port.to_string()), "{text}");
+        assert!(!text.contains("127.0.0.1"), "{text}");
+        assert_eq!(observed["unset_key_variable"], "TERVIN_TEST_009_NEVER_SET");
+    }
 }

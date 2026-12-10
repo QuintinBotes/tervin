@@ -87,9 +87,14 @@ async function panesReady(count: number): Promise<void> {
   await settle();
 }
 
-/** What the tab strip currently reads, all of it. */
+/**
+ * What the pane tab strip currently reads, all of it.
+ *
+ * Scoped to the surface area, because there are two tab strips in the v3 shell and the
+ * command bar's surface switcher is a `tablist` too and comes first in document order.
+ */
 function strip(container: HTMLElement): string {
-  const list = container.querySelector('[role="tablist"]');
+  const list = container.querySelector('[data-testid="surface-area"] [role="tablist"]');
   if (!list) throw new Error("no tab strip on screen");
   return list.textContent ?? "";
 }

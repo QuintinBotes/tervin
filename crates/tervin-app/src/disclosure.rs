@@ -228,6 +228,8 @@ const SERVES: &[&str] = &[
     "Plan steps, and whether a plan was approved.",
     "Run records from the ledger: what ran, how it ended, whether a gate was real.",
     "Gate decisions and refusals, with the actor that asked.",
+    "Permission requests still held: the action as the approval sheet shows it, its risk, \
+     its deadline and the Thread holding it.",
     "Paths of files a Thread changed, and diffs Tervin had already computed.",
 ];
 
@@ -284,6 +286,32 @@ pub fn thread_row(thread: &Thread, has_plan: bool) -> Value {
     })
 }
 
+/// One held permission request, as `tervin ctl list-approvals` serves it (spec 030).
+///
+/// Field by field for [`thread_row`]'s reason. The action is the sheet's own text, so it
+/// carries whatever the command line or the tool's summarised input carries; nothing is
+/// read to build the row. `cwd` and the blast radius are not served. `thread_id` is, so two
+/// Threads holding the same command can be told apart and joined to `list-threads`, and it
+/// is live state: which Thread is waiting, on what, until when. `digest` is the action's
+/// SHA-256, for a later grant to name exactly what it saw.
+pub fn approval_row(request: &rules_engine::ApprovalRequest) -> Value {
+    json!({
+        "id": request.id.as_str(),
+        "thread_id": request.thread_id.as_ref().map(|t| t.as_str()),
+        "action": request.action,
+        "kind": request.kind,
+        "risk": request.risk.level,
+        "reason": request.reason,
+        // "waits" rather than null: an answer to this one reaches the agent whenever it comes.
+        "deadline": request
+            .holds_until
+            .map_or_else(|| json!("waits"), |until| json!(until.to_rfc3339())),
+        "created_at": request.created_at.to_rfc3339(),
+        "interceptable": request.interceptable,
+        "digest": crate::handoff_snapshots::sha256_hex(&request.action),
+    })
+}
+
 /// One ledger row, as a reader outside sees it.
 ///
 /// Moved here from `mcp_server` when the control socket became a second reader of the
@@ -292,6 +320,17 @@ pub fn thread_row(thread: &Thread, has_plan: bool) -> Value {
 /// produced it and the Block that holds its output — the same crossing the window offers
 /// from the Ledger surface — and neither of them says anything about what ran that
 /// `intent` does not already say.
+///
+/// **`task_id` and `spec_hash` are deliberately not here**, and this sentence is the
+/// decision rather than the omission. They arrived on a Run in phase 3 and reach the
+/// window for free, because the window is inside the trust boundary and the row it reads
+/// is the struct; a reader outside gets a field only when somebody adds it here, which
+/// `docs/ARCHITECTURE.md` says is a choice taken per field. A task id and a spec hash are
+/// this machine's own bookkeeping about which card a launch came from. An agent reading
+/// its own ledger row has no use for either, they say nothing about what ran that
+/// `intent` does not, and the rule that nothing leaves this machine the user did not
+/// attach is easier to keep when the default is no. Adding one is a decision somebody
+/// makes on purpose, with a reason written beside it.
 pub fn run_row(sealed: &SealedRun) -> Value {
     let run = &sealed.run;
     let mut row = json!({
@@ -511,6 +550,7 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             exit_code,
             duration_ms,
             exit_code_reported,
+            exit_observed,
             block_id,
         } => json!({
             "command": command,
@@ -518,6 +558,7 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             // exit status is the defect the field exists to prevent, one reader along.
             "exit_code": exit_code_reported.then_some(exit_code),
             "exit_code_reported": exit_code_reported,
+            "exit_observed": exit_observed,
             "duration_ms": duration_ms,
             "block_id": block_id.as_ref().map(|b| b.as_str()),
         }),
@@ -671,6 +712,57 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
         // could not classify is a hole in the record, and a reader told nothing about it
         // would read the timeline as complete.
         EventPayload::RuntimeUnclassified { source_type } => json!({ "source_type": source_type }),
+
+        // Ids, a flag and a time: nothing of the packet's text, which its prompt row governs.
+        // The source is a relation between two Threads; after the source is deleted its id may
+        // appear in no row a reader is served, and the relation is still all that is disclosed
+        // (spec 010, `review-gate.md` A.4 and its round-1 qualification).
+        EventPayload::HandoffReceived {
+            prompt_event_id,
+            edited,
+            snapshot_built_at,
+            from_thread,
+        } => json!({
+            "prompt_event_id": prompt_event_id,
+            "edited": edited,
+            "snapshot_built_at": snapshot_built_at,
+            "from_thread": from_thread,
+        }),
+
+        // A question is the agent's words and its answer a choice among them, so both are
+        // governed as the agent's messages are; the id, the count and the ending are facts
+        // about the Thread.
+        EventPayload::QuestionAsked {
+            question_id,
+            question,
+            options,
+            ..
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "question": question, "options": options })
+            } else {
+                withheld(question, Wider::AgentMessages)
+            };
+            row["question_id"] = json!(question_id);
+            row["option_count"] = json!(options.len());
+            row
+        }
+        EventPayload::QuestionAnswered {
+            question_id,
+            answers,
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "answers": answers })
+            } else {
+                withheld(&answers.join("\n"), Wider::AgentMessages)
+            };
+            row["question_id"] = json!(question_id);
+            row
+        }
+        EventPayload::QuestionClosed {
+            question_id,
+            outcome,
+        } => json!({ "question_id": question_id, "outcome": outcome }),
     })
 }
 
@@ -809,4 +901,68 @@ pub fn gate_evidence(events: &[TervinEvent]) -> Value {
 pub fn plans_among(store: &Store, threads: &[Thread]) -> HashSet<String> {
     let ids: Vec<ThreadId> = threads.iter().map(|t| t.id.clone()).collect();
     store.threads_with_plans(&ids).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use block_engine::run::{Actor, Gate, Outcome, Run};
+
+    /// A sealed row carrying everything phase 3 can put on one.
+    fn sealed() -> SealedRun {
+        let at = tervin_core::now();
+        let run = Run {
+            id: tervin_core::RunId::from_external("run_one"),
+            parent_id: None,
+            actor: Actor::Agent {
+                runtime_id: "claude-code".to_string(),
+            },
+            intent: "cargo test".to_string(),
+            cwd: "/tmp/project".to_string(),
+            repo_root: None,
+            worktree: None,
+            branch: Some("main".to_string()),
+            started_at: at,
+            ended_at: at,
+            exit_code: Some(0),
+            outcome: Outcome::Ok,
+            gate: Gate::EnforcedAllow,
+            thread_id: None,
+            block_id: None,
+            cost_json: None,
+            task_id: None,
+            spec_hash: None,
+        }
+        .caused_by(
+            Some(tervin_core::TaskId::from_external("task_7f")),
+            Some("c0ffee".to_string()),
+        )
+        .expect("neither is empty");
+        SealedRun {
+            run,
+            seq: 1,
+            prev_hash: block_engine::run::GENESIS.to_string(),
+            hash: "a".repeat(64),
+        }
+    }
+
+    #[test]
+    fn which_task_and_which_spec_caused_a_run_do_not_leave_this_machine() {
+        // The ruling written at `run_row`, held by a test rather than by the comment
+        // alone. Both fields are on the struct and reach the window for free through
+        // `#[serde(flatten)]`; a reader outside gets a field only when somebody adds it
+        // to this builder, and these two are not added. The row is built field by field
+        // for exactly this reason, so a new field on `Run` cannot arrive here by itself.
+        let row = run_row(&sealed());
+        for withheld in ["task_id", "spec_hash"] {
+            assert!(
+                row.get(withheld).is_none(),
+                "{withheld} left the machine: {row}"
+            );
+        }
+        // The fields that are served, so this is not a test that would pass against an
+        // empty object.
+        assert_eq!(row["intent"], json!("cargo test"));
+        assert_eq!(row["was_enforceable"], json!(true));
+    }
 }

@@ -1,417 +1,245 @@
 /**
- * No text in the interface is drawn below 10.5px.
+ * No text in the interface is drawn below 12px, except the sites named here.
  *
- * The design system lost an argument with itself and the implementation took the
- * losing side. `docs/DESIGN.md` sets 10.5px as the smallest size anywhere, then
- * specified a 10px event tag four screens later, and `--text-tag` shipped at 10px
- * for the whole life of the token. Underneath that, three sizes had gone in inline
- * without passing through the scale at all: a 9px disclosure triangle in the file
- * tree, a 10px `remote` badge on a pane header, a 10px theme caption in Settings.
- * A number written straight into a `style` prop is read by no stylesheet and
- * reviewed against no scale.
+ * Spec 048's brief sets 12px as the smallest type the interface draws. The old system's
+ * floor was 10.5px, and phase 8 deleted that system without moving a pixel, so a handful of
+ * sizes it drew at 10.5 and 11.5 are still on screen: the key caps, the section label and
+ * the metadata line in `design/tervin/app.css`, and the same two sizes written inline in
+ * `App.tsx` and `components/TerminalPane.tsx`. Each is listed below by where it is written,
+ * and the list may only shrink: a new site under the floor fails, and so does an entry
+ * that no longer matches anything, because a stale exemption covers whatever takes its
+ * shape next.
  *
- * This is a failure with no mechanical symptom. Sub-floor text renders, lays out,
- * and passes every other test in this suite; the only consequence is that the
- * smallest type in the product is smaller than the smallest type the product
- * permits, which nobody sees on the display it was written on and everybody sees on
- * a laptop in daylight. Like `tokens.test.ts` and `components/reachable.test.ts`,
- * this is the test for the class rather than for the three instances.
- *
- * Static, because that is where the evidence is. jsdom performs no layout and
- * resolves no `var()`, so a mounted component cannot be asked what size it renders
- * at — and two of the three call sites above live in components
- * `surfaces.dom.test.tsx` never mounts, so for those a source scan is the only proof
- * available. What a source scan can establish is that no number below the floor is
- * written anywhere, which is the whole of the claim.
- *
- * What a green run here does not mean: that a size above the floor is the right
- * size, or anything whatsoever about the terminal, whose size belongs to the user
- * and is exempted below by name.
- *
- * "That the WebView draws what it parsed" was on that list until spec 23.7.3 and is
- * not any more. `tests/e2e/appearance.e2e.ts`'s
- * `no_text_in_the_chrome_renders_below_the_floor` walks every element under `#root`
- * in the real window — bare and with each of three overlays open, under both
- * chromes — and reads `font-size` as the browser computed it, which catches a size
- * arriving through a `var()` this file cannot resolve. It exempts the terminal by
- * element rather than by source line; the two exemptions are the same decision
- * written for the two things each file can see.
+ * A source scan, because that is where the evidence is. jsdom performs no layout and
+ * resolves no `var()`, so a mounted component cannot be asked what size it renders at.
+ * What is read: every `font-size` and `font` shorthand in every stylesheet under `ui/src`,
+ * every `fontSize` written from TypeScript, and every arbitrary `text-[…]` size in a class
+ * string. What a green run does not mean: that a size above the floor is the right size,
+ * or anything about the terminal, whose size belongs to the user and is exempted by name.
+ * `tests/e2e/appearance.e2e.ts` reads the computed size in the real window.
  */
 
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const DESIGN = new URL("./", import.meta.url).pathname;
-const SRC = join(DESIGN, "..");
-const REPO = join(SRC, "..", "..");
+const SRC = join(new URL("./", import.meta.url).pathname, "..");
 
-/** docs/DESIGN.md line 67. Asserted against the document itself further down. */
-const FLOOR = 10.5;
+/** The brief's floor, in pixels. */
+const FLOOR = 12;
 
 /**
- * Font sizes in `ui/src` that set the terminal's type rather than Tervin's chrome.
+ * Every site drawn under the floor today, and how many times each is written.
  *
- * The floor is a claim about the interface Tervin draws, and the terminal is not it.
- * Settings owns `appearance.fontSize`, App.tsx pushes that into `--font-mono-size`
- * and TerminalPane pushes it into xterm's own options, and the range the user is
- * offered runs from 9. Clamping their choice up to the chrome floor would be Tervin
- * overriding a setting somebody made deliberately — 9px terminal text is a
- * preference, not a design defect — so these are exempted rather than raised.
+ * Keyed by the file and the selector (CSS) or the source line (TypeScript), not by line
+ * number, so inserting code above one does not turn this red and rewriting one does. The
+ * count is there because several inline sites are the same text: a fourth copy of
+ * `fontSize: "11.5px",` in `App.tsx` is a new site, not one of the three.
+ */
+const BELOW_FLOOR = new Map<string, number>([
+  // The page's element rules, carried from the old sheet at the sizes they drew.
+  ["design/tervin/app.css kbd { 10.5px }", 1],
+  ["design/tervin/app.css .label { 10.5px }", 1],
+  ["design/tervin/app.css .meta { 11.5px }", 1],
+  ["design/tervin/app.css .btn-xs { 11.5px }", 1],
+  ["design/tervin/app.css .well-mark { 11.5px }", 1],
+  // The tab strip, the pane header's readouts and the tab marker, inline in `App.tsx`.
+  ['App.tsx: fontSize: "11.5px",', 3],
+  ['App.tsx: fontSize: "10.5px",', 2],
+  ['App.tsx: style={{ flex: "none", fontSize: "10.5px" }}', 1],
+  // Two bars on the well's edge, inline in `TerminalPane.tsx`.
+  ['components/TerminalPane.tsx: fontSize: "11.5px",', 2],
+]);
+
+/**
+ * Font sizes that set the terminal's type rather than Tervin's chrome, by file and value.
  *
- * Keyed by the source line and not by line number: inserting code above one of these
- * must not turn this red, and rewriting one must. Every entry is required to match
- * something, asserted below, because an exemption that has stopped matching silently
- * covers whatever moves in underneath it.
+ * The floor is a claim about the interface Tervin draws, and the terminal is not it. The
+ * user picks its size from 9 up; clamping that to the chrome's floor would override a
+ * setting somebody made on purpose. Keyed by the value expression rather than the line,
+ * because each is an expression this scan cannot evaluate and the expression is what says
+ * it is the terminal's.
  */
 const TERMINAL_TEXT = new Set([
-  // The three keyboard actions on the terminal size: larger, smaller, reset to the
-  // default. 9 is the bottom of the range the user is allowed, written here rather
-  // than derived from FLOOR precisely because the two numbers are unrelated.
-  "App.tsx — s.setAppearance({ fontSize: Math.min(s.appearance.fontSize + 1, 32) });",
-  "App.tsx — s.setAppearance({ fontSize: Math.max(s.appearance.fontSize - 1, 9) });",
-  "App.tsx — s.setAppearance({ fontSize: 13 });",
-  // Copied from one pane to its duplicate, along with the rest of what makes that
-  // pane what it is. Still the terminal's own size, one pane over.
-  "App.tsx — fontSize: source.fontSize,",
-  // Session restore clearing the default profile's override off a restored pane before
-  // that pane's own profile is applied over the top. An absent size is not a size: it
-  // is what `paneAppearance` reads as "follow the workspace".
-  "App.tsx — fontSize: undefined,",
-  // The Settings slider that writes the value, and the live sample drawn beside it,
-  // which has to render at the size being chosen or it is not a sample.
-  "components/SettingsPanel.tsx — onChange={(e) => s.setAppearance({ fontSize: Number(e.target.value) })}",
-  "components/SettingsPanel.tsx — fontSize: a.fontSize,",
-  // xterm's own option, at construction and on every appearance change. This one is
-  // not CSS at all: it is the cell metric the renderer measures the grid from. Both
-  // now read a resolved pair rather than the record, because a terminal profile can
-  // override the size on one pane; the value is still the terminal's own.
-  "components/TerminalPane.tsx — fontSize: fontRef.current.fontSize,",
-  "components/TerminalPane.tsx — term.options.fontSize = pane.fontSize;",
-  // The subscription that resolves it, and the parameter it arrives on. Neither is a
-  // size: one is a selector and one is a type annotation.
-  "components/TerminalPane.tsx — const fontSize = useWorkspace(",
-  "components/TerminalPane.tsx — pane: { paletteId: string; chromeId: string; fontFamily: string; fontSize: number },",
-  // The field on the Appearance record and its default. `fontSize: number;` is a
-  // type annotation rather than a size, and is listed for the same reason as the
-  // rest: this scan reads the shape, not the meaning, so the exemption has to say
-  // which of the two it is.
-  "lib/store.ts — fontSize: number;",
-  "lib/store.ts — fontSize: 13,",
-  // Where a terminal profile's size override is merged and where it is copied onto a
-  // pane. Both are the terminal's size taking a second route, and the range a profile
-  // may ask for is the one the slider offers — `FONT_SIZE_RANGE` in
-  // `session-manager`, which is what refuses anything outside it.
-  "lib/store.ts — ): { paletteId: string; chromeId: string; fontFamily: string; fontSize: number } {",
-  "lib/store.ts — fontSize: pane?.fontSize ?? appearance.fontSize,",
-  "lib/store.ts — ...(profile.font_size ? { fontSize: profile.font_size } : {}),",
-  // The profile editor in Settings. Every one of these is the *string* a form holds
-  // while a size is being typed, including the empty string that means "leave it to
-  // the workspace" — none of them is a size this file could measure.
-  "components/SettingsPanel.tsx — fontSize: string;",
-  'components/SettingsPanel.tsx — fontSize: "",',
-  'components/SettingsPanel.tsx — fontSize: profile.font_size ? String(profile.font_size) : "",',
-  "components/SettingsPanel.tsx — onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}",
-  // First run carrying VS Code's editor size onto the terminal. It goes into
-  // `appearance.fontSize` through `setAppearance`, so it is the terminal's size taking
-  // a third route in — and the value is someone's own editor setting rather than a
-  // number this repository chose. The second line is a presence test, not a size.
-  "components/Onboarding.tsx — if (vscode.font_size !== undefined) patch.fontSize = vscode.font_size;",
-  "components/Onboarding.tsx — if (patch.fontFamily === undefined && patch.fontSize === undefined) return null;",
+  // The keyboard's larger and smaller, which the scan reads up to the comma.
+  "App.tsx: Math.min(s.appearance.fontSize + 1",
+  "App.tsx: Math.max(s.appearance.fontSize - 1",
+  // A duplicated pane takes its source's size; session restore clears a profile override.
+  "App.tsx: source.fontSize",
+  "App.tsx: undefined",
+  // xterm's own cell metric, and the subscription and parameter that carry it.
+  "components/TerminalPane.tsx: fontRef.current.fontSize",
+  "components/TerminalPane.tsx: pane.fontSize",
+  "components/TerminalPane.tsx: useWorkspace(",
+  // The Appearance record's field and the resolved pair's, as type annotations.
+  "components/TerminalPane.tsx: number",
+  "lib/store.ts: number",
+  // A pane's resolved size and a profile's override.
+  "lib/store.ts: pane?.fontSize ?? appearance.fontSize",
+  "lib/store.ts: profile.font_size",
+  // Settings' slider and its sample, and the profile form's string while a size is typed.
+  "surfaces/settings/appearance.tsx: a.fontSize",
+  "surfaces/settings/appearance.tsx: Number(e.target.value)",
+  "surfaces/settings/useSettings.ts: string",
+  'surfaces/settings/useSettings.ts: ""',
+  'surfaces/settings/useSettings.ts: profile.font_size ? String(profile.font_size) : ""',
 ]);
 
-/**
- * Custom properties read as a font size that no stylesheet defines, with the reason
- * each is a size this file must not judge.
- *
- * `tokens.test.ts` already proves every name resolves to something; this is the
- * narrower question of what the something is. A property written from TypeScript
- * carries a value no static scan can see, so the choice is between exempting it by
- * name with a reason and having the scan quietly skip it.
- */
-const RUNTIME_SIZES = new Map([
-  [
-    "--font-mono-size",
-    "the terminal's size, written by App.tsx:92 from appearance.fontSize — the same " +
-      "user setting the exemptions above cover, reaching CSS by a second route",
-  ],
-]);
+/** The terminal's size reaching CSS by a second route, written by `App.tsx` at run time. */
+const RUNTIME_SIZES = new Set(["var(--font-mono-size)"]);
 
-/** A `font-size` declaration, value captured up to the terminator. */
-const CSS_SIZE = /font-size\s*:\s*([^;}]+)/g;
+/** Values that name no size of their own. */
+const NOT_A_SIZE = new Set(["inherit"]);
 
-/**
- * A font size written from TypeScript, as an inline style or as an xterm option.
- *
- * The value is captured up to the first comma, semicolon, newline or closing brace,
- * which truncates an expression containing a comma — `Math.max(…, 9)` arrives here
- * as `Math.max(…`. That is deliberate: a truncated expression is not a number, so it
- * lands in the unresolved report and gets accounted for by a person, which is the
- * right outcome for an expression too complicated for a regex to evaluate.
- */
-const TS_SIZE = /fontSize\s*[:=]\s*([^,;\n}]+)/g;
-
-/** `12`, `"12px"`, `10.5`, `"10.5px"`. */
-const NUMBER = /^"?(\d+(?:\.\d+)?)(?:px)?"?$/;
-
-/** `var(--text-chip)`, quoted or not. */
-const TOKEN = /^"?var\(\s*(--[A-Za-z0-9_-]+)\s*\)"?$/;
-
-/** A `:root` custom property declaration, with its value. */
-const CSS_DECLARATION = /^[ \t]*(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);/gm;
-
-/**
- * Comments blanked instead of removed, so every line number this file reports still
- * points at the line the reader will open.
- *
- * Done for CSS and not for TypeScript, and the asymmetry is on purpose. A CSS
- * comment quoting a declaration is normal in `base.css`, where nearly every token
- * carries a paragraph. A TypeScript comment containing `fontSize:` would be read as
- * a call site and fail this test — a false alarm, but a loud one whose fix is to
- * reword a sentence. Stripping `//` comments to avoid it would mean cutting at a
- * `//` inside a string literal, and a URL in the wrong place would take a real call
- * site out of the scan with nothing to show for it. Loud beats silent.
- */
-function withoutComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, " "));
-}
-
-const BASE_CSS = withoutComments(readFileSync(join(DESIGN, "base.css"), "utf8"));
-
-function lineOf(text: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index; i += 1) if (text[i] === "\n") line += 1;
-  return line;
-}
-
-interface Declaration {
-  value: string;
+interface Occurrence {
+  /** Path relative to `ui/src`. */
+  file: string;
   line: number;
+  /** The size expression as written. */
+  raw: string;
+  /** What a below-floor exemption is keyed by. */
+  key: string;
 }
 
-/** Every custom property `base.css` declares, in declaration order. */
-function baseDeclarations(): Map<string, Declaration> {
-  const out = new Map<string, Declaration>();
-  for (const match of BASE_CSS.matchAll(CSS_DECLARATION)) {
-    out.set(match[1]!, { value: match[2]!.trim(), line: lineOf(BASE_CSS, match.index) });
-  }
-  return out;
-}
-
-const DECLARED = baseDeclarations();
-
-/**
- * The pixel value a token holds, following aliases.
- *
- * `--text-tag` is `var(--text-chip)` is `10.5px`, and the scale is written that way
- * on purpose — two literals holding one value drift apart, which is the drift this
- * file exists because of. Returns null for anything that is not a length: a stack, a
- * colour, or a chain ending at a property written from TypeScript.
- */
-function resolvePx(value: string, depth = 0): number | null {
-  if (depth > 8) return null;
-  const trimmed = value.trim();
-  const literal = NUMBER.exec(trimmed);
-  if (literal) return Number(literal[1]);
-  const alias = TOKEN.exec(trimmed);
-  if (!alias) return null;
-  const next = DECLARED.get(alias[1]!);
-  return next ? resolvePx(next.value, depth + 1) : null;
-}
-
-/** Every source file that can carry a font size. */
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) walk(path, out);
-    else if (/\.(tsx?|css)$/.test(entry.name) && !entry.name.includes(".test.")) {
+    else if (/\.(tsx?|css)$/.test(entry.name) && !/\.test\.|\.testkit\./.test(entry.name)) {
       out.push(path);
     }
   }
   return out;
 }
 
-interface Occurrence {
-  /** Path relative to `ui/src`. */
-  file: string;
-  line: number;
-  /** The captured value expression, trimmed. */
-  raw: string;
-  /** The whole source line, trimmed — the key the exemptions are written against. */
-  source: string;
+/** Comments blanked rather than removed, so line numbers still point at the real line. */
+function blank(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, " "));
 }
 
-function occurrences(): { sizes: Occurrence[]; fileCount: number } {
-  const sizes: Occurrence[] = [];
-  const files = walk(SRC);
+const lineOf = (text: string, index: number) => text.slice(0, index).split("\n").length;
 
-  for (const file of files) {
-    const isCss = file.endsWith(".css");
-    const text = isCss ? withoutComments(readFileSync(file, "utf8")) : readFileSync(file, "utf8");
-    const lines = text.split("\n");
-    const short = file.slice(SRC.length + 1);
+/** The selector of the rule a declaration at `index` sits in. */
+function selectorAt(css: string, index: number): string {
+  const open = css.lastIndexOf("{", index);
+  const before = css.slice(0, open);
+  const start = Math.max(before.lastIndexOf("}"), before.lastIndexOf("{"), before.lastIndexOf(";"));
+  return before.slice(start + 1).trim().replace(/\s+/g, " ");
+}
 
-    for (const match of text.matchAll(isCss ? CSS_SIZE : TS_SIZE)) {
-      const line = lineOf(text, match.index);
-      sizes.push({
-        file: short,
-        line,
-        raw: match[1]!.trim(),
-        source: lines[line - 1]!.trim(),
-      });
+/**
+ * Every size a file declares.
+ *
+ * CSS: `font-size: X` and the size inside a `font:` shorthand. TypeScript: `fontSize: X` or
+ * `fontSize = X`, captured to the first comma, semicolon, newline or brace, so an
+ * expression with a comma in it arrives truncated, is not a number, and has to be named
+ * by a person. Class strings: `text-[Npx]` and `text-[Nrem]`.
+ */
+function scan(file: string, source: string): Occurrence[] {
+  const out: Occurrence[] = [];
+  if (file.endsWith(".css")) {
+    const css = blank(source);
+    for (const m of css.matchAll(/(?:^|[\s;{])(font-size|font)\s*:\s*([^;}]+)/g)) {
+      const value = m[2]!.trim();
+      const raw = m[1] === "font" ? (/[\d.]+px/.exec(value)?.[0] ?? value) : value;
+      const at = m.index! + m[0].indexOf(m[1]!);
+      out.push({ file, line: lineOf(css, at), raw, key: `${file} ${selectorAt(css, at)} { ${raw} }` });
     }
+    return out;
   }
-
-  return { sizes, fileCount: files.length };
+  const lines = source.split("\n");
+  for (const m of source.matchAll(/fontSize\s*[:=]\s*([^,;\n}]+)/g)) {
+    const line = lineOf(source, m.index!);
+    out.push({ file, line, raw: m[1]!.trim(), key: `${file}: ${lines[line - 1]!.trim()}` });
+  }
+  for (const m of source.matchAll(/\btext-\[([\d.]+(?:px|rem))\]/g)) {
+    const line = lineOf(source, m.index!);
+    out.push({ file, line, raw: m[1]!, key: `${file}: ${m[0]}` });
+  }
+  return out;
 }
 
-const { sizes, fileCount } = occurrences();
-
-/** An occurrence the exemption list covers, and which entry covered it. */
-function exemption(size: Occurrence): string {
-  return `${size.file} — ${size.source}`;
+/** A literal size in pixels, or null for anything that is not one. */
+function px(raw: string): number | null {
+  const m = /^["']?([\d.]+)(px|rem)?["']?$/.exec(raw);
+  if (!m) return null;
+  return Number(m[1]) * (m[2] === "rem" ? 16 : 1);
 }
 
-const CHROME = sizes.filter((size) => !TERMINAL_TEXT.has(exemption(size)));
+const FILES = walk(SRC);
+const SIZES = FILES.flatMap((path) => {
+  const file = path.slice(SRC.length + 1);
+  return scan(file, readFileSync(path, "utf8"));
+});
 
-describe("the 10.5px type floor", () => {
-  it("draws no interface text below it", () => {
-    const below: string[] = [];
+/** The sites under the floor, counted by their exemption key. */
+function belowFloor(sizes: Occurrence[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const size of sizes) {
+    const value = px(size.raw);
+    if (value !== null && value < FLOOR) out.set(size.key, (out.get(size.key) ?? 0) + 1);
+  }
+  return out;
+}
 
-    // Call sites carrying a literal. A call site reading a token is not measured
-    // here — the token is measured once, below, where the value is actually
-    // written. Checking both would report every reader of a bad token as its own
-    // violation and bury the one line that has to change.
-    for (const size of CHROME) {
-      const literal = NUMBER.exec(size.raw);
-      if (literal && Number(literal[1]) < FLOOR) {
-        below.push(`${size.file}:${size.line} — ${literal[1]}px`);
-      }
-    }
+/** Sizes that are neither a number nor accounted for by name. */
+function unresolved(sizes: Occurrence[]): string[] {
+  return sizes
+    .filter((size) => px(size.raw) === null)
+    .filter((size) => !NOT_A_SIZE.has(size.raw) && !RUNTIME_SIZES.has(size.raw.replace(/"/g, "")))
+    .filter((size) => !TERMINAL_TEXT.has(`${size.file}: ${size.raw}`))
+    .map((size) => `${size.file}:${size.line} ${size.raw}`);
+}
 
-    // The scale itself. Every rung, whether or not anything reads it today: a rung
-    // below the floor is a violation waiting for its first call site, and
-    // `--text-tag` sat at 10px through four surfaces being built against it.
-    for (const [name, declaration] of DECLARED) {
-      if (!name.startsWith("--text-")) continue;
-      const px = resolvePx(declaration.value);
-      if (px !== null && px < FLOOR) {
-        below.push(`design/base.css:${declaration.line} — ${name}: ${px}px`);
-      }
-    }
-
+describe("the 12px type floor", () => {
+  it("draws_no_text_below_it_but_the_sites_named_as_kept", () => {
+    const found = belowFloor(SIZES);
+    const unnamed = [...found].filter(([key, n]) => BELOW_FLOOR.get(key) !== n);
     expect(
-      below.sort(),
-      `Text below the ${FLOOR}px floor docs/DESIGN.md sets. Nothing breaks — it ` +
-        `renders and lays out — which is why this needs a test rather than an eye: ` +
-        `the smallest type in the product ends up smaller than the smallest type ` +
-        `the product allows. Use a --text-* token; if the size is the terminal's ` +
-        `rather than the interface's, exempt it in TERMINAL_TEXT with the reason.`,
+      unnamed.map(([key, n]) => `${key} x${n}`),
+      `Text below the ${FLOOR}px floor the brief sets, at a site not in BELOW_FLOOR or more ` +
+        `times than it says. Nothing breaks, which is why this needs a test: draw it at ` +
+        `12px or larger. BELOW_FLOOR is the old system's sizes kept so the screens did not ` +
+        `move, and it does not take new members.`,
     ).toEqual([]);
   });
 
-  it("resolves every font size it finds, or has it named as the terminal's", () => {
-    // The blind spot this closes: a size written as an expression cannot be compared
-    // to anything, so without this it would pass the assertion above by being
-    // invisible to it. Same shape as the interpolated-token report in tokens.test.ts
-    // — a list a person has to edit rather than a check that quietly skips.
-    const unresolved = CHROME.filter((size) => {
-      if (NUMBER.test(size.raw)) return false;
-      const token = TOKEN.exec(size.raw);
-      if (!token) return true;
-      // A token with a value in base.css is measured by the assertion above. One
-      // without has to be a runtime property, named with its reason.
-      return !DECLARED.has(token[1]!) && !RUNTIME_SIZES.has(token[1]!);
-    }).map((size) => `${size.file}:${size.line} — ${size.raw}`);
-
+  it("keeps_no_exemption_that_has_stopped_matching", () => {
+    const found = belowFloor(SIZES);
+    const sizes = new Set(SIZES.map((size) => `${size.file}: ${size.raw}`));
     expect(
-      unresolved.sort(),
-      `A font size this scan cannot evaluate. It is not measured against the floor ` +
-        `by anything, so it has to be resolved by a person: point it at a --text-* ` +
-        `token, or add it to TERMINAL_TEXT or RUNTIME_SIZES with the reason it is ` +
-        `not interface text.`,
+      [
+        ...[...BELOW_FLOOR.keys()].filter((key) => !found.has(key)),
+        ...[...TERMINAL_TEXT].filter((entry) => !sizes.has(entry)),
+      ],
+      `An exemption matches nothing in ui/src. Delete it: a stale entry covers the next ` +
+        `thing to take its shape.`,
     ).toEqual([]);
   });
 
-  it("keeps no exemption that has stopped matching a line of source", () => {
-    // An exemption outlives the line it was written for — the call site moves, or is
-    // rewritten, or goes away — and then it covers whatever takes that shape next.
-    // This is what stops the two lists above from becoming a place to put things.
-    const matched = new Set(sizes.map(exemption));
-    const stale = [...TERMINAL_TEXT].filter((entry) => !matched.has(entry));
-
-    const readTokens = new Set(
-      sizes.flatMap((size) => {
-        const token = TOKEN.exec(size.raw);
-        return token ? [token[1]!] : [];
-      }),
-    );
-    const unusedRuntime = [...RUNTIME_SIZES.keys()].filter((name) => !readTokens.has(name));
-
-    expect(
-      stale,
-      `An entry in TERMINAL_TEXT matches no line in ui/src. Either the line was ` +
-        `rewritten, in which case update the entry, or the terminal stopped setting ` +
-        `its size there, in which case delete it — a stale exemption covers the next ` +
-        `thing to take that shape.`,
-    ).toEqual([]);
-    expect(
-      unusedRuntime,
-      `A property in RUNTIME_SIZES is read as a font size by nothing. It was ` +
-        `exempted from the floor because no stylesheet holds its value; with no ` +
-        `reader, the exemption is only a hole.`,
-    ).toEqual([]);
+  it("resolves_every_size_it_finds_or_has_it_named_as_the_terminals", () => {
+    // A size written as an expression is invisible to the comparison above, so it has to
+    // be accounted for by a person rather than quietly skipped.
+    expect(unresolved(SIZES)).toEqual([]);
   });
 
-  it("holds the floor docs/DESIGN.md publishes, and finds none contradicting it", () => {
-    // The floor is the document's, not this file's, so the constant is checked
-    // against the sentence that sets it. The contradiction this slice removed was a
-    // component paragraph specifying 10px in a document whose type section forbids
-    // it, and the token following the paragraph rather than the rule.
-    const design = readFileSync(join(REPO, "docs", "DESIGN.md"), "utf8");
-
-    const stated = /Never below ([\d.]+)px anywhere/.exec(design);
-    expect(stated, "docs/DESIGN.md no longer states a type floor").not.toBeNull();
-    expect(
-      Number(stated![1]),
-      `The floor in docs/DESIGN.md and the floor this file enforces have diverged. ` +
-        `The document is the authority; move FLOOR to match it, and expect call ` +
-        `sites to fail.`,
-    ).toBe(FLOOR);
-
-    // The published scale.
-    const rungs = [...design.matchAll(/^\| ([\d.]+)px \|/gm)].map(([, px]) => Number(px));
-    expect(rungs.length, "the type scale table in docs/DESIGN.md is unreadable")
-      .toBeGreaterThan(6);
-    expect(rungs.filter((px) => px < FLOOR)).toEqual([]);
-
-    // Sizes stated outside the table, in the component descriptions. Only a size
-    // written next to its casing or its typeface is matched — "10.5px uppercase
-    // monospace", "12.5px mono" — because a bare `9px` in that half of the document
-    // is as likely to be padding as type, and a scan that cannot tell them apart
-    // would have to be loosened until it caught nothing. So this covers the shape
-    // the contradiction was written in, and a bare size in a component paragraph
-    // stays a reading job.
-    const qualified = [...design.matchAll(/([\d.]+)px\s+(?:uppercase|monospace|mono\b|bold|italic)/g)]
-      .map(([whole, px]) => ({ whole, px: Number(px) }))
-      .filter((size) => size.px < FLOOR);
-
-    expect(rungs.length + qualified.length, "the component sizes are unreadable")
-      .toBeGreaterThan(6);
-    expect(
-      qualified.map((size) => size.whole),
-      `docs/DESIGN.md specifies type below the floor it sets in the same document. ` +
-        `That contradiction is how --text-tag came to ship at 10px: the token ` +
-        `followed the component paragraph rather than the rule.`,
-    ).toEqual([]);
+  it("fails_on_a_file_written_to_break_it", () => {
+    const broken = [
+      ...scan("x.css", ".a { font-size: 11px; } .b { font: 600 10px var(--font-sans); }"),
+      ...scan("x.tsx", `<i style={{ fontSize: "11px" }} className="text-[0.6rem]" />\n<b style={{ fontSize: big ? 14 : 9 }} />`),
+    ];
+    expect([...belowFloor(broken).keys()]).toEqual([
+      "x.css .a { 11px }",
+      "x.css .b { 10px }",
+      'x.tsx: <i style={{ fontSize: "11px" }} className="text-[0.6rem]" />',
+      "x.tsx: text-[0.6rem]",
+    ]);
+    expect(unresolved(broken)).toEqual(["x.tsx:2 big ? 14 : 9"]);
   });
 
-  it("scans enough of the interface that a broken walk cannot pass silently", () => {
-    // Without this, a path mistake makes every assertion above compare two empty
-    // lists and the file reports success while reading nothing at all.
-    expect(fileCount).toBeGreaterThan(20);
-    expect(sizes.length).toBeGreaterThan(40);
-    expect([...DECLARED.keys()].filter((name) => name.startsWith("--text-")).length)
-      .toBeGreaterThan(8);
+  it("scans_enough_of_the_interface_that_a_broken_walk_cannot_pass", () => {
+    expect(FILES.length).toBeGreaterThan(100);
+    expect(SIZES.filter((size) => size.file.endsWith(".css")).length).toBeGreaterThan(10);
+    expect(SIZES.length).toBeGreaterThan(50);
   });
 });

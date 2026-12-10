@@ -22,7 +22,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_BINDINGS } from "../../ui/src/lib/keymap";
 import {
   DEFAULT_COLOUR_THRESHOLD,
   compare,
@@ -40,14 +41,17 @@ import {
   BASELINE_WIDTHS,
   IGNORED_REGIONS,
   NEVER_IN_A_BASELINE,
+  SURFACES_THE_PICTURES_ARE_TAKEN_ON,
   WIDEST_WIDTH_THE_DESIGN_PASS_NAMES,
   baselineFiles,
+  clearRendererState,
   describeWidthAttempt,
   ignoredRegionsFor,
   macosMajor,
   observedConditions,
   rectWithin,
   refuseUnlessComparable,
+  surfaceRoute,
   verifyAgainstBaseline,
   visualArtefactFiles,
   whyTheWindowIsNotThatSize,
@@ -94,7 +98,7 @@ const SURFACE_ONE_LEVEL_UP = [24, 26, 25, 255];
 
 /** The conditions this file's frames are taken under, as a machine would report them. */
 const CONDITIONS: CaptureConditions = {
-  chrome: "graphite",
+  theme: "dark",
   cssWidth: 1440,
   cssHeight: 900,
   scaleFactor: 2,
@@ -104,8 +108,16 @@ const CONDITIONS: CaptureConditions = {
 /** Where the surface sat in the frame. Arbitrary, but consistent across a comparison. */
 const CROP: DeviceRect = { x: 0, y: 0, width: 24, height: 16 };
 
+const scratch: string[] = [];
+
+afterEach(() => {
+  while (scratch.length > 0) fs.rmSync(scratch.pop()!, { recursive: true, force: true });
+});
+
+/** Removed after the case that asked for it, so runs do not pile up in `$TMPDIR` (#400). */
 function tempRoots(name: string): { baselineRoot: string; artefactRoot: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tervin-visual-${name}-`));
+  scratch.push(dir);
   return {
     baselineRoot: path.join(dir, "baselines"),
     artefactRoot: path.join(dir, "artifacts"),
@@ -119,8 +131,8 @@ function commitBaseline(
   image: Image,
   record: BaselineRecord,
 ): { png: string; json: string } {
-  const { chrome, cssWidth } = record.conditions;
-  const files = baselineFiles(chrome, name, cssWidth, baselineRoot);
+  const { theme, cssWidth } = record.conditions;
+  const files = baselineFiles(theme, name, cssWidth, baselineRoot);
   fs.mkdirSync(path.dirname(files.png), { recursive: true });
   fs.writeFileSync(files.png, encode(image));
   fs.writeFileSync(files.json, `${JSON.stringify(record, null, 2)}\n`);
@@ -138,10 +150,10 @@ describe("A frame decided against the picture committed for it", () => {
   it("reports_no_differing_pixel_when_it_reproduces_its_baseline", () => {
     const { baselineRoot, artefactRoot } = tempRoots("match");
     const frame = solid(24, 16, SURFACE);
-    commitBaseline(baselineRoot, "top-bar", frame, { conditions: CONDITIONS, crop: CROP });
+    commitBaseline(baselineRoot, "sidebar", frame, { conditions: CONDITIONS, crop: CROP });
 
     const verdict = verifyAgainstBaseline(
-      request({ name: "top-bar", image: solid(24, 16, SURFACE), baselineRoot, artefactRoot }),
+      request({ name: "sidebar", image: solid(24, 16, SURFACE), baselineRoot, artefactRoot }),
     );
 
     expect(verdict.outcome).toBe("matched");
@@ -156,7 +168,7 @@ describe("A frame decided against the picture committed for it", () => {
     const { baselineRoot, artefactRoot } = tempRoots("one-level");
     const before = solid(24, 16, SURFACE);
     const after = solid(24, 16, SURFACE_ONE_LEVEL_UP);
-    commitBaseline(baselineRoot, "status-rail", before, { conditions: CONDITIONS, crop: CROP });
+    commitBaseline(baselineRoot, "pane-header", before, { conditions: CONDITIONS, crop: CROP });
 
     // The claim `BASELINE_COLOUR_THRESHOLD`'s paragraph makes about what it buys, and
     // the cost `image.ts` states for its own default, asserted against each other on
@@ -167,7 +179,7 @@ describe("A frame decided against the picture committed for it", () => {
     );
 
     const verdict = verifyAgainstBaseline(
-      request({ name: "status-rail", image: after, baselineRoot, artefactRoot }),
+      request({ name: "pane-header", image: after, baselineRoot, artefactRoot }),
     );
 
     expect(verdict.outcome).toBe("differed");
@@ -189,7 +201,7 @@ describe("A frame decided against the picture committed for it", () => {
     expect(verdict.message).toContain("6 of 384 comparable pixels differ");
     // The exit criterion §23.7.4 states: the artefact names the surface. Asserted on the
     // path rather than on the message, because the path is what an `ls` shows.
-    const expected = visualArtefactFiles("graphite", "key-reference", 1440, artefactRoot);
+    const expected = visualArtefactFiles("dark", "key-reference", 1440, artefactRoot);
     expect(verdict.artefacts).toEqual([expected.diff, expected.actual, expected.baseline]);
     for (const file of verdict.artefacts) {
       expect(verdict.message).toContain(file);
@@ -231,24 +243,24 @@ describe("A frame decided against the picture committed for it", () => {
     const { baselineRoot, artefactRoot } = tempRoots("absent");
 
     const verdict = verifyAgainstBaseline(
-      request({ name: "top-bar", image: solid(24, 16, SURFACE), baselineRoot, artefactRoot }),
+      request({ name: "sidebar", image: solid(24, 16, SURFACE), baselineRoot, artefactRoot }),
     );
 
     // Not "matched", and not a skip. This is the whole of the guard: a baseline lane
     // whose pictures were never committed would otherwise be green on every machine.
     expect(verdict.outcome).toBe("absent");
     expect(verdict.message).toContain(BASELINE_UPDATE_ENV);
-    expect(verdict.message).toContain(baselineFiles("graphite", "top-bar", 1440, baselineRoot).png);
+    expect(verdict.message).toContain(baselineFiles("dark", "sidebar", 1440, baselineRoot).png);
   });
 
   it("fails_when_the_picture_is_there_and_the_conditions_beside_it_are_not", () => {
     const { baselineRoot, artefactRoot } = tempRoots("orphan");
-    const files = baselineFiles("graphite", "top-bar", 1440, baselineRoot);
+    const files = baselineFiles("dark", "sidebar", 1440, baselineRoot);
     fs.mkdirSync(path.dirname(files.png), { recursive: true });
     fs.writeFileSync(files.png, encode(solid(24, 16, SURFACE)));
 
     const verdict = verifyAgainstBaseline(
-      request({ name: "top-bar", image: solid(24, 16, SURFACE), baselineRoot, artefactRoot }),
+      request({ name: "sidebar", image: solid(24, 16, SURFACE), baselineRoot, artefactRoot }),
     );
 
     // A picture with no conditions beside it cannot be compared safely: a frame does not
@@ -258,14 +270,14 @@ describe("A frame decided against the picture committed for it", () => {
 
   it("says_the_surface_changed_size_instead_of_reporting_a_comparison_it_could_not_make", () => {
     const { baselineRoot, artefactRoot } = tempRoots("resized");
-    commitBaseline(baselineRoot, "status-rail", solid(24, 16, SURFACE), {
+    commitBaseline(baselineRoot, "pane-header", solid(24, 16, SURFACE), {
       conditions: CONDITIONS,
       crop: CROP,
     });
 
     const verdict = verifyAgainstBaseline(
       request({
-        name: "status-rail",
+        name: "pane-header",
         image: solid(24, 20, SURFACE),
         crop: { x: 0, y: 0, width: 24, height: 20 },
         baselineRoot,
@@ -277,7 +289,7 @@ describe("A frame decided against the picture committed for it", () => {
     expect(verdict.message).toContain("is 24x20 device pixels and its baseline is 24x16");
     // Two pictures rather than three: there is no diff of two frames that are not the
     // same size, and writing one would mean inventing pixels to compare.
-    const expected = visualArtefactFiles("graphite", "status-rail", 1440, artefactRoot);
+    const expected = visualArtefactFiles("dark", "pane-header", 1440, artefactRoot);
     expect(verdict.artefacts).toEqual([expected.baseline, expected.actual]);
     expect(fs.existsSync(expected.diff)).toBe(false);
   });
@@ -285,11 +297,11 @@ describe("A frame decided against the picture committed for it", () => {
   it("names_a_surface_that_moved_as_a_layout_shift_rather_than_as_a_repaint", () => {
     const { baselineRoot, artefactRoot } = tempRoots("moved");
     const before = solid(24, 16, SURFACE);
-    commitBaseline(baselineRoot, "top-bar", before, { conditions: CONDITIONS, crop: CROP });
+    commitBaseline(baselineRoot, "sidebar", before, { conditions: CONDITIONS, crop: CROP });
 
     const verdict = verifyAgainstBaseline(
       request({
-        name: "top-bar",
+        name: "sidebar",
         image: solid(24, 16, SURFACE_ONE_LEVEL_UP),
         crop: { x: 0, y: 8, width: 24, height: 16 },
         baselineRoot,
@@ -305,14 +317,14 @@ describe("A frame decided against the picture committed for it", () => {
 describe("A run whose conditions are not the baseline's", () => {
   it("refuses_over_a_scale_factor_rather_than_reporting_a_diff_of_every_pixel", () => {
     const { baselineRoot, artefactRoot } = tempRoots("scale");
-    commitBaseline(baselineRoot, "top-bar", solid(24, 16, SURFACE), {
+    commitBaseline(baselineRoot, "sidebar", solid(24, 16, SURFACE), {
       conditions: { ...CONDITIONS, scaleFactor: 2 },
       crop: CROP,
     });
 
     const verdict = verifyAgainstBaseline(
       request({
-        name: "top-bar",
+        name: "sidebar",
         // Deliberately a frame that would differ in every pixel, so a run that compared
         // anyway could not be mistaken for one that refused.
         image: solid(24, 16, [255, 255, 255, 255]),
@@ -337,10 +349,10 @@ describe("A run whose conditions are not the baseline's", () => {
     ).toContain("1440x900 CSS-pixel viewport and this one is 720x900");
   });
 
-  it("refuses_over_a_chrome_and_says_it_is_a_wire_crossed_in_the_harness", () => {
-    // The path a baseline is read from already carries the chrome, so this can only fire
+  it("refuses_over_a_theme_and_says_it_is_a_wire_crossed_in_the_harness", () => {
+    // The path a baseline is read from already carries the theme, so this can only fire
     // when the harness asked for one file and photographed the other.
-    expect(refuseUnlessComparable(CONDITIONS, { ...CONDITIONS, chrome: "paper" })).toContain(
+    expect(refuseUnlessComparable(CONDITIONS, { ...CONDITIONS, theme: "light" })).toContain(
       "is a wire crossed in the harness",
     );
   });
@@ -372,13 +384,13 @@ describe("A run whose conditions are not the baseline's", () => {
     // `sw_vers` rather than a hard-coded string, and the viewport rather than the
     // width the baseline is named for: both halves of a condition record have to come
     // from the run that took the picture or the refusal is a comparison of two guesses.
-    const observed = observedConditions("paper", {
+    const observed = observedConditions("light", {
       cssWidth: 1440,
       cssHeight: 900,
       devicePixelRatio: 2,
     });
 
-    expect(observed.chrome).toBe("paper");
+    expect(observed.theme).toBe("light");
     expect(observed.scaleFactor).toBe(2);
     expect(observed.macos).toMatch(/^\d+(\.\d+)*$/);
     expect(refuseUnlessComparable(observed, observed)).toBeNull();
@@ -390,13 +402,13 @@ describe("A rewrite run", () => {
     const { baselineRoot, artefactRoot } = tempRoots("rewrite");
     const before = solid(24, 16, SURFACE);
     const after = repainted(before, { x: 2, y: 2, width: 4, height: 4 }, [200, 40, 40, 255]);
-    const files = commitBaseline(baselineRoot, "top-bar", before, {
+    const files = commitBaseline(baselineRoot, "sidebar", before, {
       conditions: CONDITIONS,
       crop: CROP,
     });
 
     const verdict = verifyAgainstBaseline(
-      request({ name: "top-bar", image: after, baselineRoot, artefactRoot, rewrite: true }),
+      request({ name: "sidebar", image: after, baselineRoot, artefactRoot, rewrite: true }),
     );
 
     // Never "matched". A single command that regenerates a baseline and goes green is
@@ -415,7 +427,7 @@ describe("A rewrite run", () => {
 
     // And the diff against what it replaced survives the run that replaced it, which is
     // the whole of what "requires the diff to be looked at" can mechanically mean.
-    const expected = visualArtefactFiles("graphite", "top-bar", 1440, artefactRoot);
+    const expected = visualArtefactFiles("dark", "sidebar", 1440, artefactRoot);
     expect(decode(fs.readFileSync(expected.baseline)).data.equals(before.data)).toBe(true);
     expect(decode(fs.readFileSync(expected.diff)).width).toBe(24);
   });
@@ -439,7 +451,7 @@ describe("A rewrite run", () => {
     expect(verdict.artefacts).toEqual([]);
     expect(fs.existsSync(artefactRoot)).toBe(false);
     expect(
-      fs.existsSync(baselineFiles("graphite", "key-reference", 1440, baselineRoot).png),
+      fs.existsSync(baselineFiles("dark", "key-reference", 1440, baselineRoot).png),
     ).toBe(true);
   });
 });
@@ -535,8 +547,8 @@ describe("The ignore-list and the surfaces it belongs to", () => {
     expect(IGNORED_REGIONS.map((region) => `${region.baseline} → ${region.selector}`)).toEqual([
       'key-reference → [data-testid="key-reference-search"]',
     ]);
-    expect(ignoredRegionsFor("top-bar")).toEqual([]);
-    expect(ignoredRegionsFor("status-rail")).toEqual([]);
+    expect(ignoredRegionsFor("sidebar")).toEqual([]);
+    expect(ignoredRegionsFor("pane-header")).toEqual([]);
     expect(ignoredRegionsFor("key-reference")).toHaveLength(1);
     // The pad is the entry's other half and is as easy to lose in an edit: without it
     // the rect stops at the field's border box and the ring drawn four pixels outside
@@ -561,7 +573,7 @@ describe("The ignore-list and the surfaces it belongs to", () => {
     expect(BASELINED_SURFACES.map((s) => s.name)).toEqual(
       // Named rather than counted, so adding a fourth baseline is a deliberate act with
       // a diff on this line: every picture is one somebody has to look at when it moves.
-      ["top-bar", "status-rail", "key-reference"],
+      ["sidebar", "pane-header", "key-reference"],
     );
   });
 
@@ -569,7 +581,7 @@ describe("The ignore-list and the surfaces it belongs to", () => {
     // The rule, as data rather than as a sentence in a comment: a pane draws the
     // developer's own prompt and the run's temporary profile path, and a picture of one
     // in this repository would be a person's identity in a committed file.
-    expect(NEVER_IN_A_BASELINE).toEqual(['[data-testid="pane-well"]']);
+    expect(NEVER_IN_A_BASELINE).toEqual(['[data-testid="pane-well"] .xterm']);
     for (const surface of BASELINED_SURFACES) {
       expect(NEVER_IN_A_BASELINE).not.toContain(surface.selector);
     }
@@ -577,19 +589,24 @@ describe("The ignore-list and the surfaces it belongs to", () => {
 });
 
 describe("The widths a picture is stored at", () => {
-  it("are_720_and_1440_and_straddle_the_threshold_the_shell_collapses_at", () => {
+  it("are_the_window_minimum_and_the_width_it_opens_at", () => {
     // Named rather than counted, for the same reason `BASELINED_SURFACES` is: adding a
     // width multiplies the committed pictures by the number of surfaces, and every one of
     // them is a picture somebody has to look at when it moves.
-    expect(BASELINE_WIDTHS.map((width) => width.cssWidth)).toEqual([720, 1440]);
-    // The threshold `ui/src/App.tsx` declares, and the whole reason there are two widths
-    // rather than one: below it every two-column surface drops a column and the top bar
-    // drops its second route to the palette, so these are two arrangements of the shell
-    // rather than two sizes of one. Restated here and in `visual.e2e.ts`, where the
-    // rendered window is held to it.
-    const narrow = 860;
-    expect(BASELINE_WIDTHS.filter((width) => width.cssWidth < narrow)).toHaveLength(1);
-    expect(BASELINE_WIDTHS.filter((width) => width.cssWidth >= narrow)).toHaveLength(1);
+    expect(BASELINE_WIDTHS.map((width) => width.cssWidth)).toEqual([900, 1440]);
+    // **Both come from `tauri.conf.json` now, and that is the change.** They were 720 and
+    // 1440, one on each side of `NARROW` in `App.tsx`, which made them two *arrangements*
+    // of the shell rather than two sizes of one. The v3 window minimum is 1280 by 760,
+    // which puts 860 out of reach, so the collapse was deleted and the narrow width is the
+    // narrowest window a person can make. Spec 048 lowered that minimum to 900, where the
+    // sidebar is a rail. Read out of the config rather than restated, so
+    // the pair cannot drift from the window they are pictures of.
+    const conf = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "..", "crates", "tervin-app", "tauri.conf.json"),
+      "utf8",
+    );
+    expect(BASELINE_WIDTHS[0]!.cssWidth).toBe(Number(/"minWidth"\s*:\s*(\d+)/.exec(conf)![1]));
+    expect(BASELINE_WIDTHS[1]!.cssWidth).toBe(Number(/"width"\s*:\s*(\d+)/.exec(conf)![1]));
     // Each carries its own reason, which is what stops a third arriving without one.
     for (const width of BASELINE_WIDTHS) expect(width.what.length).toBeGreaterThan(40);
     // The window is pinned to the wider of the two between scenarios, and the list ends
@@ -622,7 +639,7 @@ describe("A frame taken at a width no picture is stored at", () => {
 
     const verdict = verifyAgainstBaseline(
       request({
-        name: "top-bar",
+        name: "sidebar",
         image: frame,
         conditions: AT_A_WIDTH_NOBODY_ASKED_FOR,
         baselineRoot,
@@ -634,7 +651,7 @@ describe("A frame taken at a width no picture is stored at", () => {
     // It names the width it got and the widths it stores, because the two together are
     // the diagnosis: a window that did not become the size it was told to.
     expect(verdict.message).toContain("1728 CSS pixels is not one of the widths");
-    expect(verdict.message).toContain("720");
+    expect(verdict.message).toContain("900");
     expect(verdict.message).toContain("1440");
     // A refusal is not a comparison, so nothing is written and no count is reported.
     expect(verdict.message).not.toContain("pixels differ");
@@ -644,13 +661,13 @@ describe("A frame taken at a width no picture is stored at", () => {
 
   it("is_refused_even_by_the_rewrite_that_would_otherwise_store_it", () => {
     // The half that matters most. A comparison at a stray width is a red run somebody
-    // reads; a *rewrite* at one writes `top-bar@1728.png` into the repository, where the
+    // reads; a *rewrite* at one writes `sidebar@1728.png` into the repository, where the
     // filename is the only thing a later reader has to tell them which arrangement it is
     // a picture of — and every other machine would then refuse it for the width.
     const { baselineRoot, artefactRoot } = tempRoots("stray-width-rewrite");
     const verdict = verifyAgainstBaseline(
       request({
-        name: "top-bar",
+        name: "sidebar",
         image: solid(24, 16, SURFACE),
         conditions: AT_A_WIDTH_NOBODY_ASKED_FOR,
         baselineRoot,
@@ -662,7 +679,7 @@ describe("A frame taken at a width no picture is stored at", () => {
     expect(verdict.outcome).toBe("refused");
     expect(verdict.artefacts).toEqual([]);
     expect(
-      fs.existsSync(baselineFiles("graphite", "top-bar", 1728, baselineRoot).png),
+      fs.existsSync(baselineFiles("dark", "sidebar", 1728, baselineRoot).png),
     ).toBe(false);
     expect(fs.existsSync(baselineRoot)).toBe(false);
   });
@@ -674,10 +691,10 @@ describe("A frame taken at a width no picture is stored at", () => {
       const { baselineRoot, artefactRoot } = tempRoots(`width-${width.cssWidth}`);
       const conditions: CaptureConditions = { ...CONDITIONS, cssWidth: width.cssWidth };
       const frame = solid(24, 16, SURFACE);
-      commitBaseline(baselineRoot, "top-bar", frame, { conditions, crop: CROP });
+      commitBaseline(baselineRoot, "sidebar", frame, { conditions, crop: CROP });
 
       const verdict = verifyAgainstBaseline(
-        request({ name: "top-bar", image: frame, conditions, baselineRoot, artefactRoot }),
+        request({ name: "sidebar", image: frame, conditions, baselineRoot, artefactRoot }),
       );
       expect(`${width.cssWidth}: ${verdict.outcome}`).toBe(`${width.cssWidth}: matched`);
     }
@@ -777,16 +794,74 @@ describe("A viewport the window did not become", () => {
 });
 
 describe("Where a baseline is filed", () => {
-  it("carries_the_chrome_and_the_css_width_so_two_of_them_cannot_collide", () => {
-    const graphite = baselineFiles("graphite", "top-bar", 1440, "/tmp/roots");
-    const paper = baselineFiles("paper", "top-bar", 1440, "/tmp/roots");
-    const narrow = baselineFiles("graphite", "top-bar", 720, "/tmp/roots");
+  it("carries_the_theme_and_the_css_width_so_two_of_them_cannot_collide", () => {
+    const dark = baselineFiles("dark", "sidebar", 1440, "/tmp/roots");
+    const light = baselineFiles("light", "sidebar", 1440, "/tmp/roots");
+    const narrow = baselineFiles("dark", "sidebar", 720, "/tmp/roots");
 
-    expect(graphite.png).toBe("/tmp/roots/graphite/top-bar@1440.png");
-    expect(graphite.json).toBe("/tmp/roots/graphite/top-bar@1440.json");
+    expect(dark.png).toBe("/tmp/roots/dark/sidebar@1440.png");
+    expect(dark.json).toBe("/tmp/roots/dark/sidebar@1440.json");
     // Three different pictures of one surface, and the filename is what keeps them
-    // apart: chrome and width are both conditions, and a suite that filed them together
+    // apart: theme and width are both conditions, and a suite that filed them together
     // would compare a light window against a dark one and call it a regression.
-    expect(new Set([graphite.png, paper.png, narrow.png]).size).toBe(3);
+    expect(new Set([dark.png, light.png, narrow.png]).size).toBe(3);
+  });
+});
+
+describe("The surfaces the pictures are taken on", () => {
+  it("still_name_actions_the_keymap_defines", () => {
+    // The claim derivation cannot make for itself, and the reason `agents.test.ts` has
+    // one of these: `surfaceRoute` throws on an id that was renamed away, correctly, but
+    // it throws inside a desktop run that has already built the UI, built the binary and
+    // opened a window. This is the same question asked in milliseconds.
+    for (const action of SURFACES_THE_PICTURES_ARE_TAKEN_ON) {
+      expect(
+        DEFAULT_BINDINGS.some((b) => b.id === action),
+        `\`${action}\` is pressed by tests/e2e/visual.e2e.ts and is not in DEFAULT_BINDINGS`,
+      ).toBe(true);
+    }
+  });
+
+  it("resolve_to_a_rail_name_and_a_chord_that_can_be_pressed", () => {
+    for (const action of SURFACES_THE_PICTURES_ARE_TAKEN_ON) {
+      const route = surfaceRoute(action);
+      // The name the rail draws rather than the keymap's own row. `goToSurface` matches
+      // an item's `aria-label` with `startsWith`, so a label still carrying " surface"
+      // would match nothing and wait its whole timeout out.
+      expect(route.label.length, `${action} produced no label`).toBeGreaterThan(0);
+      expect(route.label.endsWith(" surface")).toBe(false);
+      // At least the key itself. A modifier-only chord cannot fire and `parseChord`
+      // refuses one, so this stands for that refusal having held as well.
+      expect(route.chord.length, `${action} produced no keys`).toBeGreaterThan(0);
+    }
+  });
+
+  it("say_which_binding_they_mean_when_the_action_is_gone", () => {
+    // The message a red run prints. It names the id, so a reader greps the keymap for it
+    // rather than counting surfaces in a screenshot.
+    expect(() => surfaceRoute("surface.nothing.is.bound.to.this")).toThrow(
+      /is not in DEFAULT_BINDINGS/,
+    );
+  });
+});
+
+describe("clearRendererState", () => {
+  it("names_all_four_keys_ui_src_lib_renderer_ts_writes", () => {
+    // `clearRendererState` never runs here: there is no `browser` in this suite, and
+    // calling it would throw before the assertion below ever ran. What is checked
+    // instead is the same thing a red run of the real thing would depend on, the source
+    // text `browser.execute` sends into the page, which for an inline function is the
+    // function's own `toString()`. A key dropped from the body would not fail loudly in
+    // the harness either: the marker it stopped clearing would simply survive a stop and
+    // reappear on the next launch, which is the finding this helper exists to fix.
+    const script = clearRendererState.toString();
+    for (const key of [
+      "tervin.renderer.force",
+      "tervin.renderer.fellBack",
+      "tervin.renderer.fellBackFrom",
+      "tervin.renderer.attempt",
+    ]) {
+      expect(script, `clearRendererState should remove ${key}`).toContain(key);
+    }
   });
 });

@@ -32,16 +32,21 @@
  * across, the chrome colours are dropped, and the reader says so, because the chrome is
  * Paper or Graphite now and a background silently discarded is a setting somebody would
  * go looking for.
+ *
+ * A **Ghostty theme file** is the third shape, read by `readGhosttyTheme`. The same gate
+ * still refuses one today: it lets JSON theme documents through and nothing else, so the
+ * reader is reachable from the editor only once that gate is widened, which is a change
+ * to the IPC surface and is reviewed on its own.
  */
 
 import {
-  ANSI_ORDER,
   ANSI_REQUIRED,
   PALETTE_REQUIRED,
   bringForwardStoredTheme,
   describePaletteProblem,
 } from "./themes";
 import type { AnsiPalette, TerminalPalette } from "./themes";
+import { relativeLuminance } from "./contrast";
 
 /**
  * A palette being written, with every colour held as typed.
@@ -229,73 +234,125 @@ export function readPaletteFile(
 }
 
 /**
- * A palette read out of another terminal's configuration.
+ * The keys a Ghostty theme file may hold, and no others.
  *
- * The shape `session_manager::palette` hands back, narrowed to what building a palette
- * needs. Structural rather than imported from `lib/api`, because `design/` does not know
- * the IPC boundary exists and should not learn: the caller maps one onto the other, and
- * this stays a function of sixteen colours and the file they came from.
+ * Exactly the colour keys iTerm2-Color-Schemes writes into its `ghostty/` themes. Ghostty
+ * reads a theme file and a whole config in the same `key = value` syntax, so a file that
+ * sets `font-size` is a config somebody pointed at this. Taking its colours and ignoring
+ * the rest would be using half of a file nobody meant as a palette.
  */
-export interface ImportedPalette {
-  /** The terminal's own name for itself — "iTerm2", "Ghostty", "Alacritty". */
-  source: string;
-  /** The file the colours were read from, abbreviated. The evidence for the claim. */
-  path: string;
-  /** The profile inside that file, when the format has profiles in it. */
-  profile?: string;
-  /** Sixteen `#rrggbb` colours in `ANSI_ORDER`'s order. */
-  colors: readonly string[];
-}
+const GHOSTTY_COLOUR_KEYS = new Set([
+  "palette",
+  "background",
+  "foreground",
+  "cursor-color",
+  "cursor-text",
+  "selection-background",
+  "selection-foreground",
+]);
 
 /**
- * A palette carrying imported colours, or the sentence saying why there is not one.
+ * `#rrggbb` and no other spelling.
  *
- * **The sixteen colours are the user's; the foreground and the cursor are `base`'s.**
- * That split is the point rather than a shortcut. The sixteen are what a prompt
- * framework draws itself out of — oh-my-zsh, powerlevel10k and starship all do, which is
- * why importing them is worth doing at all — so those have to be exact. The other two
- * have no reliable equivalent across the formats this reads, and a foreground guessed
- * wrong is a terminal you cannot read.
- *
- * The background is nobody's here any more: it is the chrome's, so an import cannot
- * bring one across and there is nothing to explain away. The note says what did come.
+ * Narrower than `isHexColor`, which also takes `#rgb`. Ghostty accepts colour names and
+ * other forms as well, and a theme written in one is refused by name rather than read
+ * through a guess about what Ghostty would have made of it.
  */
-export function paletteFromImportedPalette(
-  imported: ImportedPalette,
-  base: TerminalPalette,
-): PaletteOrProblem {
-  if (imported.colors.length !== ANSI_ORDER.length) {
-    // Refused rather than padded or truncated. A palette is exactly sixteen: fifteen
-    // leaves the terminal drawing the sixteenth out of a palette that is not the user's,
-    // and a seventeenth silently dropped is a colour they set and cannot find.
-    return {
-      problem:
-        `A palette is ${ANSI_ORDER.length} colours and ${imported.source} gave ` +
-        `${imported.colors.length}, so nothing was imported from ${imported.path}.`,
-    };
+const GHOSTTY_COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * Relative luminance above which a theme's background makes its palette one drawn for a
+ * light page.
+ *
+ * Half way between black (0) and white (1). Theme backgrounds sit near one end or the
+ * other (Dracula's `#282a36` is about 0.02, Solarized Light's `#fdf6e3` about 0.92), so
+ * the midpoint separates them without a tuned number, and `drawnFor` is a field the
+ * person can change in the form before anything is saved.
+ */
+const LIGHT_BACKGROUND = 0.5;
+
+/**
+ * A Ghostty theme file's text as a palette, or the sentence naming what is wrong with it.
+ *
+ * `name` is the palette's name and the seed of its id, because the format carries no name
+ * of its own: a Ghostty theme is named by its file.
+ *
+ * The result goes through `paletteFromDraft`, so the palette is validated by the same
+ * code a typed one is, and the editor measures and reports it exactly as it does any
+ * other draft.
+ *
+ * `background` is read, decides `drawnFor` and is named in the note, but it is not kept:
+ * a palette carries no background, because the well is the theme's. `cursor-text` and the
+ * two `selection-*` keys are checked as colours and then dropped for the same reason. Any
+ * other key refuses the whole file, and so does a key set twice, a slot missing, or a
+ * colour that is not `#rrggbb`. Each refusal names the key.
+ */
+export function readGhosttyTheme(text: string, name: string): PaletteOrProblem {
+  const seen = new Map<string, string>();
+  const lines = text.split(/\r?\n/);
+  for (const [at, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const pair = /^([^=\s]+)\s*(?:=\s*(.*))?$/.exec(line);
+    if (!pair) {
+      return {
+        problem: `Line ${at + 1} of that file is not a key = value line, so it is not a Ghostty theme.`,
+      };
+    }
+    const [, key = "", value = ""] = pair;
+    if (!GHOSTTY_COLOUR_KEYS.has(key)) {
+      return {
+        problem:
+          `That file sets ${key}, which Tervin does not read. Only a Ghostty theme holding nothing ` +
+          `but its colours is read, so a whole config is refused rather than half used.`,
+      };
+    }
+    let slot = key;
+    let colour = value;
+    if (key === "palette") {
+      const entry = /^(\d+)\s*=\s*(\S+)$/.exec(value);
+      const index = entry ? Number(entry[1]) : Number.NaN;
+      if (!entry || !(index < ANSI_REQUIRED.length)) {
+        return {
+          problem: `"palette = ${value}" is not one of palette 0 to 15 followed by a colour.`,
+        };
+      }
+      slot = `palette ${index}`;
+      colour = entry[2] ?? "";
+    }
+    if (seen.has(slot)) {
+      return { problem: `That file sets ${slot} twice, and there is no way to know which was meant.` };
+    }
+    if (!GHOSTTY_COLOUR.test(colour)) {
+      return {
+        problem: `That file gives ${slot} as ${JSON.stringify(colour)}, which is not a #rrggbb colour.`,
+      };
+    }
+    seen.set(slot, colour);
   }
 
-  const name = imported.profile
-    ? `${imported.source} · ${imported.profile}`
-    : `${imported.source} palette`;
-  // One palette per source, so re-importing after retuning a colour replaces the entry
-  // rather than adding a second one beside it with no way to tell them apart.
-  const draft = draftFrom(base, `imported-${themeIdFromName(imported.source) || "palette"}`, name);
-  ANSI_ORDER.forEach((key, index) => {
-    draft.ansi[key] = imported.colors[index] ?? "";
+  const required = [
+    ...ANSI_REQUIRED.map((_, index) => `palette ${index}`),
+    "background",
+    "foreground",
+    "cursor-color",
+  ];
+  const missing = required.find((key) => !seen.has(key));
+  // Nothing is invented for a missing colour, for the reason a fused theme missing its
+  // foreground is refused: the value a terminal falls back to is not a value to make up.
+  if (missing) return { problem: `That Ghostty theme has no ${missing}.` };
+
+  const background = seen.get("background")!;
+  const ansi: Record<string, string> = {};
+  ANSI_REQUIRED.forEach((key, index) => {
+    ansi[key] = seen.get(`palette ${index}`)!;
   });
-  draft.note =
-    `Sixteen ANSI colours from ${imported.source}, ${imported.path}. ` +
-    `The foreground and the cursor are ${base.name}'s: only the sixteen came across, ` +
-    `and the background is the chrome's under either theme.`;
-
-  const built = paletteFromDraft(draft);
-  if ("problem" in built) {
-    // Wrapped rather than passed through: `paletteFromDraft` answers about a field, and
-    // whoever is reading this needs to know which file the field came out of.
-    return {
-      problem: `The palette from ${imported.source} (${imported.path}) was not imported: ${built.problem}`,
-    };
-  }
-  return built;
+  return paletteFromDraft({
+    id: themeIdFromName(name) || "ghostty-theme",
+    name: name.trim() || "Ghostty theme",
+    note: `Imported from a Ghostty theme drawn for ${background}.`,
+    drawnFor: relativeLuminance(background) > LIGHT_BACKGROUND ? "light" : "dark",
+    text: { foreground: seen.get("foreground")!, cursor: seen.get("cursor-color")! },
+    ansi,
+  });
 }

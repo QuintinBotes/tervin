@@ -10,7 +10,9 @@
 //! this one proves they compose, and that injection reaches a shell that was
 //! never configured for Tervin.
 
-use block_engine::{BlockBuilder, BlockEvent, BlockStatus, NestedKind, PaneIntegration};
+use block_engine::{
+    BlockBuilder, BlockEvent, BlockStatus, MissingMark, NestedKind, PaneIntegration,
+};
 use shell_integration::{InjectionMode, Shell};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -178,6 +180,23 @@ fn injected_shell_in(
     shell: Shell,
     user_zdotdir: Option<&std::path::Path>,
 ) -> Injected {
+    let env: Vec<(String, String)> = user_zdotdir
+        .map(|dir| vec![("TERVIN_USER_ZDOTDIR".to_string(), dir.display().to_string())])
+        .unwrap_or_default();
+    injected_shell_with(shell_program, shell, &env)
+}
+
+/// The same again, over any environment the caller wants on top of the injection's.
+///
+/// `TERVIN_USER_ZDOTDIR` is how a zsh test stands somewhere else in for the user's
+/// configuration; `HOME` is how a bash test does, because a login bash reads
+/// `.bash_profile` from there and knows nothing about `ZDOTDIR`. One function for both,
+/// so the two do not drift in how faithfully they build the launch.
+fn injected_shell_with(
+    shell_program: &str,
+    shell: Shell,
+    extra_env: &[(String, String)],
+) -> Injected {
     let scratch = Scratch::new("inject");
     let spill = Scratch::new("spill");
 
@@ -207,13 +226,9 @@ fn injected_shell_in(
     // reads no init file at all, so the wrapper never ran and no Block ever formed.
     config.args = injection.apply_args(&config.args);
     config.env.extend(injection.env.clone());
-    // After the injection's own value, because the last assignment wins and this is
-    // the override.
-    if let Some(dir) = user_zdotdir {
-        config
-            .env
-            .push(("TERVIN_USER_ZDOTDIR".to_string(), dir.display().to_string()));
-    }
+    // After the injection's own values, because the last assignment wins and these are
+    // the overrides.
+    config.env.extend(extra_env.iter().cloned());
     config.cols = 100;
     config.rows = 30;
 
@@ -1041,9 +1056,9 @@ fn a_nested_shell_tervin_cannot_see_is_reported_and_its_commands_form_no_blocks(
 fn a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it() {
     // The repair for the loss the test above records, end to end and with nothing
     // described rather than run. The pane types one line at the nested shell's own
-    // prompt — the same line `remote_integration_plan` hands the interface, built
-    // by the same `source_line` renderer — and from the next command the pipeline
-    // is whole again: prompt marks, the submitted command text, the exit status.
+    // prompt, built by the same `source_line` renderer the installed hook is loaded
+    // by, and from the next command the pipeline is whole again: prompt marks, the
+    // submitted command text, the exit status.
     //
     // It works because of three facts that are easy to assume and are each load
     // bearing. The hook is on this machine already, so nothing is installed and
@@ -1452,5 +1467,321 @@ fn injection_leaves_the_users_own_config_untouched() {
             before[i], after[i],
             "{name} was modified — injection must never touch a file the user owns"
         );
+    }
+}
+
+#[test]
+fn a_prompt_that_stops_sending_its_end_mark_is_reported_rather_than_left_claiming_to_record() {
+    // The defect the `Partial` state exists for, driven through a real zsh whose
+    // configuration does what a mainstream prompt framework does: rebuild `PROMPT` from
+    // a `precmd` hook, every prompt. Tervin's hook loads *after* the user's rc by design,
+    // so its zero-width `133;B` is appended to a prompt string that is then thrown away
+    // before the first prompt is ever drawn.
+    //
+    // `133;A`, `133;C` and `133;D` all keep arriving, because none of them lives in the
+    // prompt — so every signal the pane read as health was still there while the well
+    // silently stopped drawing cards and the typed line stopped being readable. The pane
+    // said `recording every line`, which was true and useless.
+    if !have("zsh") {
+        return;
+    }
+
+    let _serial = ONE_SHELL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    // A scratch directory standing in for the user's own zsh configuration, for the
+    // reason the nested-shell test gives: on a contributor whose real `.zshrc` leaves
+    // `PROMPT` alone, the loss asserted below would not happen and this would be a test
+    // of their dotfiles.
+    //
+    // Written out rather than installed, and it is powerlevel10k's shape rather than a
+    // generic one, because that shape is the one nothing in the hook can answer. Two
+    // things make it: `PROMPT` is rebuilt from a `precmd`, and that `precmd` moves itself
+    // to the end of `precmd_functions` on every prompt, so it runs after Tervin's however
+    // the hooks were registered. `_p9k_precmd_impl` does exactly this, and the hook's own
+    // repair — putting the marker back from `__tervin_precmd` — is defeated by it and by
+    // nothing else. A fixture that only assigned `PROMPT` would now be repaired, and this
+    // test would be asserting a loss that no longer happens.
+    let framework = Scratch::new("precmd-rewrites-prompt");
+    std::fs::write(
+        framework.path().join(".zshrc"),
+        "autoload -Uz add-zsh-hook\n\
+         __fixture_precmd() {\n\
+         \x20 PROMPT='fixture%# '\n\
+         \x20 precmd_functions=(${precmd_functions:#__fixture_precmd} __fixture_precmd)\n\
+         }\n\
+         add-zsh-hook precmd __fixture_precmd\n",
+    )
+    .unwrap();
+
+    // Named, not `..` — see [`Injected`].
+    let Injected {
+        session,
+        rx,
+        mut builder,
+        zdotdir: _zdotdir,
+        spill: _spill,
+    } = injected_shell_in("zsh", Shell::Zsh, Some(framework.path()));
+
+    let mut seen = Seen::default();
+    // The first prompt still carries the marker, and that is the framework's own shape
+    // rather than a flaw in the fixture: the reorder happens *during* the first `precmd`
+    // run, after Tervin's has already put the mark back, so it is the second prompt
+    // onwards that loses it. A real powerlevel10k pane behaves the same way.
+    assert!(
+        matches!(
+            wait_for_prompt(&rx, &mut builder, &mut seen.finished),
+            Ready::Prompt
+        ),
+        "zsh never drew a prompt, so nothing below is about one: {:?}",
+        tail(&seen.text)
+    );
+
+    session
+        .write(b"echo tervin-unplaced-$((21+21))\n")
+        .expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        s.finished
+            .iter()
+            .any(|b| b.command.contains("tervin-unplaced-"))
+    });
+    drain_until_quiet(&rx, &mut builder, &mut seen);
+
+    // Blocks still form. This is what makes the state worth having rather than folding
+    // into the one that says Blocks are not forming: they are, and they are complete.
+    let block = seen
+        .finished
+        .iter()
+        .find(|b| b.command.contains("tervin-unplaced-"))
+        .unwrap_or_else(|| {
+            panic!(
+                "no Block formed for the command, so the claim below would be the wrong \
+                 one: {:?}; last output: {:?}",
+                seen.finished.iter().map(|b| &b.command).collect::<Vec<_>>(),
+                tail(&seen.text)
+            )
+        });
+    assert!(
+        block.output.inline_text().contains("tervin-unplaced-42"),
+        "the Block formed without its output, so the command never really ran"
+    );
+
+    // The premise, stated against the bytes rather than assumed. From here the prompt no
+    // longer carries its end mark; if one did arrive, this shell is not the one the test
+    // is about and everything after it would be checking something else.
+    let after_first = seen.text.len();
+    assert!(
+        seen.integration.is_empty(),
+        "the pane refused before the mark had actually gone: {:?}",
+        seen.integration
+    );
+
+    session
+        .write(b"echo tervin-unplaced-$((22+21))\n")
+        .expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        s.finished
+            .iter()
+            .any(|b| b.command.contains("tervin-unplaced-$((22"))
+    });
+    drain_until_quiet(&rx, &mut builder, &mut seen);
+    assert!(
+        !seen.text[after_first.min(seen.text.len())..].contains("133;B"),
+        "the prompt still carried its end mark, so the loss under test did not happen"
+    );
+    assert_eq!(
+        seen.finished.len(),
+        2,
+        "the second command did not form a Block of its own, so the state below would be \
+         describing the wrong loss: {:?}",
+        seen.finished.iter().map(|b| &b.command).collect::<Vec<_>>()
+    );
+
+    // And the pane said so, naming which mark went rather than which program took it.
+    match seen
+        .integration
+        .iter()
+        .find(|state| matches!(state, PaneIntegration::Partial { .. }))
+    {
+        Some(PaneIntegration::Partial { missing, host }) => {
+            assert_eq!(*missing, MissingMark::PromptEnd);
+            assert_eq!(host, "local");
+        }
+        _ => panic!(
+            "the pane never said its prompt had stopped marking where it ends: {:?}; \
+             last output: {:?}",
+            seen.integration,
+            tail(&seen.text)
+        ),
+    }
+
+    // Said once, whatever else arrives. `133;A` and `133;D` keep coming and neither is
+    // evidence about the mark that did not, so a pane that took the observation back on
+    // every prompt would flicker between two claims once per command.
+    session.write(b"echo again\n").expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        s.finished.len() > 2
+    });
+    let _ = session.kill();
+    assert_eq!(
+        seen.integration
+            .iter()
+            .filter(|s| matches!(s, PaneIntegration::Partial { .. }))
+            .count(),
+        1,
+        "the same absence was announced more than once: {:?}",
+        seen.integration
+    );
+    assert!(
+        !seen
+            .integration
+            .iter()
+            .any(|s| matches!(s, PaneIntegration::Reporting { .. })),
+        "the pane went back to claiming it could see everything without a prompt-end \
+         mark ever arriving: {:?}",
+        seen.integration
+    );
+}
+
+#[test]
+fn a_pane_whose_shell_stops_marking_commands_at_all_stops_claiming_to_record() {
+    // The worse half, and the one that was a false claim rather than a useless true one.
+    // On macOS's `/bin/bash` a prompt framework that owns the `DEBUG` trap used to take
+    // Tervin's preexec hook with it, so `133;B`, `133;C` and `133;D` all went and only
+    // `133;A` was left — which the pane read as proof that it was recording every line
+    // while it was recording nothing at all.
+    //
+    // Reproduced here as the shell doing it rather than as a framework, because after
+    // `tervin.bash` learned to chain onto an existing trap that framework no longer
+    // causes it — and this stream shape is reachable by anything that clears `DEBUG` or
+    // rewrites `PS1` afterwards, which is what the detection has to cover. Both are one
+    // line the user can type, which keeps the test off any third-party binary.
+    let bash = std::path::Path::new("/bin/bash");
+    if !bash.is_file() {
+        return;
+    }
+
+    let _serial = ONE_SHELL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    // A `$HOME` with nothing in it, so the shell under test is bash's own default rather
+    // than the contributor's login setup — a `.bash_profile` that rewrote `PS1` would
+    // put this pane in the state below before the test had asked for it.
+    let home = Scratch::new("bare-bash-home");
+    std::fs::write(home.path().join(".bash_profile"), "").unwrap();
+
+    // Named, not `..` — see [`Injected`].
+    let Injected {
+        session,
+        rx,
+        mut builder,
+        zdotdir: _zdotdir,
+        spill: _spill,
+    } = injected_shell_with(
+        "/bin/bash",
+        Shell::Bash,
+        &[("HOME".to_string(), home.path().display().to_string())],
+    );
+
+    let mut seen = Seen::default();
+    assert!(
+        matches!(
+            wait_for_prompt(&rx, &mut builder, &mut seen.finished),
+            Ready::Prompt
+        ),
+        "bash never reported a prompt, so it was never healthy to begin with: {:?}",
+        tail(&seen.text)
+    );
+
+    // One ordinary command first. It proves the pane works, and it is also what lets the
+    // hook's own trap arming settle before the next line takes the trap away.
+    session
+        .write(b"echo tervin-before\n")
+        .expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        s.finished
+            .iter()
+            .any(|b| b.command.contains("tervin-before"))
+    });
+    assert!(
+        seen.integration.is_empty(),
+        "a healthy bash pane announced something about its marks: {:?}",
+        seen.integration
+    );
+
+    // Both marks away in one line: the trap that reports command starts, and the prompt
+    // string that carries the end mark.
+    session
+        .write(b"trap - DEBUG; PS1='tervin-blind$ '\n")
+        .expect("write failed");
+    // Until the new, unmarked prompt is the last thing printed, not until a quiet spell:
+    // under load the quiet came before the line's own marks, which then read as the blind
+    // stream's (#259). The typed line's echo also holds the prompt's text, between quotes, and
+    // a read can end on it before the closing one arrives: the opening quote tells them apart.
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        s.text.ends_with("tervin-blind$ ") && !s.text.ends_with("'tervin-blind$ ")
+    });
+
+    let before = seen.text.len();
+    // Two of them, which is the cost `SILENT_CYCLES_BEFORE_BLIND` is there to explain:
+    // one quiet prompt cycle is also what a bare Return produces, and a pane that
+    // announced on it would say "nothing is being recorded" to somebody whose shell
+    // still records everything.
+    session
+        .write(b"echo tervin-blind-42\n")
+        .expect("write failed");
+    drain_until_quiet(&rx, &mut builder, &mut seen);
+    assert!(
+        seen.integration.is_empty(),
+        "one quiet prompt cycle was enough to refuse a pane: {:?}",
+        seen.integration
+    );
+    session
+        .write(b"echo tervin-blind-43\n")
+        .expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        matches!(
+            s.integration.last(),
+            Some(PaneIntegration::Partial {
+                missing: MissingMark::CommandBoundary,
+                ..
+            })
+        )
+    });
+    let _ = session.kill();
+
+    // The premise: the command really ran and really produced no marks.
+    let after = &seen.text[before.min(seen.text.len())..];
+    assert!(
+        after.contains("tervin-blind-42"),
+        "the command never ran, so the claim below would be vacuous: {:?}",
+        tail(&seen.text)
+    );
+    assert!(
+        !after.contains("133;C") && !after.contains("133;B"),
+        "the shell was still marking commands, so this is not the stream under test"
+    );
+    assert!(
+        !seen
+            .finished
+            .iter()
+            .any(|b| b.command.contains("tervin-blind-42")),
+        "a Block formed without a command mark, which would mean nothing was lost"
+    );
+
+    // And the pane said it. Before this it said `recording every line`, with nothing
+    // being recorded — the honesty rule's worst case, and it was silent.
+    match seen.integration.last() {
+        Some(PaneIntegration::Partial { missing, host }) => {
+            assert_eq!(*missing, MissingMark::CommandBoundary);
+            assert_eq!(host, "local");
+        }
+        other => panic!(
+            "the pane went on claiming to record while nothing was recorded: {other:?}; \
+             last output: {:?}",
+            tail(&seen.text)
+        ),
     }
 }

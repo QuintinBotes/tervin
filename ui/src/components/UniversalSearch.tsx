@@ -47,11 +47,11 @@
  *   was searched and what would put something there, which is what `docs/DESIGN.md`
  *   asks an empty state for.
  *
- * ## Nothing here runs anything
+ * ## Nothing here sends a Return
  *
- * `CLAUDE.md` is the rule for every picker and it holds here: a Block row writes its
- * command on the focused pane's prompt unrun, a file row writes its path, a commit row
- * writes `git show`. A prompt row opens the Thread it belongs to and a scrollback row
+ * `CLAUDE.md` is the rule for every picker and it holds here: a Block row types its
+ * command at the focused pane's prompt with no Return, a file row types its path, a commit
+ * row types `git show`. A prompt row opens the Thread it belongs to and a scrollback row
  * opens the pane the line is in, scrolled to it — which is opening a place, the other
  * thing a picker may do.
  *
@@ -95,18 +95,25 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SearchIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { CommandItem } from "@/components/ui/command";
+import { Kbd } from "@/components/ui/kbd";
+import { cn } from "@/lib/utils";
 import * as api from "../lib/api";
 import { listPanes } from "../lib/panes";
 import { t } from "../lib/strings";
 import { describeError, tabDisplayTitle, useKeymap, useWorkspace } from "../lib/store";
 import { commitHint } from "./CommandPalette";
 import { quoteForShell } from "./FileExplorer";
-import { currentProject } from "./HistorySurface";
+import { currentProject } from "../surfaces/history/useHistory";
 import {
   SCROLLBACK_SEARCH_LINES,
   revealPaneLine,
   searchScrollback,
   searchablePanes,
+  paneWriteRefusal,
   writeToPane,
   type ScrollbackHit,
 } from "./TerminalPane";
@@ -406,7 +413,8 @@ interface Row {
   /** A command, a path or a sha is mono; a prompt and a commit subject are prose. */
   mono: boolean;
   hint: string | null;
-  activate: () => void;
+  /** `false` is a refusal the row has already said, and the box stays open for it. */
+  activate: () => boolean | void;
 }
 
 /**
@@ -639,20 +647,27 @@ export function UniversalSearch() {
     const focusedPane = (): string | null =>
       s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
     /**
-     * Put a command line on the focused pane's prompt, unrun.
+     * Put a command line on the focused pane's prompt, with no Return.
      *
-     * No newline is written here, ever. The surface is switched first because a line
+     * No newline is written here, ever. The surface switches to the pane because a line
      * typed into a pane nobody is looking at cannot be read before Return is pressed,
-     * and reading it first is the whole of what "fills and does not run" is worth.
+     * and reading it first is the whole of what "fills and does not run" is worth. After
+     * the write and only on success: switching first showed an empty prompt as the place
+     * a refused text had gone.
      */
-    const fill = (command: string) => {
+    const fill = (command: string): boolean => {
       const pane = focusedPane();
       if (pane === null) {
         s.pushNotice(`There is no focused pane to put “${command}” in.`);
-        return;
+        return false;
+      }
+      const wrote = writeToPane(pane, command);
+      if (wrote !== "written") {
+        s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+        return false;
       }
       s.setSurface("terminal");
-      writeToPane(pane, command);
+      return true;
     };
 
     // The one group this process answers itself rather than asking the host for. Written
@@ -784,9 +799,12 @@ export function UniversalSearch() {
 
   const close = () => s.setUniversalSearch(false);
 
-  /** Do what a row offers, and close: the box has answered the question it was open for. */
+  /**
+   * Do what a row offers, and close: the box has answered the question it was open for.
+   * Not over a refusal, which the row has said and which leaves the question open.
+   */
   function activate(row: Row) {
-    row.activate();
+    if (row.activate() === false) return;
     close();
   }
 
@@ -803,98 +821,54 @@ export function UniversalSearch() {
   }
 
   return (
-    <div
-      className="overlay-scrim"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t("search.label")}
-      onClick={close}
-      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="overlay-surface col"
-        // The redesign's 780 and 76vh. Twenty pixels and four points of viewport more
-        // than this carried, and both go to the same thing: six groups, each with a
-        // heading, a count and up to twenty rows, is the tallest overlay in the product.
-        style={{ width: "min(780px, 94vw)", maxHeight: "76vh" }}
+      <DialogContent
+        data-testid="universal-search-dialog"
+        aria-label={t("search.label")}
+        // Said outright, as the palette does: `lib/focustrap.ts` finds the dialog by it.
+        aria-modal="true"
+        showCloseButton={false}
+        // The query field takes the keyboard when the dialog opens, rather than the dialog itself.
+        initialFocus={inputRef}
+        // The redesign's 780 and 76vh: six groups, each with a heading, a count and up to
+        // twenty rows, is the tallest overlay in the product.
+        className="top-[12vh] flex max-h-[76vh] w-[780px] max-w-[94vw] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[94vw]"
       >
-        {/*
-          The redesign's overlay header. The mark is the magnifier — one of the three
-          icons the design system allows, at Lucide's 15px and stroke 2.75 — drawn inline
-          rather than pulled from a package, because it is two shapes and the tree has no
-          icon dependency to add one to. `stroke="currentColor"` so the accent comes from
-          the wrapper and the icon follows the theme with everything else.
-        */}
-        <div
-          className="row"
-          style={{
-            flex: "none",
-            gap: "var(--sp-4)",
-            padding: "0 var(--sp-4)",
-            borderBottom: "1px solid var(--tervin-line)",
-          }}
-        >
-          <svg
-            aria-hidden="true"
-            focusable="false"
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.75"
-            strokeLinecap="round"
-            style={{ flex: "none", color: "var(--tervin-accent)" }}
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-4.3-4.3" />
-          </svg>
-        <input
-          ref={inputRef}
-          data-testid="universal-search-input"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            // Escape is deliberately absent: `App`'s window handler answers it in capture
-            // and consumes it, so a branch here would never be reached.
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              // Clamped at zero as well as at the end: with no rows, `length - 1` is -1,
-              // and an index of -1 would leave the next ArrowUp walking further backwards
-              // out of a list that has nothing in it.
-              setIndex((i) => Math.min(i + 1, Math.max(0, view.rows.length - 1)));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setIndex((i) => Math.max(i - 1, 0));
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              activateSelected();
-            }
-          }}
-          placeholder={t("search.placeholder")}
-          aria-label={t("search.label")}
-          spellCheck={false}
-          className="grow"
-          style={{
-            border: "none",
-            borderRadius: 0,
-            padding: "var(--sp-4) 0",
-            minWidth: 0,
-            // The size of a surface title, not the `.title` role: the palette's search
-            // line takes the same decision one overlay over, for the same reason.
-            fontSize: "var(--text-title)",
-            background: "transparent",
-          }}
-        />
-          {ownChord && (
-            <span
-              className="mono"
-              style={{ flex: "none", color: "var(--tervin-dim)", fontSize: "var(--text-chip)" }}
-            >
-              {ownChord}
-            </span>
-          )}
+        <div className="flex h-12 flex-none items-center gap-2.5 border-b px-3.5">
+          <SearchIcon aria-hidden className="size-4 shrink-0 text-primary" />
+          <input
+            ref={inputRef}
+            data-testid="universal-search-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Escape is deliberately absent: `App`'s window handler answers it in capture
+              // and consumes it, so a branch here would never be reached.
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                // Clamped at zero as well as at the end: with no rows, `length - 1` is -1,
+                // and an index of -1 would leave the next ArrowUp walking further backwards
+                // out of a list that has nothing in it.
+                setIndex((i) => Math.min(i + 1, Math.max(0, view.rows.length - 1)));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setIndex((i) => Math.max(i - 1, 0));
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                activateSelected();
+              }
+            }}
+            placeholder={t("search.placeholder")}
+            aria-label={t("search.label")}
+            spellCheck={false}
+            className="min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-[15px] text-foreground outline-hidden placeholder:text-muted-foreground"
+          />
+          {ownChord && <Kbd>{ownChord}</Kbd>}
         </div>
 
         <Filters
@@ -904,15 +878,12 @@ export function UniversalSearch() {
           project={currentProject()}
         />
 
-        <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+        <div className="min-h-0 flex-1 overflow-auto">
           {view.sections.length === 0 ? (
-            // What is searched, and nothing about what the box will do afterwards. The
-            // two sentences that went both described behaviour that announces itself
-            // where it happens: a group that could not be asked prints the reason under
-            // its own heading, and a source a filter stood down names that filter. An
-            // empty box explaining what a full one will look like is a paragraph read
-            // once and skipped for ever.
-            <div className="empty">
+            // What is searched, and nothing about what the box will do afterwards. A group
+            // that could not be asked prints the reason under its own heading, and a source
+            // a filter stood down names that filter.
+            <div data-slot="empty" className={NOTE}>
               Type to search what the open panes are holding, the commands you have run,
               the prompts and replies of every Thread, the files in this project, and this
               repository's commits.
@@ -925,7 +896,7 @@ export function UniversalSearch() {
                   answer it still had. What the failure cost is named, so a Scrollback
                   group standing alone is not read as a complete search. */}
               {failure !== null && (
-                <div className="empty" data-testid="universal-search-failure">
+                <div data-slot="empty" className={NOTE} data-testid="universal-search-failure">
                   {failure} Blocks, prompts, files and commits were not searched.
                 </div>
               )}
@@ -944,39 +915,37 @@ export function UniversalSearch() {
           )}
         </div>
 
-        <div
-          className="row"
-          style={{
-            flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-            gap: "var(--sp-2)",
-          }}
-        >
-          <span className="meta grow">
-            Enter fills the focused pane and does not run it. A prompt opens its Thread; a
-            line of scrollback opens the pane it is in.
+        <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+            Enter types a command at the focused pane&rsquo;s prompt. No Return is sent
+            with it; your shell&rsquo;s key bindings apply. A prompt opens its Thread; a line
+            of scrollback opens the pane it is in.
           </span>
           {/* Said rather than left to be inferred from a list that has not changed yet:
               between a keystroke and an answer, the rows on screen are the previous
               query's. */}
-          {searching && <span className="meta">Searching…</span>}
+          {searching && <span className="text-xs text-muted-foreground">Searching…</span>}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-/**
- * The width of the word naming each filter row.
- *
- * Fixed rather than intrinsic, so the first chip of both rows starts at the same x and the
- * two read as one block instead of two ragged lines. Measured from the shipped
- * `ibm-plex-sans-latin-400-normal.woff2` by summing hmtx advances at `--text-meta`'s
- * 11.5px: "Search" is 35.67px and "Narrow" 37.98px, so 42 is the longer of the two with
- * enough left over that a hinting engine rounding upward cannot clip it.
- */
-const ROW_LABEL = 42;
+/** A sentence in the results: the colour, the 12px floor and the 62ch measure. */
+const NOTE = "max-w-[62ch] p-4 text-sm text-muted-foreground";
+
+/** A section's sentence, inset to line up with the rows above it rather than owning a panel. */
+const SECTION_NOTE = "max-w-[62ch] px-4 pt-2 pb-4 text-sm text-muted-foreground";
+
+/** A native `<select>` drawn at the chips' height; native because the tests drive it with `change`. */
+function pickerClass(on: boolean): string {
+  return `h-7 rounded-md border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+    on ? "border-primary text-primary" : "border-border"
+  }`;
+}
+
+/** The word naming a filter row, at a fixed width so both rows start their chips on one edge. */
+const ROW_LABEL = "w-[52px] flex-none text-xs text-muted-foreground";
 
 /**
  * The eight filters, in two rows because they are two different kinds of question.
@@ -1013,17 +982,9 @@ function Filters({
     });
 
   return (
-    <div
-      className="col"
-      style={{
-        flex: "none",
-        gap: "var(--sp-1)",
-        padding: "var(--sp-2) var(--sp-3)",
-        borderBottom: "1px solid var(--tervin-line)",
-      }}
-    >
-      <div className="row" style={{ gap: "var(--sp-1)", flexWrap: "wrap" }}>
-        <span className="meta" style={{ width: ROW_LABEL, flex: "none" }}>
+    <div className="flex min-w-0 flex-none flex-col gap-1.5 border-b px-3 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <span className={ROW_LABEL}>
           {t("search.row.search")}
         </span>
         {CONTENT_KINDS.map((kind) => {
@@ -1045,8 +1006,8 @@ function Filters({
         })}
       </div>
 
-      <div className="row" style={{ gap: "var(--sp-1)", flexWrap: "wrap" }}>
-        <span className="meta" style={{ width: ROW_LABEL, flex: "none" }}>
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <span className={ROW_LABEL}>
           {t("search.row.narrow")}
         </span>
         {/* Absent rather than inert where there is no project: the workspace has no root
@@ -1142,7 +1103,7 @@ function Filters({
           aria-label={t("search.filter.within")}
           title={t("search.filter.within.hint")}
           onChange={(e) => set({ within: e.target.value })}
-          style={pickerStyle(state.within !== "any")}
+          className={pickerClass(state.within !== "any")}
         >
           {WITHIN.map((w) => (
             <option key={w.id} value={w.id}>
@@ -1159,9 +1120,8 @@ function Filters({
           database read as a history with nothing in it. */}
       {vocabulary.unread !== null && (
         <div
-          className="meta"
+          className="text-xs text-muted-foreground"
           data-testid="universal-search-vocabulary-unread"
-          style={{ textWrap: "pretty" }}
         >
           {vocabulary.unread}
         </div>
@@ -1172,9 +1132,8 @@ function Filters({
           answer at all for somebody driving this from the keyboard. */}
       {state.agent !== null && (
         <div
-          className="meta"
+          className="text-xs text-muted-foreground"
           data-testid="universal-search-agent-caveat"
-          style={{ textWrap: "pretty" }}
         >
           Only what {state.agent}'s Threads ran. A command you typed in a plain pane has no
           Thread, so it is not here even if it matches.
@@ -1199,37 +1158,18 @@ function Chip({
   hint: string;
 }) {
   return (
-    <button
+    <Button
       data-testid={testId}
-      className="btn btn-xs"
+      variant="outline"
+      size="xs"
       onClick={onToggle}
       title={hint}
       aria-pressed={on}
-      style={{
-        borderColor: on ? "var(--tervin-accent)" : undefined,
-        color: on ? "var(--tervin-accent)" : undefined,
-      }}
+      className={cn(on && "border-primary text-primary")}
     >
       {label}
-    </button>
+    </Button>
   );
-}
-
-/**
- * How a list control is sized.
- *
- * To the chips beside it rather than to the form controls elsewhere: a 12.5px control two
- * pixels taller than its neighbours reads as a different kind of thing in a row where it
- * is the same kind of thing. Lifted from History's host control, which made the same call.
- */
-function pickerStyle(on: boolean) {
-  return {
-    height: "var(--h-22)",
-    padding: "0 var(--sp-3)",
-    fontSize: "var(--text-meta)",
-    borderColor: on ? "var(--tervin-accent)" : undefined,
-    color: on ? "var(--tervin-accent)" : undefined,
-  } as const;
 }
 
 /** One value out of a vocabulary, or none of them. */
@@ -1258,7 +1198,7 @@ function Picker({
       aria-label={label}
       title={hint}
       onChange={(e) => onChange(e.target.value || null)}
-      style={pickerStyle(value !== null)}
+      className={pickerClass(value !== null)}
     >
       <option value="">{all}</option>
       {options.map((name) => (
@@ -1269,16 +1209,6 @@ function Picker({
     </select>
   );
 }
-
-/**
- * How a section's sentence is spaced.
- *
- * `.empty` for the colour, the 12px rung, the 62ch measure and the pretty wrapping — all
- * of which this wants — but not its 22px padding: that is sized for a sentence that owns
- * a whole panel, and five of them stacked would push the last group off the screen. The
- * rows' own padding instead, so the sentence lines up with the rows above it.
- */
-const SECTION_NOTE = { padding: "var(--sp-2) var(--sp-4) var(--sp-4)" } as const;
 
 /** One source's heading, count, rows, and whatever it has to say about being empty. */
 function Group({
@@ -1315,25 +1245,16 @@ function Group({
         The line is a `<span>` with a background and `aria-hidden`, not an `<hr>`: `hr` is
         a thematic break in the accessibility tree, and there is no break here.
       */}
-      <div
-        className="row"
-        style={{
-          padding: "var(--sp-5) var(--sp-4) var(--sp-2)",
-          gap: "var(--sp-3)",
-          alignItems: "center",
-        }}
-      >
-        <span className="label" style={{ flex: "none" }}>
+      <div className="flex min-w-0 items-center gap-3 px-4 pt-4 pb-2">
+        <span
+          data-slot="search-group-heading"
+          className="flex-none text-xs font-medium text-muted-foreground"
+        >
           {section.heading}
         </span>
+        <span aria-hidden="true" className="h-px min-w-0 flex-1 bg-border" />
         <span
-          aria-hidden="true"
-          className="grow"
-          style={{ height: 1, background: "var(--tervin-hairline)" }}
-        />
-        <span
-          className="meta tabular"
-          style={{ flex: "none" }}
+          className="flex-none text-xs tabular-nums text-muted-foreground"
           data-testid={`universal-search-count-${section.source}`}
         >
           {countLabel(section)}
@@ -1344,14 +1265,10 @@ function Group({
         // The source's own sentence, in place of the rows it has none of. A section
         // drawing "0 matches" here would be reporting an absence in a store nothing read.
         //
-        // In the accent, which in this design means *this needs you* — and here what it
-        // needs is to be read rather than counted past. It is the one place in the box
-        // where colour is carrying something, and what it is carrying is that this group
-        // did not answer the question the others answered.
         <div
-          className="empty"
+          data-slot="empty"
+          className={SECTION_NOTE}
           data-testid={`universal-search-unavailable-${section.source}`}
-          style={{ ...SECTION_NOTE, color: "var(--tervin-accent)" }}
         >
           {section.unavailable}
           {/* The clause the host does not write, on the one kind of source that needs
@@ -1366,10 +1283,11 @@ function Group({
         </div>
       ) : section.rows.length > 0 ? (
         section.rows.map((row) => (
-          <button
+          <CommandItem
             key={row.key}
             data-testid="universal-search-result"
             ref={row.index === index ? selectedRef : undefined}
+            selected={row.index === index}
             onMouseEnter={() => onHover(row.index)}
             // The row that was clicked, not the row that was selected. A pointer normally
             // moves over a row before pressing it and the hover above has already made
@@ -1377,54 +1295,41 @@ function Group({
             // motion before it — and a picker that then acted on a different row would be
             // filling a pane with a command nobody pointed at.
             onClick={() => onActivate(row)}
-            // `.palette-row`, the redesign's one picker row: the fill alone marks the
-            // selection, with no rule between rows and no 2px accent edge. The argument
-            // is at the rule in `base.css`, and it applies here even though the selection
-            // walks five groups — because within a group this is still a block of
-            // candidates read down with exactly one current.
-            className="palette-row"
-            // The fill is inline rather than through `.palette-row[aria-selected]`, and
-            // that is about ARIA rather than about CSS: these rows are not in a listbox —
-            // the selection walks five separate groups — and `aria-selected` on a plain
-            // button is not a combination ARIA defines, so it would be dropped and the
-            // rule would never match. `onMouseEnter` moves the index, so this one
-            // declaration is hover and selection both, which is what they are here.
-            style={{
-              alignItems: "baseline",
-              background: row.index === index ? "var(--tervin-panel)" : undefined,
-            }}
+            className="mx-1.5 w-[calc(100%-0.75rem)]"
           >
             <span
-              className={row.mono ? "truncate grow mono" : "truncate grow"}
-              style={{ fontSize: "var(--text-control)" }}
+              className={cn(
+                "min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-sm",
+                row.mono && "font-mono",
+              )}
               title={row.label}
             >
               {row.label}
             </span>
             {row.hint && (
-              <span className="meta truncate" style={{ maxWidth: 220, flex: "none" }}>
+              <span className="max-w-[220px] flex-none overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground">
                 {row.hint}
               </span>
             )}
-          </button>
+          </CommandItem>
         ))
       ) : section.matches > 0 ? (
         // Counted by the source and drawn by nothing here, which this build cannot happen
         // to do today: every source it knows maps to a hit variant it knows. Said out
         // loud rather than left as a count with no rows under it.
         <div
-          className="empty"
+          data-slot="empty"
+          className={SECTION_NOTE}
           data-testid={`universal-search-undrawn-${section.source}`}
-          style={SECTION_NOTE}
         >
           This source reported {section.matches} match{section.matches === 1 ? "" : "es"}{" "}
           and this build could not draw {section.matches === 1 ? "it" : "them"}.
         </div>
       ) : (
         <div
-          className="empty"
+          data-slot="empty"
+          className={SECTION_NOTE}
           data-testid={`universal-search-empty-${section.source}`}
-          style={SECTION_NOTE}
         >
           {section.empty(query)}
         </div>
@@ -1435,9 +1340,8 @@ function Group({
           one that found none. */}
       {section.partial !== null && (
         <div
-          className="meta"
+          className="px-4 pb-2 text-xs text-muted-foreground"
           data-testid={`universal-search-partial-${section.source}`}
-          style={{ padding: "0 var(--sp-4) var(--sp-2)", textWrap: "pretty" }}
         >
           {section.partial}
         </div>
@@ -1541,7 +1445,7 @@ function scrollbackBound(panes: number, findChord: string | null): string {
  */
 function rowFor(
   hit: api.SearchHit,
-  fill: (command: string) => void,
+  fill: (command: string) => boolean,
   s: ReturnType<typeof useWorkspace.getState>,
 ): Omit<Row, "index"> {
   switch (hit.kind) {

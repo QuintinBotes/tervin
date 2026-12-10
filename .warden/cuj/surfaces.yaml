@@ -1,0 +1,156 @@
+# The one journey through this window that a person makes on every session.
+#
+# Read by `warden agent --cuj .warden/cuj/surfaces.yaml`, which walks the steps in order
+# against the real application over WebDriver and photographs each one. Every step here
+# carries a deterministic `action`, so nothing in this file is handed to a model to
+# interpret: a journey whose steps are prose is a journey whose evidence is a guess about
+# what the agent decided to click.
+#
+# ## Why these names and not the labels
+#
+# Warden resolves an action by walking the document for an element whose role matches and
+# whose accessible name matches exactly, taking the first in document order, and its name
+# is the element's `aria-label`, else its `title`, else its whole text content. The steps
+# were `role: tab` while the top bar drew a tab row of five; that row was removed on
+# 2026-11-14, and spec 048 phase 2 removed the top bar and the rail under it. The one
+# navigation is the sidebar, `ui/src/shell/Sidebar.tsx`, a `navigation` named "Places",
+# so the steps are its buttons now.
+#
+# ## Why these places and not all seven
+#
+# A journey has to name a control the same way on every machine. Review's row carries the
+# count of changed files, and `badgeFor` in `ui/src/App.tsx` reads that count into the
+# accessible name, so `Review` is the name only in a clean checkout. Terminal and Board
+# carry no count and are always drawn. Agents carries none either since spec 048, and is
+# left out because two places prove the rows and a third would prove nothing more.
+# Settings is one of the four under More, so reaching it is two clicks, and that pair is
+# the only evidence here that the menu opens and that a place in it can be gone to. More's
+# own name is `More` only while you are not on one of its four: on Settings it is
+# `More, on Settings`, which is why More is clicked once, from Board, and not again. The
+# claim that every reachable surface can be reached is held in
+# `ui/src/shell/shell.dom.test.tsx`, not by this journey.
+#
+# ## What a click here does today, which is nothing
+#
+# Warden's webdriver engine resolves a control by running that walk through
+# `POST /session/<id>/execute/sync` and taking the element the script returns. Tervin's
+# embedded WebDriver answers with `null` for a DOM node, measured on 2026-09-06 against this
+# checkout's own `target/debug/tervin`. The walk finds the right control, a diagnostic
+# returning `hit.tagName` answered `BUTTON/glow-tab` for `role: tab` and `name: Terminal`
+# while the tab row existed, and the element itself came back as nothing, so every `click`
+# step failed with `click() found no element with role "tab" and name "Terminal"` and was
+# recorded as a step that observed nothing. The sidebar's buttons have not been run through
+# Warden since the steps moved to them, so whether they fail the same way is not known.
+#
+# The same control is reachable by the other route in the same session. `POST /element` with
+# `using: xpath` and `//button[@aria-label='History']` returns a real element reference, and a
+# click on that reference is accepted by the window. So this is a change to Warden's engine
+# rather than to this file, and it is written down here because a journey nobody can run is
+# not a journey this repository gets to claim.
+#
+# ## Why these names and not the labels, continued
+#
+# It is also why two names below have a chord attached. At its full width the sidebar
+# draws Search as a button holding the word and a key cap, and the key cap is inside the
+# button, so by Warden's rule the name is the two run together, `Search⌘K`. The Settings
+# row in the More menu is the same shape with `⌘,`, and that one is observed rather than
+# read: `more_opens_history_usage_diagnostics_and_settings` in
+# `ui/src/shell/shell.dom.test.tsx` asserts the row's text is `Settings⌘,`. The Search
+# name is read off `Sidebar.tsx` and has not been measured on a rendered shell, which the
+# pill's name before it was, on 2026-09-06. Two things move these literals. Rebinding
+# either action changes its key cap, and below 1000px of window width the sidebar is the
+# 64px rail, where each button carries an `aria-label` that is the word alone, `Search`
+# and `More`. The journey assumes the default 1440px window. The fix if either becomes
+# annoying is an `aria-label` on the full-width rows rather than a looser match here.
+
+id: CUJ-surfaces
+name: Every surface opens
+description: >-
+  Two places open from the sidebar, which is the one navigation, Settings opens from the
+  More menu at its foot, and the command palette opens from Search. This is
+  the shell doing its one job: it makes no claim about what any surface then draws.
+# Warden routes a broken journey to a team. This repository is built from source by its
+# owner and has no teams, so the slug names the product rather than inventing an owner.
+owningTeam: tervin
+tier: tier1
+# The change surface this journey intersects, in the form `warden analyze` derives from
+# `warden.config.ts`: a changed file contributes its first two path segments as a module
+# and the tag is that module behind the default `@` prefix. Every control this journey
+# touches is drawn by `ui/src/shell`.
+tags:
+  - "@ui/src"
+requirementIds:
+  - REQ-SURFACE-terminal
+  - REQ-SURFACE-board
+  - REQ-SURFACE-settings
+  - REQ-INV-one-surface-list
+  - REQ-INV-one-navigation
+
+steps:
+  # In the order `SURFACES` holds them, which is the order the sidebar draws them in. A
+  # journey that clicked them alphabetically would pass while the sidebar was in the wrong
+  # order.
+  - order: 1
+    name: Open Terminal from the sidebar
+    action:
+      kind: click
+      role: button
+      name: Terminal
+    requirementIds:
+      - REQ-SURFACE-terminal
+      - REQ-INV-one-navigation
+
+  - order: 2
+    name: Open Board from the sidebar
+    action:
+      kind: click
+      role: button
+      name: Board
+    requirementIds:
+      - REQ-SURFACE-board
+
+  # Two steps for one surface, because Settings is in a menu and the menu is a control of
+  # its own. From Board, where More's name is the word alone.
+  - order: 3
+    name: Open the More menu at the sidebar's foot
+    action:
+      kind: click
+      role: button
+      name: More
+    requirementIds:
+      - REQ-INV-one-navigation
+
+  - order: 4
+    name: Open Settings from the More menu
+    action:
+      kind: click
+      role: menuitem
+      name: "Settings⌘,"
+    requirementIds:
+      - REQ-SURFACE-settings
+
+  # The palette is the other rendering of the one list, and the reason the list is one:
+  # a palette built from a literal of its own fell a surface behind, and History was the
+  # one surface a search could not find.
+  #
+  # After the sidebar's steps rather than among them, because it opens over the workspace:
+  # a click aimed at the sidebar behind it is a click at whatever the overlay does with it,
+  # which is not a measurement of the sidebar.
+  - order: 5
+    name: Open the command palette from Search in the sidebar
+    action:
+      kind: click
+      role: button
+      name: "Search⌘K"
+    requirementIds:
+      - REQ-INV-one-surface-list
+
+  # A step of its own rather than a flag on the one above, because what is being recorded
+  # is the palette open over the workspace, and a frame taken as part of the click would be
+  # of whichever of the two the timing landed on.
+  - order: 6
+    name: Photograph the palette over the workspace
+    action:
+      kind: screenshot
+    requirementIds:
+      - REQ-INV-one-surface-list

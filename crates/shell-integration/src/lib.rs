@@ -31,7 +31,6 @@ pub mod aliases;
 pub mod completion;
 pub mod help_parse;
 pub mod injection;
-pub mod remote;
 
 pub use aliases::{AppliedAlias, Expansion, ShellAliases};
 pub use completion::{
@@ -46,15 +45,18 @@ pub use help_parse::{
 pub use injection::{
     nushell_slot_taken, prepare as prepare_injection, Injection, InjectionMode, NestedReach,
 };
-pub use remote::{plan as remote_plan, RemotePlan};
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Fences around Tervin's insertion, so uninstall is exact rather than a guess.
-const BEGIN_MARKER: &str = "# >>> tervin shell integration >>>";
-const END_MARKER: &str = "# <<< tervin shell integration <<<";
+///
+/// Public because a test in another crate places a hook the way this crate does
+/// and must write the same fence: two spellings of it would be one more place
+/// for a stale block to survive an uninstall.
+pub const BEGIN_MARKER: &str = "# >>> tervin shell integration >>>";
+pub const END_MARKER: &str = "# <<< tervin shell integration <<<";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ShellIntegrationError {
@@ -533,6 +535,103 @@ mod tests {
                     "{} emits {mark} from its hook as well as from the shell",
                     shell.name()
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn no_hook_writes_the_working_directory_or_the_host_without_encoding_or_checking_it() {
+        // Static, because a regression here is one edited line in a shell script, and the
+        // PTY tests in `tests/real_shells.rs` reach only the shells a machine has. Every
+        // line that calls a hook's OSC writer is read for a raw directory or host; the cwd
+        // report has to go through its encoder; and no part of it starts a process per
+        // prompt.
+        const RAW: [&str; 8] = [
+            "${PWD}",
+            "$PWD",
+            "ProviderPath",
+            "${HOST",
+            "$HOST",
+            "$HOSTNAME",
+            "$hostname",
+            "GetHostName",
+        ];
+        // The lines from `start` to the first line that is `close` alone.
+        let body = |src: &'static str, start: &str, close: &str| -> Option<String> {
+            let from = src.lines().position(|l| l.starts_with(start))?;
+            Some(
+                src.lines()
+                    .skip(from)
+                    .take_while(|l| *l != close)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        };
+        for (shell, report, encoder, close) in [
+            (
+                Shell::Zsh,
+                "__tervin_report_cwd()",
+                "__tervin_url_encode",
+                "}",
+            ),
+            (
+                Shell::Bash,
+                "__tervin_report_cwd()",
+                "__tervin_url_encode",
+                "}",
+            ),
+            (
+                Shell::Fish,
+                "function __tervin_report_cwd",
+                "string escape --style=url",
+                "end",
+            ),
+            (
+                Shell::PowerShell,
+                "function global:__Tervin-ReportCwd",
+                "__Tervin-UrlEncode",
+                "}",
+            ),
+        ] {
+            let src = shell.script();
+            for line in src
+                .lines()
+                .filter(|l| l.contains("__tervin_osc \"") || l.contains("__Tervin-Osc \""))
+            {
+                for raw in RAW {
+                    assert!(
+                        !line.contains(raw),
+                        "{}: `{raw}` reaches the OSC writer without the encoder or the host \
+                         check: {line}",
+                        shell.name()
+                    );
+                }
+            }
+            let cwd = body(src, report, close)
+                .unwrap_or_else(|| panic!("{} has no `{report}`", shell.name()));
+            assert!(
+                cwd.contains(encoder),
+                "{}'s cwd report does not call `{encoder}`:\n{cwd}",
+                shell.name()
+            );
+            match shell {
+                Shell::Zsh | Shell::Bash => {
+                    let encode = body(src, "__tervin_url_encode()", "}")
+                        .unwrap_or_else(|| panic!("{} has no encoder", shell.name()));
+                    for part in [&cwd, &encode] {
+                        // `$((` is arithmetic, which runs in the shell itself.
+                        assert!(
+                            !part.replace("$((", "").contains("$("),
+                            "{}'s cwd report forks a subshell every prompt:\n{part}",
+                            shell.name()
+                        );
+                    }
+                }
+                Shell::Fish => assert!(
+                    !cwd.contains("(hostname)"),
+                    "fish's cwd report runs `hostname` every prompt:\n{cwd}"
+                ),
+                _ => {}
             }
         }
     }

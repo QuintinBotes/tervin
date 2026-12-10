@@ -87,8 +87,23 @@ export function chordLabel(actionId: string): string {
 /** The `settings.open` binding in ui/src/lib/keymap.ts. */
 async function openSettings(): Promise<void> {
   await browser.keys(chordFor("settings.open"));
-  await $('[data-testid="settings-dialog"]').waitForDisplayed({
-    timeoutMsg: `${chordLabel("settings.open")} did not open the Settings panel`,
+  await $('[data-testid="settings-surface"]').waitForDisplayed({
+    timeoutMsg: `${chordLabel("settings.open")} did not open the Settings surface`,
+  });
+}
+
+/**
+ * Leave Settings for the Terminal surface.
+ *
+ * Settings has no Close button since phase 2b: it is a surface rather than a dialog, so
+ * the way out is the surface you go to next, and `surface.terminal` is the one every
+ * caller here wants back.
+ */
+async function leaveSettings(): Promise<void> {
+  await browser.keys(chordFor("surface.terminal"));
+  await $('[data-testid="settings-surface"]').waitForDisplayed({
+    reverse: true,
+    timeoutMsg: `${chordLabel("surface.terminal")} did not leave the Settings surface`,
   });
 }
 
@@ -110,6 +125,9 @@ export function profileIdFor(displayName: string): string {
  */
 export async function registerAcpAgent(name: string, commandLine: string): Promise<string> {
   await openSettings();
+  // One press since spec 048: Settings is one scrolling page with no sub-nav, and the
+  // agents' profiles are the Agents group under Agent tools, which opens in place. The
+  // page is rebuilt each time it is opened, so the group starts closed and the press opens it.
   await $('[data-testid="settings-nav-agents"]').click();
 
   await $('[data-testid="add-acp-name"]').setValue(name);
@@ -122,8 +140,7 @@ export async function registerAcpAgent(name: string, commandLine: string): Promi
   await result.waitForDisplayed({ timeoutMsg: "adding the ACP agent never reported back" });
   const text = await result.getText();
 
-  await $('[data-testid="settings-close-button"]').click();
-  await $('[data-testid="settings-dialog"]').waitForDisplayed({ reverse: true });
+  await leaveSettings();
   return text;
 }
 

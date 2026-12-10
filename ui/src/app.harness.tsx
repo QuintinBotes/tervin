@@ -25,14 +25,57 @@ import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
 import { DEFAULT_DISCLOSURE } from "./lib/disclosure";
 
 /**
- * The four things standing between jsdom and a mounted workspace.
+ * One terminal cell, for a document that lays nothing out.
  *
- * Every one of them is about the environment rather than about Tervin: two APIs
- * jsdom does not implement, and two choices — renderer and platform — that the
- * product already makes for itself and that jsdom would otherwise decide wrongly.
- * Nothing here changes what the app does, only what it is running inside.
+ * xterm measures a cell by putting thirty-two `W`s in a span and reading its
+ * `offsetWidth` and `offsetHeight`. jsdom answers 0 to both, and **since xterm.js 6.0.0
+ * a zero-sized cell is a terminal that cannot scroll at all**: every scroll now goes
+ * through the viewport's scrollable element, which multiplies a line count by the cell
+ * height before it moves anything, so `scrollLines`, `scrollToLine` and Shift-PageUp
+ * alike become silent no-ops. Under 5.5 the keyboard and API paths reached the buffer
+ * directly and no measurement was involved, which is why this gap is new rather than
+ * newly noticed.
+ *
+ * 8 by 15 is the advance and line box of the shipped mono stack at the appearance
+ * default. The width is `App.tsx`'s own `CELL_W_PER_FONT_PX` reading rounded to the
+ * integer `offsetWidth` returns; the height is the one number here nobody has measured,
+ * and nothing asserts on it. What the tests need of the pair is only that it is positive
+ * and stable, because a distance in lines is `Math.round(scrollTop / cell)` and that is
+ * exact for any positive height.
+ *
+ * Scoped to the element xterm measures with. Everything else keeps jsdom's 0, which is
+ * the honest answer for a document with no layout.
+ */
+export function installMeasuredCell(): void {
+  const CELL_W = 8;
+  const CELL_H = 15;
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (!this.classList?.contains("xterm-char-measure-element")) return 0;
+      // Per character: xterm divides by the length of the string it put there.
+      return CELL_W * (this.textContent?.length || 1);
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList?.contains("xterm-char-measure-element") ? CELL_H : 0;
+    },
+  });
+}
+
+/**
+ * The five things standing between jsdom and a mounted workspace.
+ *
+ * Every one of them is about the environment rather than about Tervin: two APIs jsdom
+ * does not implement, one measurement it cannot take, and two choices, renderer and
+ * platform, that the product already makes for itself and that jsdom would otherwise
+ * decide wrongly. Nothing here changes what the app does, only what it is running inside.
  */
 export function installBrowserGaps(): void {
+  installMeasuredCell();
+
   // `TerminalPane` observes its own box, because a pane also changes size when a
   // sibling moves. jsdom implements no ResizeObserver at all, and constructing one
   // throws inside the effect. It never fires here — nothing lays out — so the pane
@@ -84,7 +127,25 @@ export function installBrowserGaps(): void {
  */
 export function resetWorkspace(): void {
   useWorkspace.setState({
+    // Terminal, which is also the shipped default and is written here anyway: the well
+    // is what most of these tests mount to look at, and a harness that followed the
+    // default would move a hundred tests the day the default moved, as it did when a
+    // launch opened on Board.
     surface: "terminal",
+    // The views inside Board and History, and the sidebar's width: each is store state a
+    // test can move, and the next test would otherwise open where the last one left it.
+    boardView: "tasks",
+    historyView: "commands",
+    // The Graph surface's view and the code maps read on it (spec 053 T009): a map left by
+    // one test would be drawn in the next, under a root that test never read.
+    graphView: "agents",
+    codeMaps: {},
+    codeMapShown: null,
+    railExpanded: true,
+    // The Terminal's two side columns, closed as the product opens them (spec 048, T054).
+    threadsColumnOpen: false,
+    graphDockOpen: false,
+    handoffWindow: null,
     tabs: [],
     panes: {},
     activeTabId: null,
@@ -98,10 +159,6 @@ export function resetWorkspace(): void {
     finishedBlocks: {},
     clipboardRequests: [],
     clipboardAllowedHosts: [],
-    // A question left open by one test would take the keyboard in the next one, and a
-    // remembered answer would stop the next test's pane from ever being asked.
-    remoteIntegrationOffer: null,
-    remoteIntegrationHosts: [],
     // An override left behind by one test would decide which chords the next one
     // resolves, and it would do it from a file the next test never mentions.
     keybindings: {},
@@ -128,6 +185,9 @@ export function resetWorkspace(): void {
     systemAppearance: null,
     agents: null,
     notices: [],
+    // Every mount here raises one, because no Thread feed can subscribe with no backend, and
+    // it outlives the test that raised it by five seconds (#419).
+    toasts: [],
     // A dismissal left behind by one test would suppress the notice the next one is
     // asserting, and it would do it silently — the rail simply never draws the line.
     dismissedNotices: [],
@@ -169,26 +229,12 @@ export function resetWorkspace(): void {
     paletteOpen: false,
     searchOpen: false,
     universalSearchOpen: false,
-    settingsOpen: false,
     connectionsOpen: false,
     savedCommandsOpen: false,
     // A listing left behind by one test would describe the next test's project, and
     // the panel it opens into is the one that says what a repository may do.
     workspaceDir: null,
     workspaceDirOpen: false,
-    // First run. Left open by one test it would hold the keyboard through the next one
-    // — every pane in the window stops taking keystrokes while it is up — and a survey
-    // left behind would draw the next test's rows out of a machine it never asked
-    // about.
-    onboardingOpen: false,
-    onboardingSurvey: { state: "unread" },
-    // A refusal left behind by one test would untick the next one's checklist, and a
-    // summary left behind would put its import row into the state where it reports
-    // writes instead of offering them.
-    onboardingDeclined: [],
-    onboardingApplied: null,
-    onboardingApplying: false,
-    onboardingApplyError: null,
     // The two panels that reach a prompt with a committed command line. Left open by one
     // test they would hold the keyboard through the next one, and a focus left behind
     // would open the next test's panel on a file that test never named.
@@ -199,13 +245,11 @@ export function resetWorkspace(): void {
     commandHistoryOpen: false,
     directoryJumpOpen: false,
     pasteHistoryOpen: false,
-    // The character picker and the file viewer, and they were the two overlays this
-    // list did not close. Both draw a modal dialog, so one left open by a test is a
-    // second dialog over the next test's own — which the sweeps that only count
-    // `.overlay-surface` cards never noticed, and which
-    // `tab_does_not_walk_out_of_directory_jump` found the moment a test asked how many
-    // dialogs were on screen at once.
-    unicodePickerOpen: false,
+    // The file viewer, the one overlay this list did not close. It draws a modal
+    // dialog, so one left open by a test is a second dialog over the next test's own,
+    // which the sweeps that only count `.overlay-surface` cards never noticed, and
+    // which `tab_does_not_walk_out_of_directory_jump` found the moment a test asked
+    // how many dialogs were on screen at once.
     markdownFile: null,
     completionMenu: null,
     referenceOpen: false,

@@ -1,0 +1,72 @@
+/**
+ * Review: the change sets on the left, the open one on the right (`design/screens/Review.html`).
+ *
+ * The list, the detail and the diff are drawn by `design/tervin/Review.tsx` and
+ * `DiffView.tsx`, which Tailwind reads; this file holds what is not drawing, and the empty
+ * state, which `components/empty.dom.test.tsx` reads out of this file. Every word comes from
+ * `useChanges()`.
+ */
+
+import { Button } from "../../components/ui/button";
+import { Empty } from "../../design/tervin/Empty";
+import { PageHeader } from "../../design/tervin/PageHeader";
+import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
+import { useChanges } from "./useChanges";
+import { VerdictBar } from "./VerdictBar";
+
+export function ReviewSurface() {
+  const review = useChanges();
+  return (
+    <ReviewFrame
+      header={
+        <PageHeader title="Review" note={review.count}>
+          {/* Not dimmed while a read is out: a second read supersedes the first. */}
+          <Button variant="ghost" onClick={review.onRefresh}>
+            {review.refreshLabel}
+          </Button>
+        </PageHeader>
+      }
+      top={
+        <>
+          <VerdictBar verdict={review.verdict} />
+          {review.leftovers && (
+            <div
+              className="flex flex-none flex-col gap-1 border-b px-3 py-1 text-xs text-muted-foreground select-text"
+              data-testid="review-leftovers"
+            >
+              <div>{review.leftovers.text}</div>
+              {review.leftovers.rows.map((row) => (
+                <div
+                  key={row.path}
+                  className="min-w-0 overflow-hidden font-mono text-ellipsis whitespace-nowrap"
+                  title={row.path}
+                >
+                  {row.text}
+                </div>
+              ))}
+              {review.leftovers.rest && <div>{review.leftovers.rest}</div>}
+            </div>
+          )}
+          {review.paneElsewhere && (
+            <div
+              className="flex-none border-b px-3 py-1 text-xs text-muted-foreground select-text"
+              data-testid="review-pane-elsewhere"
+            >
+              {review.paneElsewhere}
+            </div>
+          )}
+        </>
+      }
+      list={<ChangeSetList sets={review.sets} />}
+    >
+      {review.empty ? (
+        <div data-testid="review-empty"><Empty {...review.empty} /></div>
+      ) : (
+        review.detail && (
+          <ChangeSetDetail detail={review.detail} busy={review.busy}
+            applying={review.applying} report={review.report} />
+        )
+      )}
+    </ReviewFrame>
+  );
+}

@@ -1,17 +1,21 @@
-//! Codex: OpenAI's coding agent, over `codex exec --json`.
+//! Codex: OpenAI's coding agent, over `codex app-server` and, as a fallback, `codex exec --json`.
 //!
-//! Codex prints structured JSONL, which makes it a Tier 1 integration for *reading*: every
-//! message, command, file change and token count arrives as data rather than as text to be
-//! scraped off a screen.
+//! A Thread, new or resumed, is held open over the app-server ([`app_server`]), which
+//! asks its client before acting outside its sandbox. That path is gated: a command Codex
+//! asks to run goes to a person through Tervin Rules, everything else it asks for is
+//! declined, and what its sandbox allows is observed.
 //!
-//! What it is not is steerable. `codex exec` is one non-interactive turn — there is no
-//! channel to send a follow-up prompt down, and no permission request to answer, because
-//! the sandbox and approval policy are decided by the flags it was launched with. So
-//! Tervin reports permissions as something it cannot gate here, rather than showing an
+//! `codex exec` is the path a binary that does not answer as an app-server takes, and
+//! the one `permission_mode: "exec"` selects. It is observed only. It prints structured JSONL, which makes it a Tier 1 integration for *reading*:
+//! every message, command, file change and token count arrives as data. What it is not is
+//! steerable: one non-interactive turn, with no permission request to answer, because the
+//! sandbox and approval policy are decided by the flags it was launched with. So Tervin
+//! reports permissions on that path as something it cannot gate, rather than showing an
 //! approval control that would never fire.
 //!
 //! See [`normalize`] for what the wire format was verified against, and what could not be.
 
+pub mod app_server;
 pub mod normalize;
 pub mod runtime;
 

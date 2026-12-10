@@ -1,0 +1,95 @@
+{
+  "version": "stint.handoff/1",
+  "task": "T-0042",
+  "from": {
+    "adapter": "muse-code",
+    "vendor": "meta",
+    "model": "muse-spark-1.3",
+    "role": "implementer",
+    "run": "r2",
+    "endedBy": "completed",
+    "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb0",
+    "host": "local-cli"
+  },
+  "to": {
+    "adapter": "openai-compatible",
+    "role": "reviewer"
+  },
+  "summary": "Rate-limited POST /webhooks per tenant with a sliding window and a 429 response with Retry-After. The tests are green.",
+  "done": [
+    "Sliding window limiter in src/lib/limiter.ts",
+    "POST /webhooks answers 429 with Retry-After over the limit",
+    "Limiter and 429 tests"
+  ],
+  "open": [],
+  "leftOut": [
+    "Limiter state across restarts was not looked at"
+  ],
+  "refusals": [],
+  "decisions": [
+    {
+      "id": "D1",
+      "text": "Count requests per tenant, not per source IP"
+    },
+    {
+      "id": "D2",
+      "text": "Answer 429 with a Retry-After header, never 503"
+    },
+    {
+      "id": "D3",
+      "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+    }
+  ],
+  "risks": [
+    "Limiter state is in memory and resets on restart",
+    "The limit of 60 per minute is hard-coded"
+  ],
+  "changedFiles": [
+    {
+      "path": "src/app.ts",
+      "added": 3,
+      "removed": 0,
+      "run": "r2"
+    },
+    {
+      "path": "src/lib/limiter.ts",
+      "added": 26,
+      "removed": 0,
+      "run": "r2"
+    },
+    {
+      "path": "src/routes/webhooks.ts",
+      "added": 6,
+      "removed": 0,
+      "run": "r2"
+    },
+    {
+      "path": "test/limiter.test.ts",
+      "added": 23,
+      "removed": 0,
+      "run": "r2"
+    }
+  ],
+  "diffRef": {
+    "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+    "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+  },
+  "verification": {
+    "command": "bun run test",
+    "exitCode": 0,
+    "passed": 31,
+    "failed": 0,
+    "durationMs": 1700,
+    "runBy": "daemon",
+    "status": "green"
+  },
+  "askOfNext": "Review the limiter against D1 to D3 and AGENTS.md.",
+  "cost": {
+    "inputTokens": 612400,
+    "cachedTokens": 548200,
+    "outputTokens": 9840,
+    "usd": 0.2117
+  },
+  "createdAt": "2026-10-26T15:01:07.500Z",
+  "hash": "sha256:7815a74449d6800fdeebb99112bf5f5dcf15a4bdec73793152ae5918aca7bad0"
+}

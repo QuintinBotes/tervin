@@ -1,0 +1,146 @@
+import { useId, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Picker } from "@/design/tervin/Picker";
+import type { useVerdict } from "./useVerdict";
+
+/** One control, and the reason it is disabled drawn beside it rather than in a tooltip. */
+function Action({ onClick, disabled, children }: {
+  onClick: () => void;
+  disabled: { disabled: true; disabledReason: string } | { disabled: false };
+  children: ReactNode;
+}) {
+  const reasonId = useId();
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <Button variant="outline" size="sm" onClick={onClick} disabled={disabled.disabled}
+        aria-describedby={disabled.disabled ? reasonId : undefined}>
+        {children}
+      </Button>
+      {disabled.disabled && <span id={reasonId} className="text-xs text-muted-foreground">{disabled.disabledReason}</span>}
+    </span>
+  );
+}
+
+const PRE = "m-0 max-h-64 overflow-auto rounded-md border bg-background p-3 font-mono text-xs break-words whitespace-pre-wrap select-text";
+
+function Tick({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return <input type="checkbox" aria-label={label} checked={checked} onChange={(event) => onChange(event.target.checked)} />;
+}
+
+/** A line of words, or nothing where there is none. */
+function Line({ children }: { children: string | null }) {
+  return children && <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{children}</p>;
+}
+
+function PullRequestPanel({ panel }: { panel: NonNullable<ReturnType<typeof useVerdict>["pullRequest"]> }) {
+  const { draft, create, merge, send } = panel;
+  return (
+    <div className="flex max-w-3xl flex-col gap-2" aria-label="Pull request" role="group">
+      <Action onClick={panel.refresh.onClick} disabled={panel.refresh.disabled}>{panel.refresh.label}</Action>
+      <Line>{panel.readLine}</Line>
+      <Line>{panel.absent}</Line>
+      {panel.problem && <p className="text-xs [overflow-wrap:anywhere] text-destructive">{panel.problem}</p>}
+      <Line>{panel.lastKnown}</Line>
+      {panel.title && <p className="text-xs font-medium">{panel.title}</p>}
+      <Line>{panel.meta}</Line>
+      <Line>{panel.unpushed}</Line>
+      <Line>{panel.checksLine}</Line>
+      {panel.checks.length > 0 && <ul aria-label="Checks" className="m-0 flex list-none flex-col gap-1 p-0">
+        {panel.checks.map((check) => (
+          <li key={check.id} className="flex flex-col gap-1 text-xs">
+            <span className="flex flex-wrap items-baseline gap-2">
+              {check.tick && <Tick {...check.tick} />}
+              <span>{check.name}</span>
+              <span className={check.failed ? "text-destructive" : "text-muted-foreground"}>{check.state}</span>
+              <span className="[overflow-wrap:anywhere] text-muted-foreground">{check.link}</span>
+            </span>
+            <Line>{check.note}</Line>
+            {check.log && <pre className={PRE}>{check.log}</pre>}
+          </li>
+        ))}
+      </ul>}
+      <Line>{panel.threadsLine}</Line>
+      {panel.threads.length > 0 && <ul aria-label="Review threads" className="m-0 flex list-none flex-col gap-2 p-0">
+        {panel.threads.map((thread) => (
+          <li key={thread.id} className="flex flex-col gap-1 text-xs">
+            <span className="flex flex-wrap items-baseline gap-2">
+              {thread.tick && <Tick {...thread.tick} />}
+              <span className="[overflow-wrap:anywhere]">{thread.title}</span>
+            </span>
+            {thread.hunk && <pre className={PRE}>{thread.hunk}</pre>}
+            {thread.comments.map((comment, i) => (
+              <p key={i} className="[overflow-wrap:anywhere] whitespace-pre-wrap">{`${comment.author}: ${comment.body}`}</p>
+            ))}
+            <Line>{thread.unread}</Line>
+          </li>
+        ))}
+      </ul>}
+      {send && <Action onClick={send.onClick} disabled={send.disabled}>{send.label}</Action>}
+      <Action onClick={draft.onClick} disabled={draft.disabled}>Draft pull request</Action>
+      {draft.shown && <>
+        <p className="text-xs font-medium">{draft.shown.title}</p>
+        <p className="text-xs">{draft.shown.destination}</p>
+        <pre className={PRE}>{draft.shown.body}</pre>
+      </>}
+      <Line>{panel.createLine}</Line>
+      {create && <>
+        <p className="text-xs">{create.line}</p>
+        <pre className={PRE}>{create.command}</pre>
+        <Action onClick={create.onClick} disabled={create.disabled}>Create pull request</Action>
+      </>}
+      <Line>{panel.mergeLine}</Line>
+      {merge && <>
+        <p className="text-xs">Merge runs this, and Tervin cannot undo it:</p>
+        <pre className={PRE}>{merge.command}</pre>
+        <Action onClick={merge.onClick} disabled={merge.disabled}>Merge pull request</Action>
+      </>}
+      {panel.said && <p className="text-xs" role="status">{panel.said}</p>}
+      {panel.failure && <p className="text-xs [overflow-wrap:anywhere] text-destructive" role="alert">{panel.failure}</p>}
+      <Line>{panel.launchpad}</Line>
+    </div>
+  );
+}
+
+export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict> }) {
+  const noteId = useId();
+  const noteHint = useId();
+  // The design draws no verdict bar. With nothing awaiting a verdict it is screen-reader
+  // text only, and the header's Refresh reads verdicts again; it is drawn when a Task waits.
+  const quiet = (verdict.empty || verdict.loading) && !verdict.problem && !verdict.picker && !verdict.chosen;
+  return (
+    <section
+      className={quiet ? "sr-only" : "tv flex max-h-[60vh] flex-none flex-col gap-2 overflow-y-auto border-b px-3 py-2 select-text"}
+      aria-label="Task verdict"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Task verdict</span>
+        {!quiet && (
+          <Action onClick={verdict.refresh}
+            disabled={verdict.loading || verdict.busy ? { disabled: true, disabledReason: verdict.busy ? "Recording the verdict" : "Reading pending verdicts" } : { disabled: false }}>
+            Refresh verdicts
+          </Action>
+        )}
+      </div>
+      {verdict.loading && <p className="text-xs text-muted-foreground">Reading pending verdicts.</p>}
+      {verdict.problem && <p className="text-xs text-destructive" role="alert">{verdict.problem}</p>}
+      {verdict.empty && <p className="text-xs text-muted-foreground">No Task is awaiting a verdict. Move an In progress card to Review and approval on the Board.</p>}
+      {verdict.picker && <div className="max-w-md"><Picker {...verdict.picker} /></div>}
+      {verdict.chosen && <>
+        {verdict.sub && <p className="text-xs" data-testid="verdict-sub">{verdict.sub}</p>}
+        {verdict.facts.map((fact) => <p key={fact} className="text-xs text-muted-foreground">{fact}</p>)}
+        <div className="flex max-w-xl flex-col gap-1">
+          <label htmlFor={noteId} className="text-xs font-medium text-muted-foreground">Verdict note</label>
+          <Input id={noteId} value={verdict.note} onChange={(event) => verdict.onNote(event.target.value)}
+            aria-describedby={noteHint} />
+          <span id={noteHint} className="text-xs text-muted-foreground">Required for Send back and Reject. Only this note is sent as a next prompt.</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {verdict.actions.map((action) => <Action key={action.verdict}
+            onClick={action.onClick} disabled={action.disabled}>{action.label}</Action>)}
+        </div>
+        {verdict.pullRequest && <PullRequestPanel panel={verdict.pullRequest} />}
+      </>}
+    </section>
+  );
+}

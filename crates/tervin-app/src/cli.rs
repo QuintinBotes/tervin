@@ -45,7 +45,7 @@ pub const VERB_SEND_TEXT: &str = "send-text";
 pub const VERB_READ_BLOCK: &str = "read-block";
 pub const VERB_OPEN_TAB: &str = "open-tab";
 
-/// The five read verbs, which answer and never act.
+/// The read verbs, which answer and never act.
 ///
 /// Separated from the four above by what they cost rather than by what they return:
 /// nothing here reaches a pane, a window or a shell, so none of them is put to Tervin
@@ -58,6 +58,12 @@ pub const VERB_READ_THREAD: &str = "read-thread";
 pub const VERB_READ_PLAN: &str = "read-plan";
 pub const VERB_LIST_RUNS: &str = "list-runs";
 pub const VERB_DISCLOSURE: &str = "disclosure";
+/// The held permission requests, read like the five above (spec 030).
+pub const VERB_LIST_APPROVALS: &str = "list-approvals";
+
+/// The one verb that decides a permission, and it can only refuse one (spec 030): a grant
+/// over the socket waits on a confirmation an agent cannot give.
+pub const VERB_ANSWER: &str = "answer";
 
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
@@ -68,6 +74,21 @@ pub const THREAD_FLAG: &str = "--thread";
 
 /// The word that prints the manual page, answered by [`run_subcommand`].
 pub const WORD_MCP: &str = "mcp";
+
+/// The word that opens a page on this machine in a process of its own; `preview.rs`
+/// dispatches on it.
+pub const WORD_PREVIEW: &str = "preview";
+pub const VERB_PREVIEW_OPEN: &str = "open";
+
+/// The word that says which agent a task would go to, and starts it; `route_cli.rs`
+/// dispatches on it (spec 002).
+pub const WORD_ROUTE: &str = "route";
+pub const VERB_ROUTE_PREVIEW: &str = "preview";
+pub const VERB_ROUTE_RUN: &str = "run";
+/// A runtime id the person chose over the rules.
+pub const AGENT_FLAG: &str = "--agent";
+/// A category the rules' `categories` are matched against.
+pub const CATEGORY_FLAG: &str = "--category";
 
 pub const WORD_MAN: &str = "man";
 /// The word that prints a completion script, answered by [`run_subcommand`].
@@ -196,7 +217,7 @@ pub static DAEMON: WordSpec = WordSpec {
 
 /// `tervin ctl`, whose dispatch lives in `ctl.rs` beside the socket it speaks to.
 ///
-/// The sentences carry the two rules the surface is built on — a fill never runs,
+/// The sentences carry the two rules the surface is built on — a fill sends no Return,
 /// and a submitted command passes Tervin Rules — because the usage text and the
 /// manual are where a script author learns them, not the Settings panel they may
 /// never open.
@@ -237,8 +258,8 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<text>",
                 required: true,
             }],
-            sentence: "put text at the prompt of a pane, where it fills and does not \
-                       run; a text carrying a return, or any other control character, \
+            sentence: "put text at the prompt of a pane, where it is sent with no \
+                       Return; a text carrying a return, or any other control character, \
                        is refused whole",
         },
         VerbSpec {
@@ -309,6 +330,31 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "print what this surface serves and what it withholds, so a script \
                        can tell an absent answer from an answer it is not shown",
         },
+        VerbSpec {
+            verb: VERB_LIST_APPROVALS,
+            flags: &[],
+            operands: &[],
+            sentence: "list the permission requests Tervin is holding, as JSON: the action \
+                       as the approval sheet shows it, its risk and deadline, and the \
+                       Thread holding it",
+        },
+        VerbSpec {
+            verb: VERB_ANSWER,
+            flags: &[],
+            operands: &[
+                OperandSpec {
+                    value: "<request-id>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<outcome>",
+                    required: true,
+                },
+            ],
+            sentence: "refuse one held request, by its id from list-approvals; deny is the \
+                       only outcome taken here, and the audit row names tervin ctl as the \
+                       tool that refused",
+        },
     ],
 };
 
@@ -362,8 +408,82 @@ pub static MCP: WordSpec = WordSpec {
     verbs: &[],
 };
 
+/// `tervin preview`, whose dispatch lives in `preview.rs`.
+///
+/// One verb, so the word can gain others without changing what `open` means. The
+/// sentences say the three things the window holds to, because a person deciding
+/// whether to point it at something reads them here.
+pub static PREVIEW: WordSpec = WordSpec {
+    word: WORD_PREVIEW,
+    sentence: "a page on this machine in a window and a process of its own, which can \
+               reach nothing that belongs to Tervin",
+    verbs: &[VerbSpec {
+        verb: VERB_PREVIEW_OPEN,
+        flags: &[],
+        operands: &[OperandSpec {
+            value: "<address>",
+            required: true,
+        }],
+        sentence: "open a port, a host and port, or a whole address on localhost or \
+                   a loopback address; links off this machine are refused, and no \
+                   cookie or storage is kept when the window closes",
+    }],
+};
+
+/// The two flags `route preview` and `route run` share.
+const ROUTE_FLAGS: &[FlagSpec] = &[
+    FlagSpec {
+        flag: AGENT_FLAG,
+        value: "<runtime-id>",
+        required: false,
+        sentence: "the agent to use instead of what the rules pick; the rule it set aside is \
+                   named",
+        grammar: "a runtime id a profile in agents.toml runs, such as claude-code or codex",
+    },
+    FlagSpec {
+        flag: CATEGORY_FLAG,
+        value: "<name>",
+        required: false,
+        sentence: "a category matched against each rule category, before the keywords",
+        grammar: "a word a rule lists under categories",
+    },
+];
+
+/// `tervin route`, whose dispatch lives in `route_cli.rs` (spec 002).
+///
+/// The sentences say what a rule is, because a person reading the manual is deciding whether
+/// to trust the pick: a preference somebody wrote, never a judgement of which agent is better.
+pub static ROUTE: WordSpec = WordSpec {
+    word: WORD_ROUTE,
+    sentence: "say which agent a task goes to and which rule picked it, from agents.toml and a \
+               consented .tervin/routing.toml; a rule is a preference, not a ranking",
+    verbs: &[
+        VerbSpec {
+            verb: VERB_ROUTE_PREVIEW,
+            flags: ROUTE_FLAGS,
+            operands: &[OperandSpec {
+                value: "<task>",
+                required: true,
+            }],
+            sentence: "print the agent, the rule and why, the directory, the binary and any \
+                       warnings, and start nothing; exits 1 when the agent binary is not found",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_RUN,
+            flags: ROUTE_FLAGS,
+            operands: &[OperandSpec {
+                value: "<task>",
+                required: true,
+            }],
+            sentence: "start the interactive CLI of the chosen agent here, with the task as one \
+                       argument and never through a shell; Claude Code and Codex only, and it \
+                       exits with the status of the agent",
+        },
+    ],
+};
+
 /// Every word the binary answers before the app starts. The one list.
-pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &MAN, &COMPLETIONS];
+pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &PREVIEW, &ROUTE, &MAN, &COMPLETIONS];
 
 /// A flag that answers and exits instead of opening the workspace.
 pub struct FlagWord {
@@ -1262,7 +1382,15 @@ mod tests {
         let words: Vec<&str> = SURFACE.iter().map(|w| w.word).collect();
         assert_eq!(
             words,
-            vec![WORD_DAEMON, WORD_CTL, WORD_MCP, WORD_MAN, WORD_COMPLETIONS]
+            vec![
+                WORD_DAEMON,
+                WORD_CTL,
+                WORD_MCP,
+                WORD_PREVIEW,
+                WORD_ROUTE,
+                WORD_MAN,
+                WORD_COMPLETIONS
+            ]
         );
         let daemon_verbs: Vec<&str> = DAEMON.verbs.iter().map(|v| v.verb).collect();
         assert_eq!(daemon_verbs, vec![VERB_START, VERB_STATUS, VERB_STOP]);
@@ -1278,7 +1406,9 @@ mod tests {
                 VERB_READ_THREAD,
                 VERB_READ_PLAN,
                 VERB_LIST_RUNS,
-                VERB_DISCLOSURE
+                VERB_DISCLOSURE,
+                VERB_LIST_APPROVALS,
+                VERB_ANSWER
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();

@@ -1,0 +1,545 @@
+/*
+ * The page's element rules, and the class names the terminal's own files still write.
+ *
+ * In the `app` layer, which `tailwind.css` places after `base` and before `components`:
+ * these lose to a utility and to `cards.css` and `terminal.css`, and win over the `.tv`
+ * reset, which is the order they held as the old sheets' `legacy` layer. A rule here that
+ * moved into `base` would lose to `.tv *` on specificity (`input`'s border colour, for one),
+ * and one that moved into `components` would beat the card rules it sits under.
+ *
+ * Every colour is a theme token from `theme.css`. The class names are the ones
+ * `App.tsx` and `components/TerminalPane.tsx` write (`row`, `btn`, `well-strip`, ...) and
+ * the ones `terminal/blockcards.ts` and `BlockHeader.tsx` give the cards xterm draws as
+ * decorations. Tailwind does not read those files, so they are styled by name here.
+ *
+ * Three sizes below 12px are kept as they were drawn (10.5px on `kbd`, `.label` and the role
+ * word; 11.5px on `.meta`, `.btn-xs` and `.well-mark`), because changing them moves what is on
+ * screen. `type-floor.test.ts` names each and fails on any other.
+ */
+
+@keyframes edge-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes overlay-scrim-in {
+  from {
+    background-color: transparent;
+  }
+}
+
+@keyframes bell-pulse {
+  from {
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+  to {
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+p {
+  margin: 0;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+}
+
+a {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* A focus target that is not in the tab order is focused by script, not by the keyboard. */
+[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  user-select: text;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted-foreground);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--ring);
+}
+
+:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 6px;
+  border: 3px solid var(--background);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+
+kbd {
+  font-family: var(--font-keycap);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+
+/* The layout words `App.tsx` and `TerminalPane.tsx` write. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selectable {
+  user-select: text;
+  cursor: text;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  /* Settings' "Ligatures in the interface"; `App.tsx` writes it on the root. */
+  font-variant-ligatures: var(--mono-ligatures, none);
+}
+
+.title {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.meta {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+.dim {
+  color: var(--muted-foreground);
+}
+
+/* A dot is never the only statement of a state: every reader puts a word beside it. */
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 6px;
+  background: var(--muted-foreground);
+}
+
+.dot-amber {
+  background: var(--foreground);
+}
+
+.tone-teal {
+  color: var(--activity);
+}
+.tone-green {
+  color: var(--success);
+}
+.tone-amber {
+  color: var(--foreground);
+}
+.tone-red {
+  color: var(--destructive);
+}
+.tone-muted {
+  color: var(--muted-foreground);
+}
+.tone-ink2 {
+  color: var(--foreground);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 12.5px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.btn:hover:not(:disabled),
+.btn[aria-pressed="true"] {
+  background: var(--accent);
+}
+
+.btn-xs {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary);
+  opacity: 0.9;
+}
+
+.btn-danger {
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  flex: 0 0 38px;
+  padding: 0 13px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.overlay-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  z-index: 100;
+  animation: overlay-scrim-in 120ms ease 1;
+}
+
+.overlay-surface {
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px var(--scrim);
+  overflow: hidden;
+}
+
+.handle-col {
+  flex: 0 0 5px;
+  width: 5px;
+  position: relative;
+  cursor: col-resize;
+  background: var(--accent);
+  transition: background 120ms ease;
+}
+
+.handle-col::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -5px;
+  cursor: col-resize;
+}
+
+.handle-col:hover,
+.handle-col[data-dragging="true"] {
+  background: var(--primary);
+}
+
+[data-tab-close]:hover {
+  color: var(--foreground);
+}
+
+/* The strips drawn inside a pane, on the terminal's own surface. */
+.well-strip {
+  background: var(--terminal-card);
+  color: var(--terminal-foreground);
+}
+
+.well-strip :focus-visible {
+  outline-color: var(--primary);
+}
+
+.well-strip .meta {
+  color: var(--terminal-foreground);
+}
+
+.well-strip .btn {
+  color: var(--terminal-foreground);
+  border-color: var(--terminal-border);
+}
+
+.well-strip .btn:hover:not(:disabled) {
+  background: transparent;
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.well-strip .dot {
+  background: var(--terminal-foreground);
+}
+
+.well-mark {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  font-family: var(--pane-font, monospace);
+  font-size: 11.5px;
+}
+
+/* The pane and the grid. */
+.terminal-surface {
+  transition: background-color 160ms linear;
+}
+
+.terminal-surface .xterm {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.terminal-surface .xterm-viewport {
+  background-color: transparent;
+}
+
+.terminal-surface .xterm-helper-textarea:focus-visible {
+  outline: none;
+}
+
+.terminal-surface[data-secure-input] {
+  box-shadow: inset 0 0 0 1px var(--terminal-foreground);
+}
+
+.terminal-surface[data-file-drop],
+.terminal-surface[data-bell] {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-surface[data-bell] {
+    animation: bell-pulse 180ms ease-out 1;
+  }
+}
+
+/* The pane's edge marks are drawn on the last child `PaneTree` gives every pane: an outline on
+   the pane itself is painted under `.terminal-surface`, which is positioned and opaque (#204). */
+[data-pane-ring] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+[data-split] [data-pane][data-focused] > [data-pane-ring] {
+  outline: 1.5px solid var(--primary);
+  outline-offset: -1px;
+}
+
+/* Waiting on you is the attention colour, and the pane header says it in words too. */
+[data-pane][data-wants-you] > [data-pane-ring] {
+  outline: 1.5px dashed var(--attention);
+  outline-offset: -1px;
+}
+
+/* The command cards xterm draws as decorations (`terminal/blockcards.ts`); `cards.css`
+   restyles them to the design and these are the box they sit in. */
+.block-card-header-slot,
+.block-card-accent-slot {
+  pointer-events: none;
+}
+
+.block-card-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 100%;
+  margin-left: -3px;
+  width: calc(100% + 3px + 16px);
+  padding: 0 12px;
+  font-family: var(--pane-font, monospace);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.block-card-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: currentColor;
+  border: 0;
+}
+
+.block-card-avatar > svg {
+  color: var(--terminal);
+}
+
+.block-card-role {
+  flex: none;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.block-card-command {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.block-card-note,
+.block-card-duration {
+  flex: none;
+}
+
+.block-card-state {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 5px;
+  line-height: 1;
+}
+
+.block-card-box {
+  position: absolute;
+  top: 3px;
+  bottom: -2px;
+  left: -3px;
+  width: calc(100% * var(--block-card-cols, 1) + 3px + 16px);
+  border: 1px solid;
+}
+
+.block-card-time {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  z-index: 1;
+  padding-left: 10px;
+  display: flex;
+  align-items: center;
+  font-family: var(--pane-font, monospace);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--terminal-muted);
+  opacity: 0;
+}
+
+.block-card-time:hover {
+  opacity: 1;
+}
+
+.block-card-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -3px;
+}

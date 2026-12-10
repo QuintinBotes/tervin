@@ -106,14 +106,14 @@ async function panesReady(count: number): Promise<void> {
 
 /** What each tab in the strip reads, left to right. */
 function stripTitles(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('[role="tab"] .truncate')].map(
+  return [...container.querySelectorAll('[data-testid="surface-area"] [role="tab"] .truncate')].map(
     (el) => el.textContent ?? "",
   );
 }
 
 /** The nth tab's button. */
 function tabAt(container: HTMLElement, index: number): HTMLElement {
-  const tabs = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+  const tabs = [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')];
   const tab = tabs[index];
   if (!tab) throw new Error(`no tab at index ${index}; the strip has ${tabs.length}`);
   return tab;
@@ -221,10 +221,11 @@ describe("a title the program in the pane sets", () => {
     expect(stripTitles(container)).toEqual(["Shell"]);
   });
 
-  it("follows_the_focused_pane_rather_than_whichever_shell_spoke_last", async () => {
+  it("names_every_pane_in_a_split_and_does_not_flicker_with_focus", async () => {
     // Two panes in one tab, retitling independently. A strip that showed the most
-    // recent title would flicker between them while both are at a prompt; showing the
-    // focused pane's is a question with one answer.
+    // recent title would flicker between them while both are at a prompt. The design names
+    // a split by both of its panes (`shop-api, shop-web`), in tree order, so moving focus
+    // changes nothing about the name either.
     backend();
     const { container } = await mountApp();
     await panesReady(1);
@@ -245,15 +246,14 @@ describe("a title the program in the pane sets", () => {
 
     await emit("pane://title", { paneId: FIRST_BACKEND, title: "first" });
     await emit("pane://title", { paneId: "backend-/second", title: "second" });
-    // `addPane` focuses the pane it added.
-    expect(stripTitles(container)).toEqual(["second"]);
+    expect(stripTitles(container)).toEqual(["first, second"]);
 
     const firstPaneId = Object.keys(useWorkspace.getState().panes).find((id) => id !== second.id);
     if (!firstPaneId) throw new Error("the workspace lost the pane it started with");
     await act(async () => {
       useWorkspace.getState().setActivePane(firstPaneId);
     });
-    expect(stripTitles(container)).toEqual(["first"]);
+    expect(stripTitles(container)).toEqual(["first, second"]);
   });
 });
 

@@ -1,0 +1,9052 @@
+//! The board's database: the tables, their migration, and every query.
+//!
+//! **A file of its own, and not `block-engine`'s.** `PRAGMA user_version` is one number
+//! per database, so two crates migrating the same file would each stamp it with their
+//! own schema version and each refuse the other's. That is the mechanical reason. The
+//! product reason is the ledger: `block-engine`'s file carries `runs`, which is sealed
+//! and append-only under triggers, and the board's rows are edited constantly. Keeping
+//! the two apart means nothing here can be the thing that breaks a chain.
+//!
+//! The migration is `block-engine`'s mechanism copied on purpose rather than invented
+//! again: `CREATE TABLE IF NOT EXISTS` in one batch that runs on every open, a numbered
+//! step only for a change the batch cannot express, and the stamp written inside the
+//! same transaction as the steps so the two cannot disagree. What is *not* copied is
+//! `block-engine`'s `ADOPTED_VERSION`, and [`Store::version_to_upgrade_from`] says why.
+//!
+//! Six tables of spec section 8.3 are absent from this file, and their absence is the
+//! point: `notifications`, `knowledge_chunks`, `knowledge_vectors`, `memory_notes`,
+//! `identity` and `integrations` belong to phase 8. A table with no reader looks like a
+//! feature that exists.
+
+use crate::board_rules::{
+    check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
+};
+use crate::model::{
+    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role,
+    RoleGlyph, Spec, SpecQuestion, Task, TaskPullRequest, TaskTransition, VerdictCounts,
+    VerdictRecord,
+};
+use crate::status::{can_transition, status_for, TaskStatus};
+use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use std::path::Path;
+use tervin_core::{
+    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
+    ToolKind, Verdict,
+};
+
+/// The schema this build writes, and the highest one it will open.
+///
+/// Five since ruling R11 and R12, and it is its own number rather than a continuation of
+/// `block-engine`'s: this is a different file with a version of its own, and borrowing
+/// that crate's number would make two unrelated schemas move together for the rest of
+/// the product's life.
+///
+/// **Why there is a 4 when 3 never shipped: a version number written by any commit
+/// anyone could have run is spent.** Step 3 was revised in place once, on the argument
+/// that version 3 had not landed on the integration branch. That argument is wrong, and
+/// the failure it would have caused is worse than the one it was weighed against.
+/// `paths::board_db()` lives in the user's data directory, which every worktree shares,
+/// so anyone who launched the app from *any* build of this branch has a file stamped 3;
+/// and [`Store::migrate`] returns early on a file already stamped current, so such a file
+/// would run neither the revised step nor the `CREATE` batch. It would hold no
+/// `plan_approvals` and no `tasks.plan_id`, and every task creation on it would fail for
+/// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
+/// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
+/// shipped and step 4 repairs both of the shapes that carry the number 3.
+const SCHEMA_VERSION: i64 = 6;
+
+/// What one numbered step does.
+///
+/// **Almost every step is a batch of SQL, and step 4 cannot be**, which is the whole
+/// reason this is a type rather than a `&str`. Two different shapes were stamped version
+/// 3, one of them holding `tasks.plan_id` and one not, and SQLite has no `ADD COLUMN IF
+/// NOT EXISTS`: a step that added the column would fail on the shape that has it and a
+/// step that skipped it would leave the shape that does not. So the repair has to read
+/// `PRAGMA table_info` before it can know which file it is looking at, and the type
+/// records that this was needed rather than leaving it as a surprise in one arm.
+enum Upgrade {
+    /// A batch of SQL, which is what a step normally is.
+    Sql(&'static str),
+    /// A step that has to look at the shape in front of it before it can write.
+    Shaped(fn(&Connection) -> Result<()>),
+}
+
+/// Ordered steps that bring an older database forward, oldest first.
+///
+/// A step belongs here when a change can be expressed neither by one more `CREATE TABLE
+/// IF NOT EXISTS` in the batch nor by adding a column to a table that already exists,
+/// which in practice means a table that has to be rebuilt, an index whose key changed, a
+/// column whose stored meaning changed under it, or a backfill that must run once rather
+/// than on every open. Such a change is written twice in one commit, into the batch so a
+/// fresh database is created holding it and as an entry here so an existing one is
+/// brought to it, and [`SCHEMA_VERSION`] rises to the new step's number in that same
+/// commit or the step never runs.
+///
+/// **A step that has shipped is never edited again.** [`SCHEMA_VERSION`]'s own comment
+/// says what that cost when it was learned; the rule it leaves is that a number any
+/// build could have written is spent, and a correction is a new step rather than a
+/// rewrite of an old one.
+///
+/// **Step 2 is ruling R16.** `paths::board_db()` is one file for the whole machine, and
+/// a Spec was looked up by its slug alone, so two projects that each held a `design.md`
+/// shared one row: reviewing one gave the other its identity and its approval, and
+/// approving one promoted the other's Tasks. A Spec's identity is now the project root
+/// and the slug together, which is a column and a different unique key, and neither can
+/// be expressed by the batch alone on a file that already exists.
+///
+/// `declared_id` arrives with it and is the same ruling from the other side: the id in a
+/// file's frontmatter is the file's claim about itself, it is not the row's identity, and
+/// two files claiming one id is a fact to report rather than a collision to resolve.
+/// Storing it is what lets any route answer "does another file in this project claim
+/// this id" with one query rather than by reading the directory again.
+///
+/// The `DEFAULT ''` on `project_root` cannot make the new unique index fail on an
+/// existing file: at schema 1 `specs_slug` already forbade two rows sharing a slug, so
+/// every row collapsing to one project root is still unique on `(project_root, slug)`.
+///
+/// **Step 3 is R16 reaching `tasks`**, and it is written here exactly as it shipped. Two
+/// things were wrong at schema 2 and each is a defect somebody would have met. A Task
+/// carried no project, so the only scope available to a listing was its Spec, and the two
+/// Tasks that have no Spec are the one a person files directly and the one a deleted Spec
+/// leaves behind under `ON DELETE SET NULL`: a board scoped through the Spec draws
+/// neither, which is work the schema promised to keep and nothing could show. And
+/// `tasks_key` was unique over `key` alone, while the accepted default mints
+/// `<PREFIX>-<n>` from the first four letters of the repository name, so the second
+/// checkout whose directory starts alike could not file its first card at all.
+///
+/// `CREATE TABLE IF NOT EXISTS tasks` is repeated in it at the *schema 2* shape, which the
+/// note above [`Store::migrate`]'s batch requires of any step touching a table: a
+/// database stamped 1 predates `tasks` entirely, and `ALTER TABLE` on a table that is not
+/// there fails with "no such table" before the batch below has had a chance to create it.
+///
+/// **Step 4 is the repair, and it has to be right against two different files that both
+/// say 3.** [`repair_after_version_three`] says what each of them is missing.
+///
+/// **Step 5 is R16 reaching the third and last board noun, with R12's glyph beside it.**
+/// Two columns and a different unique key, none of which the batch can express on a file
+/// that already exists. What each one means for a row written before it is argued at the
+/// step itself, because that is the part of a migration nobody can undo.
+const UPGRADES: &[(i64, Upgrade)] = &[
+    (
+        2,
+        Upgrade::Sql(
+            r#"
+    ALTER TABLE specs ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
+    ALTER TABLE specs ADD COLUMN declared_id TEXT;
+    DROP INDEX IF EXISTS specs_slug;
+    CREATE UNIQUE INDEX IF NOT EXISTS specs_project_slug ON specs(project_root, slug);
+    "#,
+        ),
+    ),
+    (
+        3,
+        Upgrade::Sql(
+            r#"
+    CREATE TABLE IF NOT EXISTS tasks (
+        id             TEXT PRIMARY KEY,
+        spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
+        key            TEXT NOT NULL,
+        title          TEXT NOT NULL,
+        body           TEXT NOT NULL,
+        status         TEXT NOT NULL,
+        role_id        TEXT REFERENCES roles(id) ON DELETE SET NULL,
+        execution_mode TEXT NOT NULL,
+        isolation      TEXT NOT NULL,
+        branch         TEXT,
+        worktree       TEXT,
+        port           INTEGER,
+        thread_id      TEXT,
+        created_at     TEXT NOT NULL,
+        updated_at     TEXT NOT NULL,
+        archived_at    TEXT
+    );
+    ALTER TABLE tasks ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
+    DROP INDEX IF EXISTS tasks_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS tasks_project_key ON tasks(project_root, key);
+    CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_root);
+    "#,
+        ),
+    ),
+    (4, Upgrade::Shaped(repair_after_version_three)),
+    (
+        5,
+        Upgrade::Sql(
+            r#"
+    -- The schema-4 shape of `roles`, repeated here for the reason step 3 repeats
+    -- `tasks`: the steps run before the batch, and `ALTER TABLE` on a table that is not
+    -- there fails with "no such table" and leaves the file at its old version for ever,
+    -- with every later open failing the same way. `roles` has been in the batch since
+    -- schema 1, so a file this crate wrote holds it — but "what this crate wrote" is not
+    -- the same claim as "what is on somebody's disk", which is the lesson
+    -- `SCHEMA_VERSION`'s own comment records, and a step that cannot be wrong about it
+    -- costs four lines. It is not a statement that never fires either: this module's
+    -- migration fixtures write the tables a case is about rather than a whole file, and
+    -- four of them reach this step without `roles`.
+    CREATE TABLE IF NOT EXISTS roles (
+        id              TEXT PRIMARY KEY,
+        name            TEXT NOT NULL,
+        colour          TEXT NOT NULL,
+        default_mode    TEXT NOT NULL,
+        instructions    TEXT NOT NULL,
+        handoff_rules   TEXT NOT NULL,
+        subagent_policy TEXT NOT NULL,
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL
+    );
+    --
+    -- **What a Role written before this becomes, and why neither value is an invention.**
+    --
+    -- `project_root` is empty, and empty is a record rather than a guess. Nothing on the
+    -- row says which project it was for: a Role has no file on disk the way a Spec does
+    -- and no parent the way a Task has its Spec, so there is no answer to read. It could
+    -- be inferred from the Tasks holding it, and that is the tempting wrong move — a Role
+    -- held by Tasks in two projects has no single answer, a Role held by none has no
+    -- answer at all, and either way it would adopt the row into a project nobody said it
+    -- belonged to, which is the sharing R16 exists to stop. The empty string cannot
+    -- collide with a real value, because a project root is an absolute path.
+    --
+    -- The empty root is not a hiding place, and that is the difference from `specs`,
+    -- which left its own pre-existing rows at '' and reachable only by asking for ''. A
+    -- Spec row is rebuilt from the file the next time its project opens it, so a stranded
+    -- one costs nothing; a Role is the only copy of the instructions somebody typed, and
+    -- stranding it loses them. So `Store::roles` lists a Role at '' in every project —
+    -- which is exactly the reach it had before this column, not a new claim about it —
+    -- and saving it under a real root is what binds it to one.
+    --
+    -- `glyph` is empty for the same kind of reason and a sharper one. The five shapes are
+    -- a closed set the design owns, and a row written before the column chose none of
+    -- them. Deriving one from the name is guessing; writing `custom` is worse, because
+    -- `custom` is a shape somebody picked and the interface refuses it as a stand-in for
+    -- "we could not say". Empty is not one of the five, so nothing can draw a tile from
+    -- it by accident, and `Role::glyph` reads it back as `None`.
+    --
+    -- Neither column carries a CHECK. `ALTER TABLE ... ADD COLUMN` could take one and the
+    -- batch's `CREATE TABLE` could too, but SQLite does not apply a CHECK to the rows
+    -- already there, so the two files would differ in what they had actually verified —
+    -- the trade `tasks.plan_id` already made in this file, for the same reason. The five
+    -- words are enforced in Rust, where `default_mode` is enforced as well.
+    ALTER TABLE roles ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
+    ALTER TABLE roles ADD COLUMN glyph TEXT NOT NULL DEFAULT '';
+    -- The old key was the name alone, so two projects could not each have a `Reviewer`
+    -- and one project's rename could collide with a stranger's. Dropping it cannot fail
+    -- on the new index: every name on the file was already unique, so every
+    -- (project_root, name) pair is too, whichever root a row ends up under.
+    DROP INDEX IF EXISTS roles_name;
+    CREATE UNIQUE INDEX IF NOT EXISTS roles_project_name ON roles(project_root, name);
+    CREATE INDEX IF NOT EXISTS roles_project ON roles(project_root);
+    "#,
+        ),
+    ),
+    (6, Upgrade::Shaped(pull_request_step)),
+];
+
+/// Bring either version-3 shape to version 4.
+///
+/// **Two files carry the number 3 and they are not the same file.** The first is what
+/// `d5f1aaa` wrote: `tasks` has `project_root`, nothing backfilled it from the Spec, there
+/// is no `plan_id` column, and there is no `plan_approvals` table. The second is what the
+/// revised step 3 wrote before the rule above was learned: all four of those are present.
+/// This has to end at the same shape from either, and from a version-2 file that has just
+/// run step 3 and is missing exactly what the first is missing.
+///
+/// Every statement is therefore written to be true of a file that already has the thing it
+/// installs. `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` say so on their
+/// face; [`add_column_if_missing`] is what says it for a column, because SQLite has no
+/// spelling of its own for that; and the two backfills recompute a value that is already
+/// there rather than changing it.
+///
+/// `plan_approvals` is created here as well as in the batch, which is the mirror
+/// constraint the note above the batch states: the steps run first, so a step that reads
+/// or writes a table cannot wait for the batch to make it.
+fn repair_after_version_three(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+    CREATE TABLE IF NOT EXISTS plan_approvals (
+        id           TEXT PRIMARY KEY,
+        project_root TEXT NOT NULL,
+        spec_id      TEXT REFERENCES specs(id) ON DELETE SET NULL,
+        status       TEXT NOT NULL,
+        task_digest  TEXT,
+        approved_at  TEXT NOT NULL
+    );
+    "#,
+    )?;
+    // The column the first version-3 shape has never heard of.
+    add_column_if_missing(conn, "tasks", "plan_id", "TEXT")?;
+    // The column the second version-3 shape's `plan_approvals` has never heard of. It is
+    // nullable rather than `NOT NULL DEFAULT ''` because an empty digest would compare
+    // unequal to every real one and turn a legitimate retry into a refusal; the backfill
+    // below fills it from the rows the filing wrote.
+    add_column_if_missing(conn, "plan_approvals", "task_digest", "TEXT")?;
+    conn.execute_batch(
+        r#"
+    CREATE INDEX IF NOT EXISTS tasks_plan ON tasks(project_root, plan_id);
+    -- The owner of a Task under a Spec was known the whole time, and leaving it blank
+    -- would hide that Task from its own project's listings, counts and promotion. Step 2
+    -- has already given `specs` its `project_root`, so this reads the answer rather than
+    -- guessing at one; a Task with no Spec is genuinely unattributable and stays blank.
+    --
+    -- It cannot collide with `tasks_project_key`: at schema 2 the unique index was over
+    -- the key alone, so every key on the file is already distinct and every
+    -- (project_root, key) pair therefore is too, whichever project a row moves into. On a
+    -- file created at version 3 it changes nothing at all, because a card filed by the
+    -- application already carries its Spec's project.
+    UPDATE tasks
+       SET project_root = COALESCE(
+               (SELECT s.project_root FROM specs s WHERE s.id = tasks.spec_id), '')
+     WHERE spec_id IS NOT NULL;
+    "#,
+    )?;
+    backfill_task_digests(conn)
+}
+
+/// Step 6, spec 043 US3: the commit an Approve was given on, and the pull request a Task has.
+///
+/// `verdicts` is repeated at its schema-5 shape for the reason step 5 repeats `roles`.
+fn pull_request_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS verdicts (
+            id         TEXT PRIMARY KEY,
+            task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            verdict    TEXT NOT NULL,
+            note       TEXT,
+            actor_kind TEXT NOT NULL,
+            actor_name TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        "#,
+    )?;
+    add_column_if_missing(conn, "verdicts", "head", "TEXT")
+}
+
+/// Add `column` to `table` unless it is already there.
+///
+/// SQLite has no `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, and a migration must never
+/// reach for the shape that does exist by catching the error from the one that does not:
+/// "duplicate column name" and a genuine failure arrive the same way. So the question is
+/// asked first, of `pragma_table_info`, and the write happens only on the answer.
+fn add_column_if_missing(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    declaration: &str,
+) -> Result<()> {
+    let present: bool = conn.query_row(
+        "SELECT count(*) > 0 FROM pragma_table_info(?1) WHERE name = ?2",
+        params![table, column],
+        |row| row.get(0),
+    )?;
+    if !present {
+        // The names are this module's own literals and never a caller's, which is why
+        // formatting them into the statement is safe here and nowhere else: SQLite takes
+        // no parameter in a DDL position.
+        conn.execute_batch(&format!(
+            "ALTER TABLE {table} ADD COLUMN {column} {declaration}"
+        ))?;
+    }
+    Ok(())
+}
+
+/// Give every recorded plan approval the digest of the list it filed.
+///
+/// A row written before `task_digest` existed has none, and without one the check that
+/// refuses an identity presented with a *different* list cannot run on it. The list is not
+/// lost, though: the cards the filing wrote carry their own title and body, and those are
+/// the exact strings the digest was taken over, so it is recomputed from them rather than
+/// left absent or guessed at.
+///
+/// A row whose cards have all been deleted gets nothing, and stays `NULL`. [`Store::file`]
+/// refuses to replay such a row rather than handing back an empty list, which is the
+/// honest answer: it cannot show what was filed and it must not file it again.
+fn backfill_task_digests(conn: &Connection) -> Result<()> {
+    let mut stmt = conn.prepare("SELECT id FROM plan_approvals WHERE task_digest IS NULL")?;
+    let ids = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for id in ids {
+        let mut stmt = conn.prepare(
+            "SELECT title, body FROM tasks WHERE plan_id = ?1 ORDER BY created_at, rowid",
+        )?;
+        let cards = stmt
+            .query_map(params![id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(stmt);
+        if cards.is_empty() {
+            continue;
+        }
+        conn.execute(
+            "UPDATE plan_approvals SET task_digest = ?2 WHERE id = ?1",
+            params![id, digest_of_pairs(&cards)],
+        )?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum WorkError {
+    #[error("database error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("serialisation error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("i/o error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("no task {0}")]
+    TaskNotFound(TaskId),
+    #[error("every port number in {start}..={end} is allocated to a Task (including archived Tasks); delete a Task to release its number")]
+    PortRangeExhausted { start: u16, end: u16 },
+    #[error("no spec {0}")]
+    SpecNotFound(SpecId),
+    #[error("no {kind} {id}")]
+    NotFound { kind: &'static str, id: String },
+    /// A move the transition table refuses.
+    ///
+    /// The message names both ends, because the board's own refusal is silent by design:
+    /// a column that is not a legal target is simply not a drop target, so the only
+    /// reader of this sentence is somebody who reached the write another way.
+    #[error("a task in {} cannot move to {}", .from.as_str(), .to.as_str())]
+    IllegalTransition { from: TaskStatus, to: TaskStatus },
+    /// Input the caller could fix, as opposed to something that went wrong.
+    #[error("{0}")]
+    Invalid(String),
+    /// A card in a new filing names a Role this project cannot see (spec 012, IPC B1).
+    ///
+    /// The row, counted from one, and nothing about where the Role went: deleted and bound
+    /// to another project read the same from here, and naming the other project would be
+    /// a fact about somebody else's board.
+    #[error(
+        "Row {row} names a Role that is not in this project: it was deleted, or it belongs \
+         to another. Nothing was filed."
+    )]
+    RoleNotInProject { row: usize },
+    /// A stored value this build cannot read.
+    ///
+    /// Reported rather than defaulted. A status word or a timestamp written by a later
+    /// build is not this build's `Backlog` or this build's idea of now, and substituting
+    /// either would move somebody's card or rewrite when something happened.
+    #[error("{table}.{column} of row {id} reads {value:?}, which this build does not recognise")]
+    Unreadable {
+        table: &'static str,
+        column: &'static str,
+        id: String,
+        value: String,
+    },
+    /// A database written by a build newer than this one.
+    ///
+    /// Refused rather than opened, for `block-engine`'s reason: SQLite will happily read
+    /// and write a file whose schema it does not understand, so a build that opened one
+    /// would write rows with nothing in the columns it cannot see.
+    #[error("{message}")]
+    FutureSchema {
+        found: i64,
+        expected: i64,
+        message: String,
+    },
+    /// A lock [`Store::open`] needs was still held when the busy timeout ran out, so nothing
+    /// was run, or what was run was rolled back.
+    ///
+    /// A connection rather than a Tervin process or a migration, for `block-engine`'s
+    /// reason: SQLite's single-writer lock says neither who holds it nor why, and an older
+    /// build's ordinary write holds it exactly as a migration does.
+    #[error(
+        "Another connection is writing to this database ({}); nothing was changed. Open it \
+         again when that finishes.",
+        .path.display()
+    )]
+    Busy { path: std::path::PathBuf },
+}
+
+type Result<T> = std::result::Result<T, WorkError>;
+
+/// Which Tasks a list is asking for.
+///
+/// A struct rather than a set of methods, because the Board asks one question with three
+/// parts to it: the Tasks of a Spec, in some statuses, without the archived ones. The
+/// empty filter is every live Task, which is what the board opens on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskFilter {
+    /// Only Tasks on this project's board.
+    ///
+    /// **`None` is every project and is not what a board ever asks for.** It is here for
+    /// the one caller that is genuinely machine-wide, which is a test counting rows, and
+    /// the command layer never constructs it: `paths::board_db()` is one file, so a
+    /// listing with no scope draws somebody else's cards. Ruling R16 named that defect
+    /// for Specs and the shape of it is identical here.
+    pub project_root: Option<String>,
+    /// Only Tasks filed under this Spec.
+    pub spec_id: Option<SpecId>,
+    /// Only Tasks in one of these statuses. Empty means every status.
+    pub statuses: Vec<TaskStatus>,
+    /// Whether archived Tasks are included. `false` is what the board wants.
+    pub include_archived: bool,
+}
+
+/// One card a filing asks for, before it has a key or a status.
+///
+/// Neither of those is a field, and that is the point: the key is minted and the status is
+/// decided **inside** the transaction that writes the row, so no caller can choose either.
+#[derive(Debug, Clone)]
+pub struct NewCard {
+    pub title: String,
+    pub body: String,
+    pub role_id: Option<RoleId>,
+    /// `None` takes the Spec's own mode, read inside the transaction.
+    pub execution_mode: Option<ExecutionMode>,
+    pub isolation: Isolation,
+}
+
+/// What a filing is: whose board, under which Spec, from which plan, and the cards.
+#[derive(Debug, Clone)]
+pub struct Filing<'a> {
+    pub project_root: &'a str,
+    /// The Spec these cards are filed under. Only its *status* and its execution mode are
+    /// read, and both are read inside the transaction.
+    pub spec_id: Option<&'a SpecId>,
+    /// The plan these cards came from, where they came from one.
+    ///
+    /// **The identity is the caller's and it is what makes a second approval file
+    /// nothing.** A plan proposed twice is two plans and files two sets of cards; the same
+    /// plan approved twice is one plan, and the second call hands back the first call's
+    /// cards. `None` is a card somebody filed by hand, which has no identity to replay.
+    pub plan_id: Option<&'a str>,
+    /// The prefix this project's keys carry, such as `TERV`.
+    pub key_prefix: &'a str,
+    pub actor: &'a MoveActor,
+    pub at: Timestamp,
+    pub cards: &'a [NewCard],
+}
+
+/// What a filing wrote, or what the filing it repeats had written.
+#[derive(Debug, Clone)]
+pub struct Filed {
+    pub tasks: Vec<Task>,
+    /// The status every one of them was created in.
+    pub status: TaskStatus,
+    /// Whether this plan had already been approved and these are the cards it made.
+    ///
+    /// A fact the caller may want to say out loud rather than an error: approving twice is
+    /// a double click, and the honest answer is the cards, not a failure.
+    pub replayed: bool,
+}
+
+/// What an edit changes about a card. Every `None` is "leave it alone".
+///
+/// **A patch and not a row**, which is finding 5 of task 7's review: writing a whole Task
+/// back meant reading it in one statement and writing every column in another, so a body
+/// edit or an archive that committed in between was silently overwritten by a title-only
+/// change, and an archived card came back.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskEdit {
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub role_id: Option<RoleId>,
+    pub execution_mode: Option<ExecutionMode>,
+    pub isolation: Option<Isolation>,
+}
+
+impl TaskEdit {
+    /// Whether this edit asks for anything at all.
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// How many Tasks hold one Role, split by whether they are still on the board.
+///
+/// **The split is the whole of why this is a struct and not a number.** `task_archive`
+/// leaves `role_id` intact and the board's own listing filters `archived_at IS NULL`, so
+/// most of the Tasks a Role delete touches can be ones nobody can see. One total would
+/// let an interface say "this will unassign 51 Tasks" about a board showing one, and the
+/// person would go looking for fifty cards that are not there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RoleUsage {
+    /// Tasks still on the board.
+    pub live: u32,
+    /// Tasks that have been archived and keep their Role.
+    pub archived: u32,
+}
+
+/// The board's database.
+pub struct Store {
+    conn: parking_lot::Mutex<Connection>,
+}
+
+impl Store {
+    /// The SQLite file backing this board, or no path for an in-memory board.
+    /// The host uses it to coordinate file-and-row Spec operations across processes;
+    /// their durable invalidation cannot live inside one rollbackable transaction.
+    pub fn path(&self) -> Option<std::path::PathBuf> {
+        self.conn
+            .lock()
+            .path()
+            .filter(|path| !path.is_empty())
+            .map(std::path::PathBuf::from)
+    }
+
+    /// Open (and migrate) the database at `path`.
+    ///
+    /// Fails with [`WorkError::FutureSchema`] when the file was written by a newer
+    /// Tervin, and with [`WorkError::Busy`] when another connection held its write lock
+    /// past the busy timeout, or a reader held its commit past it where SQLite declined
+    /// WAL. Either way the migration wrote nothing: no step, no table, index or column, no
+    /// stamp. That is the migration's guarantee and not the whole
+    /// open's: `configure` runs before the lock is taken and can switch the file to WAL,
+    /// which persists, so a `Busy`, or a newer stamp found after `configure`, can follow a
+    /// journal-mode change. Only a newer stamp seen before `configure` leaves the file
+    /// untouched.
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut conn = Connection::open(path)?;
+        // Before `configure`, not after: switching the journal mode rewrites the
+        // database header, and a file this build has decided it must not write to is one
+        // it must not write to for its own convenience either.
+        Self::refuse_a_future_schema(&conn, Some(path))
+            .map_err(|err| Self::busy_by_name(err, Some(path)))?;
+        Self::configure(&conn, Some(path))?;
+        Self::migrate(&mut conn, Some(path), UPGRADES)?;
+        Ok(Self {
+            conn: parking_lot::Mutex::new(conn),
+        })
+    }
+
+    /// An ephemeral database.
+    ///
+    /// Used by callers that need a board with no file behind it. The tests in this
+    /// module deliberately do **not** use it: the migration is half of what they check,
+    /// and a database created empty every time can never be the file that already
+    /// existed.
+    pub fn open_in_memory() -> Result<Self> {
+        let mut conn = Connection::open_in_memory()?;
+        Self::configure(&conn, None)?;
+        Self::migrate(&mut conn, None, UPGRADES)?;
+        Ok(Self {
+            conn: parking_lot::Mutex::new(conn),
+        })
+    }
+
+    /// What `PRAGMA user_version` says, which is 0 for a file nothing has stamped.
+    fn schema_version(conn: &Connection) -> Result<i64> {
+        Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
+    }
+
+    /// Stop before touching a database a newer build wrote.
+    ///
+    /// `path` is `None` only for an in-memory database, which the process that opens it
+    /// creates empty and so cannot reach this. The branch exists anyway, because a guard
+    /// that one caller skips is not a guard.
+    fn refuse_a_future_schema(conn: &Connection, path: Option<&Path>) -> Result<()> {
+        let found = Self::schema_version(conn)?;
+        if found <= SCHEMA_VERSION {
+            return Ok(());
+        }
+        let message = match path {
+            Some(path) => format!(
+                "This board database was written by a newer version of Tervin. It \
+                 records schema version {found}, and this build reads version \
+                 {SCHEMA_VERSION}. Opening it would risk destroying work this build \
+                 cannot see, so nothing was written to it. Update Tervin to the version \
+                 that wrote it, or move {} aside to start a new board.",
+                path.display()
+            ),
+            None => format!(
+                "An in-memory database reports schema version {found}, and this build \
+                 reads version {SCHEMA_VERSION}. Nothing was written to it. An \
+                 in-memory database is created empty by the process that opens it, so \
+                 this is a defect in Tervin rather than something to act on."
+            ),
+        };
+        Err(WorkError::FutureSchema {
+            found,
+            expected: SCHEMA_VERSION,
+            message,
+        })
+    }
+
+    /// Which version the ordered steps have to bring this file forward from.
+    ///
+    /// **Where this crate departs from `block-engine`: there is no adoption branch.**
+    /// That crate has to tell two databases apart at `user_version` 0, a file written
+    /// before versioning existed and a file SQLite created a moment ago, and it answers by
+    /// asking whether the file already holds a table. Here a file at 0 is always the
+    /// second, and the reason has to hold at every future schema version rather than only
+    /// at this one.
+    ///
+    /// It holds because [`Self::migrate`] creates the tables, runs the steps and writes
+    /// the stamp in **one transaction**. A file therefore has this schema and a version,
+    /// or neither. There is no third state for a branch to handle.
+    ///
+    /// That reason replaces an earlier one, and the earlier one was true only at version
+    /// 1: it argued that a file at 0 was either empty or one this build had made and not
+    /// yet stamped, and that both were already at the current shape. The second half was
+    /// wrong the moment a real [`UPGRADES`] entry existed, because such a file would be
+    /// stamped current while holding an older shape, and every later run would agree it
+    /// was current. The fix was to make the state unreachable rather than to handle it.
+    /// `a_failed_migration_leaves_no_tables_behind_to_be_stamped_current_later` is the
+    /// evidence, and its comment says which half of the claim it does not cover.
+    fn version_to_upgrade_from(conn: &Connection) -> Result<i64> {
+        let stamped = Self::schema_version(conn)?;
+        if stamped > 0 {
+            Ok(stamped)
+        } else {
+            Ok(SCHEMA_VERSION)
+        }
+    }
+
+    fn configure(conn: &Connection, path: Option<&Path>) -> Result<()> {
+        // WAL for the reason `block-engine` gives: a read does not block while something
+        // is being written, and the board reads on every event. A busy switch is named and
+        // a declined one is said, as that crate does (#311, #371).
+        let mode: String = conn
+            .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))
+            .map_err(|err| Self::named_if_busy(err, path))?;
+        if let Some(path) = path.filter(|_| mode != "wal") {
+            tracing::warn!(
+                path = %path.display(),
+                mode,
+                "SQLite declined WAL, so reads and writes of this database wait for each other"
+            );
+        }
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        // Load-bearing here rather than merely tidy: every `ON DELETE CASCADE` below is
+        // a promise that a Task's criteria and transitions go with it, and SQLite
+        // enforces none of them with this off.
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        // The same five seconds `block-engine` waits. Two connections to one file is the
+        // normal case in this application, and a lock held during a batch insert is
+        // measured in milliseconds. It is also how long `migrate` waits for its write lock
+        // when another connection holds it; past it the open fails as `WorkError::Busy`
+        // having run nothing, because no wait can promise to outlast a migration of
+        // unbounded length.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(())
+    }
+
+    /// Bring the database to [`SCHEMA_VERSION`], or refuse it.
+    ///
+    /// `steps` is a parameter for the reason [`Self::apply_upgrades`] takes one: with
+    /// [`UPGRADES`] empty, a test that passed the real slice could never reach the case
+    /// this function's atomicity exists for, which is a step that fails partway through a
+    /// migration. Every caller outside the tests passes `UPGRADES`.
+    fn migrate(conn: &mut Connection, path: Option<&Path>, steps: &[(i64, Upgrade)]) -> Result<()> {
+        Self::refuse_a_future_schema(conn, path).map_err(|err| Self::busy_by_name(err, path))?;
+
+        // Above the batch rather than below it, which is what the batch and the stamp
+        // being one transaction buys. A file stamped current certainly holds every table,
+        // so there is nothing for the batch to add, and a full `CREATE TABLE IF NOT
+        // EXISTS` pass runs on every launch for no reason. Re-stamping a version that has
+        // not changed would write a header page for no reason either. Unlocked, because it
+        // writes nothing: a current stamp cannot be made stale by another opener.
+        if Self::schema_version(conn).map_err(|err| Self::busy_by_name(err, path))?
+            == SCHEMA_VERSION
+        {
+            return Ok(());
+        }
+
+        // **The batch, the steps and the stamp are one transaction, and that is what
+        // makes the state `version_to_upgrade_from` refuses to handle unreachable.**
+        // `CREATE TABLE` and `CREATE INDEX` are transactional in SQLite; the one pragma
+        // that cannot run inside a transaction is `journal_mode`, and that is in
+        // `configure`. With the batch outside, a process killed between it and the stamp
+        // left a file holding every table at `user_version` 0, which is harmless at
+        // schema 1 and permanent damage at schema 2: the batch's IF NOT EXISTS would add
+        // nothing, `from` would already read current so the step would be skipped, and
+        // the file would be stamped 2 holding a version-1 shape with nothing that would
+        // ever offer it the step again.
+        //
+        // **And it is immediate, so the stamp is read under the write lock.** The app and
+        // a `tervin mcp` process open this file independently. A deferred transaction let
+        // a second opener read the stamp the first was about to change, then run the
+        // first one's step a second time once the lock came free, or, being an older
+        // build, stamp a file a newer one had just migrated back to its own version. Now a
+        // second opener waits, and reads the file as the first one left it. A wait longer
+        // than the busy timeout `configure` sets fails as [`WorkError::Busy`] before any
+        // statement has run.
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|err| Self::named_if_busy(err, path))?;
+        Self::refuse_a_future_schema(&tx, path)?;
+        // Another opener may have finished the migration while this one waited. Returning
+        // drops the transaction, which rolls back nothing, since nothing was written.
+        if Self::schema_version(&tx)? == SCHEMA_VERSION {
+            return Ok(());
+        }
+        let from = Self::version_to_upgrade_from(&tx)?;
+
+        // **The steps run before the batch, and the first real step is what decided it.**
+        // The batch describes the *current* shape, so the moment a step adds a column the
+        // batch's own index over that column cannot run on a file that has not had the
+        // step: `CREATE UNIQUE INDEX IF NOT EXISTS specs_project_slug ON specs(project_root, slug)`
+        // fails with "no such column" against a version-1 `specs`, which is exactly the
+        // file the step exists for. Running the steps first makes the batch always see
+        // the shape it was written against.
+        //
+        // The order is safe in both directions because of `version_to_upgrade_from`: a
+        // fresh file reports `from == SCHEMA_VERSION`, so no step runs on it at all and
+        // the batch creates everything; a step therefore only ever runs on a file that
+        // already holds the tables. What it costs is the mirror constraint, written down
+        // so the next step does not discover it the way this one did: **a step may not
+        // depend on a table the batch creates in the same commit.** A change that adds a
+        // table and backfills into it writes the `CREATE TABLE` into the step as well as
+        // into the batch.
+        Self::apply_upgrades(&tx, from, steps)?;
+
+        tx.execute_batch(
+            r#"
+            -- A Spec's review state. The text is a file in the repository and is not
+            -- here; decision 6 put it there so it is versioned with the code.
+            CREATE TABLE IF NOT EXISTS specs (
+                id             TEXT PRIMARY KEY,
+                -- The project this Spec's file belongs to, as text. This database is one
+                -- file for the whole machine, so without it two projects that each hold
+                -- a design.md are one Spec: ruling R16.
+                project_root   TEXT NOT NULL DEFAULT '',
+                slug           TEXT NOT NULL,
+                -- The id the file's frontmatter claims for itself, where it claims one.
+                -- Stored and never used as a key: a file a stranger wrote would otherwise
+                -- name a row in this database.
+                declared_id    TEXT,
+                title          TEXT NOT NULL,
+                status         TEXT NOT NULL,
+                -- JSON array, in the frontmatter's own order. A table of its own would
+                -- buy a query nobody asks: nothing looks a Spec up by repository.
+                repos          TEXT NOT NULL,
+                execution_mode TEXT NOT NULL,
+                skill_profile  TEXT,
+                spec_hash      TEXT,
+                created_at     TEXT NOT NULL,
+                updated_at     TEXT NOT NULL,
+                approved_at    TEXT
+            );
+            -- The file is the project root and the slug together, and two Specs claiming
+            -- one file is a mistake rather than a feature.
+            CREATE UNIQUE INDEX IF NOT EXISTS specs_project_slug
+                ON specs(project_root, slug);
+
+            CREATE TABLE IF NOT EXISTS spec_questions (
+                id          TEXT PRIMARY KEY,
+                spec_id     TEXT NOT NULL REFERENCES specs(id) ON DELETE CASCADE,
+                text        TEXT NOT NULL,
+                resolution  TEXT,
+                created_at  TEXT NOT NULL,
+                resolved_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS spec_questions_spec ON spec_questions(spec_id);
+
+            -- One plan somebody approved, and what it decided.
+            --
+            -- **The row is the identity, and the identity is what makes approving a plan
+            -- twice file it once.** The caller names the plan it is approving; the
+            -- primary key is what refuses the second insert, and the transaction that
+            -- would have filed the cards reads this row first and hands back the cards
+            -- the first approval made. Without it a double click files the whole plan
+            -- twice, and a retry after a partial failure files the prefix that committed
+            -- a second time while the error said nothing had.
+            --
+            -- `status` is stored rather than read back off the first card, because a
+            -- caller asking again after those cards were deleted still asked a question
+            -- with an answer.
+            CREATE TABLE IF NOT EXISTS plan_approvals (
+                id           TEXT PRIMARY KEY,
+                project_root TEXT NOT NULL,
+                -- SET NULL for the reason `tasks.spec_id` is: deleting a Spec must not
+                -- delete the record of what was approved under it. It is also what a
+                -- replay compares: the same proposal filed under a second Spec is a
+                -- different question, and answering it with the first Spec's cards
+                -- answers a question nobody asked.
+                spec_id      TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                status       TEXT NOT NULL,
+                -- The digest of the list this identity filed.
+                --
+                -- **What refuses an identity presented with a different list.** The id
+                -- says which approval this is; this says what was approved under it, so
+                -- an edited plan carrying an unchanged id cannot quietly replay the
+                -- original cards and drop the work that was added. Nullable only for a
+                -- row written before the column existed, which `backfill_task_digests`
+                -- fills from the cards themselves.
+                task_digest  TEXT,
+                approved_at  TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS tasks (
+                id             TEXT PRIMARY KEY,
+                -- The project this card is on. Ruling R16 reaching the second board
+                -- noun: one file for the whole machine, and the Spec cannot stand in
+                -- for it, because the two kinds of Task that have no Spec are the one
+                -- somebody filed directly and the one the foreign key below just
+                -- orphaned.
+                project_root   TEXT NOT NULL DEFAULT '',
+                -- SET NULL rather than CASCADE: deleting a Spec must not delete work
+                -- that was done under it. The Task keeps its transitions, its verdicts
+                -- and its worktree, and loses only the parent.
+                spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                key            TEXT NOT NULL,
+                title          TEXT NOT NULL,
+                body           TEXT NOT NULL,
+                status         TEXT NOT NULL,
+                role_id        TEXT REFERENCES roles(id) ON DELETE SET NULL,
+                execution_mode TEXT NOT NULL,
+                isolation      TEXT NOT NULL,
+                branch         TEXT,
+                worktree       TEXT,
+                port           INTEGER,
+                thread_id      TEXT,
+                created_at     TEXT NOT NULL,
+                updated_at     TEXT NOT NULL,
+                archived_at    TEXT,
+                -- The approved plan that filed this card, where one did. What makes
+                -- approving a plan twice file it once: see `plan_approvals` below.
+                --
+                -- Plain text and not a REFERENCES, deliberately. SQLite cannot add a
+                -- foreign key to a column an `ALTER TABLE` created, so a database
+                -- migrated from schema 2 could only carry the constraint by rebuilding
+                -- the table, and a schema that differs between a fresh file and a
+                -- migrated one is a worse thing to have than one constraint fewer.
+                plan_id        TEXT
+            );
+            -- The board's own query is "every live Task, by status", so status earns an
+            -- index and archived_at is what the same query filters on.
+            CREATE INDEX IF NOT EXISTS tasks_status   ON tasks(status);
+            CREATE INDEX IF NOT EXISTS tasks_spec     ON tasks(spec_id);
+            CREATE INDEX IF NOT EXISTS tasks_archived ON tasks(archived_at);
+            -- "which Task is this Thread working on" is asked from the Threads side on
+            -- every agent event.
+            CREATE INDEX IF NOT EXISTS tasks_thread   ON tasks(thread_id);
+            -- Every listing is scoped by project, so the scope is the first thing the
+            -- board's own query filters on.
+            CREATE INDEX IF NOT EXISTS tasks_project  ON tasks(project_root);
+            -- "Has this plan already been filed on this board" is asked once per
+            -- approval, inside the transaction that would otherwise file it twice.
+            CREATE INDEX IF NOT EXISTS tasks_plan     ON tasks(project_root, plan_id);
+            -- The key is what a person reads and quotes. Two cards called T-14 on one
+            -- board is a board nobody can talk about, and two on different boards is the
+            -- ordinary case: the accepted default mints the prefix from the first four
+            -- letters of the repository name, so two checkouts that start alike both
+            -- want T-1 and neither is wrong.
+            CREATE UNIQUE INDEX IF NOT EXISTS tasks_project_key ON tasks(project_root, key);
+
+            -- What a Task is judged by, and the only denominator in this crate.
+            CREATE TABLE IF NOT EXISTS task_criteria (
+                id        TEXT PRIMARY KEY,
+                task_id   TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                text      TEXT NOT NULL,
+                test_name TEXT,
+                -- A moment rather than a flag, so "when was this met" is answerable and
+                -- an unmet criterion is NULL rather than 0.
+                met_at    TEXT
+            );
+            CREATE INDEX IF NOT EXISTS task_criteria_task ON task_criteria(task_id);
+
+            -- Who moved a Task and when.
+            --
+            -- `actor_kind` and `actor_name` rather than one column, which is the shape
+            -- the ledger's `runs` already uses: a kind is matched on and a name is
+            -- displayed, and decision 25 makes `spec_approve` a writer of these rows
+            -- with a non-human actor, so the actor is a field rather than an assumption.
+            CREATE TABLE IF NOT EXISTS task_transitions (
+                id          TEXT PRIMARY KEY,
+                task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                -- NULL is the row a Task's creation writes: it came from nowhere.
+                from_status TEXT,
+                to_status   TEXT NOT NULL,
+                actor_kind  TEXT NOT NULL,
+                actor_name  TEXT NOT NULL,
+                note        TEXT,
+                at          TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS task_transitions_task ON task_transitions(task_id);
+
+            CREATE TABLE IF NOT EXISTS roles (
+                id              TEXT PRIMARY KEY,
+                -- Ruling R16 reaching the third board noun, and ruling R11: this file is
+                -- one for the whole machine, so without it a Role defined for one
+                -- repository is offered at every launch in every other. Empty is a Role
+                -- written before the column, which step 5 argues at length.
+                project_root    TEXT NOT NULL DEFAULT '',
+                name            TEXT NOT NULL,
+                colour          TEXT NOT NULL,
+                -- Which of the design's five tiles draws this Role. A word and not a
+                -- CHECK, for the reason `tasks.plan_id` is not a REFERENCES: the
+                -- constraint could not be carried onto an existing file identically, and
+                -- a schema that differs between a fresh file and a migrated one is worse
+                -- than one constraint fewer. `RoleGlyph` is where the five are closed.
+                -- Empty is a Role written before the column and is not a sixth shape.
+                glyph           TEXT NOT NULL DEFAULT '',
+                default_mode    TEXT NOT NULL,
+                instructions    TEXT NOT NULL,
+                -- JSON array. Stored and not interpreted in phase 3; the coordinator
+                -- that acts on them is phase 6.
+                handoff_rules   TEXT NOT NULL,
+                subagent_policy TEXT NOT NULL,
+                -- Spec 012's tool kinds, a JSON array of `ROLE_TOOLS_DEFAULT`'s words.
+                -- Stored and not enforced (plan.md D17). In the batch with no step yet,
+                -- for `board_rules`' reason below; `save_role` carries the shortcut.
+                tools           TEXT NOT NULL DEFAULT '["read","edit","shell","web","mcp","subagent"]',
+                created_at      TEXT NOT NULL,
+                updated_at      TEXT NOT NULL
+            );
+            -- The name is how a person picks a Role out of a list, so it cannot be shared
+            -- inside one project — and must not be reserved across projects, which the
+            -- name-only key it replaces did.
+            CREATE UNIQUE INDEX IF NOT EXISTS roles_project_name ON roles(project_root, name);
+            -- Every listing is scoped by project, so the scope is what it filters on.
+            CREATE INDEX IF NOT EXISTS roles_project ON roles(project_root);
+
+            -- A person's decision, kept outside the sealed record of what ran.
+            -- Ruling AF records verdicts here without inventing a command outcome.
+            CREATE TABLE IF NOT EXISTS verdicts (
+                id         TEXT PRIMARY KEY,
+                task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                verdict    TEXT NOT NULL,
+                note       TEXT,
+                actor_kind TEXT NOT NULL,
+                actor_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                -- The commit an Approve on an open pull request was given on.
+                head       TEXT
+            );
+            CREATE INDEX IF NOT EXISTS verdicts_task ON verdicts(task_id);
+
+            -- The pull request GitHub last reported for a Task's branch.
+            CREATE TABLE IF NOT EXISTS pull_requests (
+                task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                number  INTEGER NOT NULL,
+                url     TEXT NOT NULL,
+                state   TEXT NOT NULL
+            );
+
+            -- What is waiting on a person.
+            --
+            -- Persisted, which is ruling R12: the rules engine's approvals live in a map
+            -- that is lost on restart and have no arm for Send back, which is not Deny.
+            CREATE TABLE IF NOT EXISTS gate_requests (
+                id            TEXT PRIMARY KEY,
+                kind          TEXT NOT NULL,
+                task_id       TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+                spec_id       TEXT REFERENCES specs(id) ON DELETE CASCADE,
+                thread_id     TEXT,
+                summary       TEXT NOT NULL,
+                -- Per row, and never averaged. An ACP agent waits indefinitely and a
+                -- Claude Code hook waits about three and a half seconds and then fails
+                -- open, so an inbox that showed one number would be telling the user a
+                -- decision can wait when it cannot.
+                deadline_kind TEXT NOT NULL,
+                requested_at  TEXT NOT NULL,
+                answered_at   TEXT,
+                answer        TEXT
+            );
+            -- The inbox asks for the open ones, which is a query on answered_at.
+            CREATE INDEX IF NOT EXISTS gate_requests_open ON gate_requests(answered_at);
+            CREATE INDEX IF NOT EXISTS gate_requests_task ON gate_requests(task_id);
+
+            -- Spec 012's board rules: when a Task moves into `when_status`, move it to
+            -- `move_to`. 012's own table and not shared with spec 030's routines, which
+            -- launch: nothing that launches reads this one (plan.md D7). The status
+            -- words are checked in Rust, as `roles.glyph` is, with no CHECK.
+            --
+            -- In the batch with no step and no new number yet: the number is fixed when
+            -- the first of specs 012, 030 and 031 lands, and until then a file an
+            -- earlier build stamped 5 has no such table, which `holds_board_rules` reads
+            -- as a board with no rules.
+            CREATE TABLE IF NOT EXISTS board_rules (
+                id           TEXT PRIMARY KEY,
+                project_root TEXT NOT NULL,
+                when_status  TEXT NOT NULL,
+                move_to      TEXT NOT NULL,
+                enabled      INTEGER NOT NULL,
+                -- When the guard turned the rule off, kept until a person turns it on
+                -- again from a row that showed this moment.
+                tripped_at   TEXT,
+                sub          TEXT NOT NULL DEFAULT '',
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS board_rules_project ON board_rules(project_root);
+            "#,
+        )?;
+        // The stamp is inside the transaction with the schema it describes, so the two
+        // cannot disagree in either direction: a version recorded without the step that
+        // earns it is a database that will never be offered that step again, and a shape
+        // recorded without its version is the file described above.
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        // Where WAL was declined, a commit waits for every reader as well (#371).
+        tx.commit().map_err(|err| Self::named_if_busy(err, path))?;
+        Ok(())
+    }
+
+    /// [`Self::named_if_busy`], for an error already converted.
+    fn busy_by_name(err: WorkError, path: Option<&Path>) -> WorkError {
+        match err {
+            WorkError::Sqlite(err) => Self::named_if_busy(err, path),
+            other => other,
+        }
+    }
+
+    /// [`WorkError::Busy`] for a lock still held when the busy timeout ran out, and the
+    /// error as it came for anything else.
+    fn named_if_busy(err: rusqlite::Error, path: Option<&Path>) -> WorkError {
+        match err {
+            rusqlite::Error::SqliteFailure(e, _) if e.code == rusqlite::ErrorCode::DatabaseBusy => {
+                WorkError::Busy {
+                    // An in-memory board has one connection, so this arm is unreachable
+                    // for it; SQLite's own name for one is what it would be called.
+                    path: path
+                        .map_or_else(|| std::path::PathBuf::from(":memory:"), Path::to_path_buf),
+                }
+            }
+            other => other.into(),
+        }
+    }
+
+    /// Run the steps a database at `from` has not had, in slice order.
+    ///
+    /// `steps` is a parameter rather than [`UPGRADES`] read directly, so the *selection*
+    /// can be exercised against more steps than the one that exists;
+    /// `an_ordered_step_runs_on_a_database_behind_it_and_never_on_one_that_is_not` is
+    /// that check. It was written when [`UPGRADES`] was empty and the second step was
+    /// simulated, and its own comment said so. There is a real one now, ruling R16's,
+    /// and `a_board_written_at_schema_one_is_brought_forward_by_the_step_that_earns_it`
+    /// runs it against a database actually holding the older shape.
+    fn apply_upgrades(conn: &Connection, from: i64, steps: &[(i64, Upgrade)]) -> Result<()> {
+        for (version, upgrade) in steps {
+            if *version > from {
+                match upgrade {
+                    Upgrade::Sql(sql) => conn.execute_batch(sql)?,
+                    Upgrade::Shaped(step) => step(conn)?,
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // ----------------------------------------------------------------- specs
+
+    /// Write a Spec, updating the row in place if it is already there.
+    ///
+    /// Refuses a slug another Spec already holds, which the unique index has always said
+    /// and `INSERT OR REPLACE` used to override. [`is_a_duplicate`] carries the argument
+    /// for why no write in this crate uses that form.
+    pub fn save_spec(&self, spec: &Spec) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "INSERT INTO specs
+                (id, project_root, slug, declared_id, title, status, repos,
+                 execution_mode, skill_profile, spec_hash, created_at, updated_at,
+                 approved_at)
+             VALUES (?1, ?12, ?2, ?13, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(id) DO UPDATE SET
+                project_root = excluded.project_root,
+                declared_id = excluded.declared_id,
+                slug = excluded.slug,
+                title = excluded.title,
+                status = excluded.status,
+                repos = excluded.repos,
+                execution_mode = excluded.execution_mode,
+                skill_profile = excluded.skill_profile,
+                spec_hash = excluded.spec_hash,
+                created_at = excluded.created_at,
+                updated_at = excluded.updated_at,
+                approved_at = excluded.approved_at",
+            params![
+                spec.id.as_str(),
+                spec.slug,
+                spec.title,
+                wire(spec.status)?,
+                serde_json::to_string(&spec.repos)?,
+                wire(spec.execution_mode)?,
+                spec.skill_profile,
+                spec.spec_hash,
+                rfc3339(&spec.created_at),
+                rfc3339(&spec.updated_at),
+                spec.approved_at.as_ref().map(rfc3339),
+                spec.project_root,
+                spec.declared_id.as_ref().map(SpecId::as_str),
+            ],
+        )
+        .map_err(|error| {
+            if is_a_duplicate(&error) {
+                WorkError::Invalid(format!(
+                    "another spec in {:?} already uses the slug {:?}, which is the name \
+                     of its file and cannot be shared",
+                    spec.project_root, spec.slug
+                ))
+            } else {
+                WorkError::Sqlite(error)
+            }
+        })?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn spec(&self, id: &SpecId) -> Result<Option<Spec>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT * FROM specs WHERE id = ?1",
+            params![id.as_str()],
+            |row| Ok(spec_from_row(row)),
+        )
+        .optional()?
+        .transpose()
+    }
+
+    /// Every Spec in one project, newest first.
+    ///
+    /// Scoped, and there is deliberately no unscoped reader: this database is one file
+    /// for the whole machine, so "every Spec" is a question about somebody's laptop
+    /// rather than about the project in front of them, and a lookup that answered it
+    /// would be the one ruling R16 exists to forbid.
+    pub fn specs(&self, project_root: &str) -> Result<Vec<Spec>> {
+        let conn = self.conn.lock();
+        let mut stmt =
+            conn.prepare("SELECT * FROM specs WHERE project_root = ?1 ORDER BY created_at DESC")?;
+        let rows = stmt.query_map(params![project_root], |row| Ok(spec_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// The Spec one project's file is filed under, if the board has seen it.
+    pub fn spec_by_slug(&self, project_root: &str, slug: &str) -> Result<Option<Spec>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT * FROM specs WHERE project_root = ?1 AND slug = ?2",
+            params![project_root, slug],
+            |row| Ok(spec_from_row(row)),
+        )
+        .optional()?
+        .transpose()
+    }
+
+    /// The other Specs in this project whose file claims the same frontmatter id.
+    ///
+    /// A question rather than a resolution. Two files claiming one id is a fact about
+    /// the repository, and the honest answer is to say so on both rows rather than to
+    /// pick a winner: picking one would take the review state of a Spec somebody has
+    /// read and give it to a copy nobody has.
+    pub fn specs_declaring(
+        &self,
+        project_root: &str,
+        declared_id: &str,
+        except: &SpecId,
+    ) -> Result<Vec<Spec>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT * FROM specs
+              WHERE project_root = ?1 AND declared_id = ?2 AND id <> ?3
+              ORDER BY slug",
+        )?;
+        let rows = stmt.query_map(params![project_root, declared_id, except.as_str()], |row| {
+            Ok(spec_from_row(row))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// File a Spec the board has never seen, and answer with whichever row is now there.
+    ///
+    /// **Creates and never overwrites**, which is the fix for the defect that made a copy
+    /// of a spec file take over the original's review state: an upsert keyed on the id in
+    /// the frontmatter replaced an approved Spec's slug, status, timestamps and approval
+    /// with the copy's `Draft` values, so merely *listing* retargeted its questions and
+    /// its Tasks.
+    ///
+    /// One statement and one transaction, so two windows opening the same project cannot
+    /// both decide the row is absent: the insert either wins or does nothing, and the
+    /// select that follows it reads the row the winner wrote.
+    pub fn adopt_spec(&self, spec: &Spec) -> Result<Spec> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "INSERT INTO specs
+                (id, project_root, slug, declared_id, title, status, repos,
+                 execution_mode, skill_profile, spec_hash, created_at, updated_at,
+                 approved_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(project_root, slug) DO NOTHING",
+            params![
+                spec.id.as_str(),
+                spec.project_root,
+                spec.slug,
+                spec.declared_id.as_ref().map(SpecId::as_str),
+                spec.title,
+                wire(spec.status)?,
+                serde_json::to_string(&spec.repos)?,
+                wire(spec.execution_mode)?,
+                spec.skill_profile,
+                spec.spec_hash,
+                rfc3339(&spec.created_at),
+                rfc3339(&spec.updated_at),
+                spec.approved_at.as_ref().map(rfc3339),
+            ],
+        )?;
+        let found = tx
+            .query_row(
+                "SELECT * FROM specs WHERE project_root = ?1 AND slug = ?2",
+                params![spec.project_root, spec.slug],
+                |row| Ok(spec_from_row(row)),
+            )
+            .optional()?
+            .transpose()?;
+        tx.commit()?;
+        found.ok_or_else(|| {
+            WorkError::Invalid(format!(
+                "the spec {:?} was neither found nor created in {:?}",
+                spec.slug, spec.project_root
+            ))
+        })
+    }
+
+    /// Record what a file now claims its own id to be.
+    ///
+    /// Metadata and not review state, which is the line [`Self::adopt_spec`] draws: a
+    /// listing may keep this in step with the file, because it decides nothing, and may
+    /// not touch the status or the approval, because those are what somebody decided.
+    pub fn set_declared_id(&self, id: &SpecId, declared_id: Option<&str>) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE specs SET declared_id = ?2 WHERE id = ?1",
+            params![id.as_str(), declared_id],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::SpecNotFound(id.clone()));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Approve a Spec, naming the text that was approved.
+    ///
+    /// **Ruling R17.** The digest is `block_engine::run::spec_hash` of the snapshot the
+    /// reader was shown, which is the same value `runs.spec_hash` carries, so a Run and
+    /// an approval can be said to be about one document rather than about one row. An
+    /// approval with nothing in this column names a row, and a row is edited.
+    pub fn record_approval(&self, id: &SpecId, spec_hash: &str, at: Timestamp) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE specs
+                SET status = ?2, spec_hash = ?3, updated_at = ?4, approved_at = ?4
+              WHERE id = ?1",
+            params![
+                id.as_str(),
+                wire(SpecStatus::Approved)?,
+                spec_hash,
+                rfc3339(&at)
+            ],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::SpecNotFound(id.clone()));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Take an approval off a Spec, durably, before anything replaces its file.
+    ///
+    /// **Ruling R18, and the order is the whole of it.** The rename that replaces a spec
+    /// file commits before any database write could, so a database error or a kill
+    /// between the two left a replacement document on disk under a row still reading
+    /// `Approved` with the previous text's digest in it. Invalidating first makes that
+    /// state unreachable: a process that dies at any point leaves a Spec that is not
+    /// approved, beside a file that is either the old one or the new one, and neither
+    /// combination is a claim about a document nobody agreed to.
+    ///
+    /// `approved_at` is deliberately not cleared. It is the moment somebody approved
+    /// something, which remains true; what is cleared is the claim that the approval is
+    /// *current*, which is the status and the digest together.
+    pub fn invalidate_approval(&self, id: &SpecId, at: Timestamp) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE specs
+                SET status = ?2, spec_hash = NULL, updated_at = ?3
+              WHERE id = ?1",
+            params![id.as_str(), wire(SpecStatus::Clarifying)?, rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::SpecNotFound(id.clone()));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Move a Spec to a new lifecycle status.
+    ///
+    /// Writes `approved_at` only on the way into `Approved`, and never clears it: a Spec
+    /// that was approved and has since moved on was still approved, and the Ledger rows
+    /// written under it name a moment this column has to keep agreeing with.
+    pub fn set_spec_status(&self, id: &SpecId, status: SpecStatus, at: Timestamp) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let approved = matches!(status, SpecStatus::Approved).then(|| rfc3339(&at));
+        let changed = tx.execute(
+            "UPDATE specs
+                SET status = ?2,
+                    updated_at = ?3,
+                    approved_at = COALESCE(?4, approved_at)
+              WHERE id = ?1",
+            params![id.as_str(), wire(status)?, rfc3339(&at), approved],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::SpecNotFound(id.clone()));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------- questions
+
+    pub fn save_question(&self, question: &SpecQuestion) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "INSERT INTO spec_questions
+                (id, spec_id, text, resolution, created_at, resolved_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET
+                spec_id = excluded.spec_id,
+                text = excluded.text,
+                resolution = excluded.resolution,
+                created_at = excluded.created_at,
+                resolved_at = excluded.resolved_at",
+            params![
+                question.id,
+                question.spec_id.as_str(),
+                question.text,
+                question.resolution,
+                rfc3339(&question.created_at),
+                question.resolved_at.as_ref().map(rfc3339),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A Spec's questions in the order they were written.
+    pub fn questions(&self, spec_id: &SpecId) -> Result<Vec<SpecQuestion>> {
+        let conn = self.conn.lock();
+        let mut stmt =
+            conn.prepare("SELECT * FROM spec_questions WHERE spec_id = ?1 ORDER BY created_at")?;
+        let rows = stmt.query_map(params![spec_id.as_str()], |row| Ok(question_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// Record an answer to one open question.
+    pub fn resolve_question(&self, id: &str, resolution: &str, at: Timestamp) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE spec_questions SET resolution = ?2, resolved_at = ?3 WHERE id = ?1",
+            params![id, resolution, rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::NotFound {
+                kind: "question",
+                id: id.to_string(),
+            });
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    // ----------------------------------------------------------------- tasks
+
+    /// File a new Task, and record who filed it.
+    ///
+    /// The creation row in `task_transitions` has no `from_status`, which is what
+    /// distinguishes "this Task arrived in `ready_for_agent`" from "somebody moved it
+    /// there". Decision 25 needs that distinction: a Task promoted by a Spec approval and
+    /// a Task created under an approved Spec end in the same status by different routes.
+    pub fn create_task(&self, task: &Task, actor: &MoveActor) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        insert_task(&tx, task, None, actor)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// File one or more cards, deciding their status and their keys inside the write.
+    ///
+    /// **Three things are inside this transaction that used to be outside it, and each was
+    /// a defect of its own.**
+    ///
+    /// *The Spec's status.* Decision 25 decides where a card lands from whether its Spec is
+    /// approved, and reading that before the insert left a window: `spec_approve` landing
+    /// in it files ready work into `backlog`, and `spec_save` landing in it files work as
+    /// `ready_for_agent` under an approval that has been withdrawn. The second is the one
+    /// that matters, and it is the same class as approving text nobody read. The
+    /// transaction is [`TransactionBehavior::Immediate`] for exactly that: a deferred one
+    /// takes its read snapshot without a write lock, which is the window.
+    ///
+    /// *The key.* `<PREFIX>-<n>` is derived from the keys already on this board, so
+    /// deriving it outside the write meant two filings could compute the same number and
+    /// the second would be refused by the unique index after the first committed. Minted
+    /// here, the answer is read and used under one lock.
+    ///
+    /// *The whole plan.* A plan's cards commit together or not at all, so a failure partway
+    /// is a board with none of them rather than a board with the prefix that got through.
+    ///
+    /// **And the plan is idempotent.** `plan_id` is the caller's identity for the plan it
+    /// is approving; the first filing records it in `plan_approvals` and every later one
+    /// hands back the cards that filing made, with [`Filed::replayed`] set. A double click
+    /// therefore files a plan once, and a retry after a failure that did commit does not
+    /// file its cards twice.
+    pub fn file(&self, filing: &Filing<'_>) -> Result<Filed> {
+        if filing.cards.is_empty() {
+            return Err(WorkError::Invalid(
+                "a filing with no cards in it would write nothing and say it had".to_string(),
+            ));
+        }
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+
+        // The replay, read under the write lock so two filings of one plan cannot both
+        // decide the plan is new.
+        //
+        // **Three things have to match, not one.** The identity says which approval this
+        // is; the Spec says what it was filed under, and the same proposal approved under
+        // a second Spec is a different question that the first Spec's cards do not answer;
+        // the digest says which list it filed, and an identity reused for a different list
+        // would replay the original cards and silently drop the work that was added.
+        if let Some(plan_id) = filing.plan_id {
+            let existing: Option<(String, Option<String>, Option<String>)> = tx
+                .query_row(
+                    "SELECT status, spec_id, task_digest FROM plan_approvals \
+                     WHERE id = ?1 AND project_root = ?2",
+                    params![plan_id, filing.project_root],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?;
+            if let Some((word, stored_spec, stored_digest)) = existing {
+                let asked = filing.spec_id.map(|id| id.as_str().to_string());
+                if stored_spec != asked {
+                    return Err(WorkError::Invalid(format!(
+                        "plan {plan_id} was already filed under {}, and this approval names \
+                         {}. Nothing was filed: handing back the first Spec's cards would \
+                         answer a question nobody asked, and filing them again under the \
+                         second would be the same plan twice.",
+                        stored_spec.as_deref().unwrap_or("no Spec"),
+                        asked.as_deref().unwrap_or("no Spec"),
+                    )));
+                }
+                let asked_digest = digest_of(filing.cards);
+                match stored_digest.as_deref() {
+                    Some(stored) if stored == asked_digest => {}
+                    Some(_) => {
+                        return Err(WorkError::Invalid(format!(
+                            "plan {plan_id} was already filed with a different list of \
+                             Tasks. Nothing was filed: replaying the first list would drop \
+                             whatever this one adds, and filing this one under the same \
+                             identity would file the plan twice. A revised plan is a new \
+                             plan and needs an identity of its own."
+                        )));
+                    }
+                    // A row whose cards have all been deleted keeps no digest, and
+                    // `backfill_task_digests` says why this is the honest answer: this
+                    // build can neither show what was filed nor file it again safely.
+                    None => {
+                        return Err(WorkError::Invalid(format!(
+                            "plan {plan_id} was filed, and the cards it filed are gone, so \
+                             what it filed cannot be shown or compared. Nothing was filed."
+                        )));
+                    }
+                }
+                let status = TaskStatus::from_wire(&word).ok_or_else(|| WorkError::Unreadable {
+                    table: "plan_approvals",
+                    column: "status",
+                    id: plan_id.to_string(),
+                    value: word,
+                })?;
+                let mut stmt = tx.prepare(
+                    "SELECT * FROM tasks WHERE project_root = ?1 AND plan_id = ?2 \
+                     ORDER BY created_at, rowid",
+                )?;
+                let tasks = stmt
+                    .query_map(params![filing.project_root, plan_id], |row| {
+                        Ok(task_from_row(row))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
+                    .into_iter()
+                    .collect::<Result<Vec<Task>>>()?;
+                drop(stmt);
+                tx.commit()?;
+                return Ok(Filed {
+                    tasks,
+                    status,
+                    replayed: true,
+                });
+            }
+        }
+
+        // After the replay and never before it: a replay files nothing and applies no Role,
+        // so a second press whose Role was deleted since is still answered (IPC B1.2).
+        check_roles_of(&tx, filing)?;
+
+        // The Spec, read here and nowhere earlier. Both columns: the status decides where
+        // the cards land and the mode is what a card with no mode of its own inherits.
+        let spec: Option<(String, String)> = match filing.spec_id {
+            Some(id) => tx
+                .query_row(
+                    "SELECT status, execution_mode FROM specs WHERE id = ?1 AND project_root = ?2",
+                    params![id.as_str(), filing.project_root],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+                .map(Some)
+                .unwrap_or(None),
+            None => None,
+        };
+        if filing.spec_id.is_some() && spec.is_none() {
+            return Err(WorkError::SpecNotFound(
+                filing.spec_id.cloned().unwrap_or_else(SpecId::new),
+            ));
+        }
+        let spec_status = spec
+            .as_ref()
+            .map(|(status, _)| {
+                unwire::<SpecStatus>(
+                    "specs",
+                    "status",
+                    filing.spec_id.map_or("", SpecId::as_str),
+                    status,
+                )
+            })
+            .transpose()?;
+        let spec_mode = spec
+            .as_ref()
+            .map(|(_, mode)| {
+                unwire::<ExecutionMode>(
+                    "specs",
+                    "execution_mode",
+                    filing.spec_id.map_or("", SpecId::as_str),
+                    mode,
+                )
+            })
+            .transpose()?;
+        let status = status_for(spec_status);
+
+        let first = next_number(&tx, filing.project_root, filing.key_prefix)?;
+        let mut filed = Vec::with_capacity(filing.cards.len());
+        for (next, card) in (first..).zip(filing.cards.iter()) {
+            let task = Task {
+                id: TaskId::new(),
+                project_root: filing.project_root.to_string(),
+                spec_id: filing.spec_id.cloned(),
+                key: format!("{}-{next}", filing.key_prefix),
+                title: card.title.clone(),
+                body: card.body.clone(),
+                status,
+                role_id: card.role_id.clone(),
+                execution_mode: card
+                    .execution_mode
+                    .or(spec_mode)
+                    .unwrap_or(ExecutionMode::SingleAgent),
+                isolation: card.isolation,
+                branch: None,
+                worktree: None,
+                port: None,
+                thread_id: None,
+                created_at: filing.at,
+                updated_at: filing.at,
+                archived_at: None,
+            };
+            insert_task(&tx, &task, filing.plan_id, filing.actor)?;
+            filed.push(task);
+        }
+
+        if let Some(plan_id) = filing.plan_id {
+            tx.execute(
+                "INSERT INTO plan_approvals
+                    (id, project_root, spec_id, status, task_digest, approved_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    plan_id,
+                    filing.project_root,
+                    filing.spec_id.map(SpecId::as_str),
+                    status.as_str(),
+                    digest_of(filing.cards),
+                    rfc3339(&filing.at),
+                ],
+            )?;
+            // The gate the plan was waiting on, answered by the approval that answers it
+            // and in the same transaction as the cards it created. A row left open beside
+            // a filed plan asks a question somebody has already answered.
+            if let Some(id) = filing.spec_id {
+                tx.execute(
+                    "UPDATE gate_requests
+                        SET answer = ?3, answered_at = ?4
+                      WHERE spec_id = ?1 AND kind = ?2 AND answered_at IS NULL",
+                    params![
+                        id.as_str(),
+                        wire(GateKind::Plan)?,
+                        GateAnswer::Approved.as_str(),
+                        rfc3339(&filing.at),
+                    ],
+                )?;
+            }
+        }
+
+        tx.commit()?;
+        Ok(Filed {
+            tasks: filed,
+            status,
+            replayed: false,
+        })
+    }
+
+    pub fn task(&self, id: &TaskId) -> Result<Option<Task>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT * FROM tasks WHERE id = ?1",
+            params![id.as_str()],
+            |row| Ok(task_from_row(row)),
+        )
+        .optional()?
+        .transpose()
+    }
+
+    /// The Tasks a filter asks for, oldest first.
+    ///
+    /// Oldest first because a column is read top to bottom and the card somebody filed
+    /// first is the one they meant to get to first. Nothing here sorts by status: the
+    /// board groups by column and the order inside one is the order they arrived.
+    pub fn tasks(&self, filter: &TaskFilter) -> Result<Vec<Task>> {
+        let conn = self.conn.lock();
+        let mut sql = String::from("SELECT * FROM tasks WHERE 1 = 1");
+        // Every value this query binds is text, so one `Vec<String>` carries them all and
+        // the statement never interpolates one.
+        let mut args: Vec<String> = Vec::new();
+        if let Some(project_root) = &filter.project_root {
+            args.push(project_root.clone());
+            sql.push_str(&format!(" AND project_root = ?{}", args.len()));
+        }
+        if let Some(spec_id) = &filter.spec_id {
+            args.push(spec_id.as_str().to_string());
+            sql.push_str(&format!(" AND spec_id = ?{}", args.len()));
+        }
+        if !filter.statuses.is_empty() {
+            // The number of placeholders varies with the filter, which is why the
+            // statement is built rather than written out. What is built is `?1, ?2`; the
+            // values still arrive bound.
+            let mut placeholders = Vec::with_capacity(filter.statuses.len());
+            for status in &filter.statuses {
+                args.push(status.as_str().to_string());
+                placeholders.push(format!("?{}", args.len()));
+            }
+            sql.push_str(&format!(" AND status IN ({})", placeholders.join(", ")));
+        }
+        if !filter.include_archived {
+            sql.push_str(" AND archived_at IS NULL");
+        }
+        sql.push_str(" ORDER BY created_at");
+
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| {
+            Ok(task_from_row(row))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// Allocate and record a number, across all projects and archived Tasks.
+    ///
+    /// The host chooses the range; this store owns the read and write together. An
+    /// immediate transaction excludes other allocating connections before reading what
+    /// is taken. The connection mutex alone would protect only this Store instance.
+    /// Query the column directly: the board's TaskFilter hides archived owners.
+    ///
+    /// Only `port` and its edit timestamp are written, so an allocation cannot restore
+    /// a stale body or undo an archive through `update_task`. This is a number recorded
+    /// in this database, never an observation about another process on the machine.
+    /// A retry keeps its recorded number and timestamp, even if the host's range has
+    /// since changed. No uniqueness constraint protects the column: callers using
+    /// `create_task` or whole-row `update_task` can still write conflicting numbers.
+    pub fn allocate_task_port(
+        &self,
+        id: &TaskId,
+        range: std::ops::RangeInclusive<u16>,
+        at: Timestamp,
+    ) -> Result<u16> {
+        self.allocate_task_port_for_claim(id, None, range, at)
+            .map(|(port, _)| port)
+    }
+
+    /// Return whether this claim created the allocation in the same transaction
+    /// that reads the existing number. A preview cannot prove ownership of a port
+    /// another allocator may have recorded since the launch was claimed.
+    pub fn allocate_task_launch_port(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        range: std::ops::RangeInclusive<u16>,
+        at: Timestamp,
+    ) -> Result<(u16, bool)> {
+        self.allocate_task_port_for_claim(id, Some(thread), range, at)
+    }
+
+    fn allocate_task_port_for_claim(
+        &self,
+        id: &TaskId,
+        thread: Option<&ThreadId>,
+        range: std::ops::RangeInclusive<u16>,
+        at: Timestamp,
+    ) -> Result<(u16, bool)> {
+        let start = *range.start();
+        let end = *range.end();
+        // Zero asks a server to choose its own port, so it cannot name an allocation.
+        if start == 0 || range.is_empty() {
+            return Err(WorkError::Invalid(format!(
+                "port range {start}..={end} must be nonempty and exclude zero"
+            )));
+        }
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let (current, current_thread) = tx
+            .query_row(
+                "SELECT port, thread_id FROM tasks WHERE id = ?1",
+                [id.as_str()],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<u16>>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        if thread.is_some_and(|thread| current_thread.as_deref() != Some(thread.as_str())) {
+            return Err(WorkError::Invalid(
+                "This launch no longer owns the Task's claim. Nothing was started.".into(),
+            ));
+        }
+        if let Some(port) = current {
+            return Ok((port, false));
+        }
+        let taken = {
+            let mut stmt = tx.prepare("SELECT port FROM tasks WHERE port IS NOT NULL")?;
+            let rows = stmt.query_map([], |row| row.get::<_, u16>(0))?;
+            rows.collect::<std::result::Result<std::collections::BTreeSet<_>, _>>()?
+        };
+        let port = range
+            .into_iter()
+            .find(|port| !taken.contains(port))
+            .ok_or(WorkError::PortRangeExhausted { start, end })?;
+        tx.execute(
+            "UPDATE tasks SET port = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.as_str(), port, rfc3339(&at)],
+        )?;
+        tx.commit()?;
+        Ok((port, true))
+    }
+
+    /// Claim a reviewed snapshot in the same transaction that checks its approval.
+    /// A process killed after this claim leaves a thread id to reconcile; guessing
+    /// it dead on retry could start a second agent against the same card.
+    pub fn claim_task_launch(
+        &self,
+        expected: &Task,
+        criteria: &[Criterion],
+        approved_hash: Option<&str>,
+        thread: &ThreadId,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let current = tx
+            .query_row(
+                "SELECT * FROM tasks WHERE id = ?1",
+                [expected.id.as_str()],
+                |row| Ok(task_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+        refuse_pending_verdict_departure(&tx, &current, TaskStatus::InProgress)?;
+        if current.thread_id.is_some() {
+            return Err(WorkError::Invalid("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into()));
+        }
+        if current != *expected || current.archived_at.is_some() {
+            return Err(WorkError::Invalid(
+                "The Task changed after preview. Open a fresh launch preview.".into(),
+            ));
+        }
+        if !can_transition(current.status, TaskStatus::InProgress) {
+            return Err(WorkError::IllegalTransition {
+                from: current.status,
+                to: TaskStatus::InProgress,
+            });
+        }
+        let actual_criteria = {
+            let mut statement =
+                tx.prepare("SELECT * FROM task_criteria WHERE task_id = ?1 ORDER BY rowid")?;
+            let rows =
+                statement.query_map([expected.id.as_str()], |row| Ok(criterion_from_row(row)))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+                .into_iter()
+                .collect::<Result<Vec<_>>>()?
+        };
+        if actual_criteria != criteria {
+            return Err(WorkError::Invalid(
+                "The criteria changed after preview. Open a fresh launch preview.".into(),
+            ));
+        }
+        if let Some(id) = &expected.spec_id {
+            let spec = tx
+                .query_row("SELECT * FROM specs WHERE id = ?1", [id.as_str()], |row| {
+                    Ok(spec_from_row(row))
+                })
+                .optional()?
+                .transpose()?
+                .ok_or_else(|| WorkError::SpecNotFound(id.clone()))?;
+            if spec.project_root != expected.project_root
+                || spec.approved_at.is_none()
+                || !matches!(spec.status, SpecStatus::Approved | SpecStatus::Executing)
+                || approved_hash.is_none()
+                || spec.spec_hash.as_deref() != approved_hash
+            {
+                return Err(WorkError::Invalid(
+                    "The Spec approval changed after preview. Review it before launching.".into(),
+                ));
+            }
+            // Here as well as in the preview, because a gate opened after the preview was
+            // read is only seen by a check inside the claim's own transaction.
+            if spec.execution_mode == ExecutionMode::SupervisedMultiAgent
+                && plan_gate_open(&tx, id, Some(&expected.id))?
+            {
+                return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
+            }
+        }
+        tx.execute(
+            "UPDATE tasks SET thread_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![expected.id.as_str(), thread.as_str(), rfc3339(&Utc::now())],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Release a refused attempt's claim and its new allocation together. A port
+    /// held before this attempt, or a replacement claim, belongs to another owner.
+    /// Never used after an agent started.
+    pub fn release_task_launch(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        allocated_port: Option<u16>,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "UPDATE tasks SET thread_id = NULL,
+                port = CASE WHEN port = ?3 THEN NULL ELSE port END
+             WHERE id = ?1 AND thread_id = ?2",
+            params![id.as_str(), thread.as_str(), allocated_port],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Record launch facts without writing a stale body, criteria or archive back.
+    /// `isolation` is the tier the launch was wrapped in, never a draft's (spec 008, T020).
+    /// The transition and these fields commit together; the durable claim remains
+    /// when this fails, so a running agent cannot be duplicated by retrying.
+    pub fn finish_task_launch(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        branch: &str,
+        worktree: &str,
+        role: Option<&RoleId>,
+        isolation: Isolation,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let current = tx
+            .query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+                Ok(task_from_row(row))
+            })
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        refuse_pending_verdict_departure(&tx, &current, TaskStatus::InProgress)?;
+        if current.thread_id.as_ref() != Some(thread) {
+            return Err(WorkError::Invalid(
+                "The launch claim changed while the agent started.".into(),
+            ));
+        }
+        if current.status != TaskStatus::InProgress
+            && !can_transition(current.status, TaskStatus::InProgress)
+        {
+            return Err(WorkError::IllegalTransition {
+                from: current.status,
+                to: TaskStatus::InProgress,
+            });
+        }
+        let at = Utc::now();
+        // The Role as it is now and not as the preview saw it: one deleted, or bound to another
+        // project, since the claim resolves to none, the state `ON DELETE SET NULL` gives a
+        // Role deleted a moment later, rather than a foreign key refusing the finish under an
+        // agent that is already running (#255; spec 005's plan, B2 and N2).
+        tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3,
+                role_id = (SELECT roles.id FROM roles WHERE roles.id = ?4 AND roles.project_root IN (?8, '')),
+                isolation = ?5, status = ?6, updated_at = ?7 WHERE id = ?1",
+            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at), current.project_root])?;
+        if current.status != TaskStatus::InProgress {
+            insert_transition(
+                &tx,
+                id,
+                Some(current.status),
+                TaskStatus::InProgress,
+                &MoveActor::Person,
+                Some("Agent launch returned successfully."),
+                at,
+            )?;
+        }
+        let task = tx.query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+            Ok(task_from_row(row))
+        })??;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    /// Write everything about a Task except where it is and whose board it is on.
+    ///
+    /// **`status` is the one column this does not touch**, and that is the invariant
+    /// [`Store::move_task`] exists for: a status written here would skip the transition
+    /// table and leave no row saying who moved the card. An `update_task` that also
+    /// moved things would be the obvious convenience and would make the table advisory.
+    ///
+    /// **`project_root` is the other, and it is not touched for the reason a Spec's is
+    /// not**: it is half of what identifies the row, so an edit that carried it would
+    /// move a card to another project's board by writing a field, with the card's key
+    /// possibly already taken there and its Spec left behind.
+    pub fn update_task(&self, task: &Task) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks
+                SET spec_id = ?2, key = ?3, title = ?4, body = ?5, role_id = ?6,
+                    execution_mode = ?7, isolation = ?8, branch = ?9, worktree = ?10,
+                    port = ?11, thread_id = ?12, updated_at = ?13, archived_at = ?14
+              WHERE id = ?1",
+            params![
+                task.id.as_str(),
+                task.spec_id.as_ref().map(SpecId::as_str),
+                task.key,
+                task.title,
+                task.body,
+                task.role_id.as_ref().map(RoleId::as_str),
+                wire(task.execution_mode)?,
+                wire(task.isolation)?,
+                task.branch,
+                task.worktree,
+                task.port,
+                task.thread_id.as_ref().map(ThreadId::as_str),
+                rfc3339(&task.updated_at),
+                task.archived_at.as_ref().map(rfc3339),
+            ],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::TaskNotFound(task.id.clone()));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Change only the fields an edit names, atomically.
+    ///
+    /// **The whole of finding 5**, and the difference from [`Store::update_task`] is not
+    /// convenience. That one takes a whole row, so a caller has to read the Task, change a
+    /// field and write every column back; a body edit or an archive committing between the
+    /// read and the write is then silently reverted, and an archived card comes back on the
+    /// board. This reads nothing first: the `UPDATE` names the columns the edit named and
+    /// no others, and the row that comes back is read inside the same transaction, so what
+    /// the caller is handed is the row as it now stands rather than the snapshot they
+    /// started from.
+    ///
+    /// `status`, `project_root` and the launch's own fields are not expressible here for
+    /// the reasons [`Store::update_task`] gives.
+    ///
+    /// An edit that names nothing writes nothing, `updated_at` included: a no-op that
+    /// moved the timestamp would be a record of an edit that did not happen.
+    pub fn patch_task(&self, id: &TaskId, edit: &TaskEdit, at: Timestamp) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+
+        if !edit.is_empty() {
+            let mut sets = vec!["updated_at = ?1".to_string()];
+            let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(rfc3339(&at))];
+            let mut push = |column: &str, value: Box<dyn rusqlite::ToSql>| {
+                args.push(value);
+                sets.push(format!("{column} = ?{}", args.len()));
+            };
+            if let Some(title) = &edit.title {
+                push("title", Box::new(title.clone()));
+            }
+            if let Some(body) = &edit.body {
+                push("body", Box::new(body.clone()));
+            }
+            if let Some(role) = &edit.role_id {
+                push("role_id", Box::new(role.as_str().to_string()));
+            }
+            if let Some(mode) = edit.execution_mode {
+                push("execution_mode", Box::new(wire(mode)?));
+            }
+            if let Some(isolation) = edit.isolation {
+                push("isolation", Box::new(wire(isolation)?));
+            }
+            args.push(Box::new(id.as_str().to_string()));
+            let sql = format!(
+                "UPDATE tasks SET {} WHERE id = ?{}",
+                sets.join(", "),
+                args.len()
+            );
+            let changed = tx.execute(&sql, rusqlite::params_from_iter(args.iter()))?;
+            if changed == 0 {
+                return Err(WorkError::TaskNotFound(id.clone()));
+            }
+        }
+
+        let task = tx
+            .query_row(
+                "SELECT * FROM tasks WHERE id = ?1",
+                params![id.as_str()],
+                |row| Ok(task_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        tx.commit()?;
+        Ok(task)
+    }
+
+    /// Move a Task, or refuse.
+    ///
+    /// The check and the write are one transaction, because the status read to validate
+    /// against has to be the status written over: two windows answering the same gate
+    /// would otherwise both see `in_review` and both move the card.
+    ///
+    /// A move to the status the Task is already in writes nothing and returns the Task
+    /// as it stands. That is a drop back into the column a card came from, which the
+    /// transition table calls legal and which is not an event: a row for it would make a
+    /// Task's history a log of gestures rather than of moves.
+    pub fn move_task(
+        &self,
+        id: &TaskId,
+        to: TaskStatus,
+        actor: &MoveActor,
+        note: Option<&str>,
+        at: Timestamp,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let current = task_row(&tx, id)?;
+        if !move_in(&tx, &current, to, actor, note, at)? {
+            return Ok(current);
+        }
+        fire_board_rules(&tx, id, to, at)?;
+        // The card as the cascade left it, which is what the board should draw.
+        let moved = task_row(&tx, id)?;
+        tx.commit()?;
+        Ok(moved)
+    }
+
+    /// Take a Task off the board without deleting anything it recorded.
+    pub fn archive_task(&self, id: &TaskId, at: Timestamp) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let current = tx
+            .query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+                Ok(task_from_row(row))
+            })
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        // A host check cannot cover a Review move arriving before this write. The
+        // same transaction sees its gate or wins first; review entry then refuses
+        // the archived card instead of creating a decision nobody can reach.
+        refuse_pending_verdict(&tx, &current)?;
+        tx.execute(
+            "UPDATE tasks SET archived_at = ?2, updated_at = ?2 WHERE id = ?1",
+            params![id.as_str(), rfc3339(&at)],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Remove a Task and everything that hangs off it.
+    ///
+    /// Criteria, transitions, verdicts and gate requests go with it, by the cascades in
+    /// the schema. Nothing outside this file is removed: a worktree the Task launched is
+    /// on disk and is the launch flow's to clean up, and the Ledger rows it caused are
+    /// sealed and cannot be deleted at all.
+    pub fn delete_task(&self, id: &TaskId) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute("DELETE FROM tasks WHERE id = ?1", params![id.as_str()])?;
+        if changed == 0 {
+            return Err(WorkError::TaskNotFound(id.clone()));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------- criteria
+
+    /// Replace a Task's criteria with the list given.
+    ///
+    /// Replaces rather than merges, because the list comes from the Spec file's
+    /// Acceptance criteria section and that file is the authority: a criterion deleted
+    /// there is deleted. `met_at` is carried in the rows the caller passes, so a
+    /// re-parse that keeps the ids keeps what has been met.
+    pub fn set_criteria(&self, task_id: &TaskId, criteria: &[Criterion]) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "DELETE FROM task_criteria WHERE task_id = ?1",
+            params![task_id.as_str()],
+        )?;
+        for criterion in criteria {
+            tx.execute(
+                "INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    criterion.id,
+                    task_id.as_str(),
+                    criterion.text,
+                    criterion.test_name,
+                    criterion.met_at.as_ref().map(rfc3339),
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn criteria(&self, task_id: &TaskId) -> Result<Vec<Criterion>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT * FROM task_criteria WHERE task_id = ?1")?;
+        let rows = stmt.query_map(params![task_id.as_str()], |row| Ok(criterion_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    // ---------------------------------------------------------- transitions
+
+    /// One Task's history, oldest first.
+    pub fn transitions(&self, task_id: &TaskId) -> Result<Vec<TaskTransition>> {
+        let conn = self.conn.lock();
+        let mut stmt =
+            conn.prepare("SELECT * FROM task_transitions WHERE task_id = ?1 ORDER BY at, rowid")?;
+        let rows = stmt.query_map(params![task_id.as_str()], |row| {
+            Ok(transition_from_row(row))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    // ----------------------------------------------------------------- roles
+
+    /// Write a Role, updating the row in place if it is already there.
+    ///
+    /// **Every column the row has is written, and `created_at` is the one the update
+    /// leaves alone.** Both halves of that were defects. The upsert used to set
+    /// `created_at = excluded.created_at`, so any caller that rebuilt a `Role` with a
+    /// fresh timestamp moved the creation time forward and there was nothing left that
+    /// remembered the real one; and a caller that carried four fields rather than all of
+    /// them emptied `handoff_rules` and `subagent_policy`, which are `NOT NULL` and so
+    /// came back as an empty list and an empty string rather than as a refusal. Taking a
+    /// whole `Role` is what makes the second unrepresentable: there is no partial form of
+    /// this call to get wrong.
+    ///
+    /// `project_root` *is* in the update set, deliberately: saving a Role written before
+    /// that column under a real root is the only way such a row is ever bound to a
+    /// project, and there is no other route to it.
+    ///
+    /// Refuses a name another Role **in the same project** already holds, which is what
+    /// `roles_project_name` says. [`is_a_duplicate`] carries the argument for why no write
+    /// in this crate uses `INSERT OR REPLACE`, and why the tidier-looking
+    /// `ON CONFLICT(<the name>) DO UPDATE` is the same defect in a form that raises
+    /// nothing. `a_name_another_role_holds_refuses_and_merges_nothing_under_one_id` is
+    /// what catches a refactor to either.
+    ///
+    /// Immediate, with the stamp read first, so the write and the vocabulary it is written
+    /// in are this build's: a later build that migrated the file under this handle is
+    /// waited for and then refused (spec 012, plan.md A1, item 4).
+    pub fn save_role(&self, role: &Role) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        // shortcut: a file an earlier build stamped 5 has no `tools` while this branch keeps
+        // the stamp at 5, so its first save adds the column with the six as its default, the
+        // shape the tools step gives it; remove once that step is numbered and the stamp rises.
+        add_column_if_missing(
+            &tx,
+            "roles",
+            "tools",
+            &format!("TEXT NOT NULL DEFAULT '{ROLE_TOOLS_DEFAULT}'"),
+        )?;
+        tx.execute(
+            "INSERT INTO roles
+                (id, project_root, name, colour, glyph, default_mode, instructions,
+                 handoff_rules, subagent_policy, tools, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?10, ?11)
+             ON CONFLICT(id) DO UPDATE SET
+                project_root = excluded.project_root,
+                name = excluded.name,
+                colour = excluded.colour,
+                glyph = excluded.glyph,
+                default_mode = excluded.default_mode,
+                instructions = excluded.instructions,
+                handoff_rules = excluded.handoff_rules,
+                subagent_policy = excluded.subagent_policy,
+                tools = excluded.tools,
+                updated_at = excluded.updated_at",
+            params![
+                role.id.as_str(),
+                role.project_root,
+                role.name,
+                role.colour,
+                glyph_wire(role.glyph)?,
+                wire(role.default_mode)?,
+                role.instructions,
+                serde_json::to_string(&role.handoff_rules)?,
+                role.subagent_policy,
+                rfc3339(&role.created_at),
+                rfc3339(&role.updated_at),
+                serde_json::to_string(&role.tools)?,
+            ],
+        )
+        .map_err(|error| {
+            if is_a_duplicate(&error) {
+                WorkError::Invalid(format!(
+                    "another role in this project is already called {:?}, which is how a \
+                     person picks one and cannot be shared",
+                    role.name
+                ))
+            } else {
+                WorkError::Sqlite(error)
+            }
+        })?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// One of this project's Roles, by id.
+    ///
+    /// Scoped where [`Self::spec`] is not, and the difference is what a caller does with
+    /// the answer: a Spec id is read back from a row this project already holds, while a
+    /// Role id arrives from a picker and is about to be recorded on a launch. Under the
+    /// window a project switch opens, an unscoped lookup would resolve another project's
+    /// Role and the launch would record one this project's own list never showed.
+    ///
+    /// A Role at the empty root answers here too, for the reason [`Self::roles`] lists
+    /// one: it belongs to no project in particular and it is reachable from all of them.
+    pub fn role(&self, project_root: &str, id: &RoleId) -> Result<Option<Role>> {
+        let mut conn = self.conn.lock();
+        // Deferred: the stamp read opens the snapshot the row is then read from, so the two
+        // come from one commit (plan.md A1, item 4).
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        tx.query_row(
+            "SELECT * FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
+            params![id.as_str(), project_root],
+            |row| Ok(role_from_row(row)),
+        )
+        .optional()?
+        .transpose()
+    }
+
+    /// Every Role in one project, by name, which is the order the Roles screen lists them
+    /// in.
+    ///
+    /// Scoped, and there is deliberately no unscoped reader, for the reason
+    /// [`Self::specs`] has none: this database is one file for the whole machine, so a
+    /// list with no scope fills a launch picker with strangers' Roles and the user
+    /// consents to a launch against a row they misread.
+    ///
+    /// **A Role at the empty project root is listed in every project**, which is the one
+    /// place this differs from `specs`. Empty means "written before Roles were per
+    /// project", and before that column such a Role *was* offered everywhere, so this is
+    /// the reach it had rather than a new claim about it. The alternative — leaving it
+    /// visible only to a caller that asks for the empty root — works for a Spec, whose
+    /// row is rebuilt from its file, and strands a Role, which is the only copy of the
+    /// instructions somebody typed. The row carries its empty root, so a reader can say
+    /// which Roles these are; saving one under a real root binds it.
+    pub fn roles(&self, project_root: &str) -> Result<Vec<Role>> {
+        let mut conn = self.conn.lock();
+        // As in `role`: the stamp and the rows from one snapshot.
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let mut stmt =
+            tx.prepare("SELECT * FROM roles WHERE project_root IN (?1, '') ORDER BY name")?;
+        let rows = stmt.query_map(params![project_root], |row| Ok(role_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// How many Tasks hold this Role, so a person can be told before they decide.
+    ///
+    /// **The question a delete has to be able to answer in advance**, which is why it is
+    /// a method of its own rather than only the count [`Self::delete_role`] returns. The
+    /// two are not the same answer: this one is asked while nothing has happened and is
+    /// what the confirmation sentence says, and the delete's is counted inside the
+    /// transaction that unassigns them and is what did happen. Reporting the first as the
+    /// second would present a prediction as an observation, and a board that changed in
+    /// between would make it a wrong one.
+    ///
+    /// Not scoped by project, and that is not an oversight: a Role at the empty root can
+    /// be held by Tasks in several projects, and the number that matters is the number of
+    /// Tasks that will actually lose it.
+    pub fn tasks_using_role(&self, id: &RoleId) -> Result<RoleUsage> {
+        let conn = self.conn.lock();
+        role_usage(&conn, id)
+    }
+
+    /// Delete one of this project's Roles, and answer with what that did.
+    ///
+    /// **It does not refuse while Tasks hold the Role, because the schema already decided
+    /// the other way.** `tasks.role_id` is `REFERENCES roles(id) ON DELETE SET NULL` with
+    /// `foreign_keys` ON, so the referencing Tasks keep everything except the Role. A
+    /// stricter policy layered above that column would also be unescapable in practice:
+    /// an archived Task keeps its `role_id` and is off the board, so a refusal naming a
+    /// count would often name cards the person cannot open to change.
+    ///
+    /// So consent moves in front of it instead. [`Self::tasks_using_role`] is what the
+    /// interface asks before offering the delete; the [`RoleUsage`] returned here is
+    /// counted inside the same transaction as the delete and is what was actually
+    /// unassigned, which is the number to report afterwards.
+    ///
+    /// A `DELETE` and never a delete-then-reinsert: see [`is_a_duplicate`] for what
+    /// deleting a Role does to every Task holding it.
+    pub fn delete_role(&self, project_root: &str, id: &RoleId) -> Result<RoleUsage> {
+        let mut conn = self.conn.lock();
+        // Immediate, which is what every write in this file that reads before it writes
+        // takes: the count and the delete are one answer, and a count read under a
+        // deferred transaction that is upgraded later is a count taken before somebody
+        // else's insert.
+        let tx = writing(&mut conn)?;
+        let usage = role_usage(&tx, id)?;
+        let removed = tx.execute(
+            "DELETE FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
+            params![id.as_str(), project_root],
+        )?;
+        if removed == 0 {
+            // Either there is no such Role or it is another project's, and this build
+            // deliberately does not say which: telling one project that a Role it cannot
+            // see exists somewhere else is a fact about somebody else's board.
+            return Err(WorkError::NotFound {
+                kind: "role",
+                id: id.as_str().to_string(),
+            });
+        }
+        tx.commit()?;
+        Ok(usage)
+    }
+
+    // ----------------------------------------------------------- board rules
+
+    /// Save a rule from a person's draft, or refuse it.
+    ///
+    /// The host owns everything the draft does not say: the project, the times, and the
+    /// trip. An ordinary save keeps a tripped rule off; turning it on again needs the
+    /// draft to carry the trip the editor showed, so an editor opened before a trip
+    /// cannot undo one it never saw, and turning it on clears the trip.
+    pub fn save_board_rule(
+        &self,
+        project_root: &str,
+        draft: &BoardRuleDraft,
+        at: Timestamp,
+    ) -> Result<BoardRule> {
+        check_pair(draft.when_status, draft.move_to).map_err(WorkError::Invalid)?;
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        // A rule row is written by this build's meaning of its words, as the cascade reads
+        // it, so a later build's stamp refuses it under the write lock (plan.md A2, item 4).
+        refuse_a_later_stamp(&tx)?;
+        if !holds_board_rules(&tx)? {
+            // shortcut: goes with `holds_board_rules` once the board_rules step is numbered.
+            return Err(WorkError::Invalid(
+                "This board file was made before board rules existed, and this build adds \
+                 their table only to a board file it creates, so nothing was saved."
+                    .into(),
+            ));
+        }
+        let rule = match &draft.id {
+            None => BoardRule {
+                id: mint_id("rule"),
+                project_root: project_root.to_string(),
+                when_status: draft.when_status,
+                move_to: draft.move_to,
+                enabled: draft.enabled,
+                tripped_at: None,
+                sub: String::new(),
+                created_at: at,
+                updated_at: at,
+            },
+            Some(id) => {
+                let stored = tx
+                    .query_row(
+                        "SELECT * FROM board_rules WHERE id = ?1 AND project_root = ?2",
+                        params![id, project_root],
+                        |row| Ok(board_rule_from_row(row)),
+                    )
+                    .optional()?
+                    .transpose()?
+                    .ok_or_else(|| WorkError::NotFound {
+                        kind: "board rule",
+                        id: id.clone(),
+                    })?;
+                let (enabled, tripped_at, sub) = match stored.tripped_at {
+                    Some(tripped) if draft.enabled => {
+                        if draft.seen_tripped_at != Some(tripped) {
+                            return Err(WorkError::Invalid(format!(
+                                "This rule turned itself off at {} after this editor opened. Read its row, then turn it on again.",
+                                tripped.with_timezone(&chrono::Local).format("%H:%M")
+                            )));
+                        }
+                        (true, None, String::new())
+                    }
+                    tripped => (draft.enabled && tripped.is_none(), tripped, stored.sub),
+                };
+                BoardRule {
+                    when_status: draft.when_status,
+                    move_to: draft.move_to,
+                    enabled,
+                    tripped_at,
+                    sub,
+                    updated_at: at,
+                    ..stored
+                }
+            }
+        };
+        tx.execute(
+            "INSERT INTO board_rules
+                (id, project_root, when_status, move_to, enabled, tripped_at, sub, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+                when_status = excluded.when_status, move_to = excluded.move_to,
+                enabled = excluded.enabled, tripped_at = excluded.tripped_at,
+                sub = excluded.sub, updated_at = excluded.updated_at",
+            params![
+                rule.id,
+                rule.project_root,
+                rule.when_status.as_str(),
+                rule.move_to.as_str(),
+                rule.enabled,
+                rule.tripped_at.as_ref().map(rfc3339),
+                rule.sub,
+                rfc3339(&rule.created_at),
+                rfc3339(&rule.updated_at),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(rule)
+    }
+
+    /// One project's rules, in the order they act.
+    ///
+    /// Read in one deferred transaction whose first read is the stamp, so the stamp and the
+    /// rows come from one snapshot and a later build's rows are refused, not decoded.
+    pub fn board_rules(&self, project_root: &str) -> Result<Vec<BoardRule>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        rules_of(&tx, project_root, false)
+    }
+
+    // -------------------------------------------------------------- verdicts
+
+    /// Decide the reviewed snapshot, answer its Pr gate and record its transition
+    /// together. A missing gate is permitted for review rows written before gates
+    /// existed; an explicit gate id must always identify this review's open gate.
+    ///
+    /// The host supplies the live-Thread observation, since a stored id proves no
+    /// process is running. It also supplies the external step (the squash merge for
+    /// Approve), which runs only after all SQL writes succeeded. A refused merge rolls
+    /// back the rows. Git and SQLite cannot share a commit: a later database commit
+    /// failure is reported separately so the caller never offers a blind retry.
+    /// The callback must not call this Store again while its transaction is held.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the verdict must validate the host snapshot, gate and live observation inside the transaction that acts on them"
+    )]
+    pub fn decide_verdict(
+        &self,
+        expected: &Task,
+        gate_id: Option<&str>,
+        verdict: Verdict,
+        note: Option<&str>,
+        live_thread: bool,
+        at: Timestamp,
+        before_commit: impl FnOnce(&Task) -> Result<()>,
+    ) -> Result<Task> {
+        self.settle(
+            expected,
+            gate_id,
+            verdict,
+            note,
+            live_thread,
+            at,
+            true,
+            before_commit,
+        )
+    }
+
+    /// Finish a Task whose pull request GitHub reports merged. The Approve that allowed the
+    /// merge is already a row, and a second would count one decision twice.
+    pub fn finish_merged(&self, expected: &Task, at: Timestamp) -> Result<Task> {
+        self.settle(
+            expected,
+            None,
+            Verdict::Approve,
+            None,
+            false,
+            at,
+            false,
+            |_| Ok(()),
+        )
+    }
+
+    /// The one body of [`Self::decide_verdict`] and [`Self::finish_merged`]; `record` is
+    /// whether this writes a verdict row.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "`decide_verdict`'s, and one more"
+    )]
+    fn settle(
+        &self,
+        expected: &Task,
+        gate_id: Option<&str>,
+        verdict: Verdict,
+        note: Option<&str>,
+        live_thread: bool,
+        at: Timestamp,
+        record: bool,
+        before_commit: impl FnOnce(&Task) -> Result<()>,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let current = tx
+            .query_row(
+                "SELECT * FROM tasks WHERE id = ?1",
+                [expected.id.as_str()],
+                |row| Ok(task_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+        if current != *expected {
+            return Err(WorkError::Invalid(
+                "The Task changed while its verdict was prepared. Review it again before answering.".into(),
+            ));
+        }
+        if current.status != TaskStatus::InReview || current.archived_at.is_some() {
+            return Err(WorkError::Invalid(
+                "A verdict requires a Task in Review that has not been archived.".into(),
+            ));
+        }
+        let note = note.map(str::trim).filter(|note| !note.is_empty());
+        if matches!(verdict, Verdict::SendBack | Verdict::Reject) && note.is_none() {
+            return Err(WorkError::Invalid(
+                "Send back and Reject require a note explaining the decision.".into(),
+            ));
+        }
+        let gates = {
+            let mut stmt = tx.prepare(
+                "SELECT * FROM gate_requests WHERE task_id = ?1 AND kind = ?2 AND answered_at IS NULL",
+            )?;
+            let rows = stmt
+                .query_map(params![current.id.as_str(), wire(GateKind::Pr)?], |row| {
+                    Ok(gate_from_row(row))
+                })?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+                .into_iter()
+                .collect::<Result<Vec<_>>>()?
+        };
+        if gates.len() > 1 {
+            return Err(WorkError::Invalid(
+                "This Task has more than one pending Pr gate. Reconcile its gates before giving a verdict.".into(),
+            ));
+        }
+        let gate = gates.first();
+        if gate_id.is_some_and(|id| gate.map(|gate| gate.id.as_str()) != Some(id)) {
+            return Err(WorkError::Invalid(
+                "The gate is no longer this Task's open Pr gate. Refresh Review before answering."
+                    .into(),
+            ));
+        }
+        let to = match verdict {
+            Verdict::Approve => TaskStatus::Done,
+            Verdict::Reject => TaskStatus::Cancelled,
+            Verdict::SendBack if live_thread => TaskStatus::InProgress,
+            Verdict::SendBack => TaskStatus::ReadyForAgent,
+        };
+        if !can_transition(current.status, to) {
+            return Err(WorkError::IllegalTransition {
+                from: current.status,
+                to,
+            });
+        }
+        // A stopped Thread's id is also its launch claim. Send back must release
+        // that claim or Ready for agent could never be launched again. The answered
+        // gate still records which Thread was reviewed, and its worktree is retained.
+        let next_thread = if verdict == Verdict::SendBack && !live_thread {
+            None
+        } else {
+            current.thread_id.clone()
+        };
+        if record {
+            tx.execute(
+                "INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    mint_id("vd"),
+                    current.id.as_str(),
+                    wire(verdict)?,
+                    note,
+                    MoveActor::Person.kind(),
+                    MoveActor::Person.name(),
+                    rfc3339(&at)
+                ],
+            )?;
+        }
+        if let Some(gate) = gate {
+            let changed = tx.execute(
+                "UPDATE gate_requests SET answer = ?2, answered_at = ?3
+                 WHERE id = ?1 AND answered_at IS NULL",
+                params![
+                    gate.id,
+                    GateAnswer::from_verdict(verdict).as_str(),
+                    rfc3339(&at)
+                ],
+            )?;
+            if changed != 1 {
+                return Err(WorkError::Invalid(
+                    "This gate has already been answered.".into(),
+                ));
+            }
+        }
+        tx.execute(
+            "UPDATE tasks SET status = ?2, updated_at = ?3, thread_id = ?4 WHERE id = ?1",
+            params![
+                current.id.as_str(),
+                to.as_str(),
+                rfc3339(&at),
+                next_thread.as_ref().map(ThreadId::as_str)
+            ],
+        )?;
+        insert_transition(
+            &tx,
+            &current.id,
+            Some(current.status),
+            to,
+            &MoveActor::Verdict { verdict },
+            note,
+            at,
+        )?;
+        // Every SQL write before the external step, the rules' moves included, so a
+        // refused merge rolls them back with the verdict.
+        fire_board_rules(&tx, &current.id, to, at)?;
+        let decided = task_row(&tx, &current.id)?;
+        before_commit(&current)?;
+        tx.commit().map_err(|error| WorkError::Invalid(format!(
+            "The verdict's external step completed, but its database commit failed: {error}. Check the repository before retrying."
+        )))?;
+        Ok(decided)
+    }
+
+    /// Finish the existing Send back after its session ended during delivery.
+    /// Only that decision's status and claim can be changed; a later launch or review
+    /// must not be undone by delayed delivery recovery. Other Task edits survive.
+    pub fn recover_ended_return(&self, expected: &Task, at: Timestamp) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let current = tx
+            .query_row(
+                "SELECT * FROM tasks WHERE id = ?1",
+                [expected.id.as_str()],
+                |row| Ok(task_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+        if current.status != TaskStatus::InProgress
+            || current.thread_id.is_none()
+            || current.thread_id != expected.thread_id
+        {
+            return Err(WorkError::Invalid(
+                "The Task moved after Send back; its newer state and launch claim were kept."
+                    .into(),
+            ));
+        }
+        let decision = tx.query_row(
+            "SELECT verdict, note, created_at FROM verdicts WHERE task_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            [current.id.as_str()],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, String>(2)?)),
+        ).optional()?;
+        let Some((verdict, Some(note), created_at)) = decision else {
+            return Err(WorkError::Invalid(
+                "This Task has no Send back note to retain.".into(),
+            ));
+        };
+        if verdict != "send_back" || created_at != rfc3339(&expected.updated_at) {
+            return Err(WorkError::Invalid(
+                "A later verdict replaced this Send back; its decision was kept.".into(),
+            ));
+        }
+        tx.execute(
+            "UPDATE tasks SET status = ?2, thread_id = NULL, updated_at = ?3 WHERE id = ?1",
+            params![
+                current.id.as_str(),
+                TaskStatus::ReadyForAgent.as_str(),
+                rfc3339(&at)
+            ],
+        )?;
+        insert_transition(
+            &tx,
+            &current.id,
+            Some(current.status),
+            TaskStatus::ReadyForAgent,
+            &MoveActor::Verdict {
+                verdict: Verdict::SendBack,
+            },
+            Some(&note),
+            at,
+        )?;
+        fire_board_rules(&tx, &current.id, TaskStatus::ReadyForAgent, at)?;
+        let recovered = task_row(&tx, &current.id)?;
+        tx.commit()?;
+        Ok(recovered)
+    }
+
+    /// Record a person's verdict, without claiming a command ran. Ruling AF keeps
+    /// these decisions outside the sealed ledger's command outcomes.
+    pub fn record_verdict(&self, verdict: &VerdictRecord) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "INSERT INTO verdicts
+                (id, task_id, verdict, note, actor_kind, actor_name, created_at, head)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                verdict.id,
+                verdict.task_id.as_str(),
+                wire(verdict.verdict)?,
+                verdict.note,
+                verdict.actor.kind(),
+                verdict.actor.name(),
+                rfc3339(&verdict.created_at),
+                verdict.head,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Every verdict a Task has been given, oldest first. More than one is the normal
+    /// case: a Send back is a verdict and the Task comes back for another.
+    pub fn verdicts(&self, task_id: &TaskId) -> Result<Vec<VerdictRecord>> {
+        let conn = self.conn.lock();
+        let mut stmt =
+            conn.prepare("SELECT * FROM verdicts WHERE task_id = ?1 ORDER BY created_at, rowid")?;
+        let rows = stmt.query_map(params![task_id.as_str()], |row| Ok(verdict_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// Record what GitHub last reported for a Task's branch; `None` is that it has none.
+    pub fn note_pull_request(
+        &self,
+        task_id: &TaskId,
+        found: Option<&TaskPullRequest>,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        match found {
+            Some(pr) => tx.execute(
+                "INSERT INTO pull_requests (task_id, number, url, state) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(task_id) DO UPDATE SET number = ?2, url = ?3, state = ?4",
+                params![task_id.as_str(), pr.number, pr.url, wire(pr.state)?],
+            )?,
+            None => tx.execute(
+                "DELETE FROM pull_requests WHERE task_id = ?1",
+                [task_id.as_str()],
+            )?,
+        };
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The pull request GitHub last reported for a Task's branch.
+    pub fn pull_request(&self, task_id: &TaskId) -> Result<Option<TaskPullRequest>> {
+        let conn = self.conn.lock();
+        let row = conn
+            .query_row(
+                "SELECT number, url, state FROM pull_requests WHERE task_id = ?1",
+                [task_id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
+            )
+            .optional()?;
+        row.map(|(number, url, state)| {
+            Ok(TaskPullRequest {
+                number,
+                url,
+                state: unwire("pull_requests", "state", task_id.as_str(), &state)?,
+            })
+        })
+        .transpose()
+    }
+
+    // ----------------------------------------------------------------- gates
+
+    /// File a new gate request.
+    ///
+    /// **Insert only, and a request whose id already exists is refused.** Not upserted,
+    /// which is the form every other write in this crate takes, because `answer` and
+    /// `answered_at` are a recorded human decision and an upsert is a route to replacing
+    /// one: create a gate, have somebody decline it, re-send the original request, and
+    /// both columns go back to NULL, the item returns to the inbox, and a second,
+    /// contradictory answer is accepted, because `answer_gate`'s answered-once check
+    /// reads the column the retry just cleared. Losing the answer would be bad; quietly
+    /// substituting a different one through a path that looks like a retry is worse.
+    ///
+    /// Refused rather than ignored. The id is minted by the caller, so two requests
+    /// sharing one is the caller reusing an id, which is a defect and not a retry, and
+    /// ignoring it would silently drop a genuinely different request.
+    pub fn request_gate(&self, gate: &GateRequest) -> Result<()> {
+        // The primary key is what refuses it, rather than a read followed by a write: two
+        // windows are two connections to one file, and a check that is not the insert is
+        // a check the other window can walk through.
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        insert_gate(&tx, gate)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn gate(&self, id: &str) -> Result<Option<GateRequest>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT * FROM gate_requests WHERE id = ?1",
+            params![id],
+            |row| Ok(gate_from_row(row)),
+        )
+        .optional()?
+        .transpose()
+    }
+
+    /// Whether a Spec's Plan gate is waiting on somebody for `task`: the task list it asks
+    /// about has not been approved, so nothing under a supervised Spec may launch (spec 012
+    /// US1), except the Task whose Planner opened the gate, which it does not hold.
+    pub fn plan_gate_open(&self, spec: &SpecId, task: &TaskId) -> Result<bool> {
+        plan_gate_open(&self.conn.lock(), spec, Some(task))
+    }
+
+    /// Open a supervised Spec's Plan gate for the plan its Planner proposed (spec 012, T045),
+    /// unless one is already open.
+    ///
+    /// The Planner is the Thread a Task under a `supervised_multi_agent` Spec holds as its
+    /// `thread_id`; a plan from any other Thread opens nothing. The gate names that Spec and
+    /// that Task. Read and written in one immediate transaction, so two windows seeing one
+    /// plan open one gate between them.
+    pub fn open_plan_gate(&self, planner: &ThreadId, at: Timestamp) -> Result<Option<GateRequest>> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let held: Option<(String, String)> = tx
+            .query_row(
+                "SELECT tasks.id, specs.id FROM tasks JOIN specs ON specs.id = tasks.spec_id
+                  WHERE tasks.thread_id = ?1 AND specs.execution_mode = ?2",
+                params![planner.as_str(), wire(ExecutionMode::SupervisedMultiAgent)?],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((task, spec)) = held else {
+            return Ok(None);
+        };
+        let spec = SpecId::from_external(spec);
+        if plan_gate_open(&tx, &spec, None)? {
+            return Ok(None);
+        }
+        let gate = GateRequest {
+            id: mint_id("gate"),
+            kind: GateKind::Plan,
+            task_id: Some(TaskId::from_external(task)),
+            spec_id: Some(spec),
+            thread_id: None,
+            summary: "Approve this task list".into(),
+            deadline_kind: DeadlineKind::NothingWaiting,
+            requested_at: at,
+            answered_at: None,
+            answer: None,
+        };
+        insert_gate(&tx, &gate)?;
+        tx.commit()?;
+        Ok(Some(gate))
+    }
+
+    /// Whether any plan has been approved under this Spec, which is what the coordinator
+    /// reads to tell a supervised Spec's first launch, the one that proposes a plan, from
+    /// the launches of the Tasks a plan filed (spec 012, IPC B2).
+    pub fn plan_filed(&self, spec: &SpecId) -> Result<bool> {
+        Ok(self.conn.lock().query_row(
+            "SELECT EXISTS(SELECT 1 FROM plan_approvals WHERE spec_id = ?1)",
+            params![spec.as_str()],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Everything still waiting on somebody, oldest first.
+    ///
+    /// Oldest first and not by deadline kind. Sorting by how long a row can wait would
+    /// be the interface deciding that one kind outranks another, which is the averaging
+    /// the honesty rule forbids wearing a different hat; the row says its own kind and
+    /// the reader decides.
+    pub fn open_gates(&self) -> Result<Vec<GateRequest>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT * FROM gate_requests WHERE answered_at IS NULL ORDER BY requested_at",
+        )?;
+        let rows = stmt.query_map([], |row| Ok(gate_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// Answer an open gate request.
+    ///
+    /// Refuses a request that is already answered rather than overwriting it. Two
+    /// windows can be looking at the same inbox, and the second answer is a different
+    /// decision from the first rather than a correction of it.
+    pub fn answer_gate(&self, id: &str, answer: GateAnswer, at: Timestamp) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE gate_requests
+                SET answer = ?2, answered_at = ?3
+              WHERE id = ?1 AND answered_at IS NULL",
+            params![id, answer.as_str(), rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            let exists: bool = tx.query_row(
+                "SELECT count(*) > 0 FROM gate_requests WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )?;
+            return if exists {
+                Err(WorkError::Invalid(format!(
+                    "gate request {id} has already been answered"
+                )))
+            } else {
+                Err(WorkError::NotFound {
+                    kind: "gate request",
+                    id: id.to_string(),
+                })
+            };
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    // -------------------------------------------------------------- insights
+
+    /// The verdicts on `project_root`'s board decided in `[since, now)`, by outcome (spec 011,
+    /// `review-gate.md`).
+    ///
+    /// **One statement, no time predicate in it and no row decoder.** Every selected row is
+    /// classified here in the gate's order: no project is `unscoped`; a time or a verdict word
+    /// that does not read is `unreadable`; outside the window is not counted; the rest is its
+    /// outcome. A string range in the SQL would drop a malformed time unseen, and
+    /// `verdict_from_row` would fail the whole read on one row and name its value.
+    ///
+    /// Uncapped: the work grows with this project's verdicts and every unscoped Task's, through
+    /// `tasks_project` and `verdicts_task`, and the lock is held while it runs.
+    pub fn verdict_counts(
+        &self,
+        project_root: &str,
+        since: Timestamp,
+        now: Timestamp,
+    ) -> Result<VerdictCounts> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT v.verdict, v.created_at, t.project_root
+               FROM verdicts v
+               JOIN tasks t ON t.id = v.task_id
+              WHERE t.project_root IN (?1, '')
+              ORDER BY v.id",
+        )?;
+        let mut rows = stmt.query(params![project_root])?;
+        let mut counts = VerdictCounts::default();
+        while let Some(row) = rows.next()? {
+            if is_unscoped(row.get_ref(2)?) {
+                counts.unscoped += 1;
+                continue;
+            }
+            let verdict = row
+                .get_ref(0)?
+                .as_str()
+                .ok()
+                .and_then(|word| serde_json::from_value(word.into()).ok());
+            let (Some(verdict), Some(at)) = (verdict, instant(row.get_ref(1)?)) else {
+                counts.unreadable += 1;
+                continue;
+            };
+            if !(since <= at && at < now) {
+                continue;
+            }
+            match verdict {
+                Verdict::Approve => counts.approve += 1,
+                Verdict::SendBack => counts.send_back += 1,
+                Verdict::Reject => counts.reject += 1,
+            }
+        }
+        Ok(counts)
+    }
+
+    /// How long `project_root`'s board gates requested in `[since, now)` waited (spec 011,
+    /// `review-gate.md`).
+    ///
+    /// A gate is scoped by its Task's own project, by its Spec's where it has no Task, and by
+    /// neither otherwise: a Task's root is its own record, written for the Tasks a Spec cannot
+    /// speak for, so an empty one is not filled in from the Spec. Each row goes to one place in
+    /// this order: unscoped; a requested or answered time that does not read, unreadable;
+    /// requested outside the window, not counted; no answer before `now`, open; an answer
+    /// before the request, negative; otherwise answered, in whole milliseconds by truncation.
+    ///
+    /// Uncapped and unindexed by time, so it scans every gate on the machine (no schema change
+    /// is taken for it), holds one `u64` per answered gate for the median, and holds the lock
+    /// while it runs.
+    pub fn gate_waits(
+        &self,
+        project_root: &str,
+        since: Timestamp,
+        now: Timestamp,
+    ) -> Result<GateWaits> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT requested_at, answered_at, scope
+               FROM (SELECT g.id, g.requested_at, g.answered_at,
+                            CASE WHEN g.task_id IS NOT NULL THEN COALESCE(t.project_root, '')
+                                 WHEN g.spec_id IS NOT NULL THEN COALESCE(s.project_root, '')
+                                 ELSE '' END AS scope
+                       FROM gate_requests g
+                       LEFT JOIN tasks t ON t.id = g.task_id
+                       LEFT JOIN specs s ON s.id = g.spec_id)
+              WHERE scope IN (?1, '')
+              ORDER BY id",
+        )?;
+        let mut rows = stmt.query(params![project_root])?;
+        let mut waits = GateWaits::default();
+        let mut durations = Vec::new();
+        while let Some(row) = rows.next()? {
+            if is_unscoped(row.get_ref(2)?) {
+                waits.unscoped += 1;
+                continue;
+            }
+            let answered = match row.get_ref(1)? {
+                rusqlite::types::ValueRef::Null => Some(None),
+                value => instant(value).map(Some),
+            };
+            let (Some(requested), Some(answered)) = (instant(row.get_ref(0)?), answered) else {
+                waits.unreadable += 1;
+                continue;
+            };
+            if !(since <= requested && requested < now) {
+                continue;
+            }
+            match answered {
+                Some(answered) if answered < now => {
+                    // Compared before any rounding, so a sub-millisecond negative is negative.
+                    if answered < requested {
+                        waits.negative += 1;
+                    } else {
+                        waits.answered += 1;
+                        durations.push((answered - requested).num_milliseconds().unsigned_abs());
+                    }
+                }
+                _ => waits.open += 1,
+            }
+        }
+        waits.requests = waits.answered + waits.open + waits.negative;
+        waits.median_ms = median(durations);
+        Ok(waits)
+    }
+}
+
+/// Whether a selected scope is the empty root, which records no project.
+fn is_unscoped(scope: rusqlite::types::ValueRef<'_>) -> bool {
+    matches!(scope.as_str(), Ok(""))
+}
+
+/// A stored time as an instant, or `None` for anything that is not RFC 3339 text.
+///
+/// `None` rather than an error or now, because the insights reads count such a row as
+/// unreadable and go on; [`parse_ts`] names the value, which must not reach the window.
+fn instant(value: rusqlite::types::ValueRef<'_>) -> Option<Timestamp> {
+    let raw = value.as_str().ok()?;
+    DateTime::parse_from_rfc3339(raw)
+        .ok()
+        .map(|parsed| parsed.with_timezone(&Utc))
+}
+
+/// The middle value, or the mean of the middle two rounded half up, of whole milliseconds.
+fn median(mut durations: Vec<u64>) -> Option<u64> {
+    durations.sort_unstable();
+    let middle = durations.len() / 2;
+    let upper = *durations.get(middle)?;
+    if durations.len() % 2 == 1 {
+        return Some(upper);
+    }
+    let lower = *durations.get(middle - 1)?;
+    // Half the gap rounded up, added to the lower: the mean rounded half up, with no sum
+    // that could overflow.
+    Some(lower + (upper - lower).div_ceil(2))
+}
+
+/// The refusal a launch under a supervised Spec meets while its Plan gate is open, in the
+/// preview and in the claim alike.
+pub const PLAN_GATE_OPEN: &str = "Approve the plan for this Spec first.";
+
+/// Whether an open Plan gate on `spec` holds `task`: every one does but the gate its own
+/// Planner opened, which names it. `None` asks whether any is open at all.
+fn plan_gate_open(conn: &Connection, spec: &SpecId, task: Option<&TaskId>) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT count(*) > 0 FROM gate_requests
+          WHERE spec_id = ?1 AND kind = ?2 AND answered_at IS NULL
+            AND (?3 IS NULL OR task_id IS NULL OR task_id != ?3)",
+        params![
+            spec.as_str(),
+            wire(GateKind::Plan)?,
+            task.map(TaskId::as_str)
+        ],
+        |row| row.get(0),
+    )?)
+}
+
+/// A board move and both launch phases can leave Review, so all three ask this
+/// inside their own transaction. Only `decide_verdict` answers the gate and moves
+/// together; a drag must never invent an answer for a decision nobody made.
+fn refuse_pending_verdict_departure(conn: &Connection, task: &Task, to: TaskStatus) -> Result<()> {
+    if to != TaskStatus::InReview {
+        refuse_pending_verdict(conn, task)?;
+    }
+    Ok(())
+}
+
+/// Archiving also hides a card, so it shares the pending-decision check with moves.
+fn refuse_pending_verdict(conn: &Connection, task: &Task) -> Result<()> {
+    if task.status == TaskStatus::InReview {
+        let pending: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM gate_requests WHERE task_id = ?1 AND kind = ?2 AND answered_at IS NULL)",
+            params![task.id.as_str(), wire(GateKind::Pr)?],
+            |row| row.get(0),
+        )?;
+        if pending {
+            return Err(WorkError::Invalid(
+                "A verdict is pending for this Task. Answer it in the verdict bar before moving it out of Review.".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The insert-only primitive is shared with review entry so the gate and move
+/// commit together without relaxing a repeated request into a rewrite.
+fn insert_gate(conn: &Connection, gate: &GateRequest) -> Result<()> {
+    conn.execute(
+        "INSERT INTO gate_requests
+            (id, kind, task_id, spec_id, thread_id, summary, deadline_kind,
+             requested_at, answered_at, answer)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            gate.id,
+            wire(gate.kind)?,
+            gate.task_id.as_ref().map(TaskId::as_str),
+            gate.spec_id.as_ref().map(SpecId::as_str),
+            gate.thread_id.as_ref().map(ThreadId::as_str),
+            gate.summary,
+            wire(gate.deadline_kind)?,
+            rfc3339(&gate.requested_at),
+            gate.answered_at.as_ref().map(rfc3339),
+            gate.answer.map(GateAnswer::as_str),
+        ],
+    )
+    .map_err(|error| {
+        if is_a_duplicate(&error) {
+            WorkError::Invalid(format!(
+                "gate request {} already exists, and a request is never rewritten: \
+                 it may already carry somebody's answer",
+                gate.id
+            ))
+        } else {
+            WorkError::Sqlite(error)
+        }
+    })?;
+    Ok(())
+}
+
+/// Write one row of a Task's history.
+///
+/// Free rather than a method, because every caller already holds the transaction the row
+/// has to be written inside: a transition committed apart from the move it records is a
+/// history that can disagree with the board.
+/// The digest of the list a filing is about.
+///
+/// **Over the pairs and not over a join of them**, with each field's byte count written in
+/// front of it, which is the ledger's own rule one crate over: joining `("ab", "c")` and
+/// `("a", "bc")` with a separator makes them the same string, and two different plans that
+/// digest alike are a plan whose revision is silently refused or silently replayed.
+///
+/// `Sha256`, because it is the function this product already hashes a spec file and seals
+/// a ledger row with, and two hash functions for one idea is the drift the one-list rule
+/// exists to prevent.
+fn digest_of_pairs(cards: &[(String, String)]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for (title, body) in cards {
+        for field in [title, body] {
+            hasher.update(field.len().to_string().as_bytes());
+            hasher.update(b"\0");
+            hasher.update(field.as_bytes());
+        }
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The digest of the cards a filing is asking for.
+fn digest_of(cards: &[NewCard]) -> String {
+    digest_of_pairs(
+        &cards
+            .iter()
+            .map(|card| (card.title.clone(), card.body.clone()))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// Write one Task row and the transition that records its arrival.
+///
+/// One function for both doors, [`Store::create_task`] and [`Store::file`], because the
+/// creation row in `task_transitions` is what distinguishes "this Task arrived in
+/// `ready_for_agent`" from "somebody moved it there" and a second insert path is a second
+/// chance to forget it.
+fn insert_task(
+    conn: &Connection,
+    task: &Task,
+    plan_id: Option<&str>,
+    actor: &MoveActor,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO tasks
+            (id, project_root, spec_id, key, title, body, status, role_id,
+             execution_mode, isolation, branch, worktree, port, thread_id,
+             created_at, updated_at, archived_at, plan_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                 ?16, ?17, ?18)",
+        params![
+            task.id.as_str(),
+            task.project_root,
+            task.spec_id.as_ref().map(SpecId::as_str),
+            task.key,
+            task.title,
+            task.body,
+            task.status.as_str(),
+            task.role_id.as_ref().map(RoleId::as_str),
+            wire(task.execution_mode)?,
+            wire(task.isolation)?,
+            task.branch,
+            task.worktree,
+            task.port,
+            task.thread_id.as_ref().map(ThreadId::as_str),
+            rfc3339(&task.created_at),
+            rfc3339(&task.updated_at),
+            task.archived_at.as_ref().map(rfc3339),
+            plan_id,
+        ],
+    )?;
+    insert_transition(
+        conn,
+        &task.id,
+        None,
+        task.status,
+        actor,
+        None,
+        task.created_at,
+    )
+}
+
+/// The next number a `<PREFIX>-<n>` key takes on this board.
+///
+/// Read inside the caller's transaction, which is the whole reason it takes a `&Connection`
+/// rather than being a method: a number derived outside the write is a number a second
+/// filing derives too.
+///
+/// Archived cards are counted, because an archived card is still on somebody's screen in a
+/// filter and two of them called `TERV-3` is the confusion the key exists to prevent. A
+/// *deleted* card's number is reused, and that is worth knowing rather than hiding: nothing
+/// here is a sequence, so a key quoted in a commit message before its card was deleted
+/// names a different card afterwards. The alternative is a counter per project that only
+/// rises, which is a table this phase has no other reason to add.
+fn next_number(conn: &Connection, project_root: &str, prefix: &str) -> Result<u32> {
+    let mut stmt = conn.prepare("SELECT key FROM tasks WHERE project_root = ?1")?;
+    let keys = stmt
+        .query_map(params![project_root], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(keys
+        .iter()
+        .filter_map(|key| {
+            key.strip_prefix(prefix)
+                .and_then(|rest| rest.strip_prefix('-'))
+                .and_then(|number| number.parse::<u32>().ok())
+        })
+        .max()
+        .unwrap_or(0)
+        + 1)
+}
+
+/// How many Tasks hold one Role, live and archived.
+///
+/// Takes a `&Connection` rather than being a method for the reason [`next_number`] does:
+/// [`Store::delete_role`] has to count inside the transaction that unassigns them, and a
+/// number read outside that write is a number somebody else's insert can change before the
+/// delete runs.
+///
+/// `coalesce` rather than `count(*) FILTER`, which needs SQLite 3.30 and would make this
+/// crate's floor a version of a library it does not pin.
+fn role_usage(conn: &Connection, id: &RoleId) -> Result<RoleUsage> {
+    Ok(conn.query_row(
+        "SELECT coalesce(sum(archived_at IS NULL), 0),
+                coalesce(sum(archived_at IS NOT NULL), 0)
+           FROM tasks WHERE role_id = ?1",
+        params![id.as_str()],
+        |row| {
+            Ok(RoleUsage {
+                live: row.get(0)?,
+                archived: row.get(1)?,
+            })
+        },
+    )?)
+}
+
+fn insert_transition(
+    conn: &Connection,
+    task_id: &TaskId,
+    from: Option<TaskStatus>,
+    to: TaskStatus,
+    actor: &MoveActor,
+    note: Option<&str>,
+    at: Timestamp,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO task_transitions
+            (id, task_id, from_status, to_status, actor_kind, actor_name, note, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            mint_id("move"),
+            task_id.as_str(),
+            from.map(TaskStatus::as_str),
+            to.as_str(),
+            actor.kind(),
+            actor.name(),
+            note,
+            rfc3339(&at),
+        ],
+    )?;
+    Ok(())
+}
+
+/// One Task, read inside the caller's transaction.
+fn task_row(conn: &Connection, id: &TaskId) -> Result<Task> {
+    conn.query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+        Ok(task_from_row(row))
+    })
+    .optional()?
+    .transpose()?
+    .ok_or_else(|| WorkError::TaskNotFound(id.clone()))
+}
+
+/// One move inside the caller's transaction: the refusals a move meets, then its row,
+/// its transition and, into Review, its gate. `Ok(false)` is a move to the status the
+/// Task is already in, which writes nothing.
+///
+/// A person's move and a rule's are this one function, so a rule's move can never skip
+/// a refusal a person's would meet.
+fn move_in(
+    conn: &Connection,
+    current: &Task,
+    to: TaskStatus,
+    actor: &MoveActor,
+    note: Option<&str>,
+    at: Timestamp,
+) -> Result<bool> {
+    if current.status == to {
+        return Ok(false);
+    }
+    if to == TaskStatus::InReview && current.archived_at.is_some() {
+        return Err(WorkError::Invalid(
+            "An archived Task cannot enter Review. A verdict requires an unarchived Task.".into(),
+        ));
+    }
+    refuse_pending_verdict_departure(conn, current, to)?;
+    if !can_transition(current.status, to) {
+        return Err(WorkError::IllegalTransition {
+            from: current.status,
+            to,
+        });
+    }
+    conn.execute(
+        "UPDATE tasks SET status = ?2, updated_at = ?3 WHERE id = ?1",
+        params![current.id.as_str(), to.as_str(), rfc3339(&at)],
+    )?;
+    insert_transition(conn, &current.id, Some(current.status), to, actor, note, at)?;
+    if to == TaskStatus::InReview {
+        insert_gate(
+            conn,
+            &GateRequest {
+                id: mint_id("gate"),
+                kind: GateKind::Pr,
+                task_id: Some(current.id.clone()),
+                spec_id: current.spec_id.clone(),
+                thread_id: current.thread_id.clone(),
+                summary: format!("Review {}: {}", current.key, current.title),
+                deadline_kind: DeadlineKind::NothingWaiting,
+                requested_at: at,
+                answered_at: None,
+                answer: None,
+            },
+        )?;
+    }
+    Ok(true)
+}
+
+/// Act on the board rules a Task's move into `into` fired, inside the transaction that
+/// made the move (plan.md, part A2, items 3 to 5).
+///
+/// A queue of the statuses the Task moved into, oldest first. For each, the project's
+/// enabled rules waiting on that status act in order until one moves the card: once it
+/// has left that status the condition the rest wait on no longer holds. A rule's move is
+/// [`move_in`], with every refusal a person's move meets; a refused move is not made and
+/// counts nothing. The count is per rule and per call, which is one change's cascade, so
+/// it lives here and nowhere else: a second window's change is its own transaction and
+/// its own count. A rule's move beyond [`RULE_MOVES_PER_CHANGE`] is not made, and the
+/// rule is turned off in this same transaction. Every rule moves only this Task, and
+/// each successful move is bounded, so with R rules the cascade ends within 10R moves.
+fn fire_board_rules(conn: &Connection, id: &TaskId, into: TaskStatus, at: Timestamp) -> Result<()> {
+    // A window keeps its handle, and the stamp was checked when it opened. A later build may
+    // have migrated the file since and changed what a rule row means, so the change is
+    // refused here, in its own transaction, before this build reads a rule by its own lights.
+    refuse_a_later_stamp(conn)?;
+    let project = task_row(conn, id)?.project_root;
+    let mut rules = rules_of(conn, &project, true)?;
+    if rules.is_empty() {
+        return Ok(());
+    }
+    let mut moves = vec![0u32; rules.len()];
+    let mut queue = std::collections::VecDeque::from([into]);
+    while let Some(into) = queue.pop_front() {
+        for (n, rule) in rules.iter_mut().enumerate() {
+            if !rule.enabled || rule.when_status != into {
+                continue;
+            }
+            let task = task_row(conn, id)?;
+            if task.status != into {
+                break;
+            }
+            if moves[n] == RULE_MOVES_PER_CHANGE {
+                rule.enabled = false;
+                conn.execute(
+                    "UPDATE board_rules SET enabled = 0, tripped_at = ?2, sub = ?3, updated_at = ?2
+                      WHERE id = ?1",
+                    params![rule.id, rfc3339(&at), trip_sentence(&task.key, at)],
+                )?;
+                continue;
+            }
+            let actor = MoveActor::Automation {
+                rule_id: rule.id.clone(),
+            };
+            match move_in(conn, &task, rule.move_to, &actor, None, at) {
+                Ok(true) => {
+                    moves[n] += 1;
+                    queue.push_back(rule.move_to);
+                }
+                Ok(false) | Err(WorkError::Invalid(_) | WorkError::IllegalTransition { .. }) => {}
+                Err(other) => return Err(other),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a new filing whose card names a Role this project cannot see, naming the row.
+///
+/// Inside the filing's immediate transaction, so a Role deleted or bound to another project
+/// between the drawing and the press is refused rather than filed (spec 012, IPC B1.1). A
+/// Role at the empty root may be named, as [`Store::role`] answers it, and naming it binds
+/// nothing. The stamp is read first, as every Role read takes it (plan.md A1, item 4).
+fn check_roles_of(tx: &Connection, filing: &Filing<'_>) -> Result<()> {
+    if filing.cards.iter().all(|card| card.role_id.is_none()) {
+        return Ok(());
+    }
+    refuse_a_later_stamp(tx)?;
+    for (row, card) in (1..).zip(filing.cards) {
+        let Some(role) = &card.role_id else { continue };
+        let seen: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM roles WHERE id = ?1 AND project_root IN (?2, ''))",
+            params![role.as_str(), filing.project_root],
+            |row| row.get(0),
+        )?;
+        if !seen {
+            return Err(WorkError::RoleNotInProject { row });
+        }
+    }
+    Ok(())
+}
+
+/// The transaction every board write runs in: immediate, so the write lock is held from the
+/// start, and with the stamp read first, so a later build that migrated the file since this
+/// handle opened it is waited for and then refused rather than written over by this build's
+/// meaning of its tables (#249). A handle keeps the stamp it opened with only for its reads,
+/// which `role`, `roles` and `board_rules` check again in their own transactions.
+///
+/// The guarantee is one store call. A host operation made of several, such as a Spec save
+/// that takes the approval off, replaces the file and then records the frontmatter, can have
+/// its last call refused after the earlier ones committed.
+fn writing(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    refuse_a_later_stamp(&tx)?;
+    Ok(tx)
+}
+
+/// Refuse inside a transaction when a later build has stamped the file since this handle
+/// opened it. A window keeps its handle and the open checked the stamp once; a table read by
+/// this build's meaning of its words is read under this check too (plan.md A1, item 4).
+fn refuse_a_later_stamp(conn: &Connection) -> Result<()> {
+    Store::refuse_a_future_schema(conn, conn.path().filter(|p| !p.is_empty()).map(Path::new))
+}
+
+/// The `tools` a Role written before the column holds, which is every kind, as the
+/// column's JSON. The tools step's vocabulary: a build that adds a word takes a board
+/// schema step of its own (plan.md A1, item 2).
+const ROLE_TOOLS_DEFAULT: &str = r#"["read","edit","shell","web","mcp","subagent"]"#;
+
+/// Whether this file holds the `board_rules` table.
+///
+/// shortcut: a file an earlier build stamped 5 never runs the batch while this branch
+/// keeps the stamp at 5, so it has no table and therefore no rules; remove this once the
+/// step number is fixed and `SCHEMA_VERSION` rises, which creates the table on every
+/// such file.
+fn holds_board_rules(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'board_rules')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+/// A project's rules, every one or only the enabled ones, in the order they act.
+fn rules_of(conn: &Connection, project_root: &str, enabled_only: bool) -> Result<Vec<BoardRule>> {
+    if !holds_board_rules(conn)? {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn
+        .prepare("SELECT * FROM board_rules WHERE project_root = ?1 AND (enabled = 1 OR ?2 = 0)")?;
+    let rows = stmt.query_map(params![project_root, enabled_only], |row| {
+        Ok(board_rule_from_row(row))
+    })?;
+    let mut rules = rows
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
+    in_acting_order(&mut rules);
+    Ok(rules)
+}
+
+/// The word serde gives a closed enum, which is the word the column stores.
+///
+/// One conversion rather than a `match` per enum in this file. Every enum reaching it is
+/// `#[serde(rename_all = "snake_case")]` over unit variants, so the value is always a
+/// JSON string; anything else is a variant that grew a field and is reported rather than
+/// stored as `{"kind":...}`, which would read back as nothing at all.
+fn wire<T: serde::Serialize>(value: T) -> Result<String> {
+    match serde_json::to_value(value)? {
+        serde_json::Value::String(word) => Ok(word),
+        other => Err(WorkError::Invalid(format!(
+            "a closed enum serialised as {other}, which is not a word a column can hold"
+        ))),
+    }
+}
+
+/// Read a closed enum back out of a column.
+fn unwire<T: serde::de::DeserializeOwned>(
+    table: &'static str,
+    column: &'static str,
+    id: &str,
+    word: &str,
+) -> Result<T> {
+    serde_json::from_value(serde_json::Value::String(word.to_string())).map_err(|_| {
+        WorkError::Unreadable {
+            table,
+            column,
+            id: id.to_string(),
+            value: word.to_string(),
+        }
+    })
+}
+
+/// Whether a failure is SQLite refusing a duplicate.
+///
+/// **No write in this crate uses `INSERT OR REPLACE`, and this is where the reason is
+/// written.** That form resolves a conflict on *any* uniqueness constraint by deleting
+/// the row it collided with and inserting over it, and [`Store::configure`] turns
+/// `foreign_keys` ON, so the delete fires every cascade and every `SET NULL` pointing at
+/// that row. It cost two live defects: saving a Spec that had not changed at all
+/// destroyed its questions and detached its Tasks, and saving a Role unassigned it from
+/// every Task holding it. Neither write failed, and neither said anything.
+///
+/// So every write here is one of two forms. `ON CONFLICT(id) DO UPDATE` updates the row
+/// in place and fires nothing, which is what `specs`, `spec_questions` and `roles` use. A
+/// plain `INSERT` is for a table where a second row with one id is a mistake rather than
+/// an edit, which is `gate_requests`, `tasks`, `task_criteria`, `task_transitions` and
+/// `verdicts`. Neither form can delete a row as a side effect of writing one.
+///
+/// **`ON CONFLICT(<the other unique key>) DO UPDATE` is the same defect wearing the safe
+/// form, and `roles` is where it will be offered.** Since schema 5 that table has two
+/// unique keys, `id` and `(project_root, name)`, so a name collision now has an upsert
+/// clause that would "handle" it — and unlike `INSERT OR REPLACE` it deletes nothing,
+/// fires no cascade, and reads as careful. What it does instead is write the row being
+/// saved over the row that holds the name, leaving two Roles under one id and the id the
+/// caller just minted naming nothing. A *rename* still raises, because the `id` clause is
+/// matched first and the update it performs then violates the name index; a **create**
+/// under a taken name is the one that merges silently, and
+/// `a_name_another_role_holds_refuses_and_merges_nothing_under_one_id` is what catches
+/// it. The rule is the same as above and has no exception: a conflict on anything but
+/// `id` is a collision to report, never one to resolve.
+///
+/// What is left is a genuine collision, and it reaches a person as a sentence rather than
+/// as "UNIQUE constraint failed". Two extended codes, not the bare `ConstraintViolation`:
+/// a foreign key that does not resolve and a NOT NULL that is missing are also constraint
+/// violations and are defects in this crate rather than something the caller chose.
+fn is_a_duplicate(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::SqliteFailure(failure, _)
+            if failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+                || failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY
+    )
+}
+
+fn rfc3339(ts: &Timestamp) -> String {
+    ts.to_rfc3339()
+}
+
+/// Read a timestamp, or say which row could not be read.
+///
+/// `block-engine` falls back to `Utc::now()` here and this crate does not, deliberately.
+/// A Block's timestamp that cannot be parsed costs a wrong position in a list; a
+/// transition's costs a Task history that says a move happened just now. Neither is
+/// reachable by anything this build writes, so the cost of refusing is nothing and the
+/// cost of guessing is a record that reads as true.
+fn parse_ts(table: &'static str, column: &'static str, id: &str, raw: &str) -> Result<Timestamp> {
+    DateTime::parse_from_rfc3339(raw)
+        .map(|parsed| parsed.with_timezone(&Utc))
+        .map_err(|_| WorkError::Unreadable {
+            table,
+            column,
+            id: id.to_string(),
+            value: raw.to_string(),
+        })
+}
+
+fn parse_ts_opt(
+    table: &'static str,
+    column: &'static str,
+    id: &str,
+    raw: Option<String>,
+) -> Result<Option<Timestamp>> {
+    raw.map(|value| parse_ts(table, column, id, &value))
+        .transpose()
+}
+
+fn spec_from_row(row: &Row<'_>) -> Result<Spec> {
+    let id: String = row.get("id")?;
+    Ok(Spec {
+        status: unwire("specs", "status", &id, &row.get::<_, String>("status")?)?,
+        execution_mode: unwire(
+            "specs",
+            "execution_mode",
+            &id,
+            &row.get::<_, String>("execution_mode")?,
+        )?,
+        repos: serde_json::from_str(&row.get::<_, String>("repos")?)?,
+        project_root: row.get("project_root")?,
+        declared_id: row
+            .get::<_, Option<String>>("declared_id")?
+            .map(SpecId::from_external),
+        slug: row.get("slug")?,
+        title: row.get("title")?,
+        skill_profile: row.get("skill_profile")?,
+        spec_hash: row.get("spec_hash")?,
+        created_at: parse_ts(
+            "specs",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        updated_at: parse_ts(
+            "specs",
+            "updated_at",
+            &id,
+            &row.get::<_, String>("updated_at")?,
+        )?,
+        approved_at: parse_ts_opt("specs", "approved_at", &id, row.get("approved_at")?)?,
+        id: SpecId::from_external(id),
+    })
+}
+
+fn question_from_row(row: &Row<'_>) -> Result<SpecQuestion> {
+    let id: String = row.get("id")?;
+    Ok(SpecQuestion {
+        spec_id: SpecId::from_external(row.get::<_, String>("spec_id")?),
+        text: row.get("text")?,
+        resolution: row.get("resolution")?,
+        created_at: parse_ts(
+            "spec_questions",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        resolved_at: parse_ts_opt(
+            "spec_questions",
+            "resolved_at",
+            &id,
+            row.get("resolved_at")?,
+        )?,
+        id,
+    })
+}
+
+fn task_from_row(row: &Row<'_>) -> Result<Task> {
+    let id: String = row.get("id")?;
+    let status_word: String = row.get("status")?;
+    let status = TaskStatus::from_wire(&status_word).ok_or_else(|| WorkError::Unreadable {
+        table: "tasks",
+        column: "status",
+        id: id.clone(),
+        value: status_word,
+    })?;
+    let port: Option<i64> = row.get("port")?;
+    let port = port
+        .map(|value| {
+            u16::try_from(value).map_err(|_| WorkError::Unreadable {
+                table: "tasks",
+                column: "port",
+                id: id.clone(),
+                value: value.to_string(),
+            })
+        })
+        .transpose()?;
+    Ok(Task {
+        project_root: row.get("project_root")?,
+        spec_id: row
+            .get::<_, Option<String>>("spec_id")?
+            .map(SpecId::from_external),
+        key: row.get("key")?,
+        title: row.get("title")?,
+        body: row.get("body")?,
+        status,
+        role_id: row
+            .get::<_, Option<String>>("role_id")?
+            .map(RoleId::from_external),
+        execution_mode: unwire(
+            "tasks",
+            "execution_mode",
+            &id,
+            &row.get::<_, String>("execution_mode")?,
+        )?,
+        isolation: unwire(
+            "tasks",
+            "isolation",
+            &id,
+            &row.get::<_, String>("isolation")?,
+        )?,
+        branch: row.get("branch")?,
+        worktree: row.get("worktree")?,
+        port,
+        thread_id: row
+            .get::<_, Option<String>>("thread_id")?
+            .map(ThreadId::from_external),
+        created_at: parse_ts(
+            "tasks",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        updated_at: parse_ts(
+            "tasks",
+            "updated_at",
+            &id,
+            &row.get::<_, String>("updated_at")?,
+        )?,
+        archived_at: parse_ts_opt("tasks", "archived_at", &id, row.get("archived_at")?)?,
+        id: TaskId::from_external(id),
+    })
+}
+
+fn criterion_from_row(row: &Row<'_>) -> Result<Criterion> {
+    let id: String = row.get("id")?;
+    Ok(Criterion {
+        task_id: TaskId::from_external(row.get::<_, String>("task_id")?),
+        text: row.get("text")?,
+        test_name: row.get("test_name")?,
+        met_at: parse_ts_opt("task_criteria", "met_at", &id, row.get("met_at")?)?,
+        id,
+    })
+}
+
+fn transition_from_row(row: &Row<'_>) -> Result<TaskTransition> {
+    let id: String = row.get("id")?;
+    let from_status = match row.get::<_, Option<String>>("from_status")? {
+        None => None,
+        Some(word) => Some(
+            TaskStatus::from_wire(&word).ok_or_else(|| WorkError::Unreadable {
+                table: "task_transitions",
+                column: "from_status",
+                id: id.clone(),
+                value: word,
+            })?,
+        ),
+    };
+    let to_word: String = row.get("to_status")?;
+    let to_status = TaskStatus::from_wire(&to_word).ok_or_else(|| WorkError::Unreadable {
+        table: "task_transitions",
+        column: "to_status",
+        id: id.clone(),
+        value: to_word,
+    })?;
+    Ok(TaskTransition {
+        task_id: TaskId::from_external(row.get::<_, String>("task_id")?),
+        from_status,
+        to_status,
+        actor: MoveActor::from_columns(
+            &row.get::<_, String>("actor_kind")?,
+            &row.get::<_, String>("actor_name")?,
+        ),
+        note: row.get("note")?,
+        at: parse_ts("task_transitions", "at", &id, &row.get::<_, String>("at")?)?,
+        id,
+    })
+}
+
+/// The word the `glyph` column holds, which is empty for a Role that has no tile.
+///
+/// A separate function rather than an arm inside [`Store::save_role`], because the empty
+/// string has to mean the same thing on the way in as [`role_from_row`] reads it as on the
+/// way out, and the two are four hundred lines apart.
+fn glyph_wire(glyph: Option<RoleGlyph>) -> Result<String> {
+    match glyph {
+        Some(glyph) => wire(glyph),
+        None => Ok(String::new()),
+    }
+}
+
+fn role_from_row(row: &Row<'_>) -> Result<Role> {
+    let id: String = row.get("id")?;
+    let glyph: String = row.get("glyph")?;
+    Ok(Role {
+        project_root: row.get("project_root")?,
+        name: row.get("name")?,
+        colour: row.get("colour")?,
+        // Empty is "no tile was ever chosen" and is the only value outside the five this
+        // build accepts. Anything else is a word a later build wrote, and it is reported
+        // rather than collapsed into `None`: a glyph this build cannot draw is not the
+        // same fact as a Role that has none, and drawing nothing for both would make a
+        // row from the future look like a row from before the column.
+        glyph: if glyph.is_empty() {
+            None
+        } else {
+            Some(unwire("roles", "glyph", &id, &glyph)?)
+        },
+        default_mode: unwire(
+            "roles",
+            "default_mode",
+            &id,
+            &row.get::<_, String>("default_mode")?,
+        )?,
+        instructions: row.get("instructions")?,
+        handoff_rules: serde_json::from_str(&row.get::<_, String>("handoff_rules")?)?,
+        subagent_policy: row.get("subagent_policy")?,
+        // A word outside the six is reported, as a glyph is: dropping it would narrow the
+        // set and reading it as another kind would widen it (plan.md A1, item 2).
+        tools: match row.get::<_, String>("tools") {
+            Ok(json) => serde_json::from_str::<Vec<String>>(&json)?
+                .iter()
+                .map(|word| unwire("roles", "tools", &id, word))
+                .collect::<Result<_>>()?,
+            // shortcut: a file an earlier build stamped 5 has no `tools` while this branch
+            // keeps the stamp at 5, and such a Role holds all six, the column's default;
+            // remove with `save_role`'s once the tools step is numbered.
+            Err(rusqlite::Error::InvalidColumnName(_)) => ToolKind::ALL.into_iter().collect(),
+            Err(other) => return Err(other.into()),
+        },
+        created_at: parse_ts(
+            "roles",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        updated_at: parse_ts(
+            "roles",
+            "updated_at",
+            &id,
+            &row.get::<_, String>("updated_at")?,
+        )?,
+        id: RoleId::from_external(id),
+    })
+}
+
+/// A stored rule, or a report naming the row. A pair no rule may hold is reported too:
+/// no build writes one, and acting on it could move a card into a status a rule must
+/// never enter.
+fn board_rule_from_row(row: &Row<'_>) -> Result<BoardRule> {
+    let id: String = row.get("id")?;
+    let status = |column: &'static str| -> Result<TaskStatus> {
+        let word: String = row.get(column)?;
+        TaskStatus::from_wire(&word).ok_or_else(|| WorkError::Unreadable {
+            table: "board_rules",
+            column,
+            id: id.clone(),
+            value: word,
+        })
+    };
+    let (when_status, move_to) = (status("when_status")?, status("move_to")?);
+    check_pair(when_status, move_to).map_err(|why| {
+        WorkError::Invalid(format!(
+            "Board rule {id} holds a move no rule may make. {why}"
+        ))
+    })?;
+    Ok(BoardRule {
+        project_root: row.get("project_root")?,
+        when_status,
+        move_to,
+        enabled: row.get("enabled")?,
+        tripped_at: parse_ts_opt("board_rules", "tripped_at", &id, row.get("tripped_at")?)?,
+        sub: row.get("sub")?,
+        created_at: parse_ts(
+            "board_rules",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        updated_at: parse_ts(
+            "board_rules",
+            "updated_at",
+            &id,
+            &row.get::<_, String>("updated_at")?,
+        )?,
+        id,
+    })
+}
+
+fn verdict_from_row(row: &Row<'_>) -> Result<VerdictRecord> {
+    let id: String = row.get("id")?;
+    Ok(VerdictRecord {
+        task_id: TaskId::from_external(row.get::<_, String>("task_id")?),
+        verdict: unwire::<Verdict>(
+            "verdicts",
+            "verdict",
+            &id,
+            &row.get::<_, String>("verdict")?,
+        )?,
+        note: row.get("note")?,
+        head: row.get("head")?,
+        actor: MoveActor::from_columns(
+            &row.get::<_, String>("actor_kind")?,
+            &row.get::<_, String>("actor_name")?,
+        ),
+        created_at: parse_ts(
+            "verdicts",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        id,
+    })
+}
+
+fn gate_from_row(row: &Row<'_>) -> Result<GateRequest> {
+    let id: String = row.get("id")?;
+    let answer = match row.get::<_, Option<String>>("answer")? {
+        None => None,
+        Some(word) => Some(
+            GateAnswer::from_wire(&word).ok_or_else(|| WorkError::Unreadable {
+                table: "gate_requests",
+                column: "answer",
+                id: id.clone(),
+                value: word,
+            })?,
+        ),
+    };
+    Ok(GateRequest {
+        kind: unwire::<GateKind>("gate_requests", "kind", &id, &row.get::<_, String>("kind")?)?,
+        task_id: row
+            .get::<_, Option<String>>("task_id")?
+            .map(TaskId::from_external),
+        spec_id: row
+            .get::<_, Option<String>>("spec_id")?
+            .map(SpecId::from_external),
+        thread_id: row
+            .get::<_, Option<String>>("thread_id")?
+            .map(ThreadId::from_external),
+        summary: row.get("summary")?,
+        deadline_kind: unwire::<DeadlineKind>(
+            "gate_requests",
+            "deadline_kind",
+            &id,
+            &row.get::<_, String>("deadline_kind")?,
+        )?,
+        requested_at: parse_ts(
+            "gate_requests",
+            "requested_at",
+            &id,
+            &row.get::<_, String>("requested_at")?,
+        )?,
+        answered_at: parse_ts_opt("gate_requests", "answered_at", &id, row.get("answered_at")?)?,
+        answer,
+        id,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::PullRequestState;
+    use tempfile::TempDir;
+    use tervin_core::{ExecutionMode, Isolation};
+
+    /// A real database in a real directory.
+    ///
+    /// The `TempDir` is returned with it because dropping one removes the other, and a
+    /// test that kept only the `Store` would be reading a file that had already been
+    /// deleted out from under it on some platforms.
+    fn store() -> (TempDir, Store) {
+        let dir = TempDir::new().expect("a temporary directory");
+        let store = Store::open(&dir.path().join("work.sqlite3")).expect("a fresh board");
+        (dir, store)
+    }
+
+    fn a_task(key: &str, status: TaskStatus) -> Task {
+        a_task_in("/proj", key, status)
+    }
+
+    /// The same Task, on a named project's board.
+    ///
+    /// Separate from [`a_task`] rather than a parameter on it, because every existing
+    /// test in this module is about one board and reading `"/proj"` at each of their call
+    /// sites would say something they are not about.
+    fn a_task_in(project_root: &str, key: &str, status: TaskStatus) -> Task {
+        let now = tervin_core::now();
+        Task {
+            id: TaskId::new(),
+            project_root: project_root.to_string(),
+            spec_id: None,
+            key: key.to_string(),
+            title: "Port allocation".to_string(),
+            body: "Allocate a loopback port per launched Task.".to_string(),
+            status,
+            role_id: None,
+            execution_mode: ExecutionMode::SingleAgent,
+            isolation: Isolation::Worktree,
+            branch: None,
+            worktree: None,
+            port: None,
+            thread_id: None,
+            created_at: now,
+            updated_at: now,
+            archived_at: None,
+        }
+    }
+
+    /// A Role on the same board [`a_task`] files onto.
+    fn a_role(name: &str) -> Role {
+        a_role_in("/proj", name)
+    }
+
+    /// The same Role, in a named project. Separate from [`a_role`] for [`a_task_in`]'s
+    /// reason: a root read at every call site would say something those tests are not
+    /// about.
+    fn a_role_in(project_root: &str, name: &str) -> Role {
+        let now = tervin_core::now();
+        Role {
+            id: RoleId::new(),
+            project_root: project_root.to_string(),
+            name: name.to_string(),
+            colour: "#7aa2f7".to_string(),
+            glyph: Some(RoleGlyph::Coder),
+            default_mode: ExecutionMode::SingleAgent,
+            instructions: "Write the code.".to_string(),
+            handoff_rules: Vec::new(),
+            subagent_policy: "none".to_string(),
+            tools: ToolKind::ALL.into_iter().collect(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn open_pr_for(store: &Store, task: &Task) -> GateRequest {
+        let gate = GateRequest {
+            id: mint_id("gate"),
+            kind: GateKind::Pr,
+            task_id: Some(task.id.clone()),
+            spec_id: task.spec_id.clone(),
+            thread_id: task.thread_id.clone(),
+            summary: format!("Review {}: {}", task.key, task.title),
+            deadline_kind: DeadlineKind::NothingWaiting,
+            requested_at: tervin_core::now(),
+            answered_at: None,
+            answer: None,
+        };
+        store.request_gate(&gate).expect("an open Pr gate");
+        gate
+    }
+
+    #[test]
+    fn entering_review_creates_one_pr_gate_with_the_tasks_identity() {
+        let (_dir, store) = store();
+        let spec = a_spec(&store, "/proj", "review", SpecStatus::Approved);
+        let mut task = a_task("T-GATE", TaskStatus::InProgress);
+        task.spec_id = Some(spec);
+        task.thread_id = Some(ThreadId::new());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let at = tervin_core::now();
+        for _ in 0..2 {
+            store
+                .move_task(&task.id, TaskStatus::InReview, &MoveActor::Person, None, at)
+                .expect("review");
+        }
+        let gates = store.open_gates().expect("gates");
+        assert_eq!(
+            gates.len(),
+            1,
+            "entering review must create exactly one gate, including a repeated drop"
+        );
+        let gate = &gates[0];
+        assert_eq!(gate.kind, GateKind::Pr);
+        assert_eq!(gate.task_id, Some(task.id.clone()));
+        assert_eq!(gate.spec_id, task.spec_id);
+        assert_eq!(gate.thread_id, task.thread_id);
+        assert_eq!(gate.deadline_kind, DeadlineKind::NothingWaiting);
+        assert_eq!(gate.requested_at, at);
+        assert!(gate.summary.contains(&task.key));
+        assert!(gate.summary.contains(&task.title));
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 2);
+    }
+
+    #[test]
+    fn no_legal_drag_out_of_review_bypasses_its_unanswered_pr_gate() {
+        let (_dir, store) = store();
+        let task = a_task("T-PENDING", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let gate = open_pr_for(&store, &task);
+        let targets = crate::status::legal_targets(TaskStatus::InReview);
+        assert_eq!(
+            targets.len(),
+            5,
+            "the fixture must exercise all five legal departures"
+        );
+        for to in targets {
+            let error = store
+                .move_task(&task.id, *to, &MoveActor::Person, None, tervin_core::now())
+                .expect_err("an unanswered verdict blocks every departure")
+                .to_string();
+            assert!(
+                error.contains("verdict")
+                    && error.contains("pending")
+                    && error.contains("verdict bar"),
+                "{error}"
+            );
+            assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+            assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+            assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_refused_review_gate_insert_keeps_the_card_and_its_history_where_they_were() {
+        let (_dir, store) = store();
+        let task = a_task("T-GATE-REFUSED", TaskStatus::InProgress);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        store.conn.lock().execute_batch("CREATE TRIGGER refuse_gate BEFORE INSERT ON gate_requests BEGIN SELECT RAISE(ABORT, 'gate writes refused'); END;")
+            .expect("a real gate write refusal");
+        let error = store
+            .move_task(
+                &task.id,
+                TaskStatus::InReview,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect_err("the gate insert failed")
+            .to_string();
+        assert!(error.contains("gate writes refused"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+        assert!(store.open_gates().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn archiving_cannot_hide_a_task_whose_pr_verdict_is_still_pending() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let error = store
+            .archive_task(&task.id, tervin_core::now())
+            .expect_err("the store must refuse archive while its Pr gate is open")
+            .to_string();
+        assert!(
+            error.contains("pending") && error.contains("verdict bar"),
+            "{error}"
+        );
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+        assert_eq!(store.open_gates().expect("gates"), vec![gate]);
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+    }
+
+    #[test]
+    fn the_archive_guard_distinguishes_an_open_pr_from_an_answered_one() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        store
+            .answer_gate(&gate.id, GateAnswer::Reject, tervin_core::now())
+            .expect("answered");
+        store
+            .archive_task(&task.id, tervin_core::now())
+            .expect("an answered Pr does not block archive");
+        assert!(store
+            .task(&task.id)
+            .expect("read")
+            .expect("task")
+            .archived_at
+            .is_some());
+    }
+
+    #[test]
+    fn a_review_move_arriving_after_archive_cannot_create_a_hidden_pr_gate() {
+        let (_dir, store) = store();
+        let task = a_task("T-ARCHIVED-FIRST", TaskStatus::InProgress);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        store
+            .archive_task(&task.id, tervin_core::now())
+            .expect("archive wins first");
+        let archived = store.task(&task.id).expect("read").expect("task");
+        let error = store
+            .move_task(
+                &task.id,
+                TaskStatus::InReview,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect_err("an already-archived Task cannot enter review")
+            .to_string();
+        assert!(error.contains("archived"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), archived);
+        assert!(store.open_gates().expect("gates").is_empty());
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+    }
+
+    #[test]
+    fn neither_launch_claim_nor_launch_completion_bypasses_a_pending_verdict() {
+        let (_dir, store) = store();
+        let task = a_task("T-CLAIM", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        open_pr_for(&store, &task);
+        let thread = ThreadId::new();
+        let error = store
+            .claim_task_launch(&task, &[], None, &thread)
+            .expect_err("the launch claim must not start work behind the verdict bar")
+            .to_string();
+        assert!(error.contains("verdict bar"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+
+        let mut claimed = a_task("T-FINISH", TaskStatus::InReview);
+        claimed.thread_id = Some(thread.clone());
+        store
+            .create_task(&claimed, &MoveActor::Person)
+            .expect("filed claimed task");
+        open_pr_for(&store, &claimed);
+        let error = store
+            .finish_task_launch(
+                &claimed.id,
+                &thread,
+                "agent/task",
+                "/tmp/agent-task",
+                None,
+                Isolation::Worktree,
+            )
+            .expect_err("launch completion must not move review to in progress")
+            .to_string();
+        assert!(error.contains("verdict bar"), "{error}");
+        assert_eq!(
+            store.task(&claimed.id).expect("read").expect("task"),
+            claimed
+        );
+    }
+
+    #[test]
+    fn a_container_launch_is_recorded_on_the_task_as_a_container_launch() {
+        let (_dir, store) = store();
+        let thread = ThreadId::new();
+        let mut task = a_task("T-TIER", TaskStatus::ReadyForAgent);
+        task.thread_id = Some(thread.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let launched = store
+            .finish_task_launch(
+                &task.id,
+                &thread,
+                "task/t-tier",
+                "/tmp/t-tier",
+                None,
+                Isolation::Container,
+            )
+            .expect("the launch completes");
+        assert_eq!(launched.isolation, Isolation::Container);
+        assert_eq!(
+            store.task(&task.id).expect("read").expect("task").isolation,
+            Isolation::Container,
+            "the stored row is what the next reader sees"
+        );
+    }
+
+    fn a_review_task(store: &Store) -> (Task, GateRequest) {
+        let mut task = a_task("T-VERDICT", TaskStatus::InReview);
+        task.thread_id = Some(ThreadId::new());
+        task.branch = Some("tervin/review".into());
+        task.worktree = Some("/tmp/review-worktree".into());
+        task.port = Some(61234);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let gate = open_pr_for(store, &task);
+        (task, gate)
+    }
+
+    fn assert_verdict_ending(verdict: Verdict, live: bool, expected_status: TaskStatus) {
+        let (dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let at = tervin_core::now();
+        let changed = store
+            .decide_verdict(
+                &task,
+                Some(&gate.id),
+                verdict,
+                Some("  Needs a real test  "),
+                live,
+                at,
+                |_| Ok(()),
+            )
+            .expect("a verdict");
+        assert_eq!(changed.status, expected_status);
+        assert_eq!(changed.updated_at, at);
+        assert_eq!(
+            changed.thread_id,
+            if verdict == Verdict::SendBack && !live {
+                None
+            } else {
+                task.thread_id.clone()
+            }
+        );
+        assert_eq!(
+            Task {
+                status: task.status,
+                updated_at: task.updated_at,
+                thread_id: task.thread_id.clone(),
+                ..changed.clone()
+            },
+            task,
+            "a verdict must not rewrite launch or task metadata"
+        );
+        drop(store);
+        let store = Store::open(&dir.path().join("work.sqlite3")).expect("reopen durable results");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), changed);
+        let records = store.verdicts(&task.id).expect("verdicts");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].verdict, verdict);
+        assert_eq!(records[0].actor, MoveActor::Person);
+        assert_eq!(records[0].note.as_deref(), Some("Needs a real test"));
+        assert_eq!(records[0].created_at, at);
+        let answered = store.gate(&gate.id).expect("read").expect("gate");
+        assert_eq!(answered.answer, Some(GateAnswer::from_verdict(verdict)));
+        assert_eq!(answered.answered_at, Some(at));
+        let history = store.transitions(&task.id).expect("history");
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[1].from_status, Some(TaskStatus::InReview));
+        assert_eq!(history[1].to_status, expected_status);
+        assert_eq!(history[1].actor, MoveActor::Verdict { verdict });
+        assert_eq!(history[1].note, records[0].note);
+        assert_eq!(history[1].at, at);
+    }
+
+    #[test]
+    fn send_back_with_a_live_thread_records_the_note_and_returns_to_in_progress() {
+        assert_verdict_ending(Verdict::SendBack, true, TaskStatus::InProgress);
+    }
+
+    #[test]
+    fn send_back_with_only_a_stored_thread_id_records_the_note_and_returns_to_ready() {
+        assert_verdict_ending(Verdict::SendBack, false, TaskStatus::ReadyForAgent);
+    }
+
+    #[test]
+    fn send_back_without_a_live_thread_releases_the_old_launch_claim_for_the_next_launch() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        assert!(
+            task.thread_id.is_some(),
+            "the fixture needs an old launch claim"
+        );
+        let ready = store
+            .decide_verdict(
+                &task,
+                Some(&gate.id),
+                Verdict::SendBack,
+                Some("Try the edge case"),
+                false,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .expect("send back");
+        assert_eq!(
+            ready.thread_id, None,
+            "a stopped Thread's claim must not prevent relaunch"
+        );
+        assert_eq!(ready.branch, task.branch);
+        assert_eq!(ready.worktree, task.worktree);
+        let next = ThreadId::new();
+        store
+            .claim_task_launch(&ready, &[], None, &next)
+            .expect("the next launch can claim the Task");
+        assert_eq!(
+            store.task(&task.id).expect("read").expect("task").thread_id,
+            Some(next)
+        );
+        assert_eq!(
+            store.gate(&gate.id).expect("read").expect("gate").thread_id,
+            task.thread_id,
+            "the answered gate preserves the prior review's Thread identity"
+        );
+    }
+
+    #[test]
+    fn failed_return_recovery_preserves_edits_and_cannot_replace_a_newer_claim_or_review() {
+        for change in ["edited", "replacement_claim", "new_review", "later_verdict"] {
+            let (_dir, store) = store();
+            let (task, gate) = a_review_task(&store);
+            let at = tervin_core::now();
+            let returned = store
+                .decide_verdict(
+                    &task,
+                    Some(&gate.id),
+                    Verdict::SendBack,
+                    Some("Keep this return note"),
+                    true,
+                    at,
+                    |_| Ok(()),
+                )
+                .expect("record the return before delivery fails");
+            // Explicit times and sequential writes force the competing change before
+            // recovery; no scheduling or wall-clock precision decides the ordering.
+            let later = at + chrono::Duration::seconds(1);
+            match change {
+                "edited" => {
+                    store
+                        .patch_task(
+                            &task.id,
+                            &TaskEdit {
+                                body: Some("Edited while delivery was pending".into()),
+                                ..Default::default()
+                            },
+                            later,
+                        )
+                        .expect("edit body");
+                    store.archive_task(&task.id, later).expect("archive");
+                }
+                "replacement_claim" => {
+                    let mut replacement = returned.clone();
+                    replacement.thread_id = Some(ThreadId::new());
+                    store.update_task(&replacement).expect("replace claim");
+                }
+                "new_review" | "later_verdict" => {
+                    let review = store
+                        .move_task(
+                            &task.id,
+                            TaskStatus::InReview,
+                            &MoveActor::Person,
+                            None,
+                            later,
+                        )
+                        .expect("start another review");
+                    if change == "later_verdict" {
+                        store
+                            .decide_verdict(
+                                &review,
+                                None,
+                                Verdict::SendBack,
+                                Some("A later review made this decision"),
+                                true,
+                                later,
+                                |_| Ok(()),
+                            )
+                            .expect("a later verdict reuses the live Thread");
+                    }
+                }
+                _ => unreachable!(),
+            }
+            let before = store.task(&task.id).expect("read").expect("task");
+            let verdicts = store.verdicts(&task.id).expect("verdicts");
+            let transitions = store.transitions(&task.id).expect("transitions");
+            let gates = store.open_gates().expect("gates");
+            let recovered_at = later + chrono::Duration::seconds(1);
+            let recovery = store.recover_ended_return(&returned, recovered_at);
+            if change == "edited" {
+                let recovered = recovery.expect("unrelated edits do not strand the ended Thread");
+                assert_eq!(
+                    store.task(&task.id).expect("read").expect("task"),
+                    recovered
+                );
+                assert_eq!(
+                    recovered,
+                    Task {
+                        status: TaskStatus::ReadyForAgent,
+                        thread_id: None,
+                        updated_at: recovered_at,
+                        ..before
+                    },
+                    "recovery must preserve the concurrent body, archive and checkout metadata"
+                );
+                assert_eq!(
+                    verdicts.len(),
+                    1,
+                    "delivery is part of the original verdict"
+                );
+                assert_eq!(
+                    store.transitions(&task.id).expect("transitions").len(),
+                    transitions.len() + 1
+                );
+            } else {
+                assert!(
+                    recovery.is_err(),
+                    "{change}: stale delivery recovery replaced a newer claim or review"
+                );
+                assert_eq!(store.task(&task.id).expect("read").expect("task"), before);
+                assert_eq!(
+                    store.transitions(&task.id).expect("transitions"),
+                    transitions
+                );
+            }
+            assert_eq!(
+                store.verdicts(&task.id).expect("verdicts"),
+                verdicts,
+                "recovery recorded another verdict"
+            );
+            assert_eq!(
+                store.open_gates().expect("gates"),
+                gates,
+                "recovery changed another review's gate"
+            );
+        }
+    }
+
+    #[test]
+    fn reject_records_cancellation_and_keeps_the_worktree_metadata() {
+        assert_verdict_ending(Verdict::Reject, false, TaskStatus::Cancelled);
+    }
+
+    #[test]
+    fn approve_records_done_and_answers_approve_rather_than_approved() {
+        assert_verdict_ending(Verdict::Approve, false, TaskStatus::Done);
+    }
+
+    #[test]
+    fn send_back_and_reject_refuse_missing_or_blank_notes_before_any_effect() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        for verdict in [Verdict::SendBack, Verdict::Reject] {
+            for note in [None, Some(""), Some(" \n\t ")] {
+                let error = store
+                    .decide_verdict(
+                        &task,
+                        None,
+                        verdict,
+                        note,
+                        false,
+                        tervin_core::now(),
+                        |_| panic!("a refused note must never reach external effects"),
+                    )
+                    .expect_err("a note is required")
+                    .to_string();
+                assert!(error.contains("note"), "{error}");
+                assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+                assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+                assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+                assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn an_unlaunched_legacy_review_task_can_receive_a_verdict_without_a_gate() {
+        let (_dir, store) = store();
+        let task = a_task("T-LEGACY", TaskStatus::InReview);
+        assert_eq!(
+            (&task.branch, &task.worktree, &task.thread_id),
+            (&None, &None, &None)
+        );
+        store
+            .create_task(&task, &MoveActor::Person)
+            .expect("legacy review");
+        let changed = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .expect("legacy verdict");
+        assert_eq!(changed.status, TaskStatus::Done);
+        assert_eq!(store.verdicts(&task.id).expect("verdicts").len(), 1);
+        assert!(store.open_gates().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn a_verdict_refuses_a_task_changed_since_the_host_read_it() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let edited = store
+            .patch_task(
+                &task.id,
+                &TaskEdit {
+                    body: Some("A concurrent edit".into()),
+                    ..TaskEdit::default()
+                },
+                tervin_core::now(),
+            )
+            .expect("edited");
+        let error = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| panic!("a stale task must never reach external effects"),
+            )
+            .expect_err("the snapshot changed")
+            .to_string();
+        assert!(error.contains("changed"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), edited);
+        assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+        assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+    }
+
+    #[test]
+    fn a_verdict_refuses_archived_tasks_and_tasks_outside_review() {
+        for archived in [false, true] {
+            let (_dir, store) = store();
+            let mut task = a_task(
+                "T-WRONG-STATE",
+                if archived {
+                    TaskStatus::InReview
+                } else {
+                    TaskStatus::InProgress
+                },
+            );
+            if archived {
+                task.archived_at = Some(tervin_core::now());
+            }
+            store.create_task(&task, &MoveActor::Person).expect("filed");
+            store
+                .decide_verdict(
+                    &task,
+                    None,
+                    Verdict::Approve,
+                    None,
+                    false,
+                    tervin_core::now(),
+                    |_| panic!("a task outside review must never reach effects"),
+                )
+                .expect_err("a verdict needs an unarchived review task");
+            assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+            assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+        }
+    }
+
+    #[test]
+    fn a_verdict_answers_the_open_pr_only_and_never_a_supplied_wrong_or_closed_gate() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let other = a_task("T-OTHER", TaskStatus::InReview);
+        store
+            .create_task(&other, &MoveActor::Person)
+            .expect("other task");
+        let unrelated = open_pr_for(&store, &other);
+        let mut wrong_kind = gate.clone();
+        wrong_kind.id = mint_id("gate");
+        wrong_kind.kind = GateKind::Plan;
+        store.request_gate(&wrong_kind).expect("plan gate");
+        for id in [&unrelated.id, &wrong_kind.id, &"gate_missing".to_string()] {
+            store
+                .decide_verdict(
+                    &task,
+                    Some(id),
+                    Verdict::Approve,
+                    None,
+                    false,
+                    tervin_core::now(),
+                    |_| panic!("a wrong gate must never reach effects"),
+                )
+                .expect_err("gate identity and kind must match");
+        }
+        let changed = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::SendBack,
+                Some("fix it"),
+                false,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .expect("implicit gate resolution");
+        assert_eq!(changed.status, TaskStatus::ReadyForAgent);
+        assert_eq!(
+            store.gate(&gate.id).expect("read").expect("gate").answer,
+            Some(GateAnswer::SendBack)
+        );
+        assert!(store
+            .gate(&wrong_kind.id)
+            .expect("read")
+            .expect("gate")
+            .is_open());
+        let review = store
+            .move_task(
+                &task.id,
+                TaskStatus::InProgress,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect("resume");
+        assert_eq!(review.status, TaskStatus::InProgress);
+        let review = store
+            .move_task(
+                &task.id,
+                TaskStatus::InReview,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect("review again");
+        store
+            .decide_verdict(
+                &review,
+                Some(&gate.id),
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| panic!("an answered gate must never reach effects"),
+            )
+            .expect_err("an old gate cannot answer a new review");
+        assert_eq!(store.verdicts(&task.id).expect("verdicts").len(), 1);
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), review);
+    }
+
+    #[test]
+    fn a_failed_external_step_rolls_back_the_verdict_gate_and_transition_together() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let error = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |checked| {
+                    assert_eq!(
+                        checked, &task,
+                        "the external operation must receive the validated snapshot"
+                    );
+                    Err(WorkError::Invalid("merge refused".into()))
+                },
+            )
+            .expect_err("merge failure rolls back")
+            .to_string();
+        assert_eq!(error, "merge refused");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+        assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+        assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+    }
+
+    #[test]
+    fn a_repeated_verdict_runs_no_second_effect_and_preserves_the_first_decision() {
+        let (dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let changed = store
+            .decide_verdict(
+                &task,
+                Some(&gate.id),
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .expect("first verdict");
+        let another_window =
+            Store::open(&dir.path().join("work.sqlite3")).expect("another connection");
+        another_window
+            .decide_verdict(
+                &task,
+                Some(&gate.id),
+                Verdict::Reject,
+                Some("second click"),
+                false,
+                tervin_core::now(),
+                |_| panic!("a retry must never repeat external effects"),
+            )
+            .expect_err("the first decision is final for this review");
+        assert_eq!(
+            another_window.task(&task.id).expect("read").expect("task"),
+            changed
+        );
+        let records = another_window.verdicts(&task.id).expect("verdicts");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].verdict, Verdict::Approve);
+        assert_eq!(
+            another_window
+                .gate(&gate.id)
+                .expect("read")
+                .expect("gate")
+                .answer,
+            Some(GateAnswer::Approve)
+        );
+        assert_eq!(
+            another_window.transitions(&task.id).expect("history").len(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_database_write_refusal_is_known_before_the_external_step_runs() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        store.conn.lock().execute_batch("CREATE TRIGGER refuse_verdict BEFORE INSERT ON verdicts BEGIN SELECT RAISE(ABORT, 'verdict writes refused'); END;").expect("a real SQLite write refusal");
+        let error = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| panic!("a database refusal must be found before merge runs"),
+            )
+            .expect_err("the insert is refused")
+            .to_string();
+        assert!(error.contains("verdict writes refused"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+        assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+        assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+    }
+
+    #[test]
+    fn a_fresh_database_is_stamped_and_reopening_it_changes_nothing() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+
+        let store = Store::open(&path).expect("a fresh board");
+        let task = a_task("T-1", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        drop(store);
+
+        // The second open is the one that exercises the migration against a file that
+        // already exists, which is the case an in-memory database can never be.
+        let reopened = Store::open(&path).expect("the same board again");
+        assert_eq!(
+            reopened.task(&task.id).expect("a read").map(|t| t.key),
+            Some("T-1".to_string())
+        );
+
+        let conn = Connection::open(&path).expect("read the stamp from outside");
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_database_written_by_a_newer_build_is_refused_before_anything_is_written() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .expect("stamp it from the future");
+        }
+
+        let refused = Store::open(&path);
+        match refused {
+            Err(WorkError::FutureSchema {
+                found,
+                expected,
+                message,
+            }) => {
+                assert_eq!(found, SCHEMA_VERSION + 1);
+                assert_eq!(expected, SCHEMA_VERSION);
+                assert!(message.contains("newer version of Tervin"), "{message}");
+            }
+            Err(other) => panic!("a future schema should be refused, got {other:?}"),
+            Ok(_) => panic!("a database stamped from the future was opened"),
+        }
+
+        // And nothing was created in it, which is the half of the refusal that matters.
+        let conn = Connection::open(&path).expect("read it back");
+        let tables: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count the tables");
+        assert_eq!(tables, 0);
+    }
+
+    #[test]
+    fn an_ordered_step_runs_on_a_database_behind_it_and_never_on_one_that_is_not() {
+        // `UPGRADES` is empty, so the selection is exercised against steps that exist
+        // rather than left as a seam nobody has run.
+        let dir = TempDir::new().expect("a temporary directory");
+        let conn = Connection::open(dir.path().join("steps.sqlite3")).expect("a database");
+        let steps: &[(i64, Upgrade)] = &[
+            (2, Upgrade::Sql("CREATE TABLE two (x INTEGER);")),
+            (3, Upgrade::Sql("CREATE TABLE three (x INTEGER);")),
+        ];
+
+        Store::apply_upgrades(&conn, 2, steps).expect("the steps above 2 should run");
+        let names: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .expect("a statement")
+            .query_map([], |row| row.get(0))
+            .expect("rows")
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .expect("names");
+        assert_eq!(names, ["three"], "step 2 had already been applied");
+    }
+
+    #[test]
+    fn a_board_written_at_schema_one_is_brought_forward_by_the_step_that_earns_it() {
+        // The real second step, ruling R16's, run against a database actually holding the
+        // shape it is for. The fixture is written here rather than by the build that
+        // shipped schema 1, which is weaker than the ledger's fixture and is said rather
+        // than glossed: what it proves is that the step runs and does what it says, not
+        // that a file some earlier Tervin wrote is byte-identical to this.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v1.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE specs (
+                    id             TEXT PRIMARY KEY,
+                    slug           TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    repos          TEXT NOT NULL,
+                    execution_mode TEXT NOT NULL,
+                    skill_profile  TEXT,
+                    spec_hash      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    approved_at    TEXT
+                );
+                CREATE UNIQUE INDEX specs_slug ON specs(slug);
+                INSERT INTO specs VALUES
+                    ('spec_old', 'design', 'Design', 'approved', '[]', 'single_agent',
+                     NULL, NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z',
+                     '2026-09-01T00:00:00Z');
+                "#,
+            )
+            .expect("the version 1 shape");
+            conn.pragma_update(None, "user_version", 1)
+                .expect("stamp 1");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // The row is where it was, under the empty project root the column defaults to.
+        // Not silently adopted into whichever project happens to open the board next:
+        // this build cannot know which project wrote it, and guessing would be the
+        // sharing R16 exists to stop, one migration later.
+        let brought = store.specs("").expect("the rows");
+        assert_eq!(brought.len(), 1);
+        assert_eq!(brought[0].slug, "design");
+        assert_eq!(
+            brought[0].status,
+            SpecStatus::Approved,
+            "the step rewrote review state"
+        );
+        assert_eq!(brought[0].project_root, "");
+        assert_eq!(brought[0].declared_id, None);
+
+        // And the key moved with it: the old index is gone and two projects may now hold
+        // one slug, which is the whole of what the step is for.
+        let conn = Connection::open(&path).expect("read it back");
+        let indexes: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'specs' ORDER BY name")
+            .expect("a statement")
+            .query_map([], |row| row.get(0))
+            .expect("rows")
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .expect("names");
+        assert!(
+            indexes.contains(&"specs_project_slug".to_string()),
+            "the new unique key was not created: {indexes:?}"
+        );
+        assert!(
+            !indexes.contains(&"specs_slug".to_string()),
+            "the old slug-only unique key survived: {indexes:?}"
+        );
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn two_projects_may_each_hold_a_spec_of_the_same_name() {
+        // Ruling R16 at the level it is stored. `paths::board_db()` is one file for the
+        // whole machine, so a slug-only key made two projects' `design.md` one Spec.
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let make = |root: &str| Spec {
+            id: SpecId::new(),
+            project_root: root.to_string(),
+            declared_id: None,
+            slug: "design".to_string(),
+            title: "Design".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        let alpha = make("/projects/alpha");
+        let beta = make("/projects/beta");
+        store.save_spec(&alpha).expect("alpha's");
+        store.save_spec(&beta).expect("beta's");
+
+        assert_eq!(store.specs("/projects/alpha").expect("alpha").len(), 1);
+        assert_eq!(store.specs("/projects/beta").expect("beta").len(), 1);
+        store
+            .record_approval(&alpha.id, "deadbeef", now)
+            .expect("approve alpha's");
+        assert_eq!(
+            store
+                .spec_by_slug("/projects/beta", "design")
+                .expect("beta's row")
+                .expect("a row")
+                .status,
+            SpecStatus::Draft,
+            "approving one project's Spec approved another project's"
+        );
+
+        // And one project still cannot hold two Specs of one name.
+        let mut impostor = make("/projects/alpha");
+        impostor.title = "A different Spec claiming the same file".to_string();
+        assert!(matches!(
+            store.save_spec(&impostor),
+            Err(WorkError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn adopting_a_spec_that_is_already_there_returns_it_rather_than_replacing_it() {
+        // The fix for a listing that reset review state. A second adoption of the same
+        // file answers with the row that is there, approval and all.
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let make = || Spec {
+            id: SpecId::new(),
+            project_root: "/projects/alpha".to_string(),
+            declared_id: Some(SpecId::from("spec_claimed")),
+            slug: "design".to_string(),
+            title: "Design".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+
+        let first = store.adopt_spec(&make()).expect("the first adoption");
+        store
+            .record_approval(&first.id, "deadbeef", now)
+            .expect("approve it");
+
+        let again = store.adopt_spec(&make()).expect("a second adoption");
+        assert_eq!(
+            again.id, first.id,
+            "adoption minted a second row for one file"
+        );
+        assert_eq!(
+            again.status,
+            SpecStatus::Approved,
+            "adoption wrote Draft over an approval"
+        );
+        assert_eq!(again.spec_hash.as_deref(), Some("deadbeef"));
+
+        // And a second file claiming the same frontmatter id is a report, not a merge.
+        let mut copy = make();
+        copy.slug = "design-copy".to_string();
+        let copied = store.adopt_spec(&copy).expect("the copy");
+        assert_ne!(copied.id, first.id);
+        let clashing = store
+            .specs_declaring("/projects/alpha", "spec_claimed", &copied.id)
+            .expect("the others claiming it");
+        assert_eq!(
+            clashing.iter().map(|s| s.slug.as_str()).collect::<Vec<_>>(),
+            vec!["design"]
+        );
+    }
+
+    #[test]
+    fn an_invalidated_approval_keeps_the_moment_and_drops_the_claim() {
+        // Ruling R18's half of the record. `approved_at` is when somebody approved
+        // something and stays true; the status and the digest together are the claim that
+        // the approval is current, and those are what a save takes off before it writes.
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let spec = Spec {
+            id: SpecId::new(),
+            project_root: "/projects/alpha".to_string(),
+            declared_id: None,
+            slug: "design".to_string(),
+            title: "Design".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        store.save_spec(&spec).expect("a spec");
+        store
+            .record_approval(&spec.id, "deadbeef", now)
+            .expect("approve it");
+        store
+            .invalidate_approval(&spec.id, now)
+            .expect("take it off");
+
+        let row = store
+            .spec(&spec.id)
+            .expect("read it back")
+            .expect("the row");
+        assert_eq!(row.status, SpecStatus::Clarifying);
+        assert_eq!(row.spec_hash, None, "the approved digest survived");
+        assert!(
+            row.approved_at.is_some(),
+            "the moment somebody approved something was erased, and it still happened"
+        );
+    }
+
+    #[test]
+    fn a_task_round_trips_every_column_it_carries() {
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+
+        let spec = Spec {
+            id: SpecId::new(),
+            project_root: "/proj".to_string(),
+            declared_id: None,
+            slug: "port-isolation".to_string(),
+            title: "Port isolation".to_string(),
+            status: SpecStatus::Approved,
+            repos: vec!["tervin".to_string(), "forge".to_string()],
+            execution_mode: ExecutionMode::SupervisedMultiAgent,
+            skill_profile: Some("rust".to_string()),
+            spec_hash: Some("abc123".to_string()),
+            created_at: now,
+            updated_at: now,
+            approved_at: Some(now),
+        };
+        store.save_spec(&spec).expect("a spec");
+
+        let role = Role {
+            instructions: "Write the code and the tests.".to_string(),
+            handoff_rules: vec!["to Reviewer when tests pass".to_string()],
+            glyph: Some(RoleGlyph::Planner),
+            created_at: now,
+            updated_at: now,
+            ..a_role("Implementer")
+        };
+        store.save_role(&role).expect("a role");
+
+        let mut task = a_task("T-7", TaskStatus::ReadyForAgent);
+        task.spec_id = Some(spec.id.clone());
+        task.role_id = Some(role.id.clone());
+        task.execution_mode = ExecutionMode::SupervisedMultiAgent;
+        task.isolation = Isolation::Container;
+        task.branch = Some("tervin/T-7".to_string());
+        task.worktree = Some("/tmp/worktrees/T-7".to_string());
+        task.port = Some(61_234);
+        task.thread_id = Some(ThreadId::new());
+        task.archived_at = Some(now);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let read = store.task(&task.id).expect("a read").expect("the task");
+        // Field by field rather than one equality, so a failure names the column.
+        assert_eq!(read.id, task.id);
+        assert_eq!(read.project_root, task.project_root);
+        assert_eq!(read.spec_id, task.spec_id);
+        assert_eq!(read.key, task.key);
+        assert_eq!(read.title, task.title);
+        assert_eq!(read.body, task.body);
+        assert_eq!(read.status, task.status);
+        assert_eq!(read.role_id, task.role_id);
+        assert_eq!(read.execution_mode, task.execution_mode);
+        assert_eq!(read.isolation, task.isolation);
+        assert_eq!(read.branch, task.branch);
+        assert_eq!(read.worktree, task.worktree);
+        assert_eq!(read.port, task.port);
+        assert_eq!(read.thread_id, task.thread_id);
+        assert_eq!(read.created_at, task.created_at);
+        assert_eq!(read.updated_at, task.updated_at);
+        assert_eq!(read.archived_at, task.archived_at);
+
+        // The Spec and the Role came back whole too, including the JSON columns.
+        let read_spec = store.spec(&spec.id).expect("a read").expect("the spec");
+        assert_eq!(read_spec.repos, spec.repos);
+        assert_eq!(read_spec.status, SpecStatus::Approved);
+        assert_eq!(read_spec.approved_at, spec.approved_at);
+        let read_role = store
+            .role("/proj", &role.id)
+            .expect("a read")
+            .expect("the role");
+        assert_eq!(read_role.handoff_rules, role.handoff_rules);
+        assert_eq!(read_role.default_mode, ExecutionMode::SingleAgent);
+        assert_eq!(read_role.glyph, Some(RoleGlyph::Planner));
+        assert_eq!(read_role.project_root, "/proj");
+    }
+
+    #[test]
+    fn a_move_writes_a_transition_row_naming_its_actor() {
+        let (_dir, store) = store();
+        let spec_id = SpecId::new();
+        let task = a_task("T-2", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        store
+            .move_task(
+                &task.id,
+                TaskStatus::ReadyForAgent,
+                &MoveActor::SpecApproval {
+                    spec_id: spec_id.clone(),
+                },
+                None,
+                tervin_core::now(),
+            )
+            .expect("approval promotes it");
+        store
+            .move_task(
+                &task.id,
+                TaskStatus::InProgress,
+                &MoveActor::Agent {
+                    runtime_id: "claude-code".to_string(),
+                },
+                Some("picked up"),
+                tervin_core::now(),
+            )
+            .expect("an agent picks it up");
+
+        let history = store.transitions(&task.id).expect("a history");
+        assert_eq!(history.len(), 3, "creation and two moves");
+
+        assert_eq!(history[0].from_status, None, "creation comes from nowhere");
+        assert_eq!(history[0].to_status, TaskStatus::Backlog);
+        assert_eq!(history[0].actor, MoveActor::Person);
+
+        assert_eq!(history[1].from_status, Some(TaskStatus::Backlog));
+        assert_eq!(history[1].to_status, TaskStatus::ReadyForAgent);
+        assert_eq!(
+            history[1].actor,
+            MoveActor::SpecApproval { spec_id },
+            "decision 25 records the approval as the actor, not the user"
+        );
+        assert_eq!(history[1].note, None);
+
+        assert_eq!(history[2].to_status, TaskStatus::InProgress);
+        assert_eq!(history[2].note, Some("picked up".to_string()));
+    }
+
+    #[test]
+    fn an_illegal_move_changes_nothing_and_says_which_move_it_was() {
+        let (_dir, store) = store();
+        let task = a_task("T-3", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let refused = store.move_task(
+            &task.id,
+            TaskStatus::InReview,
+            &MoveActor::Person,
+            None,
+            tervin_core::now(),
+        );
+        match refused {
+            Err(WorkError::IllegalTransition { from, to }) => {
+                assert_eq!(from, TaskStatus::Backlog);
+                assert_eq!(to, TaskStatus::InReview);
+            }
+            other => panic!("backlog to in_review should be refused, got {other:?}"),
+        }
+
+        let read = store.task(&task.id).expect("a read").expect("the task");
+        assert_eq!(read.status, TaskStatus::Backlog, "the card did not move");
+        assert_eq!(
+            store.transitions(&task.id).expect("a history").len(),
+            1,
+            "a refused move writes no row"
+        );
+    }
+
+    #[test]
+    fn a_move_to_the_status_a_task_is_already_in_writes_nothing() {
+        let (_dir, store) = store();
+        let task = a_task("T-4", TaskStatus::InProgress);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let unchanged = store
+            .move_task(
+                &task.id,
+                TaskStatus::InProgress,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect("a drop back into the column it came from is legal");
+        assert_eq!(unchanged.status, TaskStatus::InProgress);
+        assert_eq!(
+            store.transitions(&task.id).expect("a history").len(),
+            1,
+            "a gesture that moved nothing is not a move"
+        );
+    }
+
+    #[test]
+    fn update_task_writes_every_field_but_the_status() {
+        let (_dir, store) = store();
+        let task = a_task("T-5", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let mut edited = task.clone();
+        edited.title = "Renamed".to_string();
+        edited.port = Some(5173);
+        // A status set here must not reach the column: `move_task` is the only door.
+        edited.status = TaskStatus::Done;
+        store.update_task(&edited).expect("an update");
+
+        let read = store.task(&task.id).expect("a read").expect("the task");
+        assert_eq!(read.title, "Renamed");
+        assert_eq!(read.port, Some(5173));
+        assert_eq!(
+            read.status,
+            TaskStatus::Backlog,
+            "update_task must not move a card, or the transition table is advisory"
+        );
+    }
+
+    #[test]
+    fn a_filter_selects_by_spec_by_status_and_leaves_archived_tasks_out() {
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let spec = Spec {
+            id: SpecId::new(),
+            project_root: "/proj".to_string(),
+            declared_id: None,
+            slug: "board".to_string(),
+            title: "Board".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        store.save_spec(&spec).expect("a spec");
+
+        let mut under_spec = a_task("T-10", TaskStatus::Backlog);
+        under_spec.spec_id = Some(spec.id.clone());
+        let loose = a_task("T-11", TaskStatus::InProgress);
+        let archived = a_task("T-12", TaskStatus::Backlog);
+        for task in [&under_spec, &loose, &archived] {
+            store.create_task(task, &MoveActor::Person).expect("filed");
+        }
+        store
+            .archive_task(&archived.id, now)
+            .expect("taken off the board");
+
+        let live = store.tasks(&TaskFilter::default()).expect("a list");
+        assert_eq!(live.len(), 2, "the archived Task is not on the board");
+
+        let with_archived = store
+            .tasks(&TaskFilter {
+                include_archived: true,
+                ..TaskFilter::default()
+            })
+            .expect("a list");
+        assert_eq!(with_archived.len(), 3);
+
+        let of_spec = store
+            .tasks(&TaskFilter {
+                spec_id: Some(spec.id),
+                ..TaskFilter::default()
+            })
+            .expect("a list");
+        assert_eq!(of_spec.len(), 1);
+        assert_eq!(of_spec[0].key, "T-10");
+
+        let in_progress = store
+            .tasks(&TaskFilter {
+                statuses: vec![TaskStatus::InProgress],
+                ..TaskFilter::default()
+            })
+            .expect("a list");
+        assert_eq!(in_progress.len(), 1);
+        assert_eq!(in_progress[0].key, "T-11");
+    }
+
+    #[test]
+    fn a_board_scoped_to_one_project_never_draws_another_projects_cards() {
+        // Ruling R16 at the level a Task is stored. One database for the whole machine,
+        // so the scope is a column: without it the board of every project is the board
+        // of all of them.
+        let (_dir, store) = store();
+        let mine = a_task_in("/work/tervin", "TERV-1", TaskStatus::Backlog);
+        let theirs = a_task_in("/work/forge", "FORG-1", TaskStatus::InProgress);
+        for task in [&mine, &theirs] {
+            store.create_task(task, &MoveActor::Person).expect("filed");
+        }
+
+        let board = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("a list");
+        assert_eq!(
+            board.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(),
+            ["TERV-1"],
+            "a scoped board drew a card from another project"
+        );
+        assert_eq!(board[0].project_root, "/work/tervin");
+
+        // And the scope is asked before the status filter rather than after it, which a
+        // listing that fetched everything and filtered in the caller would get wrong the
+        // moment a status matched on both boards.
+        let in_progress_here = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                statuses: vec![TaskStatus::InProgress],
+                ..TaskFilter::default()
+            })
+            .expect("a list");
+        assert!(
+            in_progress_here.is_empty(),
+            "the other project's in-progress card was drawn here: {in_progress_here:?}"
+        );
+    }
+
+    #[test]
+    fn two_projects_may_each_hold_a_task_with_the_same_key() {
+        // The accepted default mints `<PREFIX>-<n>` from the first four letters of the
+        // repository name, so two checkouts called `tervin` both want `TERV-1`. Under a
+        // unique index on the key alone the second project could not file its first card
+        // at all, and the error would have named a card the person had never seen.
+        let (_dir, store) = store();
+        store
+            .create_task(
+                &a_task_in("/one/tervin", "TERV-1", TaskStatus::Backlog),
+                &MoveActor::Person,
+            )
+            .expect("the first project's first card");
+        store
+            .create_task(
+                &a_task_in("/two/tervin", "TERV-1", TaskStatus::Backlog),
+                &MoveActor::Person,
+            )
+            .expect("the second project's first card");
+
+        // And one board still cannot hold two cards nobody could tell apart.
+        let clash = store.create_task(
+            &a_task_in("/one/tervin", "TERV-1", TaskStatus::Backlog),
+            &MoveActor::Person,
+        );
+        assert!(clash.is_err(), "one board took a second card called TERV-1");
+    }
+
+    #[test]
+    fn a_task_whose_spec_was_deleted_is_still_on_its_own_projects_board() {
+        // This is the case that decides the column rather than a join. `tasks.spec_id`
+        // is ON DELETE SET NULL so that deleting a Spec keeps the work done under it,
+        // and a board scoped through the Spec would then draw none of that work: the
+        // rows would be kept and unreachable, which is the honesty rule failing quietly
+        // rather than the schema keeping its promise.
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let spec = Spec {
+            id: SpecId::new(),
+            project_root: "/work/tervin".to_string(),
+            declared_id: None,
+            slug: "board".to_string(),
+            title: "Board".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        store.save_spec(&spec).expect("a spec");
+
+        let mut task = a_task_in("/work/tervin", "TERV-4", TaskStatus::InProgress);
+        task.spec_id = Some(spec.id.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        store
+            .conn
+            .lock()
+            .execute("DELETE FROM specs WHERE id = ?1", params![spec.id.as_str()])
+            .expect("the Spec goes");
+
+        let orphaned = store
+            .task(&task.id)
+            .expect("a read")
+            .expect("the Task survived its Spec");
+        assert_eq!(orphaned.spec_id, None, "the foreign key cleared the parent");
+
+        let board = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("a list");
+        assert_eq!(
+            board.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(),
+            ["TERV-4"],
+            "a Task that outlived its Spec fell off its own board"
+        );
+    }
+
+    /// The plainest card a filing can ask for.
+    fn a_card(title: &str) -> NewCard {
+        NewCard {
+            title: title.to_string(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: Isolation::Worktree,
+        }
+    }
+
+    /// A Spec row for a project, in the status given.
+    fn a_spec(store: &Store, project_root: &str, slug: &str, status: SpecStatus) -> SpecId {
+        let now = tervin_core::now();
+        let spec = Spec {
+            id: SpecId::new(),
+            project_root: project_root.to_string(),
+            slug: slug.to_string(),
+            declared_id: None,
+            title: slug.to_string(),
+            status,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        store.save_spec(&spec).expect("a spec row");
+        spec.id
+    }
+
+    #[test]
+    fn a_plan_approved_twice_files_its_cards_once_and_hands_back_the_first_filings_cards() {
+        // A double click is the case, and a retry after a failure that did commit is the
+        // other one. Without an identity the second approval files the whole plan again
+        // and the board holds two of everything.
+        let (_dir, store) = store();
+        let cards = [a_card("Mirror the table"), a_card("Write the drag")];
+        let filing = |at| Filing {
+            project_root: "/work/tervin",
+            spec_id: None,
+            plan_id: Some("thr_1@2026-09-14T09:00:00Z"),
+            key_prefix: "TERV",
+            actor: &MoveActor::Person,
+            at,
+            cards: &cards,
+        };
+
+        let first = store
+            .file(&filing(tervin_core::now()))
+            .expect("the plan is filed");
+        assert!(!first.replayed);
+        assert_eq!(first.tasks.len(), 2);
+
+        let again = store
+            .file(&filing(tervin_core::now()))
+            .expect("the same plan again");
+        assert!(
+            again.replayed,
+            "the second approval filed the plan instead of replaying it"
+        );
+        assert_eq!(
+            again.tasks.iter().map(|t| &t.id).collect::<Vec<_>>(),
+            first.tasks.iter().map(|t| &t.id).collect::<Vec<_>>(),
+            "the replay handed back different cards"
+        );
+        assert_eq!(again.status, first.status);
+        assert_eq!(
+            store
+                .tasks(&TaskFilter {
+                    project_root: Some("/work/tervin".to_string()),
+                    ..TaskFilter::default()
+                })
+                .expect("a listing")
+                .len(),
+            2,
+            "the board holds two of everything"
+        );
+
+        // And a *different* plan with the same cards is a different plan: two proposals
+        // that happen to say the same thing are two proposals.
+        let other = store
+            .file(&Filing {
+                plan_id: Some("thr_1@2026-09-14T10:00:00Z"),
+                ..filing(tervin_core::now())
+            })
+            .expect("another plan");
+        assert!(!other.replayed);
+        assert_eq!(other.tasks[0].key, "TERV-3");
+    }
+
+    /// The `specs` table exactly as version 3 held it, which both version-3 shapes share.
+    const V3_SPECS: &str = r#"
+        CREATE TABLE specs (
+            id             TEXT PRIMARY KEY,
+            project_root   TEXT NOT NULL DEFAULT '',
+            slug           TEXT NOT NULL,
+            declared_id    TEXT,
+            title          TEXT NOT NULL,
+            status         TEXT NOT NULL,
+            repos          TEXT NOT NULL,
+            execution_mode TEXT NOT NULL,
+            skill_profile  TEXT,
+            spec_hash      TEXT,
+            created_at     TEXT NOT NULL,
+            updated_at     TEXT NOT NULL,
+            approved_at    TEXT
+        );
+        CREATE UNIQUE INDEX specs_project_slug ON specs(project_root, slug);
+        INSERT INTO specs VALUES
+            ('spec_old', '/work/tervin', 'work-model', NULL, 'The work model',
+             'approved', '[]', 'single_agent', NULL, NULL,
+             '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z');
+    "#;
+
+    #[test]
+    fn a_board_stamped_three_by_the_build_with_no_plan_table_can_still_file_a_card() {
+        // **The first of the two shapes that say 3**, built the way the commit that
+        // introduced the number would have built it: `tasks` carries `project_root`,
+        // nothing backfilled it from the Spec, there is no `plan_id` column and there is
+        // no `plan_approvals` table at all.
+        //
+        // `migrate` returns early on a file already stamped current, so while this build
+        // also said 3 such a file ran neither the revised step nor the `CREATE` batch:
+        // the failure was not a missing backfill, it was every task creation failing for
+        // ever.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v3-first.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(V3_SPECS).expect("the version 3 specs");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE tasks (
+                    id             TEXT PRIMARY KEY,
+                    project_root   TEXT NOT NULL DEFAULT '',
+                    spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                    key            TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    body           TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    role_id        TEXT,
+                    execution_mode TEXT NOT NULL,
+                    isolation      TEXT NOT NULL,
+                    branch         TEXT,
+                    worktree       TEXT,
+                    port           INTEGER,
+                    thread_id      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    archived_at    TEXT
+                );
+                CREATE UNIQUE INDEX tasks_project_key ON tasks(project_root, key);
+                CREATE INDEX tasks_project ON tasks(project_root);
+                INSERT INTO tasks VALUES
+                    ('task_old', '', 'spec_old', 'T-1', 'Mirror the table', 'Both sides.',
+                     'backlog', NULL, 'single_agent', 'worktree', NULL, NULL, NULL, NULL,
+                     '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', NULL);
+                "#,
+            )
+            .expect("the first version 3 tasks");
+            conn.pragma_update(None, "user_version", 3)
+                .expect("stamp 3");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // **A card can be filed at all**, which is the failure this step repairs: without
+        // `plan_approvals` and `tasks.plan_id` every filing fails on a missing table and a
+        // missing column.
+        let cards = [a_card("Write the drag")];
+        let filed = store
+            .file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: None,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards: &cards,
+            })
+            .expect("a card can be filed");
+        assert!(!filed.replayed);
+
+        // And the plan is idempotent on this file too, which needs both of them.
+        assert!(
+            store
+                .file(&Filing {
+                    project_root: "/work/tervin",
+                    spec_id: None,
+                    plan_id: Some("thr_1@09:00"),
+                    key_prefix: "TERV",
+                    actor: &MoveActor::Person,
+                    at: tervin_core::now(),
+                    cards: &cards,
+                })
+                .expect("the same plan again")
+                .replayed
+        );
+
+        // The backfill the first shape never ran.
+        let owned = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("the rows");
+        assert!(
+            owned.iter().any(|task| task.key == "T-1"),
+            "the Task whose Spec named its project was left unscoped: {owned:?}"
+        );
+
+        let conn = Connection::open(&path).expect("read it back");
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_board_stamped_three_by_the_build_with_no_digest_keeps_what_its_plan_filed() {
+        // **The second of the two shapes that say 3**: `tasks` has `plan_id`,
+        // `plan_approvals` exists and has no `task_digest`, and a plan has already been
+        // filed on it. The repair has to give that row a digest rather than leaving it
+        // unable to answer "was this the same list", and it cannot invent one: the cards
+        // the filing wrote carry the exact strings it was taken over.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v3-second.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(V3_SPECS).expect("the version 3 specs");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE plan_approvals (
+                    id           TEXT PRIMARY KEY,
+                    project_root TEXT NOT NULL,
+                    spec_id      TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                    status       TEXT NOT NULL,
+                    approved_at  TEXT NOT NULL
+                );
+                INSERT INTO plan_approvals VALUES
+                    ('thr_1@09:00', '/work/tervin', NULL, 'ready_for_agent',
+                     '2026-09-01T00:00:00Z');
+
+                CREATE TABLE tasks (
+                    id             TEXT PRIMARY KEY,
+                    project_root   TEXT NOT NULL DEFAULT '',
+                    spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                    key            TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    body           TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    role_id        TEXT,
+                    execution_mode TEXT NOT NULL,
+                    isolation      TEXT NOT NULL,
+                    branch         TEXT,
+                    worktree       TEXT,
+                    port           INTEGER,
+                    thread_id      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    archived_at    TEXT,
+                    plan_id        TEXT
+                );
+                CREATE UNIQUE INDEX tasks_project_key ON tasks(project_root, key);
+                CREATE INDEX tasks_project ON tasks(project_root);
+                CREATE INDEX tasks_plan ON tasks(project_root, plan_id);
+                INSERT INTO tasks VALUES
+                    ('task_a', '/work/tervin', NULL, 'TERV-1', 'Mirror the table',
+                     'Both sides.', 'ready_for_agent', NULL, 'single_agent', 'worktree',
+                     NULL, NULL, NULL, NULL, '2026-09-01T00:00:00Z',
+                     '2026-09-01T00:00:00Z', NULL, 'thr_1@09:00');
+                "#,
+            )
+            .expect("the second version 3 shape");
+            conn.pragma_update(None, "user_version", 3)
+                .expect("stamp 3");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // The same list replays, which is only possible because the digest was recomputed
+        // from the card that filing wrote.
+        let same = [NewCard {
+            title: "Mirror the table".to_string(),
+            body: "Both sides.".to_string(),
+            role_id: None,
+            execution_mode: None,
+            isolation: Isolation::Worktree,
+        }];
+        let replay = store
+            .file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: None,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards: &same,
+            })
+            .expect("the same plan again");
+        assert!(replay.replayed);
+        assert_eq!(replay.tasks.len(), 1);
+        assert_eq!(replay.tasks[0].key, "TERV-1");
+
+        // And a different list under the same identity is refused rather than replayed,
+        // which is the check the missing digest could not make.
+        let different = [a_card("Mirror the table"), a_card("Write the drag")];
+        let refused = store
+            .file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: None,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards: &different,
+            })
+            .expect_err("a different list under one identity");
+        assert!(refused.to_string().contains("different list"), "{refused}");
+    }
+
+    #[test]
+    fn an_identity_presented_with_a_different_list_is_refused_rather_than_replayed() {
+        // **A revised plan is a new plan**, and the identity has to be able to say so. A
+        // key that has been used for one list must never quietly accept another: the
+        // replay would hand back the original cards and the work somebody added would be
+        // dropped without a word.
+        let (_dir, store) = store();
+        let under_one_identity = |cards: &[NewCard]| {
+            store.file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: None,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards,
+            })
+        };
+
+        let first = [a_card("Read the failing test"), a_card("Fix the rounding")];
+        under_one_identity(&first).expect("the plan is filed");
+
+        let revised = [
+            a_card("Read the failing test"),
+            a_card("Fix the rounding"),
+            a_card("Re-run the suite"),
+        ];
+        let refused =
+            under_one_identity(&revised).expect_err("a revised list under the original identity");
+        assert!(refused.to_string().contains("different list"), "{refused}");
+
+        // Nothing was filed, and the original cards are still the original cards.
+        let board = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("a listing");
+        assert_eq!(board.len(), 2, "the refused revision filed something");
+
+        // A body that differs is a different list too, which a digest over a join of the
+        // fields would have missed.
+        let reworded = [
+            NewCard {
+                body: "with the tax case".to_string(),
+                ..a_card("Read the failing test")
+            },
+            a_card("Fix the rounding"),
+        ];
+        assert!(under_one_identity(&reworded).is_err());
+    }
+
+    #[test]
+    fn a_plan_filed_under_one_spec_is_not_replayed_under_another() {
+        // The replay used to look the approval up by its identity and its project alone,
+        // so the same proposal approved under a second Spec handed back the first Spec's
+        // cards and the second got none. A replay that answers a question nobody asked is
+        // worse than an error.
+        let (_dir, store) = store();
+        let a = a_spec(&store, "/work/tervin", "work-model", SpecStatus::Approved);
+        let b = a_spec(&store, "/work/tervin", "the-board", SpecStatus::Approved);
+        let cards = [a_card("Mirror the table")];
+        let under = |spec: Option<&SpecId>| {
+            store.file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: spec,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards: &cards,
+            })
+        };
+
+        under(Some(&a)).expect("filed under A");
+
+        let refused = under(Some(&b)).expect_err("the same proposal under B");
+        assert!(
+            refused.to_string().contains("already filed under"),
+            "{refused}"
+        );
+        assert!(refused.to_string().contains(a.as_str()), "{refused}");
+
+        // A Spec that is not there at all takes the same path rather than the replay's.
+        assert!(under(Some(&SpecId::from_external("spec_gone"))).is_err());
+
+        // And naming no Spec is not the same as naming the one it was filed under.
+        assert!(under(None).is_err());
+
+        // Nothing of B's exists, which is the half the refusal is for.
+        let board = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("a listing");
+        assert_eq!(board.len(), 1);
+        assert_eq!(board[0].spec_id.as_ref(), Some(&a));
+    }
+
+    #[test]
+    fn a_filing_that_fails_partway_leaves_the_board_exactly_as_it_was() {
+        // Forced rather than waited for: a `plan_approvals` row is planted under the same
+        // id and a *different* project, so the scoped replay lookup misses it and the
+        // insert at the end of the filing hits the primary key. Every card has been
+        // written by then, which is exactly the interleaving a retry after a partial
+        // failure produces, and the assertion is that none of them survives.
+        let (_dir, store) = store();
+        store
+            .conn
+            .lock()
+            .execute(
+                "INSERT INTO plan_approvals (id, project_root, spec_id, status, approved_at)
+                 VALUES (?1, ?2, NULL, ?3, ?4)",
+                params![
+                    "thr_1@2026-09-14T09:00:00Z",
+                    "/somewhere/else",
+                    TaskStatus::Backlog.as_str(),
+                    "2026-09-14T09:00:00Z"
+                ],
+            )
+            .expect("plant the clash");
+
+        let cards = [a_card("Mirror the table"), a_card("Write the drag")];
+        let refused = store.file(&Filing {
+            project_root: "/work/tervin",
+            spec_id: None,
+            plan_id: Some("thr_1@2026-09-14T09:00:00Z"),
+            key_prefix: "TERV",
+            actor: &MoveActor::Person,
+            at: tervin_core::now(),
+            cards: &cards,
+        });
+        assert!(refused.is_err(), "the clashing filing was accepted");
+
+        assert!(
+            store
+                .tasks(&TaskFilter {
+                    project_root: Some("/work/tervin".to_string()),
+                    ..TaskFilter::default()
+                })
+                .expect("a listing")
+                .is_empty(),
+            "the cards written before the failure survived it"
+        );
+        let transitions: i64 = store
+            .conn
+            .lock()
+            .query_row("SELECT count(*) FROM task_transitions", [], |row| {
+                row.get(0)
+            })
+            .expect("count the history");
+        assert_eq!(
+            transitions, 0,
+            "a transition row outlived the card it names"
+        );
+    }
+
+    #[test]
+    fn the_status_a_card_is_filed_in_is_read_from_the_spec_at_the_moment_it_is_filed() {
+        // **What this forces and what it does not.** `Filing` carries no status and no
+        // Spec status, so a caller cannot hand over one it read earlier; this drives the
+        // Spec through approval and revocation and asserts each filing answers from the
+        // row as it stands. That closes the window that existed, which was a read in the
+        // command layer and a write under a later lock.
+        //
+        // It does **not** force an interleaving between the read and the insert. Those are
+        // now one `BEGIN IMMEDIATE` transaction on one connection, so an intra-process
+        // interleaving is impossible rather than unlikely, and a cross-process one is
+        // refused by WAL rather than committed. A test that spawned a thread and slept
+        // would pass whether or not the interleaving happened, which is worse than saying
+        // this plainly.
+        let (_dir, store) = store();
+        let spec = a_spec(&store, "/work/tervin", "work-model", SpecStatus::Clarifying);
+        let cards = [a_card("Mirror the table")];
+        let filing = || Filing {
+            project_root: "/work/tervin",
+            spec_id: Some(&spec),
+            plan_id: None,
+            key_prefix: "TERV",
+            actor: &MoveActor::Person,
+            at: tervin_core::now(),
+            cards: &cards,
+        };
+
+        assert_eq!(
+            store.file(&filing()).expect("filed").status,
+            TaskStatus::Backlog
+        );
+        store
+            .record_approval(&spec, "digest", tervin_core::now())
+            .expect("approved");
+        assert_eq!(
+            store.file(&filing()).expect("filed").status,
+            TaskStatus::ReadyForAgent
+        );
+        store
+            .invalidate_approval(&spec, tervin_core::now())
+            .expect("the approval comes off");
+        assert_eq!(
+            store.file(&filing()).expect("filed").status,
+            TaskStatus::Backlog,
+            "a card was filed ready for an agent under an approval that had been withdrawn"
+        );
+    }
+
+    #[test]
+    fn an_edit_writes_only_the_columns_it_names_and_never_the_ones_it_does_not() {
+        // The interleaving, forced by taking the snapshot before the other write rather
+        // than by racing for it: a caller reads the Task, something else archives it, and
+        // the caller then edits the title. Writing the whole row back restores the card to
+        // the board, which is what a review reproduced against the real `UPDATE`.
+        let (_dir, store) = store();
+        let task = a_task("TERV-1", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let snapshot = store.task(&task.id).expect("a read").expect("the task");
+
+        let archived_at = tervin_core::now();
+        store
+            .archive_task(&task.id, archived_at)
+            .expect("taken off the board");
+        store
+            .patch_task(
+                &task.id,
+                &TaskEdit {
+                    body: Some("Expanded while it was being archived".to_string()),
+                    ..TaskEdit::default()
+                },
+                tervin_core::now(),
+            )
+            .expect("a concurrent body edit");
+
+        let after = store
+            .patch_task(
+                &task.id,
+                &TaskEdit {
+                    title: Some("Renamed".to_string()),
+                    ..TaskEdit::default()
+                },
+                tervin_core::now(),
+            )
+            .expect("the title edit, made from the stale snapshot");
+
+        assert_eq!(after.title, "Renamed");
+        assert!(
+            after.archived_at.is_some(),
+            "a title edit put an archived card back on the board"
+        );
+        assert_eq!(
+            after.body, "Expanded while it was being archived",
+            "a title edit reverted somebody else's body edit"
+        );
+        // And what comes back is the row as it now stands rather than the snapshot the
+        // caller started from, which is the other half of the same finding.
+        assert_ne!(after.body, snapshot.body);
+        assert_eq!(after.status, TaskStatus::Backlog, "an edit moved a card");
+
+        // An edit that names nothing writes nothing, the timestamp included.
+        let untouched = store
+            .patch_task(&task.id, &TaskEdit::default(), tervin_core::now())
+            .expect("a no-op edit");
+        assert_eq!(untouched.updated_at, after.updated_at);
+    }
+
+    #[test]
+    fn a_board_written_at_schema_two_keeps_its_tasks_and_gets_the_project_scoped_key() {
+        // The third step against a database actually holding the shape it is for, in the
+        // same spirit as the schema-1 test above and with the same caveat: the fixture is
+        // written here rather than by the build that shipped schema 2.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v2.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE specs (
+                    id             TEXT PRIMARY KEY,
+                    project_root   TEXT NOT NULL DEFAULT '',
+                    slug           TEXT NOT NULL,
+                    declared_id    TEXT,
+                    title          TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    repos          TEXT NOT NULL,
+                    execution_mode TEXT NOT NULL,
+                    skill_profile  TEXT,
+                    spec_hash      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    approved_at    TEXT
+                );
+                CREATE UNIQUE INDEX specs_project_slug ON specs(project_root, slug);
+                INSERT INTO specs VALUES
+                    ('spec_old', '/work/tervin', 'work-model', NULL, 'The work model',
+                     'approved', '[]', 'single_agent', NULL, NULL,
+                     '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', NULL);
+
+                CREATE TABLE tasks (
+                    id             TEXT PRIMARY KEY,
+                    spec_id        TEXT,
+                    key            TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    body           TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    role_id        TEXT,
+                    execution_mode TEXT NOT NULL,
+                    isolation      TEXT NOT NULL,
+                    branch         TEXT,
+                    worktree       TEXT,
+                    port           INTEGER,
+                    thread_id      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    archived_at    TEXT
+                );
+                CREATE UNIQUE INDEX tasks_key ON tasks(key);
+                INSERT INTO tasks VALUES
+                    ('task_old', NULL, 'T-1', 'Port allocation', 'Allocate a port.',
+                     'in_progress', NULL, 'single_agent', 'worktree', NULL, NULL, NULL,
+                     NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', NULL),
+                    ('task_owned', 'spec_old', 'T-2', 'Mirror the table', 'Both sides.',
+                     'backlog', NULL, 'single_agent', 'worktree', NULL, NULL, NULL,
+                     NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', NULL);
+                "#,
+            )
+            .expect("the version 2 shape");
+            conn.pragma_update(None, "user_version", 2)
+                .expect("stamp 2");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // **The Task whose owner was known is on its owner's board.** Step 2 put a real
+        // project root on every `specs` row, and this Task names one, so leaving it blank
+        // would have hidden it from its own project's listings, counts and promotion while
+        // the answer sat one join away.
+        let owned = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("the rows");
+        assert_eq!(
+            owned.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(),
+            ["T-2"],
+            "a Task whose Spec named its project was left unscoped"
+        );
+        assert_eq!(
+            owned[0].status,
+            TaskStatus::Backlog,
+            "the step moved a card"
+        );
+
+        // The Task with no Spec stays where it was, under the empty project root the
+        // column defaults to, and is not adopted into whichever project opens the board
+        // next: this build cannot know which one wrote it, and guessing is the sharing R16
+        // exists to stop.
+        let brought = store
+            .tasks(&TaskFilter {
+                project_root: Some(String::new()),
+                ..TaskFilter::default()
+            })
+            .expect("the rows");
+        assert_eq!(brought.len(), 1);
+        assert_eq!(brought[0].key, "T-1");
+        assert_eq!(
+            brought[0].status,
+            TaskStatus::InProgress,
+            "the step moved somebody's card"
+        );
+        assert_eq!(brought[0].project_root, "");
+
+        let conn = Connection::open(&path).expect("read it back");
+        let indexes: Vec<String> = conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks' \
+                 ORDER BY name",
+            )
+            .expect("a statement")
+            .query_map([], |row| row.get(0))
+            .expect("rows")
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .expect("names");
+        assert!(
+            indexes.contains(&"tasks_project_key".to_string()),
+            "the new unique key was not created: {indexes:?}"
+        );
+        assert!(
+            !indexes.contains(&"tasks_key".to_string()),
+            "the old key-only unique index survived: {indexes:?}"
+        );
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn criteria_are_replaced_wholesale_and_go_with_the_task() {
+        let (_dir, store) = store();
+        let task = a_task("T-6", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let met = tervin_core::now();
+        store
+            .set_criteria(
+                &task.id,
+                &[
+                    Criterion {
+                        id: mint_id("crit"),
+                        task_id: task.id.clone(),
+                        text: "A port is allocated".to_string(),
+                        test_name: Some("a_port_is_allocated".to_string()),
+                        met_at: Some(met),
+                    },
+                    Criterion {
+                        id: mint_id("crit"),
+                        task_id: task.id.clone(),
+                        text: "The port is released".to_string(),
+                        test_name: None,
+                        met_at: None,
+                    },
+                ],
+            )
+            .expect("two criteria");
+
+        let read = store.criteria(&task.id).expect("a read");
+        assert_eq!(read.len(), 2);
+        assert_eq!(read.iter().filter(|c| c.met_at.is_some()).count(), 1);
+
+        // Re-setting with one row leaves one row, because the Spec file is the
+        // authority and a criterion deleted there is deleted.
+        store
+            .set_criteria(
+                &task.id,
+                &[Criterion {
+                    id: mint_id("crit"),
+                    task_id: task.id.clone(),
+                    text: "A port is allocated".to_string(),
+                    test_name: None,
+                    met_at: None,
+                }],
+            )
+            .expect("one criterion");
+        assert_eq!(store.criteria(&task.id).expect("a read").len(), 1);
+
+        store.delete_task(&task.id).expect("deleted");
+        assert!(
+            store.criteria(&task.id).expect("a read").is_empty(),
+            "the cascade is on, so nothing is left pointing at a Task that is gone"
+        );
+    }
+
+    #[test]
+    fn a_gate_request_is_answered_once_and_carries_its_own_deadline_kind() {
+        let (_dir, store) = store();
+        let task = a_task("T-8", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let now = tervin_core::now();
+        let hook = GateRequest {
+            id: mint_id("gate"),
+            kind: GateKind::Pr,
+            task_id: Some(task.id.clone()),
+            spec_id: None,
+            thread_id: None,
+            summary: "Approve and merge T-8".to_string(),
+            deadline_kind: DeadlineKind::FailsOpen,
+            requested_at: now,
+            answered_at: None,
+            answer: None,
+        };
+        let plan = GateRequest {
+            id: mint_id("gate"),
+            kind: GateKind::Plan,
+            task_id: None,
+            spec_id: None,
+            thread_id: None,
+            summary: "Approve the task list".to_string(),
+            deadline_kind: DeadlineKind::NothingWaiting,
+            requested_at: now,
+            answered_at: None,
+            answer: None,
+        };
+        store.request_gate(&hook).expect("a gate");
+        store.request_gate(&plan).expect("a gate");
+
+        let open = store.open_gates().expect("the inbox");
+        assert_eq!(open.len(), 2);
+        // The claim that matters: the two rows keep different deadline kinds, so the
+        // inbox can say which without averaging them into one number.
+        let kinds: Vec<DeadlineKind> = open.iter().map(|gate| gate.deadline_kind).collect();
+        assert!(kinds.contains(&DeadlineKind::FailsOpen));
+        assert!(kinds.contains(&DeadlineKind::NothingWaiting));
+        assert!(open.iter().all(GateRequest::is_open));
+
+        store
+            .answer_gate(&hook.id, GateAnswer::from_verdict(Verdict::SendBack), now)
+            .expect("answered");
+        let answered = store.gate(&hook.id).expect("a read").expect("the gate");
+        assert_eq!(answered.answer, Some(GateAnswer::SendBack));
+        assert_eq!(
+            answered.answer.and_then(GateAnswer::verdict),
+            Some(Verdict::SendBack)
+        );
+        assert!(!answered.is_open());
+        assert_eq!(store.open_gates().expect("the inbox").len(), 1);
+
+        // A second answer is a different decision, not a correction of the first.
+        let twice = store.answer_gate(&hook.id, GateAnswer::Approve, now);
+        assert!(matches!(twice, Err(WorkError::Invalid(_))), "got {twice:?}");
+        let unchanged = store.gate(&hook.id).expect("a read").expect("the gate");
+        assert_eq!(unchanged.answer, Some(GateAnswer::SendBack));
+    }
+
+    #[test]
+    fn a_board_file_before_the_pull_request_step_upgrades_and_its_verdicts_name_no_commit() {
+        let (dir, store) = store();
+        let task = a_task("T-PR", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        let earlier = Connection::open(&path).expect("the board");
+        earlier
+            .execute_batch(
+                "ALTER TABLE verdicts DROP COLUMN head; DROP TABLE pull_requests;
+                 PRAGMA user_version = 5;",
+            )
+            .expect("the shape schema 5 wrote");
+        earlier
+            .execute(
+                "INSERT INTO verdicts (id, task_id, verdict, actor_kind, actor_name, created_at)
+                 VALUES ('vd_old', ?1, 'approve', 'person', '', ?2)",
+                params![task.id.as_str(), rfc3339(&tervin_core::now())],
+            )
+            .expect("an approval from before the step");
+        drop(earlier);
+
+        let store = Store::open(&path).expect("the upgrade");
+        assert_eq!(store.verdicts(&task.id).expect("a read")[0].head, None);
+        assert_eq!(store.pull_request(&task.id).expect("a read"), None);
+        for (state, number) in [
+            (PullRequestState::Open, 12),
+            (PullRequestState::Merged, 12),
+            (PullRequestState::Closed, 13),
+        ] {
+            let seen = TaskPullRequest {
+                number,
+                url: format!("https://github.com/o/r/pull/{number}"),
+                state,
+            };
+            store
+                .note_pull_request(&task.id, Some(&seen))
+                .expect("noted");
+            assert_eq!(store.pull_request(&task.id).expect("a read"), Some(seen));
+        }
+        store.note_pull_request(&task.id, None).expect("noted");
+        assert_eq!(store.pull_request(&task.id).expect("a read"), None);
+    }
+
+    #[test]
+    fn a_merged_task_is_done_with_its_gate_answered_and_no_second_approval_counted() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        store
+            .record_verdict(&VerdictRecord {
+                id: mint_id("vd"),
+                task_id: task.id.clone(),
+                verdict: Verdict::Approve,
+                note: None,
+                head: Some("a".repeat(40)),
+                actor: MoveActor::Person,
+                created_at: tervin_core::now(),
+            })
+            .expect("an approval of a commit");
+        assert_eq!(
+            store
+                .task(&task.id)
+                .expect("a read")
+                .expect("the task")
+                .status,
+            TaskStatus::InReview,
+            "approving a commit must not finish the Task"
+        );
+        let done = store
+            .finish_merged(&task, tervin_core::now())
+            .expect("merged");
+        assert_eq!(done.status, TaskStatus::Done);
+        assert!(!store
+            .gate(&gate.id)
+            .expect("a read")
+            .expect("the gate")
+            .is_open());
+        let verdicts = store.verdicts(&task.id).expect("a read");
+        assert_eq!(verdicts.len(), 1);
+        assert_eq!(verdicts[0].head, Some("a".repeat(40)));
+    }
+
+    #[test]
+    fn a_verdict_is_kept_with_its_note_and_its_actor() {
+        let (_dir, store) = store();
+        let task = a_task("T-9", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let now = tervin_core::now();
+        store
+            .record_verdict(&VerdictRecord {
+                id: mint_id("vd"),
+                task_id: task.id.clone(),
+                verdict: Verdict::SendBack,
+                note: Some("The migration needs a test against a real file".to_string()),
+                head: None,
+                actor: MoveActor::Person,
+                created_at: now,
+            })
+            .expect("a verdict");
+
+        let read = store.verdicts(&task.id).expect("a read");
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].verdict, Verdict::SendBack);
+        assert_eq!(read[0].actor, MoveActor::Person);
+        assert!(read[0]
+            .note
+            .as_deref()
+            .is_some_and(|note| note.contains("real file")));
+
+        // Decision 28's fallback, end to end through the table this crate owns: the
+        // Thread is gone, so Send back lands the Task in `ready_for_agent`, which is one
+        // of the two edges R3 adds.
+        store
+            .move_task(
+                &task.id,
+                TaskStatus::ReadyForAgent,
+                &MoveActor::Verdict {
+                    verdict: Verdict::SendBack,
+                },
+                Some("no live thread"),
+                now,
+            )
+            .expect("the send-back fallback is a legal move");
+        assert_eq!(
+            store
+                .task(&task.id)
+                .expect("a read")
+                .expect("the task")
+                .status,
+            TaskStatus::ReadyForAgent
+        );
+    }
+
+    #[test]
+    fn a_stored_status_this_build_cannot_read_is_reported_rather_than_defaulted() {
+        let (dir, store) = store();
+        let task = a_task("T-13", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        drop(store);
+
+        // Stand in for a build that writes a status this one has never heard of.
+        let path = dir.path().join("work.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("the same file");
+            conn.execute(
+                "UPDATE tasks SET status = 'merged' WHERE id = ?1",
+                params![task.id.as_str()],
+            )
+            .expect("write a future status");
+        }
+
+        let reopened = Store::open(&path).expect("the file is still at this version");
+        match reopened.task(&task.id) {
+            Err(WorkError::Unreadable {
+                table,
+                column,
+                value,
+                ..
+            }) => {
+                assert_eq!(table, "tasks");
+                assert_eq!(column, "status");
+                assert_eq!(value, "merged");
+            }
+            other => panic!("an unknown status should be reported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn saving_a_spec_again_keeps_its_questions_and_its_tasks() {
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let spec = Spec {
+            id: SpecId::new(),
+            project_root: "/proj".to_string(),
+            declared_id: None,
+            slug: "ports".to_string(),
+            title: "Ports".to_string(),
+            status: SpecStatus::Clarifying,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        store.save_spec(&spec).expect("a spec");
+        store
+            .save_question(&SpecQuestion {
+                id: mint_id("q"),
+                spec_id: spec.id.clone(),
+                text: "Which range?".to_string(),
+                resolution: None,
+                created_at: now,
+                resolved_at: None,
+            })
+            .expect("a question");
+        let mut task = a_task("T-20", TaskStatus::Backlog);
+        task.spec_id = Some(spec.id.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        // The save that does nothing. `spec_save` runs on every explicit Save, and most
+        // of those change the file rather than this row.
+        store.save_spec(&spec).expect("the identical spec again");
+
+        assert_eq!(
+            store.questions(&spec.id).expect("a read").len(),
+            1,
+            "a save that changed nothing destroyed the Spec's questions through the \
+             cascade, which is what INSERT OR REPLACE does: it deletes and re-inserts"
+        );
+        assert_eq!(
+            store
+                .task(&task.id)
+                .expect("a read")
+                .expect("the task")
+                .spec_id,
+            Some(spec.id.clone()),
+            "a save that changed nothing detached the Spec's Tasks through ON DELETE SET NULL"
+        );
+
+        // And the row itself is still updated in place, which is what the save is for.
+        let mut renamed = spec.clone();
+        renamed.title = "Port isolation".to_string();
+        store.save_spec(&renamed).expect("a real edit");
+        let read = store.spec(&spec.id).expect("a read").expect("the spec");
+        assert_eq!(read.title, "Port isolation");
+        assert_eq!(store.questions(&spec.id).expect("a read").len(), 1);
+    }
+
+    #[test]
+    fn saving_a_role_again_keeps_it_assigned_to_every_task() {
+        let (_dir, store) = store();
+        let role = a_role("Implementer");
+        store.save_role(&role).expect("a role");
+        let mut task = a_task("T-21", TaskStatus::ReadyForAgent);
+        task.role_id = Some(role.id.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        store.save_role(&role).expect("the identical role again");
+
+        assert_eq!(
+            store
+                .task(&task.id)
+                .expect("a read")
+                .expect("the task")
+                .role_id,
+            Some(role.id.clone()),
+            "saving a role unassigned it from every Task holding it, through \
+             tasks.role_id ON DELETE SET NULL"
+        );
+    }
+
+    #[test]
+    fn a_name_another_role_holds_refuses_and_merges_nothing_under_one_id() {
+        // **The mutation `saving_a_role_again_keeps_it_assigned_to_every_task` cannot
+        // catch, and the one the unique key moving to (project_root, name) invites.**
+        // That test saves the *same* Role twice, so it never collides on a name with a
+        // different id, and it passes unchanged against an `ON CONFLICT(name) DO UPDATE`
+        // added beside the `ON CONFLICT(id)` one — which does not delete, fires no
+        // cascade, and so looks safer than `INSERT OR REPLACE` while quietly writing one
+        // Role's fields over another's row and leaving two Roles under one id.
+        //
+        // **The create is the half that merges, and the rename is not.** With both upsert
+        // clauses present, a rename still raises: the id conflict is matched first, the
+        // update it performs then violates the name index, and the write fails. A *new*
+        // Role whose name is taken has no id conflict to match, so the name clause is the
+        // one that fires, the existing Role silently takes the new one's colour, glyph
+        // and instructions, and the id the caller thinks it just created names nothing.
+        // So the first half below is the load-bearing one, and it was written after a
+        // rename-only version of this test passed against that exact mutation.
+        //
+        // Both halves assert the outcome rather than the SQL: a refusal, two rows still
+        // there, neither wearing the other's values, and both Tasks still holding the
+        // Role they were launched with.
+        let (_dir, store) = store();
+        let path = store.path().expect("a real file");
+
+        let reviewer = Role {
+            colour: "#9ece6a".to_string(),
+            glyph: Some(RoleGlyph::Reviewer),
+            instructions: "Read the diff.".to_string(),
+            ..a_role("Reviewer")
+        };
+        let coder = Role {
+            colour: "#7aa2f7".to_string(),
+            glyph: Some(RoleGlyph::Coder),
+            instructions: "Write the code.".to_string(),
+            ..a_role("Coder")
+        };
+        store.save_role(&reviewer).expect("the first role");
+        store.save_role(&coder).expect("the second role");
+
+        let mut reviewed = a_task("T-30", TaskStatus::InReview);
+        reviewed.role_id = Some(reviewer.id.clone());
+        store
+            .create_task(&reviewed, &MoveActor::Person)
+            .expect("filed");
+        let mut written = a_task("T-31", TaskStatus::InProgress);
+        written.role_id = Some(coder.id.clone());
+        store
+            .create_task(&written, &MoveActor::Person)
+            .expect("filed");
+
+        // A Role nobody has saved before, under a name somebody has.
+        let newcomer = Role {
+            colour: "#e0af68".to_string(),
+            glyph: Some(RoleGlyph::Planner),
+            instructions: "Decide what to build.".to_string(),
+            ..a_role("Reviewer")
+        };
+        let refused = store
+            .save_role(&newcomer)
+            .expect_err("a name another role in this project holds")
+            .to_string();
+        assert!(
+            refused.contains("already called \"Reviewer\""),
+            "the refusal should name the role and the collision: {refused}"
+        );
+        assert!(
+            store.role("/proj", &newcomer.id).expect("a read").is_none(),
+            "a refused create left a row behind"
+        );
+
+        // Then the same collision from the other side: an existing Role renamed onto it.
+        let renamed = Role {
+            name: "Reviewer".to_string(),
+            ..coder.clone()
+        };
+        store
+            .save_role(&renamed)
+            .expect_err("a rename onto a name this project holds");
+
+        // Two Roles, each still its own, and neither wearing another's values. This is
+        // what a merge fails: the Reviewer row would carry the newcomer's colour, glyph
+        // and instructions, or the coder's.
+        let listed = store.roles("/proj").expect("the project's roles");
+        assert_eq!(listed.len(), 2, "a role was merged away: {listed:?}");
+        let read_reviewer = store
+            .role("/proj", &reviewer.id)
+            .expect("a read")
+            .expect("the reviewer");
+        assert_eq!(
+            read_reviewer, reviewer,
+            "the reviewer took another role's fields"
+        );
+        let read_coder = store
+            .role("/proj", &coder.id)
+            .expect("a read")
+            .expect("the coder");
+        assert_eq!(read_coder, coder, "the refused rename was written anyway");
+
+        // And no refusal cost a Task its Role, which is what `INSERT OR REPLACE` did.
+        for (task, role) in [(&reviewed, &reviewer), (&written, &coder)] {
+            assert_eq!(
+                store
+                    .task(&task.id)
+                    .expect("a read")
+                    .expect("the task")
+                    .role_id,
+                Some(role.id.clone()),
+                "{} lost its Role to a refused save",
+                task.key
+            );
+        }
+
+        // Read back from the file rather than from this connection, so what is asserted
+        // is what was committed.
+        drop(store);
+        let reopened = Store::open(&path).expect("the same board again");
+        assert_eq!(reopened.roles("/proj").expect("the roles").len(), 2);
+        assert_eq!(
+            reopened
+                .role("/proj", &coder.id)
+                .expect("a read")
+                .expect("the coder")
+                .name,
+            "Coder"
+        );
+    }
+
+    #[test]
+    fn an_edit_keeps_the_creation_time_and_every_column_it_did_not_change() {
+        // Two defects in one upsert. `created_at = excluded.created_at` meant any caller
+        // that rebuilt a Role with a fresh timestamp moved the creation time forward with
+        // nothing left that remembered the real one; and a caller carrying four fields
+        // emptied `handoff_rules` and `subagent_policy`, which are NOT NULL and so came
+        // back as an empty list and an empty string rather than as a refusal.
+        let (_dir, store) = store();
+        let path = store.path().expect("a real file");
+        let created = "2026-01-02T03:04:05Z"
+            .parse::<Timestamp>()
+            .expect("a timestamp");
+        let role = Role {
+            created_at: created,
+            updated_at: created,
+            handoff_rules: vec!["to Reviewer when tests pass".to_string()],
+            subagent_policy: "one at a time".to_string(),
+            ..a_role("Implementer")
+        };
+        store.save_role(&role).expect("a role");
+
+        let later = tervin_core::now();
+        let edited = Role {
+            name: "Builder".to_string(),
+            // What a caller that rebuilds the row from a form supplies: now, for both.
+            created_at: later,
+            updated_at: later,
+            ..role.clone()
+        };
+        store.save_role(&edited).expect("the edit");
+
+        drop(store);
+        let reopened = Store::open(&path).expect("the same board again");
+        let read = reopened
+            .role("/proj", &role.id)
+            .expect("a read")
+            .expect("the role");
+        assert_eq!(read.name, "Builder", "the edit did not take");
+        assert_eq!(
+            read.created_at, created,
+            "the update rewrote the time the Role was created"
+        );
+        assert_eq!(read.updated_at, later, "the update did not move updated_at");
+        assert_eq!(read.handoff_rules, role.handoff_rules);
+        assert_eq!(read.subagent_policy, role.subagent_policy);
+        assert_eq!(read.glyph, role.glyph);
+        assert_eq!(read.colour, role.colour);
+        assert_eq!(read.default_mode, role.default_mode);
+        assert_eq!(read.instructions, role.instructions);
+    }
+
+    #[test]
+    fn two_projects_may_each_hold_a_role_of_the_same_name() {
+        // Ruling R11 at the level it is stored. The old key was the name alone, so one
+        // project defining a `Reviewer` reserved the word on every board on the machine.
+        let (_dir, store) = store();
+        let path = store.path().expect("a real file");
+        let here = a_role_in("/a", "Reviewer");
+        let there = Role {
+            colour: "#f7768e".to_string(),
+            ..a_role_in("/b", "Reviewer")
+        };
+        store
+            .save_role(&here)
+            .expect("the first project's reviewer");
+        store
+            .save_role(&there)
+            .expect("the second project's reviewer");
+
+        drop(store);
+        let reopened = Store::open(&path).expect("the same board again");
+        let a = reopened.roles("/a").expect("the roles");
+        let b = reopened.roles("/b").expect("the roles");
+        assert_eq!(a.len(), 1);
+        assert_eq!(b.len(), 1);
+        assert_eq!(a[0].id, here.id);
+        assert_eq!(b[0].id, there.id);
+        assert_eq!(a[0].colour, "#7aa2f7");
+        assert_eq!(b[0].colour, "#f7768e");
+        // And one project cannot reach the other's by id, which is what makes a launch
+        // record a Role this project's own list actually showed.
+        assert!(reopened.role("/a", &there.id).expect("a read").is_none());
+    }
+
+    #[test]
+    fn deleting_a_role_unassigns_it_and_answers_with_the_count_it_will_cost() {
+        // R13: the schema already decided this, `tasks.role_id ... ON DELETE SET NULL`
+        // with `foreign_keys` ON, so the delete does not refuse. What it owes instead is
+        // the number, split, because an archived Task keeps its Role and is off the
+        // board: one total would name cards the person cannot find.
+        let (_dir, store) = store();
+        let path = store.path().expect("a real file");
+        let role = a_role("Implementer");
+        store.save_role(&role).expect("a role");
+        // A Role nothing holds counts zero rather than nothing: `sum` over no rows is
+        // NULL, and a NULL arriving as a count would be a read error on the ordinary case.
+        assert_eq!(
+            store.tasks_using_role(&role.id).expect("the count"),
+            RoleUsage::default()
+        );
+
+        let mut live = a_task("T-40", TaskStatus::InProgress);
+        live.role_id = Some(role.id.clone());
+        live.branch = Some("tervin/T-40".to_string());
+        store.create_task(&live, &MoveActor::Person).expect("filed");
+        let mut archived = a_task("T-41", TaskStatus::Done);
+        archived.role_id = Some(role.id.clone());
+        archived.archived_at = Some(tervin_core::now());
+        store
+            .create_task(&archived, &MoveActor::Person)
+            .expect("filed");
+        let mut unrelated = a_task("T-42", TaskStatus::Backlog);
+        unrelated.role_id = None;
+        store
+            .create_task(&unrelated, &MoveActor::Person)
+            .expect("filed");
+
+        // The question the interface asks before it offers the delete.
+        assert_eq!(
+            store.tasks_using_role(&role.id).expect("the count"),
+            RoleUsage {
+                live: 1,
+                archived: 1
+            }
+        );
+
+        let did = store
+            .delete_role("/proj", &role.id)
+            .expect("the delete the schema asks for");
+        assert_eq!(
+            did,
+            RoleUsage {
+                live: 1,
+                archived: 1
+            },
+            "the delete reported something other than what it did"
+        );
+
+        drop(store);
+        let reopened = Store::open(&path).expect("the same board again");
+        assert!(reopened.roles("/proj").expect("the roles").is_empty());
+        // The Tasks lost the Role and nothing else: SET NULL and not CASCADE.
+        let read_live = reopened
+            .task(&live.id)
+            .expect("a read")
+            .expect("the live task");
+        assert_eq!(read_live.role_id, None);
+        assert_eq!(read_live.branch, Some("tervin/T-40".to_string()));
+        assert_eq!(read_live.status, TaskStatus::InProgress);
+        assert_eq!(
+            reopened
+                .task(&archived.id)
+                .expect("a read")
+                .expect("the archived task")
+                .role_id,
+            None
+        );
+        assert_eq!(
+            reopened.transitions(&live.id).expect("history").len(),
+            1,
+            "the delete rewrote a Task's history"
+        );
+    }
+
+    #[test]
+    fn a_role_another_project_holds_is_not_this_projects_to_delete() {
+        let (_dir, store) = store();
+        let theirs = a_role_in("/b", "Reviewer");
+        store.save_role(&theirs).expect("their role");
+
+        let refused = store
+            .delete_role("/a", &theirs.id)
+            .expect_err("another project's role");
+        assert!(
+            matches!(&refused, WorkError::NotFound { kind, .. } if *kind == "role"),
+            "{refused:?}"
+        );
+        assert_eq!(store.roles("/b").expect("their roles").len(), 1);
+    }
+
+    #[test]
+    fn a_board_written_at_schema_four_keeps_its_roles_and_gets_the_project_scoped_key() {
+        // The real fifth step, run against a database actually holding the shape it is
+        // for. The fixture is written here rather than by the build that shipped schema
+        // 4, which is the same weakness the schema-1 fixture above states rather than
+        // glosses.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v4.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(V3_SPECS).expect("the specs");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE roles (
+                    id              TEXT PRIMARY KEY,
+                    name            TEXT NOT NULL,
+                    colour          TEXT NOT NULL,
+                    default_mode    TEXT NOT NULL,
+                    instructions    TEXT NOT NULL,
+                    handoff_rules   TEXT NOT NULL,
+                    subagent_policy TEXT NOT NULL,
+                    created_at      TEXT NOT NULL,
+                    updated_at      TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX roles_name ON roles(name);
+                INSERT INTO roles VALUES
+                    ('role_old', 'Reviewer', '#9ece6a', 'single_agent', 'Read the diff.',
+                     '["to Coder"]', 'none', '2026-09-01T00:00:00Z',
+                     '2026-09-02T00:00:00Z');
+
+                CREATE TABLE tasks (
+                    id             TEXT PRIMARY KEY,
+                    project_root   TEXT NOT NULL DEFAULT '',
+                    spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                    key            TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    body           TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    role_id        TEXT REFERENCES roles(id) ON DELETE SET NULL,
+                    execution_mode TEXT NOT NULL,
+                    isolation      TEXT NOT NULL,
+                    branch         TEXT,
+                    worktree       TEXT,
+                    port           INTEGER,
+                    thread_id      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    archived_at    TEXT,
+                    plan_id        TEXT
+                );
+                CREATE UNIQUE INDEX tasks_project_key ON tasks(project_root, key);
+                INSERT INTO tasks VALUES
+                    ('task_a', '/work/tervin', NULL, 'TERV-1', 'Mirror the table',
+                     'Both sides.', 'in_review', 'role_old', 'single_agent', 'worktree',
+                     NULL, NULL, NULL, NULL, '2026-09-01T00:00:00Z',
+                     '2026-09-01T00:00:00Z', NULL, NULL);
+                "#,
+            )
+            .expect("the version 4 shape");
+            conn.pragma_update(None, "user_version", 4)
+                .expect("stamp 4");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // **What a Role written before this becomes.** The empty project root, because
+        // nothing on the row says which project it was for and the Tasks holding it are
+        // not an answer — one Role can be held from two projects and from none. And no
+        // glyph, because it chose none: not `custom`, which is a shape somebody picks.
+        let brought = store.roles("/work/tervin").expect("the rows");
+        assert_eq!(brought.len(), 1);
+        assert_eq!(brought[0].project_root, "");
+        assert_eq!(brought[0].glyph, None);
+        assert_eq!(brought[0].name, "Reviewer");
+        assert_eq!(brought[0].instructions, "Read the diff.");
+        assert_eq!(brought[0].handoff_rules, vec!["to Coder".to_string()]);
+
+        // Reachable from every project rather than stranded behind the empty root, which
+        // is the whole difference from a Spec: a Spec row is rebuilt from its file and a
+        // Role is the only copy of what somebody typed.
+        assert_eq!(store.roles("/somewhere/else").expect("the rows").len(), 1);
+
+        // And its Task still holds it: the step altered the table and never replaced it.
+        assert_eq!(
+            store
+                .task(&TaskId::from_external("task_a".to_string()))
+                .expect("a read")
+                .expect("the task")
+                .role_id
+                .map(|id| id.as_str().to_string()),
+            Some("role_old".to_string())
+        );
+
+        // Saving it under a real root is the way out, and it then belongs to one project.
+        let bound = Role {
+            project_root: "/work/tervin".to_string(),
+            glyph: Some(RoleGlyph::Reviewer),
+            ..brought[0].clone()
+        };
+        store.save_role(&bound).expect("bind it to this project");
+        assert_eq!(
+            store.roles("/somewhere/else").expect("the rows").len(),
+            0,
+            "a bound Role is still being offered to every other project"
+        );
+        assert_eq!(store.roles("/work/tervin").expect("the rows").len(), 1);
+
+        // The key moved with it: the name-only index is gone, so two projects may now
+        // each have a Reviewer, which is the whole of what the step is for.
+        let conn = Connection::open(&path).expect("read it back");
+        let indexes: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'roles' ORDER BY name")
+            .expect("a statement")
+            .query_map([], |row| row.get(0))
+            .expect("rows")
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .expect("names");
+        assert!(
+            indexes.contains(&"roles_project_name".to_string()),
+            "the new unique key was not created: {indexes:?}"
+        );
+        assert!(
+            !indexes.contains(&"roles_name".to_string()),
+            "the old name-only unique key survived: {indexes:?}"
+        );
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    // ------------------------------------------------- spec 012: a Role's tools
+
+    /// Three of the six kinds, `read` among them, as a Role somebody narrowed would hold.
+    fn three_kinds() -> std::collections::BTreeSet<ToolKind> {
+        [ToolKind::Read, ToolKind::Shell, ToolKind::Web]
+            .into_iter()
+            .collect()
+    }
+
+    /// A board file in the shape an earlier build left at stamp 5: every table, and a
+    /// `roles` with no `tools`, holding the Roles given.
+    fn a_file_before_the_tools_step(roles: &[Role]) -> (TempDir, std::path::PathBuf) {
+        let (dir, store) = store();
+        for role in roles {
+            store.save_role(role).expect("a role row");
+        }
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        Connection::open(&path)
+            .expect("the board")
+            .execute_batch("ALTER TABLE roles DROP COLUMN tools;")
+            .expect("the shape an earlier build wrote");
+        (dir, path)
+    }
+
+    #[test]
+    fn a_board_file_before_the_tools_step_upgrades_and_every_role_keeps_all_six_kinds() {
+        // No launch may narrow on upgrade: a Role somebody saved before tools existed
+        // permitted every kind, so it holds every kind until somebody narrows it.
+        let reviewer = a_role("Reviewer");
+        let coder = a_role("Coder");
+        let (_dir, path) = a_file_before_the_tools_step(&[reviewer.clone(), coder.clone()]);
+        let store = Store::open(&path).expect("the file an earlier build stamped");
+
+        for role in store.roles("/proj").expect("the roles") {
+            assert_eq!(
+                role.tools,
+                ToolKind::ALL.into_iter().collect(),
+                "{} came back narrower than it was saved",
+                role.name
+            );
+        }
+
+        // The first save on such a file is where the column arrives, with the six as its
+        // default, so the Role nobody touched still holds all six beside the one narrowed.
+        store
+            .save_role(&Role {
+                tools: three_kinds(),
+                ..reviewer.clone()
+            })
+            .expect("a narrowed save on the older file");
+        let read = |id: &RoleId| store.role("/proj", id).expect("a read").expect("the role");
+        assert_eq!(read(&reviewer.id).tools, three_kinds());
+        assert_eq!(read(&coder.id).tools, ToolKind::ALL.into_iter().collect());
+        let stamp: i64 = Connection::open(&path)
+            .expect("the board")
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("the stamp");
+        assert_eq!(stamp, SCHEMA_VERSION, "the tools step moved the stamp");
+    }
+
+    #[test]
+    fn a_role_saved_with_three_kinds_reads_back_with_those_three() {
+        let (_dir, store) = store();
+        let role = Role {
+            tools: three_kinds(),
+            ..a_role("Reviewer")
+        };
+        store.save_role(&role).expect("a narrowed role");
+        assert_eq!(
+            store
+                .role("/proj", &role.id)
+                .expect("a read")
+                .expect("the role")
+                .tools,
+            three_kinds()
+        );
+        assert_eq!(
+            store.roles("/proj").expect("the roles")[0].tools,
+            three_kinds()
+        );
+    }
+
+    #[test]
+    fn a_tool_word_outside_the_six_is_reported_and_never_dropped_or_read_as_another_kind() {
+        // No build at this stamp writes "browser". Dropping it would narrow the set without
+        // a word, and reading it as any of the six would widen it; the row is reported.
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        Connection::open(dir.path().join("work.sqlite3"))
+            .expect("the board")
+            .execute(
+                r#"UPDATE roles SET tools = '["read","browser"]' WHERE id = ?1"#,
+                params![role.id.as_str()],
+            )
+            .expect("a word no build at this stamp writes");
+
+        for refused in [
+            store.roles("/proj").map(|_| ()),
+            store.role("/proj", &role.id).map(|_| ()),
+        ] {
+            match refused {
+                Err(WorkError::Unreadable {
+                    table: "roles",
+                    column: "tools",
+                    id,
+                    value,
+                }) => {
+                    assert_eq!(id, role.id.as_str());
+                    assert_eq!(value, "browser");
+                }
+                other => panic!("an unknown tool word was not reported: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_tool_words_are_the_vocabulary_of_the_tools_step() {
+        // The six words are the tools step's. A seventh kind is a new board schema step, so
+        // an older build meets it only in a file stamped above its own and refuses the file
+        // rather than misreading a Role (plan.md A1, item 2).
+        assert_eq!(
+            serde_json::to_string(&ToolKind::ALL).expect("the words"),
+            ROLE_TOOLS_DEFAULT,
+            "ToolKind's words moved. A new tool word takes a board schema step of its own: \
+             add the step, and change ROLE_TOOLS_DEFAULT and the batch's default with it."
+        );
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        drop(Store::open(&path).expect("a fresh board"));
+        let declared: String = Connection::open(&path)
+            .expect("the board")
+            .query_row(
+                "SELECT dflt_value FROM pragma_table_info('roles') WHERE name = 'tools'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the tools column on a fresh board");
+        assert_eq!(declared, format!("'{ROLE_TOOLS_DEFAULT}'"));
+    }
+
+    #[test]
+    fn subagent_policy_is_kept_verbatim_through_the_step_and_a_save() {
+        // `tools` decides subagents now; the policy is somebody's words, kept as written,
+        // surrounding whitespace and all. The editor trims before it sends; the host does not.
+        let policy = "  one, for search only\n".to_string();
+        let role = Role {
+            subagent_policy: policy.clone(),
+            ..a_role("Coder")
+        };
+        let (_dir, path) = a_file_before_the_tools_step(std::slice::from_ref(&role));
+        let store = Store::open(&path).expect("the file an earlier build stamped");
+        let read = || {
+            store
+                .role("/proj", &role.id)
+                .expect("a read")
+                .expect("the role")
+        };
+        assert_eq!(
+            read().subagent_policy,
+            policy,
+            "the step changed the policy"
+        );
+
+        store
+            .save_role(&Role {
+                tools: three_kinds(),
+                ..read()
+            })
+            .expect("a save that narrows the tools");
+        assert_eq!(
+            read().subagent_policy,
+            policy,
+            "the save changed the policy"
+        );
+        assert_eq!(read().tools, three_kinds());
+    }
+
+    /// A second connection to `path` that takes the next schema step, as a later build
+    /// would, and leaves `role` holding a word this build cannot read.
+    fn a_later_build_steps(path: &Path, role: &RoleId) -> (Connection, i64) {
+        let later = Connection::open(path).expect("the later build's connection");
+        let next = later
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .expect("the stamp")
+            + 1;
+        later
+            .execute_batch(&format!(
+                "BEGIN IMMEDIATE;
+                 UPDATE roles SET tools = '[\"read\",\"browser\"]' WHERE id = '{}';
+                 PRAGMA user_version = {next};
+                 COMMIT;",
+                role.as_str()
+            ))
+            .expect("the later build's step");
+        (later, next)
+    }
+
+    #[test]
+    fn an_open_handle_refuses_role_reads_and_writes_once_a_later_build_has_stamped_the_file() {
+        // A window keeps its board handle, and the stamp was read when it opened. A later
+        // build migrates the shared file under it and saves a word this build cannot read;
+        // every Role read and write from the old handle is refused in its own transaction.
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        let (later, next) = a_later_build_steps(&dir.path().join("work.sqlite3"), &role.id);
+
+        let refused = |what: &str, answer: Result<()>| match answer {
+            Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, next, "{what}"),
+            other => panic!("{what} was not refused: {other:?}"),
+        };
+        refused("role", store.role("/proj", &role.id).map(|_| ()));
+        refused("roles", store.roles("/proj").map(|_| ()));
+        refused(
+            "save_role",
+            store.save_role(&Role {
+                tools: three_kinds(),
+                ..role.clone()
+            }),
+        );
+        refused(
+            "delete_role",
+            store.delete_role("/proj", &role.id).map(|_| ()),
+        );
+
+        let stored: String = later
+            .query_row(
+                "SELECT tools FROM roles WHERE id = ?1",
+                params![role.id.as_str()],
+                |row| row.get(0),
+            )
+            .expect("the row as the later build left it");
+        assert_eq!(stored, r#"["read","browser"]"#);
+    }
+
+    #[test]
+    fn a_role_save_waits_for_a_migration_holding_the_lock_and_then_refuses() {
+        // The write's stamp read is under the write lock: a migration that holds the lock
+        // while it changes the stamp is waited for, and the save then reads the new stamp
+        // and writes nothing.
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        let later = Connection::open(dir.path().join("work.sqlite3")).expect("the later build");
+        later
+            .execute_batch(&format!(
+                "BEGIN IMMEDIATE; PRAGMA user_version = {};",
+                SCHEMA_VERSION + 1
+            ))
+            .expect("the migration holds the write lock");
+
+        std::thread::scope(|scope| {
+            let save = scope.spawn(|| {
+                store.save_role(&Role {
+                    tools: three_kinds(),
+                    ..role.clone()
+                })
+            });
+            // Long enough for the save to have finished had it not waited, and far short
+            // of the five-second busy timeout `configure` sets.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            assert!(
+                !save.is_finished(),
+                "the save did not wait for the migration"
+            );
+            later
+                .execute_batch("COMMIT;")
+                .expect("the migration commits");
+            match save.join().expect("the save's thread") {
+                Err(WorkError::FutureSchema { found, .. }) => {
+                    assert_eq!(found, SCHEMA_VERSION + 1)
+                }
+                other => panic!("the save was not refused: {other:?}"),
+            }
+        });
+        let stored: String = later
+            .query_row(
+                "SELECT tools FROM roles WHERE id = ?1",
+                params![role.id.as_str()],
+                |row| row.get(0),
+            )
+            .expect("the row");
+        assert_eq!(stored, ROLE_TOOLS_DEFAULT, "the refused save wrote");
+    }
+
+    #[test]
+    fn a_failing_fifth_step_leaves_a_board_at_four_with_neither_column_nor_stamp() {
+        // The claim the batch, the steps and the stamp being one transaction makes,
+        // asserted against this migration rather than against a simulated one: a step
+        // that adds a column and then fails must leave the column behind with the
+        // version it was going to be stamped with. Half of it is the damage: a file
+        // holding `project_root` at user_version 4 would be offered step 5 again, and
+        // `ALTER TABLE ... ADD COLUMN project_root` fails on a table that has it.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("doomed.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE roles (
+                    id              TEXT PRIMARY KEY,
+                    name            TEXT NOT NULL,
+                    colour          TEXT NOT NULL,
+                    default_mode    TEXT NOT NULL,
+                    instructions    TEXT NOT NULL,
+                    handoff_rules   TEXT NOT NULL,
+                    subagent_policy TEXT NOT NULL,
+                    created_at      TEXT NOT NULL,
+                    updated_at      TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX roles_name ON roles(name);
+                "#,
+            )
+            .expect("the version 4 roles");
+            conn.pragma_update(None, "user_version", 4)
+                .expect("stamp 4");
+        }
+
+        let doomed: &[(i64, Upgrade)] = &[(
+            5,
+            Upgrade::Sql(
+                "ALTER TABLE roles ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
+                 SELECT this_is_not_a_column;",
+            ),
+        )];
+        let mut conn = Connection::open(&path).expect("open it again");
+        Store::configure(&conn, Some(&path)).expect("the pragmas");
+        Store::migrate(&mut conn, Some(&path), doomed).expect_err("the step is nonsense");
+        drop(conn);
+
+        let conn = Connection::open(&path).expect("read it back");
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, 4, "a failed step was stamped as if it had run");
+        let added: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('roles') WHERE name = 'project_root'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("ask for the column");
+        assert_eq!(
+            added, 0,
+            "the column survived the step that failed after adding it"
+        );
+    }
+
+    #[test]
+    fn a_glyph_this_build_cannot_read_is_reported_rather_than_drawn_as_nothing() {
+        // The five are closed in Rust rather than by a CHECK, so the thing that has to
+        // hold is the read: a word a later build wrote is not "this Role has no tile",
+        // and collapsing the two would make a row from the future indistinguishable from
+        // one written before the column.
+        let (_dir, store) = store();
+        let role = a_role("Implementer");
+        store.save_role(&role).expect("a role");
+        store
+            .conn
+            .lock()
+            .execute(
+                "UPDATE roles SET glyph = 'archivist' WHERE id = ?1",
+                params![role.id.as_str()],
+            )
+            .expect("a word from a later build");
+
+        match store.role("/proj", &role.id) {
+            Err(WorkError::Unreadable {
+                table,
+                column,
+                value,
+                ..
+            }) => {
+                assert_eq!(table, "roles");
+                assert_eq!(column, "glyph");
+                assert_eq!(value, "archivist");
+            }
+            other => panic!("an unknown glyph should be reported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_second_spec_cannot_take_a_slug_that_is_already_in_use() {
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let first = Spec {
+            id: SpecId::new(),
+            project_root: "/proj".to_string(),
+            declared_id: None,
+            slug: "board".to_string(),
+            title: "Board".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        store.save_spec(&first).expect("a spec");
+        store
+            .save_question(&SpecQuestion {
+                id: mint_id("q"),
+                spec_id: first.id.clone(),
+                text: "Three columns?".to_string(),
+                resolution: None,
+                created_at: now,
+                resolved_at: None,
+            })
+            .expect("a question");
+
+        let mut impostor = first.clone();
+        impostor.id = SpecId::new();
+        impostor.title = "A different Spec claiming the same file".to_string();
+
+        // Refused rather than allowed. The unique index has always said so; what made it
+        // advisory was INSERT OR REPLACE, which resolves a conflict on *any* uniqueness
+        // constraint by deleting the row it collided with, cascades and all.
+        let refused = store.save_spec(&impostor);
+        assert!(
+            matches!(refused, Err(WorkError::Invalid(_))),
+            "a second Spec took a slug already in use, got {refused:?}"
+        );
+        assert_eq!(
+            store
+                .spec(&first.id)
+                .expect("a read")
+                .expect("the first spec")
+                .title,
+            "Board",
+            "the Spec that already held the slug was replaced by the one that collided with it"
+        );
+        assert_eq!(store.questions(&first.id).expect("a read").len(), 1);
+    }
+
+    #[test]
+    fn a_retried_gate_request_cannot_erase_an_answer_already_given() {
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let task = a_task("T-22", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let request = GateRequest {
+            id: mint_id("gate"),
+            kind: GateKind::Spec,
+            task_id: Some(task.id.clone()),
+            spec_id: None,
+            thread_id: None,
+            summary: "Approve the spec".to_string(),
+            deadline_kind: DeadlineKind::NothingWaiting,
+            requested_at: now,
+            answered_at: None,
+            answer: None,
+        };
+        store.request_gate(&request).expect("a gate");
+        store
+            .answer_gate(&request.id, GateAnswer::Declined, now)
+            .expect("a person declined it");
+
+        // The retry. Whatever it is, it must not be a route to a different answer.
+        let retried = store.request_gate(&request);
+        assert!(
+            matches!(retried, Err(WorkError::Invalid(_))),
+            "creating a gate request whose id already exists should be refused, got {retried:?}"
+        );
+
+        let after = store.gate(&request.id).expect("a read").expect("the gate");
+        assert_eq!(
+            after.answer,
+            Some(GateAnswer::Declined),
+            "a retried creation replaced a recorded human decision with nothing"
+        );
+        assert!(!after.is_open(), "the retry reopened an answered request");
+        assert!(
+            store.open_gates().expect("the inbox").is_empty(),
+            "an answered request came back into the inbox"
+        );
+
+        let contradiction = store.answer_gate(&request.id, GateAnswer::Approve, now);
+        assert!(
+            matches!(contradiction, Err(WorkError::Invalid(_))),
+            "a second, contradictory answer was accepted, got {contradiction:?}"
+        );
+        assert_eq!(
+            store
+                .gate(&request.id)
+                .expect("a read")
+                .expect("the gate")
+                .answer,
+            Some(GateAnswer::Declined)
+        );
+    }
+
+    #[test]
+    fn a_failed_migration_leaves_no_tables_behind_to_be_stamped_current_later() {
+        // The state this asserts is unreachable is the one that makes
+        // `version_to_upgrade_from` safe: a file holding every table at `user_version` 0.
+        // At schema 1 such a file was harmless, because its shape *was* version 1. **That
+        // stopped being true in phase 3's fix round**, which added ruling R16's step: the
+        // batch's IF NOT EXISTS would add nothing, the step would be skipped because
+        // `from` already reads current, and the file would be stamped 2 holding a
+        // version-1 shape, with no `project_root` column and nothing that would ever
+        // offer it the step again.
+        //
+        // So the batch, the steps and the stamp are one transaction, and a step that
+        // fails takes the tables with it. A failing step stands in for the process dying
+        // partway through, which is the same interruption with a shorter test.
+        //
+        // **What this does not cover**, and the honest statement of it: a file that holds
+        // the tables at `user_version` 0 by some route outside this crate is still
+        // stamped current without being adopted. Nothing here defends against that, on
+        // purpose: `block-engine`'s adoption branch handles that state, and the ruling for
+        // this crate was to make the state unreachable instead. This test is the evidence
+        // for "unreachable", not for "handled".
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        let mut conn = Connection::open(&path).expect("a database");
+        Store::configure(&conn, Some(&path)).expect("configured");
+
+        // A step above the current version, so a fresh file is behind it: `from` is
+        // `SCHEMA_VERSION` for a file at 0, and a step numbered at or below that has
+        // already been applied by definition. It was written as a literal `2` and
+        // silently stopped running the day `SCHEMA_VERSION` became 2.
+        let doomed: &[(i64, Upgrade)] = &[(SCHEMA_VERSION + 1, Upgrade::Sql("THIS IS NOT SQL;"))];
+        let failed = Store::migrate(&mut conn, Some(&path), doomed);
+        assert!(
+            failed.is_err(),
+            "a step of nonsense should fail the migration"
+        );
+        drop(conn);
+
+        let after = Connection::open(&path).expect("read the file back");
+        let tables: i64 = after
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count the tables");
+        let version: i64 = after
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(
+            (tables, version),
+            (0, 0),
+            "the tables and the stamp did not arrive together: this file now holds a \
+             schema at user_version 0, which is the state a later version stamps current \
+             without ever running the step that earns it"
+        );
+    }
+
+    // ------------------------------------------------------ insights (spec 011)
+    //
+    // `verdict_counts` and `gate_waits`, against `review-gate.md`'s classification: every
+    // selected row in exactly one count, a value that does not parse counted rather than
+    // dropped, and nothing read as now.
+
+    /// Thirty days ending at a fixed now, the window every insights test reads.
+    fn window() -> (Timestamp, Timestamp) {
+        let now = DateTime::parse_from_rfc3339("2026-11-16T12:00:00Z")
+            .expect("a fixed now")
+            .with_timezone(&Utc);
+        (now - chrono::Duration::days(30), now)
+    }
+
+    /// A Task on `project`'s board, through the store's own writer.
+    fn filed_in(store: &Store, project: &str, key: &str) -> Task {
+        let task = a_task_in(project, key, TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        task
+    }
+
+    /// A verdict at a time the test chooses, through the store's own writer.
+    fn verdict_at(store: &Store, task: &Task, verdict: Verdict, at: Timestamp) -> String {
+        let id = mint_id("vd");
+        store
+            .record_verdict(&VerdictRecord {
+                id: id.clone(),
+                task_id: task.id.clone(),
+                verdict,
+                note: Some("a reason".to_string()),
+                head: None,
+                actor: MoveActor::Person,
+                created_at: at,
+            })
+            .expect("a verdict");
+        id
+    }
+
+    /// A gate on a Task, a Spec, both or neither, requested and answered when the test says.
+    fn gate_at(
+        store: &Store,
+        task: Option<&Task>,
+        spec: Option<&SpecId>,
+        requested: Timestamp,
+        answered: Option<Timestamp>,
+    ) -> String {
+        let gate = GateRequest {
+            id: mint_id("gate"),
+            kind: if task.is_some() {
+                GateKind::Pr
+            } else {
+                GateKind::Spec
+            },
+            task_id: task.map(|task| task.id.clone()),
+            spec_id: spec.cloned(),
+            thread_id: None,
+            summary: "Review the port allocation".to_string(),
+            deadline_kind: DeadlineKind::NothingWaiting,
+            requested_at: requested,
+            answered_at: answered,
+            answer: answered.map(|_| GateAnswer::Approved),
+        };
+        store.request_gate(&gate).expect("a gate");
+        gate.id
+    }
+
+    /// Write a value no writer produces, on the same connection the reads use.
+    fn overwrite(store: &Store, table: &str, column: &str, id: &str, value: &str) {
+        store
+            .conn
+            .lock()
+            .execute(
+                &format!("UPDATE {table} SET {column} = ?2 WHERE id = ?1"),
+                params![id, value],
+            )
+            .expect("a value no writer produces");
+    }
+
+    fn ms(n: i64) -> chrono::Duration {
+        chrono::Duration::milliseconds(n)
+    }
+
+    #[test]
+    fn counts_each_outcome_of_this_project_in_the_window() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-1");
+        for (verdict, n) in [
+            (Verdict::Approve, 16),
+            (Verdict::SendBack, 7),
+            (Verdict::Reject, 2),
+        ] {
+            for hour in 0..n {
+                verdict_at(
+                    &store,
+                    &task,
+                    verdict,
+                    since + chrono::Duration::hours(hour + 1),
+                );
+            }
+        }
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                approve: 16,
+                send_back: 7,
+                reject: 2,
+                unreadable: 0,
+                unscoped: 0
+            }
+        );
+    }
+
+    #[test]
+    fn a_task_sent_back_then_approved_is_two_decisions() {
+        let (_dir, store) = store();
+        let task = a_task("T-TWICE", TaskStatus::InProgress);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let at = tervin_core::now();
+        for verdict in [Verdict::SendBack, Verdict::Approve] {
+            store
+                .move_task(&task.id, TaskStatus::InReview, &MoveActor::Person, None, at)
+                .expect("into review");
+            let current = store.task(&task.id).expect("read").expect("the task");
+            store
+                .decide_verdict(&current, None, verdict, Some("a reason"), true, at, |_| {
+                    Ok(())
+                })
+                .expect("a verdict");
+        }
+        let counts = store
+            .verdict_counts("/proj", at - chrono::Duration::days(1), at + ms(1))
+            .expect("counted");
+        assert_eq!((counts.send_back, counts.approve, counts.reject), (1, 1, 0));
+        let waits = store
+            .gate_waits("/proj", at - chrono::Duration::days(1), at + ms(1))
+            .expect("counted");
+        assert_eq!(
+            (waits.requests, waits.answered),
+            (2, 2),
+            "each entry into review is its own gate, answered by its own verdict"
+        );
+    }
+
+    #[test]
+    fn a_verdict_at_since_is_counted_and_one_at_now_is_not() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-EDGE");
+        verdict_at(&store, &task, Verdict::Approve, since);
+        verdict_at(&store, &task, Verdict::Reject, now);
+        verdict_at(&store, &task, Verdict::SendBack, since - ms(1));
+        let counts = store.verdict_counts("/proj", since, now).expect("counted");
+        assert_eq!((counts.approve, counts.reject, counts.send_back), (1, 0, 0));
+    }
+
+    #[test]
+    fn another_projects_verdicts_are_not_counted_and_a_task_with_no_project_is_unscoped() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let mine = filed_in(&store, "/proj", "T-MINE");
+        let theirs = filed_in(&store, "/other", "T-THEIRS");
+        let nobodys = filed_in(&store, "", "T-NOBODY");
+        let inside = since + chrono::Duration::days(1);
+        verdict_at(&store, &mine, Verdict::Approve, inside);
+        verdict_at(&store, &theirs, Verdict::Approve, inside);
+        verdict_at(&store, &nobodys, Verdict::Approve, inside);
+        // At any time: a row with no project cannot be placed in a window's project either.
+        verdict_at(
+            &store,
+            &nobodys,
+            Verdict::Reject,
+            since - chrono::Duration::days(400),
+        );
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                approve: 1,
+                unscoped: 2,
+                ..VerdictCounts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_verdict_whose_time_or_word_does_not_parse_is_unreadable_and_in_no_outcome() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-ODD");
+        let inside = since + chrono::Duration::days(1);
+        let untimed = verdict_at(&store, &task, Verdict::Approve, inside);
+        let unworded = verdict_at(&store, &task, Verdict::Approve, inside);
+        // A gate's answer word, which is not a verdict.
+        let misworded = verdict_at(&store, &task, Verdict::Approve, inside);
+        overwrite(&store, "verdicts", "created_at", &untimed, "yesterday");
+        overwrite(&store, "verdicts", "verdict", &unworded, "escalate");
+        overwrite(&store, "verdicts", "verdict", &misworded, "approved");
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                unreadable: 3,
+                ..VerdictCounts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_deleted_tasks_verdicts_are_gone_and_an_archived_tasks_are_counted() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let deleted = filed_in(&store, "/proj", "T-GONE");
+        let archived = filed_in(&store, "/proj", "T-KEPT");
+        let inside = since + chrono::Duration::days(1);
+        verdict_at(&store, &deleted, Verdict::Reject, inside);
+        verdict_at(&store, &archived, Verdict::Approve, inside);
+        store.delete_task(&deleted.id).expect("deleted");
+        store.archive_task(&archived.id, inside).expect("archived");
+        let counts = store.verdict_counts("/proj", since, now).expect("counted");
+        assert_eq!((counts.approve, counts.reject), (1, 0));
+    }
+
+    #[test]
+    fn the_gate_median_is_over_answered_gates_and_the_open_one_is_counted() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-WAIT");
+        let asked = since + chrono::Duration::days(1);
+        for wait in [60_000, 120_000, 202_000, 240_000] {
+            gate_at(&store, Some(&task), None, asked, Some(asked + ms(wait)));
+        }
+        gate_at(&store, Some(&task), None, asked, None);
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits {
+                requests: 5,
+                answered: 4,
+                open: 1,
+                negative: 0,
+                // 2m and 3m 22s are the middle two, and their mean is 2m 41s.
+                median_ms: Some(161_000),
+                unreadable: 0,
+                unscoped: 0
+            }
+        );
+    }
+
+    #[test]
+    fn an_even_count_takes_the_mean_of_the_middle_two_rounded_half_up() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-HALF");
+        let asked = since + chrono::Duration::days(1);
+        gate_at(&store, Some(&task), None, asked, Some(asked + ms(1_000)));
+        gate_at(&store, Some(&task), None, asked, Some(asked + ms(1_001)));
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!(waits.median_ms, Some(1_001));
+    }
+
+    #[test]
+    fn a_task_gate_is_scoped_by_its_task_even_when_its_spec_is_another_projects() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let elsewhere = a_spec(&store, "/other", "elsewhere", SpecStatus::Approved);
+        let task = filed_in(&store, "/proj", "T-SCOPE");
+        gate_at(&store, Some(&task), Some(&elsewhere), since + ms(1), None);
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted").open,
+            1
+        );
+        assert_eq!(
+            store
+                .gate_waits("/other", since, now)
+                .expect("counted")
+                .requests,
+            0
+        );
+    }
+
+    #[test]
+    fn a_spec_gate_with_no_task_is_scoped_by_its_spec_and_counted_once() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let spec = a_spec(&store, "/proj", "design", SpecStatus::Approved);
+        // Two Tasks under the Spec, so a join that fanned out would count the gate twice.
+        for key in ["T-A", "T-B"] {
+            let mut task = a_task_in("/proj", key, TaskStatus::InReview);
+            task.spec_id = Some(spec.clone());
+            store.create_task(&task, &MoveActor::Person).expect("filed");
+        }
+        gate_at(&store, None, Some(&spec), since + ms(1), None);
+        assert_eq!(
+            store
+                .gate_waits("/proj", since, now)
+                .expect("counted")
+                .requests,
+            1
+        );
+        assert_eq!(
+            store
+                .gate_waits("/other", since, now)
+                .expect("counted")
+                .requests,
+            0
+        );
+    }
+
+    #[test]
+    fn a_gate_with_neither_task_nor_spec_is_unscoped() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        gate_at(&store, None, None, since + ms(1), None);
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits {
+                unscoped: 1,
+                ..GateWaits::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_gate_whose_task_records_no_project_is_unscoped_though_its_spec_is_this_projects() {
+        // Round 2 of the review: a Task's own empty root is its record, and the Spec does
+        // not stand in for it.
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let spec = a_spec(&store, "/proj", "design", SpecStatus::Approved);
+        let mut task = a_task_in("", "T-OLD", TaskStatus::InReview);
+        task.spec_id = Some(spec.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        gate_at(&store, Some(&task), Some(&spec), since + ms(1), None);
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!((waits.unscoped, waits.requests), (1, 0));
+    }
+
+    #[test]
+    fn an_answer_before_its_request_is_negative_and_in_no_median() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-BACK");
+        let asked = since + chrono::Duration::days(1);
+        gate_at(&store, Some(&task), None, asked, Some(asked - ms(1_000)));
+        // Under a millisecond before: negative, and not rounded to a zero-length wait.
+        gate_at(
+            &store,
+            Some(&task),
+            None,
+            asked,
+            Some(asked - chrono::Duration::microseconds(500)),
+        );
+        gate_at(&store, Some(&task), None, asked, Some(asked + ms(2_000)));
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!(
+            (
+                waits.requests,
+                waits.answered,
+                waits.negative,
+                waits.median_ms
+            ),
+            (3, 1, 2, Some(2_000))
+        );
+    }
+
+    #[test]
+    fn a_zero_length_wait_is_answered_and_in_the_median() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-ZERO");
+        let asked = since + ms(1);
+        gate_at(&store, Some(&task), None, asked, Some(asked));
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!(
+            (waits.answered, waits.negative, waits.median_ms),
+            (1, 0, Some(0))
+        );
+    }
+
+    #[test]
+    fn an_answer_at_or_after_now_leaves_the_gate_open() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-LATE");
+        gate_at(&store, Some(&task), None, now - ms(5), Some(now));
+        gate_at(
+            &store,
+            Some(&task),
+            None,
+            now - ms(5),
+            Some(now + chrono::Duration::hours(1)),
+        );
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!(
+            (waits.requests, waits.open, waits.answered, waits.median_ms),
+            (2, 2, 0, None),
+            "with no gate answered before now there is no median at all"
+        );
+    }
+
+    #[test]
+    fn a_gate_requested_at_since_is_counted_and_one_requested_at_now_is_not() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-BOUND");
+        gate_at(&store, Some(&task), None, since, None);
+        gate_at(&store, Some(&task), None, now, None);
+        assert_eq!(
+            store
+                .gate_waits("/proj", since, now)
+                .expect("counted")
+                .requests,
+            1
+        );
+    }
+
+    #[test]
+    fn a_gate_requested_before_since_is_not_counted_though_answered_inside() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-BEFORE");
+        gate_at(
+            &store,
+            Some(&task),
+            None,
+            since - chrono::Duration::hours(1),
+            Some(since + chrono::Duration::hours(1)),
+        );
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits::default()
+        );
+    }
+
+    #[test]
+    fn a_time_that_does_not_parse_is_unreadable_and_never_read_as_now() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-UNTIMED");
+        let inside = since + chrono::Duration::days(1);
+        let unasked = gate_at(&store, Some(&task), None, inside, None);
+        let unanswered = gate_at(&store, Some(&task), None, inside, Some(inside + ms(10)));
+        overwrite(&store, "gate_requests", "requested_at", &unasked, "soon");
+        // Read as now, this answer would leave the gate open; it is counted as unreadable.
+        overwrite(&store, "gate_requests", "answered_at", &unanswered, "later");
+        let untimed = verdict_at(&store, &task, Verdict::Approve, inside);
+        overwrite(&store, "verdicts", "created_at", &untimed, "");
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits {
+                unreadable: 2,
+                ..GateWaits::default()
+            }
+        );
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                unreadable: 1,
+                ..VerdictCounts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_scoped_row_outside_the_window_with_an_unreadable_field_is_unreadable() {
+        // Round 2 of the review: a value is read before the window is applied, so a row
+        // whose time cannot be placed is counted even when another of its times is old.
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-OLD-ODD");
+        let long_ago = since - chrono::Duration::days(90);
+        let gate = gate_at(&store, Some(&task), None, long_ago, Some(long_ago + ms(1)));
+        overwrite(&store, "gate_requests", "answered_at", &gate, "garbage");
+        let verdict = verdict_at(&store, &task, Verdict::Approve, long_ago);
+        overwrite(&store, "verdicts", "verdict", &verdict, "escalate");
+        assert_eq!(
+            store
+                .gate_waits("/proj", since, now)
+                .expect("counted")
+                .unreadable,
+            1
+        );
+        assert_eq!(
+            store
+                .verdict_counts("/proj", since, now)
+                .expect("counted")
+                .unreadable,
+            1
+        );
+    }
+
+    /// T019's measurement, not a check: `cargo test -p tervin-work --release --lib --
+    /// --ignored --nocapture times_the_insights_reads`. Ignored because a timing is a reading
+    /// of one machine, and `docs/PERFORMANCE.md` records the one that was taken.
+    #[test]
+    #[ignore = "a measurement for docs/PERFORMANCE.md, run by hand"]
+    fn times_the_insights_reads_at_one_and_ten_thousand_rows() {
+        let (since, now) = window();
+        for rows in [1_000_i64, 10_000] {
+            let (_dir, store) = store();
+            let template = filed_in(&store, "/proj", "T-0");
+            // One Task per row, each with one verdict and one gate, a third of them still
+            // open; written in one transaction, because ten thousand writer calls would time
+            // the fsyncs rather than build the file.
+            store
+                .conn
+                .lock()
+                .execute_batch(&format!(
+                    "BEGIN;
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                     INSERT INTO tasks (id, project_root, key, title, body, status,
+                                        execution_mode, isolation, created_at, updated_at)
+                     SELECT 'task-' || i, project_root, 'T-' || i, title, body, status,
+                            execution_mode, isolation, created_at, updated_at
+                       FROM n, tasks WHERE tasks.id = '{template}';
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                     INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
+                     SELECT 'vd-' || i, 'task-' || i,
+                            CASE i % 3 WHEN 0 THEN 'approve' WHEN 1 THEN 'send_back' ELSE 'reject' END,
+                            'a reason', 'person', 'you', '2026-11-10T09:00:00+00:00'
+                       FROM n;
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                     INSERT INTO gate_requests (id, kind, task_id, summary, deadline_kind,
+                                                requested_at, answered_at, answer)
+                     SELECT 'gate-' || i, 'pr', 'task-' || i, 'Review', 'nothing_waiting',
+                            '2026-11-10T09:00:00+00:00',
+                            CASE WHEN i % 3 = 0 THEN NULL
+                                 ELSE strftime('%Y-%m-%dT%H:%M:%SZ', '2026-11-10 09:00:00',
+                                               '+' || (i % 3600) || ' seconds') END,
+                            CASE WHEN i % 3 = 0 THEN NULL ELSE 'approve' END
+                       FROM n;
+                     COMMIT;",
+                    template = template.id.as_str()
+                ))
+                .expect("the rows");
+            let time = |read: &dyn Fn()| {
+                let mut runs: Vec<std::time::Duration> = (0..7)
+                    .map(|_| {
+                        let started = std::time::Instant::now();
+                        read();
+                        started.elapsed()
+                    })
+                    .collect();
+                runs.sort();
+                (runs[0], runs[3], runs[6])
+            };
+            let verdicts = time(&|| {
+                let counts = store.verdict_counts("/proj", since, now).expect("counted");
+                assert_eq!(
+                    counts.approve + counts.send_back + counts.reject,
+                    rows as u32
+                );
+            });
+            let gates = time(&|| {
+                let waits = store.gate_waits("/proj", since, now).expect("counted");
+                assert_eq!(waits.requests, rows as u32);
+            });
+            println!(
+                "{rows} rows: verdict_counts min/median/max {verdicts:?}; gate_waits {gates:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unscoped_row_with_malformed_fields_is_only_unscoped() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let nobodys = filed_in(&store, "", "T-NOBODY");
+        let gate = gate_at(&store, Some(&nobodys), None, since + ms(1), None);
+        overwrite(&store, "gate_requests", "requested_at", &gate, "soon");
+        let verdict = verdict_at(&store, &nobodys, Verdict::Approve, since + ms(1));
+        overwrite(&store, "verdicts", "verdict", &verdict, "escalate");
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits {
+                unscoped: 1,
+                ..GateWaits::default()
+            }
+        );
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                unscoped: 1,
+                ..VerdictCounts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_launch_finish_naming_a_role_deleted_since_the_preview_records_none_and_completes() {
+        // #255: the finish wrote back the Role the preview chose, a Role deleted in another
+        // window had already been cleared by `ON DELETE SET NULL`, and the foreign key then
+        // refused the finish under an agent that was already running.
+        let (_dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        let thread = ThreadId::new();
+        let mut task = a_task("T-ROLE-GONE", TaskStatus::ReadyForAgent);
+        task.role_id = Some(role.id.clone());
+        task.thread_id = Some(thread.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        store
+            .delete_role("/proj", &role.id)
+            .expect("deleted in another window");
+
+        let finished = store
+            .finish_task_launch(
+                &task.id,
+                &thread,
+                "task/t-role-gone",
+                "/tmp/t-role-gone",
+                Some(&role.id),
+                Isolation::Worktree,
+            )
+            .expect("the finish of a running agent was refused");
+        assert_eq!(finished.status, TaskStatus::InProgress);
+        assert_eq!(finished.role_id, None);
+    }
+
+    #[test]
+    fn a_launch_finish_naming_another_projects_role_records_none() {
+        // #255, spec 005's N2: the finish writes only a Role this Task's project can see.
+        let (_dir, store) = store();
+        let theirs = a_role_in("/elsewhere", "Theirs");
+        store.save_role(&theirs).expect("another project's role");
+        let thread = ThreadId::new();
+        let mut task = a_task("T-ROLE-THEIRS", TaskStatus::ReadyForAgent);
+        task.thread_id = Some(thread.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let finished = store
+            .finish_task_launch(
+                &task.id,
+                &thread,
+                "task/t-role-theirs",
+                "/tmp/t-role-theirs",
+                Some(&theirs.id),
+                Isolation::Worktree,
+            )
+            .expect("the finish completes");
+        assert_eq!(finished.role_id, None);
+    }
+
+    /// Raise the stamp past this build's from a second connection, as a later build's
+    /// migration does to the shared file.
+    fn migrated_by_a_later_build(dir: &TempDir) -> Connection {
+        let later = Connection::open(dir.path().join("work.sqlite3")).expect("the later build");
+        later
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .expect("the later build's stamp");
+        later
+    }
+
+    fn refused_as_later<T: std::fmt::Debug>(what: &str, answer: Result<T>) {
+        match answer {
+            Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, SCHEMA_VERSION + 1),
+            other => panic!("{what} wrote after a later build migrated the board: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_question_answered_from_an_open_window_after_a_later_build_migrated_the_board_is_refused() {
+        // #249, spec 032's case: a window keeps its handle, a later build migrates the shared
+        // board and records its own answers, and this window must not then answer the same
+        // question by its own build's meaning of the table. The migration holds the lock
+        // while it stamps, so the check is shown to run under it.
+        let (dir, store) = store();
+        let spec = a_spec(&store, "/proj", "decided", SpecStatus::Clarifying);
+        let now = tervin_core::now();
+        let question = SpecQuestion {
+            id: mint_id("q"),
+            spec_id: spec.clone(),
+            text: "Which range?".to_string(),
+            resolution: None,
+            created_at: now,
+            resolved_at: None,
+        };
+        store.save_question(&question).expect("a question");
+        let later = Connection::open(dir.path().join("work.sqlite3")).expect("the later build");
+        later
+            .execute_batch(&format!(
+                "BEGIN IMMEDIATE; PRAGMA user_version = {};",
+                SCHEMA_VERSION + 1
+            ))
+            .expect("the migration holds the write lock");
+
+        std::thread::scope(|scope| {
+            let answer =
+                scope.spawn(|| store.resolve_question(&question.id, "From the old window", now));
+            // Long enough for the write to have finished had it not waited, and far short of
+            // the five-second busy timeout `configure` sets.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            assert!(
+                !answer.is_finished(),
+                "the answer did not wait for the migration"
+            );
+            later
+                .execute_batch("COMMIT;")
+                .expect("the migration commits");
+            refused_as_later(
+                "resolve_question",
+                answer.join().expect("the answer's thread"),
+            );
+        });
+        assert_eq!(
+            store.questions(&spec).expect("the questions")[0].resolution,
+            None,
+            "the refused answer was written"
+        );
+    }
+
+    #[test]
+    fn every_board_write_refuses_after_a_later_build_migrated_the_board() {
+        // #249: every write reads the stamp in its own transaction, not only the Role and
+        // board-rule writes spec 012 covered. One call per public writing method.
+        let (dir, store) = store();
+        let now = tervin_core::now();
+        let spec_id = a_spec(&store, "/proj", "written", SpecStatus::Approved);
+        let spec = store.spec(&spec_id).expect("read").expect("the spec");
+        let question = SpecQuestion {
+            id: mint_id("q"),
+            spec_id: spec_id.clone(),
+            text: "Which range?".to_string(),
+            resolution: None,
+            created_at: now,
+            resolved_at: None,
+        };
+        store.save_question(&question).expect("a question");
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        let thread = ThreadId::new();
+        let mut task = a_task("T-STAMP", TaskStatus::InReview);
+        task.thread_id = Some(thread.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let gate = open_pr_for(&store, &task);
+        let before = store.task(&task.id).expect("read").expect("the task");
+        let _later = migrated_by_a_later_build(&dir);
+
+        let range = 41_000..=41_010;
+        refused_as_later("save_spec", store.save_spec(&spec));
+        refused_as_later(
+            "adopt_spec",
+            store.adopt_spec(&Spec {
+                id: SpecId::new(),
+                slug: "new".into(),
+                ..spec.clone()
+            }),
+        );
+        refused_as_later(
+            "set_declared_id",
+            store.set_declared_id(&spec_id, Some("spec_x")),
+        );
+        refused_as_later(
+            "record_approval",
+            store.record_approval(&spec_id, "digest", now),
+        );
+        refused_as_later(
+            "invalidate_approval",
+            store.invalidate_approval(&spec_id, now),
+        );
+        refused_as_later(
+            "set_spec_status",
+            store.set_spec_status(&spec_id, SpecStatus::Executing, now),
+        );
+        refused_as_later("save_question", store.save_question(&question));
+        refused_as_later(
+            "resolve_question",
+            store.resolve_question(&question.id, "yes", now),
+        );
+        refused_as_later(
+            "create_task",
+            store.create_task(&a_task("T-NEW", TaskStatus::Backlog), &MoveActor::Person),
+        );
+        refused_as_later(
+            "file",
+            store.file(&Filing {
+                project_root: "/proj",
+                spec_id: None,
+                plan_id: None,
+                key_prefix: "NEW",
+                actor: &MoveActor::Person,
+                at: now,
+                cards: &[NewCard {
+                    title: "A card".into(),
+                    body: String::new(),
+                    role_id: None,
+                    execution_mode: None,
+                    isolation: Isolation::Worktree,
+                }],
+            }),
+        );
+        refused_as_later(
+            "allocate_task_port",
+            store.allocate_task_port(&task.id, range.clone(), now),
+        );
+        refused_as_later(
+            "allocate_task_launch_port",
+            store.allocate_task_launch_port(&task.id, &thread, range, now),
+        );
+        refused_as_later(
+            "claim_task_launch",
+            store.claim_task_launch(&task, &[], None, &ThreadId::new()),
+        );
+        refused_as_later(
+            "release_task_launch",
+            store.release_task_launch(&task.id, &thread, None),
+        );
+        refused_as_later(
+            "finish_task_launch",
+            store.finish_task_launch(&task.id, &thread, "b", "/tmp/w", None, Isolation::Worktree),
+        );
+        refused_as_later("update_task", store.update_task(&task));
+        refused_as_later(
+            "patch_task",
+            store.patch_task(
+                &task.id,
+                &TaskEdit {
+                    title: Some("Renamed".into()),
+                    ..TaskEdit::default()
+                },
+                now,
+            ),
+        );
+        refused_as_later(
+            "move_task",
+            store.move_task(&task.id, TaskStatus::Done, &MoveActor::Person, None, now),
+        );
+        refused_as_later("archive_task", store.archive_task(&task.id, now));
+        refused_as_later("delete_task", store.delete_task(&task.id));
+        refused_as_later("set_criteria", store.set_criteria(&task.id, &[]));
+        refused_as_later("save_role", store.save_role(&role));
+        refused_as_later("delete_role", store.delete_role("/proj", &role.id));
+        refused_as_later(
+            "save_board_rule",
+            store.save_board_rule(
+                "/proj",
+                &BoardRuleDraft {
+                    id: None,
+                    when_status: TaskStatus::Blocked,
+                    move_to: TaskStatus::Backlog,
+                    enabled: true,
+                    seen_tripped_at: None,
+                },
+                now,
+            ),
+        );
+        refused_as_later(
+            "decide_verdict",
+            store.decide_verdict(
+                &task,
+                Some(&gate.id),
+                Verdict::Approve,
+                None,
+                false,
+                now,
+                |_| Ok(()),
+            ),
+        );
+        refused_as_later(
+            "recover_ended_return",
+            store.recover_ended_return(&task, now),
+        );
+        refused_as_later(
+            "record_verdict",
+            store.record_verdict(&VerdictRecord {
+                id: mint_id("verdict"),
+                task_id: task.id.clone(),
+                verdict: Verdict::Approve,
+                note: None,
+                head: None,
+                actor: MoveActor::Person,
+                created_at: now,
+            }),
+        );
+        refused_as_later(
+            "request_gate",
+            store.request_gate(&GateRequest {
+                id: mint_id("gate"),
+                ..gate.clone()
+            }),
+        );
+        refused_as_later("open_plan_gate", store.open_plan_gate(&thread, now));
+        refused_as_later(
+            "answer_gate",
+            store.answer_gate(&gate.id, GateAnswer::Approved, now),
+        );
+
+        assert_eq!(
+            store.task(&task.id).expect("read").expect("the task"),
+            before,
+            "a refused write moved the Task"
+        );
+        assert_eq!(
+            store.spec(&spec_id).expect("read").expect("the spec"),
+            spec,
+            "a refused write moved the Spec"
+        );
+        assert_eq!(store.questions(&spec_id).expect("read")[0].resolution, None);
+    }
+}
+
+/// Two openers and one lock (spec 037 US9.2).
+///
+/// The app and a `tervin mcp` process open the board independently, so each test here is
+/// two real connections to one real file, and one is a real second process. The
+/// deterministic ones release a held lock only once every opener is known to be waiting
+/// on it, which is what a busy handler that reports its first call is for: a sleep before
+/// the release would let an opener that had not reached the lock yet pass for the wrong
+/// reason.
+///
+/// The step is a stand-in rather than the real fifth one, and that is the point of
+/// `migrate` taking `steps`: the claim is about the lock, and a real step cannot be
+/// counted, since SQLite refuses its `ADD COLUMN` the second time rather than running it.
+#[cfg(test)]
+mod migration_lock_tests {
+    use super::*;
+    use std::path::PathBuf;
+    use tempfile::TempDir;
+
+    /// A board one version behind: every current table, a `marks` table the stand-in
+    /// step writes to, and the stamp one below [`SCHEMA_VERSION`].
+    fn a_board_one_version_behind(dir: &TempDir) -> PathBuf {
+        let path = dir.path().join("work.sqlite3");
+        drop(Store::open(&path).expect("a fresh board"));
+        let conn = Connection::open(&path).expect("the board");
+        conn.execute_batch("CREATE TABLE marks (mark TEXT NOT NULL);")
+            .expect("the marks table");
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION - 1)
+            .expect("stamp it one behind");
+        path
+    }
+
+    /// The step the board is behind by, which leaves one row each time it runs.
+    const STEP: &[(i64, Upgrade)] = &[(
+        SCHEMA_VERSION,
+        Upgrade::Sql("INSERT INTO marks (mark) VALUES ('step');"),
+    )];
+
+    fn marks(path: &Path) -> Vec<String> {
+        Connection::open(path)
+            .expect("the board")
+            .prepare("SELECT mark FROM marks ORDER BY rowid")
+            .expect("a statement")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("rows")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("marks")
+    }
+
+    fn stamped(path: &Path) -> i64 {
+        Connection::open(path)
+            .expect("the board")
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version")
+    }
+
+    fn tables(path: &Path) -> Vec<String> {
+        Connection::open(path)
+            .expect("the board")
+            .prepare("SELECT type || ' ' || name FROM sqlite_master ORDER BY type, name")
+            .expect("a statement")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("rows")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("names")
+    }
+
+    /// Test threads that have met a held write lock, by thread name. A busy handler is a
+    /// plain `fn` and can reach nothing but statics, and the tests in this binary run in
+    /// parallel, so each test names its own threads and looks only for those.
+    static WAITED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    thread_local! {
+        /// How many five-millisecond retries this thread's busy handler allows: the short
+        /// busy timeout each waiting opener sets on its own connection.
+        static PATIENCE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn note_the_wait(tries: i32) -> bool {
+        if tries == 0 {
+            let name = std::thread::current().name().unwrap_or("").to_string();
+            WAITED.lock().expect("the list").push(name);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tries < PATIENCE.with(std::cell::Cell::get)
+    }
+
+    /// Open `path` as a second opener would, and migrate it by `steps`, on a connection
+    /// whose busy handler says when it starts waiting and gives up after `patience`
+    /// retries.
+    fn open_waiting(path: &Path, patience: i32, steps: &[(i64, Upgrade)]) -> Result<()> {
+        let mut conn = Connection::open(path)?;
+        Store::configure(&conn, Some(path))?;
+        PATIENCE.with(|p| p.set(patience));
+        conn.busy_handler(Some(note_the_wait))?;
+        Store::migrate(&mut conn, Some(path), steps)
+    }
+
+    /// An opener on a thread of its own, named so `until_waiting` can find it.
+    fn opener(name: &str, path: &Path, patience: i32) -> std::thread::JoinHandle<Result<()>> {
+        let path = path.to_path_buf();
+        std::thread::Builder::new()
+            .name(name.to_string())
+            .spawn(move || open_waiting(&path, patience, STEP))
+            .expect("a thread")
+    }
+
+    /// Block until every named thread has met the lock.
+    fn until_waiting(names: &[&str]) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !names
+            .iter()
+            .all(|name| WAITED.lock().expect("the list").iter().any(|w| w == name))
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{names:?} never reached the lock"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// A connection holding the write lock, standing in for whatever else is writing.
+    fn holder(path: &Path) -> Connection {
+        let conn = Connection::open(path).expect("the board");
+        conn.execute_batch("BEGIN IMMEDIATE;").expect("the lock");
+        conn
+    }
+
+    /// A patience long enough that only the holder letting go ends the wait.
+    const OUTWAITS_THE_HOLDER: i32 = 6_000;
+
+    fn the_named_sentence(path: &Path) -> String {
+        format!(
+            "Another connection is writing to this database ({}); nothing was changed. \
+             Open it again when that finishes.",
+            path.display()
+        )
+    }
+
+    #[test]
+    fn a_board_opener_waits_for_a_migration_in_progress_and_then_finds_it_done() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+
+        // Another opener partway through the same migration: its step has run and its
+        // stamp is written, and neither is committed yet.
+        let migrating = holder(&path);
+        migrating
+            .execute_batch("INSERT INTO marks (mark) VALUES ('the first opener');")
+            .expect("the first opener's step");
+        migrating
+            .pragma_update(None, "user_version", SCHEMA_VERSION)
+            .expect("the first opener's stamp");
+
+        let waiting = opener("board-finds-it-done", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["board-finds-it-done"]);
+        migrating
+            .execute_batch("COMMIT;")
+            .expect("the first opener commits");
+
+        waiting
+            .join()
+            .expect("the opener's thread")
+            .expect("an opener that waited for the migration could not open the board");
+        assert_eq!(
+            marks(&path),
+            ["the first opener"],
+            "an opener ran a step the file had already had"
+        );
+        assert_eq!(stamped(&path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_newer_stamp_committed_while_an_opener_waits_is_refused_and_left_as_it_is() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+
+        // A newer build migrating the board while this one waits.
+        let newer = holder(&path);
+        newer
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .expect("the newer build's stamp");
+        let waiting = opener("board-newer-stamp", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["board-newer-stamp"]);
+        newer
+            .execute_batch("COMMIT;")
+            .expect("the newer build commits");
+        let before = tables(&path);
+
+        // The early, unlocked check passed: the board read one behind when the opener
+        // began. Only a second look under the lock sees what the newer build committed.
+        match waiting.join().expect("the opener's thread") {
+            Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, SCHEMA_VERSION + 1),
+            Err(other) => panic!("the wrong error came back: {other}"),
+            Ok(()) => panic!("an opener migrated a board a newer build had just stamped"),
+        }
+        assert_eq!(
+            stamped(&path),
+            SCHEMA_VERSION + 1,
+            "an older build stamped a newer board back"
+        );
+        assert!(marks(&path).is_empty(), "the step ran on a newer board");
+        assert_eq!(before, tables(&path));
+    }
+
+    #[test]
+    fn an_opener_that_cannot_get_the_lock_fails_by_name_and_changes_nothing() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+        let before = tables(&path);
+
+        let writing = holder(&path);
+        // Twenty retries: a short wait, so the holder outlasts it.
+        let err = open_waiting(&path, 20, STEP).expect_err("an opener got a lock that was held");
+        assert!(
+            matches!(err, WorkError::Busy { .. }),
+            "a held lock came back as something other than the named error: {err}"
+        );
+        assert_eq!(err.to_string(), the_named_sentence(&path));
+        drop(writing);
+
+        assert_eq!(stamped(&path), SCHEMA_VERSION - 1, "the board was stamped");
+        assert!(marks(&path).is_empty(), "the step ran");
+        assert_eq!(before, tables(&path), "the board's tables changed");
+    }
+
+    /// A file not yet in WAL, a reader that outlasts the wait for the switch (#428).
+    #[test]
+    fn a_board_opener_whose_switch_to_wal_is_outlasted_fails_by_name() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        let reader = Connection::open(&path).expect("the file");
+        reader
+            .execute_batch("CREATE TABLE held (x); BEGIN; SELECT count(*) FROM held;")
+            .expect("a held read");
+        let err = Store::open(&path)
+            .map(|_| ())
+            .expect_err("the switch got past a reader");
+        assert!(
+            matches!(&err, WorkError::Busy { path: named } if *named == path),
+            "a held read came back as something other than the named error: {err}"
+        );
+        let mode: String = reader
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .expect("the mode");
+        assert_ne!(mode.to_lowercase(), "wal", "the header changed");
+    }
+
+    /// A writer that outlasts the wait before the first read (#428).
+    #[test]
+    fn a_board_opener_whose_first_read_is_outlasted_fails_by_name() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        let holder = Connection::open(&path).expect("the file");
+        holder
+            .execute_batch("CREATE TABLE held (x); BEGIN EXCLUSIVE; INSERT INTO held VALUES (1);")
+            .expect("the lock");
+        let err = Store::open(&path)
+            .map(|_| ())
+            .expect_err("an opener read past an exclusive lock");
+        assert!(
+            matches!(&err, WorkError::Busy { path: named } if *named == path),
+            "a held lock came back as something other than the named error: {err}"
+        );
+    }
+
+    /// Where SQLite declines WAL, a reader blocks only the migration's commit (#428).
+    #[test]
+    fn a_board_migration_whose_commit_is_outlasted_in_rollback_mode_fails_by_name() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+        let reader = Connection::open(&path).expect("the board");
+        reader
+            .execute_batch("PRAGMA journal_mode = DELETE; BEGIN; SELECT count(*) FROM marks;")
+            .expect("a held read");
+
+        // Not `configure`d, so it stays in the mode a volume that declines WAL leaves it in.
+        let mut conn = Connection::open(&path).expect("the board");
+        conn.busy_timeout(std::time::Duration::from_millis(20))
+            .expect("a short wait");
+        let err =
+            Store::migrate(&mut conn, Some(&path), STEP).expect_err("a commit got past a reader");
+        assert!(
+            matches!(&err, WorkError::Busy { path: named } if *named == path),
+            "a held read came back as something other than the named error: {err}"
+        );
+        drop(reader);
+        assert_eq!(stamped(&path), SCHEMA_VERSION - 1, "the board was stamped");
+        assert!(marks(&path).is_empty(), "the step ran");
+    }
+
+    #[test]
+    fn two_openers_of_a_board_one_version_behind_run_its_step_once() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+
+        let writing = holder(&path);
+        let a = opener("board-step-once-a", &path, OUTWAITS_THE_HOLDER);
+        let b = opener("board-step-once-b", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["board-step-once-a", "board-step-once-b"]);
+        writing.execute_batch("ROLLBACK;").expect("let go");
+
+        a.join()
+            .expect("a thread")
+            .expect("the first opener failed");
+        b.join()
+            .expect("a thread")
+            .expect("the second opener failed");
+        assert_eq!(marks(&path), ["step"], "the step ran other than once");
+        assert_eq!(stamped(&path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_second_process_holding_the_write_lock_makes_a_board_opener_fail_by_name_and_then_migrate_once_it_lets_go(
+    ) {
+        let sqlite3 = Path::new("/usr/bin/sqlite3");
+        if !sqlite3.exists() {
+            eprintln!("skipped: /usr/bin/sqlite3 is not here to be the second process");
+            return;
+        }
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+        // `-bail`, so a BEGIN that fails ends the process and its output rather than leaving
+        // one that holds nothing.
+        let mut other = std::process::Command::new(sqlite3)
+            .arg("-bail")
+            .arg(&path)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("the second process");
+        let mut input = other.stdin.take().expect("its input");
+        let mut output = std::io::BufReader::new(other.stdout.take().expect("its output"));
+        std::io::Write::write_all(&mut input, b"BEGIN IMMEDIATE;\n.print locked\n")
+            .expect("ask for the lock");
+        // Known held when the other process says so, after its BEGIN succeeded. A probe of
+        // our own raced it: sqlite3 waits for no lock, so a BEGIN landing while the probe held
+        // one failed for good, and a probe failing for another reason read as the lock held.
+        let mut said = String::new();
+        std::io::BufRead::read_line(&mut output, &mut said).expect("its line");
+        assert_eq!(said, "locked\n", "the other process did not take the lock");
+
+        let err =
+            open_waiting(&path, 20, STEP).expect_err("an opener got a lock another process held");
+        assert_eq!(err.to_string(), the_named_sentence(&path));
+        assert_eq!(stamped(&path), SCHEMA_VERSION - 1, "the board was stamped");
+
+        std::io::Write::write_all(&mut input, b"ROLLBACK;\n").expect("let go");
+        drop(input);
+        assert!(other.wait().expect("the second process ends").success());
+
+        open_waiting(&path, OUTWAITS_THE_HOLDER, STEP)
+            .expect("the board did not migrate once the other process let go");
+        assert_eq!(marks(&path), ["step"]);
+        assert_eq!(stamped(&path), SCHEMA_VERSION);
+    }
+
+    /// Stress, and named as such: it is not the proof, the deterministic tests above are.
+    /// Twenty rounds of two openers released together, each on `configure`'s own
+    /// five-second wait.
+    #[test]
+    fn stress_two_board_openers_released_together_twenty_times_run_the_step_once() {
+        for round in 0..20 {
+            let dir = TempDir::new().expect("a temporary directory");
+            let path = a_board_one_version_behind(&dir);
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let both: Vec<_> = (0..2)
+                .map(|_| {
+                    let (path, barrier) = (path.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        let mut conn = Connection::open(&path)?;
+                        Store::configure(&conn, Some(&path))?;
+                        barrier.wait();
+                        Store::migrate(&mut conn, Some(&path), STEP)
+                    })
+                })
+                .collect();
+            for opened in both {
+                if let Err(err) = opened.join().expect("a thread") {
+                    panic!("round {round}: an opener failed: {err}");
+                }
+            }
+            assert_eq!(marks(&path), ["step"], "round {round}");
+            assert_eq!(stamped(&path), SCHEMA_VERSION, "round {round}");
+        }
+    }
+}

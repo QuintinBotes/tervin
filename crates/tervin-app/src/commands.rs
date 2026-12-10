@@ -56,6 +56,9 @@
 //!   directory is confined. The repository git then finds by walking up from it may
 //!   still enclose the project, because that is also true of the default, and a
 //!   project opened at `repo/crates` has to keep reporting `repo`'s status.
+//! - [`git_identity`]: the same argument confined the same way, for the same reason:
+//!   `git config --get user.name` resolves against the repository it is run in, so a
+//!   directory outside the project would answer with a different checkout's identity.
 //! - [`git_diff`], [`git_apply_hunks`] and [`review_attribution`] — each takes an
 //!   optional `root`, which is the working tree the question is about rather than a
 //!   file inside it. Review reads a Thread's own checkout through it, which is the
@@ -106,6 +109,16 @@
 //! - [`workflow_export`] and [`notebook_export`] — their `path` is the same handle under
 //!   the same rule, matched against the listing and never joined. Their `destination` is
 //!   the other half and is unconfined; it is argued for below.
+//! - [`workspace_layout_read`] — `path` is matched against the layouts the request's own
+//!   discovery listed, and never joined. Nothing is opened at all: the text returned is
+//!   the text that discovery read, through a handle with no link followed below
+//!   `.tervin/`, and hashed into the digest consent is checked against (spec 051).
+//! - [`workspace_layout_dirs`] — each of `dirs` is refused without touching the disk when
+//!   it is absolute, empty, holds a NUL or is past 4096 bytes; otherwise it is joined onto
+//!   the project root, canonicalised, and answered as resolved only inside the canonical
+//!   root, else named as outside with where it led. It reads no file. The shell a layout
+//!   opens is started later, by path, so this is the last check before it starts and not
+//!   containment through it.
 //! - [`notebook_save`] — the one path here that cannot be matched against a listing,
 //!   because a notebook saved for the first time is in none. So it is checked
 //!   syntactically instead, by [`notebook_file`]: first component `notebooks`, at most
@@ -132,10 +145,6 @@
 //!   in the settings table and, on the way back out, copied into a launch spec
 //!   exactly as above. It is refused outright for the kinds that would ignore it,
 //!   which is a check about honesty rather than about containment.
-//! - [`remote_integration_plan`] — its `destination` is not a path: it is `Ssh` or
-//!   `Container`, which decides whether the far side's shell starts as a login shell.
-//!   It is named here because the audit scans parameters by name and `destination` is
-//!   now one of them, which is the price of catching an export that took only one.
 //! - [`pty_attach`] — `cwd` is what the pane's new `BlockBuilder` records as the
 //!   directory its Blocks ran in, and whose last component becomes the project label.
 //!   Nothing is opened and nothing is joined onto it. The shell being taken over chose
@@ -216,24 +225,6 @@
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
-//! - [`theme_import_terminal`] — the same dialog and the same bound one format over:
-//!   the file is read by `session_manager::palette::read_terminal_file`, which is
-//!   size-capped and answers with sixteen `#rrggbb` strings or a refusal sentence.
-//!   No byte of the file itself ever crosses back.
-//! - [`zellij_layout_import`] — the same dialog again, one format further out: a zellij
-//!   KDL layout, read by `session_manager::zellij_layout::import`, which is size-capped
-//!   and answers with a pane tree or a refusal sentence. What comes back is what the
-//!   parser understood — tab names, directories, fractions, and the command line each
-//!   pane would have run — rather than the file, and pointed at something that is not a
-//!   layout it answers with the parser's complaint and the line it stopped at. That is
-//!   the one place a fragment of an arbitrary file could surface, and it is the parser's
-//!   own message about the byte it could not read rather than the byte itself.
-//! - [`theme_image`] — the image the user chose for palette generation, read whole and
-//!   returned whole, which is why this one carries its own bounds where the two above
-//!   lean on a parse: the extension has to be one the webview can decode and the size
-//!   is capped at `MAX_THEME_IMAGE`. The webview it returns to could not read the
-//!   path itself — that is the point of the command — and what it does with the bytes
-//!   is draw them on a canvas it already owns.
 //! - [`workflow_export`] and [`notebook_export`] — `destination` is where the user chose
 //!   to put a file in the save dialog, which is anywhere they keep files; an export that
 //!   could only write inside the project is not an export. Unlike [`theme_import`] this
@@ -255,13 +246,13 @@
 //!   [`save_scrollback`] is: a decision only a `#[tauri::command]` could reach is one no
 //!   test can drive.
 
-use crate::onboarding;
+use crate::recorder::audit_row;
 use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
 use block_engine::{
-    BlockBuilder, BlockEvent, BlockFilter, BlockStatus, BlockSummary, NestedKind, PaneIntegration,
-    PromptFilter,
+    AuditRecord, BlockBuilder, BlockEvent, BlockFilter, BlockStatus, BlockSummary, NestedKind,
+    PaneIntegration, PromptFilter,
 };
 use git_service::{DiffMode, FileDiff, RepoStatus};
 use rules_engine::{
@@ -286,7 +277,7 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    fn new(code: &str, message: impl std::fmt::Display) -> Self {
+    pub(crate) fn new(code: &str, message: impl std::fmt::Display) -> Self {
         Self {
             code: code.to_string(),
             message: message.to_string(),
@@ -300,10 +291,14 @@ impl<E: std::fmt::Display> From<E> for CommandError {
     }
 }
 
-type Result<T> = std::result::Result<T, CommandError>;
+pub(crate) type Result<T> = std::result::Result<T, CommandError>;
 
 /// Run blocking work off the async runtime.
-async fn blocking<T, F>(f: F) -> Result<T>
+///
+/// `pub(crate)` since phase 3: `work.rs` is a second file of `#[tauri::command]`s and
+/// every one of them is database work. A second copy of this helper there would be a
+/// second answer to the question the module header above opens with.
+pub(crate) async fn blocking<T, F>(f: F) -> Result<T>
 where
     F: FnOnce() -> Result<T> + Send + 'static,
     T: Send + 'static,
@@ -348,6 +343,7 @@ pub struct SpawnResponse {
 pub async fn pty_spawn(
     state: State<'_, Arc<AppState>>,
     app: AppHandle,
+    webview: tauri::Webview,
     request: SpawnRequest,
     on_output: Channel<InvokeResponseBody>,
 ) -> Result<SpawnResponse> {
@@ -418,7 +414,7 @@ pub async fn pty_spawn(
             config.env.extend(injection.env);
         }
     } else if let Some(program) = &request.program {
-        // A managed command — `ssh`, tmux, a serial line, an agent CLI — is not
+        // A managed command, `ssh` or tmux or an agent CLI, is not
         // Tervin's to reconfigure, so nothing was injected and no hook is claimed.
         // What that costs is not knowable from here: `ssh` reaches a shell whose rc
         // files Tervin has never seen, and the far side either loads a hook or does
@@ -442,9 +438,7 @@ pub async fn pty_spawn(
     builder.set_thread(request.thread_id.clone().map(ThreadId::from_external));
     // A pane opened *as* a handoff has no local shell to bracket anything, so the
     // only statement of where its prompt is comes from the command it was started
-    // with. Without this an SSH pane could never reach `unreported`, and the app's
-    // own connect path was the one route that was never offered the remote install —
-    // the user had to know to open a local pane and retype `ssh host` by hand.
+    // with. Without this an SSH pane could never reach `unreported`.
     //
     // Only where Tervin injected nothing. A pane that got the hook is reporting, and
     // a `zsh` profile launched by name would otherwise be read as a subshell handoff
@@ -458,12 +452,10 @@ pub async fn pty_spawn(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    // The trigger set in force at the moment this pane opened. Later edits reach it
-    // through `AppState::save_triggers`, which pushes the new set into every open pane
-    // rather than leaving each one with whatever was compiled when it started.
-    builder.set_triggers(Arc::clone(&state.triggers().compiled));
-
-    state.panes.write().insert(
+    // Later edits of the trigger set reach this pane through `AppState::save_triggers`,
+    // which pushes the new set into every open one rather than leaving each with whatever
+    // was compiled when it started.
+    state.open_pane(
         pane_id.clone(),
         PaneState {
             builder,
@@ -471,6 +463,7 @@ pub async fn pty_spawn(
             title: None,
             exited: false,
             supervisor_lost: None,
+            window: webview.label().to_string(),
         },
     );
 
@@ -550,6 +543,22 @@ fn pane_sink(
                     serde_json::json!({
                         "paneId": chunk.pane_id.as_str(),
                         "progress": progress,
+                    }),
+                );
+            }
+
+            // A program stating its own status, OSC 7501, read here for the reasons
+            // progress is: before the Block engine because a full-screen agent is
+            // who reports one, live only by position, JSON because it is a parsed
+            // signal. At most the last report and a prompt that began after it.
+            for change in
+                terminal_core::program_status_changes(chunk.signals.iter().map(|s| &s.signal))
+            {
+                let _ = app.emit(
+                    "pane://program-status",
+                    serde_json::json!({
+                        "paneId": chunk.pane_id.as_str(),
+                        "change": change,
                     }),
                 );
             }
@@ -666,6 +675,7 @@ pub struct AttachResponse {
 pub async fn pty_attach(
     state: State<'_, Arc<AppState>>,
     app: AppHandle,
+    webview: tauri::Webview,
     pane_id: String,
     cwd: Option<String>,
     on_output: Channel<InvokeResponseBody>,
@@ -691,8 +701,7 @@ pub async fn pty_attach(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    builder.set_triggers(Arc::clone(&state.triggers().compiled));
-    state.panes.write().insert(
+    state.open_pane(
         id.clone(),
         PaneState {
             builder,
@@ -707,6 +716,7 @@ pub async fn pty_attach(
             // than by clearing a field, because everything else about the pane — the
             // builder, its spill directory — is new here too.
             supervisor_lost: None,
+            window: webview.label().to_string(),
         },
     );
 
@@ -1065,17 +1075,22 @@ fn notify_long_command(
     block: &block_engine::Block,
     prefs: crate::macos::notify::NotificationPrefs,
 ) {
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+    if app.get_webview_window(MAIN_WINDOW).is_none() {
         // macOS keeps an application running with no window open. There is nothing for
         // the user to have been looking away from, and nothing that separates a command
         // they walked away from from one they closed the window on.
         return;
-    };
-    // A window that cannot answer is read as focused, which is the direction that stays
-    // quiet. The other default would post a banner for every command on a build where
-    // `is_focused` never answers, and an unwanted notification is not undone by the next
-    // one being correct.
-    let focused = window.is_focused().unwrap_or(true);
+    }
+    // Every window, the quick terminal's included: a command watched to its end there was
+    // watched. A window that cannot answer is read as focused, which is the direction that
+    // stays quiet. The other default would post a banner for every command on a build
+    // where `is_focused` never answers, and an unwanted notification is not undone by the
+    // next one being correct.
+    let focused = crate::window::in_front(
+        app.webview_windows()
+            .values()
+            .map(|window| window.is_focused().ok()),
+    );
     if !crate::macos::notify::should_notify_long_command(block.duration_ms, focused, prefs) {
         return;
     }
@@ -1152,6 +1167,36 @@ fn notify_thread_end(
         category: None,
         id: None,
     });
+}
+
+/// Raise a program's notification as a banner, when the person switched that on.
+///
+/// The rule is [`crate::macos::notify::program::should_notify_program`] and the banner
+/// is [`crate::macos::notify::program::banner`]; this only gathers what they read. The
+/// map is locked across the decision and the record so that two notifications from one
+/// pane arriving together cannot both pass the ten-second check.
+fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &str, body: &str) {
+    use crate::macos::notify::{self, program};
+    if app.get_webview_window(MAIN_WINDOW).is_none() {
+        // No window means nothing a click could bring forward, and nothing to have been
+        // looking away from: `notify_long_command`'s reason.
+        return;
+    }
+    // Every window, as `notify_long_command` asks it: a program notifying from the
+    // quick terminal while it is being looked at is being looked at.
+    let focused = crate::window::in_front(
+        app.webview_windows()
+            .values()
+            .map(|window| window.is_focused().ok()),
+    );
+    let mut last = state.program_banners.lock();
+    let since = last.get(pane_id).map(|at| at.elapsed());
+    if !program::should_notify_program(state.notification_prefs(), focused, since) {
+        return;
+    }
+    last.insert(pane_id.clone(), std::time::Instant::now());
+    drop(last);
+    let _ = notify::post(&program::banner(pane_id.as_str(), title, body));
 }
 
 /// Persist finished Blocks and forward Block activity to the UI.
@@ -1346,9 +1391,14 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 title,
                 body,
             } => {
-                // Forwarded for the UI to show in its own notice rail. Not raised as a
-                // system notification: a process asking for one is not the same as the
-                // person wanting one, and OSC 777 can arrive from a remote host.
+                // Always forwarded for the UI to show in its own notice rail. Raised as a
+                // system notification only when the person turned on the switch for it:
+                // a process asking for one is not the same as the person wanting one, and
+                // the sequence can arrive from a remote host. `notify_program` decides.
+                //
+                // Noted for the menu bar extra first, because the emit below is one of the
+                // events it rebuilds on (spec 050).
+                crate::macos::menu_bar::note_program_notification(state, &pane_id, &title, &body);
                 let _ = app.emit(
                     "pane://notification",
                     serde_json::json!({
@@ -1357,6 +1407,11 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         "body": body,
                     }),
                 );
+                // Off the PTY pump, for `notify_long_command`'s reason: the prefs are a
+                // database read and `is_focused` waits on the main thread.
+                let state = state.clone();
+                let app = app.clone();
+                std::thread::spawn(move || notify_program(&state, &app, &pane_id, &title, &body));
             }
 
             BlockEvent::ClipboardRequested {
@@ -1668,6 +1723,19 @@ fn integration_payload_with(
                 "host": host,
             });
         }
+        // Flat like `reporting` above, and for the same reason: there is no nested
+        // environment here, because nothing took the prompt anywhere. What there is
+        // instead is which mark stopped arriving, which is the whole of what the
+        // renderer branches on — the two absences cost different things and are said
+        // in different sentences.
+        PaneIntegration::Partial { missing, host } => {
+            return serde_json::json!({
+                "paneId": pane_id.as_str(),
+                "state": "partial",
+                "missing": missing,
+                "host": host,
+            });
+        }
         PaneIntegration::Entered { env, command } => ("entered", env, command),
         PaneIntegration::Unreported { env, command } => ("unreported", env, command),
     };
@@ -1706,16 +1774,22 @@ fn integration_payload_with(
 /// write and only on success: a write that failed sent nothing, and a dispatch filed for
 /// it would be waiting to name whatever the user ran next.
 ///
-/// The cost on a keystroke is one comparison. `PendingOrigins::written_to_a_pane` returns
-/// before it takes its lock for anything that is not a whole command line with its own
-/// carriage return, which every keypress including Return itself is.
+/// `origin` is the dispatch these bytes are, as the gate's answer named it. Absent, as it is
+/// for a keystroke, the write is nobody's but the person's.
 #[tauri::command]
-pub fn pty_write(state: State<'_, Arc<AppState>>, pane_id: String, data: Vec<u8>) -> Result<()> {
+pub fn pty_write(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    data: Vec<u8>,
+    origin: Option<u64>,
+) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
     state
         .pane_write(&pane, &data)
         .map_err(|e| CommandError::new("pty_write", e))?;
-    state.origins.written_to_a_pane(pane.as_str(), &data);
+    if let Some(origin) = origin {
+        state.origins.written_to_a_pane(pane.as_str(), origin);
+    }
     Ok(())
 }
 
@@ -2022,6 +2096,30 @@ pub fn status_of(
     git.status(&repo).map(Some).map_err(CommandError::from)
 }
 
+/// Who git would attribute a commit in this directory to.
+///
+/// Confined the way [`git_status`]'s directory is, and by the same call: `path` is the one
+/// argument git itself does not bound, so a request naming somewhere outside the open
+/// project is refused here rather than answered about a repository that has nothing to do
+/// with the window. Absent `path` means the project root, which is what every caller asks
+/// for today.
+///
+/// Never an error for a directory with no identity in it: [`git_service::identity`] answers
+/// `None` for both fields, and the interface draws nothing rather than a name it invented.
+#[tauri::command]
+pub async fn git_identity(
+    state: State<'_, Arc<AppState>>,
+    path: Option<String>,
+) -> Result<git_service::Identity> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || {
+        let dir = confined_to_project(path, &root, &worktrees)?;
+        Ok(git_service::identity::identity(&dir))
+    })
+    .await
+}
+
 /// How many untracked files [`git_diff`] reads before it stops.
 ///
 /// One `git diff --no-index` subprocess per file, so this is a bound on spawns rather
@@ -2197,6 +2295,11 @@ pub struct ThreadClaim {
     pub runtime_name: String,
     /// RFC3339, when Tervin recorded the change.
     pub ts: String,
+    /// The key of the Task on this project's board whose Thread this is, if one is.
+    pub task_key: Option<String>,
+    /// The Role that Task holds now: its current assignment, not who made the change.
+    pub role_name: Option<String>,
+    pub role_colour: Option<String>,
 }
 
 /// Who changed one file, and who else did.
@@ -2244,6 +2347,7 @@ pub async fn review_attribution(
     root: Option<String>,
 ) -> Result<Vec<PathAttribution>> {
     let store = state.store.clone();
+    let board = state.work.clone();
     let git = state.git.clone();
     let project = state.project_root();
     let worktrees = state.worktree_roots();
@@ -2261,7 +2365,68 @@ pub async fn review_attribution(
         let rows = store
             .file_attributions(ATTRIBUTION_EVENTS)
             .map_err(CommandError::from)?;
-        Ok(attribute_paths(&repo, rows, &names))
+        let mut claims = attribute_paths(&repo, rows, &names);
+        let key = crate::work::project_key(&project);
+        let tasks = board
+            .tasks(&tervin_work::TaskFilter {
+                project_root: Some(key.clone()),
+                include_archived: true,
+                ..Default::default()
+            })
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        let roles = board
+            .roles(&key)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        name_claims_by_task(&mut claims, &tasks, &roles);
+        Ok(claims)
+    })
+    .await
+}
+
+/// Each claim's Task key and that Task's current Role, through the Task whose Thread made
+/// the claim (spec 013 FR-003). A Thread no Task launched keeps all three absent.
+pub fn name_claims_by_task(
+    claims: &mut [PathAttribution],
+    tasks: &[tervin_work::Task],
+    roles: &[tervin_work::Role],
+) {
+    for claim in claims
+        .iter_mut()
+        .flat_map(|c| std::iter::once(&mut c.author).chain(c.also.iter_mut()))
+    {
+        let Some(task) = tasks
+            .iter()
+            .find(|t| t.thread_id.as_ref().map(|id| id.as_str()) == Some(claim.thread_id.as_str()))
+        else {
+            continue;
+        };
+        claim.task_key = Some(task.key.clone());
+        if let Some(role) = task
+            .role_id
+            .as_ref()
+            .and_then(|id| roles.iter().find(|r| &r.id == id))
+        {
+            claim.role_name = Some(role.name.clone());
+            claim.role_colour = Some(role.colour.clone());
+        }
+    }
+}
+
+/// The code map, one source on a press (spec 053; `crate::code_map` says what each arm
+/// reads and runs). It takes no path: the project is the host's, as [`crate::work`]'s
+/// `role_list` takes it, so the webview cannot point it at another tree, and the answer
+/// names the root it read so the window can drop one for a project it has since left.
+/// Defined here rather than in `code_map.rs` because `generate_handler!` registers this
+/// module's and `work.rs`'s commands, and a third module of commands is a decision
+/// `ipc.registered.test.ts` asks to be made out loud; this one needed none.
+#[tauri::command]
+pub async fn code_map_read(
+    state: State<'_, Arc<AppState>>,
+    source: crate::code_map::CodeMapSource,
+) -> Result<crate::code_map::CodeMap> {
+    let root = state.project_root();
+    blocking(move || {
+        crate::code_map::read(source, &root).map_err(|e| CommandError::new("code_map", e))
     })
     .await
 }
@@ -2324,6 +2489,9 @@ pub fn attribute_paths(
             thread_id: row.thread_id,
             runtime_id: row.runtime_id,
             ts: row.ts,
+            task_key: None,
+            role_name: None,
+            role_colour: None,
         });
     }
 
@@ -2372,6 +2540,234 @@ pub fn rules_list(state: State<'_, Arc<AppState>>) -> Vec<rules_engine::PolicyRu
     state.rules.rules()
 }
 
+/// What the window sends to add a rule (spec 006).
+///
+/// Never an id or a source: the host assigns both, and `deny_unknown_fields` refuses a
+/// draft that carries either rather than ignoring it, so a window cannot mark its own
+/// rule built in or reuse another rule's id.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleDraft {
+    pub name: String,
+    pub pattern: rules_engine::Pattern,
+    pub effect: rules_engine::Effect,
+    /// Shown when the rule decides; the engine's "Matched rule “name”." when absent.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Why `rule` is not one the window may put in force, or `None`.
+///
+/// **Deny only.** A deny rule decides before grants and holds nothing, so it can neither
+/// answer for a person nor seed a standing grant. An ask rule can do the second (spec 006,
+/// review round 1: a Workspace approval of a line only the rule held outlives the rule as
+/// a grant), and an allow rule answers before the classifier; neither is added here.
+pub fn rule_refusal(rule: &rules_engine::PolicyRule) -> Option<CommandError> {
+    if rule.name.trim().is_empty() {
+        return Some(CommandError::new("rule_name", "A rule needs a name."));
+    }
+    if rule.pattern.text().trim().is_empty() {
+        return Some(CommandError::new("rule_pattern", "A rule needs a pattern."));
+    }
+    if let rules_engine::Pattern::Program { program } = &rule.pattern {
+        if program.contains(char::is_whitespace) {
+            return Some(CommandError::new(
+                "rule_pattern",
+                "A program is one word, such as rm. To deny a command with its options, choose \
+                 Starts with.",
+            ));
+        }
+    }
+    if let Some(error) = rule.pattern.regex_error() {
+        return Some(CommandError::new(
+            "rule_regex",
+            format!("The pattern is not a regular expression this engine can read: {error}"),
+        ));
+    }
+    if rule.effect != rules_engine::Effect::Deny {
+        return Some(CommandError::new(
+            "deny_only",
+            "Rules added here deny. A rule that asks or allows can change what is let \
+             through without asking, so this build does not add one from the window.",
+        ));
+    }
+    None
+}
+
+/// The rule a draft becomes, or why it does not.
+pub fn rule_from_draft(
+    draft: RuleDraft,
+) -> std::result::Result<rules_engine::PolicyRule, CommandError> {
+    let mut pattern = draft.pattern;
+    if let rules_engine::Pattern::Program { program } = &mut pattern {
+        // What a rule is matched against is the program's name, so `/bin/rm` denies `rm`.
+        *program = program
+            .trim()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+    }
+    let mut rule = rules_engine::PolicyRule::new(draft.name.trim(), pattern, draft.effect);
+    if let Some(reason) = draft.reason.filter(|r| !r.trim().is_empty()) {
+        rule.reason = reason.trim().to_string();
+    }
+    match rule_refusal(&rule) {
+        Some(refusal) => Err(refusal),
+        None => Ok(rule),
+    }
+}
+
+/// One change to a rule as the store takes it: the row it is kept in, and the audit row saying
+/// what the rule matches and does, with the rule itself as JSON.
+fn rule_change(
+    rule: &rules_engine::PolicyRule,
+    key: String,
+    value: Option<String>,
+    phase: &'static str,
+) -> std::result::Result<block_engine::RecordedSetting, CommandError> {
+    Ok(block_engine::RecordedSetting {
+        key,
+        value,
+        action: match rule.pattern.text() {
+            "" => rule.name.clone(),
+            text => text.to_string(),
+        },
+        phase,
+        decision: match rule.effect {
+            rules_engine::Effect::Deny => "deny",
+            _ => "ask",
+        },
+        detail: serde_json::to_string(rule)?,
+    })
+}
+
+/// The body of [`rules_add`]: validated, saved with its audit row, and only then in force
+/// (`RulesEngine::edit_rules`). A failed write refuses the change with the store's error, and
+/// nothing is saved, recorded or in force.
+pub fn add_user_rule(
+    state: &AppState,
+    draft: RuleDraft,
+) -> std::result::Result<rules_engine::PolicyRule, CommandError> {
+    let rule = rule_from_draft(draft)?;
+    state.rules.edit_rules(|set| {
+        state.store.record_settings(&[rule_change(
+            &rule,
+            format!("{}{}", crate::state::USER_RULE_PREFIX, rule.id),
+            Some(serde_json::to_string(&rule)?),
+            "rule_added",
+        )?])?;
+        set.push(rule.clone());
+        Ok::<_, CommandError>(())
+    })?;
+    Ok(rule)
+}
+
+/// The body of [`rules_remove`]: `false` for an id this Tervin does not hold, with nothing
+/// written; refused for a built-in rule; otherwise recorded, and only then out of force.
+pub fn remove_user_rule(state: &AppState, id: &str) -> std::result::Result<bool, CommandError> {
+    let Some(rule) = state.rules.rules().into_iter().find(|r| r.id == id) else {
+        return Ok(false);
+    };
+    if rule.source != rules_engine::RuleSource::User {
+        return Err(CommandError::new(
+            "built_in_rule",
+            "This rule ships with Tervin and cannot be removed.",
+        ));
+    }
+    confirm_loosening(
+        state,
+        &format!("remove the rule “{}”", first_line(&rule.name)),
+    )?;
+    state.rules.edit_rules(|set| {
+        let Some(i) = set.iter().position(|r| r.id == id) else {
+            return Ok(false);
+        };
+        state.store.record_settings(&[rule_change(
+            &set[i],
+            format!("{}{id}", crate::state::USER_RULE_PREFIX),
+            None,
+            "rule_removed",
+        )?])?;
+        set.remove(i);
+        Ok(true)
+    })
+}
+
+/// The body of [`rules_switch`]: every one of `ids` switched, or none. Refused for a rule that
+/// is not a built-in one that asks: what always blocks stays on (spec 006 T028).
+pub fn switch_built_in_rules(
+    state: &AppState,
+    ids: &[String],
+    on: bool,
+) -> std::result::Result<(), CommandError> {
+    let switch = |set: &mut Vec<rules_engine::PolicyRule>| {
+        let mut changes = Vec::new();
+        for id in ids {
+            let Some(rule) = set.iter_mut().find(|r| r.id == *id && r.can_be_switched()) else {
+                return Err(CommandError::new(
+                    "not_switchable",
+                    "Only a built-in rule that asks can be switched off or on. Nothing was changed.",
+                ));
+            };
+            // Written even where it is already so here: another Tervin may have stored otherwise.
+            rule.enabled = on;
+            changes.push(rule_change(
+                rule,
+                format!("{}{id}", crate::state::RULE_SWITCH_PREFIX),
+                Some(if on { "on" } else { "off" }.to_string()),
+                if on {
+                    "rule_switched_on"
+                } else {
+                    "rule_switched_off"
+                },
+            )?);
+        }
+        Ok(changes)
+    };
+    // Put to a copy first, so nobody is asked for a fingerprint over a refusal.
+    switch(&mut state.rules.rules())?;
+    if !on {
+        confirm_loosening(state, "switch off a built-in rule")?;
+    }
+    state.rules.edit_rules(|set| {
+        let changes = switch(set)?;
+        state.store.record_settings(&changes)?;
+        Ok(())
+    })
+}
+
+/// Where a person asked for a fingerprint before a risky approval, ask for one before Tervin's
+/// rules hold less back: switching off the rule would otherwise be the way round the approval.
+fn confirm_loosening(state: &AppState, what: &str) -> std::result::Result<(), CommandError> {
+    use crate::macos::touch_id::{self, Requirement, Verdict};
+
+    let why = match touch_id_requirement(state) {
+        Requirement::Off => return Ok(()),
+        Requirement::Unreadable(why) => why,
+        Requirement::On => match touch_id::sensor().confirm(what) {
+            Verdict::Confirmed => return Ok(()),
+            Verdict::Refused(why) | Verdict::Unavailable(why) => why,
+        },
+    };
+    Err(CommandError::new(
+        "unconfirmed",
+        format!("This was not confirmed, so nothing was changed. {why}"),
+    ))
+}
+
+/// Refuses a change that loosens the rules from anywhere but the main window. What calls a
+/// command is a page Tervin ships, and the quick terminal's has no rules on it.
+fn from_the_main_window(window: &tauri::Window) -> Result<()> {
+    if window.label() == crate::window::MAIN_WINDOW {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "not_the_main_window",
+        "Rules are changed in Settings, in Tervin's main window.",
+    ))
+}
+
 #[tauri::command]
 pub fn rules_pending(state: State<'_, Arc<AppState>>) -> Vec<ApprovalRequest> {
     state.rules.pending_requests()
@@ -2386,6 +2782,9 @@ pub struct EvaluationResult {
     pub decision: Decision,
     /// Set when an alias changed what will actually run.
     pub expansion: Option<shell_integration::Expansion>,
+    /// The dispatch this allowed, for the write that carries it out to name. See
+    /// [`crate::origin`].
+    pub origin: Option<u64>,
 }
 
 /// Who is putting a command to Tervin Rules, and whether Tervin will submit it.
@@ -2409,13 +2808,12 @@ pub enum Asker<'a> {
     /// A person pressed a control, and nothing Tervin writes to a pane follows from the
     /// answer.
     ///
-    /// The command palette's zellij rows are the whole of this today: an allow there ends
-    /// in an argv sent to a session's socket, which forms no Block and so writes no ledger
-    /// row for a decision to be attached to. Nothing is recorded, and the cost of that is
-    /// stated where it is paid — `store.ts`'s `runZellijVerb` and
-    /// `tests::zellij_gate::an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit`.
-    /// What *is* recorded is a decision somebody took: [`resolve_request`] writes that row
-    /// when a held request is answered.
+    /// The seam a direct-actuator surface reuses: an allow there ends in an argv the host
+    /// sends somewhere that forms no Block, and so writes no ledger row for a decision to
+    /// be attached to. Nothing in the shipped product takes this arm today, and a surface
+    /// that starts to owes the reader that cost where it is paid. What *is* recorded is a
+    /// decision somebody took: [`resolve_request`] writes that row when a held request is
+    /// answered.
     Person,
     /// A `.tervin/` workflow or notebook step, which `lib/steprunner.ts` submits itself.
     ///
@@ -2456,23 +2854,30 @@ pub async fn rules_evaluate(
     // inside — the `InsideWorktree` reach simply does not arise here, which is honest
     // rather than incomplete.
     let ground = state.ground_for(None, &cwd);
-    // Absent reads as false, which is the arm that records nothing. A caller that forgot
-    // the flag under-claims its gate; one that could not be reached at all would be worse.
-    let asker = match (trigger.as_deref(), sequence.unwrap_or(false)) {
-        (Some(name), _) => Asker::Trigger(name),
-        (None, true) => Asker::Step,
-        (None, false) => Asker::Person,
-    };
-    Ok(evaluate_action(
-        &state.rules,
-        &state.store,
-        &state.origins,
-        &crate::aliases_snapshot(),
-        &command,
-        &cwd,
-        asker,
-        ground,
-    ))
+    let app = state.inner().clone();
+    // Its audit rows can wait seconds for another process's lock on the database, and a
+    // Tokio worker kept waiting is one that cannot carry a denial to an agent (#442).
+    blocking(move || {
+        // Absent reads as false, which is the arm that records nothing. A caller that
+        // forgot the flag under-claims its gate; one that could not be reached at all
+        // would be worse.
+        let asker = match (trigger.as_deref(), sequence.unwrap_or(false)) {
+            (Some(name), _) => Asker::Trigger(name),
+            (None, true) => Asker::Step,
+            (None, false) => Asker::Person,
+        };
+        Ok(evaluate_action(
+            &app.rules,
+            &app.store,
+            &app.origins,
+            &crate::aliases_snapshot(),
+            &command,
+            &cwd,
+            asker,
+            ground,
+        ))
+    })
+    .await
 }
 
 /// The body of [`rules_evaluate`], with the four things it reads passed in.
@@ -2512,6 +2917,8 @@ pub fn evaluate_action(
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
     let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
+    let mut origin = None;
+
     // Written for the two askers whose allow Tervin acts on by writing bytes into a pane,
     // and the asymmetry with the third is the point rather than an omission.
     //
@@ -2522,8 +2929,8 @@ pub fn evaluate_action(
     // asked about this* — beside a command Tervin had held and enforceably allowed. An
     // under-claim is still a false sentence in the one table this product asks to be
     // believed about. `Asker::Person` writes nothing because nothing follows from its
-    // allow that anybody could later be misled about; `crates/session-manager/src/zellij.rs`
-    // is where that cost is stated.
+    // allow that anybody could later be misled about; the variant's own doc comment is
+    // where that cost is stated.
     //
     // The same two rows `TervinArbiter` writes for an agent, and in the same words.
     //
@@ -2598,27 +3005,30 @@ pub fn evaluate_action(
         // nothing for every aliased command.
         if matches!(decision, Decision::Allow { .. }) {
             let at = tervin_core::now();
-            match asker {
+            origin = match asker {
                 // The name is what makes the ledger's *Who* column say something other
                 // than `human` about work nobody was present for.
                 Asker::Trigger(name) => {
-                    origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), at)
+                    Some(origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), at))
                 }
                 // A step is the user and stays the user. The origin it leaves names
                 // `Actor::Human`, which is the value the ledger reaches for a Block
                 // nothing claimed — so this settles the gate and cannot move the name.
-                Asker::Step => origins.gated_for_a_step(command, cwd, recorded.as_deref(), at),
+                Asker::Step => {
+                    Some(origins.gated_for_a_step(command, cwd, recorded.as_deref(), at))
+                }
                 // Nothing was recorded for a person, so nothing reaches here. Spelled out
                 // rather than caught by a wildcard, because a fourth asker added above
                 // has to answer this question too.
-                Asker::Person => {}
-            }
+                Asker::Person => None,
+            };
         }
     }
 
     EvaluationResult {
         decision,
         expansion: expansion.changed().then_some(expansion),
+        origin,
     }
 }
 
@@ -2642,7 +3052,7 @@ pub struct CommandInspection {
     /// declines to emulate. Each sentence names a thing that was not taken into
     /// account, because an empty alias table means either "you have no aliases" or
     /// "Tervin could not read them", and the second one makes every tier here a tier
-    /// for a line that may not be the one that runs. `SettingsPanel` draws the same
+    /// for a line that may not be the one that runs. Settings draws the same
     /// distinction for agent accounts; a strip that classifies `deploy` as typed while
     /// the shell would have expanded it is the same omission with a worse consequence.
     pub caveats: Vec<String>,
@@ -2691,7 +3101,9 @@ pub fn command_inspect(
         .filter(|c| !c.is_empty())
         .unwrap_or_else(|| state.project_root().display().to_string());
 
-    inspect_line(&line, &cwd, &crate::aliases_snapshot())
+    // Spec 054, FR-028: nothing records a pane's environment, so the strip reads no
+    // repository and passes no execution evidence in 054.
+    inspect_line(&line, &cwd, &crate::aliases_snapshot(), None)
 }
 
 /// The body of [`command_inspect`], with the two things it reads passed in.
@@ -2699,7 +3111,17 @@ pub fn command_inspect(
 /// Separated so the claim that matters here can be tested without a window: the
 /// aliases are a process-wide snapshot and the project root lives in `AppState`, and
 /// neither is what these assertions are about.
-pub fn inspect_line(line: &str, cwd: &str, aliases: &ShellAliases) -> CommandInspection {
+///
+/// `execution` is where the line will run, as a caller observed it (spec 054, FR-028):
+/// with it, the rules engine may read the repository there for `git checkout <name>`.
+/// Every caller passes `None` in 054, because nothing records a pane's environment yet;
+/// recording it is a change to the shell-integration hooks with its own plan and review.
+pub fn inspect_line(
+    line: &str,
+    cwd: &str,
+    aliases: &ShellAliases,
+    execution: Option<&rules_engine::Execution>,
+) -> CommandInspection {
     let expansion = aliases.expand_command_line(line);
     let effective = if expansion.changed() {
         expansion.expanded.as_str()
@@ -2707,7 +3129,10 @@ pub fn inspect_line(line: &str, cwd: &str, aliases: &ShellAliases) -> CommandIns
         line
     };
 
-    let mut parse = rules_engine::inspect(effective, cwd);
+    let mut parse = match execution {
+        Some(context) => rules_engine::inspect_in(effective, context),
+        None => rules_engine::inspect(effective, cwd),
+    };
 
     // A shell function is not an alias and does not expand: its body is code inside the
     // user's shell, which Tervin cannot read. The classifier meets an unknown program
@@ -2840,7 +3265,7 @@ pub async fn rules_resolve(
     outcome: ApprovalOutcome,
 ) -> Result<serde_json::Value> {
     let app = state.inner().clone();
-    blocking(move || Ok(resolve_request(&app, &request_id, outcome))).await
+    blocking(move || Ok(resolve_request(&app, &request_id, outcome, "user"))).await
 }
 
 /// The body of [`rules_resolve`], reachable without a webview.
@@ -2854,10 +3279,10 @@ pub async fn rules_resolve(
 /// places that could drift on what a denial means. There is one path and every surface
 /// runs it.
 ///
-/// The two `append_audit` calls stay inside this function rather than moving up to the
-/// caller, and that placement is the point: they are the whole of what makes a decision
-/// reviewable afterwards, and a caller that had to remember to write them is a caller
-/// that can forget. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
+/// Both rows are queued inside this function rather than by the caller, and that placement
+/// is the point: they are the whole of what makes a decision reviewable afterwards, and a
+/// caller that had to remember to write them is a caller that can forget. It returns once
+/// they have been attempted. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
 /// not been decided on yet, and an id the engine is not holding is a surface answering
 /// late, not a decision.
 ///
@@ -2865,12 +3290,18 @@ pub async fn rules_resolve(
 /// argument: [`confirm_high_risk`] runs here rather than in the sheet, so the banner and
 /// the menu bar extra cannot be two ways around it.
 ///
+/// `actor` is who the two audit rows say decided: `"user"` from every surface in this
+/// window, and the `external tool “<name>”` frame from the control socket (spec 030), whose
+/// name is the caller's own claim. Written into the rows and nowhere else, so who answered
+/// cannot change what the answer does.
+///
 /// Returns what the renderer reads: the outcome as a word, and the command to run when
 /// the decision produced one.
 pub fn resolve_request(
     state: &Arc<AppState>,
     request_id: &str,
     outcome: ApprovalOutcome,
+    actor: &str,
 ) -> serde_json::Value {
     let id = tervin_core::RequestId::from_external(request_id);
 
@@ -2882,6 +3313,15 @@ pub fn resolve_request(
     // `None` is a request the engine is not holding, which the arm below already answers
     // as `unknown`: there is nothing to gate and nothing to run.
     if let Some(request) = pending_request(state, &id) {
+        // An answer a once-only request does not take is refused before anyone is asked
+        // for a fingerprint: confirming an answer that cannot be put through would ask
+        // for a touch and then say no anyway. `resolve` checks again under its lock,
+        // which is the check that holds.
+        if request.once_only {
+            if let Some(reason) = rules_engine::once_only_refusal(&outcome) {
+                return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
+            }
+        }
         if let Some(refusal) = confirm_high_risk(state, &request, &outcome) {
             return refusal;
         }
@@ -2895,49 +3335,61 @@ pub fn resolve_request(
             command,
             scope,
         } => {
-            let _ = state.store.append_audit(
-                request.thread_id.as_ref(),
-                "user",
-                &request.action,
-                "decided",
-                Some("approved"),
-                Some("tervin"),
-                Some(scope.label()),
-                serde_json::to_string(&request.risk).ok().as_deref(),
-                None,
-            );
-            // Wake the agent, if one is blocked on this. Inside the same match arm as
-            // the audit row rather than after the `match`, so the answer an agent is
-            // given and the answer the log records are decided in one place and cannot
-            // come apart — `ReEvaluate` and `Unknown` deliberately wake nothing, because
-            // neither is a decision about the action that was asked about.
-            state.holds.release(&id, crate::state::HeldAnswer::Approved);
+            let row = AuditRecord {
+                scope: Some(scope.label().to_string()),
+                risk: serde_json::to_string(&request.risk).ok(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("approved"),
+                )
+            };
+            let holds = Arc::clone(&state.holds);
+            // Wake the agent, if one is blocked on this, and in the job that writes the
+            // row: an approval waits for its row to be attempted (the owner's rule of
+            // 2026-12-10), so nothing may run on one Tervin has not tried to record.
+            let recorded = state.recorder.start(move |rows| {
+                rows.audit(row);
+                holds.release(&id, crate::state::HeldAnswer::Approved);
+            });
+            recorded.wait();
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
-            let _ = state.store.append_audit(
-                request.thread_id.as_ref(),
-                "user",
-                &request.action,
-                "decided",
-                Some("denied"),
-                Some("tervin"),
-                None,
-                None,
-                Some(reason),
-            );
+            let row = AuditRecord {
+                detail: Some(reason.clone()),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("denied"),
+                )
+            };
+            let recorded = state.recorder.start(move |rows| rows.audit(row));
+            // Woken without waiting for that. A denial may reach the agent before it is
+            // recorded, and the row could outlast its hook, which would then let the tool
+            // run.
             state.holds.release(
                 &id,
                 crate::state::HeldAnswer::Denied {
                     reason: reason.clone(),
                 },
             );
+            recorded.wait();
             ("denied", None)
         }
         rules_engine::ResolveResult::ReEvaluate { command, .. } => {
             ("re_evaluate", Some(command.clone()))
         }
         rules_engine::ResolveResult::Unknown => ("unknown", None),
+        // Not a decision, like `unconfirmed`: no audit row, nobody woken, and the request
+        // is still pending for an answer it does take.
+        rules_engine::ResolveResult::Refused { reason } => {
+            return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
+        }
     };
 
     serde_json::json!({ "result": kind, "command": command })
@@ -2956,6 +3408,11 @@ pub fn resolve_request(
 /// which is what lets a word be added here without a build of the workspace that predates
 /// it recording a guess.
 pub const UNCONFIRMED: &str = "unconfirmed";
+
+/// What [`resolve_request`] answers when the answer was one a `once_only` request does
+/// not take: a wider scope, an edit or a rule. Wire vocabulary beside [`UNCONFIRMED`],
+/// and like it the absence of a decision: the request is still pending.
+pub const ONCE_ONLY: &str = "once_only";
 
 /// What [`resolve_request`] answers when nothing could be asked at all.
 ///
@@ -2988,17 +3445,15 @@ fn confirm_high_risk(
     request: &ApprovalRequest,
     outcome: &ApprovalOutcome,
 ) -> Option<serde_json::Value> {
-    use crate::macos::touch_id::{self, Gate, Requirement, Verdict};
+    use crate::macos::touch_id::{self, Gate, Verdict};
 
-    let requirement = match state.store.kv_get(touch_id::SETTING_KEY) {
-        Ok(stored) => touch_id::requirement(stored.as_deref()),
-        // Deliberately not folded into "absent means off". A missing row is the user not
-        // having asked for this; a table that will not answer is Tervin not knowing what
-        // it promised, and only one of the two is safe to read as "no gate here".
-        Err(e) => Requirement::Unreadable(e.to_string()),
-    };
+    // `touch_id::gate` never asks for a denial, and reading the setting to find that out
+    // could hold one up behind whoever has the database.
+    if matches!(outcome, ApprovalOutcome::Deny { .. }) {
+        return None;
+    }
 
-    match touch_id::gate(&requirement, request, outcome) {
+    match touch_id::gate(&touch_id_requirement(state), request, outcome) {
         Gate::Proceed => None,
         Gate::Refuse(why) => Some(not_confirmed(UNAVAILABLE, why)),
         Gate::Confirm(reason) => match touch_id::sensor().confirm(&reason) {
@@ -3012,6 +3467,19 @@ fn confirm_high_risk(
                 format!("{why} Nothing has run and the request is still waiting in Tervin."),
             )),
         },
+    }
+}
+
+/// Whether a person asked to be asked for a fingerprint.
+fn touch_id_requirement(state: &AppState) -> crate::macos::touch_id::Requirement {
+    use crate::macos::touch_id::{self, Requirement};
+
+    match state.store.kv_get(touch_id::SETTING_KEY) {
+        Ok(stored) => touch_id::requirement(stored.as_deref()),
+        // Deliberately not folded into "absent means off". A missing row is the user not
+        // having asked for this; a table that will not answer is Tervin not knowing what
+        // it promised, and only one of the two is safe to read as "no gate here".
+        Err(e) => Requirement::Unreadable(e.to_string()),
     }
 }
 
@@ -3062,6 +3530,12 @@ pub fn pending_request(
 /// `unknown` — a question that has been answered still being asked.
 pub const APPROVAL_RESOLVED_EVENT: &str = "rules://resolved";
 
+/// Emitted when a program's banner was clicked: `{ paneId }`, the backend pane id.
+///
+/// An event rather than a command, because the click arrives in the host and the
+/// webview only has to act on it; it gives the webview no new way to ask for anything.
+pub const PANE_FOCUS_REQUEST_EVENT: &str = "pane://focus-request";
+
 /// What a banner's button did.
 ///
 /// Returned rather than acted on, because two of the three outcomes are not this
@@ -3075,6 +3549,9 @@ pub enum BannerAnswer {
     /// Show the request in Tervin. Nothing was decided and the request is still
     /// pending.
     Foreground,
+    /// A program's banner was clicked: bring Tervin forward and put the keyboard in the
+    /// pane it came from. Carries that pane's backend id.
+    FocusPane(String),
     /// Nothing happened, and why. The sentence is the user-facing one.
     Ignored(&'static str),
 }
@@ -3116,6 +3593,13 @@ pub fn answer_from_banner(
     if response.category != approval::CATEGORY_GATE
         && response.category != approval::CATEGORY_OBSERVED
     {
+        // A program's banner names its pane in its id, and a click goes there. It has no
+        // category and so no buttons, so any response to it is that click.
+        if let Some(pane) =
+            crate::macos::notify::program::pane_from_notification_id(&response.notification)
+        {
+            return BannerAnswer::FocusPane(pane.to_string());
+        }
         // A finished Thread or a long command. Tapping one has always brought Tervin
         // forward and still does; there is nothing else it could mean.
         return BannerAnswer::Foreground;
@@ -3132,7 +3616,7 @@ pub fn answer_from_banner(
                      left to decide.",
                 );
             }
-            let answer = resolve_request(state, response.notification.as_str(), outcome);
+            let answer = resolve_request(state, response.notification.as_str(), outcome, "user");
             // A decision the sensor did not confirm is not a decision, and the banner is
             // one of the two surfaces where saying so matters most: the window may not
             // even be on screen, so without a sentence the press would look like a
@@ -3153,6 +3637,11 @@ pub fn answer_from_banner(
 pub const NOT_CONFIRMED_NOTICE: &str =
     "Touch ID did not confirm that, so nothing was decided. The action has not run and \
      the request is still waiting in Tervin.";
+
+/// What [`ONCE_ONLY`] is told to somebody who answered outside the window.
+pub const ONCE_ONLY_NOTICE: &str =
+    "That request can only be approved once or denied, so nothing was decided. It is \
+     still waiting in Tervin.";
 
 /// What [`UNAVAILABLE`] is told to the same person.
 ///
@@ -3175,18 +3664,45 @@ pub fn not_decided(answer: &serde_json::Value) -> Option<&'static str> {
     match answer["result"].as_str() {
         Some(UNCONFIRMED) => Some(NOT_CONFIRMED_NOTICE),
         Some(UNAVAILABLE) => Some(COULD_NOT_ASK_NOTICE),
+        Some(ONCE_ONLY) => Some(ONCE_ONLY_NOTICE),
         _ => None,
     }
 }
 
+/// Add a deny rule from Settings (spec 006). See [`add_user_rule`].
 #[tauri::command]
-pub fn rules_add(state: State<'_, Arc<AppState>>, rule: rules_engine::PolicyRule) {
-    state.rules.add_rule(rule);
+pub async fn rules_add(
+    state: State<'_, Arc<AppState>>,
+    draft: RuleDraft,
+) -> Result<rules_engine::PolicyRule> {
+    let state = state.inner().clone();
+    blocking(move || add_user_rule(&state, draft)).await
 }
 
+/// Remove a rule the person added (spec 006). See [`remove_user_rule`].
 #[tauri::command]
-pub fn rules_remove(state: State<'_, Arc<AppState>>, id: String) -> bool {
-    state.rules.remove_rule(&id)
+pub async fn rules_remove(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<bool> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || remove_user_rule(&state, &id)).await
+}
+
+/// Switch built-in rules that ask off or on, from Settings (spec 006 T028, T030). See
+/// [`switch_built_in_rules`].
+#[tauri::command]
+pub async fn rules_switch(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    ids: Vec<String>,
+    on: bool,
+) -> Result<()> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || switch_built_in_rules(&state, &ids, on)).await
 }
 
 #[tauri::command]
@@ -3201,6 +3717,15 @@ pub async fn audit_recent(
             .map_err(CommandError::from)
     })
     .await
+}
+
+/// The permission decisions [`audit_recent`] should list and SQLite would not take (#441).
+///
+/// Its own command because whatever kept them out may keep the log from being read, and
+/// because where one belongs among the rows that were written is not known.
+#[tauri::command]
+pub fn audit_unrecorded(state: State<'_, Arc<AppState>>) -> Vec<block_engine::AuditRecord> {
+    state.recorder.rows().unrecorded()
 }
 
 // ============================================================ agents
@@ -3220,10 +3745,9 @@ pub struct AgentsOverview {
     pub default_profile: Option<String>,
     /// What each runtime accepts at launch, keyed by runtime id.
     ///
-    /// Carried here rather than with discovery because the composer draws these
-    /// controls before anything has been probed, and a control that only appears
-    /// once a subprocess finishes is one the user will not find. It is also free:
-    /// every adapter declares this statically.
+    /// Static choices reach the composer before discovery. Adapters with observed
+    /// catalogues fill their caches during discovery, after which the window reads
+    /// this overview again. Reading choices here never launches a probe.
     pub launch_options: std::collections::BTreeMap<String, agent_runtime::LaunchOptions>,
     /// What each runtime is, keyed by runtime id, from the adapter's own declaration.
     ///
@@ -3239,6 +3763,18 @@ pub struct AgentsOverview {
     /// costs a subprocess per adapter and may never arrive, and a marker that appears a
     /// second after the picker opens is one the reader has already decided without.
     pub tiers: std::collections::BTreeMap<String, tervin_core::Tier>,
+    /// Whether each runtime can be told a model, keyed by runtime id: the adapter's own
+    /// declaration, as `tiers` is, and never an observation.
+    ///
+    /// Here and not with discovery for the reason `tiers` is: the default-agent chip and
+    /// the composer decide whether to draw a model before any probe has run, and a runtime
+    /// that declared it cannot be told one must not have one drawn for it in the meantime.
+    /// A configured Claude profile before any Thread reads `Supported` here because the
+    /// adapter says it can take a model, not because a launch showed it.
+    pub model_selection: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
+    /// start one (#434).
+    pub agent_programs: Vec<String>,
     /// Where the files the UI mentions actually are.
     ///
     /// Resolved rather than written into the interface, because the location differs by
@@ -3256,12 +3792,42 @@ pub struct AgentsDiscovery {
     pub import_candidates: Vec<ImportCandidate>,
 }
 
+/// Whether each runtime can be told a model, keyed by runtime id.
+///
+/// A copy of each adapter's own declaration and never an observation: nothing is
+/// spawned, and no level here may differ from `capabilities().model_selection`.
+pub fn model_selection_by_runtime(
+    adapters: &[Arc<dyn agent_runtime::AgentRuntime>],
+) -> std::collections::BTreeMap<String, tervin_core::CapabilityLevel> {
+    adapters
+        .iter()
+        .map(|a| (a.runtime_id().to_string(), a.capabilities().model_selection))
+        .collect()
+}
+
+/// Every agent program Tervin ships an integration for, and every one a profile names.
+///
+/// What the file says now as well as what was loaded, which can be older than it. A file that
+/// cannot be read adds nothing: an agent only it names is not told from another program.
+fn agent_programs_for_restore(profiles: &[AgentProfile], file: &Path) -> Vec<String> {
+    let on_disk = ProfileConfig::read(file).map_or_else(|_| Vec::new(), |config| config.profiles);
+    let own = profiles
+        .iter()
+        .chain(&on_disk)
+        .filter_map(|profile| Path::new(&profile.binary).file_name())
+        .map(|name| name.to_string_lossy().into_owned());
+    agent_runtime::agent_programs()
+        .into_iter()
+        .chain(own)
+        .collect()
+}
+
 /// The user's own configuration. Cheap, local, and cannot fail on a missing binary.
 #[tauri::command]
 pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOverview> {
     let profiles = state.profiles.read().clone();
-    // Static declarations, so this stays a lock and a map with nothing spawned. One
-    // snapshot for both, because two would be two answers about one registry.
+    // Declarations and cached catalogues keep this a lock and a map with nothing
+    // spawned. One snapshot for both avoids two answers about one registry.
     let adapters = state.agents.read().snapshot();
     let launch_options = adapters
         .iter()
@@ -3271,25 +3837,48 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         .iter()
         .map(|a| (a.runtime_id().to_string(), a.capabilities().tier))
         .collect();
+    let model_selection = model_selection_by_runtime(&adapters);
 
     Ok(AgentsOverview {
+        agent_programs: agent_programs_for_restore(&profiles.profiles, &ProfileConfig::path()),
         default_profile: profiles.default_profile,
         profiles: profiles.profiles,
         launch_options,
         tiers,
+        model_selection,
         profiles_path: tervin_core::paths::abbreviate(&ProfileConfig::path()),
         mcp_path: tervin_core::paths::abbreviate(&agent_runtime::McpConfig::path()),
     })
 }
 
+/// Read one runtime's model catalogue on a person's press (spec 003 FR-005).
+///
+/// For a runtime whose discovery does not read its models because reading them starts
+/// its host: Muse's starts `muse serve --provider echo`. Every other runtime refuses in
+/// its own words. Nothing is returned: the window re-reads `agents_overview`, which reads
+/// the catalogue as it reads every other cached one.
+#[tauri::command]
+pub async fn runtime_read_models(
+    state: State<'_, Arc<AppState>>,
+    runtime_id: String,
+) -> Result<()> {
+    let runtime = state.agents.read().get(&runtime_id).ok_or_else(|| {
+        CommandError::new(
+            "runtime_read_models",
+            format!("No runtime `{runtime_id}` is registered."),
+        )
+    })?;
+    runtime
+        .read_models()
+        .await
+        .map_err(|e| CommandError::new("runtime_read_models", e))
+}
+
 /// Probe every adapter and every generic agent.
 ///
-/// Shared by [`agents_discovery`] and [`onboarding_survey`] rather than written twice:
-/// they ask the same question of the machine, and two copies of the loop would be two
-/// answers the moment a runtime is added to one of them. That argument reaches one
-/// step further out, which is why the loop's body now lives in `agent-runtime`: it
-/// was also written in `RuntimeRegistry::discover_all`, and the fix for probing every
-/// endpoint one timeout at a time had to be made in both places or in neither.
+/// The loop's body lives in `agent-runtime` rather than here: it was also written in
+/// `RuntimeRegistry::discover_all`, and the fix for probing every endpoint one timeout
+/// at a time had to be made in both places or in neither.
 async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
     // Snapshot under the lock, then release it: discovery spawns processes and
     // must not hold the registry lock while it awaits them.
@@ -3300,7 +3889,12 @@ async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
 /// What is installed. Slow and failure-prone by nature, which is why it stands alone.
 #[tauri::command]
 pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsDiscovery> {
-    let discovered = discover_agents(state.inner()).await;
+    // Kept for Model providers, which draws its endpoints from this answer rather than
+    // probing them again; of two overlapping calls, the one started last is kept.
+    let discovered = state
+        .discovery
+        .discover(discover_agents(state.inner()))
+        .await;
 
     let existing: Vec<String> = state
         .profiles
@@ -3322,6 +3916,39 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
         discovered,
         import_candidates,
     })
+}
+
+/// Settings, Model providers: one row per provider (spec 009).
+///
+/// Sends nothing and starts no process: the endpoints are the discovery `agents_discovery`
+/// last cached, a CLI is looked up without starting a login shell, and a variable is read by
+/// name and presence. On the blocking pool because the CLI lookups may wait up to
+/// `providers::STATUS_LOOKUP_WAIT` together.
+#[tauri::command]
+pub async fn providers_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::providers::ProvidersStatus> {
+    let state = state.inner().clone();
+    blocking(move || Ok(crate::providers::status_from_state(&state))).await
+}
+
+/// Settings, Model providers: one press of a row's Test button (spec 009).
+///
+/// Both arguments are closed enums, so an unknown provider or action fails before this body
+/// runs, and the row is then asked whether it offers the action; nothing in the arguments can
+/// name a host, a header, a variable or a command. On the blocking pool, because a press may
+/// wait for the login shell or a CLI.
+#[tauri::command]
+pub async fn provider_test(
+    provider_id: agent_runtime::models::ProviderId,
+    action: crate::providers::TestAction,
+) -> Result<crate::providers::TestResult> {
+    blocking(move || {
+        tokio::runtime::Handle::current()
+            .block_on(crate::providers::test(provider_id, action))
+            .map_err(|refusal| CommandError::new("not_offered", refusal))
+    })
+    .await
 }
 
 /// One runtime's blind spot, with the name a person reads instead of the id.
@@ -3463,6 +4090,61 @@ pub async fn agents_add_acp(
     binary: String,
     args: Vec<String>,
 ) -> Result<agent_runtime::Discovery> {
+    let runtime_id = add_acp_agent(&state, &display_name, &binary, args)?;
+    let discovery = state
+        .agents
+        .read()
+        .get(&runtime_id)
+        .ok_or_else(|| CommandError::new("no_adapter", "The agent was not registered."))?;
+    Ok(discovery.discover().await)
+}
+
+/// What [`agents_add_acp`] does to the running app: register the adapter and save the
+/// profile. Apart from the command, which a test cannot call without a window, so a test
+/// can add an agent the way Settings does. Returns the runtime id.
+pub fn add_acp_agent(
+    state: &AppState,
+    display_name: &str,
+    binary: &str,
+    args: Vec<String>,
+) -> Result<String> {
+    let (spec, profile) = added_acp_agent(display_name, binary, args)?;
+    let runtime_id = profile.runtime_id.clone();
+    // Registering it would replace the built-in for this session, and the profile saved
+    // would resolve to the built-in after a restart, which `resolve_launch` then refuses.
+    if let Some(built_in) = built_in_named(&runtime_id) {
+        return Err(CommandError::new(
+            "invalid_agent",
+            format!(
+                "`{}` would be added under the id `{runtime_id}`, which is Tervin's own \
+                 {built_in} adapter, and after a restart the two could not be told apart. \
+                 Add it under another name.",
+                profile.name
+            ),
+        ));
+    }
+
+    {
+        let arbiter = state.arbiter();
+        state.agents.write().add_acp_agent(spec, arbiter);
+    }
+
+    let mut config = state.profiles.read().clone();
+    config.profiles.retain(|p| p.id != profile.id);
+    config.profiles.push(profile);
+    config
+        .save()
+        .map_err(|e| CommandError::new("save_profiles", e))?;
+    *state.profiles.write() = config;
+    Ok(runtime_id)
+}
+
+/// The adapter spec and the profile [`add_acp_agent`] registers.
+fn added_acp_agent(
+    display_name: &str,
+    binary: &str,
+    args: Vec<String>,
+) -> Result<(agent_runtime::AcpAgentSpec, AgentProfile)> {
     let display_name = display_name.trim().to_string();
     let binary = binary.trim().to_string();
     if display_name.is_empty() || binary.is_empty() {
@@ -3481,23 +4163,19 @@ pub async fn agents_add_acp(
         runtime_id: runtime_id.clone(),
         display_name: display_name.clone(),
         binary: binary.clone(),
-        args: args.clone(),
+        // None here: the profile below holds them all, every launch copies the profile's
+        // (`thread_start`, the Task launch), and the adapter appends the spec's after
+        // those, so arguments on both were passed twice.
+        args: Vec::new(),
         note: "A user-configured agent speaking the Agent Client Protocol. Tervin Rules \
                gate every action it asks about."
             .to_string(),
         install_hint: String::new(),
     };
-
-    {
-        let arbiter = state.arbiter();
-        state.agents.write().add_acp_agent(spec, arbiter);
-    }
-
-    let mut config = state.profiles.read().clone();
     let profile = AgentProfile {
         id: runtime_id.clone(),
         name: display_name,
-        runtime_id: runtime_id.clone(),
+        runtime_id,
         binary,
         // An ACP agent is a process, so there is no endpoint to name.
         endpoint: None,
@@ -3511,19 +4189,61 @@ pub async fn agents_add_acp(
         badge: None,
         sensitive: false,
     };
-    config.profiles.retain(|p| p.id != profile.id);
-    config.profiles.push(profile);
-    config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = config;
+    Ok((spec, profile))
+}
 
-    let discovery = state
-        .agents
-        .read()
-        .get(&runtime_id)
-        .ok_or_else(|| CommandError::new("no_adapter", "The agent was not registered."))?;
-    Ok(discovery.discover().await)
+/// The spec Add builds for a saved profile whose id and runtime id are the ones Add mints from
+/// its current name. A profile is all Add saves, so this is what a restart rebuilds an added
+/// agent from. It recognises a shape, not an origin: a hand-written profile of that shape is
+/// taken too, and an added one renamed in the file to a name with another slug is missed.
+pub(crate) fn added_acp_spec(profile: &AgentProfile) -> Option<agent_runtime::AcpAgentSpec> {
+    let (spec, added) =
+        added_acp_agent(&profile.name, &profile.binary, profile.args.clone()).ok()?;
+    (added.id == profile.id && added.runtime_id == profile.runtime_id).then_some(spec)
+}
+
+/// The name of the adapter Tervin itself ships under an id, if it ships one.
+fn built_in_named(runtime_id: &str) -> Option<String> {
+    agent_runtime::RuntimeRegistry::new(None)
+        .get(runtime_id)
+        .map(|runtime| runtime.identity().display_name)
+}
+
+/// Refuse a profile on a built-in ACP adapter's id that runs a program the adapter does not.
+///
+/// The adapter appends its own arguments to whatever the profile runs, so `python3 agent.py`
+/// on `gemini-acp` starts as `python3 agent.py --acp`. Decided by the profile's shape and not
+/// its name, which says nothing about who wrote the file or what they meant. The built-in's
+/// own program, by name or by a path ending in it, launches; so does a profile naming none,
+/// which `ProfileConfig` gives the built-in's own when it reads the profile. Claude Code and
+/// Codex are not ACP specs: a profile pointing them at another install is how two installs are
+/// driven, and is left alone.
+pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Result<()> {
+    // As it is: `ProfileConfig` read it trimmed and never blank here, the value every launch spawns.
+    let binary = profile.binary.as_str();
+    let Some(built_in) = agent_runtime::known_acp_agents()
+        .into_iter()
+        .find(|spec| spec.runtime_id == profile.runtime_id)
+    else {
+        return Ok(());
+    };
+    if Path::new(binary).file_name() == Some(built_in.binary.as_ref()) {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "ambiguous_agent",
+        format!(
+            "Profile `{}` uses Tervin's built-in {} adapter but runs `{binary}`, which that \
+             adapter does not launch, so Tervin starts nothing. If it is an agent of its own, \
+             add it in Settings under its own name and delete this profile from {}; if it is \
+             meant to be {}, set its binary to `{}`.",
+            profile.name,
+            built_in.display_name,
+            tervin_core::paths::abbreviate(&ProfileConfig::path()),
+            built_in.display_name,
+            built_in.binary,
+        ),
+    ))
 }
 
 /// Register a user-configured model endpoint, and write down both records it needs.
@@ -3548,6 +4268,18 @@ pub async fn agents_add_acp(
 #[tauri::command]
 pub async fn agents_add_local_model(
     state: State<'_, Arc<AppState>>,
+    display_name: String,
+    base_url: String,
+    api_key: Option<String>,
+    api_key_env: Option<String>,
+) -> Result<agent_runtime::Discovery> {
+    add_local_model(state.inner(), display_name, base_url, api_key, api_key_env).await
+}
+
+/// `agents_add_local_model`'s body, reachable without a window so a test can hold what a
+/// typed key reaches: the adapter's memory, and no file.
+pub async fn add_local_model(
+    state: &AppState,
     display_name: String,
     base_url: String,
     api_key: Option<String>,
@@ -3709,7 +4441,12 @@ pub fn agents_save_profiles(
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ThreadPlacement {
     /// The Thread has a checkout to itself.
-    Isolated { worktree: ThreadWorktree },
+    /// `tier` is what the Thread was launched in: `Worktree` for the composer, and the
+    /// retained Plan's tier for a Board launch (spec 008, T032). Never a claim of a gate.
+    Isolated {
+        worktree: ThreadWorktree,
+        tier: tervin_core::Isolation,
+    },
     /// The Thread edits the directory it was given, alongside everything else there.
     Shared { path: PathBuf, reason: String },
 }
@@ -3718,14 +4455,14 @@ impl ThreadPlacement {
     /// The directory the agent is actually launched in.
     pub fn cwd(&self) -> &Path {
         match self {
-            Self::Isolated { worktree } => &worktree.cwd,
+            Self::Isolated { worktree, .. } => &worktree.cwd,
             Self::Shared { path, .. } => path,
         }
     }
 
     pub fn worktree(&self) -> Option<&ThreadWorktree> {
         match self {
-            Self::Isolated { worktree } => Some(worktree),
+            Self::Isolated { worktree, .. } => Some(worktree),
             Self::Shared { .. } => None,
         }
     }
@@ -3887,7 +4624,12 @@ pub fn place_thread(
         // [`thread_worktrees`] to report — Tervin passing `--force` on a path it
         // chose, in a branch nobody is watching, is exactly the habit this slice's
         // cleanup policy exists to not have.
-        let _ = git.remove_worktree(&repo, &root, false);
+        let _ = crate::work::remove_thread_worktree(
+            git,
+            &repo,
+            &root,
+            &agent_runtime::isolation::records_dir(),
+        );
         let _ = git.delete_branch(&repo, &branch);
 
         return shared(format!(
@@ -3907,6 +4649,7 @@ pub fn place_thread(
             // only if `worktree list` reported none.
             branch: created.branch.unwrap_or(branch),
         },
+        tier: tervin_core::Isolation::Worktree,
     }
 }
 
@@ -3940,17 +4683,16 @@ pub enum WorktreeOutcome {
         branch: String,
         reason: String,
     },
-    /// Kept whole, because removing it would have destroyed uncommitted work.
+    /// Kept whole, because it has uncommitted work or still belongs to a Task.
     Kept {
         path: String,
         branch: String,
         /// Files git reports as changed there.
         ///
-        /// `None` when git could not be asked a second time. The refusal in `reason`
-        /// has already established that there is something in the worktree; a `0`
-        /// here would say the opposite.
+        /// `None` when git could not be asked. A Task can retain a clean checkout,
+        /// so zero is meaningful when ownership rather than dirt prevented removal.
         uncommitted: Option<usize>,
-        /// git's own words for why it refused.
+        /// Git's refusal or the Task that still owns this checkout.
         reason: String,
     },
 }
@@ -3968,7 +4710,12 @@ pub fn retire_worktree(
     // `false`, always. See [`git_service::GitService::remove_worktree`]: without it
     // git refuses a worktree that "contains modified or untracked files", and that
     // refusal is the policy rather than an obstacle to it.
-    if let Err(e) = git.remove_worktree(&worktree.repo, &worktree.path, false) {
+    if let Err(e) = crate::work::remove_thread_worktree(
+        git,
+        &worktree.repo,
+        &worktree.path,
+        &agent_runtime::isolation::records_dir(),
+    ) {
         // Counted *after* the refusal, never before. What keeps a worktree is git's
         // answer; this is only the sentence that describes it, and a count taken first
         // would be a second opinion competing with the one that decided.
@@ -4014,7 +4761,8 @@ pub struct KeptWorktree {
 /// comes from Tervin's own record — the `Link::File` on that Thread's most recent
 /// `plan.proposed`, which was written when the host *observed* the agent writing the
 /// file — so a UI that has been tricked into asking for something else has nothing to
-/// ask with. There is no traversal to defend against because there is no path parameter.
+/// ask with. The record is still an agent's string and not a checked place, which is
+/// what [`save_plan_text`] confines.
 ///
 /// The plan file this Thread wrote, read back from disk.
 ///
@@ -4025,7 +4773,9 @@ pub struct KeptWorktree {
 /// correct and the surface was the thing that was wrong.
 ///
 /// A Thread is named, never a path, for [`plan_save`]'s reason: the host takes the path
-/// from that Thread's own `plan.proposed` link, so this cannot be pointed anywhere. In
+/// from that Thread's own `plan.proposed` link, so a caller cannot point this anywhere.
+/// The agent that wrote the record can, so the file is read only where [`plan_save`]
+/// would write it, which [`authorised_plan`] decides for both. In
 /// particular it is *not* [`fs_read_text`], which is confined to the open project — a
 /// runtime's plans directory is under the user's home and outside every project, so the
 /// confined reader refuses it correctly and is the wrong door.
@@ -4041,22 +4791,39 @@ pub async fn plan_read(
 ) -> Result<Option<String>> {
     let store = state.store.clone();
     let id = tervin_core::ThreadId::from(thread_id);
-    blocking(move || plan_file_text(&store, &id)).await
+    let (root, worktree, plans) = plan_roots(&state, &id);
+    blocking(move || plan_file_text(&store, &id, &root, &worktree, &plans)).await
 }
 
-/// The body of [`plan_read`], `pub` and reachable without a webview.
+/// The three kinds of place a Thread's plan may be: the open project, that Thread's own
+/// worktree when this process cut one, and the configured agents' plans directories.
 ///
-/// Extracted for the reason [`follow_project`] is: a `#[tauri::command]` takes a `State`,
-/// a `State` exists only inside a webview call, and a rule about which file a Thread's
-/// plan is in is worth driving from a test rather than reading.
-pub fn plan_file_text(
+/// The Thread's own worktree and not the registry's every entry: another Thread's
+/// checkout is another agent's work, and a plan recorded by this one has no business
+/// in it.
+fn plan_roots(
+    state: &AppState,
+    id: &tervin_core::ThreadId,
+) -> (PathBuf, Vec<PathBuf>, Vec<PathBuf>) {
+    (
+        state.project_root(),
+        state
+            .thread_worktree(id)
+            .map(|w| w.path)
+            .into_iter()
+            .collect(),
+        plans_directories(&state.profiles.read().profiles, dirs::home_dir().as_deref()),
+    )
+}
+
+/// The file a Thread's most recent `plan.proposed` names, as the agent recorded it.
+fn recorded_plan_path(
     store: &block_engine::Store,
     id: &tervin_core::ThreadId,
 ) -> Result<Option<String>> {
-    let events = store.thread_events(id, 5000)?;
-    let Some(path) = events
+    let events = store.thread_events_from_newest(id, "plan.proposed", 1)?;
+    Ok(events
         .iter()
-        .rev()
         .find(|e| {
             matches!(
                 e.payload,
@@ -4068,23 +4835,164 @@ pub fn plan_file_text(
                 tervin_core::events::Link::File { path, .. } => Some(path.clone()),
                 _ => None,
             })
+        }))
+}
+
+/// The file a recorded plan path leads to and the root it was recognised under, or a
+/// refusal when the first is not inside the second.
+///
+/// **A plan belongs to the directory its recorded path names, and to no other.** The
+/// record is what an agent passed its `Write` tool, so `<A's plans>/../../<B's
+/// plans>/victim.md` is a path under A's directory by its prefix and a file in B's by
+/// the filesystem, and a list of allowed places that held both accepted it. So the root
+/// is chosen from the text, by the rule the adapter recognised the plan with
+/// ([`agent_runtime::claude::names_a_file_under`]), the longest root the text names when
+/// several do, and the file is then resolved and must be inside *that* root, resolved
+/// too. No other root is tried when it is not: a project that holds two plans
+/// directories holds a link from one into the other as well. `..` fails the first half;
+/// a link out of the directory fails the second.
+///
+/// The read and the save both come through here, because a file the plan view shows is
+/// a file the next save replaces.
+fn authorised_plan(
+    recorded: &str,
+    project_root: &Path,
+    thread_worktree: &[PathBuf],
+    plans_directories: &[PathBuf],
+) -> Result<(PathBuf, PathBuf)> {
+    use agent_runtime::claude::names_a_file_under;
+
+    let resolved = Path::new(recorded).canonicalize().map_err(|e| {
+        CommandError::new("no_such_path", format!("{recorded} cannot be read: {e}"))
+    })?;
+    // One root, and never a second chance at another: the project can hold a plans
+    // directory, and a link out of that directory still lands inside the project. When
+    // several roots name the path, the longest is the one it was written under.
+    plans_directories
+        .iter()
+        .chain(thread_worktree)
+        .map(PathBuf::as_path)
+        .chain([project_root])
+        .filter(|root| names_a_file_under(&root.to_string_lossy(), recorded))
+        .max_by_key(|root| root.to_string_lossy().trim_end_matches('/').len())
+        .and_then(|root| root.canonicalize().ok())
+        .filter(|root| resolved.starts_with(root))
+        .map(|root| (resolved.clone(), root))
+        .ok_or_else(|| {
+            CommandError::new(
+                "plan_outside_project",
+                format!(
+                    "{recorded} resolves to {}, which is not inside the directory the plan \
+                     was recorded under. Tervin reads and saves a plan only inside the place \
+                     its path names (the open project, this Thread's own worktree or an \
+                     agent's plans directory), so nothing was written.",
+                    resolved.display()
+                ),
+            )
         })
-    else {
+}
+
+/// The body of [`plan_read`], `pub` and reachable without a webview.
+///
+/// Extracted for the reason [`follow_project`] is: a `#[tauri::command]` takes a `State`,
+/// a `State` exists only inside a webview call, and a rule about which file a Thread's
+/// plan is in is worth driving from a test rather than reading.
+pub fn plan_file_text(
+    store: &block_engine::Store,
+    id: &tervin_core::ThreadId,
+    project_root: &Path,
+    thread_worktree: &[PathBuf],
+    plans_directories: &[PathBuf],
+) -> Result<Option<String>> {
+    let Some(path) = recorded_plan_path(store, id)? else {
         return Ok(None);
     };
 
-    let target = PathBuf::from(&path);
     // `symlink_metadata`, as `plan_save` uses: a plan path that has become a symlink to
     // somewhere else is not this Thread's plan, and following it would read a file the
     // link's author chose rather than the one the agent wrote.
-    match std::fs::symlink_metadata(&target) {
-        Ok(meta) if meta.is_file() => Ok(std::fs::read_to_string(&target).ok()),
-        _ => Ok(None),
+    if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+        return Ok(None);
     }
+    // A record that leads somewhere `plan_save` would refuse to write is the third
+    // absence: the surface falls back to the text the event carries, which is the
+    // agent's own proposal and the contents of no file.
+    let Ok((target, root)) =
+        authorised_plan(&path, project_root, thread_worktree, plans_directories)
+    else {
+        return Ok(None);
+    };
+    Ok(read_inside_after(&target, &|dir| dir.starts_with(&root), || {}).ok())
 }
 
-/// Three further refusals, none of which is the primary one:
+/// Read `target` through its parent directory held open, the reading half of
+/// [`replace_beside`]: the parent is opened refusing a link, the kernel is asked where it
+/// is and `inside` decides on that answer, and the file is then opened relative to the
+/// descriptor, refusing a link and anything that is not a regular file. A name swapped
+/// after the caller's check moves a name and not the directory this holds.
 ///
+/// `interference` runs where another process could act, after every check the caller
+/// made and before the directory is opened.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn read_inside_after(
+    target: &Path,
+    inside: &dyn Fn(&Path) -> bool,
+    interference: impl FnOnce(),
+) -> std::io::Result<String> {
+    use std::io::Read;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+
+    let c_string = |name: &std::ffi::OsStr| {
+        std::ffi::CString::new(name.as_bytes()).map_err(std::io::Error::from)
+    };
+    let parent_c = c_string(target.parent().unwrap_or(Path::new(".")).as_os_str())?;
+    let name_c = c_string(target.file_name().unwrap_or_default())?;
+
+    interference();
+
+    let dir = open_directory(None, &parent_c)?;
+    let real = held_directory_path(&dir)?;
+    if !inside(&real) {
+        return Err(std::io::Error::other(format!(
+            "the directory is now {}",
+            real.display()
+        )));
+    }
+    // `O_NONBLOCK` so a FIFO swapped in for the file is refused below rather than waited
+    // on for a writer that never comes.
+    // SAFETY: `dir` is open and `name_c` is a NUL-terminated string that outlives the call.
+    let fd = retrying(|| unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            name_c.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    })?;
+    // SAFETY: `fd` was returned by the `openat` above and nothing else owns it.
+    let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(text)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn read_inside_after(
+    _target: &Path,
+    _inside: &dyn Fn(&Path) -> bool,
+    _interference: impl FnOnce(),
+) -> std::io::Result<String> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Four further refusals, none of which is the primary one:
+///
+/// - The file must resolve inside the place its recorded path names: the open project,
+///   this Thread's own worktree or an agent's plans directory. Anywhere else, another
+///   agent's plans directory included, is refused with where it is.
 /// - The Thread must have proposed a plan that named a file. `ExitPlanMode` names none,
 ///   and a Thread with no plan has nothing to save.
 /// - The file must already exist and be a regular file. This updates what the agent
@@ -4104,52 +5012,72 @@ pub async fn plan_save(
 ) -> Result<String> {
     let store = state.store.clone();
     let id = tervin_core::ThreadId::from(thread_id);
-    blocking(move || {
-        let events = store.thread_events(&id, 5000)?;
-        let path = events
-            .iter()
-            .rev()
-            .find(|e| {
-                matches!(
-                    e.payload,
-                    tervin_core::events::EventPayload::PlanProposed { .. }
-                )
-            })
-            .and_then(|e| {
-                e.links.iter().find_map(|link| match link {
-                    tervin_core::events::Link::File { path, .. } => Some(path.clone()),
-                    _ => None,
-                })
-            })
-            .ok_or_else(|| {
-                CommandError::new(
-                    "no_plan_file",
-                    "This Thread's plan was not written to a file, so there is nothing to save it \
-                     back to.",
-                )
-            })?;
+    let (root, worktree, plans) = plan_roots(&state, &id);
+    blocking(move || save_plan_text(&store, &id, &text, &root, &worktree, &plans)).await
+}
 
-        let target = PathBuf::from(&path);
-        let meta = std::fs::symlink_metadata(&target)
-            .map_err(|e| CommandError::new("no_such_path", format!("{}: {e}", target.display())))?;
-        if !meta.is_file() {
-            return Err(CommandError::new(
-                "not_a_file",
-                format!("{} is not a regular file.", target.display()),
-            ));
-        }
+/// Where the configured agents keep the plans they write.
+///
+/// `<config dir>/plans` for every profile that sets a `CLAUDE_CONFIG_DIR`, and
+/// `~/.claude/plans`, which is where a profile that sets none writes. It is the rule the
+/// Claude adapter recognises a plan by, and that adapter is the only producer of a
+/// `plan.proposed` that names a file. Every profile's rather than the Thread's own,
+/// because a Thread does not record which profile launched it; so a plan written under
+/// a profile that has since been removed is refused by [`save_plan_text`], and says where
+/// it is. The list is candidates and not a grant: [`authorised_plan`] takes from it only
+/// a directory the recorded path itself names, and keeps the file inside that one.
+fn plans_directories(profiles: &[AgentProfile], home: Option<&Path>) -> Vec<PathBuf> {
+    profiles
+        .iter()
+        .filter_map(|profile| {
+            profile
+                .resolved_env()
+                .into_iter()
+                .find(|(name, value)| name == "CLAUDE_CONFIG_DIR" && !value.is_empty())
+                .map(|(_, value)| PathBuf::from(value))
+        })
+        .chain(home.map(|home| home.join(".claude")))
+        .map(|config| config.join("plans"))
+        .collect()
+}
 
-        // Beside it, so the rename cannot cross a filesystem and fall back to a copy.
-        let temp = target.with_extension("tervin-tmp");
-        std::fs::write(&temp, text.as_bytes())
-            .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", temp.display())))?;
-        std::fs::rename(&temp, &target).map_err(|e| {
-            let _ = std::fs::remove_file(&temp);
-            CommandError::new("write_failed", format!("{}: {e}", target.display()))
-        })?;
-        Ok(path)
-    })
-    .await
+/// All of [`plan_save`] but the state lookup, so a test drives real files.
+///
+/// **The path is the Thread's own record and is still confined.** The record is what
+/// an agent passed its `Write` tool, recognised as a plan by its prefix, so
+/// `<plans>/../../elsewhere.md` is a plan by that rule and a file anywhere by the
+/// filesystem's. [`authorised_plan`] resolves it and keeps it inside the one root the
+/// record names, and the write then asks the same of the directory it holds.
+/// `thread_worktree` is the worktree of the Thread named here, or nothing.
+pub fn save_plan_text(
+    store: &block_engine::Store,
+    id: &tervin_core::ThreadId,
+    text: &str,
+    project_root: &Path,
+    thread_worktree: &[PathBuf],
+    plans_directories: &[PathBuf],
+) -> Result<String> {
+    let path = recorded_plan_path(store, id)?.ok_or_else(|| {
+        CommandError::new(
+            "no_plan_file",
+            "This Thread's plan was not written to a file, so there is nothing to save it \
+             back to.",
+        )
+    })?;
+
+    let recorded = PathBuf::from(&path);
+    let meta = std::fs::symlink_metadata(&recorded)
+        .map_err(|e| CommandError::new("no_such_path", format!("{}: {e}", recorded.display())))?;
+    if !meta.is_file() {
+        return Err(CommandError::new(
+            "not_a_file",
+            format!("{} is not a regular file.", recorded.display()),
+        ));
+    }
+
+    let (target, root) = authorised_plan(&path, project_root, thread_worktree, plans_directories)?;
+    replace_beside(&target, text, None, None, &|dir, _| dir.starts_with(&root))?;
+    Ok(path)
 }
 
 /// Give a Thread a name of your own.
@@ -4236,9 +5164,10 @@ pub fn rename_thread(
 /// user's files.
 #[tauri::command]
 pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -> Result<usize> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     let id = tervin_core::ThreadId::from(thread_id);
-    blocking(move || Ok(store.forget_thread(&id)?)).await
+    // Through the snapshots, so a packet prepared from this Thread goes with it.
+    blocking(move || Ok(state.handoff_snapshots.forget_thread(&state.store, &id)?)).await
 }
 
 /// Forget every Thread. Returns how many events were removed.
@@ -4246,8 +5175,8 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
 /// Blocks survive, for [`thread_forget`]'s reason.
 #[tauri::command]
 pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize> {
-    let store = state.store.clone();
-    blocking(move || Ok(store.forget_all_threads()?)).await
+    let state = state.inner().clone();
+    blocking(move || Ok(state.handoff_snapshots.forget_all(&state.store)?)).await
 }
 
 /// The Threads this project has run, most recently touched first.
@@ -4263,11 +5192,9 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
 /// on a thousand rows. What falls off the end is still in the database and still in
 /// search — this is the Deck's window on it, not the record.
 ///
-/// **Nothing here is a live session.** A Thread holds an agent process that is a child
-/// of the window, so every row this returns names a process that is gone; the caller
-/// marks them accordingly and the composer has no session to send to. That is the same
-/// fact `pane://supervisor-lost` states for a pane, and the reason this returns stored
-/// rows rather than anything resembling a handle.
+/// **Nothing here is a live session.** These are stored rows and never handles. A row
+/// can still name a session this host holds, after a reload of the webview alone, so
+/// the caller asks `thread_info` about each one rather than reading every row as gone.
 #[tauri::command]
 pub async fn threads_recent(
     state: State<'_, Arc<AppState>>,
@@ -4463,8 +5390,35 @@ pub async fn thread_start(
     app: AppHandle,
     request: ThreadStartRequest,
 ) -> Result<ThreadStartResponse> {
+    let resolved = resolve_launch(
+        &state,
+        request.profile_id.as_deref(),
+        request.model.as_deref(),
+        request.effort.as_deref(),
+    )?;
+    let prompt = Some(request.prompt.clone());
+    launch_thread(state.inner(), &app, resolved, request, prompt, false).await
+}
+
+/// What a launch needs settled before anything is created: the profile, its secrets and an
+/// adapter for its runtime. Refusals here have touched nothing.
+pub struct ResolvedLaunch {
+    pub profile: agent_runtime::profile::AgentProfile,
+    pub runtime: Arc<dyn agent_runtime::runtime::AgentRuntime>,
+}
+
+/// `model` and `effort` are the request's, and are checked as [`launch_thread`] will send them:
+/// a blank model is the profile's own, a blank effort is none. A model or effort the runtime
+/// does not offer is refused here, by the rule the Board's launch reads, rather than reaching
+/// the runtime's argv. The window filters the same way; this is the check that holds.
+pub fn resolve_launch(
+    state: &AppState,
+    profile_id: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<ResolvedLaunch> {
     let profile = state
-        .profile(request.profile_id.as_deref())
+        .profile(profile_id)
         .ok_or_else(|| CommandError::new("no_profile", "No agent profile is configured."))?;
 
     // A profile names the secrets it needs and never holds their values. Absent
@@ -4491,6 +5445,7 @@ pub async fn thread_start(
             ),
         ));
     }
+    refuse_another_program_on_a_built_in(&profile)?;
 
     let runtime = state
         .agents
@@ -4506,9 +5461,85 @@ pub async fn thread_start(
             )
         })?;
 
+    let model = model
+        .filter(|m| !m.trim().is_empty())
+        .or(profile.model.as_deref());
+    let effort = effort.filter(|e| !e.trim().is_empty());
+    if let Some(refusal) =
+        runtime
+            .launch_options()
+            .choice_refusal(profile.model.as_deref(), model, effort)
+    {
+        return Err(CommandError::new("launch_unmet", refusal));
+    }
+
+    Ok(ResolvedLaunch { profile, runtime })
+}
+
+/// The rest of [`thread_start`], for every caller that starts a Thread: placement, the launch
+/// and registration. `prompt` is what the agent is started with; `None` starts it waiting, which
+/// is how a handoff starts one, so that a launch failure always means nothing was sent.
+pub(crate) async fn launch_thread(
+    state: &Arc<AppState>,
+    app: &AppHandle,
+    resolved: ResolvedLaunch,
+    mut request: ThreadStartRequest,
+    prompt: Option<String>,
+    announce: bool,
+) -> Result<ThreadStartResponse> {
+    let ResolvedLaunch { profile, runtime } = resolved;
+    let started = start_thread_agent(
+        state,
+        &profile,
+        runtime.as_ref(),
+        &mut request,
+        prompt.clone(),
+    )
+    .await?;
+    // After the launch only because registration needs the window's `AppHandle`.
+    let mut response = register_launched_thread(
+        state,
+        app,
+        profile,
+        runtime.identity(),
+        started.thread_id,
+        request
+            .task_title
+            .unwrap_or_else(|| first_line(prompt.as_deref().unwrap_or_default())),
+        started.placement,
+        started.launched,
+        announce,
+        // The composer starts no Task, so its Thread has no Role.
+        None,
+    )
+    .await?;
+    response.attachment_notices = started.attachment_notices;
+    Ok(response)
+}
+
+/// A Thread's agent, started and not yet registered.
+pub struct StartedThread {
+    pub thread_id: ThreadId,
+    pub placement: ThreadPlacement,
+    pub launched: agent_runtime::runtime::LaunchedSession,
+    pub attachment_notices: Vec<String>,
+}
+
+/// [`launch_thread`] up to registration: placement, the launch assembled from the profile and
+/// the request, the adapter's launch or resume, and a failed launch's worktree retired. Apart
+/// from it because registration needs a window, so a test starts a real agent through exactly
+/// the code a Thread starts one with.
+pub async fn start_thread_agent(
+    state: &AppState,
+    profile: &AgentProfile,
+    runtime: &dyn agent_runtime::runtime::AgentRuntime,
+    request: &mut ThreadStartRequest,
+    prompt: Option<String>,
+) -> Result<StartedThread> {
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
+        .take()
         .unwrap_or_else(|| state.project_root().display().to_string());
 
     // A checkout and up to three git subprocesses, so it does not run on the async
@@ -4532,34 +5563,20 @@ pub async fn thread_start(
         .await?
     };
     let cwd = placement.cwd().display().to_string();
-    let (attachments, attachment_notices) =
-        rebase_attachments(request.attachments, placement.worktree());
+    let (attachments, attachment_notices) = rebase_attachments(
+        std::mem::take(&mut request.attachments),
+        placement.worktree(),
+    );
 
-    let mut config = LaunchConfig::new(thread_id.clone(), cwd.clone());
-    // Named here rather than left to the adapter, which can only see `cwd` — and `cwd`
-    // is the worktree by this point. See [`thread_project`].
-    config.project = thread_project(Path::new(&requested_cwd));
-    config.prompt = Some(request.prompt.clone());
-    config.attachments = attachments;
-    // An empty selection means "whatever the profile or the CLI already chooses",
-    // which is not the same as passing an empty flag value.
-    config.model = request
-        .model
-        .filter(|m| !m.trim().is_empty())
-        .or_else(|| profile.model.clone());
-    config.effort = request.effort.filter(|e| !e.trim().is_empty());
-    config.permission_mode = request
-        .permission_mode
-        .or_else(|| profile.permission_mode.clone());
-    config.task_title = request.task_title.clone();
-    // The profile fully determines identity: ambient account variables are
-    // cleared, then the profile's own applied.
-    config.env = profile.resolved_env();
-    // And which executable runs, so two profiles can drive one adapter against
-    // different installs.
-    config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
-    config.extra_args = profile.args.clone();
-
+    let config = thread_launch_config(
+        profile,
+        request,
+        thread_id.clone(),
+        cwd,
+        &requested_cwd,
+        prompt,
+        attachments,
+    );
     let launched = match match &request.resume_id {
         Some(id) => runtime.resume(id, config).await,
         None => runtime.launch(config).await,
@@ -4577,7 +5594,72 @@ pub async fn thread_start(
             return Err(CommandError::new("launch", e));
         }
     };
+    Ok(StartedThread {
+        thread_id,
+        placement,
+        launched,
+        attachment_notices,
+    })
+}
 
+/// What a Thread is launched with, from its profile and its request.
+fn thread_launch_config(
+    profile: &AgentProfile,
+    request: &ThreadStartRequest,
+    thread_id: ThreadId,
+    cwd: String,
+    requested_cwd: &str,
+    prompt: Option<String>,
+    attachments: Vec<Attachment>,
+) -> LaunchConfig {
+    let mut config = LaunchConfig::new(thread_id, cwd);
+    // Named here rather than left to the adapter, which can only see `cwd` — and `cwd`
+    // is the worktree by this point. See [`thread_project`].
+    config.project = thread_project(Path::new(requested_cwd));
+    config.prompt = prompt;
+    config.attachments = attachments;
+    // An empty selection means "whatever the profile or the CLI already chooses",
+    // which is not the same as passing an empty flag value.
+    config.model = request
+        .model
+        .clone()
+        .filter(|m| !m.trim().is_empty())
+        .or_else(|| profile.model.clone());
+    config.effort = request.effort.clone().filter(|e| !e.trim().is_empty());
+    config.permission_mode = request
+        .permission_mode
+        .clone()
+        .or_else(|| profile.permission_mode.clone());
+    config.task_title = request.task_title.clone();
+    // The profile fully determines identity: ambient account variables are
+    // cleared, then the profile's own applied.
+    config.env = profile.resolved_env();
+    // And which executable runs, so two profiles can drive one adapter against
+    // different installs.
+    config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
+    config.extra_args = profile.args.clone();
+    config
+}
+
+/// The common owner of a launched session: confinement, persistence, raw bodies,
+/// Block bridging and UI events must stay identical for composer and Board launches.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The two launch paths hand the same observed runtime facts to one registration owner."
+)]
+pub(crate) async fn register_launched_thread(
+    state: &Arc<AppState>,
+    app: &AppHandle,
+    profile: agent_runtime::profile::AgentProfile,
+    identity: tervin_core::AgentIdentity,
+    thread_id: ThreadId,
+    title: String,
+    placement: ThreadPlacement,
+    launched: agent_runtime::runtime::LaunchedSession,
+    announce: bool,
+    role: Option<tervin_core::ThreadRole>,
+) -> Result<ThreadStartResponse> {
+    let cwd = placement.cwd().display().to_string();
     // Registered only once the agent is running, and before the first event can
     // arrive. This is what widens the project confinement, so an entry that stands
     // for no live Thread would be a standing grant to a directory nothing is using.
@@ -4589,20 +5671,24 @@ pub async fn thread_start(
     }
 
     // Persist the Thread so it survives a restart.
-    let mut thread = tervin_core::thread::Thread::new(
-        runtime.identity(),
+    let mut thread = launched_thread(
+        identity.clone(),
+        thread_id.clone(),
         cwd.clone(),
-        request
-            .task_title
-            .unwrap_or_else(|| first_line(&request.prompt)),
+        title.clone(),
+        role,
     );
-    thread.id = thread_id.clone();
-    thread.state = tervin_core::ThreadState::Starting;
     // Recorded on the Thread itself, so a restart can still say where a kept
     // worktree came from. Both fields already existed and were never filled.
     thread.worktree = placement.worktree().map(|w| w.path.display().to_string());
     thread.git_branch = placement.worktree().map(|w| w.branch.clone());
-    let _ = state.store.upsert_thread(&thread);
+    let persistence_problem = {
+        let store = state.store.clone();
+        let saved = thread.clone();
+        blocking(move || store.upsert_thread(&saved).map_err(CommandError::from))
+            .await
+            .err()
+    };
 
     let capabilities = launched.session.capabilities();
     let permissions = launched.session.permissions();
@@ -4611,13 +5697,42 @@ pub async fn thread_start(
     // handed to the registry, because it can only be taken once.
     let mut raw_rx = launched.session.take_raw_stream();
 
+    // A window can ask for runtime metadata as soon as the launch announcement
+    // arrives. Own the session before publishing it or draining its first event.
+    state.threads.write().insert(
+        thread_id.clone(),
+        ThreadRuntime {
+            // Box to Arc so handles can be taken without holding the lock.
+            session: Arc::from(launched.session),
+            profile_id: profile.id.clone(),
+            runtime_id: profile.runtime_id.clone(),
+            identity: identity.clone(),
+            placement: placement.clone(),
+        },
+    );
+
+    if announce || persistence_problem.is_some() {
+        // Even a composer launch must be announced when its response will be an
+        // error: otherwise the running session would have no control in the UI.
+        // Registration reaches every window before events. The payload is the same
+        // observed runtime metadata a normal thread_start response carries.
+        let _ = app.emit(
+            "thread://launched",
+            serde_json::json!({
+                "thread_id":thread_id, "profile_id":profile.id, "runtime_id":profile.runtime_id,
+                "capabilities":capabilities, "permissions":permissions, "placement":placement,
+                "attachment_notices":[], "task_title":title, "cwd":cwd, "role":thread.role,
+            }),
+        );
+    }
+
     // Drain the event stream into the store and on to the UI.
     {
         let store = state.store.clone();
         // The whole state, not just the store: the Block bridge holds the command
         // currently open for this Thread. `State<'_, _>` cannot cross into the task, so
         // the inner `Arc` is cloned out first.
-        let app_state = state.inner().clone();
+        let app_state = state.clone();
         let app = app.clone();
         let thread_id = thread_id.clone();
         // What a notification about this Thread calls it. Taken here, where it is
@@ -4626,19 +5741,9 @@ pub async fn thread_start(
         let task_title = thread.task_title.clone();
         let mut events = launched.events;
         tokio::spawn(async move {
-            // Pointer to body, for events not yet seen. The runtime sends a payload
-            // before the event that references it, so this is normally empty or
-            // holds one entry; it is drained on the way past rather than by its own
-            // task, which would race the event it belongs to.
-            let mut bodies: std::collections::HashMap<String, String> =
-                std::collections::HashMap::new();
+            let mut bodies = agent_runtime::runtime::RawBodies::default();
 
             while let Some(event) = events.recv().await {
-                if let Some(rx) = raw_rx.as_mut() {
-                    while let Ok((pointer, body)) = rx.try_recv() {
-                        bodies.insert(pointer, body);
-                    }
-                }
                 let _ = app.emit("thread://event", &event);
 
                 // A command an agent ran is the same kind of thing as one you ran, so it
@@ -4646,7 +5751,11 @@ pub async fn thread_start(
                 // history rather than only a row on this timeline.
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
                 if update.started.is_some() || update.finished.is_some() {
-                    crate::agent_blocks::apply(&store, &app, update);
+                    let (store, app) = (store.clone(), app.clone());
+                    let _ = tokio::task::spawn_blocking(move || {
+                        crate::agent_blocks::apply(&store, &app, update);
+                    })
+                    .await;
                 }
 
                 // `announces_state` rather than a match on `ThreadState`: the payload
@@ -4655,53 +5764,55 @@ pub async fn thread_start(
                 // heard was the working state before it. The Deck then showed a finished
                 // agent as still running, and no completion ever reached a notification.
                 if let Some(state) = event.payload.announces_state() {
-                    // Also to disk. The row is written once by `thread_start` and was
-                    // never written again, so every Thread on disk said `starting`
-                    // however far it got — and the window that reads them back listed
-                    // nine finished agents as working. One answer, two destinations.
-                    if let Err(e) = store.set_thread_state(&thread_id, state) {
-                        tracing::warn!("could not persist thread state: {e}");
-                    }
-                    let state = &state;
-                    let _ = app.emit(
-                        "thread://state",
-                        serde_json::json!({
-                            "threadId": thread_id.as_str(),
-                            "state": state,
-                            "label": state.label(),
-                        }),
-                    );
-                    // The agent has stopped, and the person who started it may be in
-                    // another application. `notify_thread_end` returns immediately for
-                    // every state that is not terminal, so this is one comparison on the
-                    // path every state change takes.
-                    notify_thread_end(
-                        &thread_id,
-                        *state,
-                        Some(&task_title),
-                        app_state.notification_prefs(),
-                    );
+                    let (store, app, app_state) = (store.clone(), app.clone(), app_state.clone());
+                    let (thread_id, task_title) = (thread_id.clone(), task_title.clone());
+                    // Off the worker: a write that waits on another process's lock would
+                    // keep this one from carrying a denial to an agent (#442).
+                    let _ = tokio::task::spawn_blocking(move || {
+                        // Also to disk. The row is written once by `thread_start` and was
+                        // never written again, so every Thread on disk said `starting`
+                        // however far it got — and the window that reads them back listed
+                        // nine finished agents as working. One answer, two destinations.
+                        if let Err(e) = store.set_thread_state(&thread_id, state) {
+                            tracing::warn!("could not persist thread state: {e}");
+                        }
+                        let _ = app.emit(
+                            "thread://state",
+                            serde_json::json!({
+                                "threadId": thread_id.as_str(),
+                                "state": state,
+                                "label": state.label(),
+                            }),
+                        );
+                        // The agent has stopped, and the person who started it may be in
+                        // another application. `notify_thread_end` returns immediately for
+                        // every state that is not terminal, so this is one comparison on the
+                        // path every state change takes.
+                        notify_thread_end(
+                            &thread_id,
+                            state,
+                            Some(&task_title),
+                            app_state.notification_prefs(),
+                        );
+                    })
+                    .await;
                 }
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
                 // question asked of a surprising event — what did the runtime
                 // really send? — cannot be answered after the fact.
-                let body = event
-                    .raw
-                    .as_ref()
-                    .and_then(|raw| bodies.remove(&raw.pointer));
-
-                // Anything still held belongs to an event that never arrived. Rare,
-                // but this map outlives every event in the session, so it is capped
-                // rather than left to grow.
-                if bodies.len() > 64 {
-                    bodies.clear();
-                }
+                let body = raw_rx.as_mut().and_then(|raws| bodies.take(raws, &event));
 
                 let store = store.clone();
                 let event = event.clone();
+                let board = app_state.work.clone();
+                let planner = thread_id.clone();
                 // Persisting is blocking; keep it off the event loop.
                 let _ = tokio::task::spawn_blocking(move || {
+                    // A Planner's plan opens its supervised Spec's Plan gate (spec 012, T045).
+                    if let Err(e) = crate::work::observe_planner(&board, &planner, &event) {
+                        tracing::warn!("could not open the plan gate: {}", e.message);
+                    }
                     store.append_event(&event, body.as_deref())
                 })
                 .await;
@@ -4709,19 +5820,9 @@ pub async fn thread_start(
         });
     }
 
-    state.threads.write().insert(
-        thread_id.clone(),
-        ThreadRuntime {
-            // Box to Arc so handles can be taken without holding the lock.
-            session: Arc::from(launched.session),
-            profile_id: profile.id.clone(),
-            runtime_id: profile.runtime_id.clone(),
-            // The placed directory, not the requested one: for an isolated Thread these
-            // differ, and the one the agent is confined to is the one its edits land in.
-            cwd: PathBuf::from(&cwd),
-        },
-    );
-
+    if let Some(error) = persistence_problem {
+        return Err(CommandError::new("launch_persistence", format!("Agent started and is tracked in this window, but its Thread record could not be saved: {}", error.message)));
+    }
     Ok(ThreadStartResponse {
         thread_id: thread_id.to_string(),
         profile_id: profile.id,
@@ -4729,8 +5830,24 @@ pub async fn thread_start(
         capabilities,
         permissions,
         placement,
-        attachment_notices,
+        attachment_notices: Vec::new(),
     })
+}
+
+/// The record a launched Thread is persisted as before its first event: `starting`, under
+/// the Role a board launch names, or none (spec 005, FR-001).
+pub fn launched_thread(
+    identity: tervin_core::AgentIdentity,
+    id: ThreadId,
+    cwd: String,
+    title: String,
+    role: Option<tervin_core::ThreadRole>,
+) -> tervin_core::thread::Thread {
+    let mut thread = tervin_core::thread::Thread::new(identity, cwd, title);
+    thread.id = id;
+    thread.state = tervin_core::ThreadState::Starting;
+    thread.role = role;
+    thread
 }
 
 /// Continue a Thread, and say what happened to what was attached.
@@ -4754,8 +5871,7 @@ pub async fn thread_send(
     let id = ThreadId::from_external(thread_id);
     let worktree = state.thread_worktree(&id);
     let (attachments, notices) = rebase_attachments(attachments, worktree.as_ref());
-    session
-        .send_input(content, attachments)
+    agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
         .map_err(|e| CommandError::new("send", e))?;
     Ok(notices)
@@ -4781,6 +5897,40 @@ pub async fn thread_set_permission_mode(
         .set_permission_mode(&mode)
         .await
         .map_err(|e| CommandError::new("permission_mode", e))
+}
+
+/// Answer a question the Thread's runtime asked, from the person's press (spec 003 FR-010).
+///
+/// `answers` are the labels they chose. Reached only from a press: nothing in the host
+/// answers a question on anyone's behalf, and a runtime that asks none refuses.
+#[tauri::command]
+pub async fn thread_answer_question(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    question_id: String,
+    answers: Vec<String>,
+) -> Result<()> {
+    let session = session_for(&state, &thread_id)?;
+    session
+        .answer_question(&question_id, answers)
+        .await
+        .map_err(|e| CommandError::new("answer_question", e))
+}
+
+/// The person started interacting with a question's card (review round 2's correction to
+/// spec 003: never sent on display). The runtime decides what that disarms; Muse stops a
+/// timed question's countdown, once, and not after it settled.
+#[tauri::command]
+pub async fn thread_question_engaged(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    question_id: String,
+) -> Result<()> {
+    let session = session_for(&state, &thread_id)?;
+    session
+        .question_engaged(&question_id)
+        .await
+        .map_err(|e| CommandError::new("question_engaged", e))
 }
 
 /// Take a handle to a live session, releasing the registry lock immediately.
@@ -4812,10 +5962,17 @@ pub struct ThreadInfo {
     pub permissions: agent_runtime::PermissionState,
     pub capabilities: tervin_core::Capabilities,
     pub diagnostics: Vec<agent_runtime::runtime::RuntimeDiagnostic>,
+    /// Where this Thread's edits go, as [`ThreadStartResponse::placement`] said it at launch.
+    pub placement: ThreadPlacement,
 }
 
 #[tauri::command]
 pub fn thread_info(state: State<'_, Arc<AppState>>, thread_id: String) -> Option<ThreadInfo> {
+    info_of_running_thread(&state, thread_id)
+}
+
+/// The body of [`thread_info`]. `pub` for the test of it, which has no Tauri state.
+pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<ThreadInfo> {
     let id = ThreadId::from_external(thread_id.clone());
     let threads = state.threads.read();
     threads.get(&id).map(|t| ThreadInfo {
@@ -4829,6 +5986,7 @@ pub fn thread_info(state: State<'_, Arc<AppState>>, thread_id: String) -> Option
         permissions: t.session.permissions(),
         capabilities: t.session.capabilities(),
         diagnostics: t.session.diagnostics(),
+        placement: t.placement.clone(),
     })
 }
 
@@ -4857,26 +6015,116 @@ pub async fn thread_handoff(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
 ) -> Result<HandoffResponse> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     let id = ThreadId::from_external(thread_id);
-    blocking(move || {
-        // The whole stream: a partial one would produce a briefing that reads as
-        // complete.
-        let events = store.thread_events(&id, 50_000)?;
-        if events.is_empty() {
-            return Err(CommandError::new(
-                "no_events",
-                "This Thread has no recorded work to hand over.",
-            ));
+    let names = runtime_display_names(&state.agents.read());
+    blocking(move || prepare_handoff(&state.store, &state.handoff_snapshots, &id, &names)).await
+}
+
+/// How many of a Thread's events a packet is built from.
+///
+/// The whole stream in any Thread a person works in: a partial one produces a briefing that
+/// reads as complete, so a Thread longer than this says so in the packet rather than quietly
+/// handing over its oldest part.
+const HANDOFF_EVENT_LIMIT: usize = 50_000;
+
+/// Build a packet from a Thread and keep it as a snapshot, the body of `thread_handoff`.
+///
+/// Everything from the read of the Thread to the insert of its snapshot happens while holding
+/// the snapshots, which every deletion of a Thread's record also holds, so a packet is never
+/// kept for a Thread that has been forgotten. The Thread must have its row as well as events:
+/// a forgotten Thread whose agent is still running goes on appending events, and those prove
+/// nothing about the record the person asked to delete.
+///
+/// `names` is [`runtime_display_names`]: a stored event keeps only its runtime's id, and a
+/// packet that called the agent "claude-code" would name it as nothing calls itself.
+pub fn prepare_handoff(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    id: &ThreadId,
+    names: &std::collections::HashMap<String, String>,
+) -> Result<HandoffResponse> {
+    let mut held = snapshots.guard();
+    let no_record = || {
+        CommandError::new(
+            "no_events",
+            "This Thread has no recorded work to hand over.",
+        )
+    };
+    if !store.thread_exists(id)? {
+        return Err(no_record());
+    }
+    // The page and the count from one hold of the connection: the packet is the record as it
+    // stood at that instant, and it names exactly what of that record it does not hold. An
+    // event recorded afterwards is after the packet; a Thread still working says so itself.
+    let (mut events, rows_read, stored) = store.thread_events_counted(id, HANDOFF_EVENT_LIMIT)?;
+    if events.is_empty() {
+        return Err(no_record());
+    }
+    for event in &mut events {
+        if let Some(name) = names.get(event.agent.runtime_id.as_str()) {
+            event.agent.display_name = name.clone();
         }
-        let bundle = agent_runtime::ContextBundle::from_events(&events);
-        Ok(HandoffResponse {
-            prompt: bundle.to_prompt(),
-            summary: bundle.describe(),
-            bundle,
-        })
+    }
+    let mut bundle = agent_runtime::ContextBundle::from_events(&events);
+    let unreadable = rows_read - events.len();
+    let beyond = stored - rows_read;
+    for line in [
+        (unreadable > 0).then(|| format!("{unreadable} recorded events Tervin could not read")),
+        (beyond > 0).then(|| {
+            format!(
+                "{beyond} recorded events after the first {HANDOFF_EVENT_LIMIT}; this packet was \
+                 built from the oldest"
+            )
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        bundle.omissions.push(line.clone());
+        bundle.cut.push(line);
+    }
+
+    let carried = bundle.carried_len();
+    if carried > agent_runtime::handoff::MAX_CARRIED_BRIEFING {
+        return Err(CommandError::new(
+            "carried_too_long",
+            format!(
+                "The earlier handoffs carried here are {carried} characters, more than a packet \
+                 holds. Nothing was sent; start the next agent from the task, or attach the \
+                 earlier packet as a file."
+            ),
+        ));
+    }
+
+    let built_at = tervin_core::now();
+    bundle.packet = Some(agent_runtime::handoff::PacketMark {
+        from_thread: id.clone(),
+        built_at,
+    });
+    bundle.fit();
+    let prompt = bundle.to_prompt();
+    let snapshot = crate::handoff_snapshots::Snapshot::new(id.clone(), prompt.clone(), built_at)
+        .map_err(|e| {
+            CommandError::new(
+                "no_random_id",
+                format!(
+                    "Tervin could not get a random id for this packet from the operating \
+                     system ({e}), so it kept nothing. Nothing was sent."
+                ),
+            )
+        })?;
+    let snapshot_id = snapshot.id.clone();
+    held.insert(snapshot);
+    Ok(HandoffResponse {
+        summary: bundle.describe(),
+        snapshot_id,
+        cut: bundle.cut.clone(),
+        tokens_estimate: bundle.tokens_estimate,
+        over_ceiling_by: bundle.over_ceiling_by,
+        prompt,
+        bundle,
     })
-    .await
 }
 
 #[derive(Debug, Serialize)]
@@ -4886,6 +6134,335 @@ pub struct HandoffResponse {
     /// One line for the UI.
     pub summary: String,
     pub bundle: agent_runtime::ContextBundle,
+    /// The id the send names this packet by. Single use, and gone when its Thread is.
+    pub snapshot_id: String,
+    /// What of this Thread's recorded events the packet left out, in the words `## Not included`
+    /// uses; that section also states what no packet ever holds, which is not listed here.
+    pub cut: Vec<String>,
+    /// `ceil(characters / 4)` of `prompt`.
+    pub tokens_estimate: usize,
+    /// Set when the parts that are never cut are over the ceiling on their own.
+    pub over_ceiling_by: Option<usize>,
+}
+
+/// Who receives a handoff: a Thread started for it, or one already running.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HandoffTarget {
+    Launch {
+        profile_id: Option<String>,
+        cwd: Option<String>,
+        model: Option<String>,
+        effort: Option<String>,
+        permission_mode: Option<String>,
+        #[serde(default)]
+        share_worktree: bool,
+    },
+    Thread {
+        thread_id: String,
+    },
+}
+
+/// A handoff that left.
+#[derive(Debug, Serialize)]
+pub struct HandoffSent {
+    pub thread_id: String,
+    pub prompt_event_id: String,
+    /// True when the bytes were handed to the runtime's transport. False for a prompt the
+    /// runtime only queued (the local adapter), which Tervin cannot confirm arrived; no
+    /// receipt is written for it.
+    pub handed_over: bool,
+    /// The host's own comparison of the bytes sent with the packet it prepared.
+    pub edited: bool,
+    pub tokens_estimate: usize,
+    /// Set when the bytes were handed over but Tervin could not save the receipt saying so:
+    /// the delivery happened, and the record of it did not.
+    pub receipt_problem: Option<String>,
+}
+
+/// What [`deliver_handoff`] did, for the command to answer with and emit.
+pub struct HandoffDelivered {
+    pub sent: HandoffSent,
+    /// Written to the store already; the command also emits it to the window.
+    pub receipt: Option<tervin_core::TervinEvent>,
+}
+
+/// Send a prepared packet, exactly as shown and edited, as a new or running Thread's prompt.
+///
+/// No attachments, no `@path` expansion, no trimming: `text` goes to `send_input` as it came,
+/// which is why this does not go through `thread_send`. The packet is named by the id Tervin
+/// issued and nothing else; whether it was edited is measured here. A receipt is written only
+/// when the bytes were handed over, and the packet goes back only when nothing was sent and its
+/// Thread was not forgotten meanwhile.
+#[tauri::command]
+pub async fn thread_handoff_send(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    snapshot_id: String,
+    text: String,
+    target: HandoffTarget,
+) -> Result<HandoffSent> {
+    let state = state.inner();
+    send_handoff(
+        state,
+        snapshot_id,
+        text,
+        target,
+        // Announced whatever the send does next: a Thread started for a packet that then
+        // fails to go must still be visible, to be used or stopped.
+        |resolved, request| async {
+            launch_thread(state, &app, resolved, request, None, true)
+                .await
+                .map(|started| started.thread_id)
+        },
+        |receipt| {
+            let _ = app.emit("thread://event", receipt);
+        },
+    )
+    .await
+}
+
+/// The body of [`thread_handoff_send`], with the two things that need a window passed in: how
+/// a Thread is launched and registered, and how a receipt reaches the timeline. Tests drive it
+/// with an `AppState` of their own and a launcher that starts a real agent.
+pub async fn send_handoff<L, F>(
+    state: &Arc<AppState>,
+    snapshot_id: String,
+    text: String,
+    target: HandoffTarget,
+    launch: L,
+    emit: impl Fn(&tervin_core::TervinEvent),
+) -> Result<HandoffSent>
+where
+    L: FnOnce(ResolvedLaunch, ThreadStartRequest) -> F,
+    // The launched Thread's id, once it is registered in `state.threads`.
+    F: std::future::Future<Output = Result<String>>,
+{
+    // Refusals that touch nothing come first; the packet is not taken for them.
+    enum Ready {
+        Launch(ResolvedLaunch, Box<ThreadStartRequest>),
+        Running(
+            ThreadId,
+            Arc<dyn agent_runtime::AgentSession>,
+            tervin_core::AgentIdentity,
+        ),
+    }
+    let ready = match target {
+        HandoffTarget::Launch {
+            profile_id,
+            cwd,
+            model,
+            effort,
+            permission_mode,
+            share_worktree,
+        } => {
+            let resolved = resolve_launch(
+                state,
+                profile_id.as_deref(),
+                model.as_deref(),
+                effort.as_deref(),
+            )?;
+            Ready::Launch(
+                resolved,
+                Box::new(ThreadStartRequest {
+                    profile_id,
+                    cwd,
+                    prompt: String::new(),
+                    attachments: Vec::new(),
+                    model,
+                    effort,
+                    permission_mode,
+                    task_title: None,
+                    resume_id: None,
+                    share_worktree,
+                }),
+            )
+        }
+        HandoffTarget::Thread { thread_id } => {
+            let id = ThreadId::from_external(thread_id);
+            let (session, identity) = state
+                .threads
+                .read()
+                .get(&id)
+                .map(|t| (t.session.clone(), t.identity.clone()))
+                .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))?;
+            if !session.accepts_input() || session.turn_active() {
+                return Err(CommandError::new(
+                    "handoff_busy",
+                    "That Thread is busy or has ended; nothing was sent.",
+                ));
+            }
+            Ready::Running(id, session, identity)
+        }
+    };
+
+    let Some(taken) = state.handoff_snapshots.take(&snapshot_id) else {
+        return Err(CommandError::new(
+            "handoff_expired",
+            "This packet is no longer prepared: it was sent, replaced by newer ones, or its \
+             Thread was forgotten. Nothing was sent; prepare it again.",
+        ));
+    };
+
+    let (to_thread, session, identity, launched) = match ready {
+        Ready::Launch(resolved, mut request) => {
+            let identity = resolved.runtime.identity();
+            let source = state
+                .store
+                .get_thread(&taken.snapshot().from_thread)
+                .ok()
+                .flatten()
+                .map(|t| t.task_title)
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| "an earlier Thread".to_string());
+            request.task_title = Some(format!("Handoff from {source}"));
+            let started = match launch(resolved, *request).await {
+                Ok(started) => started,
+                Err(e) => {
+                    let kept = taken.put_back();
+                    return Err(not_sent(&e.message, kept));
+                }
+            };
+            let session = match session_for(state, &started) {
+                Ok(session) => session,
+                Err(_) => {
+                    let kept = taken.put_back();
+                    return Err(not_sent(
+                        "the new Thread was stopped before the packet was sent to it",
+                        kept,
+                    ));
+                }
+            };
+            (ThreadId::from_external(started), session, identity, true)
+        }
+        Ready::Running(id, session, identity) => (id, session, identity, false),
+    };
+
+    let delivered = deliver_handoff(&state.store, taken, &session, &to_thread, identity, text)
+        .await
+        .map_err(|mut e| {
+            // Said only where it is known: after "nothing was sent", the new Thread holds no
+            // packet; after "possibly sent", it may.
+            if launched {
+                e.message.push_str(if e.code == "handoff_not_sent" {
+                    " A new Thread was started for it, and nothing was sent to it."
+                } else {
+                    " A new Thread was started for it."
+                });
+            }
+            e
+        })?;
+    if let Some(receipt) = &delivered.receipt {
+        emit(receipt);
+    }
+    Ok(delivered.sent)
+}
+
+fn not_sent(cause: &str, kept: bool) -> CommandError {
+    CommandError::new(
+        // Two codes, so a window can tell "send again" from "prepare again" without reading
+        // the sentence.
+        if kept {
+            "handoff_not_sent"
+        } else {
+            "handoff_forgotten"
+        },
+        if kept {
+            format!("Nothing was sent: {cause}. The packet is still prepared.")
+        } else {
+            format!(
+                "Nothing was sent: {cause}. The packet went with its Thread, which was forgotten \
+                 meanwhile; prepare it again."
+            )
+        },
+    )
+}
+
+/// Steps after the packet is taken and the receiving session exists: the send, the receipt,
+/// and the packet's fate. Free of the window so it can be driven against a real pipe.
+pub async fn deliver_handoff(
+    store: &block_engine::Store,
+    taken: crate::handoff_snapshots::Taken<'_>,
+    session: &Arc<dyn agent_runtime::AgentSession>,
+    to_thread: &ThreadId,
+    identity: tervin_core::AgentIdentity,
+    text: String,
+) -> Result<HandoffDelivered> {
+    let edited = crate::handoff_snapshots::sha256_hex(&text) != taken.snapshot().sha256;
+    let built_at = taken.snapshot().built_at;
+    // Read before `spend` consumes the snapshot: the receipt's source is the host's record of
+    // where the packet was built, and nothing the window sent.
+    let from_thread = taken.snapshot().from_thread.clone();
+    let tokens_estimate = text
+        .chars()
+        .count()
+        .div_ceil(agent_runtime::handoff::CHARS_PER_TOKEN);
+    match session.send_input(text, Vec::new()).await {
+        Ok(sent) => {
+            taken.spend();
+            let mut receipt_problem = None;
+            let receipt = if sent.handed_over {
+                let event = tervin_core::TervinEvent::new(
+                    identity,
+                    "Tervin handed over a packet it built".to_string(),
+                    tervin_core::EventPayload::HandoffReceived {
+                        prompt_event_id: sent.prompt_event.clone(),
+                        edited,
+                        snapshot_built_at: built_at,
+                        from_thread: Some(from_thread),
+                    },
+                )
+                .with_thread(to_thread.clone());
+                match store.append_event(&event, None) {
+                    Ok(()) => Some(event),
+                    Err(e) => {
+                        receipt_problem = Some(format!(
+                            "The packet was handed over, but Tervin could not save the record of \
+                             it ({e}), so this Thread will not show it as a packet Tervin built."
+                        ));
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            Ok(HandoffDelivered {
+                sent: HandoffSent {
+                    thread_id: to_thread.to_string(),
+                    prompt_event_id: sent.prompt_event.to_string(),
+                    handed_over: sent.handed_over,
+                    edited,
+                    tokens_estimate,
+                    receipt_problem,
+                },
+                receipt,
+            })
+        }
+        Err(e) => {
+            let cause = e.cause().to_string();
+            match &e {
+                agent_runtime::runtime::RuntimeError::Dispatch {
+                    reached: agent_runtime::Reached::NotSent,
+                    ..
+                } => {
+                    let kept = taken.put_back();
+                    Err(not_sent(&cause, kept))
+                }
+                // Possibly sent, and anything unclassified with it: when in doubt, it may
+                // have gone, so the packet is spent and nothing claims it arrived.
+                _ => {
+                    taken.spend();
+                    Err(CommandError::new(
+                        "handoff_possibly_sent",
+                        format!(
+                            "The send failed partway ({cause}); Tervin cannot say whether the \
+                             agent received the packet. Prepare it again to resend."
+                        ),
+                    ))
+                }
+            }
+        }
+    }
 }
 
 /// Search past prompts and agent replies.
@@ -4917,7 +6494,7 @@ pub struct RetentionInfo {
 #[tauri::command]
 pub fn history_retention(state: State<'_, Arc<AppState>>) -> Result<RetentionInfo> {
     Ok(RetentionInfo {
-        days: state.retention_days(),
+        days: state.read_retention_days().map_err(CommandError::from)?,
         default_days: crate::state::DEFAULT_RETENTION_DAYS,
     })
 }
@@ -4949,8 +6526,9 @@ pub async fn ledger_recent(
 /// **Tamper-evident, and not signed.** Nothing built on this may describe the result as a
 /// signature or the ledger as proof against a determined local attacker: anything that
 /// can write the database can recompute the whole chain. What an intact result means is
-/// that the file has not been edited by something that did not know how — which is the
-/// realistic threat to a local file, and is a real thing to be able to say.
+/// that every row present agrees with the one before it, so an edit inside the chain by
+/// something that did not recompute it is named. Rows removed from the end are not
+/// detected: a ledger cut at its tail verifies as a shorter, intact one.
 ///
 /// On the blocking pool because it reads every row: a ledger is small per row and
 /// unbounded in length, and this is the one operation that cannot be paged.
@@ -5015,7 +6593,7 @@ pub async fn notification_settings(
 
 /// Record which notifications the user wants.
 ///
-/// Takes all three together rather than one switch at a time, because they are stored as
+/// Takes all four together rather than one switch at a time, because they are stored as
 /// one row: a per-switch command would read, modify and write, and two of them racing
 /// would lose one of the answers.
 #[tauri::command]
@@ -5042,8 +6620,16 @@ pub async fn history_set_retention(state: State<'_, Arc<AppState>>, days: u32) -
     if days == 0 {
         return Ok(0);
     }
-    let store = state.store.clone();
-    blocking(move || store.prune_events(days).map_err(CommandError::from)).await
+    let state = state.inner().clone();
+    blocking(move || {
+        // A held session keeps its record however quiet it has been: the window draws and
+        // ends it from its row (#355).
+        state
+            .handoff_snapshots
+            .prune(&state.store, days, &state.threads)
+            .map_err(CommandError::from)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -5079,10 +6665,8 @@ pub async fn thread_stop(
     thread_id: String,
 ) -> Result<WorktreeOutcome> {
     let id = ThreadId::from_external(thread_id);
-    let runtime = state.threads.write().remove(&id);
-    if let Some(runtime) = runtime {
-        let _ = runtime.session.shutdown().await;
-    }
+    let _verdict = state.verdicts.lock().await;
+    crate::work::stop_before_retirement(crate::work::verdict_host(&state), &id).await?;
     state.rules.clear_task_grants(&id);
 
     // After the shutdown, not before: git counts what is on disk, and a process still
@@ -5091,7 +6675,12 @@ pub async fn thread_stop(
         return Ok(WorktreeOutcome::None);
     };
     let git = state.git.clone();
-    let outcome = blocking(move || Ok(retire_worktree(&git, &worktree))).await?;
+    let board = state.work.clone();
+    let retiring = id.clone();
+    let outcome = blocking(move || {
+        crate::work::retire_unowned_worktree(&board, &git, &worktree, Some(&retiring))
+    })
+    .await?;
     if !matches!(outcome, WorktreeOutcome::Kept { .. }) {
         state.worktrees.write().remove(&id);
     }
@@ -5127,10 +6716,10 @@ pub struct ShellEnvironment {
     /// The version this build was compiled as, for Settings → About.
     ///
     /// Carried on the environment rather than by a command of its own because it is
-    /// the same kind of fact as everything else here — a standing statement about this
-    /// build — and because the screen that shows it already reads this response. It is
-    /// also half of what the update check compares, and a user weighing that check's
-    /// answer deserves to see this half without turning the check on.
+    /// the same kind of fact as everything else here, a standing statement about this
+    /// build, and because the screen that shows it already reads this response. What it
+    /// answers is "which build am I running", which somebody who compiled this tree
+    /// themselves has no other way to ask.
     pub version: String,
 }
 
@@ -5169,89 +6758,7 @@ pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnviron
     .await
 }
 
-// ============================================================ onboarding
-
-/// What Tervin observed on this machine, for the import step of first run.
-///
-/// Expensive by nature: it probes every agent, asks the login shell for its aliases,
-/// stats a search path, and asks tmux and zellij what they are holding. So it is asked
-/// once, by the screen that shows it, and everything after the probe runs on the
-/// blocking pool.
-///
-/// It reports only what it found. A source that is not on this machine is absent from
-/// the response rather than present and empty, and no field is a count — see
-/// [`crate::onboarding`] for why the shape is the enforcement.
-#[tauri::command]
-pub async fn onboarding_survey(state: State<'_, Arc<AppState>>) -> Result<onboarding::Survey> {
-    let discovered = discover_agents(state.inner()).await;
-    let index = state.files.snapshot();
-    let shell_dir = tervin_core::paths::shell_dir();
-
-    blocking(move || {
-        let home = dirs::home_dir();
-        Ok(onboarding::survey(onboarding::SurveyInputs {
-            home: home.as_deref(),
-            shell_dir: &shell_dir,
-            discovered: &discovered,
-            index_root: walked_root(&index),
-            index_truncated: index.truncated,
-        }))
-    })
-    .await
-}
-
-/// The root the project index walked, or `None` because it has not walked one yet.
-///
-/// `FileIndex` answers with `Snapshot::default()` — an empty root, `truncated: false` —
-/// until the walk `AppState::new` spawns finishes, and first run is the launch where
-/// that walk is longest: a profile with no `last_project_root` gets whatever
-/// `default_project_root` picks, and step 2 is reachable while it is still going.
-/// Handing that snapshot over as `Some` produced a "Project" row with an empty line in
-/// it and a `truncated: false` claiming the index held the whole tree, which is the
-/// empty row the survey's shape exists to make impossible.
-fn walked_root(index: &file_index::Snapshot) -> Option<&std::path::Path> {
-    (!index.root.as_os_str().is_empty()).then_some(index.root.as_path())
-}
-
-/// Apply exactly what the user left ticked on the second step of first run.
-///
-/// The only command in the flow that writes anything. The survey reads, the steps
-/// navigate, and the checklist is a list of offers — so this takes the accepted items
-/// themselves rather than a token meaning "what you found", and re-reading the machine
-/// here would be applying something nobody was shown.
-///
-/// Every item comes back with the file it landed in or the reason it did not land, and
-/// nothing that was not accepted is opened at all. See [`crate::onboarding::apply`].
-#[tauri::command]
-pub async fn onboarding_apply(
-    state: State<'_, Arc<AppState>>,
-    choices: onboarding::Choices,
-) -> Result<onboarding::ApplyReport> {
-    let store = state.store.clone();
-    let profiles = state.profiles.read().clone();
-
-    let applied = blocking(move || {
-        Ok(onboarding::apply(onboarding::ApplyInputs {
-            choices: &choices,
-            profiles: &profiles,
-            profiles_path: &ProfileConfig::path(),
-            store: &store,
-            store_path: &tervin_core::paths::workspace_db(),
-        }))
-    })
-    .await?;
-
-    // In force now rather than at the next launch: a profile written to `agents.toml`
-    // and missing from the picker is indistinguishable from an import that did nothing.
-    if let Some(profiles) = applied.profiles {
-        *state.profiles.write() = profiles;
-    }
-
-    Ok(onboarding::ApplyReport {
-        items: applied.items,
-        settings_path: tervin_core::paths::abbreviate(&tervin_core::paths::workspace_db()),
-    })
-}
+// ============================================================ connections
 
 /// What Tervin could learn about reaching one SSH host.
 ///
@@ -5298,8 +6805,8 @@ pub async fn ssh_key_status() -> Result<Vec<(String, session_manager::KeyStatus)
 
 /// Everything Tervin can attach a pane to.
 ///
-/// Blocking: it reads `~/.ssh/config`, probes `/dev`, and shells out to tmux and
-/// zellij, so it runs on the blocking pool rather than the async runtime.
+/// Blocking: it reads `~/.ssh/config` and shells out to tmux, so it runs on the
+/// blocking pool rather than the async runtime.
 #[tauri::command]
 pub async fn connections() -> Result<session_manager::Connections> {
     blocking(move || Ok(session_manager::Connections::discover())).await
@@ -5307,8 +6814,8 @@ pub async fn connections() -> Result<session_manager::Connections> {
 
 /// Resolve a session into the command that opens it, without running it.
 ///
-/// Separate from `pty_spawn` so the UI can show exactly what will run — an SSH
-/// host, a tmux attach, a serial device — before anything starts.
+/// Separate from `pty_spawn` so the UI can show exactly what will run, an SSH
+/// host or a tmux attach, before anything starts.
 #[tauri::command]
 pub async fn connection_launch_spec(
     kind: session_manager::SessionKind,
@@ -5492,107 +6999,6 @@ pub fn sftp_capability() -> tervin_core::CapabilityLevel {
     crate::connection_profiles::sftp_capability()
 }
 
-// ============================================================ zellij
-
-/// The command line one zellij verb becomes, for the gate to read.
-///
-/// Rendered rather than composed in the window, and that is the whole reason this
-/// crosses IPC at all: `session_manager::zellij::args_for` builds the argv
-/// [`zellij_action`] spawns, and [`session_manager::zellij::command_line`] is that same
-/// vector written out. A second rendering in TypeScript would be a second answer to
-/// "what is about to run", and the one a person approves has to be the first.
-///
-/// Synchronous and cheap: it formats a string and starts nothing.
-#[tauri::command]
-pub fn zellij_action_line(session: String, verb: session_manager::zellij::Verb) -> String {
-    session_manager::zellij::command_line(&session, &verb)
-}
-
-/// Run one zellij verb against one session.
-///
-/// **Deliberately ungated here**, exactly as [`pty_write`] is: this is the actuator, and
-/// the decision belongs where it is made. The palette puts [`zellij_action_line`]'s line
-/// through `rules_evaluate` — `ActionContext::user`, so `enforceable` is true and a
-/// denial actually denies — and only an allow reaches this command. A second gate on
-/// this side would either ask the same question twice or, worse, become the only one
-/// anybody maintains while the sentence a user actually read came from the other.
-///
-/// It does not put a row in the audit, and this sentence used to say it did.
-/// [`evaluate_action`] writes for a command Tervin will submit into a pane — a trigger's
-/// or a `.tervin/` step's, which become Blocks and then ledger rows — and this route
-/// submits nothing of the kind, so it asks as [`Asker::Person`] and a line the shipped
-/// rules allow leaves no record anywhere. A line that *is* held is recorded by
-/// [`resolve_request`] when somebody answers it. `tests::zellij_gate` holds both halves.
-///
-/// The session is the one the focused pane is attached to, which is what makes this a
-/// user's action on their own session rather than a way to reach any session on the
-/// machine: the window has no other source for the name.
-#[tauri::command]
-pub async fn zellij_action(session: String, verb: session_manager::zellij::Verb) -> Result<String> {
-    blocking(move || {
-        session_manager::zellij::run(&tervin_core::binaries::locate("zellij"), &session, &verb)
-            // zellij's own sentence, carried whole — "Session 'x' not found." beats
-            // anything this layer could say about the same failure.
-            .map_err(|e| CommandError::new("zellij", e))
-    })
-    .await
-}
-
-/// The tabs a session has, in tab order.
-///
-/// A read, and ungated for the same reason `zellij list-sessions` is: it starts nothing
-/// and changes nothing, and the palette needs the names to be able to *offer* going to
-/// one. What is gated is the going.
-#[tauri::command]
-pub async fn zellij_query_tabs(session: String) -> Result<Vec<String>> {
-    blocking(move || {
-        let names = session_manager::zellij::run(
-            &tervin_core::binaries::locate("zellij"),
-            &session,
-            &session_manager::zellij::Verb::QueryTabNames,
-        )
-        .map_err(|e| CommandError::new("zellij", e))?;
-        // One name per line, as 0.44.3 writes them. Empty lines are dropped rather than
-        // carried as tabs with no name: zellij names every tab, so a blank line is the
-        // trailing newline and not a tab a `go-to-tab-name` could ever reach.
-        Ok(names
-            .lines()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .collect())
-    })
-    .await
-}
-
-/// Read a zellij layout file the user picked, as a pane tree.
-///
-/// The only zellij route on this list that never touches zellij: a layout is a KDL file
-/// that arrives with a clone, and importing one is reading geometry rather than running
-/// anything. So this command works on a machine with no zellij installed at all, which
-/// is why it is not conditioned on [`connections`]' zellij capability — that answer is
-/// about a *session*, and there is no session here.
-///
-/// The whole read is `session_manager::zellij_layout`'s: the size cap, the mapping, the
-/// notes and every refusal sentence, so the file the window imports is read exactly the
-/// way that crate's tests read it and there is no second reader to disagree. A refusal
-/// comes back as a command error carrying that crate's sentence unchanged — it names the
-/// file, says what stopped the import and ends "Nothing was imported.", which is the
-/// whole of what the panel shows.
-///
-/// On the blocking pool because it is a stat and a read of a file that may be on a slow
-/// disk, which is `theme_import`'s reason for the same.
-#[tauri::command]
-pub async fn zellij_layout_import(
-    path: String,
-) -> Result<session_manager::zellij_layout::LayoutImport> {
-    blocking(move || {
-        session_manager::zellij_layout::import(Path::new(&path))
-            .map_err(|refusal| CommandError::new("not_a_layout", refusal))
-    })
-    .await
-}
-
 #[tauri::command]
 pub async fn shell_integration_install(shell: Shell) -> Result<shell_integration::InstallOutcome> {
     let dir = tervin_core::paths::shell_dir();
@@ -5602,125 +7008,6 @@ pub async fn shell_integration_install(shell: Shell) -> Result<shell_integration
 #[tauri::command]
 pub async fn shell_integration_uninstall(shell: Shell) -> Result<bool> {
     blocking(move || shell_integration::uninstall(shell).map_err(CommandError::from)).await
-}
-
-/// What installing the hook on the far side of a live pane would do, and the bytes
-/// that would do it.
-///
-/// Both halves cross, and they are different kinds of text. `install_script` is
-/// what runs, and it is what the sheet shows for consent — paths, the fence, the
-/// hook, and the sentence saying nothing else on that host is read or changed.
-/// `install_text` is what Tervin types into the pane: the same script carried as
-/// one encoded line, because the prompt it is handed to belongs to a shell nobody
-/// here has identified. `shell_integration::remote::carried` is where that choice
-/// is argued, and `the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown`
-/// is what stops the two from ever describing different installs.
-#[derive(Debug, Serialize)]
-pub struct RemoteIntegrationPlan {
-    pub shell: Shell,
-    /// Where the hook lands, with `$HOME` left for the remote to expand.
-    pub script_path: String,
-    /// The startup file the loader goes into. For bash this names a choice
-    /// between three files rather than one path, in those words.
-    pub rc_path: String,
-    /// The install, as `sh` — the text shown before anything is sent.
-    pub install_script: String,
-    /// The exact reverse, as `sh`.
-    pub uninstall_script: String,
-    /// The bytes typed into the pane to run the install there, newline included.
-    pub install_text: String,
-    /// The bytes typed into the pane to take it back off.
-    pub uninstall_text: String,
-    /// Where this shell's hook already is, on **this** machine.
-    ///
-    /// Nothing about the remote, and never sent to one. A second shell started
-    /// at a pane's own prompt — `zsh`, `exec bash`, `nix-shell` — is running on
-    /// this disk, under this process's `TERM_PROGRAM`, so there is nothing to
-    /// install: the whole repair is to read the file the pane's first shell
-    /// already read.
-    pub local_script_path: String,
-    /// The line that reads it, or `None` for a shell that takes no line.
-    ///
-    /// `None` is nushell and nushell alone, for the reason
-    /// `nushell_is_never_offered_a_line_it_cannot_guard` gives: `source`
-    /// resolves while parsing, so a line naming a file is a startup error rather
-    /// than a no-op if the file has moved. A nested nushell is also the one that
-    /// keeps forming Blocks without the hook — see
-    /// `Shell::hook_reaches_a_nested_shell` — so there is nothing being withheld
-    /// here that anybody needs.
-    pub local_loader: Option<String>,
-    /// What still has to be true before the hook this install writes will load.
-    ///
-    /// The other half of the install, and the half that used to go unsaid: writing
-    /// the file is not the capability. Generated by `remote::RemotePlan` beside the
-    /// loader it describes rather than written into the sheet, so the sentence and
-    /// the mechanism cannot drift apart.
-    pub marker_requirement: String,
-}
-
-/// Where a remote install is being offered, as the pane's own event named it.
-///
-/// Only the two the offer is ever raised for. It decides which startup file the
-/// install writes — `docker exec -it api bash` reads `$HOME/.bashrc` and none of the
-/// login files an `ssh` bash reads — and which of the two true sentences about the
-/// marker is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RemoteDestination {
-    Ssh,
-    Container,
-}
-
-impl RemoteDestination {
-    fn entry(self) -> shell_integration::remote::RemoteEntry {
-        use shell_integration::remote::RemoteEntry;
-        match self {
-            // `ssh host` runs the far side's shell as a login shell.
-            Self::Ssh => RemoteEntry::Login,
-            // `docker exec -it api bash` runs it interactive and non-login.
-            Self::Container => RemoteEntry::Interactive,
-        }
-    }
-}
-
-/// Render the remote install for one shell. Nothing here connects or writes.
-///
-/// Synchronous and free of I/O: `remote::plan` reads no file and contacts no host,
-/// which is the property that lets a sheet render the whole install before the user
-/// has agreed to any of it.
-///
-/// `destination` is what the pane said it was handed to. `None` is the Settings row,
-/// which is showing the *uninstall* for an answer already recorded and has no live
-/// pane to ask — and there `Login` is the right default because it is what an SSH
-/// host, the only destination whose answer outlives its pane, was installed as.
-#[tauri::command]
-pub fn remote_integration_plan(
-    shell: Shell,
-    destination: Option<RemoteDestination>,
-) -> RemoteIntegrationPlan {
-    let entry = destination.map_or(shell_integration::remote::RemoteEntry::Login, |d| d.entry());
-    let plan = shell_integration::remote::plan(shell, entry);
-    // Where `write_all_scripts` put the hook at startup, which is the same
-    // directory injection reads from — so a line built here names a file that is
-    // already on disk rather than one this command would have to write.
-    let local_script = tervin_core::paths::shell_dir().join(shell.script_name());
-    RemoteIntegrationPlan {
-        shell,
-        script_path: plan.script_path().to_string(),
-        rc_path: plan.rc_path().to_string(),
-        install_script: plan.install_script(),
-        uninstall_script: plan.uninstall_script(),
-        install_text: plan.install_command(),
-        uninstall_text: plan.uninstall_command(),
-        local_script_path: local_script.display().to_string(),
-        marker_requirement: plan.marker_requirement(),
-        local_loader: match shell.mechanism() {
-            shell_integration::InstallMechanism::SourceLine => {
-                Some(shell.source_line(&local_script))
-            }
-            shell_integration::InstallMechanism::VendorAutoload => None,
-        },
-    }
 }
 
 /// Re-read aliases, for the settings pane's refresh action.
@@ -5826,10 +7113,11 @@ pub async fn shell_complete(
 
 /// Where the user's answer about `--help` parsing is kept.
 ///
-/// Written by the Settings toggle in `SettingsPanel.tsx`, which spells the key the same
-/// way — there is no shared source for it across the two languages, so the pair is held
-/// together by `the_help_parsing_setting_is_off_until_it_is_stored` here and by the
-/// Settings test on the other side.
+/// Written by the Settings toggle in `ui/src/surfaces/settings/terminal.tsx`, which reads
+/// the key through `api.HELP_PARSING_KEY` and spells it the same way. There is no shared
+/// source for it across the two languages, so the pair is held together by
+/// `the_help_parsing_setting_is_off_until_it_is_stored` here and by the Settings test on
+/// the other side.
 ///
 /// Absent means off, and nothing writes a default row at startup. That keeps "off" and
 /// "never asked" the same behaviour while leaving them distinguishable in the database,
@@ -6594,36 +7882,469 @@ pub fn write_project_text(
         ));
     }
 
-    // Beside it, so the rename cannot cross a filesystem and quietly become a copy —
-    // the same reason `plan_save` writes this way. A half-written source file is worse
-    // than an unchanged one: the compiler, the shell and the agent reading it next all
-    // see whatever the interrupted write left.
-    let temp = target.with_extension("tervin-tmp");
-    std::fs::write(&temp, text.as_bytes())
-        .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", temp.display())))?;
-
+    // A half-written source file is worse than an unchanged one: the compiler, the
+    // shell and the agent reading it next all see whatever the interrupted write left.
+    //
     // The mode goes with the contents. A rename replaces the file with the temporary
     // one, and a temporary one is created at whatever the umask allows — so without
     // this, saving a `755` hook or an `executable.sh` from the panel would silently
     // drop its execute bit and the next run of it would fail as "permission denied"
     // with nothing on screen having said an edit changed that.
-    if let Err(e) = std::fs::set_permissions(&temp, meta.permissions()) {
-        let _ = std::fs::remove_file(&temp);
-        return Err(CommandError::new(
-            "write_failed",
-            format!("{}: {e}", temp.display()),
-        ));
-    }
-
-    std::fs::rename(&temp, &target).map_err(|e| {
-        let _ = std::fs::remove_file(&temp);
-        CommandError::new("write_failed", format!("{}: {e}", target.display()))
-    })?;
+    replace_beside(
+        &target,
+        text,
+        Some(meta.permissions()),
+        Some(expected.as_bytes()),
+        &|dir, _| inside_project(dir, project_root, thread_worktrees),
+    )?;
 
     Ok(WrittenFile {
         path: target.display().to_string(),
         bytes: text.len() as u64,
     })
+}
+
+/// Replace `target` with `text` atomically, by way of a temporary file beside it that
+/// nothing else could have put there, in the directory the caller checked and no other.
+///
+/// Beside it, so the rename cannot cross a filesystem and quietly become a copy. The
+/// temporary name is [`crate::work::temp_path`]'s and the open is exclusive, for the
+/// reason that function gives: a name derived from the target's was one a repository
+/// could commit a symlink at, and writing through it put the user's save into whatever
+/// file the link chose. `permissions` are set on the open handle, so they reach the file
+/// this call created and nothing a path could be swapped for.
+///
+/// Four saves of project text come here: a project file, a plan, a notebook and a Spec.
+/// The destination need not exist, since a Spec save restores a deleted file: nothing
+/// here opens or reads it, and the rename makes it.
+///
+/// **The directory is held, and asked where it is.** An exclusive create protects the
+/// last name in a path and none of the ones before it: between the caller's check and
+/// this write, `src` can be renamed away and a link to somewhere else left in its place,
+/// and both the create and the rename would follow it. So the parent is opened once,
+/// the kernel is asked for that open directory's real path, `inside` decides on that
+/// answer, and the create and the rename are then relative to the descriptor. A swap
+/// before the open is seen by `inside`; a swap after it moves a name and not the
+/// directory this holds.
+///
+/// **What that holds against, and what it does not.** It holds against what a
+/// repository can contain: a link, `..`, a link swapped in for a directory. It does not
+/// stop a process running as the same user from renaming the held directory itself to
+/// somewhere else while the save is in flight, because a descriptor keeps a directory
+/// and not the place it is in, and no second look at a path closes that: it moves the
+/// gap. So the kernel is asked again, once, after the rename. That is a sample and not a
+/// watch: a directory moved out and back between the two samples is not detected, and
+/// the save reports success. A directory found outside on the second sample is answered
+/// with a refusal, and with the file that had the name before the save put back over what
+/// the save wrote: it was given a second name in the held directory just before the rename,
+/// a hard link, and is renamed back (#246). Where there was no file, or the link could not
+/// be made, the destination name is unlinked instead, by name, so a competing process that
+/// renamed the new file first leaves it where it put it; any error from either is in the
+/// refusal, which says which happened. That is detection after the fact, of a process that
+/// could already write to both places.
+///
+/// **`expected` makes it a compare-and-replace, for a caller that read the file first**
+/// (#246). What has the name is read again through the held directory just before the
+/// rename, and a save over a file that is no longer what the caller was shown is refused
+/// with `changed_on_disk` and writes nothing. The window from that read to the rename is
+/// left: a rename does not depend on what it replaces. `None` keeps a save that has no
+/// such expectation as it was.
+///
+/// `inside` is handed both the kernel's name for the held directory and that directory's
+/// own `fstat`, taken on the descriptor the writes go through. A caller that decides by
+/// location reads the name; one that decides by identity reads the `fstat`, because the
+/// name is reusable and can reach another directory by the time it is read
+/// (pane-and-file-writes review round 3, finding 2).
+///
+/// macOS and Linux only. Anywhere else there is no way to ask where an open directory
+/// is, and the save is refused rather than made by path.
+pub(crate) fn replace_beside(
+    target: &Path,
+    text: &str,
+    permissions: Option<std::fs::Permissions>,
+    expected: Option<&[u8]>,
+    inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
+) -> Result<()> {
+    replace_beside_after(target, text, permissions, expected, inside, |_| {})
+}
+
+/// [`replace_beside`], with `interference` run where another process could act: after
+/// every check the caller made and before the directory is opened. A race cannot be
+/// scheduled, so the tests stand in this gap instead.
+///
+/// It is handed the temporary file's path, the name this save is about to create, so a
+/// test can put a link at that exact name first. That is the only way to show the create
+/// is exclusive: a link planted at any other name proves only that the name was avoided.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn replace_beside_after(
+    target: &Path,
+    text: &str,
+    permissions: Option<std::fs::Permissions>,
+    expected: Option<&[u8]>,
+    inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
+    interference: impl FnOnce(&Path),
+) -> Result<()> {
+    use std::io::{Read, Write};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+
+    let failed = |e: std::io::Error, at: &Path| {
+        CommandError::new("write_failed", format!("{}: {e}", at.display()))
+    };
+    let c_string = |name: &std::ffi::OsStr| {
+        std::ffi::CString::new(name.as_bytes()).map_err(|e| failed(e.into(), target))
+    };
+    let parent = target.parent().unwrap_or(Path::new("."));
+    let name = target.file_name().unwrap_or_default();
+    let temp_name = crate::work::temp_path(Path::new(""), &name.to_string_lossy());
+    let temp = parent.join(&temp_name);
+    let (parent_c, name_c, temp_c) = (
+        c_string(parent.as_os_str())?,
+        c_string(name)?,
+        c_string(temp_name.as_os_str())?,
+    );
+
+    interference(&temp);
+
+    let moved = |detail: String| {
+        CommandError::new(
+            "write_failed",
+            format!(
+                "{} is no longer the directory Tervin checked: {detail}. Nothing was written.",
+                parent.display()
+            ),
+        )
+    };
+    let dir = open_directory(None, &parent_c).map_err(|e| moved(e.to_string()))?;
+    // Once: a descriptor's device and inode do not change while it is held.
+    let held = dir
+        .try_clone()
+        .and_then(|dir| std::fs::File::from(dir).metadata())
+        .map_err(|e| moved(e.to_string()))?;
+    let real = held_directory_path(&dir).map_err(|e| moved(e.to_string()))?;
+    if !inside(&real, &held) {
+        return Err(moved(format!("it is now {}", real.display())));
+    }
+
+    // The mode `create_new` asks for, so the umask decides as it did before.
+    const MODE: libc::c_uint = 0o666;
+    // SAFETY: `dir` is open and `temp_c` is a NUL-terminated string that outlives the
+    // call; `O_CREAT` reads the mode argument and one is passed.
+    let fd = retrying(|| unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            temp_c.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            MODE,
+        )
+    })
+    .map_err(|e| failed(e, &temp))?;
+    // SAFETY: `fd` was returned by the `openat` above and nothing else owns it.
+    let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let written = permissions
+        .map_or(Ok(()), |p| file.set_permissions(p))
+        .and_then(|()| file.write_all(text.as_bytes()))
+        // Before the rename, so a crash between the two cannot leave the name pointing
+        // at a file that is present and empty.
+        .and_then(|()| file.sync_all());
+    drop(file);
+
+    // Asked before the rename, because afterwards there is no telling: whether a file
+    // had this name is half of the sentence owed if the directory turns out to have
+    // left. Only "no such file" counts as nothing there; an answer that could not be
+    // had is not one.
+    let mut unread = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `dir` is open, `name_c` is a NUL-terminated string that outlives the call,
+    // and `unread` is room for the one `stat` the call may write, which is never read.
+    let replaces = retrying(|| unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            name_c.as_ptr(),
+            unread.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    })
+    .map_or_else(|e| e.kind() != std::io::ErrorKind::NotFound, |_| true);
+
+    // **Compare, then replace (#246).** A caller that read the file hands over what it read,
+    // and what has the name now is read again through the held directory, as late as this:
+    // another program's save landing after the caller's check is refused rather than
+    // replaced. The window left is from this read to the `renameat` below, which no
+    // rename can close; a rename is not conditional on what it replaces.
+    let changed = match (&written, expected) {
+        (Ok(()), Some(expected)) => {
+            // SAFETY: `dir` is open and `name_c` is a NUL-terminated string that outlives
+            // the call.
+            let now = retrying(|| unsafe {
+                libc::openat(
+                    dir.as_raw_fd(),
+                    name_c.as_ptr(),
+                    libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+                )
+            })
+            .and_then(|fd| {
+                // SAFETY: `fd` was returned by the `openat` above and nothing else owns it.
+                let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+                if !file.metadata()?.is_file() {
+                    return Err(std::io::Error::other("not a regular file"));
+                }
+                let mut now = Vec::new();
+                file.take(expected.len() as u64 + 1).read_to_end(&mut now)?;
+                Ok(now)
+            });
+            !now.is_ok_and(|now| now == expected)
+        }
+        _ => false,
+    };
+
+    // **The file being replaced is kept aside until the save is known to be inside (#246).**
+    // A second name for it, made in the held directory, so a directory found outside on the
+    // second sample below gets it back under its own name rather than losing it. A hard
+    // link and not a copy: no byte of it is read or written, and a filesystem that refuses
+    // one leaves the save as it was before, saying so if the directory then moves.
+    let aside_name = crate::work::temp_path(Path::new(""), &name.to_string_lossy());
+    let aside_c = c_string(aside_name.as_os_str())?;
+    let kept = (replaces && !changed && written.is_ok())
+        .then(|| {
+            // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
+            // the call. No `AT_SYMLINK_FOLLOW`: the entry itself gets the second name.
+            retrying(|| unsafe {
+                libc::linkat(
+                    dir.as_raw_fd(),
+                    name_c.as_ptr(),
+                    dir.as_raw_fd(),
+                    aside_c.as_ptr(),
+                    0,
+                )
+            })
+        })
+        .transpose();
+    let unkeep = || {
+        if matches!(kept, Ok(Some(_))) {
+            // SAFETY: as for the link. A failure leaves a uuid-named second link to the
+            // file, as a failed cleanup of the temporary file leaves that file.
+            let _ = retrying(|| unsafe { libc::unlinkat(dir.as_raw_fd(), aside_c.as_ptr(), 0) });
+        }
+    };
+
+    let renamed = if changed {
+        Err(CommandError::new(
+            "changed_on_disk",
+            format!(
+                "{} changed on disk after it was opened here, and before this save would have \
+                 replaced it. Nothing was written.",
+                target.display()
+            ),
+        ))
+    } else {
+        Ok(())
+    };
+    let renamed = renamed
+        .and(written.map_err(|e| failed(e, &temp)))
+        .and_then(|()| {
+            // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
+            // the call.
+            retrying(|| unsafe {
+                libc::renameat(
+                    dir.as_raw_fd(),
+                    temp_c.as_ptr(),
+                    dir.as_raw_fd(),
+                    name_c.as_ptr(),
+                )
+            })
+            .map_err(|e| failed(e, target))
+        });
+    if let Err(error) = renamed {
+        // SAFETY: as for the rename. A failure here leaves a uuid-named file behind
+        // and is not worth replacing the error that explains why.
+        let _ = retrying(|| unsafe { libc::unlinkat(dir.as_raw_fd(), temp_c.as_ptr(), 0) });
+        unkeep();
+        return Err(error);
+    }
+
+    // The second half of the contract on `replace_beside`: the directory was inside
+    // when it was asked, and it is asked again now that the file is in it.
+    let now = held_directory_path(&dir);
+    if now.as_ref().is_ok_and(|real| inside(real, &held)) {
+        unkeep();
+        return Ok(());
+    }
+    let went = match &now {
+        Ok(real) => format!("was moved to {}", real.display()),
+        Err(e) => format!("could not be found again ({e})"),
+    };
+    // The file that was there goes back under its name, over what the save wrote, which is
+    // gone with that rename. Where it was not kept aside, the name is unlinked as before.
+    if let Ok(Some(_)) = kept {
+        // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
+        // the call.
+        let restored = retrying(|| unsafe {
+            libc::renameat(
+                dir.as_raw_fd(),
+                aside_c.as_ptr(),
+                dir.as_raw_fd(),
+                name_c.as_ptr(),
+            )
+        });
+        let left = match restored {
+            Ok(_) => format!(
+                "Tervin put back the {} that was in that directory before the save, in place \
+                 of what the save wrote.",
+                name.to_string_lossy()
+            ),
+            Err(e) => format!(
+                "Tervin could not put back the {0} that was there before the save ({e}); it \
+                 is still in that directory as {1}, and {0} holds what the save wrote.",
+                name.to_string_lossy(),
+                aside_name.display()
+            ),
+        };
+        return Err(CommandError::new(
+            "write_failed",
+            format!(
+                "{} {went} while this save was in flight, which is outside where Tervin \
+                 writes. {left}",
+                parent.display()
+            ),
+        ));
+    }
+    // SAFETY: `dir` is open and `name_c` is a NUL-terminated string that outlives the
+    // call.
+    let removed = retrying(|| unsafe { libc::unlinkat(dir.as_raw_fd(), name_c.as_ptr(), 0) });
+    let left = match (&removed, replaces) {
+        (Err(e), _) => format!(
+            "Tervin could not unlink {} there, the name it had written to: {e}.",
+            name.to_string_lossy()
+        ),
+        (Ok(_), true) => format!(
+            "Tervin unlinked {0} there, the name it had written to. The {0} that was in \
+             that directory before was replaced by the save and is gone with it, because it \
+             could not be kept aside ({1}).",
+            name.to_string_lossy(),
+            kept.err()
+                .map_or_else(|| "no second name was made".to_string(), |e| e.to_string())
+        ),
+        (Ok(_), false) => format!(
+            "Tervin unlinked {} there, the name it had written to; no file had that name \
+             before the save.",
+            name.to_string_lossy()
+        ),
+    };
+    Err(CommandError::new(
+        "write_failed",
+        format!(
+            "{} {went} while this save was in flight, which is outside where Tervin \
+             writes. {left}",
+            parent.display()
+        ),
+    ))
+}
+
+/// Run a raw call again for as long as a signal is what stopped it.
+///
+/// None of `open`, `openat`, `fstatat`, `mkdirat`, `renameat` or `unlinkat` restarts
+/// itself, and one of them is the cleanup after a refused save: interrupted and not
+/// retried, it leaves behind the temporary file it was there to remove.
+///
+/// Up to [`MAX_INTERRUPTIONS`] times, and then the interruption is the answer.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn retrying(mut call: impl FnMut() -> libc::c_int) -> std::io::Result<libc::c_int> {
+    let mut interrupted = 0;
+    loop {
+        let answer = call();
+        if answer != -1 {
+            return Ok(answer);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted || interrupted == MAX_INTERRUPTIONS {
+            return Err(error);
+        }
+        interrupted += 1;
+    }
+}
+
+/// How many signals in a row [`retrying`] sits through before refusing.
+///
+/// A signal interrupts the one call it lands on, so the next attempt ordinarily
+/// succeeds. A hundred in a row is something delivering them without pause, and a save
+/// waiting on that would hang the command with nothing on screen; the refusal carries
+/// the interruption's own error instead.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const MAX_INTERRUPTIONS: u32 = 100;
+
+/// Open the directory `name`, below `parent` when there is one and by path when there
+/// is not, refusing a last name that is a link.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn open_directory(
+    parent: Option<&std::os::fd::OwnedFd>,
+    name: &std::ffi::CStr,
+) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+
+    let at = parent.map_or(libc::AT_FDCWD, |parent| parent.as_raw_fd());
+    // SAFETY: `at` is an open descriptor or `AT_FDCWD`, and `name` is a NUL-terminated
+    // string that outlives the call.
+    let fd = retrying(|| unsafe {
+        libc::openat(
+            at,
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    })?;
+    // SAFETY: `fd` was returned by the `openat` above and nothing else owns it.
+    Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+}
+
+/// Where an open directory is, from the kernel rather than from the name it was opened
+/// by.
+#[cfg(target_os = "macos")]
+fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+
+    // `F_GETPATH` is documented to need a buffer of `MAXPATHLEN`, which is `PATH_MAX`.
+    let mut buffer = [0u8; libc::PATH_MAX as usize];
+    // SAFETY: `dir` is open, and `F_GETPATH` writes at most `PATH_MAX` bytes including
+    // the terminator into the buffer it is handed, which is that long.
+    if unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_GETPATH, buffer.as_mut_ptr()) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let end = buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len());
+    Ok(PathBuf::from(std::ffi::OsStr::from_bytes(&buffer[..end])))
+}
+
+#[cfg(target_os = "linux")]
+fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+}
+
+/// A platform with no way to ask where an open directory is gets a refusal and not the
+/// same write by path: a weaker save that reports success is a boundary claimed and
+/// not held.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn replace_beside_after(
+    target: &Path,
+    _text: &str,
+    _permissions: Option<std::fs::Permissions>,
+    _expected: Option<&[u8]>,
+    _inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
+    _interference: impl FnOnce(&Path),
+) -> Result<()> {
+    Err(confined_writes_unbuilt(target))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn confined_writes_unbuilt(target: &Path) -> CommandError {
+    CommandError::new(
+        "write_failed",
+        format!(
+            "{} was not saved: Tervin's confined writes are built for macOS and Linux \
+             only, and it does not write a file into a directory it cannot hold. Nothing \
+             was written.",
+            target.display()
+        ),
+    )
 }
 
 /// What the index currently holds, for the settings pane.
@@ -6688,6 +8409,53 @@ pub fn tasks_list(state: State<'_, Arc<AppState>>) -> Vec<tervin_core::task::Tas
     state.tasks.list()
 }
 
+// ============================================================ system load
+
+/// What this machine is doing, and how much of it Tervin started.
+///
+/// The measurement is [`crate::system_load`]; what this adds is the one thing that
+/// module cannot know for itself. Panes held by a daemon are not children of this
+/// window, so under a supervisor the attribution is a floor and the module is told why
+/// rather than left to report a total it cannot support.
+///
+/// Off the async runtime, because the reading is two subprocesses and the module header
+/// above says nothing blocking runs there. Measured at 27ms a reading on a ten-core
+/// machine, which is also why the caller polls slowly.
+#[tauri::command]
+pub async fn system_load(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::system_load::SystemLoad> {
+    let unattributable = match state.terminals.status().kind {
+        crate::state::SupervisorKind::Daemon => {
+            Some(crate::system_load::PANES_UNDER_A_SUPERVISOR.to_string())
+        }
+        crate::state::SupervisorKind::Window => None,
+    };
+    // This process, because every pane this window opens and every agent an adapter
+    // launches is spawned from here: its descendants are exactly what Tervin started.
+    let tervin = std::process::id();
+    blocking(move || Ok(crate::system_load::read(tervin, unattributable))).await
+}
+
+// ============================================================ the toolchain
+
+/// Which `node` and which `pnpm` this machine has, for the two version fields the strip
+/// draws.
+///
+/// **It takes no parameters, and that is the point of it.** The programs it will run are
+/// two literals in [`crate::toolchain`], so the webview has no way to ask the host to
+/// start something of its choosing and read back what it printed. A command that took a
+/// binary name would be a general-purpose "run this and tell me what it said", which is a
+/// different thing entirely from two fields in a status bar.
+///
+/// Off the async runtime, because resolution can consult the user's login shell and the
+/// answer costs up to two subprocesses. Both are paid once per process: the module keeps
+/// every answer that will not change, and deliberately keeps none that might.
+#[tauri::command]
+pub async fn toolchain() -> Result<crate::toolchain::Toolchain> {
+    blocking(move || Ok(crate::toolchain::read())).await
+}
+
 // ======================================================== frontend logging
 
 /// Record a message from the UI in Tervin's own log.
@@ -6723,7 +8491,73 @@ pub async fn settings_set(
     value: String,
 ) -> Result<()> {
     let store = state.store.clone();
-    blocking(move || store.kv_set(&key, &value).map_err(CommandError::from)).await
+    blocking(move || write_setting(&store, &key, &value)).await
+}
+
+/// Keys [`settings_set`] refuses, each with the writer that owns it (#261).
+///
+/// Every one is a record its owner makes with work or a check of its own: consent only
+/// after comparing digests, `ctl.enabled` with the socket started or stopped, a chord
+/// only once the system took it. A write from here would skip that and leave a stored
+/// value the rest of Tervin reads as the result of a check that never ran. Spelled with
+/// the owners' own constants, so a renamed key moves its refusal with it. What this does
+/// not guard: a key a writer added later is refused only once somebody adds its row.
+/// A key only the window reads and acts on (the clipboard grants, the Touch ID switch)
+/// is not here: anything that can call this is the window already.
+const OWNED_KEYS: &[(&str, &str)] = &[
+    (crate::state::CTL_KEY, "ctl_set"),
+    (crate::state::TRIGGERS_KEY, "triggers_save"),
+    (crate::state::RETENTION_KEY, "history_set_retention"),
+    (crate::hotkey::HOTKEY_KEY, "hotkey_set"),
+    (crate::hotkey::QUICK_HOTKEY_KEY, "quick_terminal_set_chord"),
+    (
+        crate::state::NOTIFICATIONS_KEY,
+        "notification_settings_save",
+    ),
+    (
+        crate::macos::keep_awake::SETTING,
+        "the Keep Mac Awake menu item",
+    ),
+    (
+        crate::connection_profiles::STORE_KEY,
+        "connection_profile_save",
+    ),
+    (crate::state::LAST_PROJECT_KEY, "opening a project"),
+    (crate::mcp_server::SEEN_KEY, "tervin mcp"),
+];
+
+/// The two prefixes every project's consent record is stored under.
+const OWNED_PREFIXES: &[(&str, &str)] = &[
+    (
+        crate::state::WORKSPACE_CONSENT_PREFIX,
+        "workspace_dir_consent",
+    ),
+    (
+        crate::state::WORKSPACE_CONSENT_BYTES_PREFIX,
+        "workspace_dir_consent",
+    ),
+    (crate::state::USER_RULE_PREFIX, "rules_add"),
+    (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
+];
+
+/// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
+/// before anything is written, and stores any other.
+pub fn write_setting(store: &block_engine::Store, key: &str, value: &str) -> Result<()> {
+    let owner = OWNED_KEYS
+        .iter()
+        .find(|(owned, _)| *owned == key)
+        .or_else(|| {
+            OWNED_PREFIXES
+                .iter()
+                .find(|(prefix, _)| key.starts_with(prefix))
+        });
+    if let Some((_, owner)) = owner {
+        return Err(CommandError::new(
+            "reserved_setting",
+            format!("{key} is written by {owner}, not by settings_set. Nothing was changed."),
+        ));
+    }
+    store.kv_set(key, value).map_err(CommandError::from)
 }
 
 /// External control as it stands: whether the switch is on, and whether a socket is
@@ -6755,25 +8589,14 @@ pub async fn ctl_set(
 ) -> Result<crate::ctl::CtlStatus> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let deps = crate::ctl::CtlDeps::for_state(&state, crate::ctl::open_tab_emitter(app));
+        let deps = crate::ctl::CtlDeps::for_state(
+            &state,
+            crate::ctl::open_tab_emitter(app.clone()),
+            crate::ctl::approval_resolved_emitter(app),
+        );
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await
-}
-
-/// Ask GitHub for the latest release, if — and only if — the user said Tervin may.
-///
-/// The consent gate is inside [`crate::update::check`] rather than here or in the
-/// webview: this function adds nothing to it, so there is no argument order or missed
-/// early-return on this path that could put a request before the stored answer. The
-/// base URL is pinned to the real API here — the overridable parameter exists for the
-/// tests in `tests/update_check.rs`, and no caller-supplied URL crosses the IPC
-/// boundary, where it would be a way to make Tervin send its User-Agent anywhere.
-#[tauri::command]
-pub async fn update_check(state: State<'_, Arc<AppState>>) -> Result<crate::update::UpdateReport> {
-    crate::update::check(&state.store, crate::update::GITHUB_API)
-        .await
-        .map_err(|e| CommandError::new("update_check", e))
 }
 
 /// The global hotkey as it stands: the chord chosen, and whether the OS took it.
@@ -6804,9 +8627,37 @@ pub async fn hotkey_set(
     state: State<'_, Arc<AppState>>,
     accelerator: Option<String>,
 ) -> Result<crate::hotkey::HotkeyStatus> {
-    let state = Arc::clone(&state);
+    set_chord(app, &state, crate::hotkey::Slot::Summon, accelerator).await
+}
+
+/// The quick terminal's chord as it stands. [`hotkey_status`] for the other slot.
+#[tauri::command]
+pub fn quick_terminal_status(state: State<'_, Arc<AppState>>) -> crate::hotkey::HotkeyStatus {
+    state.quick_hotkey.status()
+}
+
+/// Set, or with `None` remove, the chord that drops the quick terminal down.
+///
+/// [`hotkey_set`] for the other slot, with one refusal more: the summon chord's own. Nothing
+/// is built while this is unset; the window is made by the first press (`crate::quick`).
+#[tauri::command]
+pub async fn quick_terminal_set_chord(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    accelerator: Option<String>,
+) -> Result<crate::hotkey::HotkeyStatus> {
+    set_chord(app, &state, crate::hotkey::Slot::Quick, accelerator).await
+}
+
+async fn set_chord(
+    app: AppHandle,
+    state: &Arc<AppState>,
+    slot: crate::hotkey::Slot,
+    accelerator: Option<String>,
+) -> Result<crate::hotkey::HotkeyStatus> {
+    let state = Arc::clone(state);
     blocking(move || {
-        let status = crate::hotkey::apply(&app, &state, accelerator.as_deref())
+        let status = crate::hotkey::apply(&app, &state, slot, accelerator.as_deref())
             .map_err(|e| CommandError::new("hotkey", e))?;
         // An empty value rather than a deleted row: `kv_set` is the only write the
         // store offers, and `hotkey::chosen` reads an empty string and an absent key
@@ -6819,10 +8670,7 @@ pub async fn hotkey_set(
         // nothing said about why.
         state
             .store
-            .kv_set(
-                crate::hotkey::HOTKEY_KEY,
-                accelerator.as_deref().unwrap_or_default(),
-            )
+            .kv_set(slot.key(), accelerator.as_deref().unwrap_or_default())
             .map_err(|e| {
                 CommandError::new(
                     "hotkey",
@@ -6904,17 +8752,20 @@ pub fn save_scrollback(
 /// Load a pane's saved output.
 ///
 /// Returns nothing when the pane is now running a different program, so a shell's history
-/// cannot be restored into an SSH session.
+/// cannot be restored into an SSH session, and nothing for output past the history retention
+/// window, which the startup prune may have failed to delete.
 #[tauri::command]
 pub async fn scrollback_load(
     state: State<'_, Arc<AppState>>,
     pane_key: String,
     program: Option<String>,
 ) -> Result<Option<String>> {
-    let store = state.store.clone();
+    let state = Arc::clone(&state);
     blocking(move || {
-        store
-            .load_scrollback(&pane_key, program.as_deref())
+        let days = state.read_retention_days().map_err(CommandError::from)?;
+        state
+            .store
+            .load_scrollback_within(&pane_key, program.as_deref(), days)
             .map_err(CommandError::from)
     })
     .await
@@ -7579,6 +9430,21 @@ pub fn navigation_for(
                     ),
                 ));
             }
+            // Contained, and still no project: rooted at the home directory, every file
+            // the user owns is in a Thread's reach. `carries_no_intent` refuses it on
+            // every other route to a project root, and a link is the route with nobody
+            // behind the choice.
+            if dirs::home_dir().is_some_and(|home| is_or_contains(&resolved, &home)) {
+                return Err(Refusal::new(
+                    "home_directory",
+                    format!(
+                        "{} is your home directory, or above it, and a link does not \
+                         make that a project. Open it from the palette, where the choice \
+                         is yours.",
+                        quoted(&resolved.display().to_string())
+                    ),
+                ));
+            }
             Ok(Navigation::Project { path: resolved })
         }
         LinkTarget::Thread { id } => {
@@ -7604,6 +9470,34 @@ pub fn navigation_for(
                 )),
             }
         }
+    }
+}
+
+/// Whether `dir` is `inner` or a directory above it, asked of the filesystem.
+///
+/// Device and inode rather than spelling, because two names can be one directory: a
+/// volume that folds case answers to `/Users/ALICE` and `/Users/alice` alike, and
+/// whether `canonicalize` returns the stored spelling is the platform's choice. macOS
+/// does on APFS, measured on 2026-11-14; a case-folding directory on Linux does not.
+/// Off unix there is no inode to ask for and the comparison is the textual one.
+/// A mount that shows the same directory under a different device and inode, a bindfs
+/// mirror of home for one, is two directories to this question and is not recognised.
+fn is_or_contains(dir: &Path, inner: &Path) -> bool {
+    let inner = inner.canonicalize().unwrap_or_else(|_| inner.to_path_buf());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(dir) = std::fs::metadata(dir) else {
+            return inner.starts_with(dir);
+        };
+        inner
+            .ancestors()
+            .filter_map(|above| std::fs::metadata(above).ok())
+            .any(|above| above.dev() == dir.dev() && above.ino() == dir.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        inner.starts_with(dir)
     }
 }
 
@@ -7782,7 +9676,7 @@ pub async fn triggers_list(state: State<'_, Arc<AppState>>) -> Result<TriggerSet
     let reading = Arc::clone(&state);
     // A database read, and for the answer a walk of `.tervin/`, so off the UI thread.
     let (stored, unreadable, consent) = blocking(move || {
-        let (stored, unreadable) = crate::state::read_triggers(&reading.store);
+        let (stored, unreadable) = crate::state::read_triggers(&reading.store)?;
         Ok((stored, unreadable, reading.project_consent()))
     })
     .await?;
@@ -7835,6 +9729,21 @@ pub fn trigger_set_refusal(triggers: &[block_engine::Trigger]) -> Option<Command
                 "Two triggers share the id `{}`, so editing one would edit both. Nothing \
                  was saved.",
                 duplicate.id
+            ),
+        ));
+    }
+    // The ids a project's own triggers are given by their place in its file. One set
+    // answers for both, so a trigger stored under one of those would be told apart from
+    // the project's by nothing that goes by id (#472).
+    if let Some(taken) = triggers.iter().find(|t| {
+        t.id.starts_with(block_engine::workspace_dir::PROJECT_TRIGGER_ID_PREFIX)
+    }) {
+        return Some(CommandError::new(
+            "project_trigger_id",
+            format!(
+                "`{}` has the id of one of the project's own triggers, which Tervin reads \
+                 from its .tervin/. Nothing was saved.",
+                taken.name
             ),
         ));
     }
@@ -8217,6 +10126,8 @@ pub async fn workspace_dir(state: State<'_, Arc<AppState>>) -> Result<WorkspaceD
 /// through a narrower window.
 ///
 /// Withdrawing takes no such check: taking an answer back is safe whatever the files say.
+/// A grant in place of an earlier answer is refused if that is gone by the time it is
+/// written, which is a withdrawal in another window (#290).
 ///
 /// What consent enables is [`workflow_plan`], the only route by which a line out of a
 /// committed workflow or notebook becomes a line the UI will submit, and the `run` and
@@ -8233,7 +10144,10 @@ pub async fn workspace_dir_consent(
     let store = state.store.clone();
     let answered = Arc::clone(&state);
     blocking(move || {
+        let mut overtaken = false;
         if granted {
+            // Read before the files are, so a withdrawal made since is seen.
+            let earlier = crate::state::recorded_consent(&store, &root);
             let found = block_engine::workspace_dir::discover(&root);
             if found.digest != digest {
                 return Err(CommandError::new(
@@ -8242,7 +10156,9 @@ pub async fn workspace_dir_consent(
                      the listing has been re-read so you can look at what is there now.",
                 ));
             }
-            crate::state::record_consent(&store, &root, &found.digest)?;
+            overtaken =
+                crate::state::renew_consent(&store, &root, &found.digest, earlier.as_deref())?
+                    .is_none();
         } else {
             crate::state::forget_consent(&store, &root)?;
         }
@@ -8251,6 +10167,13 @@ pub async fn workspace_dir_consent(
         // Withdrawing reloads for the same reason granting does: a listing is what the
         // panel then shows, and it has to describe the set that is actually matching.
         let active = answered.reload_project_triggers();
+        if overtaken {
+            return Err(CommandError::new(
+                "consent_withdrawn",
+                "The answer for .tervin/ was withdrawn in another window while you were \
+                 enabling it here. Nothing was enabled.",
+            ));
+        }
         Ok(workspace_view(&store, &root, &active))
     })
     .await
@@ -8395,6 +10318,28 @@ fn workflow_list(store: &block_engine::Store, root: &Path) -> WorkflowList {
     }
 }
 
+/// Refuse unless an answer is on record for `.tervin/` as `digest` describes it.
+///
+/// Shared by [`plan_workflow`] and [`committed_layout`], so the two routes by which a
+/// committed file's text reaches something that acts on it ask the same question in the
+/// same words. A stale answer is refused exactly like none, and worded differently.
+fn require_enabled(store: &block_engine::Store, root: &Path, digest: &str) -> Result<()> {
+    match crate::state::read_consent(store, root, digest) {
+        crate::state::Consent::Given { .. } => Ok(()),
+        crate::state::Consent::Stale { .. } => Err(CommandError::new(
+            "workspace_not_enabled",
+            "This project's .tervin/ has changed since it was enabled, so the answer \
+             given then does not cover these commands. Open “Project directory” in \
+             the command palette to read what is there now.",
+        )),
+        crate::state::Consent::Unasked => Err(CommandError::new(
+            "workspace_not_enabled",
+            "This project's .tervin/ is not enabled. Open “Project directory” in the \
+             command palette to read the command lines it holds, and enable them there.",
+        )),
+    }
+}
+
 /// Fill a workflow's holes and return the lines a run would submit.
 ///
 /// This is the gate on `.tervin/`, and it is the only route by which a committed file
@@ -8430,25 +10375,7 @@ fn plan_workflow(
     values: &[(String, String)],
 ) -> Result<WorkflowPlan> {
     let found = block_engine::workspace_dir::discover(root);
-    let consent = crate::state::read_consent(store, root, &found.digest);
-    match consent {
-        crate::state::Consent::Given { .. } => {}
-        crate::state::Consent::Stale { .. } => {
-            return Err(CommandError::new(
-                "workspace_not_enabled",
-                "This project's .tervin/ has changed since it was enabled, so the answer \
-                 given then does not cover these commands. Open “Project directory” in \
-                 the command palette to read what is there now.",
-            ));
-        }
-        crate::state::Consent::Unasked => {
-            return Err(CommandError::new(
-                "workspace_not_enabled",
-                "This project's .tervin/ is not enabled. Open “Project directory” in the \
-                 command palette to read the command lines it holds, and enable them there.",
-            ));
-        }
-    }
+    require_enabled(store, root, &found.digest)?;
 
     // Matched against what discovery found, never joined onto the filesystem. A path
     // this listing does not contain is not a traversal to catch — it is a file this
@@ -8914,18 +10841,14 @@ fn save_notebook(
         ));
     }
 
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| {
-            CommandError::new(
-                "notebook_not_written",
-                format!("{} could not be created: {e}", parent.display()),
-            )
-        })?;
-    }
-    std::fs::write(&target, &text).map_err(|e| {
+    let target = tervin_directory_inside(root, &target, path, NOTEBOOK_SAVE)?;
+    replace_beside(&target, &text, None, None, &|dir, _| {
+        inside_tervin(root, dir)
+    })
+    .map_err(|e| {
         CommandError::new(
             "notebook_not_written",
-            format!("{} could not be written: {e}", target.display()),
+            format!("{} could not be written: {}", target.display(), e.message),
         )
     })?;
 
@@ -8951,6 +10874,446 @@ fn save_notebook(
         found.digest.clone(),
         runs_dropped,
     ))
+}
+
+/// Whose save a walk under `.tervin/` is making a directory for: the code its refusals
+/// carry, which is the one the caller answers with, and the noun they name.
+#[derive(Clone, Copy)]
+pub(crate) struct Saving {
+    code: &'static str,
+    what: &'static str,
+}
+
+/// A notebook under `.tervin/notebooks/`, saved by [`notebook_save`].
+pub(crate) const NOTEBOOK_SAVE: Saving = Saving {
+    code: "notebook_not_written",
+    what: "a notebook",
+};
+
+/// A Spec's file under `.tervin/specs/`, saved by `crate::work::save_spec_text`, whose
+/// other refusals to write already carry `write_failed`.
+pub(crate) const SPEC_SAVE: Saving = Saving {
+    code: "write_failed",
+    what: "a Spec",
+};
+
+/// Make the directory `target` goes in, under the project's `.tervin/`, refusing a link
+/// anywhere between the project and it.
+///
+/// The callers check a handle as text ([`notebook_file`], and `crate::work::spec_file`
+/// for a Spec), and a committed symlink makes text the wrong question: `.tervin`, the
+/// directory below it, or the file itself can each be a link out of the project, and a
+/// `mkdir` and a write by path both follow one. Looking first does not settle it either,
+/// because a directory that was real when it was looked at can be a link by the time
+/// something is made below it, and an empty directory outside the project is still
+/// something Tervin put there.
+///
+/// So no directory is made by path. The walk starts at the project root, which is the
+/// one name the repository does not control, and takes one name at a time: `mkdirat`
+/// in the directory it holds, then `openat` on that name refusing a link, so what it
+/// holds next is a real child of what it held before, whatever the names are swapped
+/// for meanwhile. `.tervin` is asked where it is once it is held. A directory that is a
+/// link is refused even when it leads somewhere inside `.tervin/`, which is the
+/// reader's rule: discovery and the Spec listing do not follow one, so a file saved
+/// through it would never be listed again. The file itself must not be a link either,
+/// for the same reason.
+///
+/// What comes back is `target` in the directory the walk ended holding, by the kernel's
+/// name for it, and [`replace_beside`] asks its caller again about the directory it opens
+/// there: [`inside_tervin`] for a notebook, [`is_directory_below`] for a Spec. Before
+/// that, the walk asks where every directory it holds is, and not only the last: `.tervin` can be renamed out of the project while it is held,
+/// everything made below it then goes with it, and the last can be moved back in alone.
+/// Each is asked separately, one after another, so that is a sample per directory and
+/// not one moment: an ancestor found inside can be moved out for good before the next is
+/// asked, and a success does not show that every directory held was inside at once, nor
+/// that none the walk made, `.tervin` included, was left outside without being named.
+/// A directory the walk makes is opened only if it is still the one `fstatat` found
+/// there, so the walk never goes on through one put at that name in the meantime, and
+/// one whose identity `fstatat` cannot read is not opened at all: the walk is refused
+/// there, and that directory is accounted for like any other.
+///
+/// Each directory the walk makes, `.tervin` itself included, is recorded the moment
+/// `mkdirat` succeeds, with the device and inode `fstatat` finds at that name straight
+/// after. When the walk ends outside `.tervin/`, or is refused anywhere after the
+/// project is opened, the file being a link included, those are removed deepest first,
+/// by name in the directory each was made in, only while empty, and only when the name
+/// still has the recorded identity; the save is refused naming each one, at the name
+/// it now has in the directory it was made in, left behind and why.
+/// That leaves three ways a directory this made can remain that are each reported as
+/// left: the removal fails, the name now holds something else (the directory was
+/// renamed away, and is not looked for), or its identity could not be read. And two it
+/// cannot see. The check and the `unlinkat` are two calls with no remove-by-inode
+/// between them, so a directory swapped in between them is removed instead, and a swap
+/// between `mkdirat` and its `fstatat` records the substitute's identity, which is then
+/// the one opened, checked and removed. `AT_REMOVEDIR` means that can only ever be an
+/// empty directory, one per removal attempted, and the directory made survives wherever
+/// it was moved. So a removal is reported as the empty directory removed at a name,
+/// with the directory made there possibly elsewhere, and never as proof that it is gone.
+fn tervin_directory_inside(
+    root: &Path,
+    target: &Path,
+    handle: &str,
+    saving: Saving,
+) -> Result<PathBuf> {
+    tervin_directory_inside_after(root, target, handle, saving, |_| {})
+}
+
+/// [`tervin_directory_inside`], with `interference` run at each [`WalkMoment`], where
+/// another process could act.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn tervin_directory_inside_after(
+    root: &Path,
+    target: &Path,
+    handle: &str,
+    saving: Saving,
+    mut interference: impl FnMut(WalkMoment),
+) -> Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+
+    let refuse = |what: String| {
+        CommandError::new(
+            saving.code,
+            format!(
+                "{what}, which {} may not be. Nothing was written.",
+                saving.what
+            ),
+        )
+    };
+    let not_created = |at: &Path, e: std::io::Error| {
+        CommandError::new(
+            saving.code,
+            format!("{} could not be created: {e}", at.display()),
+        )
+    };
+    let c_string = |name: &std::ffi::OsStr, at: &Path| {
+        std::ffi::CString::new(name.as_bytes()).map_err(|e| not_created(at, e.into()))
+    };
+    // The mode `create_dir_all` asks for, so the umask decides as it did before.
+    const MODE: libc::mode_t = 0o777;
+    // Make `name` in `held`; whether this call is what made it.
+    let make = |held: &std::os::fd::OwnedFd, name_c: &std::ffi::CStr, at: &Path| {
+        // SAFETY: `held` is open and `name_c` is a NUL-terminated string that outlives
+        // the call.
+        match retrying(|| unsafe { libc::mkdirat(held.as_raw_fd(), name_c.as_ptr(), MODE) }) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e) => Err(not_created(at, e)),
+        }
+    };
+    let open = |held: &std::os::fd::OwnedFd, name_c: &std::ffi::CStr, at: &Path| {
+        open_directory(Some(held), name_c).map_err(|e| {
+            refuse(format!(
+                "{} is a symbolic link or is not a directory ({e})",
+                at.display()
+            ))
+        })
+    };
+    // What is at `name` in `dir` now, by device and inode, without following a link.
+    let identity = |dir: &std::os::fd::OwnedFd,
+                    name_c: &std::ffi::CStr|
+     -> std::io::Result<(libc::dev_t, libc::ino_t)> {
+        let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+        // SAFETY: `dir` is open, `name_c` is a NUL-terminated string that outlives the
+        // call, and `stat` is room for the one `stat` the call writes.
+        retrying(|| unsafe {
+            libc::fstatat(
+                dir.as_raw_fd(),
+                name_c.as_ptr(),
+                stat.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        })?;
+        // SAFETY: the call succeeded, so it filled `stat`.
+        let stat = unsafe { stat.assume_init() };
+        Ok((stat.st_dev, stat.st_ino))
+    };
+
+    let outside = || refuse(format!("{handle} is not under the project's .tervin/"));
+    let below_root = target
+        .parent()
+        .and_then(|parent| parent.strip_prefix(root).ok())
+        .ok_or_else(outside)?;
+
+    // Resolved, so that a project opened through a link is still opened, and the last
+    // name is then one `open_directory` has no link to refuse at.
+    let start = root.canonicalize().map_err(|e| not_created(root, e))?;
+    let held = open_directory(None, &c_string(start.as_os_str(), root)?)
+        .map_err(|e| not_created(root, e))?;
+
+    // Every directory held, the project first, so each one made can be undone in the
+    // directory it was made in without a path. Nothing is made before this line, and
+    // every way out after it goes through the accounting below.
+    let mut chain = vec![held];
+    // Every directory the walk made, `.tervin` included, recorded the moment `mkdirat`
+    // answers and before anything else can fail: the index in `chain` of the directory
+    // it was made in, its name there, the path it was asked for by, and what was at that
+    // name right after.
+    let mut made: Vec<(usize, std::ffi::CString, PathBuf, std::io::Result<_>)> = Vec::new();
+    let mut at = root.to_path_buf();
+    let walked = (|| -> Result<()> {
+        for name in below_root {
+            at.push(name);
+            let name_c = c_string(name, &at)?;
+            let parent = chain.len() - 1;
+            let mut made_as = None;
+            if make(&chain[parent], &name_c, &at)? {
+                interference(WalkMoment::Unrecorded);
+                let id = identity(&chain[parent], &name_c);
+                made_as = id.as_ref().ok().copied();
+                let unread = id.as_ref().err().map(ToString::to_string);
+                made.push((parent, name_c.clone(), at.clone(), id));
+                // With nothing to compare what is opened against, the walk cannot show it
+                // goes on through what it made, so it stops here, with the record kept.
+                if let Some(e) = unread {
+                    return Err(CommandError::new(
+                        saving.code,
+                        format!(
+                            "{} could not be identified after Tervin made it ({e}). Nothing \
+                             was written.",
+                            at.display()
+                        ),
+                    ));
+                }
+                interference(WalkMoment::Made);
+            }
+            let next = open(&chain[parent], &name_c, &at)?;
+            // What was opened is what was made, or the walk would go on through a directory
+            // put at that name while Tervin's went wherever it was moved.
+            if made_as.is_some_and(|made_as| identity(&next, c".").ok() != Some(made_as)) {
+                return Err(CommandError::new(
+                    saving.code,
+                    format!(
+                        "{} was replaced after Tervin made it. Nothing was written.",
+                        at.display()
+                    ),
+                ));
+            }
+            chain.push(next);
+            // `.tervin`, asked where it is before anything is made below it.
+            if parent == 0 {
+                let real = held_directory_path(&chain[1]);
+                if !real.is_ok_and(|real| inside_tervin(root, &real)) {
+                    return Err(refuse(format!(
+                        "{} is not a directory inside the project",
+                        at.display()
+                    )));
+                }
+                interference(WalkMoment::TervinHeld);
+            }
+        }
+        Ok(())
+    })();
+
+    interference(WalkMoment::Ended);
+
+    // `.tervin` was inside when it was asked, and can have been renamed away since; the
+    // directories made after that are then outside. So every directory held below the
+    // project is asked again, and not only the last: one moved out takes what was made in
+    // it along, and the last can be moved back in on its own. A walk that failed is undone
+    // too, wherever it is, because a refused save keeps nothing it made. Each is asked on
+    // its own, so one found inside can move out for good before the next is asked, and
+    // the walk still succeeds: SECURITY.md says so rather than this sampling more.
+    let mut away = None;
+    let mut ended = None;
+    let mut asked = root.to_path_buf();
+    for (dir, name) in chain[1..].iter().zip(below_root) {
+        asked.push(name);
+        match held_directory_path(dir) {
+            Ok(real) if inside_tervin(root, &real) => {
+                ended = Some(real);
+                interference(WalkMoment::Sampled);
+            }
+            place => {
+                away = Some((asked, place));
+                break;
+            }
+        }
+    }
+    let why = match away {
+        Some((asked, Err(e))) => format!("{} could not be found again ({e})", asked.display()),
+        Some((asked, Ok(real))) => format!(
+            "{} is now {}, outside the project's .tervin/",
+            asked.display(),
+            real.display()
+        ),
+        None => {
+            let refused = match (walked, ended) {
+                (Err(e), _) => e,
+                (Ok(()), Some(real)) => {
+                    let resolved = real.join(target.file_name().unwrap_or_default());
+                    let link = std::fs::symlink_metadata(&resolved)
+                        .is_ok_and(|m| m.file_type().is_symlink());
+                    if !link {
+                        return Ok(resolved);
+                    }
+                    refuse(format!("{handle} is a symbolic link"))
+                }
+                // A walk that held nothing below the project ended nowhere under `.tervin`.
+                (Ok(()), None) => outside(),
+            };
+            // Nothing was made and nothing moved, so the refusal is the whole account.
+            if made.is_empty() {
+                return Err(refused);
+            }
+            refused
+                .message
+                .trim_end_matches(" Nothing was written.")
+                .trim_end_matches('.')
+                .to_string()
+        }
+    };
+
+    // Removed by name, so each is first checked to still be the directory that was made,
+    // and one that is not is left alone. A swap between that check and `unlinkat`, or
+    // between `mkdirat` and the `fstatat` that recorded it, is not closed, because there
+    // is no call that removes by inode; `AT_REMOVEDIR` removes only an empty directory, so
+    // what such a swap can cost is one empty directory per removal attempted. It is also
+    // why a removal is reported as the name it emptied and not as the directory made.
+    let mut removed = Vec::new();
+    let mut unremoved = Vec::new();
+    for (parent, name_c, asked, made_as) in made.iter().rev() {
+        let parent = &chain[*parent];
+        // Named where the directory it was made in is now, which is where the name is
+        // checked and removed: `.tervin`, or any directory above this one, can have moved.
+        let path = held_directory_path(parent).map_or_else(
+            |_| asked.clone(),
+            |dir| dir.join(std::ffi::OsStr::from_bytes(name_c.to_bytes())),
+        );
+        let result = match made_as {
+            Err(e) => Err(format!("it could not be identified when it was made: {e}")),
+            Ok(made_as) => match identity(parent, name_c) {
+                Err(e) => Err(format!("it could not be identified again: {e}")),
+                Ok(now) if now != *made_as => Err(
+                    "that name now holds something Tervin did not make, which was left \
+                     alone; the directory Tervin made there may still exist elsewhere"
+                        .to_string(),
+                ),
+                Ok(_) => {
+                    interference(WalkMoment::Removing);
+                    // SAFETY: `parent` is open and `name_c` is a NUL-terminated string
+                    // that outlives the call.
+                    retrying(|| unsafe {
+                        libc::unlinkat(parent.as_raw_fd(), name_c.as_ptr(), libc::AT_REMOVEDIR)
+                    })
+                    .map(drop)
+                    .map_err(|e| e.to_string())
+                }
+            },
+        };
+        match result {
+            Ok(()) => removed.push(path.display().to_string()),
+            Err(why) => unremoved.push(format!("{} ({why})", path.display())),
+        }
+    }
+    let mut left = Vec::new();
+    if !unremoved.is_empty() {
+        left.push(format!(
+            "Tervin left these directories it had made, which may still exist: {}",
+            unremoved.join("; ")
+        ));
+    }
+    if !removed.is_empty() {
+        left.push(format!(
+            "Tervin removed the empty directory at {}, each after finding there the device \
+             and inode it read just after making one; another empty directory swapped in at \
+             that name before that read, or before the removal, is removed in its place, so \
+             the directory Tervin made there may still exist elsewhere",
+            removed.join(", ")
+        ));
+    }
+    if left.is_empty() {
+        left.push("Tervin had made no directories".to_string());
+    }
+    Err(CommandError::new(
+        saving.code,
+        format!("{why}. {}. Nothing was written.", left.join(". ")),
+    ))
+}
+
+/// The moments in [`tervin_directory_inside_after`] at which a test acts as another
+/// process would.
+pub(crate) enum WalkMoment {
+    /// `.tervin` is held and was found inside the project, and nothing is made below it.
+    TervinHeld,
+    /// `mkdirat` has just made a directory, and nothing has looked at its name yet.
+    Unrecorded,
+    /// The walk has just made a directory and recorded what is at its name, and not
+    /// opened it.
+    Made,
+    /// The walk has stopped, finished or not, and has not asked where it ended.
+    Ended,
+    /// The final check has found one held directory inside `.tervin/`, and has not asked
+    /// about the next.
+    Sampled,
+    /// The cleanup has found at a name the identity it recorded there, and has not
+    /// removed it.
+    Removing,
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn tervin_directory_inside_after(
+    _root: &Path,
+    target: &Path,
+    _handle: &str,
+    _saving: Saving,
+    _interference: impl FnMut(WalkMoment),
+) -> Result<PathBuf> {
+    Err(confined_writes_unbuilt(target))
+}
+
+/// Whether a resolved `path` is inside this project's `.tervin/`, and `.tervin/` inside
+/// the project.
+///
+/// Both halves, because `.tervin` can itself be a link: resolved, it is then wherever
+/// the link says, and only the project root is a name the repository does not control.
+/// A path that cannot be resolved is not shown to be inside, so it is not.
+fn inside_tervin(root: &Path, path: &Path) -> bool {
+    let dir = root.join(block_engine::workspace_dir::DIR_NAME);
+    match (dir.canonicalize(), root.canonicalize()) {
+        (Ok(dir), Ok(root)) => path.starts_with(dir) && path.starts_with(root),
+        _ => false,
+    }
+}
+
+/// Whether `held`, the `fstat` of the directory a save holds, is the directory `names` reach
+/// below the project root, by device and inode.
+///
+/// By identity and not by spelling, because the kernel names a directory as it is spelled
+/// on disk and a case-insensitive volume, macOS's default, opens a committed
+/// `.tervin/Specs` for `.tervin/specs`: comparing the two names refused the one save meant
+/// for that directory (T034's code review, item 2). The fixed directory is reached from the
+/// resolved root one name at a time, each opened refusing a link, so the root is still the
+/// one name the repository does not control and a link below it, `.tervin` swapped for one
+/// included, still reaches nothing. The held side is the descriptor's own `fstat` and not a
+/// name: a name the kernel gave a moment before can reach another directory by the time it
+/// is read, through a link put at one of its ancestors meanwhile, and asked about by name the
+/// decoy matched itself (pane-and-file-writes review round 3, finding 2). Each call walks the
+/// fixed names again, so it answers where the held directory is at that moment: a sample, as
+/// before, of a directory that is now the one written to.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn is_directory_below(root: &Path, names: &[&str], held: &std::fs::Metadata) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+
+    let fixed = (|| {
+        let root = root.canonicalize().ok()?;
+        let root_c = std::ffi::CString::new(root.as_os_str().as_bytes()).ok()?;
+        let mut dir = open_directory(None, &root_c).ok()?;
+        for name in names {
+            dir = open_directory(Some(&dir), &std::ffi::CString::new(*name).ok()?).ok()?;
+        }
+        std::fs::File::from(dir).metadata().ok()
+    })();
+    fixed.is_some_and(|fixed| {
+        held.is_dir() && (held.dev(), held.ino()) == (fixed.dev(), fixed.ino())
+    })
+}
+
+/// Nowhere to hold a directory, so nothing is shown to be the one asked for.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn is_directory_below(_root: &Path, _names: &[&str], _held: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// The file a notebook handle names, checked component by component.
@@ -9283,6 +11646,256 @@ fn workflow_in<'a>(
                 format!(".tervin/ has no workflow at {path}."),
             )
         })
+}
+
+// ============================================================ committed layouts
+
+/// A committed layout's text, as `workspace_layout_read` hands it to the window.
+///
+/// Rust parses no pane: the window's `fromCommitted` is the one reader of a committed
+/// layout's panes, for the reason `workspace_dir.rs`'s `LayoutHeader` gives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CommittedLayout {
+    /// The bytes discovery hashed into `digest`, from the same read.
+    pub text: String,
+    /// The canonical repository root the read was made under.
+    pub root: PathBuf,
+    /// The digest consent was checked against, so a second read can be compared.
+    pub digest: String,
+}
+
+/// The core of [`workspace_layout_read`]: the text of a listed layout, if consent covers it.
+///
+/// `found` is the one discovery this request made, and it is taken as an argument so the
+/// text returned is the text that discovery hashed: consent is checked against
+/// `found.digest`, `path` is matched against `found`'s own layouts and never joined onto
+/// the filesystem, and the text comes from the `Found` that read produced. Nothing here
+/// opens the file, so a rewrite, a growth or a link swapped in after discovery cannot
+/// reach the answer (spec 051 review round 1, (a)2).
+pub fn committed_layout(
+    store: &block_engine::Store,
+    root: &Path,
+    found: &block_engine::Workspace,
+    path: &str,
+) -> std::result::Result<CommittedLayout, CommandError> {
+    require_enabled(store, root, &found.digest)?;
+    let relative = |p: &Path| {
+        p.strip_prefix(&found.root)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .to_string()
+    };
+    if let Some(problem) = found
+        .problems
+        .iter()
+        .find(|p| p.member == block_engine::Member::Layout && relative(&p.path) == path)
+    {
+        return Err(CommandError::new("layout_unusable", problem.sentence()));
+    }
+    let header = found
+        .of(block_engine::Member::Layout)
+        .find(|e| relative(&e.path) == path)
+        .and_then(|e| match &e.document {
+            block_engine::Document::Layout(header) => Some(header),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_such_layout",
+                format!(".tervin/ has no layout at {path}."),
+            )
+        })?;
+    Ok(CommittedLayout {
+        text: header.text.clone(),
+        root: root.canonicalize().map_err(|e| {
+            CommandError::new(
+                "no_such_path",
+                format!("{} cannot be read: {e}", root.display()),
+            )
+        })?,
+        digest: found.digest.clone(),
+    })
+}
+
+/// Return the text of `.tervin/layouts/<path>` as discovery read it, behind the
+/// directory's consent.
+///
+/// Discovery and then [`committed_layout`], with nothing between: the file is read once,
+/// by discovery, and what consent was checked against is what comes back. Opens no pane
+/// and types nothing; the window reviews the text and opens only what its review drew.
+#[tauri::command]
+pub async fn workspace_layout_read(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<CommittedLayout> {
+    let root = state.project_root();
+    let store = state.store.clone();
+    blocking(move || {
+        let found = block_engine::workspace_dir::discover(&root);
+        committed_layout(&store, &root, &found, &path)
+    })
+    .await
+}
+
+/// Most directories one `workspace_layout_dirs` request may ask about.
+///
+/// The window sends one per pane, and T041's design (not built yet) refuses a committed
+/// layout opening more than 32 panes whole before anything is asked, so a longer list is
+/// not one its reader will send. Bounded here as well, because the host does not take
+/// that on trust.
+pub const MAX_LAYOUT_DIRS: usize = 32;
+
+/// Longest directory string answered, in bytes.
+///
+/// `PATH_MAX` on Linux; macOS's is 1024. A longer string cannot name a directory on either,
+/// so it is refused before it is joined or looked up.
+pub const MAX_LAYOUT_DIR_BYTES: usize = 4096;
+
+/// Why a directory a committed layout names does not open where it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectoryRefusal {
+    /// Absolute, empty or holding a NUL: refused without touching the disk.
+    NotRelative,
+    /// Past [`MAX_LAYOUT_DIR_BYTES`]: refused without touching the disk.
+    TooLong,
+    /// Nothing is there, or it could not be resolved.
+    Missing,
+    /// It resolves to something that is not a directory.
+    NotADirectory,
+    /// It resolves outside the repository; the sentence names where.
+    Outside,
+}
+
+/// Where one directory a committed layout names would open.
+///
+/// Untagged, so the window reads `{ written, resolved }` or `{ written, refused,
+/// sentence }`, the shape `fromCommitted` takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum DirectoryAnswer {
+    /// A directory inside the repository, canonicalised.
+    Resolved { written: String, resolved: PathBuf },
+    /// Anything else, with the review's sentence.
+    Refused {
+        written: String,
+        refused: DirectoryRefusal,
+        sentence: String,
+    },
+}
+
+/// The answers to one `workspace_layout_dirs` request, and the root they were made against.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DirectoryAnswers {
+    pub root: PathBuf,
+    pub answers: Vec<DirectoryAnswer>,
+}
+
+/// The core of [`workspace_layout_dirs`]: where each of `dirs` leads under `root`.
+///
+/// One answer per string, in order. Joined onto the root and canonicalised, so `..` and a
+/// link out of the repository are one case and not one caught and one waved through;
+/// answered `resolved` only for a directory inside the canonical root. A bounded
+/// observation, not a capability: the spawn that follows changes directory by path, so a
+/// link swapped in after this answer is followed, and the review says the directory was
+/// "resolved and contained at the last check before the shell starts", no more.
+pub fn committed_directories(
+    root: &Path,
+    dirs: &[String],
+) -> std::result::Result<Vec<DirectoryAnswer>, CommandError> {
+    if dirs.len() > MAX_LAYOUT_DIRS {
+        return Err(CommandError::new(
+            "too_many_directories",
+            format!(
+                "A committed layout names at most {MAX_LAYOUT_DIRS} directories, one per pane; \
+                 this asked about {}.",
+                dirs.len()
+            ),
+        ));
+    }
+    let canonical_root = root.canonicalize().map_err(|e| {
+        CommandError::new(
+            "no_such_path",
+            format!("{} cannot be read: {e}", root.display()),
+        )
+    })?;
+    Ok(dirs
+        .iter()
+        .map(|written| answer_directory(&canonical_root, written))
+        .collect())
+}
+
+/// One answer of [`committed_directories`], against a root already canonicalised.
+fn answer_directory(root: &Path, written: &str) -> DirectoryAnswer {
+    let refuse = |refused: DirectoryRefusal, sentence: String| DirectoryAnswer::Refused {
+        written: written.to_string(),
+        refused,
+        sentence,
+    };
+    if written.len() > MAX_LAYOUT_DIR_BYTES {
+        return refuse(
+            DirectoryRefusal::TooLong,
+            format!(
+                "A directory of {} bytes is longer than any path can be, so it was not looked up.",
+                written.len()
+            ),
+        );
+    }
+    if written.is_empty() || written.contains('\0') || Path::new(written).is_absolute() {
+        return refuse(
+            DirectoryRefusal::NotRelative,
+            format!("{written:?} is not a directory relative to the repository, so it was not looked up."),
+        );
+    }
+    let resolved = match root.join(written).canonicalize() {
+        Ok(resolved) => resolved,
+        Err(e) => {
+            return refuse(
+                DirectoryRefusal::Missing,
+                format!("{written} is not in this checkout: {e}."),
+            )
+        }
+    };
+    if !resolved.starts_with(root) {
+        return refuse(
+            DirectoryRefusal::Outside,
+            format!(
+                "{written} leads to {}, which is outside the repository.",
+                resolved.display()
+            ),
+        );
+    }
+    if !resolved.is_dir() {
+        return refuse(
+            DirectoryRefusal::NotADirectory,
+            format!("{written} is not a directory."),
+        );
+    }
+    DirectoryAnswer::Resolved {
+        written: written.to_string(),
+        resolved,
+    }
+}
+
+/// Say where each directory a committed layout names leads, in the open project.
+///
+/// Not behind consent: it says where a directory in the open project leads, which
+/// `fs_list_dir` already says, destination included; it returns no file contents, opens no
+/// pane and types nothing (review round 2, question c).
+#[tauri::command]
+pub async fn workspace_layout_dirs(
+    state: State<'_, Arc<AppState>>,
+    dirs: Vec<String>,
+) -> Result<DirectoryAnswers> {
+    let root = state.project_root();
+    blocking(move || {
+        let answers = committed_directories(&root, &dirs)?;
+        Ok(DirectoryAnswers {
+            root: root.canonicalize()?,
+            answers,
+        })
+    })
+    .await
 }
 
 /// The section an export with output appends, and how many runs each half of it holds.
@@ -9682,6 +12295,15 @@ fn inside_a_thread_worktree(path: &Path, worktrees: &[PathBuf]) -> bool {
         .any(|root| path.starts_with(root))
 }
 
+/// Whether a resolved `path` is in the open project or a Thread's worktree.
+///
+/// The one answer [`confined_to_project`] gives about a path somebody named and
+/// [`replace_beside`] gives about the directory it is holding, so the check before a
+/// write and the check at it cannot come to disagree.
+fn inside_project(path: &Path, project_root: &Path, thread_worktrees: &[PathBuf]) -> bool {
+    contained_by(path, project_root, None) || inside_a_thread_worktree(path, thread_worktrees)
+}
+
 /// Resolve a directory the webview asked about, refusing anything outside the project.
 ///
 /// `None` means the project root itself, and it is returned unresolved. That value is
@@ -9724,9 +12346,7 @@ fn confined_to_project(
         )
     })?;
 
-    if !contained_by(&resolved, project_root, None)
-        && !inside_a_thread_worktree(&resolved, thread_worktrees)
-    {
+    if !inside_project(&resolved, project_root, thread_worktrees) {
         // The resolved path is named whenever it differs, for the reason the open
         // prompt names it: when a link is involved, it is the only string in the
         // exchange that says where the request actually went.
@@ -9769,6 +12389,21 @@ pub(crate) fn first_line(text: &str) -> String {
         line.chars().take(80).collect::<String>() + "…"
     } else {
         line.to_string()
+    }
+}
+
+/// A held action as the banner and the menu bar extra list it: its first line, and a mark
+/// when that line is not all of it (#260).
+///
+/// Neither surface approves, so this is a label rather than a consent; the mark is what
+/// stops a multi-line action reading as the one command it begins with.
+pub(crate) fn approval_label(action: &str) -> String {
+    let first = first_line(action);
+    match action.lines().count().saturating_sub(1) {
+        0 if action.contains(['\n', '\r']) => format!("{first} (continues)"),
+        0 => first,
+        1 => format!("{first} (+1 more line)"),
+        more => format!("{first} (+{more} more lines)"),
     }
 }
 
@@ -9987,122 +12622,6 @@ pub async fn theme_export(theme: String) -> Result<String> {
 #[tauri::command]
 pub async fn theme_import(path: String) -> Result<String> {
     blocking(move || read_theme_file(Path::new(&path))).await
-}
-
-/// Read the sixteen ANSI colours out of a `.terminal` file exported from Terminal.app.
-///
-/// The whole read is `session_manager`'s: the same size cap and the same colour-space
-/// rules the onboarding palette survey lives by, so the theme editor and the survey
-/// cannot come to read the same file differently. A refusal comes back as data rather
-/// than as a command error, because it is an answer the editor shows — "this palette is
-/// in Generic RGB" is something the user acts on, not a failure of the command.
-#[tauri::command]
-pub async fn theme_import_terminal(path: String) -> Result<session_manager::PaletteImport> {
-    blocking(move || {
-        Ok(session_manager::palette::read_terminal_file(Path::new(
-            &path,
-        )))
-    })
-    .await
-}
-
-/// The most of an image the palette generator will read.
-///
-/// 24 MiB, because the biggest thing anyone reasonably points this at is a photograph
-/// straight off a modern phone — a 48-megapixel HEIC re-saved as JPEG sits well under
-/// 20 — and the bytes cross the IPC boundary base64-encoded, so the cap is also a bound
-/// on a ~32 MiB message. A file over it is far more likely to be a video or a RAW than
-/// a picture somebody wants a colour scheme from, and the refusal says so.
-const MAX_THEME_IMAGE: u64 = 24 << 20;
-
-/// What the palette generator gets back: the image, ready to become a data URL.
-#[derive(Debug, Serialize)]
-pub struct ThemeImage {
-    /// The MIME type the extension declared, for the data URL.
-    pub mime: String,
-    /// The file, base64-encoded.
-    pub base64: String,
-}
-
-/// The body of [`theme_image`], reachable by a test the way [`read_theme_file`] is:
-/// the bounds are the whole of the security argument, and a bound only a
-/// `#[tauri::command]` could reach is one no test can drive.
-fn read_theme_image(path: &Path) -> Result<ThemeImage> {
-    // The formats a WKWebView decodes natively. HEIC is deliberately absent even
-    // though macOS could: WebKit's support for it is per-version, and a button that
-    // works on one machine and silently fails on another is the control DESIGN.md
-    // rejects — the refusal names the formats instead.
-    let mime = match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("png") => "image/png",
-        Some("jpg") | Some("jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        Some("bmp") => "image/bmp",
-        _ => {
-            return Err(CommandError::new(
-                "not_an_image",
-                format!(
-                    "{} is not an image Tervin can read for a palette. It reads \
-                     .png, .jpg, .jpeg, .gif, .webp and .bmp.",
-                    path.display()
-                ),
-            ))
-        }
-    };
-    let metadata = std::fs::metadata(path).map_err(|e| {
-        CommandError::new(
-            "no_such_path",
-            format!("{} cannot be read: {e}", path.display()),
-        )
-    })?;
-    if !metadata.is_file() {
-        return Err(CommandError::new(
-            "not_an_image",
-            format!("{} is not a file.", path.display()),
-        ));
-    }
-    if metadata.len() > MAX_THEME_IMAGE {
-        return Err(CommandError::new(
-            "not_an_image",
-            format!(
-                "{} is {} bytes, which is larger than the {} MiB Tervin will read \
-                 for a palette. A photograph fits; this is probably not one.",
-                path.display(),
-                metadata.len(),
-                MAX_THEME_IMAGE >> 20
-            ),
-        ));
-    }
-    let bytes = std::fs::read(path).map_err(|e| {
-        CommandError::new(
-            "not_an_image",
-            format!("{} could not be read: {e}", path.display()),
-        )
-    })?;
-    use base64::Engine as _;
-    Ok(ThemeImage {
-        mime: mime.to_string(),
-        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-    })
-}
-
-/// Read an image the user chose, for palette generation.
-///
-/// The webview cannot read a path itself, which is the point of the boundary — so the
-/// bytes cross it once, whole, and the webview decodes them on a canvas it already
-/// owns. The bound is the extension table and [`MAX_THEME_IMAGE`]: unlike
-/// [`theme_import`] there is no parse on this side to narrow what comes back, because
-/// the only decoder for a JPEG here is the webview's, so the honest statement is that
-/// this returns the file the user picked when its name and size say "image" and
-/// refuses it otherwise.
-#[tauri::command]
-pub async fn theme_image(path: String) -> Result<ThemeImage> {
-    blocking(move || read_theme_image(Path::new(&path))).await
 }
 
 // ======================================================== universal search
@@ -10817,6 +13336,33 @@ mod tests {
     }
 
     #[test]
+    fn a_restore_is_told_the_agents_tervin_ships_and_those_a_profile_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("agents.toml");
+        let mut own = AgentProfile::default_claude();
+        own.binary = "/opt/tools/Review Assistant".into();
+        let has = |names: &[String], name: &str| names.iter().any(|n| n == name);
+
+        let loaded = agent_programs_for_restore(&[own.clone()], &file);
+        for name in ["claude", "codex", "gemini", "Review Assistant"] {
+            assert!(has(&loaded, name), "{name}: {loaded:?}");
+        }
+
+        // A file put right since it was loaded names its own agents, not only the loaded ones.
+        let written = toml::to_string(&ProfileConfig {
+            profiles: vec![own],
+            ..Default::default()
+        });
+        std::fs::write(&file, written.unwrap()).unwrap();
+        let on_disk = agent_programs_for_restore(&[], &file);
+        assert!(has(&on_disk, "Review Assistant"), "{on_disk:?}");
+
+        // One that cannot be read leaves what Tervin ships, so ssh and a shell still run.
+        std::fs::write(&file, "[[profile]\nid = ").unwrap();
+        assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
+    }
+
+    #[test]
     fn a_key_typed_into_settings_never_reaches_agents_toml() {
         // "Add a model endpoint" has a field for a key and a field for the *name* of a
         // variable a key is read from, and only the second is something `agents.toml`
@@ -10892,24 +13438,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_index_that_has_not_walked_anything_is_not_reported_as_a_project() {
-        // The state `onboarding_survey` reads on a first launch that reached step 2
-        // before the startup walk finished. `Some` here draws a "Project" heading over
-        // an empty line and says `truncated: false` about a tree nothing looked at.
-        assert_eq!(walked_root(&file_index::Snapshot::default()), None);
-
-        let walked = file_index::Snapshot {
-            root: PathBuf::from("/tmp/tervin-walked"),
-            ..Default::default()
-        };
-        assert_eq!(
-            walked_root(&walked),
-            Some(Path::new("/tmp/tervin-walked")),
-            "a walk that finished has a root and must still be reported"
-        );
-    }
-
     /// What `command_inspect` sends the completion menu's strip.
     ///
     /// Grouped so `cargo test -p tervin-app -- inspector` runs them together. The claims
@@ -10950,7 +13478,7 @@ mod tests {
                 "ls -la",
                 "git push --force origin main",
             ] {
-                let seen = inspect_line(line, INSPECT_CWD, &no_aliases());
+                let seen = inspect_line(line, INSPECT_CWD, &no_aliases(), None);
                 assert!(
                     !seen.parse.line.enforceable,
                     "{line}: the line came back as if Tervin held a gate on it"
@@ -10972,7 +13500,12 @@ mod tests {
 
         #[test]
         fn a_compound_line_arrives_as_two_commands_with_a_tier_each() {
-            let seen = inspect_line("sudo rm -rf /tmp/x && git push", INSPECT_CWD, &no_aliases());
+            let seen = inspect_line(
+                "sudo rm -rf /tmp/x && git push",
+                INSPECT_CWD,
+                &no_aliases(),
+                None,
+            );
 
             let names: Vec<&str> = seen
                 .parse
@@ -10985,9 +13518,11 @@ mod tests {
                 seen.parse.commands[0].risk.level,
                 tervin_core::RiskLevel::Critical
             );
+            // Spec 054 asks before every push, because no reading of a push's line settles
+            // which refs it changes on the remote (D38): High, and below the `sudo` row.
             assert_eq!(
                 seen.parse.commands[1].risk.level,
-                tervin_core::RiskLevel::Low
+                tervin_core::RiskLevel::High
             );
             // Nothing was aliased, so the strip shows the line as it was typed.
             assert!(seen.expansion.is_none());
@@ -11007,7 +13542,7 @@ mod tests {
                 "deploy='kubectl apply -f k8s/ --context prod-cluster'\n",
             );
 
-            let seen = inspect_line("deploy", INSPECT_CWD, &aliases);
+            let seen = inspect_line("deploy", INSPECT_CWD, &aliases, None);
 
             assert_eq!(seen.parse.commands.len(), 1);
             assert_eq!(seen.parse.commands[0].program, "kubectl");
@@ -11038,7 +13573,7 @@ mod tests {
                 "the fixture is not a function"
             );
 
-            let seen = inspect_line("deploy", INSPECT_CWD, &aliases);
+            let seen = inspect_line("deploy", INSPECT_CWD, &aliases, None);
 
             assert_eq!(seen.parse.commands.len(), 1);
             // Not `low`. The floor is the one `classify` already uses for a command it
@@ -11064,7 +13599,7 @@ mod tests {
             // And the same name on a machine where it is not a function is untouched:
             // this adds a fact about the user's shell, not a blanket downgrade.
             assert_eq!(
-                inspect_line("deploy", INSPECT_CWD, &no_aliases())
+                inspect_line("deploy", INSPECT_CWD, &no_aliases(), None)
                     .parse
                     .line
                     .level,
@@ -11080,7 +13615,7 @@ mod tests {
             // disk" — describes a program whose body Tervin cannot read, which is the one
             // place a Guided line could be confidently wrong. `inspect_line` re-reads the
             // parse after folding the unknown in, and this is what that re-read buys.
-            let plain = inspect_line("cd crates", INSPECT_CWD, &no_aliases());
+            let plain = inspect_line("cd crates", INSPECT_CWD, &no_aliases(), None);
             assert!(
                 plain
                     .parse
@@ -11093,7 +13628,7 @@ mod tests {
 
             let mut aliases = no_aliases();
             aliases.absorb(shell_integration::Shell::Zsh, "\u{1}fn\u{1}cd\n");
-            let shadowed = inspect_line("cd crates", INSPECT_CWD, &aliases);
+            let shadowed = inspect_line("cd crates", INSPECT_CWD, &aliases, None);
 
             assert_eq!(shadowed.parse.explanation, None);
             // And the row still says why, rather than going quiet in both places at once.
@@ -11112,7 +13647,7 @@ mod tests {
             let mut aliases = no_aliases();
             aliases.absorb(shell_integration::Shell::Zsh, "\u{1}fn\u{1}git\n");
 
-            let seen = inspect_line("git push --force origin main", INSPECT_CWD, &aliases);
+            let seen = inspect_line("git push --force origin main", INSPECT_CWD, &aliases, None);
 
             assert_eq!(
                 seen.parse.commands[0].risk.level,
@@ -11138,7 +13673,7 @@ mod tests {
                 ..Default::default()
             };
 
-            let seen = inspect_line("deploy", INSPECT_CWD, &unread);
+            let seen = inspect_line("deploy", INSPECT_CWD, &unread, None);
 
             assert!(
                 seen.caveats
@@ -11157,7 +13692,7 @@ mod tests {
                 enumerated: true,
                 ..Default::default()
             };
-            assert!(inspect_line("deploy", INSPECT_CWD, &answered)
+            assert!(inspect_line("deploy", INSPECT_CWD, &answered, None)
                 .caveats
                 .is_empty());
         }
@@ -11182,7 +13717,7 @@ mod tests {
                 "the fixture is not a global alias"
             );
 
-            let seen = inspect_line("kubectl apply -f k8s/ PROD", INSPECT_CWD, &aliases);
+            let seen = inspect_line("kubectl apply -f k8s/ PROD", INSPECT_CWD, &aliases, None);
 
             let caveat = seen
                 .caveats
@@ -11195,9 +13730,59 @@ mod tests {
             assert!(caveat.contains("global alias"), "{caveat}");
 
             // A line that does not use it says nothing about it.
-            assert!(inspect_line("kubectl get pods", INSPECT_CWD, &aliases)
-                .caveats
-                .is_empty());
+            assert!(
+                inspect_line("kubectl get pods", INSPECT_CWD, &aliases, None)
+                    .caveats
+                    .is_empty()
+            );
+        }
+
+        #[test]
+        fn the_strip_never_reads_a_repository_in_054() {
+            // Spec 054, FR-028 (T027): the strip has the pane's directory but no record of
+            // its environment, so `command_inspect` passes no execution evidence and the
+            // rules engine reads no repository. `git checkout topic`, where `topic` is a
+            // local branch with no file of its name, still asks there.
+            let source = include_str!("commands.rs");
+            let body = source
+                .split("pub fn command_inspect(")
+                .nth(1)
+                .and_then(|rest| rest.split("\npub fn ").next())
+                .expect("command_inspect is in this file");
+            assert!(
+                body.contains("inspect_line(&line, &cwd, &crate::aliases_snapshot(), None)"),
+                "command_inspect passes execution evidence"
+            );
+            let git = std::path::Path::new("/usr/bin/git");
+            if !git.exists() {
+                eprintln!("skipped the repository half: {} is absent", git.display());
+                return;
+            }
+            let repo =
+                std::env::temp_dir().join(format!("tervin-054-strip-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&repo);
+            std::fs::create_dir_all(&repo).expect("a scratch repository");
+            let run = |args: &[&str]| {
+                let out = std::process::Command::new(git)
+                    .args(args)
+                    .current_dir(&repo)
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("GIT_AUTHOR_NAME", "Tervin")
+                    .env("GIT_AUTHOR_EMAIL", "tervin@example.invalid")
+                    .env("GIT_COMMITTER_NAME", "Tervin")
+                    .env("GIT_COMMITTER_EMAIL", "tervin@example.invalid")
+                    .output()
+                    .expect("git runs");
+                assert!(out.status.success(), "git {args:?}");
+            };
+            run(&["init", "-q", "-b", "main"]);
+            run(&["commit", "-q", "--allow-empty", "-m", "one"]);
+            run(&["branch", "topic"]);
+            let dir = repo.to_str().expect("a UTF-8 scratch path");
+            let seen = inspect_line("git checkout topic", dir, &no_aliases(), None);
+            assert!(seen.parse.line.level >= tervin_core::RiskLevel::High);
+            let _ = std::fs::remove_dir_all(&repo);
         }
 
         #[test]
@@ -11209,6 +13794,7 @@ mod tests {
                 "sudo rm -rf /tmp/x && git push",
                 INSPECT_CWD,
                 &no_aliases(),
+                None,
             ))
             .expect("the inspection has to serialise to reach the UI at all");
 
@@ -11692,10 +14278,7 @@ mod tests {
         ///
         /// The store is in memory rather than on disk because nothing here reads it
         /// twice, and an audit row is written and read within one test.
-        /// `pub(super)` because `zellij_gate` below asks the same question of the same
-        /// wiring. Two spellings of "the engine as the app seeds it" is how one module
-        /// ends up asserting against a rule set the product does not ship.
-        pub(super) fn gate() -> (
+        fn gate() -> (
             RulesEngine,
             block_engine::Store,
             crate::origin::PendingOrigins,
@@ -11711,7 +14294,7 @@ mod tests {
             )
         }
 
-        pub(super) fn aliases() -> ShellAliases {
+        fn aliases() -> ShellAliases {
             ShellAliases {
                 enumerated: true,
                 ..Default::default()
@@ -11779,17 +14362,17 @@ mod tests {
             block
         }
 
-        /// The write `lib/steprunner.ts` makes after the gate has allowed a step, byte for
-        /// byte: the line it was given and the one carriage return in the product. This is
-        /// the half `evaluate_action` cannot do and must not assume — see
-        /// [`crate::origin`], and `a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing`
-        /// below for what happens when it does not arrive.
+        /// The write `lib/steprunner.ts` makes after the gate has allowed a step. This is
+        /// the half `evaluate_action` cannot do and must not assume, see [`crate::origin`],
+        /// and `a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing` below for
+        /// what happens when it does not arrive.
         fn submitted(
             origins: &crate::origin::PendingOrigins,
             pane: &tervin_core::PaneId,
-            command: &str,
+            allowed: &EvaluationResult,
         ) {
-            origins.written_to_a_pane(pane.as_str(), format!("{command}\r").as_bytes());
+            let origin = allowed.origin.expect("the gate recorded no dispatch");
+            origins.written_to_a_pane(pane.as_str(), origin);
         }
 
         #[test]
@@ -11817,7 +14400,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -11842,8 +14425,8 @@ mod tests {
             // set. Tervin held this command, an enforceable rule allowed it, and both
             // halves went into the audit table — and the Run said `ungated`, which reads
             // as *no rule asked about this* beside a command a rule had just answered. The
-            // decision was three columns away the whole time: `gate_for` keys on a Thread
-            // and a trigger has none, so nothing could ask for it.
+            // decision was three columns away the whole time, written with `thread_id` NULL
+            // where nothing could ask for it.
             let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,
@@ -11862,7 +14445,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -11919,7 +14502,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -12050,7 +14633,7 @@ mod tests {
             // trigger's own row, arriving second, said `human`. Two rows wrong, and the
             // one that mattered was the person's.
             let (rules, store, origins) = gate();
-            evaluate_action(
+            let result = evaluate_action(
                 &rules,
                 &store,
                 &origins,
@@ -12062,7 +14645,7 @@ mod tests {
             );
 
             let (theirs, mine) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
-            submitted(&origins, &theirs, "cargo fmt");
+            submitted(&origins, &theirs, &result);
             for pane in [&mine, &theirs] {
                 crate::ledger::record_block(
                     &store,
@@ -12094,7 +14677,7 @@ mod tests {
             // watched a trigger run is the ordinary thing to do, and a queue that answered
             // twice would file their command under the trigger's name.
             let (rules, store, origins) = gate();
-            evaluate_action(
+            let result = evaluate_action(
                 &rules,
                 &store,
                 &origins,
@@ -12106,7 +14689,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             for _ in 0..2 {
                 crate::ledger::record_block(
                     &store,
@@ -12156,7 +14739,7 @@ mod tests {
             rule.reason = "Deploys are not run unattended.".to_string();
             rules.add_rule(rule);
 
-            evaluate_action(
+            let result = evaluate_action(
                 &rules,
                 &store,
                 &origins,
@@ -12167,11 +14750,10 @@ mod tests {
                 rules_engine::Ground::default(),
             );
 
-            // The write is made anyway, which is the stronger form of the claim: a denial
-            // leaves nothing behind for one to promote, so even the bytes going out — a
-            // person running the refused command by hand — names nobody.
+            // A denial leaves nothing behind for a write to promote, so a person running the
+            // refused command by hand names nobody.
+            assert_eq!(result.origin, None);
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "deploy.sh prod");
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -12385,120 +14967,6 @@ mod tests {
         }
     }
 
-    /// What the gate in front of a zellij row is actually worth on the shipped rule set.
-    ///
-    /// Two claims, and they are here rather than in a comment because a comment saying
-    /// "no audit row is written for these" is exactly the kind of sentence that was
-    /// wrong for a release and read as true the whole time. `session_manager` renders
-    /// the line and `rules-engine` judges it; neither crate can see the other, and this
-    /// is the only place both are on the table at once.
-    mod zellij_gate {
-        use super::trigger_audit::{aliases, gate};
-        use super::*;
-        use session_manager::zellij::Verb;
-
-        /// The session every line here is aimed at.
-        const SESSION: &str = "work";
-
-        fn line(verb: &Verb) -> String {
-            session_manager::zellij::command_line(SESSION, verb)
-        }
-
-        #[test]
-        fn an_allowed_zellij_verb_leaves_nothing_behind_in_the_audit() {
-            let (rules, store, origins) = gate();
-            let result = evaluate_action(
-                &rules,
-                &store,
-                &origins,
-                &aliases(),
-                &line(&Verb::NewTab { name: None }),
-                "/Users/dev/proj",
-                // A person pressed a palette row, and that is the whole reason there is
-                // no record: `evaluate_action` writes its two rows for a command Tervin
-                // will submit into a pane, and this allow ends in an argv on a zellij
-                // socket — no Block, no ledger Run, nothing for a decision to be read
-                // back beside.
-                Asker::Person,
-                // A test standing nowhere in particular: no worktree, no project and no
-                // home, so every path in these commands places as elsewhere. None of these
-                // cases is about where a path landed.
-                rules_engine::Ground::default(),
-            );
-
-            assert!(
-                matches!(result.decision, Decision::Allow { .. }),
-                "a plain `zellij action` line was not allowed: {:?}",
-                result.decision
-            );
-            assert!(
-                store
-                    .recent_audit(10)
-                    .expect("reading the audit")
-                    .is_empty(),
-                "an allowed zellij row left an audit row; the interface says it does not"
-            );
-        }
-
-        #[test]
-        fn a_tab_name_can_raise_the_sheet_under_the_rules_that_ship() {
-            let (rules, store, origins) = gate();
-            // Nobody wrote a policy rule to make this happen, and nothing in the
-            // interface can: the shipped "Force push" rule is an unanchored regex over
-            // the whole line, and a tab name is part of that line. So the approval sheet
-            // *is* reachable by hand — type this name into the palette's rename box —
-            // and the documentation that said it was not was describing a product with a
-            // different rule set.
-            let verb = Verb::RenameTab {
-                name: "git push --force".to_string(),
-            };
-            let result = evaluate_action(
-                &rules,
-                &store,
-                &origins,
-                &aliases(),
-                &line(&verb),
-                "/Users/dev/proj",
-                Asker::Person,
-                // A test standing nowhere in particular: no worktree, no project and no
-                // home, so every path in these commands places as elsewhere. None of these
-                // cases is about where a path landed.
-                rules_engine::Ground::default(),
-            );
-
-            let request = match &result.decision {
-                Decision::RequireApproval { request } => request,
-                other => {
-                    panic!("a tab name carrying a shipped rule's pattern was not held: {other:?}")
-                }
-            };
-            assert_eq!(request.action, line(&verb));
-            // The half a person actually reads, and the reason this test is not only
-            // about reachability. `PolicyEngine::evaluate` step 2 forces the prompt from
-            // the rule and takes the sentence from the rule, while `risk` stays the
-            // classifier's own — so the sheet draws a **low** risk chip over a sentence
-            // about overwriting history on a remote, for a rename that runs over a local
-            // socket and pushes nothing. Both halves are pinned, because the mismatch is
-            // the thing worth knowing and either one alone reads as ordinary.
-            assert_eq!(request.reason, "Overwrites history on the remote.");
-            assert_eq!(request.risk.level, tervin_core::RiskLevel::Low);
-            assert!(request.risk.reasons.is_empty());
-            // Not a bug in the quoting, and not one to fix in the classifier either:
-            // patterns are matched against the whole line on purpose, because
-            // `sh -c 'git push --force'` has to be caught and it is the same shape.
-            // Over-matching fails towards asking, and `runZellijVerb` sends nothing
-            // until the answer is yes.
-            // Held is not decided. `evaluate_action` deliberately records nothing for a
-            // request nobody has answered yet; the row for this line is written by
-            // `resolve_request` when somebody presses a button, which is asserted in
-            // `tests/approval_decision_path.rs`.
-            assert!(store
-                .recent_audit(10)
-                .expect("reading the audit")
-                .is_empty());
-        }
-    }
-
     #[test]
     fn the_help_parsing_setting_is_off_until_it_is_stored() {
         // Against a real store rather than a map: the claim is about what a fresh
@@ -12537,6 +15005,106 @@ mod tests {
             HelpParsing::from_setting(store.kv_get(HELP_PARSING_KEY).unwrap().as_deref()),
             HelpParsing::Off,
         );
+    }
+
+    /// Every key another writer owns, by that writer's own constant (#261).
+    fn keys_another_command_owns() -> Vec<String> {
+        let root = std::path::Path::new("/tmp/a-project");
+        vec![
+            crate::state::consent_key(root),
+            format!("{}2f746d70", crate::state::WORKSPACE_CONSENT_BYTES_PREFIX),
+            format!("{}an-id", crate::state::USER_RULE_PREFIX),
+            format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),
+            crate::state::CTL_KEY.to_string(),
+            crate::state::TRIGGERS_KEY.to_string(),
+            crate::state::RETENTION_KEY.to_string(),
+            crate::hotkey::HOTKEY_KEY.to_string(),
+            crate::hotkey::QUICK_HOTKEY_KEY.to_string(),
+            crate::state::NOTIFICATIONS_KEY.to_string(),
+            crate::macos::keep_awake::SETTING.to_string(),
+            crate::connection_profiles::STORE_KEY.to_string(),
+            crate::state::LAST_PROJECT_KEY.to_string(),
+            crate::mcp_server::SEEN_KEY.to_string(),
+        ]
+    }
+
+    #[test]
+    fn settings_set_cannot_record_consent_the_consent_command_did_not_check() {
+        // #261's own input: the record `workspace_dir_consent` writes only after comparing
+        // the listing's digest with the directory as it is now, written with no comparison.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let root = tempfile::tempdir().expect("a scratch directory");
+        let digest = block_engine::workspace_dir::discover(root.path()).digest;
+        let record = serde_json::json!({ "digest": digest, "at": "2026-11-19T00:00:00Z" });
+
+        let refused = write_setting(
+            &store,
+            &crate::state::consent_key(root.path()),
+            &record.to_string(),
+        )
+        .expect_err("settings_set wrote a consent record");
+
+        assert_eq!(refused.code, "reserved_setting");
+        assert!(
+            refused.message.contains("workspace_dir_consent"),
+            "{}",
+            refused.message
+        );
+        assert_eq!(
+            crate::state::read_consent(&store, root.path(), &digest),
+            crate::state::Consent::Unasked,
+        );
+    }
+
+    #[test]
+    fn settings_set_refuses_every_key_another_command_owns() {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        for key in keys_another_command_owns() {
+            let refused =
+                write_setting(&store, &key, "on").expect_err(&format!("settings_set wrote {key}"));
+            assert_eq!(refused.code, "reserved_setting", "{key}");
+            assert!(
+                refused.message.contains("Nothing was changed"),
+                "{key}: {}",
+                refused.message
+            );
+            assert_eq!(store.kv_get(&key).expect("reading it back"), None, "{key}");
+        }
+    }
+
+    #[test]
+    fn settings_set_still_writes_the_keys_the_window_writes() {
+        // The keys `settingsSet(` names under `ui/src` on 2026-11-20. The Touch ID switch,
+        // the clipboard grants and the disclosure preferences among them: each is read and
+        // decided by the window or is a preference, so nothing outside it trusts the row
+        // as a record of a check.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        for key in [
+            "appearance",
+            "customThemes",
+            "keybindings",
+            "keybindings.custom",
+            "disclosureLevel",
+            "inspectorOpen",
+            "railExpanded",
+            "listColumnWidth",
+            "mcp.server_enabled",
+            HELP_PARSING_KEY,
+            crate::macos::touch_id::SETTING_KEY,
+            "plan.view.thread_1",
+            "terminalThreadsOpen",
+            "terminalDockOpen",
+            "workflowRuns",
+            "clipboardAllowedHosts",
+            "disclosure.prompt_text",
+        ] {
+            write_setting(&store, key, "true").unwrap_or_else(|e| panic!("{key}: {e:?}"));
+            assert_eq!(
+                store.kv_get(key).expect("reading it back").as_deref(),
+                Some("true"),
+                "{key}"
+            );
+        }
     }
 
     #[test]
@@ -13288,6 +15856,1081 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "TOKEN=1\n");
     }
 
+    /// The names in a directory, for "nothing was created here".
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn names_in(dir: &Path) -> Vec<std::ffi::OsString> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_parent_swapped_for_a_link_after_the_check_does_not_move_the_write_outside() {
+        // The sequence a check by path cannot see: `src` is where it should be when it
+        // is looked at, and is a link to somewhere else by the time anything is created.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let src = project.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let target = src.join("main.rs");
+        std::fs::write(&target, "fn main() {}\n").unwrap();
+        std::fs::write(outside.join("main.rs"), "theirs\n").unwrap();
+
+        let refused = replace_beside_after(
+            &target,
+            "fn main() { todo!() }\n",
+            None,
+            None,
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
+            |_| {
+                std::fs::rename(&src, project.join("src.old")).unwrap();
+                std::os::unix::fs::symlink(&outside, &src).unwrap();
+            },
+        );
+
+        assert_eq!(
+            names_in(&outside),
+            ["main.rs"],
+            "something was created outside the project"
+        );
+        assert_eq!(
+            std::fs::read_to_string(outside.join("main.rs")).unwrap(),
+            "theirs\n",
+            "a file outside the project was replaced"
+        );
+        let refused = refused.expect_err("a write through a swapped parent was reported done");
+        assert!(
+            refused.message.contains("Nothing was written"),
+            "{refused:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(project.join("src.old/main.rs")).unwrap(),
+            "fn main() {}\n"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn an_ancestor_swapped_for_a_link_after_the_check_does_not_move_the_write_outside() {
+        // One level up, where refusing to follow a link at the last name does nothing:
+        // `app/src` is a real directory both before and after, and a different one.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let app = project.join("app");
+        std::fs::create_dir_all(app.join("src")).unwrap();
+        std::fs::create_dir_all(outside.join("src")).unwrap();
+        let target = app.join("src/main.rs");
+        std::fs::write(&target, "fn main() {}\n").unwrap();
+
+        let refused = replace_beside_after(
+            &target,
+            "fn main() { todo!() }\n",
+            None,
+            None,
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
+            |_| {
+                std::fs::rename(&app, project.join("app.old")).unwrap();
+                std::os::unix::fs::symlink(&outside, &app).unwrap();
+            },
+        );
+
+        assert!(
+            names_in(&outside.join("src")).is_empty(),
+            "something was created outside the project"
+        );
+        let refused = refused.expect_err("a write through a swapped ancestor was reported done");
+        assert!(
+            refused
+                .message
+                .contains(&outside.join("src").display().to_string()),
+            "the refusal does not say where the directory now is: {refused:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(project.join("app.old/src/main.rs")).unwrap(),
+            "fn main() {}\n"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_notebooks_directory_swapped_for_a_link_after_the_check_is_not_written_through() {
+        // The notebook's own rule, asked a second time of the directory the write holds.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir_all(tervin.join("notebooks")).unwrap();
+        std::fs::create_dir_all(outside.join("notebooks")).unwrap();
+        let target = tervin_directory_inside(
+            &project,
+            &tervin.join("notebooks/setup.md"),
+            "notebooks/setup.md",
+            NOTEBOOK_SAVE,
+        )
+        .unwrap();
+
+        let refused = replace_beside_after(
+            &target,
+            "# Setup\n",
+            None,
+            None,
+            &|dir, _| inside_tervin(&project, dir),
+            |_| {
+                std::fs::rename(&tervin, project.join(".tervin.old")).unwrap();
+                std::os::unix::fs::symlink(&outside, &tervin).unwrap();
+            },
+        );
+
+        assert!(
+            names_in(&outside.join("notebooks")).is_empty(),
+            "a notebook was written outside the project"
+        );
+        refused.expect_err("a notebook written through a swapped .tervin was reported saved");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_temporary_file_that_is_already_a_planted_link_is_refused_rather_than_written_through() {
+        // **The guarantee, not the convenience.** The temporary name carries a fresh uuid,
+        // so no repository can commit a link at it; that holds only while the name stays
+        // unguessable. The exclusive, no-follow create is what holds whatever chose the
+        // name, and the only way to exercise it is a link at the exact name this save is
+        // about to create, which is what the seam hands over. A link at any other name
+        // passes whether or not the create is exclusive. Moved here from
+        // `tests/spec_paths_and_identity.rs` with the Spec save's own `replace_file`.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let specs = project.join(".tervin/specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        let victim = outside.join("victim.txt");
+        std::fs::write(&victim, "the user's own file").unwrap();
+        let destination = specs.join("demo.md");
+
+        let refused = replace_beside_after(
+            &destination,
+            "SPEC TEXT WRITTEN BY TERVIN",
+            None,
+            None,
+            &|dir, _| inside_tervin(&project, dir),
+            |temp| std::os::unix::fs::symlink(&victim, temp).unwrap(),
+        );
+
+        refused.expect_err("a temporary name that was already a planted link was written through");
+        assert_eq!(
+            std::fs::read_to_string(&victim).unwrap(),
+            "the user's own file",
+            "the write followed a link at the temporary name it chose"
+        );
+        assert!(
+            std::fs::symlink_metadata(&destination).is_err(),
+            "the refused write still produced a spec file"
+        );
+    }
+
+    /// A plan authorised in `<project>/plans`, a file of the same name somewhere else,
+    /// and the root the authorisation chose.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn authorised_plan_and_a_decoy(project: &Path, outside: &Path) -> (PathBuf, PathBuf, PathBuf) {
+        let plans = project.join("plans");
+        std::fs::create_dir_all(&plans).unwrap();
+        let plan = plans.join("proposal.md");
+        std::fs::write(&plan, "# Ours\n").unwrap();
+        let decoy = outside.join("proposal.md");
+        std::fs::write(&decoy, "private\n").unwrap();
+        let (target, root) =
+            authorised_plan(&plan.display().to_string(), project, &[], &[]).unwrap();
+        assert_eq!(
+            read_inside_after(&target, &|d| d.starts_with(&root), || {}).unwrap(),
+            "# Ours\n"
+        );
+        (plans, target, root)
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_plans_directory_swapped_for_a_link_after_authorisation_is_not_read_through() {
+        // Round 3's W2, first half: `plans` is renamed away and a link to somewhere
+        // private left in its place once the plan has been authorised.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let (plans, target, root) = authorised_plan_and_a_decoy(&project, &outside);
+
+        let read = read_inside_after(&target, &|dir| dir.starts_with(&root), || {
+            std::fs::rename(&plans, project.join("plans.old")).unwrap();
+            std::os::unix::fs::symlink(&outside, &plans).unwrap();
+        });
+
+        assert!(
+            read.is_err(),
+            "a file outside the project was read into the plan view: {read:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_plan_file_swapped_for_a_link_after_authorisation_is_not_read_through() {
+        // W2's second half: the directory stays and the file itself becomes a link.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let (_plans, target, root) = authorised_plan_and_a_decoy(&project, &outside);
+
+        let read = read_inside_after(&target, &|dir| dir.starts_with(&root), || {
+            std::fs::remove_file(&target).unwrap();
+            std::os::unix::fs::symlink(outside.join("proposal.md"), &target).unwrap();
+        });
+
+        assert!(
+            read.is_err(),
+            "a file outside the project was read into the plan view: {read:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_tervin_directory_moved_out_while_notebook_directories_are_made_keeps_none_of_them() {
+        // Round 3's W3: `.tervin` is held and checked, then renamed out of the project
+        // before `new/sub` is made below it. Once with `notebooks` already there and once
+        // with the walk making it too.
+        for notebooks_existed in [true, false] {
+            let project_dir = tempfile::tempdir().unwrap();
+            let sibling_dir = tempfile::tempdir().unwrap();
+            let project = scratch(&project_dir);
+            let outside = scratch(&sibling_dir);
+            let tervin = project.join(".tervin");
+            std::fs::create_dir_all(&tervin).unwrap();
+            if notebooks_existed {
+                std::fs::create_dir(tervin.join("notebooks")).unwrap();
+            }
+            let moved = outside.join("moved");
+
+            let refused = tervin_directory_inside_after(
+                &project,
+                &tervin.join("notebooks/new/sub/plan.md"),
+                "notebooks/new/sub/plan.md",
+                NOTEBOOK_SAVE,
+                |moment| {
+                    if let WalkMoment::TervinHeld = moment {
+                        std::fs::rename(&tervin, &moved).unwrap();
+                    }
+                },
+            );
+
+            let left: Vec<_> = if notebooks_existed {
+                names_in(&moved.join("notebooks"))
+            } else {
+                names_in(&moved)
+            };
+            assert!(
+                left.is_empty(),
+                "notebooks existed {notebooks_existed}: directories were left outside the project: {left:?}"
+            );
+            let refused =
+                refused.expect_err("a notebook directory outside the project was accepted");
+            assert!(
+                refused.message.contains(&moved.display().to_string()),
+                "the refusal does not say where .tervin went: {refused:?}"
+            );
+            assert!(
+                refused.message.contains("Nothing was written"),
+                "{refused:?}"
+            );
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_made_and_then_swapped_for_a_link_is_still_accounted_for() {
+        // Round 4's first W3 sequence: `.tervin` moves out after it is asked, `mkdirat`
+        // makes `notebooks` there, and before it is opened that directory is renamed to
+        // `notebooks.saved` and a link put at its name, so the open is what fails.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir_all(&tervin).unwrap();
+        let moved = outside.join("moved");
+
+        let refused = tervin_directory_inside_after(
+            &project,
+            &tervin.join("notebooks/new/plan.md"),
+            "notebooks/new/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| match moment {
+                WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
+                WalkMoment::Made => {
+                    let made = moved.join("notebooks");
+                    std::fs::rename(&made, moved.join("notebooks.saved")).unwrap();
+                    std::os::unix::fs::symlink(&outside, &made).unwrap();
+                }
+                _ => {}
+            },
+        );
+
+        let refused = refused.expect_err("a walk that could not open what it made was accepted");
+        assert!(
+            refused.message.contains(&moved.display().to_string()),
+            "the refusal does not say where .tervin went: {refused:?}"
+        );
+        // The directory it made is out of reach by name now, and the refusal says so
+        // rather than that nothing was made.
+        assert!(
+            !refused.message.contains("had made no directories"),
+            "a directory Tervin made was forgotten: {refused:?}"
+        );
+        assert!(
+            refused
+                .message
+                .contains("left these directories it had made")
+                && refused.message.contains("notebooks (that name now holds"),
+            "the directory left outside is not reported: {refused:?}"
+        );
+        // The link at that name is not a directory and was not Tervin's to remove.
+        assert!(moved.join("notebooks").is_symlink());
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_made_that_cannot_be_opened_is_removed_once_it_is_outside() {
+        // The same failure after `mkdirat` with nothing swapped: the directory is there
+        // and is the one made, so it is removed, which is what the record is for.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir_all(&tervin).unwrap();
+        let moved = outside.join("moved");
+
+        let refused = tervin_directory_inside_after(
+            &project,
+            &tervin.join("notebooks/new/plan.md"),
+            "notebooks/new/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| match moment {
+                WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
+                // A directory nobody may read cannot be opened, and needs only its
+                // parent's permission to be removed.
+                WalkMoment::Made => {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(
+                        moved.join("notebooks"),
+                        std::fs::Permissions::from_mode(0o000),
+                    )
+                    .unwrap();
+                }
+                _ => {}
+            },
+        );
+
+        let refused = refused.expect_err("a walk that could not open what it made was accepted");
+        if !refused.message.contains(&format!(
+            "removed the empty directory at {}",
+            moved.join("notebooks").display()
+        )) {
+            // Root opens a directory whatever its mode, and then the walk goes on.
+            assert!(unsafe { libc::geteuid() } == 0, "{refused:?}");
+            return;
+        }
+        assert!(
+            names_in(&moved).is_empty(),
+            "a directory was left outside the project: {:?}",
+            names_in(&moved)
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn cleanup_leaves_a_directory_it_did_not_make_where_it_made_one() {
+        // Round 4's second W3 sequence: `.tervin` moves out, the walk makes
+        // `notebooks/new`, and before the cleanup `new` is renamed to `saved` and a
+        // different empty directory is made at `new`. Removing by name alone removed that
+        // one and kept the directory Tervin made.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir_all(tervin.join("notebooks")).unwrap();
+        let moved = outside.join("moved");
+        let notebooks = moved.join("notebooks");
+
+        let refused = tervin_directory_inside_after(
+            &project,
+            &tervin.join("notebooks/new/plan.md"),
+            "notebooks/new/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| match moment {
+                WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
+                WalkMoment::Unrecorded
+                | WalkMoment::Made
+                | WalkMoment::Sampled
+                | WalkMoment::Removing => {}
+                WalkMoment::Ended => {
+                    std::fs::rename(notebooks.join("new"), notebooks.join("saved")).unwrap();
+                    std::fs::create_dir(notebooks.join("new")).unwrap();
+                }
+            },
+        );
+
+        assert!(
+            notebooks.join("new").is_dir(),
+            "the cleanup removed a directory Tervin did not make"
+        );
+        let refused = refused.expect_err("a notebook directory outside the project was accepted");
+        assert!(
+            refused
+                .message
+                .contains("left these directories it had made")
+                && refused
+                    .message
+                    .contains("new (that name now holds something Tervin did not make"),
+            "the directory left outside is not reported: {refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_tervin_directory_the_save_made_and_lost_is_named_in_the_refusal() {
+        // Round 5's F4: there is no `.tervin`, so the walk makes it, and before it is
+        // opened it is renamed out of the project and a link left at its name. The open
+        // refuses the link, and the directory Tervin made is somewhere else by then.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        let saved = outside.join("saved");
+
+        let refused = tervin_directory_inside_after(
+            &project,
+            &tervin.join("notebooks/plan.md"),
+            "notebooks/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| {
+                if let WalkMoment::Made = moment {
+                    std::fs::rename(&tervin, &saved).unwrap();
+                    std::os::unix::fs::symlink(&outside, &tervin).unwrap();
+                }
+            },
+        );
+
+        let refused =
+            refused.expect_err("a walk that could not open the .tervin it made was accepted");
+        assert!(
+            refused.message.contains(&format!(
+                "left these directories it had made, which may still exist: {} (that name now \
+                 holds something Tervin did not make",
+                tervin.display()
+            )),
+            "the .tervin Tervin made and lost is not named: {refused:?}"
+        );
+        assert!(
+            saved.is_dir(),
+            "the directory Tervin made was looked for and removed"
+        );
+        assert!(
+            tervin.is_symlink(),
+            "a link Tervin did not make was removed"
+        );
+        assert!(
+            refused.message.contains("Nothing was written"),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_made_outside_refuses_the_save_even_when_the_last_one_is_moved_back_in() {
+        // Round 5's F5: `.tervin` is renamed out after it is asked, the walk makes
+        // `notebooks/new` there, and then a new `.tervin/notebooks` is made in the project
+        // and only `new` moved into it. The last directory is inside again; the
+        // `notebooks` Tervin made is not, and `.tervin` never came back.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir(&tervin).unwrap();
+        let moved = outside.join("moved");
+
+        let refused = tervin_directory_inside_after(
+            &project,
+            &tervin.join("notebooks/new/plan.md"),
+            "notebooks/new/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| match moment {
+                WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
+                WalkMoment::Unrecorded
+                | WalkMoment::Made
+                | WalkMoment::Sampled
+                | WalkMoment::Removing => {}
+                WalkMoment::Ended => {
+                    std::fs::create_dir_all(tervin.join("notebooks")).unwrap();
+                    let new = tervin.join("notebooks/new");
+                    std::fs::rename(moved.join("notebooks/new"), new).unwrap();
+                }
+            },
+        );
+
+        let refused =
+            refused.expect_err("a save that made a directory outside the project was accepted");
+        let notebooks = moved.join("notebooks");
+        assert!(
+            !notebooks.exists() && refused.message.contains(&notebooks.display().to_string()),
+            "the directory Tervin made outside is not removed and named: {refused:?}"
+        );
+        // `new` was made there too, and is no longer at that name to be checked.
+        assert!(
+            refused.message.contains(&format!(
+                "{} (it could not be identified again",
+                notebooks.join("new").display()
+            )),
+            "{refused:?}"
+        );
+        assert!(
+            refused.message.contains(&moved.display().to_string()),
+            "the refusal does not say where .tervin went: {refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_removal_reports_the_empty_directory_at_a_name_and_not_that_the_one_made_is_gone() {
+        // Round 5's F6: in either window the deletion bound admits, after `mkdirat` and
+        // before its `fstatat`, or after the identity check and before `unlinkat`, the
+        // directory Tervin made is renamed away and an empty one put at its name. That one
+        // is removed and the one Tervin made survives, and the refusal must not say
+        // otherwise.
+        for before_recording in [true, false] {
+            let project_dir = tempfile::tempdir().unwrap();
+            let sibling_dir = tempfile::tempdir().unwrap();
+            let project = scratch(&project_dir);
+            let outside = scratch(&sibling_dir);
+            let tervin = project.join(".tervin");
+            std::fs::create_dir(&tervin).unwrap();
+            let moved = outside.join("moved");
+            let notebooks = moved.join("notebooks");
+            let saved = moved.join("saved");
+            let swap = || {
+                std::fs::rename(&notebooks, &saved).unwrap();
+                std::fs::create_dir(&notebooks).unwrap();
+            };
+
+            let refused = tervin_directory_inside_after(
+                &project,
+                &tervin.join("notebooks/plan.md"),
+                "notebooks/plan.md",
+                NOTEBOOK_SAVE,
+                |moment| match moment {
+                    WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
+                    WalkMoment::Unrecorded if before_recording => swap(),
+                    WalkMoment::Removing if !before_recording => swap(),
+                    _ => {}
+                },
+            );
+
+            let refused =
+                refused.expect_err("a notebook directory outside the project was accepted");
+            // The bound SECURITY.md discloses: the substitute went, Tervin's own did not.
+            assert!(
+                saved.is_dir() && !notebooks.exists(),
+                "before recording {before_recording}: {:?}",
+                names_in(&moved)
+            );
+            assert!(
+                !refused
+                    .message
+                    .contains("removed the directories it had made"),
+                "before recording {before_recording}: the refusal says the directory Tervin \
+                 made is gone: {refused:?}"
+            );
+            assert!(
+                refused.message.contains(&format!(
+                    "removed the empty directory at {}",
+                    notebooks.display()
+                )) && refused
+                    .message
+                    .contains("the directory Tervin made there may still exist elsewhere"),
+                "before recording {before_recording}: {refused:?}"
+            );
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_swapped_in_where_one_was_made_is_not_walked_through() {
+        // F5's second half: `notebooks` is made inside, then renamed out of the project
+        // and another real directory made at its name before the walk opens it. Every
+        // directory the walk then holds is inside; the one Tervin made is not.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir(&tervin).unwrap();
+        let notebooks = tervin.join("notebooks");
+        let taken = outside.join("taken");
+
+        let refused = tervin_directory_inside_after(
+            &project,
+            &notebooks.join("plan.md"),
+            "notebooks/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| {
+                if let WalkMoment::Made = moment {
+                    std::fs::rename(&notebooks, &taken).unwrap();
+                    std::fs::create_dir(&notebooks).unwrap();
+                }
+            },
+        );
+
+        let refused =
+            refused.expect_err("a walk through a directory Tervin did not make was accepted");
+        assert!(taken.is_dir() && notebooks.is_dir());
+        assert!(
+            refused.message.contains(&format!(
+                "{} (that name now holds something Tervin did not make",
+                notebooks.display()
+            )),
+            "the directory Tervin made and lost is not reported: {refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_made_that_cannot_be_identified_refuses_the_save_and_is_named() {
+        // Round 6's finding 11: `notebooks` is made and renamed out of the project before
+        // its identity is read, so the read fails, and another directory is made at its
+        // name before the walk opens it. With no identity to compare, the walk went on
+        // through that one and the save succeeded without a word about Tervin's.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir(&tervin).unwrap();
+        let notebooks = tervin.join("notebooks");
+        let saved = outside.join("saved");
+
+        let refused = tervin_directory_inside_after(
+            &project,
+            &notebooks.join("plan.md"),
+            "notebooks/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| match moment {
+                WalkMoment::Unrecorded => std::fs::rename(&notebooks, &saved).unwrap(),
+                // The replacement, which a walk that refuses at the failed read never reaches.
+                WalkMoment::Made => std::fs::create_dir(&notebooks).unwrap(),
+                _ => {}
+            },
+        );
+
+        let refused = refused.expect_err(
+            "a walk on from a directory Tervin made and could not identify was accepted",
+        );
+        assert!(
+            saved.is_dir(),
+            "the directory Tervin made was looked for and removed"
+        );
+        assert!(
+            refused.message.contains(&format!(
+                "left these directories it had made, which may still exist: {} (it could not \
+                 be identified when it was made",
+                notebooks.display()
+            )),
+            "the directory Tervin made and could not identify is not named: {refused:?}"
+        );
+        assert!(
+            refused.message.contains("Nothing was written"),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_successful_save_does_not_show_every_held_directory_was_inside_at_once() {
+        // Round 6's finding 12, documented in SECURITY.md rather than closed: the walk
+        // makes `.tervin/notebooks`, and once `.tervin` has been sampled inside it is moved
+        // out for good, a replacement `.tervin` made, and only `notebooks` moved into it
+        // before its own sample. Every sample passes and the save succeeds, with the
+        // `.tervin` Tervin made outside and named nowhere. A change that alters this fails
+        // here, so the sentence describing it is changed with it.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        let moved = outside.join("moved");
+
+        let saved = tervin_directory_inside_after(
+            &project,
+            &tervin.join("notebooks/plan.md"),
+            "notebooks/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| {
+                // After `.tervin`'s sample and before that of `notebooks`, once.
+                if matches!(moment, WalkMoment::Sampled) && !moved.exists() {
+                    std::fs::rename(&tervin, &moved).unwrap();
+                    std::fs::create_dir(&tervin).unwrap();
+                    std::fs::rename(moved.join("notebooks"), tervin.join("notebooks")).unwrap();
+                }
+            },
+        );
+
+        assert_eq!(
+            saved.expect("the sequence SECURITY.md describes was refused"),
+            tervin.join("notebooks/plan.md")
+        );
+        assert!(
+            moved.is_dir() && names_in(&moved).is_empty(),
+            "the .tervin the walk made is not where SECURITY.md says it can be left: {:?}",
+            names_in(&outside)
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_notebook_refused_as_a_link_still_reports_the_directories_made_for_it() {
+        // Round 5: the refusal of a file that is a link returned before the accounting,
+        // so a directory the walk had just made for it was neither removed nor named.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let notebooks = project.join(".tervin/notebooks");
+        std::fs::create_dir(project.join(".tervin")).unwrap();
+
+        let refused = tervin_directory_inside_after(
+            &project,
+            &notebooks.join("plan.md"),
+            "notebooks/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| {
+                if let WalkMoment::Ended = moment {
+                    let planted = notebooks.join("plan.md");
+                    std::os::unix::fs::symlink(outside.join("plan.md"), planted).unwrap();
+                }
+            },
+        );
+
+        let refused = refused.expect_err("a notebook that is a link was accepted");
+        assert!(
+            refused
+                .message
+                .contains("notebooks/plan.md is a symbolic link"),
+            "{refused:?}"
+        );
+        assert!(
+            refused.message.contains(&format!(
+                "left these directories it had made, which may still exist: {} (",
+                notebooks.display()
+            )),
+            "the directory made for a refused notebook is not reported: {refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_call_interrupted_without_end_is_refused_rather_than_made_for_ever() {
+        let mut calls = 0u32;
+        let refused = retrying(|| {
+            calls += 1;
+            assert!(
+                calls <= 10_000,
+                "an interrupted call was retried without bound"
+            );
+            // SAFETY: as in the test above, `errno` is this thread's and writable.
+            #[cfg(target_os = "macos")]
+            unsafe {
+                *libc::__error() = libc::EINTR
+            };
+            #[cfg(target_os = "linux")]
+            unsafe {
+                *libc::__errno_location() = libc::EINTR
+            };
+            -1
+        });
+        assert_eq!(refused.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        assert_eq!(calls, MAX_INTERRUPTIONS + 1);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_call_stopped_by_a_signal_is_made_again_and_any_other_failure_is_not() {
+        let fail_with = |code: libc::c_int| {
+            #[cfg(target_os = "macos")]
+            // SAFETY: `__error` returns this thread's `errno`, which is always writable.
+            unsafe {
+                *libc::__error() = code
+            };
+            #[cfg(target_os = "linux")]
+            // SAFETY: `__errno_location` returns this thread's `errno`, always writable.
+            unsafe {
+                *libc::__errno_location() = code
+            };
+            -1
+        };
+
+        let mut calls = 0;
+        let answer = retrying(|| {
+            calls += 1;
+            if calls < 3 {
+                fail_with(libc::EINTR)
+            } else {
+                7
+            }
+        });
+        assert_eq!(answer.unwrap(), 7);
+        assert_eq!(calls, 3, "an interrupted call was not made again");
+
+        let mut calls = 0;
+        let refused = retrying(|| {
+            calls += 1;
+            fail_with(libc::ENOENT)
+        });
+        assert_eq!(
+            refused.unwrap_err().kind(),
+            std::io::ErrorKind::NotFound,
+            "a real failure was replaced"
+        );
+        assert_eq!(calls, 1, "a call that failed for a reason was repeated");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_moved_out_of_the_project_during_a_save_keeps_nothing_the_save_wrote() {
+        // Not a link swapped in: the directory the save holds is itself renamed to
+        // somewhere else, after it was asked where it is. Holding it keeps the write in
+        // that directory and says nothing about where that directory now is.
+        for (name, before) in [("main.rs", Some("fn main() {}\n")), ("new.rs", None)] {
+            let project_dir = tempfile::tempdir().unwrap();
+            let sibling_dir = tempfile::tempdir().unwrap();
+            let project = scratch(&project_dir);
+            let outside = scratch(&sibling_dir);
+            let src = project.join("src");
+            std::fs::create_dir_all(&src).unwrap();
+            if let Some(before) = before {
+                std::fs::write(src.join(name), before).unwrap();
+            }
+            let moved = outside.join("src");
+
+            let refused = replace_beside_after(
+                &src.join(name),
+                "fn main() { todo!() }\n",
+                None,
+                None,
+                &|dir, _| {
+                    let inside = inside_project(dir, &project, NO_WORKTREES);
+                    // Once the answer is in, which is when another process's rename lands.
+                    if src.exists() {
+                        std::fs::rename(&src, &moved).unwrap();
+                    }
+                    inside
+                },
+                |_| {},
+            );
+
+            // Nothing the save wrote is left, and since #246 the file that was there is put
+            // back under its own name rather than lost with the save's.
+            let left: Vec<String> = names_in(&moved)
+                .iter()
+                .map(|n| n.to_string_lossy().into_owned())
+                .collect();
+            match before {
+                Some(before) => {
+                    assert_eq!(left, [name], "{name}: the save left something outside");
+                    assert_eq!(std::fs::read_to_string(moved.join(name)).unwrap(), before);
+                }
+                None => assert!(left.is_empty(), "{name}: the save left {left:?} outside"),
+            }
+            let refused = refused.expect_err("a save into a moved directory was reported done");
+            assert!(
+                refused.message.contains(&moved.display().to_string()),
+                "{name}: the refusal does not say where the directory went: {refused:?}"
+            );
+            // What happened to the file that was there is the half nobody can guess.
+            let (said, unsaid) = ("put back the", "no file had that name before");
+            let (said, unsaid) = if before.is_some() {
+                (said, unsaid)
+            } else {
+                (unsaid, said)
+            };
+            assert!(refused.message.contains(said), "{name}: {refused:?}");
+            assert!(!refused.message.contains(unsaid), "{name}: {refused:?}");
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_save_over_a_file_another_program_saved_after_it_was_read_is_refused_and_theirs_kept() {
+        // #246, B3b: the caller's check was against what it was shown, and the rename then
+        // replaced whatever had the name by the time it ran.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let target = project.join("main.rs");
+        let (shown, theirs) = ("fn main() {}\n", "fn main() { theirs() }\n");
+        std::fs::write(&target, shown).unwrap();
+
+        let refused = replace_beside_after(
+            &target,
+            "fn main() { todo!() }\n",
+            None,
+            Some(shown.as_bytes()),
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
+            |_| std::fs::write(&target, theirs).unwrap(),
+        )
+        .expect_err("a save over another program's edit was reported done");
+
+        assert!(refused.message.contains("changed on disk"), "{refused:?}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), theirs);
+        assert_eq!(
+            names_in(&project),
+            ["main.rs"],
+            "the save left a file behind"
+        );
+
+        // Unchanged, the same save goes through and leaves no second name behind.
+        replace_beside(
+            &target,
+            "fn main() { todo!() }\n",
+            None,
+            Some(theirs.as_bytes()),
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
+        )
+        .expect("a save over the text it was shown");
+        assert_eq!(names_in(&project), ["main.rs"]);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_specs_directory_substituted_after_the_second_location_sample_is_not_taken_for_the_held_one(
+    ) {
+        // Pane-and-file-writes review round 3, finding 2, on real directories and its own
+        // schedule. The save holds H, `.tervin/specs`. H is moved out to `x/specs` and the
+        // decoy F moved in at `.tervin/specs`, so the second location sample names H
+        // outside; then, after that sample and before it is read, `x` is renamed to `y` and
+        // a link to `.tervin` left at `x`, so the sampled name reaches F. Asked about by that
+        // name, the predicate found F at both ends and the save reported success, with the
+        // edited text in H outside. The move the review makes after the rename is made here
+        // after the first check: everything between is relative to the held descriptor, so
+        // where H is meanwhile changes nothing it does.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        let specs = tervin.join("specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::create_dir_all(tervin.join("spare")).unwrap();
+        std::fs::create_dir_all(outside.join("x")).unwrap();
+        std::fs::write(specs.join("demo.md"), "Original").unwrap();
+        std::fs::write(tervin.join("spare/demo.md"), "Decoy").unwrap();
+        let calls = std::cell::Cell::new(0);
+        let second_sample = std::cell::RefCell::new(PathBuf::new());
+
+        let refused = replace_beside_after(
+            &specs.join("demo.md"),
+            "Edited",
+            None,
+            None,
+            &|dir, held| {
+                calls.set(calls.get() + 1);
+                if calls.get() == 2 {
+                    *second_sample.borrow_mut() = dir.to_path_buf();
+                    std::fs::rename(outside.join("x"), outside.join("y")).unwrap();
+                    std::os::unix::fs::symlink(&tervin, outside.join("x")).unwrap();
+                }
+                let answer = is_directory_below(&project, &[".tervin", "specs"], held);
+                if calls.get() == 1 {
+                    std::fs::rename(&specs, outside.join("x/specs")).unwrap();
+                    std::fs::rename(tervin.join("spare"), &specs).unwrap();
+                }
+                answer
+            },
+            |_| {},
+        );
+
+        // The review's schedule, said in the result: the second sample named H outside.
+        assert_eq!(*second_sample.borrow(), outside.join("x/specs"));
+        let refused = refused.expect_err("a save into a substituted directory was reported done");
+        assert!(refused.message.contains("put back the"), "{refused:?}");
+        // The edited text is not left in the held directory outside the project, and what
+        // was there is back under its name (#246).
+        assert_eq!(names_in(&outside.join("y/specs")), ["demo.md"]);
+        assert_eq!(
+            std::fs::read_to_string(outside.join("y/specs/demo.md")).unwrap(),
+            "Original"
+        );
+        assert_eq!(
+            std::fs::read_to_string(specs.join("demo.md")).unwrap(),
+            "Decoy"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_notebooks_directory_swapped_for_a_link_while_its_directories_are_made_creates_nothing_outside(
+    ) {
+        // A directory is a mutation too: `notebooks` is checked, then is a link out of
+        // the project by the time `new/sub` is made below it.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let notebooks = project.join(".tervin/notebooks");
+        std::fs::create_dir_all(&notebooks).unwrap();
+
+        // Left alone, the same call makes the directories and names the file in them.
+        let made = tervin_directory_inside(
+            &project,
+            &notebooks.join("made/here/plan.md"),
+            "notebooks/made/here/plan.md",
+            NOTEBOOK_SAVE,
+        )
+        .unwrap();
+        assert_eq!(made, notebooks.join("made/here/plan.md"));
+        assert!(notebooks.join("made/here").is_dir());
+
+        let refused = tervin_directory_inside_after(
+            &project,
+            &notebooks.join("new/sub/plan.md"),
+            "notebooks/new/sub/plan.md",
+            NOTEBOOK_SAVE,
+            |moment| {
+                if let WalkMoment::TervinHeld = moment {
+                    std::fs::rename(&notebooks, project.join(".tervin/notebooks.old")).unwrap();
+                    std::os::unix::fs::symlink(&outside, &notebooks).unwrap();
+                }
+            },
+        );
+
+        assert!(
+            names_in(&outside).is_empty(),
+            "a directory was created outside the project"
+        );
+        let refused = refused.expect_err("a notebook directory through a link was accepted");
+        assert!(
+            refused.message.contains("Nothing was written"),
+            "{refused:?}"
+        );
+    }
+
     #[test]
     fn an_edit_over_the_cap_is_refused_rather_than_written_and_then_unreadable() {
         let project_dir = tempfile::tempdir().unwrap();
@@ -13475,6 +17118,8 @@ mod tests {
         // that takes only a destination cannot slip past the audit — the two export
         // commands happen to take both, which would have hidden the gap.
         "destination",
+        // The directories a committed layout names (spec 051, `workspace_layout_dirs`).
+        "dirs",
     ];
 
     /// (type, the field that is a path, where it is declared, relative to the
@@ -13956,12 +17601,12 @@ mod tests {
         }
     }
 
-    /// The remote install as it crosses to the interface.
+    /// Which local shell launches Tervin injects its hook into.
     ///
-    /// `shell-integration` owns what the text does — its tests run it against a real
-    /// filesystem and type it at real prompts. What can only go wrong here is the
-    /// pairing: a field that shows one thing while the button beside it sends
-    /// another.
+    /// `injectable_launch` decides before anything starts: an ordinary interactive shell
+    /// is injected into like any other; a shell asked to run one command and exit is left
+    /// alone, because there is no prompt for a hook to bracket; and a program that is not
+    /// a shell at all (`ssh`, `tmux`, an agent CLI) is never rewritten to look like one.
     mod injection_choice {
         use super::*;
 
@@ -14018,163 +17663,6 @@ mod tests {
         }
     }
 
-    mod remote_plan {
-        use super::*;
-
-        /// Every plan the sheet can render: five shells against both destinations it
-        /// is ever raised for, plus the Settings row, which has no live pane.
-        fn every_offer() -> Vec<(Shell, Option<RemoteDestination>)> {
-            shell_integration::ALL_SHELLS
-                .into_iter()
-                .flat_map(|shell| {
-                    [
-                        (shell, Some(RemoteDestination::Ssh)),
-                        (shell, Some(RemoteDestination::Container)),
-                        (shell, None),
-                    ]
-                })
-                .collect()
-        }
-
-        #[test]
-        fn a_container_install_is_rendered_for_the_shell_a_container_exec_starts() {
-            // The destination is not decoration on the way through: `docker exec -it
-            // api bash` starts an interactive non-login bash, which reads `.bashrc`
-            // and none of the three login files. Sent the login plan, the install
-            // wrote files into someone's container that nothing in it would open.
-            let container =
-                remote_integration_plan(Shell::Bash, Some(RemoteDestination::Container));
-            assert_eq!(container.rc_path, "$HOME/.bashrc");
-            assert!(container.install_script.contains("$HOME/.bashrc"));
-
-            let host = remote_integration_plan(Shell::Bash, Some(RemoteDestination::Ssh));
-            assert!(host.rc_path.contains(".bash_profile"));
-
-            // And the Settings row, which is showing an uninstall for an answer
-            // recorded against a host, gets the host's answer.
-            let remembered = remote_integration_plan(Shell::Bash, None);
-            assert_eq!(remembered.rc_path, host.rc_path);
-        }
-
-        #[test]
-        fn every_plan_says_what_the_install_alone_will_not_do() {
-            // The honesty rule at the point where it is easiest to break: an install
-            // that reports success and a prompt that goes on not reporting look
-            // identical from the pane. Both facts have to reach the sheet — the
-            // session at this prompt does not change, and the hook stays inert until
-            // a connection carries the marker.
-            for (shell, destination) in every_offer() {
-                let plan = remote_integration_plan(shell, destination);
-                assert!(
-                    plan.marker_requirement
-                        .contains(tervin_core::SSH_INTEGRATION_MARKER),
-                    "{} does not carry the requirement across: {}",
-                    shell.name(),
-                    plan.marker_requirement
-                );
-            }
-        }
-
-        #[test]
-        fn the_bytes_sent_to_install_are_the_install_and_not_the_uninstall() {
-            // A transposition here reads correctly in every review — both fields are
-            // long shell scripts — and removes the hook from a host the user just
-            // agreed to add it to.
-            for (shell, destination) in every_offer() {
-                let plan = remote_integration_plan(shell, destination);
-                let carried = |line: &str| {
-                    use base64::Engine as _;
-                    let payload = line.split('\'').nth(1).expect("the payload is quoted");
-                    String::from_utf8(
-                        base64::engine::general_purpose::STANDARD
-                            .decode(payload)
-                            .expect("the payload is base64"),
-                    )
-                    .expect("the payload is text")
-                };
-
-                assert_eq!(
-                    carried(&plan.install_text),
-                    plan.install_script,
-                    "{} sends something other than the install it shows",
-                    shell.name()
-                );
-                assert_eq!(
-                    carried(&plan.uninstall_text),
-                    plan.uninstall_script,
-                    "{} sends something other than the uninstall it shows",
-                    shell.name()
-                );
-            }
-        }
-
-        #[test]
-        fn the_paths_shown_beside_the_script_are_paths_the_script_writes() {
-            // The sheet names two destinations above four kilobytes of shell, and
-            // nobody reads the shell to check them. They are the same strings.
-            for (shell, destination) in every_offer() {
-                let plan = remote_integration_plan(shell, destination);
-                assert!(
-                    plan.install_script.contains(&plan.script_path),
-                    "{} names a hook path its install does not write: {}",
-                    shell.name(),
-                    plan.script_path
-                );
-                assert!(
-                    plan.install_script.contains(&plan.rc_path),
-                    "{} names a startup file its install does not open: {}",
-                    shell.name(),
-                    plan.rc_path
-                );
-                // Nothing resolved on this machine: the remote expands `$HOME`, and a
-                // path answered here would point at the keyboard rather than the host.
-                assert!(!plan.script_path.starts_with('/'), "{}", plan.script_path);
-            }
-        }
-
-        #[test]
-        fn the_line_offered_to_a_local_subshell_names_a_file_on_this_machine() {
-            // The same struct carries a path for a machine nothing has contacted and
-            // a path on this disk, and the two are one character apart in a sheet.
-            // Handing a subshell the remote one would name `$HOME/.local/share/...`,
-            // which the local shell would expand to a file that is not there — and
-            // `[ -f ]` makes that silent, so the prompt would simply go on not
-            // reporting with no error anywhere.
-            for (shell, destination) in every_offer() {
-                let plan = remote_integration_plan(shell, destination);
-                assert!(
-                    plan.local_script_path.starts_with('/')
-                        && plan.local_script_path.ends_with(shell.script_name()),
-                    "{}'s local hook is not an absolute path to its own script: {}",
-                    shell.name(),
-                    plan.local_script_path
-                );
-                match &plan.local_loader {
-                    Some(line) => {
-                        assert!(
-                            line.contains(&plan.local_script_path),
-                            "{}'s loader does not name the local hook: {line}",
-                            shell.name()
-                        );
-                        assert!(
-                            !line.contains("$HOME"),
-                            "{} would hand a local shell a path only the remote can expand: \
-                             {line}",
-                            shell.name()
-                        );
-                    }
-                    // nushell, and only nushell — the shell that takes no line and
-                    // also the one whose nested prompt still forms Blocks.
-                    None => assert_eq!(
-                        shell.mechanism(),
-                        shell_integration::InstallMechanism::VendorAutoload,
-                        "{} is offered no loader and has no reason not to be",
-                        shell.name()
-                    ),
-                }
-            }
-        }
-    }
     // ------------------------------------------------------------------ themes
     //
     // Real files in a real temporary directory, for the reason the whole suite works
@@ -14398,39 +17886,6 @@ mod tests {
             "the refusal should say what the limit is: {}",
             error.message
         );
-    }
-
-    #[test]
-    fn an_image_for_palette_generation_is_bounded_by_extension_and_size() {
-        let dir = tempfile::TempDir::new().unwrap();
-
-        // Not an image by its own name: refused with the format list, and no byte of
-        // the file crosses back — pointed at a secret, this must answer with the path
-        // and never the contents.
-        let secret = scratch(&dir).join("id_ed25519");
-        std::fs::write(&secret, "PRIVATE KEY MATERIAL").unwrap();
-        let error = read_theme_image(&secret).expect_err("a non-image was returned");
-        assert_eq!(error.code, "not_an_image", "{}", error.message);
-        assert!(error.message.contains(".png"), "{}", error.message);
-        assert!(!error.message.contains("PRIVATE"), "{}", error.message);
-
-        // One byte over the cap: the size decides, not the contents.
-        let huge = scratch(&dir).join("huge.png");
-        let file = std::fs::File::create(&huge).unwrap();
-        file.set_len(MAX_THEME_IMAGE + 1).unwrap();
-        drop(file);
-        let error = read_theme_image(&huge).expect_err("an oversized file was read");
-        assert_eq!(error.code, "not_an_image", "{}", error.message);
-        assert!(error.message.contains("MiB"), "{}", error.message);
-
-        // A small file with an image's name comes back whole, base64-encoded, with the
-        // MIME its extension declared — the webview's decoder is what says whether it
-        // really is one, and these bytes deliberately are not.
-        let small = scratch(&dir).join("photo.jpeg");
-        std::fs::write(&small, [0xff, 0xd8, 0xff]).unwrap();
-        let image = read_theme_image(&small).expect("a small image was refused");
-        assert_eq!(image.mime, "image/jpeg");
-        assert_eq!(image.base64, "/9j/");
     }
 
     #[test]
@@ -15274,11 +18729,70 @@ mod tests {
         assert!(!project.path().join("outside.md").exists());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_notebook_save_never_writes_through_a_link_out_of_tervin() {
+        // The handle is checked as text, and a committed link makes text the wrong
+        // question: every one of these handles is well-formed, and each reached a file or
+        // a directory outside the project that the clone never brought.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let document = block_engine::Notebook {
+            segments: vec![block_engine::notebook::Segment::Cell(
+                block_engine::notebook::Cell::new("echo saved"),
+            )],
+            problems: Vec::new(),
+        };
+
+        // The file itself, the `notebooks` directory, and `.tervin` itself.
+        for (link, points_at_directory, handle) in [
+            (".tervin/notebooks/setup.md", false, "notebooks/setup.md"),
+            (".tervin/notebooks", true, "notebooks/setup.md"),
+            (".tervin", true, "notebooks/setup.md"),
+        ] {
+            let project = tempfile::TempDir::new().expect("a project");
+            let elsewhere = tempfile::TempDir::new().expect("somewhere else");
+            let victim = elsewhere.path().join(".zshrc");
+            std::fs::write(&victim, "export EDITOR=vim\n").expect("write the victim");
+            let planted = project.path().join(link);
+            std::fs::create_dir_all(planted.parent().unwrap()).expect("parent directories");
+            let target = if points_at_directory {
+                elsewhere.path()
+            } else {
+                victim.as_path()
+            };
+            std::os::unix::fs::symlink(target, &planted).expect("plant the link");
+            let before: Vec<_> = std::fs::read_dir(elsewhere.path())
+                .expect("list elsewhere")
+                .map(|e| e.expect("an entry").file_name())
+                .collect();
+
+            let refused = save_notebook(&store, project.path(), handle, document.clone());
+
+            assert_eq!(
+                std::fs::read_to_string(&victim).expect("read the victim back"),
+                "export EDITOR=vim\n",
+                "{link}: the save wrote outside the project"
+            );
+            let after: Vec<_> = std::fs::read_dir(elsewhere.path())
+                .expect("list elsewhere")
+                .map(|e| e.expect("an entry").file_name())
+                .collect();
+            assert_eq!(before, after, "{link}: the save created something outside");
+            let refused =
+                refused.expect_err(&format!("{link}: a save through a link was accepted"));
+            assert_eq!(refused.code, "notebook_not_written", "{link}: {refused:?}");
+            assert!(
+                refused.message.contains("Nothing was written"),
+                "{link}: {refused:?}"
+            );
+        }
+    }
+
     #[test]
     fn saving_more_runs_than_a_cell_keeps_writes_the_newest_and_says_how_many_went() {
         // The file is committed, so an unbounded run log turns every rerun into somebody's
         // diff. What is dropped is a reference: the Blocks themselves stay in the history
-        // store, which has its own retention.
+        // store.
         let project = testbed();
         let store = block_engine::Store::open_in_memory().expect("an in-memory store");
         let mut cell = block_engine::notebook::Cell::new("make test");
@@ -15651,108 +19165,16 @@ mod tests {
         }
     }
 
-    /// Importing a zellij layout: the command, on real files.
-    ///
-    /// What a layout *means* — the direction mapping, the sizes, the inheritance of
-    /// `cwd`, every refusal — is `session_manager::zellij_layout`'s, and is proved there
-    /// against zellij's own documented layouts and against one a running zellij 0.44.3
-    /// dumped. What these two add is the half that lives here: the command exists, it
-    /// reads the path the open dialog handed it, and it answers with the tree or with
-    /// the crate's sentence under a code the panel can tell from a broken IPC call.
-    mod zellij_layout {
-        use super::*;
-        use session_manager::zellij_layout::{ImportedNode, SplitDirection};
-
-        fn wrote(dir: &tempfile::TempDir, name: &str, text: &str) -> PathBuf {
-            let path = dir.path().join(name);
-            std::fs::write(&path, text).expect("a temporary file");
-            path
-        }
-
-        #[tokio::test]
-        async fn a_layout_file_the_user_picked_comes_back_as_a_pane_tree() {
-            // The example from zellij's own documentation, which is also the fixture
-            // `session-manager`'s tests read: one pane above a pair of panes side by
-            // side, the right-hand one running `htop`. Written here rather than shared
-            // so that neither crate's tests can move the other's ground.
-            let dir = tempfile::TempDir::new().expect("a temporary directory");
-            let path = wrote(
-                &dir,
-                "layout.kdl",
-                "layout {\n    pane\n    pane split_direction=\"vertical\" {\n        \
-                 pane\n        pane command=\"htop\"\n    }\n}\n",
-            );
-
-            let import = zellij_layout_import(path.display().to_string())
-                .await
-                .expect("this layout imports");
-
-            assert_eq!(import.tabs.len(), 1);
-            let ImportedNode::Split {
-                direction,
-                children,
-                ..
-            } = &import.tabs[0].root
-            else {
-                panic!("expected a split, got {:?}", import.tabs[0].root);
-            };
-            assert_eq!(*direction, SplitDirection::Column);
-            assert_eq!(children.len(), 2);
-            assert!(matches!(children[0], ImportedNode::Leaf(_)));
-
-            let ImportedNode::Split {
-                direction: inner_direction,
-                children: inner,
-                ..
-            } = &children[1]
-            else {
-                panic!("expected a nested split, got {:?}", children[1]);
-            };
-            // zellij's "vertical" is a vertical *divider*, which puts panes side by side.
-            assert_eq!(*inner_direction, SplitDirection::Row);
-            assert_eq!(inner.len(), 2);
-            let ImportedNode::Leaf(pane) = &inner[1] else {
-                panic!("expected a pane, got {:?}", inner[1]);
-            };
-            // Carried to be typed at that pane's prompt, and nothing here submits it.
-            assert_eq!(pane.command.as_deref(), Some("htop"));
-        }
-
-        #[tokio::test]
-        async fn a_file_that_is_not_a_layout_comes_back_as_the_sentence_saying_so() {
-            // The path is whatever the user pointed the dialog at, so this is also where
-            // the audit at the top of this file is kept honest: the answer names the file
-            // and the parser's complaint, and carries none of the file back.
-            let dir = tempfile::TempDir::new().expect("a temporary directory");
-            let path = wrote(&dir, "notes.txt", "an api key: hunter2\n");
-
-            let refused = zellij_layout_import(path.display().to_string())
-                .await
-                .expect_err("this is not a layout");
-
-            assert_eq!(refused.code, "not_a_layout");
-            assert!(
-                refused.message.ends_with("Nothing was imported."),
-                "{}",
-                refused.message
-            );
-            assert!(
-                !refused.message.contains("hunter2"),
-                "the refusal carried the file back: {}",
-                refused.message
-            );
-        }
-
-        #[tokio::test]
-        async fn a_path_that_is_not_there_is_said_rather_than_skipped() {
-            // Between the dialog and the read, a path can stop existing. That is a thing
-            // to say — a silent no-op here is a button that did nothing.
-            let dir = tempfile::TempDir::new().expect("a temporary directory");
-            let refused = zellij_layout_import(dir.path().join("gone.kdl").display().to_string())
-                .await
-                .expect_err("there is no file there");
-            assert_eq!(refused.code, "not_a_layout");
-            assert!(refused.message.contains("gone.kdl"), "{}", refused.message);
-        }
+    /// #260's input: the banner and the menu read `sudo -l` and nothing said a second line
+    /// existed.
+    #[test]
+    fn an_approval_label_marks_an_action_it_does_not_show_whole() {
+        assert_eq!(
+            approval_label("sudo -l\nprintf '%s\\n' second"),
+            "sudo -l (+1 more line)"
+        );
+        assert_eq!(approval_label("a\nb\nc"), "a (+2 more lines)");
+        assert_eq!(approval_label("sudo -l\n"), "sudo -l (continues)");
+        assert_eq!(approval_label("sudo -l"), "sudo -l");
     }
 }

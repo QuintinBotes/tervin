@@ -44,7 +44,8 @@ import { DEFAULT_APPEARANCE, useWorkspace, type Pane, type ThreadView } from "..
 import { ThreadPanel } from "./ThreadPanel";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
+import { PromptsAbout } from "../surfaces/history/PromptsAbout";
 import { PromptHistory } from "./PromptHistory";
 import { BlocksPanel } from "./BlocksPanel";
 import { runAction } from "../App";
@@ -186,7 +187,6 @@ beforeEach(() => {
     inspectorForceClosed: false,
     stagedAttachments: [],
     queuedPrompts: {},
-    settingsOpen: true,
     // Blocks are a SQLite query and the running set is the live registry; both are
     // cleared here so a Block left by an earlier test cannot be read as this one's.
     blocks: [],
@@ -240,8 +240,8 @@ describe("what the runtime says about itself", () => {
     );
     // Severity is carried through rather than flattened: an error and a warning about
     // the same session are not the same news.
-    expect(rows[1]!.querySelector(".dot-red")).not.toBeNull();
-    expect(rows[0]!.querySelector(".dot-amber")).not.toBeNull();
+    expect(rows[1]!.querySelector('[role="img"][aria-label="error"]')).not.toBeNull();
+    expect(rows[0]!.querySelector('[role="img"][aria-label="warning"]')).not.toBeNull();
   });
 
   it("ordinary_runtime_chatter_is_counted_rather_than_drawn_as_a_problem", () => {
@@ -409,14 +409,12 @@ describe("Tervin Rules in Settings", () => {
   /**
    * Settings, open on the Tervin Rules section, with the mount fetches flushed.
    *
-   * Two presses since the rail became five pages: Tervin Rules is filed under Agents —
-   * what an agent is allowed to run, beside which agent runs — and opens from a row on
-   * that page rather than from a rail row of its own.
+   * One press. Tervin Rules is the body of the design's Policy section rather than a row
+   * filed under another one: what an agent may run is the question Policy is named for,
+   * and the disclosure level is drawn above it.
    */
   async function rulesSection() {
-    const view = render(<SettingsPanel />);
-    fireEvent.click(view.getByTestId("settings-nav-agents"));
-    fireEvent.click(view.getByTestId("settings-nav-rules"));
+    const view = render(<SettingsSurface />);
     await act(async () => {});
     return view;
   }
@@ -450,6 +448,37 @@ describe("Tervin Rules in Settings", () => {
     expect(view.getByTestId("audit-unread").textContent).toContain("could not read the audit log");
   });
 
+  it("a_decision_that_could_not_be_saved_is_said_even_when_the_log_cannot_be_read", async () => {
+    // #441. Said whether or not the log can be read: what kept it out may keep it shut.
+    const row = (id: string, decision: string, unrecorded: string) => ({
+      id,
+      ts: "2026-12-10T10:00:00Z",
+      thread_id: null,
+      actor: "tervin",
+      action: `rm -rf ${id}`,
+      phase: "decided",
+      decision,
+      authority: "tervin",
+      scope: null,
+      risk: null,
+      detail: null,
+      unrecorded,
+    });
+    vi.spyOn(api, "rulesList").mockResolvedValue([]);
+    vi.spyOn(api, "auditRecent").mockRejectedValue(new Error("no such table"));
+    vi.spyOn(api, "auditUnrecorded").mockResolvedValue([
+      row("lost", "allowed", "database is locked"),
+    ]);
+
+    const view = await rulesSection();
+
+    const said = (await view.findByTestId("audit-unsaved")).textContent ?? "";
+    expect(said).toContain("could not save these");
+    expect(said).toContain("database is locked");
+    expect(said).toContain("rm -rf lost");
+    expect(view.getByTestId("audit-unread").textContent).toContain("no such table");
+  });
+
   it("says_nothing_about_a_read_that_worked", async () => {
     // The other half. A panel that always carries a caveat teaches people to skip it.
     vi.spyOn(api, "rulesList").mockResolvedValue([]);
@@ -460,6 +489,7 @@ describe("Tervin Rules in Settings", () => {
     await waitFor(() => expect(api.auditRecent).toHaveBeenCalled());
     expect(view.queryByTestId("rules-unread")).toBeNull();
     expect(view.queryByTestId("audit-unread")).toBeNull();
+    expect(view.queryByTestId("audit-unsaved")).toBeNull();
     expect(view.container.textContent).toContain("Nothing recorded yet");
   });
 });
@@ -518,10 +548,9 @@ describe("controls that cannot act", () => {
       } as unknown as api.ShellEnvironment,
     });
 
-    const view = render(<SettingsPanel />);
-    // Two presses: Shell integration is filed under Appearance since the rail became
-    // five pages.
-    fireEvent.click(view.getByTestId("settings-nav-appearance"));
+    const view = render(<SettingsSurface />);
+    // Two presses: the shell-integration hook is none of the design's eight sections, so
+    // it is a group under Advanced.
     fireEvent.click(view.getByTestId("settings-nav-shell"));
 
     const install = view.getByTestId("shell-install-zsh") as HTMLButtonElement;
@@ -546,6 +575,26 @@ describe("controls that cannot act", () => {
 });
 
 describe("agent history retention", () => {
+  it("both_retention_explanations_distinguish_saved_pane_output_from_command_output", async () => {
+    vi.spyOn(api, "promptsSearch").mockResolvedValue([]);
+    vi.spyOn(api, "historyRetention").mockResolvedValue({ days: 30, default_days: 30 });
+
+    const history = render(<PromptHistory />);
+    await history.findByText(
+      "This covers agent history and saved pane output. Commands, and the output recorded in " +
+        "their blocks, are kept.",
+    );
+    history.unmount();
+
+    const about = render(<PromptsAbout />);
+    fireEvent.click(about.getByRole("button", { name: "About prompt history" }));
+    const text = about.container.textContent;
+    expect(text).toContain(
+      "Commands, and the output recorded in their blocks, are kept.",
+    );
+    expect(text).toContain("the rest of the agent history, and saved pane output expire");
+  });
+
   it("an_unreadable_retention_setting_says_so_rather_than_removing_the_control", async () => {
     // The row is the only place the retention period can be seen or changed, and it
     // used to be conditional on a read whose failure was swallowed — so the control,
@@ -559,14 +608,15 @@ describe("agent history retention", () => {
 
     await waitFor(() => expect(view.getByTestId("history-retention-unread")).not.toBeNull());
     const said = view.getByTestId("history-retention-unread").textContent ?? "";
-    // The distinction that decides whether a reader should worry: this panel failed to
-    // read the setting, which is not the setting failing.
+    // The distinction that decides whether a reader should worry.
     expect(said).toContain("could not read how long agent history is kept");
-    expect(said).toContain("still in force");
+    expect(said).toContain("Nothing is deleted");
     expect(said).toContain("database is locked");
-    // And the retention buttons stay absent, because none of them can honestly show
-    // which period is selected.
-    expect(view.queryByRole("button", { name: "forever" })).toBeNull();
+    // And the buttons are there with none marked: a value that cannot be read (#505) is
+    // replaced by choosing one.
+    for (const name of ["7d", "30d", "90d", "365d", "forever"]) {
+      expect(view.getByRole("button", { name }).getAttribute("aria-pressed")).toBe("false");
+    }
   });
 
   it("draws_the_control_and_no_caveat_when_the_setting_reads", async () => {
@@ -608,10 +658,10 @@ describe("what a finished command said about itself", () => {
     // The count, not a word standing in for it: "23 passed, 1 failed", never "Almost
     // there!". Twelve is a different fact from one and the row says which.
     expect(view.getByTestId("block-warnings").textContent).toBe("12 warnings");
-    // Amber and never red. The exit code beside this already says the command
-    // succeeded, and a red chip on a Block that worked is the interface contradicting
-    // the shell.
-    expect(view.getByTestId("block-warnings").className).toContain("tone-amber");
+    // In the foreground ink and never red. The exit code beside this already says the
+    // command succeeded, and a red chip on a Block that worked is the interface
+    // contradicting the shell.
+    expect(view.getByTestId("block-warnings").className).not.toContain("text-destructive");
     expect(view.queryByTestId("block-errors")).toBeNull();
   });
 
@@ -800,27 +850,88 @@ describe("a program that states its own progress", () => {
     expect(high.textContent ?? "").toContain("93%");
   });
 
-  it("no_component_anywhere_in_the_tree_renders_a_bar_element", () => {
-    // §8 says "anywhere", which is a claim about `ui/src` rather than about the one row
-    // the tests above render. The scan is for the element and not for the feature: a
-    // bar drawn for an agent turn, a background task or an updater download would be
-    // the same refusal broken, and none of those would touch a Block's row.
+  it("no_component_outside_the_criteria_meter_renders_a_bar_element", () => {
+    // §8's refusal is a claim about `ui/src` rather than about the one row the tests
+    // above render. The scan is for the element and not for the feature: a bar drawn for
+    // an agent turn, a background task or an updater download would be the same refusal
+    // broken, and none of those would touch a Block's row.
+    //
+    // **One file is exempt, named with what it may write and why.** The exemption is per
+    // pattern rather than per file, so it is not licensed to draw the thing the scan is
+    // actually about. The Glow `Bar`, the acceptance-criteria meter, was the second until
+    // phase 8 deleted the Glow library; nothing draws a criteria meter now.
+    //
+    // `Timeline` is a **scrub control**, and the attribute it needs is the one a
+    // `role="slider"` cannot be without. What §8 refuses is a picture of how far work has
+    // got, drawn by Tervin over something it is only watching. A playhead is the opposite
+    // relationship: the number is a position *the reader set*, dragging it does not undo
+    // anything, and what it changes is which moment of a recorded run the graph beside it
+    // renders. Refusing the attribute here would leave the control unreachable from a
+    // screen reader while changing nothing about the claim the document makes. It is
+    // exempt from the current-value attribute alone; the progressbar role, `<progress>` and
+    // `<meter>` would still fail there.
+    const EXEMPT: Record<string, RegExp> = {
+      "ui/src/design/tervin/Timeline.tsx": /aria-valuenow/g,
+    };
     const bar = /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/;
-    const offenders: string[] = [];
-    for (const file of sources(join(REPO, "ui", "src"))) {
-      readFileSync(file, "utf8")
+
+    /**
+     * What is left of a line once everything its file is allowed to write is taken out.
+     *
+     * **Not "does the allowed pattern match this line", which was the first spelling and
+     * exempted a whole line for one word in it.** `<div role="progressbar"
+     * aria-valuenow={n} />` fits on one line, and under a per-line test the
+     * `aria-valuenow` `Timeline` is allowed would have carried the progressbar role beside
+     * it straight through. Removing the allowed matches and scanning the remainder is the
+     * difference between an exemption for an attribute and an exemption for whatever a
+     * line happens to contain.
+     */
+    const remainder = (line: string, allowed: RegExp | undefined): string =>
+      allowed === undefined ? line : line.replace(allowed, "");
+
+    const findings = (relative: string, text: string, allowed: RegExp | undefined): string[] =>
+      text
         .split("\n")
-        .forEach((line, i) => {
-          if (bar.test(line)) offenders.push(`${file.slice(REPO.length + 1)}:${i + 1}`);
-        });
-    }
+        .flatMap((line, i) => (bar.test(remainder(line, allowed)) ? [`${relative}:${i + 1}`] : []));
+
+    const offenders = sources(join(REPO, "ui", "src")).flatMap((file) => {
+      const relative = file.slice(REPO.length + 1);
+      return findings(relative, readFileSync(file, "utf8"), EXEMPT[relative]);
+    });
 
     expect(
       offenders,
-      "docs/INDICATION.md §8 refuses a progress bar anywhere in the interface, and the " +
-        "argument it makes is about whose claim a number is — not about how the bar is " +
-        "built. Draw the figure with the producer named beside it instead.",
+      "docs/INDICATION.md §8 refuses a progress bar over work in flight anywhere in the " +
+        "interface, and the argument it makes is about whose claim a number is, not about " +
+        "how the bar is built. Draw the figure with the producer named beside it instead.",
     ).toEqual([]);
+
+    // The negative case, and it is the one the first spelling failed. A progressbar role on
+    // the same line as the attribute `Timeline` is allowed is still a bar, and it is caught
+    // by name rather than being carried through by the exemption beside it.
+    expect(
+      findings(
+        "control.tsx",
+        '<div role="progressbar" aria-valuenow={n} />\n<div aria-valuenow={n} />',
+        EXEMPT["ui/src/design/tervin/Timeline.tsx"],
+      ),
+    ).toEqual(["control.tsx:1"]);
+
+    // And each exemption is real rather than one for a file that stopped drawing what it
+    // was written for: an exemption nothing exercises is how a refusal quietly loses its
+    // scope.
+    for (const [relative, allowed] of Object.entries(EXEMPT)) {
+      // Asked as "did removing what this file may write change anything", not as
+      // `allowed.test(...)`: these patterns carry the `g` flag so that `replace` takes every
+      // match on a line, and a `g` regex's `test` advances its own `lastIndex` between
+      // calls, which is a stateful answer to a question that should not have state in it.
+      const text = readFileSync(join(REPO, relative), "utf8");
+      expect(
+        remainder(text, allowed) !== text,
+        `${relative} is exempt from the scan above and writes nothing the exemption ` +
+          `covers. Delete the entry, or restore the control it was written for.`,
+      ).toBe(true);
+    }
   });
 });
 
@@ -840,19 +951,55 @@ describe("a program that states its own progress", () => {
  * The grep is the document's own, from §1, run against the tree rather than paraphrased.
  */
 describe("the disabled-control inventory", () => {
-  const COMPONENTS = join(REPO, "ui", "src", "components");
+  /**
+   * The directories the census covers.
+   *
+   * **`shell/` was outside it and that is how the inventory lost a control.** The scan read
+   * `ui/src/components` alone, which was every component there was when it was written; the
+   * v3 shell put seven of them under `ui/src/shell`, and the identity's three rows that
+   * leave the window moved with them. Nothing failed: the count simply fell by one and the
+   * table went on claiming to list everything. A census whose scope is where the code used
+   * to live is a census that goes quiet exactly when the code moves.
+   *
+   * **`surfaces/` was outside it and it happened again, larger.** Phase 2c re-composed seven
+   * surfaces into `ui/src/surfaces/`, and 2c's retirement task then deleted the components
+   * they replaced: every disabled control on those surfaces left the census with the file it
+   * had been counted in, and the ones drawn in its place had never been in it. The scope is
+   * the three directories now, and it is a recursive walk rather than one `readdir` per
+   * directory, because `surfaces/` is a folder per surface. A census that has to be widened
+   * by hand every time a directory appears is the defect twice.
+   *
+   * `design/` is deliberately outside it. A primitive's `disabled` is a prop it was handed,
+   * and the rule this section is about is that a *control on screen* says why it is dim;
+   * counting a primitive here would be counting the mechanism as though it were a site.
+   */
+  const SCANNED = [
+    join(REPO, "ui", "src", "components"),
+    join(REPO, "ui", "src", "shell"),
+    join(REPO, "ui", "src", "surfaces"),
+  ];
   const INDICATION = join(REPO, "docs", "INDICATION.md");
 
   /** Every `disabled={…}` site the document's §1 grep would return, `file:line`. */
   function disabledSites(): string[] {
     const sites: string[] = [];
-    for (const name of readdirSync(COMPONENTS).sort()) {
-      if (!name.endsWith(".tsx") || name.includes(".test.")) continue;
-      const lines = readFileSync(join(COMPONENTS, name), "utf8").split("\n");
-      lines.forEach((line, i) => {
-        if (line.includes("disabled={")) sites.push(`${name}:${i + 1}`);
-      });
-    }
+    const walk = (dir: string, where: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      )) {
+        const rel = `${where}/${entry.name}`;
+        if (entry.isDirectory()) {
+          walk(join(dir, entry.name), rel);
+          continue;
+        }
+        if (!entry.name.endsWith(".tsx") || entry.name.includes(".test.")) continue;
+        const lines = readFileSync(join(dir, entry.name), "utf8").split("\n");
+        lines.forEach((line, i) => {
+          if (line.includes("disabled={")) sites.push(`${rel}:${i + 1}`);
+        });
+      }
+    };
+    for (const dir of SCANNED) walk(dir, dir.slice(join(REPO, "ui", "src").length + 1));
     return sites;
   }
 

@@ -41,7 +41,7 @@ function saved(over: Partial<api.ConnectionProfile> = {}): api.SavedConnection {
   return {
     profile,
     spec: launch(profile.kind, profile.cwd ?? undefined),
-    remote: profile.kind.kind === "ssh" || profile.kind.kind === "serial",
+    remote: profile.kind.kind === "ssh",
   };
 }
 
@@ -105,10 +105,8 @@ beforeEach(() => {
       ],
       ssh_warnings: [],
       multiplexers: [],
-      serial: [],
       wsl: [],
       tmux_control_mode: { level: "unknown" },
-      zellij: { level: "unknown" },
     },
   });
 });
@@ -117,7 +115,7 @@ afterEach(cleanup);
 
 /** The button that names a connection, on the row whose title is `title`. */
 function nameButtonFor(container: HTMLElement, title: string): HTMLButtonElement {
-  const row = [...container.querySelectorAll(".list-row")].find((r) =>
+  const row = [...container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
     r.textContent?.includes(title),
   );
   if (!row) throw new Error(`no row for ${title}`);
@@ -135,11 +133,11 @@ describe("Saved connections", () => {
     const { container } = render(<ConnectionsPanel />);
     await waitFor(() => expect(container.textContent).toContain("Production (eu-west)"));
 
-    const row = [...container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("Production (eu-west)"),
     )!;
     // Read off the screen rather than assumed: this is the string the user saw.
-    const previewed = row.querySelector(".mono")?.textContent ?? "";
+    const previewed = row.querySelector('[data-testid="connection-preview"]')?.textContent ?? "";
     expect(previewed).toBe("ssh -t prod");
 
     // The row's own control rather than the row element. `.list-row` is the container
@@ -168,10 +166,10 @@ describe("Saved connections", () => {
     const { container } = render(<ConnectionsPanel />);
     await waitFor(() => expect(container.textContent).toContain("Production (eu-west)"));
 
-    const row = [...container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("Production (eu-west)"),
     ) as HTMLButtonElement;
-    expect(row.querySelector(".mono")?.textContent).not.toContain("Production");
+    expect(row.querySelector('[data-testid="connection-preview"]')?.textContent).not.toContain("Production");
   });
 
   it("saves_a_name_a_kind_and_nothing_else", async () => {
@@ -254,7 +252,7 @@ describe("Saved connections", () => {
     const { container } = render(<ConnectionsPanel />);
     await waitFor(() => expect(container.textContent).toContain("Build box"));
 
-    const row = [...container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("Production (eu-west)"),
     )!;
     const forget = [...row.querySelectorAll("button")].find((b) => b.textContent === "Forget")!;

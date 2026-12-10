@@ -1,0 +1,629 @@
+//! Tervin Rules edited from the window (spec 006), driven through the bodies of the
+//! commands the Settings page calls.
+//!
+//! A real `AppState` with the real SQLite database under a redirected `HOME`, the real
+//! rules engine, and the real gate a workflow step and an agent's hook go through.
+//!
+//! What is not here, said plainly: nothing in this file draws Settings or presses a
+//! button in it. The window's half is `settings.rules.dom.test.tsx`, against a mocked
+//! host; what is asserted here is everything from the command's body inwards. The ctl
+//! half of SC-001 (a real pane, a real `send-text --submit`) is in
+//! `external_control.rs`, beside the fixture that serves the socket.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use block_engine::AuditRecord;
+use rules_engine::{Decision, Effect, Pattern, PolicyRule, RuleSource};
+use tervin_app::commands::{
+    add_user_rule, evaluate_action, remove_user_rule, switch_built_in_rules, Asker, CommandError,
+    RuleDraft,
+};
+use tervin_app::state::AppState;
+
+/// One test at a time: `HOME` is process-wide, and it is what points
+/// `tervin_core::paths` at a temporary data directory instead of the developer's own.
+/// Same shape and reason as `approval_decision_path.rs`.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A workspace with a real database, under a home of its own.
+struct Workspace {
+    home: tempfile::TempDir,
+    state: Arc<AppState>,
+    /// Where commands are classified as running: the temporary home, so a verdict never
+    /// depends on where `cargo test` was started.
+    cwd: String,
+}
+
+impl Workspace {
+    fn open() -> Self {
+        let home = tempfile::tempdir().expect("could not make a temporary home");
+        std::env::set_var("HOME", home.path());
+        let state = AppState::new().expect("could not build application state");
+        let cwd = home.path().display().to_string();
+        Self { home, state, cwd }
+    }
+
+    /// A second `AppState` on the same `HOME`: what the next launch reads.
+    fn relaunch(&self) -> Arc<AppState> {
+        std::env::set_var("HOME", self.home.path());
+        AppState::new().expect("could not build the relaunched state")
+    }
+
+    /// The line put to the gate as a `.tervin/` step, which writes the two rows a
+    /// decision leaves.
+    fn as_a_step(&self, command: &str) -> Decision {
+        evaluate_action(
+            &self.state.rules,
+            &self.state.store,
+            &self.state.origins,
+            &shell_integration::ShellAliases::default(),
+            command,
+            &self.cwd,
+            Asker::Step,
+            self.state.ground_for(None, &self.cwd),
+        )
+        .decision
+    }
+
+    /// Every audit row, oldest first.
+    fn audit(&self) -> Vec<AuditRecord> {
+        let mut rows = self
+            .state
+            .store
+            .recent_audit(1000)
+            .expect("could not read the audit");
+        rows.reverse();
+        rows
+    }
+
+    /// The path of the database the state opened, for a second connection to it.
+    fn database(&self) -> std::path::PathBuf {
+        tervin_core::paths::workspace_db()
+    }
+}
+
+fn draft(name: &str, pattern: Pattern, effect: Effect, reason: Option<&str>) -> RuleDraft {
+    RuleDraft {
+        name: name.to_string(),
+        pattern,
+        effect,
+        reason: reason.map(str::to_string),
+    }
+}
+
+fn no_rm_rf() -> RuleDraft {
+    draft(
+        "No recursive deletes",
+        Pattern::Prefix {
+            prefix: "rm -rf".to_string(),
+        },
+        Effect::Deny,
+        Some("Recursive deletes are run by hand here."),
+    )
+}
+
+fn phases(rows: &[AuditRecord]) -> Vec<String> {
+    rows.iter()
+        .map(|r| match &r.decision {
+            Some(d) => format!("{}/{d}", r.phase),
+            None => r.phase.clone(),
+        })
+        .collect()
+}
+
+fn user_rules(rules: &[PolicyRule]) -> Vec<&PolicyRule> {
+    rules
+        .iter()
+        .filter(|r| r.source == RuleSource::User)
+        .collect()
+}
+
+#[test]
+fn a_deny_rule_added_from_the_window_refuses_the_command_with_its_reason() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+
+    let rule = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+    assert_eq!(rule.source, RuleSource::User);
+
+    match ws.as_a_step("rm -rf ui-dist") {
+        Decision::Deny {
+            reason,
+            matched_rule,
+        } => {
+            assert_eq!(reason, "Recursive deletes are run by hand here.");
+            assert_eq!(matched_rule.as_deref(), Some("No recursive deletes"));
+        }
+        other => panic!("the rule did not refuse the line: {other:?}"),
+    }
+}
+
+#[test]
+fn the_rule_is_audited_before_it_decides_anything() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+
+    let rule = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+    ws.as_a_step("rm -rf ui-dist");
+
+    let rows = ws.audit();
+    assert_eq!(
+        phases(&rows),
+        ["rule_added/deny", "requested", "decided/denied"],
+        "{rows:#?}"
+    );
+    let added = &rows[0];
+    assert_eq!(added.actor, "user");
+    assert_eq!(added.action, "rm -rf");
+    assert_eq!(added.authority.as_deref(), Some("tervin"));
+    let recorded: PolicyRule =
+        serde_json::from_str(added.detail.as_deref().expect("no rule in the row"))
+            .expect("the row's detail is not the rule");
+    assert_eq!(recorded, rule);
+}
+
+#[test]
+fn a_restart_lists_each_rule_added_and_each_default_once_and_the_rule_still_denies() {
+    let _lock = one_at_a_time();
+    let mut ws = Workspace::open();
+    let rule = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+
+    ws.state = ws.relaunch();
+    let rules = ws.state.rules.rules();
+    assert_eq!(user_rules(&rules), [&rule]);
+    let defaults: Vec<_> = rules_engine::default_rules()
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    let built_in: Vec<_> = rules
+        .iter()
+        .filter(|r| r.source == RuleSource::BuiltIn)
+        .map(|r| r.id.clone())
+        .collect();
+    assert_eq!(built_in, defaults, "each default exactly once");
+    assert!(matches!(
+        ws.as_a_step("rm -rf ui-dist"),
+        Decision::Deny { .. }
+    ));
+
+    // And one removed is not there at the launch after.
+    assert!(remove_user_rule(&ws.state, &rule.id).is_ok_and(|removed| removed));
+    assert!(user_rules(&ws.relaunch().rules.rules()).is_empty());
+}
+
+#[test]
+fn a_rule_switched_off_stays_off_across_a_restart_until_it_is_switched_on() {
+    let _lock = one_at_a_time();
+    let mut ws = Workspace::open();
+    let sudo = vec!["built_in.sudo".to_string()];
+    assert!(matches!(
+        ws.as_a_step("sudo ls"),
+        Decision::RequireApproval { .. }
+    ));
+
+    switch_built_in_rules(&ws.state, &sudo, false).expect("the switch was refused");
+    assert!(matches!(ws.as_a_step("sudo ls"), Decision::Allow { .. }));
+    ws.state = ws.relaunch();
+    assert!(matches!(ws.as_a_step("sudo ls"), Decision::Allow { .. }));
+    // Only its own: everything else that asks still does.
+    assert!(matches!(
+        ws.as_a_step("sudo rm -rf x"),
+        Decision::RequireApproval { .. }
+    ));
+
+    switch_built_in_rules(&ws.state, &sudo, true).expect("the switch was refused");
+    ws.state = ws.relaunch();
+    assert!(matches!(
+        ws.as_a_step("sudo ls"),
+        Decision::RequireApproval { .. }
+    ));
+
+    let switched: Vec<_> = ws
+        .audit()
+        .into_iter()
+        .filter(|r| r.phase.starts_with("rule_"))
+        .collect();
+    assert_eq!(
+        phases(&switched),
+        ["rule_switched_off/ask", "rule_switched_on/ask"]
+    );
+    assert!(switched.iter().all(|r| r.actor == "user"));
+}
+
+#[test]
+fn switching_a_category_on_holds_over_what_another_open_tervin_stored() {
+    let _lock = one_at_a_time();
+    let mut ws = Workspace::open();
+    let other = ws.relaunch();
+    let push = "built_in.force_push".to_string();
+    let reset = "built_in.hard_reset".to_string();
+    switch_built_in_rules(&ws.state, std::slice::from_ref(&push), false).unwrap();
+    switch_built_in_rules(&other, std::slice::from_ref(&reset), false).unwrap();
+    switch_built_in_rules(&other, &[push, reset], true).unwrap();
+
+    ws.state = ws.relaunch();
+    for line in ["git push origin main", "git reset --hard"] {
+        assert!(
+            matches!(ws.as_a_step(line), Decision::RequireApproval { .. }),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_program_is_denied_by_its_name_however_its_rule_was_typed() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let program = |text: &str| {
+        draft(
+            "No echo",
+            Pattern::Program {
+                program: text.to_string(),
+            },
+            Effect::Deny,
+            None,
+        )
+    };
+    for text in ["echo hi", "/bin/"] {
+        let e = add_user_rule(&ws.state, program(text)).expect_err("it was added");
+        assert_eq!(e.code, "rule_pattern", "{text}");
+    }
+    add_user_rule(&ws.state, program("/bin/echo ")).expect("the rule was refused");
+    for line in ["/bin/echo ok", "echo ok"] {
+        assert!(
+            matches!(ws.as_a_step(line), Decision::Deny { .. }),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn only_a_built_in_rule_that_asks_is_switched_and_one_refusal_switches_none() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mine = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+    let mut blocks = rules_engine::default_rules().remove(0);
+    blocks.id = "built_in.always_blocks".to_string();
+    blocks.effect = Effect::Deny;
+    ws.state.rules.add_rule(blocks.clone());
+    let before = ws.state.rules.rules();
+    let audited = ws.audit().len();
+
+    for id in [&mine.id, &blocks.id, &"no-such-rule".to_string()] {
+        let ids = ["built_in.sudo".to_string(), id.clone()];
+        let e = switch_built_in_rules(&ws.state, &ids, false).expect_err("it was switched");
+        assert_eq!(e.code, "not_switchable", "{id}");
+    }
+    assert_eq!(ws.state.rules.rules(), before);
+    assert_eq!(ws.audit().len(), audited);
+}
+
+/// Review round 3, findings 1 to 3: what is stored is put in force only as Settings writes it,
+/// a row that cannot be read stops no other, and removing a rule removes its own row.
+#[test]
+fn a_stored_row_settings_could_not_have_written_is_said_and_hides_no_other() {
+    let _lock = one_at_a_time();
+    let mut ws = Workspace::open();
+    let rule = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+    let json = serde_json::to_string(&rule).unwrap();
+    let allow = json.replace("\"deny\"", "\"allow\"");
+    let built_in = json.replace("\"source\":\"user\"", "\"source\":\"built_in\"");
+    let off = json.replace("\"enabled\":true", "\"enabled\":false");
+    let conn = rusqlite::Connection::open(ws.database()).unwrap();
+    for (key, value) in [
+        ("rules.user:!", json.as_str()),
+        ("rules.user:a", &allow.replace(&rule.id, "a")),
+        ("rules.user:b", &built_in.replace(&rule.id, "b")),
+        ("rules.user:c", &off.replace(&rule.id, "c")),
+        ("rules.user:d", "{}"),
+        ("rules.switch:built_in.sudo", "no"),
+        ("rules.switch:built_in.gone", "off"),
+    ] {
+        conn.execute("INSERT INTO kv (key, value) VALUES (?1, ?2)", [key, value])
+            .unwrap();
+    }
+    conn.execute_batch(
+        "INSERT INTO kv (key, value) VALUES (CAST(x'72756C65732E757365723AFF' AS TEXT), '{}');
+         INSERT INTO kv (key, value) VALUES ('rules.user:e', x'FF');",
+    )
+    .unwrap();
+    // A key of the right bytes that removing the rule would not find.
+    conn.execute(
+        "INSERT INTO kv (key, value) VALUES (CAST('rules.user:f' AS BLOB), ?1)",
+        [json.replace(&rule.id, "f")],
+    )
+    .unwrap();
+
+    ws.state = ws.relaunch();
+    assert_eq!(user_rules(&ws.state.rules.rules()), [&rule]);
+    assert!(matches!(
+        ws.as_a_step("sudo ls"),
+        Decision::RequireApproval { .. }
+    ));
+    let said = ws.state.startup_notices.read().clone();
+    let unread = said
+        .iter()
+        .filter(|n| n.starts_with("A saved rule"))
+        .count();
+    assert_eq!(unread, 10, "{said:#?}");
+
+    assert!(remove_user_rule(&ws.state, &rule.id).is_ok_and(|removed| removed));
+    assert!(user_rules(&ws.relaunch().rules.rules()).is_empty());
+}
+
+/// Nothing but the window's own commands can reach what takes a rule away or switches one off:
+/// no verb of the control socket, no MCP tool, no trigger and no Role names either function.
+#[test]
+fn only_the_windows_commands_can_loosen_the_rules() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![src];
+    let mut named = Vec::new();
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for line in text.lines().map(str::trim) {
+            if ["remove_user_rule(", "switch_built_in_rules(", "edit_rules("]
+                .iter()
+                .any(|f| line.contains(f))
+                && !line.starts_with("//")
+            {
+                named.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+    }
+    named.sort();
+    named.dedup();
+    assert_eq!(named, ["commands.rs"]);
+    // And both commands check which window called.
+    let commands = include_str!("../src/commands.rs");
+    for command in ["rules_remove", "rules_switch"] {
+        let body = commands
+            .split(&format!("pub async fn {command}("))
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("no such command");
+        assert!(body.contains("from_the_main_window(&window)?"), "{command}");
+    }
+}
+
+#[test]
+fn removing_a_rule_audits_it_with_its_json_and_takes_it_out_of_force() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let rule = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+
+    assert_eq!(
+        remove_user_rule(&ws.state, &rule.id).map_err(|e| e.message),
+        Ok(true)
+    );
+
+    let rows = ws.audit();
+    let removed = rows.last().expect("no row for the removal");
+    assert_eq!(removed.phase, "rule_removed");
+    let recorded: PolicyRule = serde_json::from_str(removed.detail.as_deref().unwrap()).unwrap();
+    assert_eq!(recorded, rule);
+
+    // The classifier alone, which holds this line for a person rather than refusing it.
+    assert!(
+        !matches!(ws.as_a_step("rm -rf ui-dist"), Decision::Deny { .. }),
+        "a removed rule still refused the line"
+    );
+}
+
+#[test]
+fn removing_a_rule_the_engine_does_not_hold_writes_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    assert_eq!(
+        remove_user_rule(&ws.state, "no-such-rule").map_err(|e| e.message),
+        Ok(false)
+    );
+    assert!(ws.audit().is_empty());
+}
+
+fn refused(result: Result<PolicyRule, CommandError>) -> CommandError {
+    match result {
+        Ok(rule) => panic!("the window's draft was accepted: {rule:?}"),
+        Err(e) => e,
+    }
+}
+
+/// Nothing in force and nothing audited.
+fn nothing_changed(ws: &Workspace) {
+    assert!(user_rules(&ws.state.rules.rules()).is_empty());
+    assert!(ws.audit().is_empty(), "{:#?}", ws.audit());
+}
+
+#[test]
+fn an_empty_name_is_refused_and_nothing_changes() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut blank = no_rm_rf();
+    blank.name = "   ".to_string();
+    let e = refused(add_user_rule(&ws.state, blank));
+    assert_eq!(e.code, "rule_name");
+    assert!(e.message.contains("name"), "{}", e.message);
+    nothing_changed(&ws);
+}
+
+#[test]
+fn an_empty_pattern_is_refused() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let e = refused(add_user_rule(
+        &ws.state,
+        draft(
+            "Everything",
+            Pattern::Prefix {
+                prefix: " ".to_string(),
+            },
+            Effect::Deny,
+            None,
+        ),
+    ));
+    assert_eq!(e.code, "rule_pattern");
+    nothing_changed(&ws);
+}
+
+#[test]
+fn a_regex_that_does_not_compile_is_refused_with_the_regex_crates_message() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let source = "git (push";
+    // The `regex` crate's own words for this source.
+    let expected = "unclosed group";
+    let e = refused(add_user_rule(
+        &ws.state,
+        draft(
+            "Unclosed",
+            Pattern::Regex {
+                pattern: source.to_string(),
+            },
+            Effect::Deny,
+            None,
+        ),
+    ));
+    assert_eq!(e.code, "rule_regex");
+    assert!(e.message.contains(expected), "{}", e.message);
+    nothing_changed(&ws);
+}
+
+#[test]
+fn an_allow_or_ask_rule_is_refused_because_the_window_only_denies() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let e = refused(add_user_rule(
+        &ws.state,
+        draft(
+            "Let ls through",
+            Pattern::Program {
+                program: "ls".to_string(),
+            },
+            Effect::Allow,
+            None,
+        ),
+    ));
+    assert_eq!(e.code, "deny_only");
+    nothing_changed(&ws);
+
+    // Nor an ask rule: a Workspace approval of a line only it held would outlive it as a
+    // grant (review round 1).
+    let e = refused(add_user_rule(
+        &ws.state,
+        draft(
+            "Ask about ls",
+            Pattern::Program {
+                program: "ls".to_string(),
+            },
+            Effect::RequireApproval,
+            None,
+        ),
+    ));
+    assert_eq!(e.code, "deny_only");
+    nothing_changed(&ws);
+}
+
+#[test]
+fn a_draft_carrying_an_id_or_a_source_does_not_parse() {
+    for extra in [r#""id": "x""#, r#""source": "built_in""#] {
+        let wire = format!(
+            r#"{{"name": "n", "pattern": {{"match": "program", "program": "rm"}}, "effect": "deny", {extra}}}"#
+        );
+        assert!(
+            serde_json::from_str::<RuleDraft>(&wire).is_err(),
+            "a draft with {extra} was read"
+        );
+    }
+}
+
+#[test]
+fn a_built_in_rule_cannot_be_removed() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let built_in = ws
+        .state
+        .rules
+        .rules()
+        .into_iter()
+        .find(|r| r.source == RuleSource::BuiltIn)
+        .expect("no built-in rule in force");
+    let e = remove_user_rule(&ws.state, &built_in.id).expect_err("a built-in rule was removed");
+    assert_eq!(e.code, "built_in_rule");
+    assert!(ws.state.rules.rules().contains(&built_in));
+    assert!(ws.audit().is_empty());
+}
+
+/// A second connection to the workspace database that makes one table refuse writes.
+fn refuse_writes_to(ws: &Workspace, table: &str) {
+    let conn = rusqlite::Connection::open(ws.database()).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER refuse_{table} BEFORE INSERT ON {table} \
+         BEGIN SELECT RAISE(ABORT, 'refused for the test'); END;"
+    ))
+    .unwrap();
+}
+
+#[test]
+fn a_failed_audit_write_refuses_the_change_and_the_engine_is_unchanged() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mine = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+    refuse_writes_to(&ws, "audit");
+    let before = ws.state.rules.rules();
+    assert!(remove_user_rule(&ws.state, &mine.id).is_err());
+    assert!(switch_built_in_rules(&ws.state, &["built_in.sudo".to_string()], false).is_err());
+
+    let e = refused(add_user_rule(&ws.state, no_rm_rf()));
+    assert!(e.message.contains("refused for the test"), "{}", e.message);
+    assert_eq!(ws.state.rules.rules(), before);
+    // Nor is any of it there at the next launch: the row and its record are one write.
+    assert_eq!(ws.relaunch().rules.rules(), before);
+}
+
+// ---------------------------------------------------------------- the agent's gate
+
+#[test]
+fn a_claude_code_request_matching_a_user_deny_rule_is_denied_with_its_reason_and_ledgered_enforced_deny(
+) {
+    use agent_runtime::runtime::{ArbiterDecision, ArbiterRequest};
+
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+
+    let arbiter = ws.state.arbiter().expect("the state wired no arbiter");
+    let thread = tervin_core::ThreadId::new();
+    let input = serde_json::json!({ "command": "rm -rf ui-dist" });
+    let decision = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(arbiter.decide(ArbiterRequest {
+            thread_id: &thread,
+            runtime_id: "claude-code",
+            tool_name: "Bash",
+            input: &input,
+            cwd: &ws.cwd,
+            wait: Some(std::time::Duration::from_secs(1)),
+            answering: tervin_core::Answering::Policy,
+        }));
+
+    match decision {
+        ArbiterDecision::Deny { reason } => {
+            assert_eq!(reason, "Recursive deletes are run by hand here.")
+        }
+        other => panic!("the agent's request was not refused: {other:?}"),
+    }
+    let runs = ws.state.store.recent_runs(5).unwrap();
+    let refusal = runs
+        .iter()
+        .find(|r| r.run.intent.contains("rm -rf ui-dist"))
+        .expect("no ledger row for the refusal");
+    assert_eq!(refusal.run.gate, block_engine::run::Gate::EnforcedDeny);
+}

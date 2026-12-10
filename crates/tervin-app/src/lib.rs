@@ -24,25 +24,38 @@
 
 pub mod agent_blocks;
 pub mod cli;
+pub mod code_map;
 pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
+pub mod containers;
 pub mod ctl;
 pub mod disclosure;
+pub mod handoff_snapshots;
 pub mod hotkey;
+pub mod isolation_defaults;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
-pub mod onboarding;
 pub mod open_files;
 pub mod origin;
 pub mod pane_agents;
+pub mod ports;
+pub mod preview;
+pub mod proofmesh;
+pub mod providers;
+pub mod pull_request;
+pub mod quick;
+pub mod recorder;
+pub mod route_cli;
 pub mod state;
+pub mod system_load;
 pub mod tasks;
 pub mod tmux_cc;
+pub mod toolchain;
 pub mod trigger_capture;
-pub mod update;
 pub mod window;
+pub mod work;
 
 use parking_lot::RwLock;
 use shell_integration::ShellAliases;
@@ -119,6 +132,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                                 // and not told which one.
                                 "command": answer["command"],
                                 "notice": serde_json::Value::Null,
+                                "via": serde_json::Value::Null,
                             }),
                         );
                     }
@@ -126,6 +140,13 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                     // user is about to be looking at, so there is nothing to tell the
                     // workspace that it does not already know.
                     commands::BannerAnswer::Foreground => hotkey::summon(&app),
+                    commands::BannerAnswer::FocusPane(pane_id) => {
+                        hotkey::summon(&app);
+                        let _ = app.emit(
+                            commands::PANE_FOCUS_REQUEST_EVENT,
+                            serde_json::json!({ "paneId": pane_id }),
+                        );
+                    }
                     commands::BannerAnswer::Ignored(why) => {
                         let _ = app.emit(
                             commands::APPROVAL_RESOLVED_EVENT,
@@ -134,6 +155,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                                 "result": serde_json::Value::Null,
                                 "command": serde_json::Value::Null,
                                 "notice": why,
+                                "via": serde_json::Value::Null,
                             }),
                         );
                     }
@@ -144,7 +166,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
 
     match installed {
         macos::notify::Installed::Ready => {
-            tracing::info!("approval banners carry Approve and Deny");
+            tracing::info!("approval banners carry Deny and Open thread");
         }
         macos::notify::Installed::NotAttempted(why) => {
             tracing::debug!("no approval banners: {why}")
@@ -159,6 +181,10 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
 /// `tests/menu_bar_extra.rs` holds this against that file's own text, so a renamed event
 /// is a failing test rather than a menu bar extra that quietly stops keeping up.
 const THREAD_STATE_EVENT: &str = "thread://state";
+
+/// The event `commands` emits for a program's notification; the same arrangement, and
+/// the same test, as [`THREAD_STATE_EVENT`].
+const PANE_NOTIFICATION_EVENT: &str = "pane://notification";
 
 /// The status item's id. One per application, and this is Tervin's.
 const MENU_BAR_EXTRA: &str = "tervin.menu-bar-extra";
@@ -189,7 +215,7 @@ fn menu_bar_items(
     entries: &[macos::menu_bar::Entry],
 ) -> tauri::Result<Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>>> {
     use macos::menu_bar::Entry;
-    use tauri::menu::{IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
+    use tauri::menu::{CheckMenuItem, IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
 
     let mut built: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
     for entry in entries {
@@ -217,6 +243,19 @@ fn menu_bar_items(
                     None::<&str>,
                 )?))
             }
+            Entry::Toggle { id, label, on } => built.push(Box::new(CheckMenuItem::with_id(
+                app,
+                id.clone(),
+                menu_label(label),
+                true,
+                *on,
+                None::<&str>,
+            )?)),
+            // AppKit's own Quit, which is the path ⌘Q takes.
+            Entry::Quit => built.push(Box::new(PredefinedMenuItem::quit(
+                app,
+                Some("Quit Tervin"),
+            )?)),
             Entry::Item(item) => {
                 let children = menu_bar_items(app, &item.children)?;
                 let refs: Vec<&dyn IsMenuItem<tauri::Wry>> =
@@ -341,6 +380,28 @@ fn handle_menu_bar_item(
                 hotkey::summon(&app);
                 return;
             }
+            // Spec 050. Where the window has work to do, it is told through an event it
+            // already listens for, or one with a single listener in `App.tsx`.
+            MenuAnswer::FocusPane(pane_id) => {
+                hotkey::summon(&app);
+                let _ = app.emit(
+                    commands::PANE_FOCUS_REQUEST_EVENT,
+                    serde_json::json!({ "paneId": pane_id }),
+                );
+            }
+            MenuAnswer::MarkedRead => {
+                let _ = app.emit(macos::menu_bar::ATTENTION_CLEARED_EVENT, ());
+            }
+            MenuAnswer::Window(action) => {
+                hotkey::summon(&app);
+                let _ = app.emit(
+                    macos::menu_bar::MENU_ACTION_EVENT,
+                    serde_json::json!({ "action": action }),
+                );
+                return;
+            }
+            MenuAnswer::KeepAwake(Ok(())) => {}
+            MenuAnswer::KeepAwake(Err(why)) => state.notice(why),
             MenuAnswer::Decided { request, answer } => {
                 let _ = app.emit(
                     commands::APPROVAL_RESOLVED_EVENT,
@@ -349,6 +410,7 @@ fn handle_menu_bar_item(
                         "result": answer["result"],
                         "command": answer["command"],
                         "notice": serde_json::Value::Null,
+                        "via": serde_json::Value::Null,
                     }),
                 );
             }
@@ -364,6 +426,7 @@ fn handle_menu_bar_item(
                         "result": serde_json::Value::Null,
                         "command": serde_json::Value::Null,
                         "notice": why,
+                        "via": serde_json::Value::Null,
                     }),
                 );
             }
@@ -374,7 +437,13 @@ fn handle_menu_bar_item(
                     // The command the Deck's own Stop button calls, not a copy of it: it
                     // shuts the session down, drops the Thread's grants, and decides what
                     // happens to the worktree it was working in.
-                    match commands::thread_stop(app.state(), thread_id).await {
+                    let stopped = commands::thread_stop(app.state(), thread_id.clone()).await;
+                    // Settled either way, so the window asks again what is still held (#358).
+                    let _ = app.emit(
+                        macos::menu_bar::THREAD_STOPPED_EVENT,
+                        serde_json::json!({ "threadId": thread_id }),
+                    );
+                    match stopped {
                         Ok(commands::WorktreeOutcome::Kept { path, reason, .. }) => {
                             // The one outcome that leaves something on disk for the user
                             // to deal with. `state.notice` rather than a banner because
@@ -407,6 +476,7 @@ fn handle_menu_bar_item(
                             "result": serde_json::Value::Null,
                             "command": serde_json::Value::Null,
                             "notice": why,
+                            "via": serde_json::Value::Null,
                         }),
                     );
                 }
@@ -500,7 +570,12 @@ fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) 
         }
     });
 
-    for signal in [THREAD_STATE_EVENT, commands::APPROVAL_RESOLVED_EVENT] {
+    // `pane://notification` since spec 050: a program's notification is a row here now.
+    for signal in [
+        THREAD_STATE_EVENT,
+        commands::APPROVAL_RESOLVED_EVENT,
+        PANE_NOTIFICATION_EVENT,
+    ] {
         let tray = tray.clone();
         let state = Arc::clone(state);
         let last = Arc::clone(&last);
@@ -717,7 +792,11 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
     // The same deps the socket serves with, built the same way. `open_tab_emitter`
     // rather than a scripting-specific path, so a tab asked for by AppleScript and a
     // tab asked for over the socket are indistinguishable past this point.
-    let deps = ctl::CtlDeps::for_state(state, ctl::open_tab_emitter(app.clone()));
+    let deps = ctl::CtlDeps::for_state(
+        state,
+        ctl::open_tab_emitter(app.clone()),
+        ctl::approval_resolved_emitter(app.clone()),
+    );
 
     let tab_deps = deps.clone();
     let workflow_deps = deps.clone();
@@ -898,7 +977,7 @@ pub fn run() -> anyhow::Result<()> {
     // that can click, type, and read the window, so it is gated on a feature that
     // is off by default rather than on `debug_assertions` — a developer running
     // `tauri dev` gets no automation socket either, only `pnpm e2e:build` does.
-    #[cfg(feature = "e2e")]
+    #[cfg(any(feature = "e2e", feature = "e2e-live"))]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
 
     // Watch the three hand-edited config files. Started here rather than in
@@ -932,25 +1011,27 @@ pub fn run() -> anyhow::Result<()> {
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
-            // Every window this process has, minus the one being closed. Counted rather
-            // than assumed, because "Tervin opens one window" is true today and is not
-            // something a close handler should be built on.
-            let others = window
-                .app_handle()
-                .webview_windows()
-                .keys()
-                .filter(|label| label.as_str() != window.label())
-                .count();
-            if window::close_intent(macos::host(), window.label(), others)
-                == window::CloseIntent::LetItClose
-            {
-                return;
+            // Order in both hiding arms: refuse the close first, then hide. The reverse
+            // leaves a window that is both hidden and on its way out, and whether it
+            // survives that is the runtime's business rather than something this can
+            // assert.
+            match window::close_intent(macos::host(), window.label()) {
+                window::CloseIntent::HideToBackground => {
+                    api.prevent_close();
+                    window::hide(window.app_handle());
+                }
+                window::CloseIntent::HideOnly => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                // `main` closing where that is the quit. The hidden quick window would
+                // otherwise keep the event loop, and the process, alive with nothing
+                // on screen.
+                window::CloseIntent::LetItClose if window.label() == window::MAIN_WINDOW => {
+                    window.app_handle().exit(0);
+                }
+                window::CloseIntent::LetItClose => {}
             }
-            // Order: refuse the close first, then hide. The reverse leaves a window that
-            // is both hidden and on its way out, and whether it survives that is the
-            // runtime's business rather than something this can assert.
-            api.prevent_close();
-            window::hide(window.app_handle());
         })
         .manage(Arc::clone(&state))
         .setup(move |app| {
@@ -975,6 +1056,10 @@ pub fn run() -> anyhow::Result<()> {
             // be registered with macOS before the first banner is posted, and an agent
             // can ask for permission before the webview has finished mounting.
             install_approval_banner(&handle, &banner_state);
+
+            // Keep Mac Awake is taken again before the menu is built, so the menu's first
+            // checkmark is already the assertion actually held (spec 050).
+            macos::keep_awake::restore(&menu_bar_state);
 
             // And beside that: the menu bar extra is the surface that answers a
             // permission when the window is not on screen, so it has to be there before
@@ -1023,8 +1108,11 @@ pub fn run() -> anyhow::Result<()> {
             // `AppState::with_terminals` because `open-tab` needs a window to hand
             // its event to, and because a constructor that bound a socket would open
             // one behind every test that builds state.
-            let ctl_deps =
-                ctl::CtlDeps::for_state(&ctl_state, ctl::open_tab_emitter(handle.clone()));
+            let ctl_deps = ctl::CtlDeps::for_state(
+                &ctl_state,
+                ctl::open_tab_emitter(handle.clone()),
+                ctl::approval_resolved_emitter(handle.clone()),
+            );
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
                     "external control socket serving on {}",
@@ -1083,11 +1171,6 @@ pub fn run() -> anyhow::Result<()> {
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
-            // zellij
-            commands::zellij_action_line,
-            commands::zellij_action,
-            commands::zellij_query_tabs,
-            commands::zellij_layout_import,
             // blocks
             commands::blocks_query,
             commands::block_get,
@@ -1104,6 +1187,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::annotation_remove,
             // git
             commands::git_status,
+            commands::git_identity,
             commands::git_diff,
             commands::git_branches,
             commands::git_log,
@@ -1111,6 +1195,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_unstage,
             commands::git_apply_hunks,
             commands::review_attribution,
+            commands::code_map_read,
             // universal search
             commands::search_all,
             // rules
@@ -1121,10 +1206,15 @@ pub fn run() -> anyhow::Result<()> {
             commands::rules_resolve,
             commands::rules_add,
             commands::rules_remove,
+            commands::rules_switch,
             commands::audit_recent,
+            commands::audit_unrecorded,
             // agents
             commands::agents_overview,
+            commands::runtime_read_models,
             commands::agents_discovery,
+            commands::providers_status,
+            commands::provider_test,
             commands::agents_unclassified,
             commands::event_raw_payload,
             commands::project_instructions,
@@ -1135,15 +1225,26 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_send,
             commands::thread_interrupt,
             commands::thread_set_permission_mode,
+            commands::thread_answer_question,
+            commands::thread_question_engaged,
             commands::thread_info,
             commands::thread_events,
             commands::thread_handoff,
+            commands::thread_handoff_send,
             commands::prompts_search,
             commands::history_retention,
             commands::history_set_retention,
             // the ledger
             commands::ledger_recent,
             commands::ledger_verify,
+            work::run_list,
+            work::run_trace,
+            work::run_trace_markdown,
+            work::pr_compose,
+            work::pr_status,
+            work::pr_create,
+            work::pr_check_log,
+            work::pr_merge,
             // notifications
             commands::notification_settings,
             commands::notification_settings_save,
@@ -1158,6 +1259,39 @@ pub fn run() -> anyhow::Result<()> {
             commands::threads_forget_all,
             // background work
             commands::tasks_list,
+            commands::system_load,
+            commands::toolchain,
+            // the work model: a Spec is its file and its review state
+            work::spec_list,
+            work::spec_read,
+            work::spec_save,
+            work::spec_approve,
+            work::spec_resolve_question,
+            work::spec_validate,
+            // the work model: a Task is a card on one project's board
+            work::task_list,
+            work::launch_preview,
+            work::task_launch,
+            work::isolation_probe,
+            work::isolation_defaults_save,
+            work::task_create,
+            work::task_update,
+            work::task_move,
+            work::task_archive,
+            work::task_delete,
+            work::task_criteria_set,
+            work::plan_gate_approve,
+            work::task_verdict,
+            work::gate_list,
+            work::gate_answer,
+            // the work model: a Role is what a Task is launched as, per project
+            work::role_list,
+            work::role_save,
+            work::board_rule_list,
+            work::board_rule_save,
+            work::role_delete,
+            // Usage: verdict outcomes and board gate waits over a window (spec 011)
+            work::insights_series,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,
@@ -1170,24 +1304,22 @@ pub fn run() -> anyhow::Result<()> {
             commands::path_index_rebuild,
             commands::ui_log,
             commands::environment,
-            commands::onboarding_survey,
-            commands::onboarding_apply,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
-            commands::remote_integration_plan,
             commands::aliases_reload,
             commands::alias_expand,
             commands::settings_get,
             commands::settings_set,
             commands::ctl_status,
             commands::ctl_set,
-            commands::update_check,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,
             commands::dock_badge_set,
             commands::hotkey_status,
             commands::hotkey_set,
+            commands::quick_terminal_status,
+            commands::quick_terminal_set_chord,
             commands::scrollback_save,
             commands::scrollback_load,
             commands::scrollback_retain,
@@ -1205,6 +1337,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::triggers_test,
             commands::workflows,
             commands::workflow_plan,
+            commands::workspace_layout_read,
+            commands::workspace_layout_dirs,
             commands::notebooks,
             commands::notebook_open,
             commands::notebook_save,
@@ -1215,8 +1349,6 @@ pub fn run() -> anyhow::Result<()> {
             commands::reveal_path,
             commands::theme_export,
             commands::theme_import,
-            commands::theme_import_terminal,
-            commands::theme_image,
             // history and workflows
             commands::saved_commands,
             commands::saved_command_upsert,
@@ -1261,7 +1393,7 @@ pub fn run() -> anyhow::Result<()> {
             window::reopened(app, visible);
         }
         // The children this process started and nothing else will reap. `ssh -N` is
-        // the only one: PTYs die with their session, the daemon is deliberately
+        // the first: PTYs die with their session, the daemon is deliberately
         // outlived, and a forward is neither — it is a tunnel the user asked this
         // window for, and a window that is gone can no longer be asked to stop it.
         // Here rather than in a `Drop` because the registry is process-global and the
@@ -1270,6 +1402,21 @@ pub fn run() -> anyhow::Result<()> {
             let ended = connection_profiles::forwards_stop_all();
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");
+            }
+            // The other: a `proofmesh mcp` ends at the end of its stdin, which this
+            // process dying is, unless it is too busy to read.
+            link_state.proofmesh.stop_all();
+            // macOS drops a process's assertions when it exits; released here rather than
+            // left to that.
+            drop(link_state.keep_awake.lock().take());
+            // A denial reaches its agent before it is recorded, so a quit can arrive in
+            // between. SQLite's own busy timeout: long enough for a row already waiting
+            // on another process to be taken or refused.
+            if !link_state
+                .recorder
+                .settle(std::time::Duration::from_secs(5))
+            {
+                tracing::warn!("Tervin quit with permission decisions still unrecorded");
             }
         }
     });

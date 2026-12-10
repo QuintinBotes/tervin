@@ -43,22 +43,193 @@ pub enum RuntimeError {
     Io(#[from] std::io::Error),
     #[error("protocol error: {0}")]
     Protocol(String),
+    /// A send that failed, with how far it got. Classified by the phase it failed in, never
+    /// by the variant of `cause`: some runtimes return `SessionEnded` after their write.
+    #[error("{cause}{}", reached.suffix())]
+    Dispatch {
+        reached: Reached,
+        cause: Box<RuntimeError>,
+    },
+    /// A container launch failed for `cause`, and its container was not observed gone,
+    /// for `removal`. Distinct from every other failure, because what the host does next
+    /// differs: nothing the container has mounted may be retired (008, A1 part 1).
+    #[error(
+        "The launch failed: {cause}. Container {} could not be confirmed removed: {removal}.",
+        container.name
+    )]
+    ContainerUnconfirmed {
+        container: Box<crate::isolation::ContainerIdentity>,
+        cause: String,
+        removal: String,
+    },
+}
+
+/// How far a failed send got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reached {
+    /// Refused before any byte was written and before its `user.prompted` was emitted.
+    NotSent,
+    /// Failed at or after the write: the prompt may have reached the runtime.
+    PossiblySent,
+}
+
+impl Reached {
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::NotSent => " (nothing was sent)",
+            Self::PossiblySent => " (the prompt may have reached the runtime)",
+        }
+    }
+}
+
+impl RuntimeError {
+    /// A refusal decided before anything was sent.
+    pub fn not_sent(cause: RuntimeError) -> Self {
+        Self::Dispatch {
+            reached: Reached::NotSent,
+            cause: Box::new(cause),
+        }
+    }
+
+    /// A failure at or after the write.
+    pub fn possibly_sent(cause: RuntimeError) -> Self {
+        Self::Dispatch {
+            reached: Reached::PossiblySent,
+            cause: Box::new(cause),
+        }
+    }
+
+    /// The error underneath any `Dispatch`, for a caller that recovers by kind.
+    pub fn cause(&self) -> &RuntimeError {
+        match self {
+            Self::Dispatch { cause, .. } => cause.cause(),
+            other => other,
+        }
+    }
+}
+
+/// The id of the `user.prompted` among a send's events: what [`Sent`] names.
+pub(crate) fn prompted(events: &[TervinEvent]) -> Option<tervin_core::EventId> {
+    events
+        .iter()
+        .find(|e| matches!(e.payload, tervin_core::EventPayload::UserPrompted { .. }))
+        .map(|e| e.id.clone())
+}
+
+/// A prompt sent to its runtime, and the one `user.prompted` event it produced.
+///
+/// Never a claim that the agent read it: a pipe accepting bytes is not a reader having
+/// read them, and an agent can drop input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    pub prompt_event: tervin_core::EventId,
+    /// True when the bytes were handed to the runtime's transport before this returned:
+    /// a pipe write that completed, or a request the runtime answered. False when the
+    /// prompt was only queued, as the local adapter's is, so its HTTP request may still
+    /// fail to leave; a caller that must know reads false as possibly sent.
+    pub handed_over: bool,
 }
 
 pub type Result<T> = std::result::Result<T, RuntimeError>;
+
+/// Only the task owning a child can publish that `wait` observed its termination.
+/// A watch retains that observation for repeated and concurrent cleanup callers.
+pub(crate) type Reaped = tokio::sync::watch::Receiver<Option<std::result::Result<(), String>>>;
+
+pub(crate) async fn wait_for_reaped(observation: &Reaped) -> Result<()> {
+    let mut observation = observation.clone();
+    loop {
+        if let Some(result) = observation.borrow_and_update().clone() {
+            return result.map_err(RuntimeError::Protocol);
+        }
+        observation.changed().await.map_err(|_| {
+            RuntimeError::Protocol(
+                "The process observer ended without observing termination.".into(),
+            )
+        })?;
+    }
+}
 
 /// What `discover()` found about a runtime on this machine.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Discovery {
     pub runtime_id: String,
     pub display_name: String,
+    /// Whether discovery found it ready to start, which each adapter decides its own way.
+    /// Implies `presence == Observed`; the reverse does not hold.
     pub available: bool,
+    /// Which of three answers this is: found, not found, or could not be checked. Never
+    /// derived from `available` or from a note's text. No serde default: nothing in
+    /// production reads a `Discovery` back, and a default would be an observation invented
+    /// for a row that carried none.
+    pub presence: Presence,
+    /// RFC 3339 UTC, to the second, taken when this row's last probe returned. Never cached:
+    /// it dates the observation and does not strengthen it.
+    pub checked_at: String,
     pub version: Option<String>,
     pub path: Option<String>,
     /// Anything the user should know, such as a version too old for structured
     /// events. Shown verbatim in the Bridge panel.
     pub notes: Vec<String>,
     pub capabilities: Capabilities,
+    /// What a model endpoint's probe established beside its presence; `None` for every
+    /// runtime that is not one. Omitted on the wire when `None`, so an agent's row is
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<EndpointObservation>,
+}
+
+/// The counts and names a model endpoint's probe produced, for spec 009's Local row.
+///
+/// No address and no reason: `Discovery::path` and `Presence::Unproven` carry those under
+/// spec 007's display rule, and a second copy here would be a second place a key in a
+/// configured URL could leak through. Whether it answered is `Discovery::presence`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndpointObservation {
+    /// How many models the answer listed; 0 unless it answered.
+    pub models: usize,
+    /// The product the endpoint's own reply proved, if any.
+    pub product: Option<String>,
+    /// A key variable the endpoint names that resolved to nothing: its name, never a value.
+    pub unset_key_variable: Option<String>,
+}
+
+/// Which of three answers a probe gave: it is there, it is not, or Tervin could not check.
+///
+/// Not `tervin_core::binaries::Located`, which this otherwise is: `Located` holds a
+/// path, and a model endpoint has none. The two found arms collapse because each
+/// resolves to an absolute path a spawn uses; which PATH reached it is `Located`'s
+/// business and no reader of a discovery needs it.
+///
+/// `Unproven` carries its reason so that no reader has to recover the distinction from
+/// a note. Nothing may match on a note's text to tell "absent" from "could not check"
+/// (`tervin_core::binaries::ABSENCE_NOT_ESTABLISHED` says why): this type is where that
+/// distinction travels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Presence {
+    Observed,
+    Absent,
+    Unproven { reason: String },
+}
+
+/// `Discovery::checked_at` for a probe that has just returned: RFC 3339 UTC, to the second.
+pub(crate) fn checked_now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+impl From<&tervin_core::binaries::Located> for Presence {
+    fn from(located: &tervin_core::binaries::Located) -> Self {
+        use tervin_core::binaries::Located;
+        match located {
+            Located::OnPath(_) | Located::OnLoginPath(_) => Presence::Observed,
+            Located::NotInstalled => Presence::Absent,
+            Located::Unproven { reason } => Presence::Unproven {
+                reason: reason.clone(),
+            },
+        }
+    }
 }
 
 /// Something attached to a prompt as explicit context.
@@ -126,6 +297,38 @@ impl Attachment {
     }
 }
 
+/// Whether `value` may reach a runtime as an effort: `^[a-z][a-z0-9_-]{0,31}$`, other than
+/// `true`, `false`, `inf` and `nan`.
+///
+/// Codex reads `-c model_reasoning_effort=<value>` as TOML and falls back to a bare string,
+/// so a value with quotes, a leading digit or one of those four words would be read as
+/// something other than the word sent. A leading letter also keeps a value from reading as a
+/// flag (`-x`). Claude's argv and the app-server's JSON field do not need the grammar on their
+/// own; one contract for every builder means a catalogue's spelling is never trusted past it.
+pub fn is_effort_token(value: &str) -> bool {
+    // Thirty-two: the longest level any catalogue names today is six letters (`xhigh`, `minimal`
+    // is seven), and a bound is what keeps an argument from carrying an essay.
+    const MAX: usize = 32;
+    let bytes = value.as_bytes();
+    matches!(bytes.first(), Some(b'a'..=b'z'))
+        && bytes.len() <= MAX
+        && bytes
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+        && !matches!(value, "true" | "false" | "inf" | "nan")
+}
+
+/// What an argument builder returns for an effort outside [`is_effort_token`]: the rule,
+/// never the value, which came from somewhere that could not be trusted to spell it.
+pub(crate) fn effort_refusal(runtime: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: runtime.into(),
+        feature: "an effort outside the launch-flag syntax (a lower-case letter, then up to \
+                  31 letters, digits, `_` or `-`; never `true`, `false`, `inf` or `nan`)"
+            .into(),
+    }
+}
+
 /// How to start a Thread.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchConfig {
@@ -172,6 +375,16 @@ pub struct LaunchConfig {
     /// is an empty path, the other is absence. Use [`apply_env`] rather than
     /// `Command::envs`.
     pub env: Vec<(String, String)>,
+    /// What the child runs inside. `isolation::wrap` sets it when it puts the docker
+    /// client in front of the agent, and an adapter whose gate depends on host paths
+    /// reads it. Defaulted so a config written before the field existed reads as the
+    /// bare launch it was.
+    #[serde(default)]
+    pub isolation: tervin_core::Isolation,
+    /// The container a container launch starts, and its record: what an adapter's
+    /// reaper removes after the docker client is reaped (spec 008, A1 as decided).
+    #[serde(default)]
+    pub container: Option<crate::isolation::ContainerIdentity>,
 }
 
 /// Apply a launch environment to a command, honouring removals.
@@ -206,11 +419,29 @@ impl LaunchConfig {
             disallowed_tools: Vec::new(),
             task_title: None,
             env: Vec::new(),
+            isolation: tervin_core::Isolation::Worktree,
+            container: None,
         }
     }
 
     pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
         self.prompt = Some(prompt.into());
+        self
+    }
+
+    /// Deliver an allocated Task number under both server conventions. Call after
+    /// composing the profile's environment so the allocation wins over its defaults.
+    ///
+    /// `None` adds nothing and leaves inherited or explicitly configured values alone.
+    /// An empty value would REMOVE the variable through `apply_env`, not express an
+    /// absent allocation. `session-manager/src/terminal_profile.rs` has the opposite
+    /// rule for its pairs: an empty terminal-profile value sets an empty string.
+    pub fn with_port(mut self, port: Option<u16>) -> Self {
+        if let Some(port) = port {
+            for name in ["PORT", "TERVIN_PORT"] {
+                self.env.push((name.into(), port.to_string()));
+            }
+        }
         self
     }
 
@@ -253,6 +484,20 @@ pub struct SessionMetadata {
     /// them makes that inspectable.
     #[serde(default)]
     pub hook_runs: Vec<HookRun>,
+    /// Each event Tervin's own hook is registered on for this session, and whether a valid
+    /// payload for it has reached Tervin.
+    ///
+    /// Read from the server's fired set and never from [`HookRun::is_tervin`]: the runtime
+    /// echoes a hook's command line only when it blocked, so a Tervin run that answered
+    /// with silence carries no marker and would read as never consulted.
+    #[serde(default)]
+    pub tervin_hook_events: Vec<TervinHookEvent>,
+    /// The plugins the runtime says it loaded, by name.
+    ///
+    /// Read and shown, never judged: every Claude Code 2.1.325 session lists its built-ins
+    /// here, so what any sentence should say about a plugin waits on the owner (plan Q5).
+    #[serde(default)]
+    pub plugins: Vec<String>,
     /// Permission or operating modes this session will accept.
     ///
     /// Reported rather than hard-coded in the UI, because they differ per runtime
@@ -271,6 +516,36 @@ pub struct SessionMetadata {
     /// at the right directory until it edits something.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// The protocol version this session's handshake settled on, as observed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<ProtocolSeen>,
+}
+
+/// The wire protocol a runtime speaks to Tervin. Only the families this build
+/// negotiates are listed; a family that is written later arrives with its adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProtocolFamily {
+    Acp,
+    /// `tervin mcp`, the one family where Tervin is the server: what the last client
+    /// asked for and what it was served.
+    Mcp,
+}
+
+/// A protocol version as a handshake showed it, never as configured.
+///
+/// `negotiated` is what the peer answered and is never defaulted: an ACP session that
+/// answered nothing usable never gets this far. `first_answer_at` is the moment Tervin
+/// first answered one of the agent's permission requests, which is the evidence that
+/// the gate is reached at all, and once set it does not move.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolSeen {
+    pub family: ProtocolFamily,
+    pub requested: Option<String>,
+    pub negotiated: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_answer_at: Option<tervin_core::Timestamp>,
+    pub last_session_at: tervin_core::Timestamp,
 }
 
 /// One execution of one of the user's hooks.
@@ -289,6 +564,15 @@ pub struct HookRun {
     /// True for Tervin's own gate, so the UI can tell the two apart rather than
     /// presenting Tervin's work as the user's configuration.
     pub is_tervin: bool,
+}
+
+/// One event Tervin's own hook is registered on, and whether it has called in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TervinHookEvent {
+    /// As Claude Code names it, e.g. `SubagentStart`.
+    pub event: String,
+    /// True once a payload for it has reached Tervin and passed the server's checks.
+    pub fired: bool,
 }
 
 /// One selectable mode.
@@ -402,6 +686,9 @@ pub struct ArbiterRequest<'a> {
     ///
     /// Running out of it is [`ArbiterDecision::Unanswered`], which is not a refusal.
     pub wait: Option<std::time::Duration>,
+    /// Who may answer. `Policy` for every caller whose runtime keeps its own checks after
+    /// Tervin's; `HumanOnce` where Tervin's answer is the decision itself.
+    pub answering: tervin_core::Answering,
 }
 
 /// Consulted when a runtime asks Tervin for permission before acting.
@@ -467,6 +754,16 @@ pub trait AgentRuntime: Send + Sync {
         LaunchOptions::default()
     }
 
+    /// Read this runtime's model catalogue now, on a person's press.
+    ///
+    /// For a runtime whose discovery does not read its models because reading them
+    /// starts its host (spec 003 FR-005, Muse). The default refuses: every other runtime's
+    /// models are read during discovery, and a second way to read them would be a second
+    /// answer about one catalogue.
+    async fn read_models(&self) -> std::result::Result<(), String> {
+        Err("this runtime's models are read during discovery".into())
+    }
+
     /// Start a new session.
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession>;
 
@@ -484,6 +781,14 @@ pub struct LaunchChoice {
     /// A caveat worth reading before choosing, such as what it costs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The efforts this *model* accepts, when the runtime can name them per model.
+    ///
+    /// Empty means the runtime-wide [`LaunchOptions::efforts`] still applies; it is not
+    /// a claim that the model has no efforts. One level only: a `LaunchChoice` sitting
+    /// in an `efforts` list never carries efforts of its own, and nothing reads past the
+    /// first level.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<LaunchChoice>,
 }
 
 impl LaunchChoice {
@@ -492,6 +797,7 @@ impl LaunchChoice {
             value: value.into(),
             label: label.into(),
             note: None,
+            efforts: Vec::new(),
         }
     }
 
@@ -499,12 +805,22 @@ impl LaunchChoice {
         self.note = Some(note.into());
         self
     }
+
+    pub fn with_efforts(mut self, efforts: Vec<LaunchChoice>) -> Self {
+        self.efforts = efforts;
+        self
+    }
 }
 
 /// What a runtime accepts at launch. Empty means the control is not shown.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchOptions {
     pub models: Vec<LaunchChoice>,
+    /// The adapter's own sentence for an empty `models`: why there is nothing to choose,
+    /// drawn where the picker would be. `None` beside a non-empty list, and beside a
+    /// declared `Unsupported`, whose reason is the sentence.
+    #[serde(default)]
+    pub models_absent: Option<String>,
     pub efforts: Vec<LaunchChoice>,
     /// Permission modes selectable *before* a Thread starts.
     ///
@@ -514,6 +830,108 @@ pub struct LaunchOptions {
     /// started in plan mode, so a Thread launched in `auto` can never produce a
     /// plan and the Plan surface stays empty however long you wait.
     pub modes: Vec<LaunchChoice>,
+    /// Board cleanup requires the adapter to observe termination before retiring
+    /// its checkout. This declaration describes implemented lifecycle behavior;
+    /// profile configuration cannot grant it.
+    #[serde(default = "unobserved_termination")]
+    pub observed_termination: tervin_core::CapabilityLevel,
+}
+
+fn unobserved_termination() -> tervin_core::CapabilityLevel {
+    tervin_core::CapabilityLevel::unsupported(
+        "This runtime cannot confirm termination for Board Stop, Approve and Reject. Use it in Threads instead.",
+    )
+}
+
+impl Default for LaunchOptions {
+    fn default() -> Self {
+        Self {
+            models: Vec::new(),
+            models_absent: None,
+            efforts: Vec::new(),
+            modes: Vec::new(),
+            observed_termination: unobserved_termination(),
+        }
+    }
+}
+
+/// What an adapter knows about the model list it reads from a probe, as one value.
+///
+/// One value behind one lock, because a list and the sentence for its absence held apart
+/// let a reader pair the list one refresh cleared with the sentence an earlier refresh
+/// wrote. [`Models::begin`] clears the list and says it is being read in one write.
+#[derive(Debug)]
+pub(crate) enum ModelList<T> {
+    /// No refresh has started.
+    NotRead,
+    /// A refresh has started and not returned.
+    Reading,
+    /// The last refresh's list, which may be empty.
+    Read(Vec<T>),
+    /// The last refresh's sentence for why it has no list.
+    Failed(String),
+}
+
+/// A [`ModelList`] and which refresh may still write it.
+#[derive(Debug)]
+pub(crate) struct Models<T> {
+    generation: u64,
+    pub(crate) list: ModelList<T>,
+}
+
+impl<T> Models<T> {
+    pub(crate) fn new() -> Self {
+        Self {
+            generation: 0,
+            list: ModelList::NotRead,
+        }
+    }
+
+    /// Start a refresh, returning the generation its answer must still hold to be kept.
+    pub(crate) fn begin(&mut self) -> u64 {
+        self.generation += 1;
+        self.list = ModelList::Reading;
+        self.generation
+    }
+
+    /// Keep a refresh's answer only if no refresh started after it: of two that overlap,
+    /// the later-started one is the newer moment, whichever returns last.
+    pub(crate) fn finish(&mut self, generation: u64, list: ModelList<T>) {
+        if self.generation == generation {
+            self.list = list;
+        }
+    }
+}
+
+impl LaunchOptions {
+    /// Why a launch naming `model` and `effort` is not one these options offer, or `None`.
+    ///
+    /// The rule every launch door reads, so the Board's preview, its submit, the composer
+    /// and a handoff cannot disagree about it. A named model needs current membership in
+    /// `models`, or to equal `configured_model`: the profile's own model, which a catalogue
+    /// that does not list it can neither offer nor withdraw. A named effort needs to be in
+    /// the list these options give that model, which is its own row's `efforts` when it is
+    /// a current row with a non-empty list and `efforts` otherwise. `None` for either is
+    /// never refused here, because a launch with no model runs the CLI's own default.
+    /// Nothing is trimmed or case-folded: `"HIGH"` is not `"high"`.
+    pub fn choice_refusal(
+        &self,
+        configured_model: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Option<&'static str> {
+        let row = model.and_then(|m| self.models.iter().find(|c| c.value == m));
+        if model.is_some() && row.is_none() && model != configured_model {
+            return Some("Choose a model offered by this profile.");
+        }
+        let effort = effort?;
+        let offered = match row {
+            Some(row) if !row.efforts.is_empty() => &row.efforts,
+            _ => &self.efforts,
+        };
+        (!offered.iter().any(|e| e.value == effort))
+            .then_some("Choose an effort offered by this model.")
+    }
 }
 
 /// A session plus the event stream it produces.
@@ -521,12 +939,22 @@ pub struct LaunchOptions {
 /// The receiver is the `event_stream()` of the specified interface. It is handed
 /// out once, at launch, because a Thread has exactly one consumer — the store,
 /// which fans out to the UI.
+/// How long a child's stderr is given to close, once the child is gone, before a reason is read
+/// from it: an exit nobody asked for, or a container launch whose docker client failed. The pipe
+/// closes when the process goes, so this is the reader catching up, not the child; without the
+/// wait an exit was reported before its last line was read, which a loaded machine produced
+/// (#131). Two seconds is ample for that and bounds a child that handed the pipe to a process of
+/// its own.
+pub(crate) const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// The one line of stderr worth putting in front of the user when a turn dies.
 ///
 /// Codex writes tracing to stderr as well as errors, so neither the first line nor the
 /// last is reliably the reason: a clap rejection puts `error:` first and four lines of
 /// usage after it, while a session that logged for a minute before failing puts it last.
-/// The last line that announces itself as an error is the one that is right in both.
+/// The last line that announces itself as an error is the one that is right in both. The
+/// docker client announces its own as `docker: ...` and follows it with a usage hint, so
+/// for a container launch that prefix counts as an error's too.
 pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
     // Long enough for Codex's own error lines, short enough not to flood a timeline row.
     const MAX_REASON: usize = 200;
@@ -536,9 +964,11 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
         .rev()
         .find(|line| {
             let lowered = line.to_ascii_lowercase();
-            lowered.starts_with("error") || lowered.starts_with("fatal")
+            lowered.starts_with("error")
+                || lowered.starts_with("fatal")
+                || lowered.starts_with("docker:")
         })
-        .or_else(|| lines.last())?;
+        .or_else(|| lines.iter().rev().find(|line| !line.trim().is_empty()))?;
 
     let mut reason = line.trim().to_string();
     if reason.chars().count() > MAX_REASON {
@@ -547,16 +977,104 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
     (!reason.is_empty()).then_some(reason)
 }
 
+fn no_questions(what: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: "This runtime".into(),
+        feature: format!("{what}: this runtime asks no questions"),
+    }
+}
+
 pub struct LaunchedSession {
     pub session: Box<dyn AgentSession>,
     pub events: mpsc::UnboundedReceiver<TervinEvent>,
+}
+
+/// The raw bodies a session has sent, held until the event that points at each arrives.
+///
+/// The consumer's half of [`AgentSession::take_raw_stream`]: the host's event pump pairs each
+/// event with its body through this, so the rule can be driven without a window.
+#[derive(Default)]
+pub struct RawBodies(std::collections::HashMap<String, String>);
+
+impl RawBodies {
+    /// The body `event` points at, or `None` where it points at none or it never came.
+    ///
+    /// Read from `raws` only as far as that body. Every runtime sends a payload before the
+    /// event that references it, so it is already queued, and what lies past it belongs to
+    /// events not here yet. Draining the whole queue instead held a burst's bodies here,
+    /// and the cap below then dropped all but the first (#203). Read on the way past rather
+    /// than by a task of its own, which would race the event it belongs to.
+    pub fn take(
+        &mut self,
+        raws: &mut mpsc::UnboundedReceiver<(String, String)>,
+        event: &TervinEvent,
+    ) -> Option<String> {
+        let wanted = &event.raw.as_ref()?.pointer;
+        if let Some(body) = self.0.remove(wanted) {
+            return Some(body);
+        }
+        while let Ok((pointer, body)) = raws.try_recv() {
+            if &pointer == wanted {
+                return Some(body);
+            }
+            // What is read past was sent ahead of a body an event has now claimed: one a
+            // producer published ahead of its neighbour's, claimed next, or one whose event
+            // never came. Capped, because the second kind would otherwise grow for the life
+            // of the session.
+            if self.0.len() >= 64 {
+                self.0.clear();
+            }
+            self.0.insert(pointer, body);
+        }
+        None
+    }
+}
+
+/// Where a prompt from the composer goes: into the running turn where the session says it
+/// can steer one, and otherwise to [`AgentSession::send_input`] as today (spec 030 FR-001).
+///
+/// The one place this is decided, so no host is handed a steer it did not declare. A turn
+/// that ends between the check and the call is the host's to refuse in its own words.
+pub async fn dispatch_prompt(
+    session: &dyn AgentSession,
+    content: String,
+    attachments: Vec<Attachment>,
+) -> Result<Sent> {
+    let steers = matches!(
+        session.capabilities().steer,
+        tervin_core::CapabilityLevel::Supported | tervin_core::CapabilityLevel::Partial { .. }
+    );
+    if steers && session.turn_active() {
+        session.steer(content, attachments).await
+    } else {
+        session.send_input(content, attachments).await
+    }
 }
 
 /// A running agent session.
 #[async_trait]
 pub trait AgentSession: Send + Sync {
     /// Send another turn of input.
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()>;
+    ///
+    /// Refusals come first and are `Dispatch { NotSent }` with no event emitted; then the one
+    /// `user.prompted` is emitted and the bytes written, and a failure from there is
+    /// `Dispatch { PossiblySent }`.
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent>;
+
+    /// Put a prompt into the turn that is running now, where the host takes one (spec 030
+    /// FR-001).
+    ///
+    /// The default refuses before anything is sent, in the adapter's own words for its
+    /// `steer` capability: a host that cannot steer is never handed a prompt under that name.
+    async fn steer(&self, _content: String, _attachments: Vec<Attachment>) -> Result<Sent> {
+        let reason = self
+            .capabilities()
+            .steer
+            .note()
+            .map(String::from)
+            .unwrap_or_else(|| "this runtime cannot steer a running turn".into());
+        Err(RuntimeError::not_sent(RuntimeError::Protocol(reason)))
+    }
 
     /// Ask the agent to stop what it is doing.
     async fn interrupt(&self) -> Result<()>;
@@ -591,7 +1109,8 @@ pub trait AgentSession: Send + Sync {
         self.is_running()
     }
 
-    /// True when one turn is in flight *and* a second prompt would be refused for it.
+    /// True when one turn is in flight *and* a second prompt would be refused for it, or,
+    /// on a runtime that declares `steer`, would be steered into it by [`dispatch_prompt`].
     ///
     /// This is the narrow question "would `send_input` refuse right now", not the broad
     /// one "is the agent working" — `ThreadState` answers that from the event stream,
@@ -617,13 +1136,179 @@ pub trait AgentSession: Send + Sync {
         None
     }
 
-    /// End the session and reap the process.
+    /// Answer one question the runtime asked, from a person's press (spec 003 FR-010).
+    ///
+    /// `answers` are the labels of the options chosen, as the question offered them. The
+    /// default refuses: a runtime that asks nothing has nothing to answer.
+    async fn answer_question(&self, _question_id: &str, _answers: Vec<String>) -> Result<()> {
+        Err(no_questions("answering a question"))
+    }
+
+    /// The person started interacting with a question's card: focus moved into it, a key
+    /// or a pointer was pressed in it. Never sent on display (review round 2's
+    /// correction). The default refuses, as [`Self::answer_question`]'s does.
+    async fn question_engaged(&self, _question_id: &str) -> Result<()> {
+        Err(no_questions("a report that a question was engaged"))
+    }
+
+    /// Request that the session end. Completion need not mean the child was reaped.
     async fn shutdown(&self) -> Result<()>;
+
+    /// End the session and observe its child process, if any, being reaped.
+    /// Cleanup callers must not infer this stronger guarantee from a liveness bit.
+    /// ACP, Claude Code and Codex implement observed termination. The conversational
+    /// local model keeps this unsupported default and cannot launch a Board Task.
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        Err(RuntimeError::Unsupported {
+            runtime: "This runtime".into(),
+            feature: "observed process termination; stop and reconcile its Thread before cleanup"
+                .into(),
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn efforts(values: &[&str]) -> Vec<LaunchChoice> {
+        values.iter().map(|v| LaunchChoice::new(*v, *v)).collect()
+    }
+
+    #[test]
+    fn a_named_model_must_be_offered_or_configured() {
+        let options = LaunchOptions {
+            models: vec![LaunchChoice::new("listed", "Listed")],
+            ..Default::default()
+        };
+        assert_eq!(options.choice_refusal(None, Some("listed"), None), None);
+        assert_eq!(
+            options.choice_refusal(None, Some("unlisted"), None),
+            Some("Choose a model offered by this profile.")
+        );
+        assert_eq!(
+            options.choice_refusal(Some("unlisted"), Some("unlisted"), None),
+            None,
+            "the profile's own model is authorised without a catalogue row"
+        );
+        assert_eq!(
+            options.choice_refusal(Some("other"), Some("unlisted"), None),
+            Some("Choose a model offered by this profile.")
+        );
+    }
+
+    #[test]
+    fn an_effort_takes_the_models_own_list_before_the_runtimes() {
+        let options = LaunchOptions {
+            models: vec![
+                LaunchChoice::new("own", "Own").with_efforts(efforts(&["", "low"])),
+                LaunchChoice::new("bare", "Bare"),
+            ],
+            efforts: efforts(&["", "high"]),
+            ..Default::default()
+        };
+        let refused = Some("Choose an effort offered by this model.");
+        assert_eq!(options.choice_refusal(None, Some("own"), Some("low")), None);
+        assert_eq!(
+            options.choice_refusal(None, Some("own"), Some("high")),
+            refused,
+            "a model with its own list does not inherit the runtime's"
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("bare"), Some("high")),
+            None
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("bare"), Some("low")),
+            refused
+        );
+        assert_eq!(
+            options.choice_refusal(Some("configured"), Some("configured"), Some("high")),
+            None,
+            "a configured model with no row takes the runtime's list"
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("own"), Some("LOW")),
+            refused
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("own"), Some(" low ")),
+            refused
+        );
+        assert_eq!(options.choice_refusal(None, None, Some("low")), refused);
+    }
+
+    #[test]
+    fn none_is_never_refused_here() {
+        let options = LaunchOptions::default();
+        assert_eq!(options.choice_refusal(None, None, None), None);
+        assert_eq!(options.choice_refusal(Some("m"), None, None), None);
+    }
+
+    #[test]
+    fn a_launch_config_written_before_isolation_existed_reads_as_a_worktree_launch() {
+        let mut written = serde_json::to_value(LaunchConfig::new(ThreadId::new(), "/tmp"))
+            .expect("a launch config serialises");
+        written
+            .as_object_mut()
+            .expect("a launch config is an object")
+            .remove("isolation");
+        let read: LaunchConfig =
+            serde_json::from_value(written).expect("a config with no isolation key still reads");
+        assert_eq!(read.isolation, tervin_core::Isolation::Worktree);
+    }
+
+    #[tokio::test]
+    async fn an_allocated_port_overrides_both_profile_names_in_the_child() {
+        let mut config = LaunchConfig::new(ThreadId::new(), "/tmp");
+        config.env = vec![
+            ("PORT".into(), "old-port".into()),
+            ("TERVIN_PORT".into(), String::new()),
+            ("KEEP".into(), "profile".into()),
+            ("REMOVE".into(), String::new()),
+        ];
+        let config = config.with_port(Some(54321));
+        let output = port_environment(&config).await;
+        assert_eq!(
+            output, "54321\n54321\nprofile\nabsent\n",
+            "both port names must reach the child, preserving other profile edits"
+        );
+    }
+
+    #[tokio::test]
+    async fn no_allocation_adds_no_pairs_and_leaves_inherited_ports_alone() {
+        let mut config = LaunchConfig::new(ThreadId::new(), "/tmp");
+        config.env = vec![
+            ("KEEP".into(), "profile".into()),
+            ("REMOVE".into(), String::new()),
+        ];
+        let original = config.env.clone();
+        let config = config.with_port(None);
+        assert_eq!(config.env, original, "no allocation must add no pairs");
+        assert_eq!(
+            port_environment(&config).await,
+            "inherited-port\ninherited-tervin-port\nprofile\nabsent\n",
+            "no allocation must not remove inherited ports"
+        );
+    }
+
+    async fn port_environment(config: &LaunchConfig) -> String {
+        let mut command = tokio::process::Command::new("/bin/sh");
+        // Seed only this child, never the test runner's process-global environment.
+        command
+            .env_clear()
+            .env("PORT", "inherited-port")
+            .env("TERVIN_PORT", "inherited-tervin-port")
+            .env("REMOVE", "inherited")
+            .args([
+                "-c",
+                "printf '%s\\n' \"$PORT\" \"$TERVIN_PORT\" \"${KEEP-absent}\" \"${REMOVE-absent}\"",
+            ]);
+        apply_env(&mut command, &config.env);
+        let output = command.output().await.unwrap();
+        assert!(output.status.success(), "environment fixture must run");
+        String::from_utf8(output.stdout).unwrap()
+    }
 
     #[test]
     fn an_empty_value_removes_a_variable_rather_than_emptying_it() {
@@ -669,6 +1354,60 @@ mod tests {
         assert!(config.extra_args.is_empty());
     }
 
+    /// A session of a runtime that asks nothing, with every required method unreached.
+    struct Silent;
+
+    #[async_trait]
+    impl AgentSession for Silent {
+        async fn send_input(&self, _: String, _: Vec<Attachment>) -> Result<Sent> {
+            unreachable!()
+        }
+        async fn interrupt(&self) -> Result<()> {
+            unreachable!()
+        }
+        async fn set_permission_mode(&self, _: &str) -> Result<()> {
+            unreachable!()
+        }
+        fn session_metadata(&self) -> SessionMetadata {
+            unreachable!()
+        }
+        fn permissions(&self) -> PermissionState {
+            unreachable!()
+        }
+        fn diagnostics(&self) -> Vec<RuntimeDiagnostic> {
+            unreachable!()
+        }
+        fn capabilities(&self) -> Capabilities {
+            unreachable!()
+        }
+        fn is_running(&self) -> bool {
+            unreachable!()
+        }
+        async fn shutdown(&self) -> Result<()> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_runtime_without_questions_refuses_an_answer_and_an_engagement_and_says_so() {
+        for refused in [
+            Silent.answer_question("u-1/q-1", vec!["yes".into()]).await,
+            Silent.question_engaged("u-1/q-1").await,
+        ] {
+            let said = refused.unwrap_err().to_string();
+            assert!(said.contains("this runtime asks no questions"), "{said}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_runtime_that_reads_models_in_discovery_refuses_read_models() {
+        let refused = crate::codex::CodexRuntime::new().read_models().await;
+        assert_eq!(
+            refused,
+            Err("this runtime's models are read during discovery".to_string())
+        );
+    }
+
     #[test]
     fn a_bypass_mode_is_recognised_however_an_agent_spells_it() {
         // The spellings are not hypothetical: `bypassPermissions` is Claude Code's,
@@ -702,5 +1441,46 @@ mod tests {
             assert!(!SessionMode::new(kept, kept).is_bypass(), "{kept}");
         }
         assert!(!SessionMode::new("hooks", "Skip the bypass warning").is_bypass());
+    }
+
+    #[test]
+    fn a_binary_found_on_either_path_is_observed_and_could_not_check_keeps_its_reason() {
+        use tervin_core::binaries::Located;
+        let reason = "the login shell did not answer within 2s".to_string();
+        assert_eq!(
+            Presence::from(&Located::OnPath("/usr/bin/agent".into())),
+            Presence::Observed
+        );
+        assert_eq!(
+            Presence::from(&Located::OnLoginPath("/opt/bin/agent".into())),
+            Presence::Observed,
+            "a binary only the login shell reaches is still a binary a spawn uses"
+        );
+        assert_eq!(Presence::from(&Located::NotInstalled), Presence::Absent);
+        assert_eq!(
+            Presence::from(&Located::Unproven {
+                reason: reason.clone()
+            }),
+            Presence::Unproven { reason },
+            "could not check must never arrive as absent"
+        );
+    }
+
+    #[test]
+    fn could_not_check_and_absent_are_different_values_on_the_wire() {
+        let reason = "the login shell did not answer".to_string();
+        for (presence, wire) in [
+            (Presence::Observed, serde_json::json!({"kind": "observed"})),
+            (Presence::Absent, serde_json::json!({"kind": "absent"})),
+            (
+                Presence::Unproven {
+                    reason: reason.clone(),
+                },
+                serde_json::json!({"kind": "unproven", "reason": reason}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&presence).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<Presence>(wire).unwrap(), presence);
+        }
     }
 }

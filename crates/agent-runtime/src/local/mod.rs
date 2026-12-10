@@ -26,8 +26,9 @@
 pub mod identify;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession,
-    PermissionState, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata, SessionMode,
+    AgentRuntime, AgentSession, Attachment, Discovery, LaunchChoice, LaunchConfig, LaunchOptions,
+    LaunchedSession, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
+    SessionMetadata, SessionMode,
 };
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -47,7 +48,11 @@ use tokio::sync::mpsc;
 ///
 /// Short: discovery runs at startup for every configured endpoint, and a machine
 /// with none of them running must not pay for that.
-const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+pub(crate) const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// An endpoint that answered with an empty list: there, and nothing to choose.
+const NO_MODEL_LOADED: &str =
+    "The endpoint answered but has no model loaded. Load one and refresh.";
 
 /// Largest response Tervin will accumulate from one turn.
 const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
@@ -297,6 +302,9 @@ pub struct LocalModelRuntime {
     /// what was there. It could: the variable the user named is not set.
     api_key_env: Option<String>,
     client: reqwest::Client,
+    /// Choices reuse the existing probe; opening a composer sends no request. The list and
+    /// why there is none are one value: see [`crate::runtime::Models`].
+    observed_models: Mutex<crate::runtime::Models<String>>,
 }
 
 impl LocalModelRuntime {
@@ -306,6 +314,7 @@ impl LocalModelRuntime {
             api_key: None,
             api_key_env: None,
             client: reqwest::Client::new(),
+            observed_models: Mutex::new(crate::runtime::Models::new()),
         }
     }
 
@@ -414,11 +423,14 @@ impl LocalModelRuntime {
                 "Token counts are reported when the endpoint returns them. There is no \
                  price for a model running on your own machine.",
             ),
-            // The point of the adapter: pick from what the server actually has.
+            // The point of the adapter: pick from what the server actually has. Observed:
+            // `discovery_reports_the_models_the_server_actually_has` (tests/local_model.rs),
+            // against a hand-written HTTP server, since the choice is Tervin's request.
             model_selection: CapabilityLevel::Supported,
             remote_execution: CapabilityLevel::unsupported(
                 "Runs wherever the endpoint is. Tervin does not execute anything for it.",
             ),
+            // Observed: `the_conversation_is_carried_because_the_server_keeps_nothing`.
             multi_turn: CapabilityLevel::Supported,
             // Not a server limit — a correctness one. The conversation is assembled
             // here, and the assistant reply only joins it once the stream ends, so a
@@ -430,6 +442,17 @@ impl LocalModelRuntime {
                  would be missing the reply that has not finished arriving. Interrupt \
                  it, or start a second Thread.",
             ),
+            steer: CapabilityLevel::unsupported(
+                "An endpoint answers one request at a time and cannot take more input into \
+                 an answer in progress. Interrupt it and send the prompt as the next turn.",
+            ),
+            channel_relay: CapabilityLevel::unsupported(
+                "An endpoint cannot act, so it asks nothing that could be relayed to a channel.",
+            ),
+            skills: CapabilityLevel::unsupported(
+                "An endpoint answers and cannot act, so it loads no skill. Launch an agent to use one.",
+            ),
+            // Observed: `interrupting_mid_stream_is_not_reported_as_a_failure`.
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -452,6 +475,35 @@ impl LocalModelRuntime {
     /// there, "nothing is listening" and "Tervin could not tell" are different things
     /// to put in front of a user, and only one of them was observed.
     pub async fn probe(&self) -> ProbeOutcome {
+        use crate::runtime::ModelList;
+        // A failed refresh must not keep offering the previous server's catalogue: the
+        // list is cleared and said to be being read in one write, and of two refreshes
+        // the one started last is kept. No lock is held across the request.
+        let generation = self.observed_models.lock().begin();
+        let outcome = self.ask_for_models().await;
+        let list = match &outcome {
+            ProbeOutcome::Answered(models) => ModelList::Read(models.clone()),
+            ProbeOutcome::Refused => ModelList::Failed(self.refused_sentence()),
+            ProbeOutcome::Undecided(reason) => ModelList::Failed(self.undecided_sentence(reason)),
+        };
+        self.observed_models.lock().finish(generation, list);
+        outcome
+    }
+
+    /// How every string a person reads names this endpoint: see [`identify::display_origin`].
+    fn shown(&self) -> String {
+        identify::display_origin(&self.endpoint.base_url)
+    }
+
+    fn refused_sentence(&self) -> String {
+        format!("Nothing is answering at {}.", self.shown())
+    }
+
+    fn undecided_sentence(&self, reason: &str) -> String {
+        format!("Could not establish what is at {}: {reason}", self.shown())
+    }
+
+    async fn ask_for_models(&self) -> ProbeOutcome {
         let response = match self
             .authorized(self.client.get(self.url("models")))
             .timeout(PROBE_TIMEOUT)
@@ -464,23 +516,20 @@ impl LocalModelRuntime {
             // through more than one door: `discover` writes it into a note, and
             // `models` turns it into a `RuntimeError` a Thread reports. `reqwest`
             // writes the request URL into its own message with the credentials still
-            // in it, and the endpoint may well have been configured with some.
-            Err(e) => return self.undecided(e.to_string()),
+            // in it, and the endpoint may well have been configured with some. Without
+            // its URL first, because a key can sit in the path or the query as well.
+            Err(e) => return self.undecided(e.without_url().to_string()),
         };
 
         if !response.status().is_success() {
             // Something is there — it answered with a status — so this is not an
             // absence, however unhelpful the answer was.
-            return self.undecided(format!(
-                "{} returned {}",
-                self.url("models"),
-                response.status()
-            ));
+            return self.undecided(format!("{} returned {}", self.shown(), response.status()));
         }
 
         match response.json::<Value>().await {
             Ok(body) => ProbeOutcome::Answered(parse_model_list(&body)),
-            Err(e) => self.undecided(e.to_string()),
+            Err(e) => self.undecided(e.without_url().to_string()),
         }
     }
 
@@ -495,7 +544,7 @@ impl LocalModelRuntime {
             ProbeOutcome::Answered(models) => Ok(models),
             ProbeOutcome::Refused => Err(RuntimeError::Protocol(format!(
                 "nothing is listening at {}",
-                identify::without_credentials(&self.endpoint.base_url)
+                self.shown()
             ))),
             ProbeOutcome::Undecided(reason) => Err(RuntimeError::Protocol(reason)),
         }
@@ -506,7 +555,7 @@ impl LocalModelRuntime {
 ///
 /// Three outcomes rather than two, because the two ways of failing are different
 /// claims about the machine. Collapsing them is what made every port nobody runs
-/// appear in the first-run survey as a server that was found and then broke.
+/// appear in Settings as a server that had been found and then failed.
 #[derive(Debug)]
 pub enum ProbeOutcome {
     /// The endpoint answered. The list may be empty: a server with nothing loaded is
@@ -521,6 +570,20 @@ pub enum ProbeOutcome {
     Undecided(String),
 }
 
+impl From<&ProbeOutcome> for crate::runtime::Presence {
+    fn from(outcome: &ProbeOutcome) -> Self {
+        use crate::runtime::Presence;
+        match outcome {
+            // Whatever the list holds: `available` is what says whether a model is loaded.
+            ProbeOutcome::Answered(_) => Presence::Observed,
+            ProbeOutcome::Refused => Presence::Absent,
+            ProbeOutcome::Undecided(reason) => Presence::Unproven {
+                reason: reason.clone(),
+            },
+        }
+    }
+}
+
 /// Whether a transport failure established that nothing is listening.
 ///
 /// Only a refusal does. The host's network stack answered, and its answer was that no
@@ -532,7 +595,7 @@ pub enum ProbeOutcome {
 ///
 /// The kind is read off the `io::Error` at the bottom of the chain rather than from
 /// `reqwest::Error::is_connect`, which is also true of a name that would not resolve.
-fn is_refusal(err: &reqwest::Error) -> bool {
+pub(crate) fn is_refusal(err: &reqwest::Error) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
     while let Some(e) = source {
         if let Some(io) = e.downcast_ref::<std::io::Error>() {
@@ -608,26 +671,35 @@ impl AgentRuntime for LocalModelRuntime {
         // Everything on this row that a person reads names the endpoint by this, and
         // never by `endpoint.base_url` itself. `normalise_base_url` accepts
         // `https://svc:s3cr3t@models.corp/v1` unchanged, so the configured string is
-        // the one place a bearer token can be sitting in plain sight — and a note and a
-        // path are both drawn in Settings and both carried in the onboarding survey.
-        let shown = identify::without_credentials(&self.endpoint.base_url);
+        // the one place a bearer token can be sitting in plain sight, and Settings
+        // draws these notes verbatim under the row.
+        let shown = self.shown();
         // `path` is load-bearing rather than decorative, which is why it is decided
-        // here alongside `available` instead of being filled in below. The onboarding
-        // survey reads a path on an unavailable runtime as "found, and then did not
-        // work" and draws an open question for it; setting it from the configured base
-        // URL made every endpoint nobody is running a row about a broken server.
+        // here alongside `available` instead of being filled in below: the two are one
+        // answer about one endpoint, and a path is the claim that something really is
+        // at that address. Filling it in from the configured base URL made every
+        // endpoint nobody is running look like a server that had been reached and had
+        // then failed, which is why the refused branch below carries no address at all.
         let address = || Some(shown.clone());
         let outcome = self.probe().await;
 
         // Identification runs only against an endpoint that has already answered
         // `/v1/models`. Nothing is sent to a port that has not proved it speaks the
         // dialect, and a refusal or a timeout ends the exchange where it stands.
+        // Taken before the match below consumes the outcome.
+        let presence = crate::runtime::Presence::from(&outcome);
         let answered = matches!(outcome, ProbeOutcome::Answered(_));
+        let listed = match &outcome {
+            ProbeOutcome::Answered(models) => models.len(),
+            ProbeOutcome::Refused | ProbeOutcome::Undecided(_) => 0,
+        };
         let identified = if answered {
             identify::identify(&self.client, &self.endpoint.base_url, PROBE_TIMEOUT).await
         } else {
             None
         };
+        // After identification, which is this row's last request.
+        let checked_at = crate::runtime::checked_now();
 
         let (available, version, path) = match outcome {
             ProbeOutcome::Answered(models) if !models.is_empty() => {
@@ -646,14 +718,11 @@ impl AgentRuntime for LocalModelRuntime {
                 (true, models.first().cloned(), address())
             }
             ProbeOutcome::Answered(_) => {
-                notes.push(
-                    "The endpoint answered but has no model loaded. Load one and refresh."
-                        .to_string(),
-                );
+                notes.push(NO_MODEL_LOADED.to_string());
                 (false, None, address())
             }
             ProbeOutcome::Refused => {
-                notes.push(format!("Nothing is answering at {shown}."));
+                notes.push(self.refused_sentence());
                 if !self.endpoint.install_hint.is_empty() {
                     notes.push(self.endpoint.install_hint.clone());
                 }
@@ -662,7 +731,7 @@ impl AgentRuntime for LocalModelRuntime {
             ProbeOutcome::Undecided(reason) => {
                 // No install hint here: it would be advice to start a server that may
                 // already be running, which is the guess this branch exists to avoid.
-                notes.push(format!("Could not establish what is at {shown}: {reason}"));
+                notes.push(self.undecided_sentence(&reason));
                 // This is the branch AirPlay Receiver lands in — it answers, and its
                 // answer says nothing — so it is where the port's own caveat is worth
                 // most.
@@ -745,7 +814,15 @@ impl AgentRuntime for LocalModelRuntime {
                 .to_string(),
         );
 
+        let endpoint = crate::runtime::EndpointObservation {
+            models: listed,
+            product: identified.as_ref().map(|found| found.product.to_string()),
+            unset_key_variable: self.key_variable_is_unset().map(str::to_string),
+        };
+
         Discovery {
+            presence,
+            checked_at,
             runtime_id: self.endpoint.runtime_id.clone(),
             display_name,
             available,
@@ -753,6 +830,7 @@ impl AgentRuntime for LocalModelRuntime {
             path,
             notes,
             capabilities: Self::static_capabilities(),
+            endpoint: Some(endpoint),
         }
     }
 
@@ -760,9 +838,49 @@ impl AgentRuntime for LocalModelRuntime {
         Self::static_capabilities()
     }
 
+    fn launch_options(&self) -> LaunchOptions {
+        use crate::runtime::ModelList;
+        let shown = self.shown();
+        // One lock, so the list and the sentence are from the same moment.
+        let (observed, models_absent) = match &self.observed_models.lock().list {
+            ModelList::NotRead => (
+                Vec::new(),
+                Some(
+                    "This endpoint's models are read during discovery, which has not run yet."
+                        .to_string(),
+                ),
+            ),
+            ModelList::Reading => (
+                Vec::new(),
+                Some("This endpoint's models are being read.".to_string()),
+            ),
+            ModelList::Read(list) if list.is_empty() => {
+                (Vec::new(), Some(NO_MODEL_LOADED.to_string()))
+            }
+            ModelList::Read(list) => (list.clone(), None),
+            ModelList::Failed(sentence) => (Vec::new(), Some(sentence.clone())),
+        };
+        let mut models: Vec<_> = observed
+            .iter()
+            .map(|model| LaunchChoice::new(model, model).with_note(&shown))
+            .collect();
+        if !models.is_empty() {
+            // The empty value clears an override; it is not an enumerated model.
+            models.insert(
+                0,
+                LaunchChoice::new("", "Profile default").with_note(&shown),
+            );
+        }
+        LaunchOptions {
+            models,
+            models_absent,
+            ..LaunchOptions::default()
+        }
+    }
+
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
-        // A model is chosen, not discovered mid-conversation: fixing it at launch
-        // keeps a Thread's answers attributable to one model.
+        // Keep the request stable across turns. The endpoint's response decides
+        // which model the session can report.
         let model = match config.model.clone() {
             Some(model) => model,
             None => self.models().await?.into_iter().next().ok_or_else(|| {
@@ -913,18 +1031,23 @@ pub struct LocalSession {
 
 #[async_trait]
 impl AgentSession for LocalSession {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        if !self.shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
         if self
             .shared
             .turn_active
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err(RuntimeError::Protocol(
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(
                 "the model is still answering; interrupt it first".into(),
-            ));
+            )));
         }
         self.shared.cancelled.store(false, Ordering::SeqCst);
+        // A new turn may be routed differently; only its answer can name its model.
+        self.shared.cost.lock().model = None;
 
         // Attachments become visible prompt text. Nothing implicit is sent: a local
         // endpoint feels safe enough that including scrollback would be tempting,
@@ -954,6 +1077,9 @@ impl AgentSession for LocalSession {
             first_line(&content, 120),
             EventPayload::UserPrompted { text: content },
         ));
+        let prompt_event = crate::runtime::prompted(&events).ok_or_else(|| {
+            RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))
+        })?;
         self.shared.emit(events);
 
         self.shared.history.lock().push(ChatMessage {
@@ -967,7 +1093,10 @@ impl AgentSession for LocalSession {
         let url = self.url.clone();
         let api_key = self.api_key.clone();
 
-        // Answered off-thread so the call returns as soon as the turn has started.
+        // Answered off-thread so the call returns as soon as the turn is queued. reqwest says
+        // a request was taken only when the response headers arrive, and waiting for them
+        // would tie every send to how long the server takes to start answering, so this
+        // returns `handed_over: false`: queued, not yet handed to the server.
         tokio::spawn(async move {
             // Raced against cancellation so an interrupt lands even while waiting for
             // the first byte, not only between chunks.
@@ -1007,7 +1136,10 @@ impl AgentSession for LocalSession {
             }
         });
 
-        Ok(())
+        Ok(Sent {
+            prompt_event,
+            handed_over: false,
+        })
     }
 
     async fn interrupt(&self) -> Result<()> {
@@ -1031,16 +1163,19 @@ impl AgentSession for LocalSession {
     fn session_metadata(&self) -> SessionMetadata {
         SessionMetadata {
             resume_id: None,
-            model: Some(self.shared.model.clone()),
+            model: self.shared.cost.lock().model.clone(),
             permission_mode: None,
             runtime_version: None,
             tools: Vec::new(),
             mcp_servers: Vec::new(),
             slash_commands: Vec::new(),
             hook_runs: Vec::new(),
+            tervin_hook_events: Vec::new(),
+            plugins: Vec::new(),
             modes: Vec::<SessionMode>::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),
+            protocol: None,
         }
     }
 
@@ -1155,11 +1290,18 @@ async fn stream_turn(
                 continue;
             };
 
+            if let Some(model) = value
+                .get("model")
+                .and_then(Value::as_str)
+                .filter(|model| !model.trim().is_empty())
+            {
+                shared.cost.lock().model = Some(model.to_string());
+            }
+
             if let Some(usage) = value.get("usage").filter(|u| !u.is_null()) {
                 let mut cost = shared.cost.lock();
                 cost.input_tokens = usage.get("prompt_tokens").and_then(Value::as_u64);
                 cost.output_tokens = usage.get("completion_tokens").and_then(Value::as_u64);
-                cost.model = Some(shared.model.clone());
                 // No `total_cost_usd`: a model on your own machine has no price, and
                 // inventing one would be worse than leaving it blank.
             }
@@ -1670,6 +1812,23 @@ mod tests {
             started.elapsed() < std::time::Duration::from_secs(5),
             "probing a dead endpoint took {:?}",
             started.elapsed()
+        );
+    }
+
+    #[test]
+    fn an_endpoint_that_answered_is_observed_a_refusal_is_absent_and_an_undecided_one_says_why() {
+        use crate::runtime::Presence;
+        assert_eq!(
+            Presence::from(&ProbeOutcome::Answered(vec![])),
+            Presence::Observed,
+            "a server with no model loaded still answered"
+        );
+        assert_eq!(Presence::from(&ProbeOutcome::Refused), Presence::Absent);
+        assert_eq!(
+            Presence::from(&ProbeOutcome::Undecided("timed out after 2s".into())),
+            Presence::Unproven {
+                reason: "timed out after 2s".into()
+            }
         );
     }
 }

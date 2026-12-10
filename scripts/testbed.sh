@@ -134,7 +134,6 @@ panel sideways:
 | Route | Gate? | Notes |
 | --- | --- | --- |
 | `curl … \| sh` | **No** | An escaped pipe, inside a cell, inside a command. |
-| `brew install` | Yes, once | Homebrew quarantines its own downloads. |
 
 Links of every kind: [the notes](NOTES.md), [the README](../README.md),
 [the project](https://example.com/), [this section](#rendering), and

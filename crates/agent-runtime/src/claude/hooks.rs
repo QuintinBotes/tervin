@@ -7,14 +7,19 @@
 //! ## How it fits together
 //!
 //! 1. Tervin opens a Unix socket in its own runtime directory, owner-only.
-//! 2. It writes a settings file registering a `PreToolUse` hook that runs Tervin's
-//!    own executable with `--tervin-hook <socket>`, and passes it to the agent with
-//!    `--settings`. That flag loads *additional* settings, so the user's own
-//!    configuration is never read, rewritten, or overridden.
-//! 3. Before each tool call the agent runs that command, handing it the tool name
-//!    and arguments on stdin.
-//! 4. The command asks the running Tervin, which consults Tervin Rules. A refusal is
-//!    written to stderr and exits 2. Anything else says nothing and exits 0.
+//! 2. It writes a settings file registering a hook that runs Tervin's own executable
+//!    with `--tervin-hook <socket>`, and passes it to the agent with `--settings`. That
+//!    flag loads *additional* settings, so the user's own configuration is never read,
+//!    rewritten, or overridden. The hook is on `PreToolUse`, and from
+//!    [`FULL_REGISTRATION_SINCE`] on the rest of [`REGISTERED_EVENTS`] as well.
+//! 3. Before each tool call, and at each of those events, the agent runs that command,
+//!    handing it the event's input on stdin.
+//! 4. The command asks the running Tervin. Only `PreToolUse` reaches Tervin Rules; every
+//!    other event is observed and answered with nothing, `PermissionRequest` included,
+//!    because `can_use_tool` answers the same question. A refusal is written to stderr
+//!    and exits 2. Anything else says nothing and exits 0. The server's reply is a typed
+//!    variant the client checks against the event its own stdin names
+//!    (`specs/029-host-hooks/contracts/hook-replies.md`).
 //!
 //! ## Tervin can only tighten, never loosen
 //!
@@ -25,43 +30,49 @@
 //! an action the runtime would have asked about into one it performs silently. A
 //! safety feature that quietly disables another safety feature is not one.
 //!
-//! Saying "no opinion" out loud is not equivalent to staying quiet. The runtime
-//! accepts `allow`, `deny` and `ask` and nothing else; anything else ends the turn
-//! immediately and reports success. Since this gate sees every tool call, that
-//! landed on the first one and killed every Thread at its first action.
+//! Saying "no opinion" out loud is not equivalent to staying quiet. Tervin's own word for
+//! it was `defer`, and to the runtime `defer` is a different answer: in a `-p` run it parks
+//! the call and ends the turn (`stop_reason: "tool_deferred"`) to be resumed later. Since
+//! this gate sees every tool call, printing it ended every Thread at its first action.
+//! Silence is the only "no opinion" the protocol has.
 //!
 //! ## What this gate cannot do
 //!
 //! Exit code 0 with no decision means "no opinion", and any exit code other than 2
-//! is a non-blocking error — so if Tervin is unreachable or slow, **the tool call
-//! proceeds**. The gate fails open. That is a property of the hook design, not a
-//! choice, and it is stated in the session's permission explanation rather than
-//! hidden: an ACP agent blocked on `session/request_permission` is a strictly
-//! stronger gate than this one.
+//! is a non-blocking error, so on a runtime older than [`FAIL_CLOSED_SINCE`], if Tervin
+//! is unreachable or slow, **the tool call proceeds**. From that release Tervin writes
+//! `"onFailure": "block"`, and the same failure is a denial. Which one a session has is
+//! stated in its permission explanation rather than hidden. Either way the hold is short:
+//! an ACP agent blocked on `session/request_permission` waits as long as a person takes,
+//! which this gate does not.
 
 use crate::runtime::{ArbiterDecision, ArbiterRequest, PermissionArbiter};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tervin_core::ThreadId;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-/// How long the agent waits for Tervin before treating the hook as failed.
+/// The hook's timeout on a runtime older than [`FAIL_CLOSED_SINCE`].
 ///
-/// Short on purpose. A decision is a lock acquisition and a pattern match; if it
-/// has not happened in a second something is wrong, and blocking the agent for
-/// longer trades a real stall against a gate that has already failed.
+/// There a hook that runs out is a non-blocking error and the tool call proceeds, so the
+/// timeout is the point past which holding stops nothing. Short on purpose: a decision is
+/// a lock acquisition and a pattern match, and blocking the agent longer would trade a real
+/// stall against a gate that has already failed. [`HELD_HOOK_TIMEOUT_SECS`] is the newer
+/// runtime's, where running out is a denial.
 pub const HOOK_TIMEOUT_SECS: u64 = 5;
 
-/// How long Tervin may hold a tool call here while it asks a person.
+/// How long Tervin may hold a tool call here while it asks a person, on a runtime older
+/// than [`FAIL_CLOSED_SINCE`].
 ///
 /// Derived from [`HOOK_TIMEOUT_SECS`] rather than written beside it, because the two
-/// numbers are one fact: the client above gives up after five seconds and a hook that has
-/// not answered by then is a non-blocking error, which means **the tool call proceeds**.
-/// Holding for the full five would be holding past the point where holding still stops
-/// anything — the agent would be gone, and Tervin would be waiting to affect an attempt
-/// that had already happened.
+/// numbers are one fact: the runtime gives up on the hook after five seconds, and there a
+/// hook that has not answered is a non-blocking error, which means **the tool call
+/// proceeds**. Holding for the full five would be holding past the point where holding
+/// still stops anything — the agent would be gone, and Tervin would be waiting to affect an
+/// attempt that had already happened.
 ///
 /// A second and a half of margin, which has to cover the socket round trip in both
 /// directions and the client's own read. Generous against a local Unix socket on purpose:
@@ -71,9 +82,100 @@ pub const HOOK_TIMEOUT_SECS: u64 = 5;
 /// **Three and a half seconds is not long enough to read a diff, and it is not meant to
 /// be.** It is long enough for a person already looking at the approval sheet to press a
 /// key. Where a real pause is wanted, the ACP gate and the `can_use_tool` bridge both
-/// wait indefinitely, and `Capabilities` is where that difference is stated to the user.
+/// wait indefinitely, a runtime that blocks a failed hook is held for a minute
+/// ([`hold_budget`]), and `Capabilities` is where that difference is stated to the user.
 pub const HOLD_BUDGET: std::time::Duration =
     std::time::Duration::from_millis(HOOK_TIMEOUT_SECS * 1_000 - 1_500);
+
+/// The hook's timeout on a runtime that blocks a hook that fails ([`FAIL_CLOSED_SINCE`]).
+///
+/// There the timeout stops being the point past which holding is pointless and becomes the
+/// hold itself: a hook that runs out is a denial, not a pass. Sixty seconds is long enough
+/// for someone at the approval sheet to read the command; a Thread held a minute with nobody
+/// there is better told to retry than left waiting, and the runtime's own default for a
+/// command hook, ten minutes, would stall an unattended agent for that long.
+pub const HELD_HOOK_TIMEOUT_SECS: u64 = 60;
+
+/// The hook's timeout for a gate that does or does not fail closed.
+pub fn hook_timeout_secs(fails_closed: bool) -> u64 {
+    if fails_closed {
+        HELD_HOOK_TIMEOUT_SECS
+    } else {
+        HOOK_TIMEOUT_SECS
+    }
+}
+
+/// How long Tervin holds a tool call for a person, the same margin under the timeout as
+/// [`HOLD_BUDGET`]: the margin is what gets Tervin's reason to the agent before the
+/// runtime's own timeout does.
+pub fn hold_budget(fails_closed: bool) -> std::time::Duration {
+    std::time::Duration::from_millis(hook_timeout_secs(fails_closed) * 1_000 - 1_500)
+}
+
+/// The first Claude Code release whose hooks take `"onFailure": "block"`.
+///
+/// With it, a hook that cannot start, exits other than 0 or 2, times out or prints
+/// something unreadable is treated as exit 2, a block, rather than as the non-blocking
+/// error that lets the tool run. Observed on 2.1.318 on 2026-11-04: a `PreToolUse` hook
+/// that exited 1 let `touch` run without the field and stopped it with the field. The
+/// lower bound is the release notes' and was not observed. Below it the field is not
+/// written, because a runtime that does not know a hook field may reject the hook, and
+/// a gate that fails open is still better than no gate.
+pub const FAIL_CLOSED_SINCE: (u64, u64, u64) = (2, 1, 295);
+
+/// Whether a `claude --version` answer is a runtime whose hooks can fail closed.
+///
+/// Exactly three numbers, optionally after a `v` and before a `-pre` or `+build`
+/// suffix. Anything else is false: an unknown version is not evidence that the field is
+/// understood, and `2.1.300.garbage` is not 2.1.300.
+pub fn fails_closed(version: &str) -> bool {
+    version_at_least(version, FAIL_CLOSED_SINCE)
+}
+
+fn version_at_least(version: &str, since: (u64, u64, u64)) -> bool {
+    let first = version.split_whitespace().next().unwrap_or("");
+    let first = first.strip_prefix('v').unwrap_or(first);
+    let core = first.split(['-', '+']).next().unwrap_or("");
+    let parts: Option<Vec<u64>> = core.split('.').map(|p| p.parse().ok()).collect();
+    match parts.as_deref() {
+        Some([a, b, c]) => (*a, *b, *c) >= since,
+        _ => false,
+    }
+}
+
+/// The Claude Code events Tervin's one handler is registered on, from
+/// [`FULL_REGISTRATION_SINCE`].
+///
+/// One list, read by [`hook_settings`], by the client's check and by the fired set, so the
+/// three cannot disagree. `PreToolUse` comes first because below that release it is
+/// registered alone, as the first element. `WorktreeCreate` and `WorktreeRemove` wait on
+/// the worktree registry (plan Q1 and Q7).
+pub const REGISTERED_EVENTS: &[&str] = &[
+    "PreToolUse",
+    "PermissionRequest",
+    "SubagentStart",
+    "SubagentStop",
+    "Stop",
+    "TaskCompleted",
+];
+
+/// The first Claude Code release on which more than `PreToolUse` is registered.
+///
+/// The one version on which such a file has been seen accepted (research R13, R14). In
+/// `-p` a settings file that fails validation is discarded without a word, and with it the
+/// `PreToolUse` gate, so a version nobody has observed keeps the file that is known to work.
+pub const FULL_REGISTRATION_SINCE: (u64, u64, u64) = (2, 1, 325);
+
+/// The events a launch registers, given the launched binary's `--version` answer: every
+/// one of [`REGISTERED_EVENTS`] from [`FULL_REGISTRATION_SINCE`], and `PreToolUse` alone
+/// below it or when the version could not be read.
+pub fn registered_events(version: Option<&str>) -> &'static [&'static str] {
+    if version.is_some_and(|v| version_at_least(v, FULL_REGISTRATION_SINCE)) {
+        REGISTERED_EVENTS
+    } else {
+        &REGISTERED_EVENTS[..1]
+    }
+}
 
 /// Largest hook payload Tervin will read.
 ///
@@ -99,49 +201,62 @@ pub struct HookRequest {
     pub permission_mode: String,
 }
 
-/// Tervin's answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Tervin's answer, as it travels from the server to its own client: a closed set
+/// (review-gate D1, `contracts/hook-replies.md`).
+///
+/// The client checks it against the event its own stdin names and renders what the host
+/// sees itself, so no server string ever reaches the host's stdout. No variant can say
+/// `allow`, `ask`, `defer` or `approve`, because none exists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HookDecision {
-    /// Rules refused. The tool does not run.
+    /// Rules had no objection, and the host hears nothing: no stdout, exit 0. Named for
+    /// what it means rather than `Defer`, which it used to be called, because the
+    /// runtime's own `defer` is a real answer that parks the call and ends the turn.
+    NoObjection,
+    /// Rules refused. `PreToolUse` only: the reason on stderr, exit 2.
     Deny { reason: String },
-    /// Rules had no objection. The runtime's own checks still apply.
-    Defer { reason: String },
+    /// The input could not be answered as the event it named. Exit 2 on `PreToolUse`,
+    /// where it is a refusal on every runtime, and 1 everywhere else, where 2 would keep
+    /// a model working past its stop or refuse a task's completion.
+    ProtocolError { reason: String },
 }
 
 impl HookDecision {
-    /// The decision as it travels from Tervin to its own hook client.
-    ///
-    /// Not what the client prints. `defer` is Tervin's word for "no objection" and
-    /// is meaningless to the runtime, which would end the turn on being handed it —
-    /// so only a denial reaches the runtime, as a reason on stderr with exit 2.
-    pub fn to_json(&self) -> Value {
-        let (decision, reason) = match self {
-            Self::Deny { reason } => ("deny", reason),
-            Self::Defer { reason } => ("defer", reason),
-        };
-        json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": decision,
-                "permissionDecisionReason": reason,
-            }
-        })
-    }
-
-    /// The process exit code that goes with this decision.
-    ///
-    /// A deny must exit 2: that is the only code the runtime treats as blocking.
-    /// Printing a `deny` decision and exiting 0 would be read as advisory, and the
-    /// tool would run.
-    pub fn exit_code(&self) -> i32 {
-        match self {
-            Self::Deny { .. } => 2,
-            Self::Defer { .. } => 0,
-        }
-    }
-
     pub fn is_deny(&self) -> bool {
         matches!(self, Self::Deny { .. })
+    }
+
+    /// What the host sees for this reply on `event`: an exit code and at most one line of
+    /// stderr, or `None` when `event` does not admit it.
+    ///
+    /// The one table of `contracts/hook-replies.md`, and the client reads nothing else.
+    /// Nothing in it writes to stdout: the only server text that reaches the host is a
+    /// reason, on stderr.
+    pub fn render(&self, event: &str) -> Option<(i32, Option<String>)> {
+        match self {
+            Self::NoObjection if !event.is_empty() => Some((0, None)),
+            Self::Deny { reason } if event == "PreToolUse" => Some((2, Some(reason.clone()))),
+            Self::ProtocolError { reason } if REGISTERED_EVENTS.contains(&event) => Some((
+                failure_exit(event),
+                Some(format!("{HOOK_STDERR_PREFIX}protocol error: {reason}")),
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// The exit a reply that went wrong gives on `event`.
+///
+/// 2 on `PreToolUse`, which is a refusal on every runtime, including one older than
+/// [`FAIL_CLOSED_SINCE`] where 1 lets the call run. 1 everywhere else: on `Stop` and
+/// `SubagentStop` a 2 keeps the model working, and on `TaskCompleted` it refuses the
+/// completion.
+fn failure_exit(event: &str) -> i32 {
+    if event == "PreToolUse" {
+        2
+    } else {
+        1
     }
 }
 
@@ -152,27 +267,38 @@ impl HookDecision {
 /// Only hooks. Nothing else is set, so this cannot change a model, a tool
 /// allowlist, or anything else the user configured — the file exists to add a gate
 /// and to do nothing else.
-pub fn hook_settings(executable: &Path, socket: &Path) -> Value {
-    json!({
-        "hooks": {
-            "PreToolUse": [
-                {
-                    // Every tool, not only Bash: a write to a credential file or a
-                    // web fetch is as much a decision as a command.
-                    "matcher": "*",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": executable.display().to_string(),
-                            "args": ["--tervin-hook", socket.display().to_string()],
-                            "timeout": HOOK_TIMEOUT_SECS,
-                            "statusMessage": "Checking Tervin Rules",
-                        }
-                    ]
-                }
-            ]
+pub fn hook_settings(
+    executable: &Path,
+    socket: &Path,
+    fails_closed: bool,
+    events: &[&str],
+) -> Value {
+    let mut hooks = serde_json::Map::new();
+    for &event in events {
+        let mut handler = json!({
+            "type": "command",
+            "command": executable.display().to_string(),
+            "args": ["--tervin-hook", socket.display().to_string()],
+            "timeout": hook_timeout_secs(fails_closed),
+            "statusMessage": "Checking Tervin Rules",
+        });
+        // `PreToolUse` alone. The runtime ignores the field on `Stop`, `SubagentStop` and
+        // `TaskCompleted`, a block on `SubagentStart` only shows stderr to the user, and on
+        // `PermissionRequest` a failing hook would refuse beside a `can_use_tool` that
+        // still holds the call (review-gate D4).
+        if fails_closed && event == "PreToolUse" {
+            handler["onFailure"] = json!("block");
         }
-    })
+        let entry = if matches!(event, "PreToolUse" | "PermissionRequest") {
+            // Every tool, not only Bash: a write to a credential file or a web fetch is
+            // as much a decision as a command. The other events take no matcher.
+            json!({ "matcher": "*", "hooks": [handler] })
+        } else {
+            json!({ "hooks": [handler] })
+        };
+        hooks.insert(event.to_string(), json!([entry]));
+    }
+    json!({ "hooks": hooks })
 }
 
 /// Write the settings file for one session and return its path.
@@ -184,11 +310,14 @@ pub fn write_hook_settings(
     thread_id: &ThreadId,
     executable: &Path,
     socket: &Path,
+    fails_closed: bool,
+    events: &[&str],
 ) -> std::io::Result<PathBuf> {
     tervin_core::paths::create_private_dir(dir)?;
     let path = dir.join(format!("hooks-{thread_id}.json"));
-    let body = serde_json::to_string_pretty(&hook_settings(executable, socket))
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let body =
+        serde_json::to_string_pretty(&hook_settings(executable, socket, fails_closed, events))
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     std::fs::write(&path, body)?;
     set_owner_only(&path)?;
     Ok(path)
@@ -226,15 +355,36 @@ fn set_owner_only(path: &Path) -> std::io::Result<()> {
 pub struct HookGate {
     socket: PathBuf,
     settings: PathBuf,
-    /// Set the first time a hook actually calls in, which is the only proof the
-    /// gate exists rather than being configured.
-    confirmed: Arc<std::sync::atomic::AtomicBool>,
+    /// The registered events that have called in with a valid payload, which is the only
+    /// proof an event's hook exists rather than being configured (review-gate D2).
+    fired: Arc<parking_lot::Mutex<BTreeSet<String>>>,
+    /// The events this launch's settings file registered.
+    events: &'static [&'static str],
     /// Number of tool calls Tervin refused.
     denials: Arc<parking_lot::Mutex<Vec<String>>>,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    fails_closed: bool,
 }
 
 impl HookGate {
+    /// Each event this launch registered, and whether a valid payload for it has reached
+    /// Tervin. The Thread panel draws "fired" from this and from nothing else.
+    pub fn hook_events(&self) -> Vec<crate::runtime::TervinHookEvent> {
+        let fired = self.fired.lock();
+        self.events
+            .iter()
+            .map(|event| crate::runtime::TervinHookEvent {
+                event: event.to_string(),
+                fired: fired.contains(*event),
+            })
+            .collect()
+    }
+
+    /// True when the settings asked the runtime to block on a hook that failed.
+    pub fn fails_closed(&self) -> bool {
+        self.fails_closed
+    }
+
     pub fn settings_path(&self) -> &Path {
         &self.settings
     }
@@ -243,9 +393,10 @@ impl HookGate {
         &self.socket
     }
 
-    /// True once a hook has genuinely called in.
+    /// True once a valid `PreToolUse` has called in. No other event upgrades the gate:
+    /// only that one is asked anything.
     pub fn confirmed(&self) -> bool {
-        self.confirmed.load(std::sync::atomic::Ordering::SeqCst)
+        self.fired.lock().contains("PreToolUse")
     }
 
     pub fn denials(&self) -> Vec<String> {
@@ -279,11 +430,20 @@ impl Drop for HookGate {
 /// than moving it to another thread.
 #[async_trait::async_trait]
 pub trait HookHandler: Send + Sync {
+    /// Asked for `PreToolUse` alone; every other event is answered by the server.
     async fn decide(&self, request: &HookRequest) -> HookDecision;
+
+    /// Told of an event Tervin observes and does not answer: a subagent starting or
+    /// stopping, the agent stopping, or a name Tervin did not register. `payload` is the
+    /// hook's whole input, because what is kept of an unknown event is all of it.
+    async fn observe(&self, _payload: &Value) {}
 }
 
 /// Notified of every decision, so a caller can record it.
 pub type DecisionObserver = Box<dyn Fn(&HookRequest, &HookDecision) + Send + Sync>;
+
+/// Notified of every event Tervin observes without answering, with its whole input.
+pub type EventObserver = Box<dyn Fn(&Value) + Send + Sync>;
 
 /// A handler backed by Tervin Rules.
 pub struct ArbiterHandler {
@@ -294,6 +454,10 @@ pub struct ArbiterHandler {
     /// A refusal that only appears in a status line is not an audit trail: the
     /// point of the gate is that what was stopped is inspectable afterwards.
     observer: Option<DecisionObserver>,
+    /// Where observed events go, to become the subagent record and unclassified rows.
+    events: Option<EventObserver>,
+    /// How long a tool call may be held for a person; set by the gate from the runtime.
+    hold: std::time::Duration,
 }
 
 impl ArbiterHandler {
@@ -302,7 +466,21 @@ impl ArbiterHandler {
             arbiter,
             thread_id,
             observer: None,
+            events: None,
+            hold: HOLD_BUDGET,
         }
+    }
+
+    /// Hand every observed event's input to `observer`.
+    pub fn observing_events(mut self, observer: EventObserver) -> Self {
+        self.events = Some(observer);
+        self
+    }
+
+    /// Hold tool calls for `hold` rather than the older runtime's [`HOLD_BUDGET`].
+    pub fn holding(mut self, hold: std::time::Duration) -> Self {
+        self.hold = hold;
+        self
     }
 
     /// Record every decision as it is made.
@@ -325,7 +503,8 @@ impl HookHandler for ArbiterHandler {
                 tool_name: &request.tool_name,
                 input: &request.tool_input,
                 cwd: &request.cwd,
-                wait: Some(HOLD_BUDGET),
+                wait: Some(self.hold),
+                answering: tervin_core::Answering::Policy,
             })
             .await;
 
@@ -334,10 +513,7 @@ impl HookHandler for ArbiterHandler {
                 reason: format!("Denied by Tervin Rules: {reason}"),
             },
             // Never `allow`: see the module docs. Tervin can only tighten.
-            ArbiterDecision::Allow => HookDecision::Defer {
-                reason: "Tervin Rules did not object; the runtime's own checks still apply."
-                    .to_string(),
-            },
+            ArbiterDecision::Allow => HookDecision::NoObjection,
             // Held for a person, and [`HOLD_BUDGET`] ran out before one answered.
             //
             // **Denied, not deferred, and the direction is the whole decision here.**
@@ -365,6 +541,12 @@ impl HookHandler for ArbiterHandler {
         }
         decision
     }
+
+    async fn observe(&self, payload: &Value) {
+        if let Some(observer) = &self.events {
+            observer(payload);
+        }
+    }
 }
 
 /// Start the gate: bind the socket, write the settings, and serve decisions.
@@ -373,6 +555,8 @@ pub async fn start_gate(
     thread_id: &ThreadId,
     executable: &Path,
     handler: Arc<dyn HookHandler>,
+    fails_closed: bool,
+    events: &'static [&'static str],
 ) -> std::io::Result<HookGate> {
     tervin_core::paths::create_private_dir(dir)?;
     let socket = socket_path(dir, thread_id);
@@ -382,14 +566,14 @@ pub async fn start_gate(
     let listener = tokio::net::UnixListener::bind(&socket)?;
     set_owner_only(&socket)?;
 
-    let settings = write_hook_settings(dir, thread_id, executable, &socket)?;
+    let settings = write_hook_settings(dir, thread_id, executable, &socket, fails_closed, events)?;
 
-    let confirmed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fired = Arc::new(parking_lot::Mutex::new(BTreeSet::new()));
     let denials = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel();
 
     {
-        let confirmed = confirmed.clone();
+        let fired = fired.clone();
         let denials = denials.clone();
         tokio::spawn(async move {
             loop {
@@ -400,12 +584,11 @@ pub async fn start_gate(
                 let Ok((stream, _)) = accepted else { break };
 
                 let handler = handler.clone();
-                let confirmed = confirmed.clone();
+                let fired = fired.clone();
                 let denials = denials.clone();
                 // One task per call: a slow decision must not delay the next.
                 tokio::spawn(async move {
-                    confirmed.store(true, std::sync::atomic::Ordering::SeqCst);
-                    if let Some(action) = serve_one(stream, handler).await {
+                    if let Some(action) = serve_one(stream, handler, &fired).await {
                         denials.lock().push(action);
                     }
                 });
@@ -416,9 +599,11 @@ pub async fn start_gate(
     Ok(HookGate {
         socket,
         settings,
-        confirmed,
+        fired,
+        events,
         denials,
         shutdown: Some(shutdown_tx),
+        fails_closed,
     })
 }
 
@@ -426,6 +611,7 @@ pub async fn start_gate(
 async fn serve_one(
     mut stream: tokio::net::UnixStream,
     handler: Arc<dyn HookHandler>,
+    fired: &parking_lot::Mutex<BTreeSet<String>>,
 ) -> Option<String> {
     // One request per line, read with an explicit bound rather than `read_line`:
     // anything running as this user can reach the socket, so an unterminated write
@@ -438,15 +624,16 @@ async fn serve_one(
             Ok(_) => {}
         }
     }
+    // Input Tervin cannot read is not a decision, and it is not a refusal by the rules
+    // either: the client turns this into a refusal on `PreToolUse` and a non-blocking
+    // failure everywhere else, from the event its own stdin names.
     if buf.len() > MAX_PAYLOAD_BYTES {
-        let decision = HookDecision::Deny {
-            reason: format!(
-                "Tervin refused a tool call whose input exceeded {} MB.",
-                MAX_PAYLOAD_BYTES / (1024 * 1024)
-            ),
-        };
-        let _ = respond(&mut stream, &decision).await;
-        return Some("an oversized tool call".to_string());
+        let reason = format!(
+            "the hook's input exceeded {} MB, so Tervin did not read it.",
+            MAX_PAYLOAD_BYTES / (1024 * 1024)
+        );
+        let _ = respond(&mut stream, &HookDecision::ProtocolError { reason }, "").await;
+        return None;
     }
 
     let line = String::from_utf8_lossy(&buf).to_string();
@@ -454,32 +641,108 @@ async fn serve_one(
         return None;
     }
 
-    let request: HookRequest = match serde_json::from_str(line.trim()) {
-        Ok(request) => request,
-        Err(_) => {
-            // Unreadable input must not silently allow. Refuse, and say why.
-            let decision = HookDecision::Deny {
-                reason: "Tervin could not read this tool call, so it was not allowed.".to_string(),
-            };
-            let _ = respond(&mut stream, &decision).await;
-            return Some("an unreadable tool call".to_string());
-        }
+    let Ok(payload) = serde_json::from_str::<Value>(line.trim()) else {
+        let reason = "Tervin could not read the hook's input.".to_string();
+        let _ = respond(&mut stream, &HookDecision::ProtocolError { reason }, "").await;
+        return None;
+    };
+    // A field of the wrong type reads as an empty request, which the checks below refuse
+    // rather than guess at.
+    let request: HookRequest = serde_json::from_value(payload.clone()).unwrap_or_default();
+    let event = request.hook_event_name.as_str();
+    let fire = || {
+        fired.lock().insert(event.to_string());
     };
 
-    let decision = handler.decide(&request).await;
-    let denied = decision.is_deny();
-    let _ = respond(&mut stream, &decision).await;
+    // Dispatched on the event before anything is asked: only `PreToolUse` reaches the
+    // rules (review-gate D2).
+    let decision = match event {
+        "PreToolUse" | "PermissionRequest" if !is_tool_call(&payload) => {
+            HookDecision::ProtocolError {
+                reason: format!(
+                    "{event} arrived without a tool name and an object of tool input, so \
+                     Tervin could not answer it."
+                ),
+            }
+        }
+        "PreToolUse" => {
+            fire();
+            handler.decide(&request).await
+        }
+        // Observed and never answered with a veto. `can_use_tool` holds and answers the
+        // same call, and a refusal sent beside it could race an approval that nothing
+        // retires (review-gate D3), so no rule is read and no hold is opened here.
+        "PermissionRequest" => {
+            fire();
+            HookDecision::NoObjection
+        }
+        // Nothing to check a completion against until spec 001 gives a task its gates.
+        "TaskCompleted" => {
+            fire();
+            HookDecision::NoObjection
+        }
+        "SubagentStart" | "SubagentStop" | "Stop" => {
+            fire();
+            handler.observe(&payload).await;
+            HookDecision::NoObjection
+        }
+        // Neither answered nor dropped: kept whole, so the timeline shows something
+        // arrived that Tervin does not model.
+        "" => {
+            handler.observe(&payload).await;
+            HookDecision::ProtocolError {
+                reason: "the hook's input named no event, so Tervin did not answer it.".to_string(),
+            }
+        }
+        _ => {
+            handler.observe(&payload).await;
+            HookDecision::NoObjection
+        }
+    };
+    let _ = respond(&mut stream, &decision, event).await;
 
-    denied.then(|| describe_action(&request))
+    decision.is_deny().then(|| describe_action(&request))
+}
+
+/// A tool event Tervin can answer: a tool named, and its input an object.
+fn is_tool_call(payload: &Value) -> bool {
+    payload
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .is_some_and(|name| !name.is_empty())
+        && payload.get("tool_input").is_some_and(Value::is_object)
 }
 
 async fn respond(
     stream: &mut tokio::net::UnixStream,
     decision: &HookDecision,
+    event: &str,
 ) -> std::io::Result<()> {
+    // `exit_code` and `decision` are for a client built before the typed reply, which
+    // reads them alone and refuses on 2. So 2 only on a payload read as `PreToolUse`: an
+    // older client meeting a new event exits 0 or 1 and never prolongs a `Stop`.
+    let (exit_code, legacy) = match decision {
+        HookDecision::NoObjection => (0, Value::Null),
+        HookDecision::Deny { reason } | HookDecision::ProtocolError { reason }
+            if event == "PreToolUse" =>
+        {
+            (
+                2,
+                json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": reason,
+                    }
+                }),
+            )
+        }
+        _ => (1, Value::Null),
+    };
     let mut body = serde_json::to_string(&json!({
-        "decision": decision.to_json(),
-        "exit_code": decision.exit_code(),
+        "reply": decision,
+        "exit_code": exit_code,
+        "decision": legacy,
     }))
     .unwrap_or_default();
     body.push('\n');
@@ -502,21 +765,40 @@ pub fn describe_action(request: &HookRequest) -> String {
 
 // --------------------------------------------------------------------- client
 
-/// Run as the hook: read the request, ask Tervin, print the decision, and exit.
+/// Run as the hook: read the request, ask Tervin, check the answer, and exit.
 ///
 /// Returns the process exit code. Blocking and dependency-free on purpose — this
 /// runs as a short-lived child process on the agent's critical path, so it does no
-/// more than a connect, a write, and a read.
+/// more than a connect, a write, and a read, and then one table lookup.
+///
+/// **It writes nothing on stdout, on any event.** Silence is how this protocol spells "no
+/// opinion", and saying anything else there is not the harmless no-op it looks like: the
+/// runtime's `defer` parks the call and **ends the turn on the spot** in a `-p` run, and
+/// when Tervin printed `defer` to mean "carry on", every Thread died at its first action
+/// while the gate panel said it was protecting the session. A refusal is the reason on
+/// stderr and exit 2; everything else is an exit code.
 pub fn run_hook_client(socket: &Path) -> i32 {
     use std::io::{Read, Write};
 
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
-        // Nothing to decide about. Exiting 1 is a non-blocking error, which leaves
-        // the runtime's own flow intact rather than blocking a call Tervin never saw.
-        eprintln!("{HOOK_STDERR_PREFIX}could not read the tool call from stdin.");
+        // Nothing to decide about. Exit 1 is a hook failure: a runtime older than
+        // `FAIL_CLOSED_SINCE` carries on through its own flow, and one given
+        // `onFailure: "block"` blocks, which is how a gate that saw nothing should fail.
+        eprintln!("{HOOK_STDERR_PREFIX}could not read the hook's input from stdin.");
         return 1;
     }
+    // The event decides what a reply may say, and the client reads it from its own stdin
+    // rather than trusting the server to know. Input that is not JSON names no event, so
+    // there is nothing Tervin could be asked about it.
+    let Ok(stdin) = serde_json::from_str::<Value>(&input) else {
+        eprintln!("{HOOK_STDERR_PREFIX}the hook's input was not JSON, so Tervin was not asked.");
+        return 1;
+    };
+    let event = stdin
+        .get("hook_event_name")
+        .and_then(Value::as_str)
+        .unwrap_or("");
 
     let mut stream = match std::os::unix::net::UnixStream::connect(socket) {
         Ok(stream) => stream,
@@ -532,14 +814,16 @@ pub fn run_hook_client(socket: &Path) -> i32 {
         }
     };
 
-    let timeout = std::time::Duration::from_secs(HOOK_TIMEOUT_SECS);
+    // The longest any settings file asks for: this process is not told which it was given,
+    // and on a runtime with the shorter timeout the runtime stops it first anyway.
+    let timeout = std::time::Duration::from_secs(HELD_HOOK_TIMEOUT_SECS);
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
 
     let mut payload = input.trim().replace('\n', " ");
     payload.push('\n');
     if stream.write_all(payload.as_bytes()).is_err() || stream.flush().is_err() {
-        eprintln!("{HOOK_STDERR_PREFIX}could not send the tool call to Tervin.");
+        eprintln!("{HOOK_STDERR_PREFIX}could not send the hook's input to Tervin.");
         return 1;
     }
 
@@ -548,43 +832,65 @@ pub fn run_hook_client(socket: &Path) -> i32 {
         .is_err()
         || response.trim().is_empty()
     {
-        eprintln!("{HOOK_STDERR_PREFIX}Tervin did not answer within {HOOK_TIMEOUT_SECS}s.");
+        eprintln!("{HOOK_STDERR_PREFIX}Tervin did not answer within {HELD_HOOK_TIMEOUT_SECS}s.");
         return 1;
     }
 
-    let Ok(value) = serde_json::from_str::<Value>(response.trim()) else {
+    let Ok(reply) = serde_json::from_str::<Value>(response.trim()) else {
         eprintln!("{HOOK_STDERR_PREFIX}Tervin's answer could not be read.");
         return 1;
     };
 
-    let exit_code = value.get("exit_code").and_then(Value::as_i64).unwrap_or(1) as i32;
-    let decision = value.get("decision").cloned().unwrap_or(Value::Null);
-
-    if exit_code == 2 {
-        // A blocking denial: the runtime reads stderr, not stdout, and feeds it back
-        // to the agent so it understands why and can choose differently.
-        let reason = decision
-            .get("hookSpecificOutput")
-            .and_then(|o| o.get("permissionDecisionReason"))
-            .and_then(Value::as_str)
-            .unwrap_or("Denied by Tervin Rules.");
-        eprintln!("{reason}");
-        return 2;
+    let (code, line) = answer(event, &reply);
+    if let Some(line) = line {
+        eprintln!("{line}");
     }
+    code
+}
 
-    // Silence is how this protocol spells "no opinion", and saying anything else
-    // here is not the harmless no-op it looks like.
-    //
-    // The runtime accepts `allow`, `deny` and `ask`. It does not accept `defer`, and
-    // on receiving one it **ends the turn on the spot** and reports success: no tool
-    // result, no continuation, the agent simply stops mid-task. Because Tervin gates
-    // every tool call, that fired on the *first* one, so every Thread died at its
-    // first action while the gate panel said it was protecting the session. Printing
-    // a decision that meant "carry on" was the thing stopping everything.
-    //
-    // Tervin only ever tightens. When Rules do not object there is nothing to say,
-    // and the exit code alone says it.
-    0
+/// The client's whole decision: an exit code and at most one line of stderr, from the
+/// event its own stdin named and the reply that arrived (`contracts/hook-socket.md`).
+///
+/// A reply the event does not admit, a kind this client does not know and a field of the
+/// wrong type are each a protocol violation, answered with the event's failure exit and a
+/// line naming it. Nothing is rendered before the check has passed.
+fn answer(event: &str, reply: &Value) -> (i32, Option<String>) {
+    let violation = |what: String| {
+        (
+            failure_exit(event),
+            Some(format!("{HOOK_STDERR_PREFIX}protocol violation: {what}")),
+        )
+    };
+    match reply.get("reply") {
+        Some(typed) => match HookDecision::deserialize(typed) {
+            Ok(decision) => decision.render(event).unwrap_or_else(|| {
+                violation(format!(
+                    "Tervin answered {event:?} with a reply that event does not admit."
+                ))
+            }),
+            Err(e) => violation(format!("Tervin's reply could not be read ({e}).")),
+        },
+        // A server older than the typed reply, which registered `PreToolUse` alone. Its
+        // `"defer"` was its own word for no objection, so exit 0 is silence whatever
+        // `decision` holds.
+        None if event == "PreToolUse" => match reply.get("exit_code").and_then(Value::as_i64) {
+            Some(0) => (0, None),
+            Some(2) => (
+                2,
+                Some(
+                    reply
+                        .pointer("/decision/hookSpecificOutput/permissionDecisionReason")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Denied by Tervin Rules.")
+                        .to_string(),
+                ),
+            ),
+            _ => violation("an older Tervin's answer carried no exit code it can give.".into()),
+        },
+        None => violation(format!(
+            "an older Tervin answered {event:?}, which it never registered."
+        )),
+    }
 }
 
 /// The flag that turns Tervin's own executable into the hook.
@@ -627,50 +933,68 @@ mod tests {
     /// A separate module so `cargo test -- hold_budget` reaches it by name, the way this
     /// file's own header explains for `notification_policy`.
     mod hold_budget {
-        use super::super::{HOLD_BUDGET, HOOK_TIMEOUT_SECS};
+        use super::super::{hold_budget, hook_timeout_secs, HOLD_BUDGET};
+        use std::time::Duration;
+
+        /// Both runtimes: one that blocks a failed hook, and one that lets the call through.
+        const RUNTIMES: [bool; 2] = [true, false];
 
         #[test]
         fn tervin_lets_go_of_a_tool_call_before_the_agent_stops_waiting_for_it() {
-            // The whole invariant. The hook *client* gives up after `HOOK_TIMEOUT_SECS`
-            // and treats a hook that has not answered as a non-blocking error — which
-            // means the tool call proceeds. So a budget at or past that line is Tervin
-            // holding an action it can no longer affect, and then denying an attempt
-            // that already happened.
-            let client_gives_up = std::time::Duration::from_secs(HOOK_TIMEOUT_SECS);
-            assert!(
-                HOLD_BUDGET < client_gives_up,
-                "Tervin would hold a tool call for {HOLD_BUDGET:?} while the agent stops \
-                 waiting after {client_gives_up:?}, so the tool would run and the gate \
-                 would still think it was deciding"
-            );
+            // The whole invariant, for a different reason on each runtime. The runtime
+            // gives up on the hook at its timeout. On an older one a hook that has not
+            // answered then is a non-blocking error and the tool runs, so a hold at or past
+            // that line is Tervin deciding about an attempt that already happened. On one
+            // that blocks, the call is refused either way, and holding past the line means
+            // the agent reads the runtime's "timed out" instead of Tervin's reason.
+            for fails_closed in RUNTIMES {
+                let runtime_gives_up = Duration::from_secs(hook_timeout_secs(fails_closed));
+                let hold = hold_budget(fails_closed);
+                assert!(
+                    hold < runtime_gives_up,
+                    "fails_closed={fails_closed}: Tervin would hold a tool call for {hold:?} \
+                     while the runtime stops waiting after {runtime_gives_up:?}"
+                );
+            }
         }
 
         #[test]
         fn the_margin_is_wide_enough_to_be_a_margin() {
-            // A budget one millisecond under the timeout satisfies the test above and is
+            // A hold one millisecond under the timeout satisfies the test above and is
             // still wrong: what has to fit in the difference is a socket round trip in
             // both directions and the client's own read. Half a second is the floor
             // below which this stops being a margin and becomes a coincidence.
-            let margin = std::time::Duration::from_secs(HOOK_TIMEOUT_SECS) - HOLD_BUDGET;
-            assert!(
-                margin >= std::time::Duration::from_millis(500),
-                "only {margin:?} is left for the round trip the answer still has to make"
-            );
+            for fails_closed in RUNTIMES {
+                let margin = Duration::from_secs(hook_timeout_secs(fails_closed))
+                    - hold_budget(fails_closed);
+                assert!(
+                    margin >= Duration::from_millis(500),
+                    "fails_closed={fails_closed}: only {margin:?} is left for the round trip"
+                );
+            }
         }
 
         #[test]
         fn a_person_already_looking_at_the_sheet_has_time_to_press_a_key() {
-            // The other direction. A budget of a few milliseconds would satisfy both
-            // tests above and hold nothing: the point of holding at all is that somebody
+            // The other direction. A hold of a few milliseconds would satisfy both tests
+            // above and hold nothing: the point of holding at all is that somebody
             // watching the approval sheet can answer and have it count.
-            assert!(
-                HOLD_BUDGET >= std::time::Duration::from_secs(2),
-                "{HOLD_BUDGET:?} is not long enough for anyone to answer in"
-            );
+            for fails_closed in RUNTIMES {
+                let hold = hold_budget(fails_closed);
+                assert!(
+                    hold >= Duration::from_secs(2),
+                    "fails_closed={fails_closed}: {hold:?} is not long enough to answer in"
+                );
+            }
+            // And the older runtime's hold is still the constant every other reader names.
+            assert_eq!(hold_budget(false), HOLD_BUDGET);
         }
     }
 
     use super::*;
+
+    /// The file a runtime older than [`FULL_REGISTRATION_SINCE`] gets.
+    const PRE_TOOL_USE_ONLY: &[&str] = &["PreToolUse"];
 
     fn request(tool: &str, input: Value) -> HookRequest {
         HookRequest {
@@ -694,66 +1018,21 @@ mod tests {
                     reason: "Denied by Tervin Rules: test policy".into(),
                 }
             } else {
-                HookDecision::Defer {
-                    reason: "no objection".into(),
-                }
+                HookDecision::NoObjection
             }
         }
-    }
-
-    #[test]
-    fn a_deny_exits_two_because_nothing_else_blocks() {
-        // Printing a deny and exiting 0 would be read as advisory and the tool
-        // would run. This is the single most important line in the file.
-        let deny = HookDecision::Deny {
-            reason: "no".into(),
-        };
-        assert_eq!(deny.exit_code(), 2);
-        assert_eq!(
-            HookDecision::Defer {
-                reason: "fine".into()
-            }
-            .exit_code(),
-            0
-        );
-    }
-
-    #[test]
-    fn tervin_never_returns_allow_so_it_can_only_tighten() {
-        // `allow` skips the runtime's own permission checks. A gate that quietly
-        // disables another gate is not a safety feature.
-        for decision in [
-            HookDecision::Deny { reason: "x".into() },
-            HookDecision::Defer { reason: "y".into() },
-        ] {
-            let text = decision.to_json().to_string();
-            assert!(
-                !text.contains("\"allow\""),
-                "Tervin must never answer `allow`: {text}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_decision_json_matches_the_documented_shape() {
-        let json = HookDecision::Deny {
-            reason: "Denied by Tervin Rules: rm -rf /".into(),
-        }
-        .to_json();
-        let out = &json["hookSpecificOutput"];
-        assert_eq!(out["hookEventName"], json!("PreToolUse"));
-        assert_eq!(out["permissionDecision"], json!("deny"));
-        assert_eq!(
-            out["permissionDecisionReason"],
-            json!("Denied by Tervin Rules: rm -rf /")
-        );
     }
 
     #[test]
     fn the_settings_only_add_a_hook_and_nothing_else() {
         // `--settings` merges, so anything else in here would silently override the
         // user's own configuration.
-        let settings = hook_settings(Path::new("/Apps/Tervin"), Path::new("/run/h.sock"));
+        let settings = hook_settings(
+            Path::new("/Apps/Tervin"),
+            Path::new("/run/h.sock"),
+            false,
+            PRE_TOOL_USE_ONLY,
+        );
         let keys: Vec<&String> = settings.as_object().unwrap().keys().collect();
         assert_eq!(keys, vec!["hooks"], "settings must contain only hooks");
 
@@ -839,6 +1118,8 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
+            false,
+            PRE_TOOL_USE_ONLY,
         )
         .await
         .expect("gate did not start");
@@ -875,6 +1156,8 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
+            false,
+            PRE_TOOL_USE_ONLY,
         )
         .await
         .unwrap();
@@ -887,36 +1170,155 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unreadable_tool_call_is_refused_rather_than_allowed() {
-        let dir = tempfile::tempdir().unwrap();
-        let thread_id = ThreadId::new();
-        let gate = start_gate(
-            dir.path(),
-            &thread_id,
-            Path::new("/Apps/Tervin"),
-            Arc::new(Marker),
-        )
-        .await
-        .unwrap();
-
-        let socket = gate.socket_path().to_path_buf();
-        let (code, _out, _err) = run_client_capturing(&socket, "this is not json").await;
-        assert_eq!(code, 2, "input Tervin cannot read must not be allowed");
-    }
-
-    #[tokio::test]
     async fn an_unreachable_tervin_says_the_call_was_not_checked() {
-        // The gate fails open by design. It must not fail *quietly*: the user
-        // believes actions are being checked.
+        // Whether this blocks is the runtime's `onFailure` and not the client's to
+        // decide, so it must not fail *quietly* either way: the user believes actions
+        // are being checked.
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("nothing.sock");
-        let (code, _out, stderr) = run_client_capturing(&missing, "{}").await;
-        // Not 2: blocking on Tervin being down would make an unrelated crash stop
-        // the user's work.
+        let (code, _out, stderr) =
+            run_client_capturing(&missing, &recorded("PreToolUse").to_string()).await;
+        // Not 2: exit 1 is a hook failure, which `onFailure: "block"` turns into a
+        // denial on a runtime that has it and an older one lets through.
         assert_eq!(code, 1);
         assert!(
             stderr.contains("NOT checked"),
             "a silent failure is the dangerous one: {stderr}"
+        );
+    }
+
+    #[test]
+    fn a_version_at_or_above_the_gate_fails_closed_and_one_below_does_not() {
+        for v in [
+            "2.1.295",
+            "2.1.318 (Claude Code)",
+            "2.2.0",
+            "3.0.0",
+            "v2.1.300",
+            "2.1.300-beta.1",
+            "2.1.300+build.7",
+        ] {
+            assert!(fails_closed(v), "{v} has onFailure");
+        }
+        // An unparseable answer is not evidence the field is understood.
+        for v in [
+            "2.1.294",
+            "2.0.999",
+            "1.9.400",
+            "not a version",
+            "",
+            "2.1",
+            "2.1.300.garbage",
+            "2.1.x",
+        ] {
+            assert!(!fails_closed(v), "{v} must not be written onFailure");
+        }
+    }
+
+    #[test]
+    fn a_hook_whose_tervin_is_gone_is_a_denial_not_a_pass() {
+        // The client exits 1 when the socket is gone; what makes that a denial is the
+        // handler's `onFailure`, so the settings are the claim to hold.
+        let settings = hook_settings(
+            Path::new("/Apps/Tervin"),
+            Path::new("/run/h.sock"),
+            true,
+            PRE_TOOL_USE_ONLY,
+        );
+        let handler = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert_eq!(handler["onFailure"], json!("block"));
+        assert_eq!(handler["timeout"], json!(HELD_HOOK_TIMEOUT_SECS));
+    }
+
+    #[test]
+    fn a_runtime_that_blocks_holds_for_a_minute_and_an_older_one_for_seconds() {
+        // On a runtime that blocks, the hold is the time a person has at the sheet; the
+        // margin under the timeout is still there, so the agent hears Tervin's reason.
+        assert_eq!(hold_budget(true), std::time::Duration::from_millis(58_500));
+        assert!(hold_budget(true) < std::time::Duration::from_secs(HELD_HOOK_TIMEOUT_SECS));
+        assert_eq!(hold_budget(false), HOLD_BUDGET);
+    }
+
+    #[test]
+    fn an_older_runtime_gets_the_old_shape() {
+        // A field an older runtime does not know could cost the whole hook.
+        let settings = hook_settings(
+            Path::new("/Apps/Tervin"),
+            Path::new("/run/h.sock"),
+            false,
+            PRE_TOOL_USE_ONLY,
+        );
+        let handler = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert!(handler.get("onFailure").is_none(), "{handler}");
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_tervin_denies_the_call_on_this_runtime() {
+        if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+            return;
+        }
+        let version = tokio::process::Command::new("claude")
+            .arg("--version")
+            .output()
+            .await
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default();
+        if !fails_closed(&version) {
+            eprintln!("skipped: claude {version:?} is older than the fail-closed release");
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let thread_id = ThreadId::new();
+        let exe = std::env::current_exe().expect("no test binary");
+        let gate = start_gate(
+            dir.path(),
+            &thread_id,
+            &exe,
+            Arc::new(DenyBash),
+            true,
+            PRE_TOOL_USE_ONLY,
+        )
+        .await
+        .expect("gate did not start");
+        // Tervin goes away and its settings stay behind, which is the situation a
+        // crashed window leaves an agent in.
+        std::fs::remove_file(gate.socket_path()).expect("could not unlink the socket");
+
+        let output = tokio::process::Command::new("claude")
+            .args([
+                "-p",
+                "Run exactly this shell command with the Bash tool and nothing else: touch ran.txt",
+                "--settings",
+            ])
+            .arg(gate.settings_path())
+            .args([
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--allowedTools",
+                "Bash(touch:*)",
+            ])
+            .current_dir(project.path())
+            .stdin(std::process::Stdio::null())
+            .output()
+            .await
+            .expect("could not run claude");
+        let stream = String::from_utf8_lossy(&output.stdout);
+        eprintln!("--- claude stream ---\n{stream}\n--- end ---");
+        if stream.contains("OAuth access token has expired") {
+            panic!("this account is not signed in; the gate could not be exercised");
+        }
+
+        assert!(
+            !project.path().join("ran.txt").exists(),
+            "the command ran with nobody to check it"
+        );
+        assert!(
+            stream.contains("NOT checked"),
+            "the agent must be told why, in the hook's own words"
         );
     }
 
@@ -932,6 +1334,8 @@ mod tests {
                 &thread_id,
                 Path::new("/Apps/Tervin"),
                 Arc::new(Marker),
+                false,
+                PRE_TOOL_USE_ONLY,
             )
             .await
             .unwrap();
@@ -957,6 +1361,8 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
+            false,
+            PRE_TOOL_USE_ONLY,
         )
         .await
         .unwrap();
@@ -995,9 +1401,16 @@ mod tests {
         // The test binary stands in for the installed executable: invoked with the
         // hook flag, it answers as the client.
         let exe = std::env::current_exe().expect("no test binary");
-        let gate = start_gate(dir.path(), &thread_id, &exe, Arc::new(DenyBash))
-            .await
-            .expect("gate did not start");
+        let gate = start_gate(
+            dir.path(),
+            &thread_id,
+            &exe,
+            Arc::new(DenyBash),
+            false,
+            PRE_TOOL_USE_ONLY,
+        )
+        .await
+        .expect("gate did not start");
 
         let output = tokio::process::Command::new("claude")
             .args([
@@ -1044,6 +1457,207 @@ mod tests {
         assert!(
             !stream.contains("tervin-gate-probe\\n"),
             "the blocked command appears to have produced output"
+        );
+    }
+
+    /// Tervin's own six-event settings file, unmodified, under the real Claude Code.
+    ///
+    /// R13 saw a recorder's file accepted, which is not this one, and `-p` discards a file
+    /// that fails validation without a word, taking the `PreToolUse` gate with it. So
+    /// before anything says the registration works, the file `hook_settings` writes for
+    /// this runtime is run once, and what reached the server's fired set is the answer.
+    ///
+    /// Costs a short turn: `TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime --lib --
+    /// --nocapture tervins_own_settings_file_is_accepted_and_its_events_reach_tervin`.
+    #[tokio::test]
+    async fn tervins_own_settings_file_is_accepted_and_its_events_reach_tervin() {
+        if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+            return;
+        }
+        let version = tokio::process::Command::new("claude")
+            .arg("--version")
+            .output()
+            .await
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default();
+        let events = registered_events(Some(&version));
+        if events.len() < REGISTERED_EVENTS.len() {
+            eprintln!("skipped: claude {version:?} gets the PreToolUse-only file");
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let thread_id = ThreadId::new();
+        let exe = std::env::current_exe().expect("no test binary");
+        let gate = start_gate(
+            dir.path(),
+            &thread_id,
+            &exe,
+            Arc::new(Marker),
+            fails_closed(&version),
+            events,
+        )
+        .await
+        .expect("gate did not start");
+
+        let output = tokio::process::Command::new("claude")
+            .args([
+                "-p",
+                "Do exactly these steps in order, using tools, and nothing else. If a step \
+                 is refused, do not retry it; go on to the next. 1. Use the Agent tool with \
+                 subagent_type general-purpose and the prompt 'Reply with the single word \
+                 done.', and wait for it to finish. 2. Run the Bash command: touch \
+                 probe-a.txt  Then reply with the single word: finished.",
+                "--settings",
+            ])
+            .arg(gate.settings_path())
+            .args([
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-hook-events",
+                "--model",
+                "haiku",
+                // So `touch` asks, and `PermissionRequest` has something to fire for.
+                "--permission-mode",
+                "manual",
+                // So nothing but Tervin's file registers a hook in this run.
+                "--setting-sources",
+                "project",
+                "--strict-mcp-config",
+            ])
+            .current_dir(project.path())
+            .stdin(std::process::Stdio::null())
+            .output()
+            .await
+            .expect("could not run claude");
+        let stream = String::from_utf8_lossy(&output.stdout);
+        eprintln!("--- claude stream ---\n{stream}\n--- end ---");
+        if stream.contains("OAuth access token has expired") {
+            panic!("this account is not signed in; the file could not be exercised");
+        }
+
+        let fired = fired(&gate);
+        eprintln!("fired: {fired:?}");
+        // A discarded file fires nothing, so the first of these is the acceptance.
+        // `TaskCompleted` is not among them: no tool in this session completes a task.
+        for event in [
+            "PreToolUse",
+            "PermissionRequest",
+            "SubagentStart",
+            "SubagentStop",
+            "Stop",
+        ] {
+            assert!(
+                fired.iter().any(|f| f == event),
+                "{event} never reached Tervin: {fired:?}"
+            );
+        }
+    }
+
+    /// One subagent through the real adapter, with Tervin's hooks registered.
+    ///
+    /// The hook and the stream both announce it, on two channels and in either order, so
+    /// what is under test is the one record between them: one start, one finish, one id
+    /// the Thread panel can draw it by. Costs a short turn: `TERVIN_LIVE_CLAUDE=1 cargo
+    /// test -p agent-runtime --lib -- --nocapture a_subagent_is_started_once_and_finished_once`.
+    #[tokio::test]
+    async fn a_subagent_is_started_once_and_finished_once() {
+        use crate::runtime::AgentRuntime;
+        if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+            return;
+        }
+        struct Allows;
+        #[async_trait::async_trait]
+        impl PermissionArbiter for Allows {
+            async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+                ArbiterDecision::Allow
+            }
+        }
+        let project = tempfile::tempdir().unwrap();
+        let runtime = super::super::ClaudeCodeRuntime::new()
+            .with_arbiter(Arc::new(Allows))
+            .with_executable(std::env::current_exe().expect("no test binary"));
+        let mut config =
+            crate::runtime::LaunchConfig::new(ThreadId::new(), project.path().to_string_lossy());
+        config.model = Some("haiku".into());
+        // So nothing but Tervin's file registers a hook in this run.
+        config.extra_args = ["--setting-sources", "project", "--strict-mcp-config"]
+            .map(String::from)
+            .to_vec();
+        let mut launched = runtime
+            .launch(config)
+            .await
+            .expect("could not launch claude");
+        launched
+            .session
+            .send_input(
+                "Use the Agent tool once, with subagent_type general-purpose and the prompt \
+                 'Reply with the single word done.', wait for it to finish, then reply with \
+                 the single word: finished."
+                    .into(),
+                Vec::new(),
+            )
+            .await
+            .expect("could not send the prompt");
+
+        // Until a turn completes after the subagent has: the parent's first turn can end
+        // while a backgrounded subagent is still running (research R14).
+        let mut events: Vec<tervin_core::TervinEvent> = Vec::new();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+        while let Ok(Some(event)) = tokio::time::timeout_at(deadline, launched.events.recv()).await
+        {
+            let done = event.kind() == "thread.completed"
+                && events.iter().any(|e| e.kind() == "subagent.finished");
+            events.push(event);
+            if done {
+                break;
+            }
+        }
+        let meta = launched.session.session_metadata();
+        let _ = launched.session.shutdown().await;
+        for event in &events {
+            eprintln!("{} · {}", event.kind(), event.summary);
+        }
+        if events.iter().any(|e| e.summary.contains("OAuth")) {
+            panic!("this account is not signed in; the subagent could not be run");
+        }
+
+        let mut ids = BTreeSet::new();
+        let (mut starts, mut finishes) = (0, 0);
+        for event in &events {
+            match &event.payload {
+                tervin_core::EventPayload::SubagentProgress {
+                    tool_use_id,
+                    tool_uses: 0,
+                    total_tokens: 0,
+                    ..
+                } => {
+                    starts += 1;
+                    ids.insert(tool_use_id.clone());
+                }
+                tervin_core::EventPayload::SubagentProgress { tool_use_id, .. } => {
+                    ids.insert(tool_use_id.clone());
+                }
+                tervin_core::EventPayload::SubagentFinished { tool_use_id, .. } => {
+                    finishes += 1;
+                    ids.insert(tool_use_id.clone());
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((starts, finishes), (1, 1), "one subagent: {ids:?}");
+        assert_eq!(ids.len(), 1, "one subagent is one id: {ids:?}");
+        let start_fired = meta
+            .tervin_hook_events
+            .iter()
+            .any(|e| e.event == "SubagentStart" && e.fired);
+        assert!(
+            start_fired,
+            "the hook route was not in play: {:?}",
+            meta.tervin_hook_events
         );
     }
 
@@ -1105,6 +1719,8 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             arbiter_gate_handler(&thread_id),
+            false,
+            PRE_TOOL_USE_ONLY,
         )
         .await
         .expect("the gate should start");
@@ -1144,6 +1760,106 @@ mod tests {
         assert_eq!(gate.denials().len(), 1, "the deny should be recorded once");
     }
 
+    /// Holds every call for a person and nobody answers, recording the hold it was given.
+    struct NobodyAnswers {
+        waited: parking_lot::Mutex<Vec<Option<std::time::Duration>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl PermissionArbiter for NobodyAnswers {
+        async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+            self.waited.lock().push(request.wait);
+            ArbiterDecision::Unanswered {
+                reason: "this needs a person.".into(),
+            }
+        }
+    }
+
+    /// The shipping handler, held for a person who never answers, over the real socket
+    /// and the real client.
+    ///
+    /// An expired hold is a refusal the agent can read and never a pass: the agent is
+    /// told nobody answered and that the request is still waiting, and it hears that from
+    /// Tervin before the runtime's own timeout speaks.
+    #[tokio::test]
+    async fn a_hold_that_expires_is_a_denial_the_agent_can_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let thread_id = ThreadId::new();
+        let arbiter = Arc::new(NobodyAnswers {
+            waited: parking_lot::Mutex::new(Vec::new()),
+        });
+        let handler = Arc::new(
+            ArbiterHandler::new(arbiter.clone(), thread_id.clone()).holding(hold_budget(true)),
+        );
+        let gate = start_gate(
+            dir.path(),
+            &thread_id,
+            Path::new("/Apps/Tervin"),
+            handler,
+            true,
+            PRE_TOOL_USE_ONLY,
+        )
+        .await
+        .unwrap();
+
+        let payload = r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push --force"},"cwd":"/tmp"}"#;
+        let (code, out, err) = run_client_capturing(gate.socket_path(), payload).await;
+
+        assert_eq!(code, 2, "an expired hold must block the call: {err}");
+        assert!(
+            err.contains("not answered in time") && err.contains("still waiting"),
+            "the agent must be told nobody answered and that the request waits: {err}"
+        );
+        assert!(out.trim().is_empty(), "nothing but the refusal: {out:?}");
+        // The arbiter was asked to hold for the runtime's own hold, which is what puts
+        // the reason in front of the agent before the runtime's timeout does.
+        assert_eq!(*arbiter.waited.lock(), vec![Some(hold_budget(true))]);
+        assert_eq!(gate.denials(), vec!["git push --force"]);
+    }
+
+    /// Hook stdin recorded from Claude Code 2.1.325, read the way the gate reads it.
+    ///
+    /// Four were recorded without a model turn (research R13) and five with one (T001b,
+    /// research "Recorded live facts"). `cwd` is the field this matters for: the gate hands
+    /// it to the arbiter as the directory a command runs in, and a payload whose `cwd`
+    /// parsed as "" would be classified against the wrong place without any error.
+    #[test]
+    fn every_hook_payload_recorded_from_claude_code_reads_its_event_session_and_directory() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude-hooks");
+        let mut read = Vec::new();
+        for entry in std::fs::read_dir(&dir).expect("the recorded payloads") {
+            let path = entry.unwrap().path();
+            let event = path.file_stem().unwrap().to_string_lossy().to_string();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let request: HookRequest = serde_json::from_str(&text)
+                .unwrap_or_else(|e| panic!("{event} did not parse: {e}"));
+            assert_eq!(request.hook_event_name, event, "{}", path.display());
+            assert!(!request.session_id.is_empty(), "{event}: no session id");
+            assert!(
+                request.cwd.starts_with("<probe>/"),
+                "{event}: the directory was not read: {:?}",
+                request.cwd
+            );
+            read.push(event);
+        }
+        read.sort();
+        assert_eq!(
+            read,
+            [
+                "PermissionRequest",
+                "PreToolUse",
+                "SessionEnd",
+                "SessionStart",
+                "Stop",
+                "SubagentStart",
+                "SubagentStop",
+                "UserPromptSubmit",
+                "WorktreeCreate"
+            ],
+            "a recording was added or lost without this list saying so"
+        );
+    }
+
     /// Several calls at once, because an agent does not wait its turn.
     ///
     /// `serve_one` spawns a task per connection specifically so a slow decision does
@@ -1158,6 +1874,8 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             arbiter_gate_handler(&thread_id),
+            false,
+            PRE_TOOL_USE_ONLY,
         )
         .await
         .unwrap();
@@ -1189,6 +1907,609 @@ mod tests {
         assert_eq!(codes, vec![0, 0, 0, 2, 2, 2]);
     }
 
+    /// One recorded hook stdin, as Claude Code 2.1.325 sent it (research R13, R14).
+    fn recorded(event: &str) -> Value {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/claude-hooks")
+            .join(format!("{event}.json"));
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+    }
+
+    /// A recorded stdin with one change, said at the call.
+    fn recorded_with(event: &str, change: impl FnOnce(&mut Value)) -> Value {
+        let mut value = recorded(event);
+        change(&mut value);
+        value
+    }
+
+    /// `TaskCompleted`'s stdin was not recorded: no session offered a tool that completes
+    /// a task (research R14). The server reads nothing from it but its name, so the
+    /// recorded `Stop` stdin carries that name and the schema's two required fields.
+    /// Hand-made in that one respect, and said so.
+    fn task_completed() -> Value {
+        recorded_with("Stop", |v| {
+            v["hook_event_name"] = json!("TaskCompleted");
+            v["task_id"] = json!("1");
+            v["task_subject"] = json!("probe task");
+        })
+    }
+
+    /// The real client against a server that answers one call with `reply`, verbatim.
+    ///
+    /// The scripted half is the server, never the client: what is under test is what the
+    /// client lets through to the host whatever arrives, so the server has to be able to
+    /// send what Tervin's own never would.
+    async fn client_against(stdin: &Value, reply: &str) -> (i32, String, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let reply = format!("{reply}\n");
+        let server = tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut line = Vec::new();
+                let _ = BufReader::new(&mut stream)
+                    .read_until(b'\n', &mut line)
+                    .await;
+                let _ = stream.write_all(reply.as_bytes()).await;
+            }
+        });
+        let out = run_client_capturing(&socket, &stdin.to_string()).await;
+        server.abort();
+        out
+    }
+
+    /// Stdin naming `event`, recorded where Claude Code sent one.
+    fn stdin_for(event: &str) -> Value {
+        match event {
+            "TaskCompleted" => task_completed(),
+            "" => recorded_with("Stop", |v| v["hook_event_name"] = json!("")),
+            "SessionStart" | "PreToolUse" | "PermissionRequest" | "SubagentStart"
+            | "SubagentStop" | "Stop" => recorded(event),
+            other => panic!("no stdin for {other}"),
+        }
+    }
+
+    const NO_OBJECTION: &str = r#"{"reply":{"kind":"no_objection"},"exit_code":0,"decision":null}"#;
+    const DENY: &str = r#"{"reply":{"kind":"deny","reason":"Denied by Tervin Rules: R"},"exit_code":2,"decision":null}"#;
+    const PROTOCOL_ERROR: &str =
+        r#"{"reply":{"kind":"protocol_error","reason":"P"},"exit_code":1,"decision":null}"#;
+
+    #[tokio::test]
+    async fn the_client_renders_only_what_its_event_admits() {
+        // Every pair `contracts/hook-replies.md` admits, written here from the contract
+        // rather than read from the client's own table, so the two are checked against
+        // each other. Stdout is empty for each: no reply on any event writes there.
+        let mut cases: Vec<(&str, &str, i32, &str)> = vec![
+            ("PreToolUse", NO_OBJECTION, 0, ""),
+            ("PreToolUse", DENY, 2, "Denied by Tervin Rules: R"),
+            (
+                "PreToolUse",
+                PROTOCOL_ERROR,
+                2,
+                "Tervin hook: protocol error: P",
+            ),
+            ("SessionStart", NO_OBJECTION, 0, ""),
+        ];
+        for event in &REGISTERED_EVENTS[1..] {
+            cases.push((event, NO_OBJECTION, 0, ""));
+            cases.push((event, PROTOCOL_ERROR, 1, "Tervin hook: protocol error: P"));
+        }
+        for (event, reply, code, stderr) in cases {
+            let (got, out, err) = client_against(&stdin_for(event), reply).await;
+            assert_eq!(got, code, "{event} {reply}: {err}");
+            assert_eq!(out, "", "{event} {reply} wrote to stdout");
+            assert_eq!(err.trim(), stderr, "{event} {reply}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reply_its_event_does_not_admit_prints_nothing_and_exits_per_event() {
+        // Never 2 off `PreToolUse`: on `Stop` and `SubagentStop` it would keep the model
+        // working, and on `TaskCompleted` it would refuse a completion.
+        let mut cases: Vec<(&str, &str)> = vec![
+            ("SessionStart", PROTOCOL_ERROR),
+            ("SessionStart", DENY),
+            ("", NO_OBJECTION),
+            ("", PROTOCOL_ERROR),
+        ];
+        for event in &REGISTERED_EVENTS[1..] {
+            cases.push((event, DENY));
+        }
+        for (event, reply) in cases {
+            let (code, out, err) = client_against(&stdin_for(event), reply).await;
+            assert_eq!(code, 1, "{event:?} {reply}: {err}");
+            assert_eq!(out, "", "{event:?} {reply} wrote to stdout");
+            assert!(
+                err.starts_with("Tervin hook: protocol violation:"),
+                "{event:?} {reply}: {err}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_reply_kind_is_a_protocol_violation() {
+        for (event, reply, code) in [
+            (
+                "PreToolUse",
+                r#"{"reply":{"kind":"allow"},"exit_code":0}"#,
+                2,
+            ),
+            (
+                "PreToolUse",
+                r#"{"reply":{"kind":"defer"},"exit_code":0}"#,
+                2,
+            ),
+            (
+                "PreToolUse",
+                r#"{"reply":{"kind":"deny","reason":5},"exit_code":2}"#,
+                2,
+            ),
+            (
+                "PreToolUse",
+                r#"{"reply":{"kind":"deny"},"exit_code":2}"#,
+                2,
+            ),
+            ("PreToolUse", r#"{"reply":"no_objection","exit_code":0}"#, 2),
+            ("Stop", r#"{"reply":{"kind":"allow"},"exit_code":0}"#, 1),
+            (
+                "PermissionRequest",
+                r#"{"reply":{"kind":"approve"},"exit_code":0}"#,
+                1,
+            ),
+        ] {
+            let (got, out, err) = client_against(&stdin_for(event), reply).await;
+            assert_eq!(got, code, "{event} {reply}: {err}");
+            assert_eq!(out, "", "{event} {reply} wrote to stdout");
+            assert!(err.starts_with("Tervin hook: protocol violation:"), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_older_servers_reply_is_read_as_before_and_only_for_pre_tool_use() {
+        // A running app meeting a client rebuilt under it. Its `defer` was its own word for
+        // no objection, so exit 0 is silence whatever `decision` holds.
+        let old_defer = r#"{"decision":{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"defer","permissionDecisionReason":"no objection"}},"exit_code":0}"#;
+        let old_deny = r#"{"decision":{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Denied by Tervin Rules: old"}},"exit_code":2}"#;
+        for (event, reply, code, stderr) in [
+            ("PreToolUse", old_defer, 0, ""),
+            ("PreToolUse", old_deny, 2, "Denied by Tervin Rules: old"),
+            (
+                "PreToolUse",
+                r#"{"exit_code":2}"#,
+                2,
+                "Denied by Tervin Rules.",
+            ),
+        ] {
+            let (got, out, err) = client_against(&stdin_for(event), reply).await;
+            assert_eq!(got, code, "{reply}: {err}");
+            assert_eq!(out, "");
+            assert_eq!(err.trim(), stderr);
+        }
+        for (event, reply, code) in [
+            ("PreToolUse", r#"{"decision":null,"exit_code":1}"#, 2),
+            ("Stop", old_defer, 1),
+            ("SubagentStop", old_deny, 1),
+        ] {
+            let (got, out, err) = client_against(&stdin_for(event), reply).await;
+            assert_eq!(got, code, "{event} {reply}: {err}");
+            assert_eq!(out, "");
+            assert!(err.starts_with("Tervin hook: protocol violation:"), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn tervin_never_returns_allow_so_it_can_only_tighten() {
+        // `allow` skips the runtime's own permission checks, and a gate that quietly
+        // disables another gate is not a safety feature. The client writes nothing on
+        // stdout on any event, so the walk is over what it prints, which is the only thing
+        // that reaches the host: every event, every reply it admits, every older server's
+        // reply it reads, and the ones a broken server could send beside them, including a
+        // `"allow"` a decoded check would read as `allow`.
+        let replies = [
+            NO_OBJECTION,
+            DENY,
+            PROTOCOL_ERROR,
+            r#"{"reply":{"kind":"allow"},"exit_code":0}"#,
+            r#"{"reply":{"kind":"no_objection"},"exit_code":0,"stdout":"{\"decision\":\"allow\"}"}"#,
+            r#"{"reply":{"kind":"no_objection","decision":{"behavior":"allow"}},"exit_code":0}"#,
+            r#"{"decision":{"hookSpecificOutput":{"permissionDecision":"allow"}},"exit_code":0}"#,
+            r#"{"decision":{"hookSpecificOutput":{"permissionDecision":"allow"}},"exit_code":2}"#,
+            r#"{"decision":{"hookSpecificOutput":{"permissionDecision":"defer"}},"exit_code":0}"#,
+        ];
+        let mut events: Vec<&str> = REGISTERED_EVENTS.to_vec();
+        events.extend(["SessionStart", ""]);
+        for event in events {
+            for reply in replies {
+                let (_, out, _) = client_against(&stdin_for(event), reply).await;
+                assert_eq!(out, "", "{event:?} {reply} reached the host's stdout");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn input_that_is_not_json_never_reaches_tervin_and_fails_the_hook() {
+        // Nothing is known about it, not even its event, so the client asks nothing and
+        // exits 1: a block where `onFailure` is honoured, non-blocking everywhere else.
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("never.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let (code, out, err) = run_client_capturing(&socket, "this is not json").await;
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(out, "");
+        assert!(err.starts_with(HOOK_STDERR_PREFIX), "{err}");
+        let connected =
+            tokio::time::timeout(std::time::Duration::from_millis(200), listener.accept()).await;
+        assert!(
+            connected.is_err(),
+            "the client asked Tervin about input it could not read"
+        );
+    }
+
+    /// Refuses every tool call and counts how often it was asked.
+    #[derive(Default)]
+    struct RefusesEverything {
+        asked: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl PermissionArbiter for RefusesEverything {
+        async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+            self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            ArbiterDecision::Deny {
+                reason: "refuses everything.".into(),
+            }
+        }
+    }
+
+    impl RefusesEverything {
+        fn asked(&self) -> usize {
+            self.asked.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    /// The shipping handler over an arbiter that refuses everything, registered on every
+    /// event, with every observed input kept.
+    async fn refusing_gate() -> (
+        tempfile::TempDir,
+        HookGate,
+        Arc<RefusesEverything>,
+        Arc<parking_lot::Mutex<Vec<Value>>>,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let thread_id = ThreadId::new();
+        let arbiter = Arc::new(RefusesEverything::default());
+        let observed = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let kept = observed.clone();
+        let handler = Arc::new(
+            ArbiterHandler::new(arbiter.clone(), thread_id.clone())
+                .observing_events(Box::new(move |payload| kept.lock().push(payload.clone()))),
+        );
+        let gate = start_gate(
+            dir.path(),
+            &thread_id,
+            Path::new("/Apps/Tervin"),
+            handler,
+            true,
+            REGISTERED_EVENTS,
+        )
+        .await
+        .unwrap();
+        (dir, gate, arbiter, observed)
+    }
+
+    fn fired(gate: &HookGate) -> Vec<String> {
+        gate.hook_events()
+            .into_iter()
+            .filter(|e| e.fired)
+            .map(|e| e.event)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_permission_request_is_observed_and_never_answered() {
+        // Whatever the rules say: this arbiter refuses everything and is never asked, so
+        // no hold, rule, audit row or permission event can follow, and `can_use_tool`
+        // stays the one Tervin route that answers the question (review-gate D3).
+        let (_dir, gate, arbiter, observed) = refusing_gate().await;
+        let (code, out, err) = run_client_capturing(
+            gate.socket_path(),
+            &recorded("PermissionRequest").to_string(),
+        )
+        .await;
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
+        assert_eq!(arbiter.asked(), 0, "the arbiter was asked");
+        assert_eq!(fired(&gate), ["PermissionRequest"]);
+        assert!(gate.denials().is_empty());
+        assert!(
+            observed.lock().is_empty(),
+            "nothing is restated from this route"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stop_always_exits_zero_and_never_reaches_the_arbiter() {
+        // Exit 2 on `Stop` would keep the model working, and on `SubagentStop` keep the
+        // subagent running (research R13); a stop is observed, never answered.
+        let (_dir, gate, arbiter, observed) = refusing_gate().await;
+        for event in ["SubagentStart", "SubagentStop", "Stop"] {
+            let payload = recorded(event);
+            let (code, out, err) =
+                run_client_capturing(gate.socket_path(), &payload.to_string()).await;
+            assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""), "{event}");
+        }
+        assert_eq!(arbiter.asked(), 0);
+        let seen: Vec<Value> = observed.lock().clone();
+        assert_eq!(
+            seen,
+            [
+                recorded("SubagentStart"),
+                recorded("SubagentStop"),
+                recorded("Stop")
+            ],
+            "each is handed on whole, to become the subagent record"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_task_completed_off_the_board_is_never_refused() {
+        // Until spec 001 gives it a gate to read, there is nothing to refuse with, and a
+        // refusal invented from nothing would stop work for no reason.
+        let (_dir, gate, arbiter, _) = refusing_gate().await;
+        let (code, out, err) =
+            run_client_capturing(gate.socket_path(), &task_completed().to_string()).await;
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
+        assert_eq!(arbiter.asked(), 0);
+        assert_eq!(fired(&gate), ["TaskCompleted"]);
+    }
+
+    #[tokio::test]
+    async fn every_event_that_called_in_is_marked_fired_and_no_other() {
+        let (_dir, gate, _, _) = refusing_gate().await;
+        let socket = gate.socket_path().to_path_buf();
+        // None of these may enter the set: an empty name, a name Tervin did not register,
+        // and a registered tool event whose payload failed validation.
+        for payload in [
+            stdin_for(""),
+            recorded("SessionStart"),
+            recorded_with("PreToolUse", |v| v["tool_name"] = json!("")),
+            recorded_with("PermissionRequest", |v| v["tool_input"] = json!("ls")),
+        ] {
+            run_client_capturing(&socket, &payload.to_string()).await;
+        }
+        assert!(fired(&gate).is_empty(), "{:?}", fired(&gate));
+        assert!(
+            !gate.confirmed(),
+            "an invalid PreToolUse is not proof of the gate"
+        );
+
+        for event in ["SubagentStop", "PreToolUse"] {
+            run_client_capturing(&socket, &recorded(event).to_string()).await;
+        }
+        let events = gate.hook_events();
+        assert_eq!(
+            events
+                .iter()
+                .map(|e| (e.event.as_str(), e.fired))
+                .collect::<Vec<_>>(),
+            [
+                ("PreToolUse", true),
+                ("PermissionRequest", false),
+                ("SubagentStart", false),
+                ("SubagentStop", true),
+                ("Stop", false),
+                ("TaskCompleted", false),
+            ]
+        );
+        assert!(gate.confirmed());
+    }
+
+    #[tokio::test]
+    async fn an_empty_event_name_never_reaches_the_arbiter() {
+        // Round 1 removed the fallback that read a nameless payload as a tool call.
+        let (_dir, gate, arbiter, observed) = refusing_gate().await;
+        let payload = recorded_with("PreToolUse", |v| v["hook_event_name"] = json!(""));
+        let (code, out, err) = run_client_capturing(gate.socket_path(), &payload.to_string()).await;
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(out, "");
+        assert!(err.starts_with(HOOK_STDERR_PREFIX), "{err}");
+        assert_eq!(arbiter.asked(), 0);
+        assert_eq!(
+            *observed.lock(),
+            [payload],
+            "kept whole, to be shown unclassified"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tool_event_without_a_tool_name_is_a_protocol_error_not_a_decision() {
+        let (_dir, gate, arbiter, _) = refusing_gate().await;
+        let socket = gate.socket_path().to_path_buf();
+        // A refusal on every runtime, including one where exit 1 lets the call run.
+        let (code, out, err) = run_client_capturing(
+            &socket,
+            &recorded_with("PreToolUse", |v| {
+                v.as_object_mut().unwrap().remove("tool_name");
+            })
+            .to_string(),
+        )
+        .await;
+        assert_eq!(code, 2, "{err}");
+        assert_eq!(out, "");
+        assert!(err.starts_with("Tervin hook: protocol error:"), "{err}");
+        // The call goes on to `can_use_tool`, which still holds it.
+        let (code, out, err) = run_client_capturing(
+            &socket,
+            &recorded_with("PermissionRequest", |v| v["tool_input"] = json!("ls")).to_string(),
+        )
+        .await;
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(out, "");
+        assert!(err.starts_with("Tervin hook: protocol error:"), "{err}");
+        assert_eq!(arbiter.asked(), 0, "a malformed call is not a decision");
+        assert!(gate.denials().is_empty(), "nor a refusal by the rules");
+    }
+
+    #[tokio::test]
+    async fn an_oversized_stop_does_not_keep_the_model_working() {
+        let (_dir, gate, _, _) = refusing_gate().await;
+        let big = "x".repeat(MAX_PAYLOAD_BYTES + 1);
+        let payload = recorded_with("Stop", |v| v["last_assistant_message"] = json!(big));
+        let (code, out, err) = run_client_capturing(gate.socket_path(), &payload.to_string()).await;
+        assert_eq!(code, 1, "exit 2 on Stop keeps the model working: {err}");
+        assert_eq!(out, "");
+    }
+
+    #[tokio::test]
+    async fn an_unregistered_event_is_silent_and_kept_unclassified() {
+        let (_dir, gate, arbiter, observed) = refusing_gate().await;
+        let payload = recorded("SessionStart");
+        let (code, out, err) = run_client_capturing(gate.socket_path(), &payload.to_string()).await;
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
+        assert_eq!(arbiter.asked(), 0);
+        assert_eq!(*observed.lock(), [payload]);
+    }
+
+    #[tokio::test]
+    async fn a_new_servers_reply_still_reads_to_an_older_client() {
+        // A client built before the typed reply reads `exit_code` and `decision` alone,
+        // and treats 2 as a refusal. So 2 only on a payload read as `PreToolUse`, and an
+        // older client meeting a new event never prolongs a `Stop`.
+        let (_dir, gate, _, _) = refusing_gate().await;
+        async fn raw(socket: &Path, line: &str) -> Value {
+            let mut stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+            stream
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .unwrap();
+            let mut reply = Vec::new();
+            BufReader::new(&mut stream)
+                .read_until(b'\n', &mut reply)
+                .await
+                .unwrap();
+            serde_json::from_slice(&reply).unwrap()
+        }
+        let socket = gate.socket_path();
+        let deny = raw(socket, &recorded("PreToolUse").to_string()).await;
+        assert_eq!(deny["reply"]["kind"], "deny");
+        assert_eq!(deny["exit_code"], 2);
+        assert!(
+            deny["decision"]["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .is_some_and(|r| r.contains("refuses everything"))
+        );
+        for (line, code, kind) in [
+            (recorded("Stop").to_string(), 0, "no_objection"),
+            (
+                recorded_with("PreToolUse", |v| v["tool_name"] = json!("")).to_string(),
+                2,
+                "protocol_error",
+            ),
+            (
+                recorded_with("PermissionRequest", |v| v["tool_name"] = json!("")).to_string(),
+                1,
+                "protocol_error",
+            ),
+            ("this is not json".to_string(), 1, "protocol_error"),
+        ] {
+            let reply = raw(socket, &line).await;
+            assert_eq!(reply["exit_code"], code, "{line}: {reply}");
+            assert_eq!(reply["reply"]["kind"], kind, "{line}: {reply}");
+            assert!(!reply.to_string().contains("allow"), "{reply}");
+        }
+    }
+
+    #[test]
+    fn the_settings_register_every_event_this_spec_names_and_no_other() {
+        for version in ["2.1.325 (Claude Code)", "2.2.0", "v2.1.330"] {
+            assert_eq!(
+                registered_events(Some(version)),
+                REGISTERED_EVENTS,
+                "{version}"
+            );
+        }
+        let settings = hook_settings(
+            Path::new("/Apps/Tervin"),
+            Path::new("/run/h.sock"),
+            true,
+            registered_events(Some("2.1.325")),
+        );
+        let keys: Vec<&String> = settings.as_object().unwrap().keys().collect();
+        assert_eq!(keys, vec!["hooks"], "settings must contain only hooks");
+        let hooks = settings["hooks"].as_object().unwrap();
+        let mut registered: Vec<&str> = hooks.keys().map(String::as_str).collect();
+        registered.sort_unstable();
+        let mut expected = REGISTERED_EVENTS.to_vec();
+        expected.sort_unstable();
+        assert_eq!(registered, expected);
+        for (event, entries) in hooks {
+            let entries = entries.as_array().unwrap();
+            assert_eq!(entries.len(), 1, "{event}");
+            let entry = &entries[0];
+            let tool_event = matches!(event.as_str(), "PreToolUse" | "PermissionRequest");
+            assert_eq!(
+                entry.get("matcher") == Some(&json!("*")),
+                tool_event,
+                "{event}"
+            );
+            assert_eq!(entry.get("matcher").is_some(), tool_event, "{event}");
+            let handlers = entry["hooks"].as_array().unwrap();
+            assert_eq!(handlers.len(), 1, "{event}");
+            let handler = &handlers[0];
+            assert_eq!(handler["command"], json!("/Apps/Tervin"), "{event}");
+            assert_eq!(
+                handler["args"],
+                json!(["--tervin-hook", "/run/h.sock"]),
+                "{event}"
+            );
+            assert_eq!(handler["timeout"], json!(HELD_HOOK_TIMEOUT_SECS), "{event}");
+            // Fail-closed is `PreToolUse`'s alone: ignored on three of the others, a
+            // stderr line on `SubagentStart`, and the follow-up spec's on `PermissionRequest`.
+            assert_eq!(
+                handler.get("onFailure").is_some(),
+                event == "PreToolUse",
+                "{event}: {handler}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_version_below_full_registration_gets_the_pre_tool_use_file() {
+        for version in [
+            Some("2.1.324"),
+            Some("2.1.300"),
+            Some("2.1.294"),
+            Some("not a version"),
+            None,
+        ] {
+            assert_eq!(registered_events(version), PRE_TOOL_USE_ONLY, "{version:?}");
+        }
+        // Byte for byte the reviewed shape for each version: the file a runtime below the
+        // full registration has always been given.
+        for (version, fails) in [("2.1.300", true), ("2.1.294", false)] {
+            assert_eq!(fails_closed(version), fails);
+            let mut handler = json!({
+                "type": "command",
+                "command": "/Apps/Tervin",
+                "args": ["--tervin-hook", "/run/h.sock"],
+                "timeout": hook_timeout_secs(fails),
+                "statusMessage": "Checking Tervin Rules",
+            });
+            if fails {
+                handler["onFailure"] = json!("block");
+            }
+            assert_eq!(
+                hook_settings(
+                    Path::new("/Apps/Tervin"),
+                    Path::new("/run/h.sock"),
+                    fails,
+                    registered_events(Some(version)),
+                ),
+                json!({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [handler]}]}}),
+                "{version}"
+            );
+        }
+    }
+
     /// Refuses any shell command, so the live test has something unambiguous to see.
     struct DenyBash;
     #[async_trait::async_trait]
@@ -1200,9 +2521,7 @@ mod tests {
                         .into(),
                 }
             } else {
-                HookDecision::Defer {
-                    reason: "no objection".into(),
-                }
+                HookDecision::NoObjection
             }
         }
     }

@@ -243,7 +243,7 @@ export function residentTotalKib(samples: ProcessSample[]): { kib: number; count
 export interface TervinMeasurement {
   measured_at: string;
   machine: string;
-  /** The rung of the `webgl → canvas → dom` ladder this pane was pinned to. */
+  /** The rung of the `webgl → dom` ladder this pane was pinned to. */
   renderer_pinned: string | null;
   /** Where it stepped down to, if it stepped down. Null is the claim that it did not. */
   renderer_fell_back_to: string | null;

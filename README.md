@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/tervin-mark-dark.svg" alt="Tervin" width="72">
+<img src="docs/superpowers/specs/assets/tervin-mark.svg" alt="Tervin" width="72">
 
 # Tervin
 
@@ -12,46 +12,25 @@ A real terminal that runs coding agents beside your shell and keeps an honest re
 
 ---
 
-## Install
+## Build from source
 
-macOS only. Every build is unsigned; each route verifies the published checksum.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/QuintinBotes/tervin/main/packaging/install.sh | sh
-```
-
-Or with Homebrew, which compiles from source and puts `tervin` on your `PATH`:
+macOS only, and the one way in: the `curl` installer, Homebrew and the `.dmg` were removed on 2026-09-01.
 
 ```sh
-brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
-brew trust quintinbotes/tervin
-brew install --formula tervin
+pnpm install --frozen-lockfile
+pnpm app:build           # a .app and .dmg
 ```
 
-Every route, best first:
+Rust 1.89 or later, the MSRV `Cargo.toml` declares, and Node 20 or later; verified on Rust 1.97.1 and Node 22, which is what CI runs, and type-checked on 1.89.
 
-| Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
-| --- | --- | --- | --- | --- |
-| `curl … install.sh \| sh` | **v2.2.0** | **No** | No, the installer prints the in-bundle path | Verifies the checksum and refuses to install without it. Never uses `sudo`. |
-| `brew install --formula tervin` | **v2.2.0**, compiled from that tag | **No** | **Yes**, the formula writes a `bin/tervin` shim | Nothing is downloaded as a binary, so nothing is quarantined. |
-| Build from source | Your checkout | **No** | No, the binary is `target/release/tervin` | See Building it yourself. |
-| `brew install --cask tervin` | **v2.2.0** | Yes, once | No, the cask ships the `.app` and declares no `binary` | Homebrew quarantines cask downloads and `--no-quarantine` was removed in Homebrew 6. Approve in System Settings, or use the formula. |
-| `.dmg` from a browser | **v2.2.0** | Yes, once | No, you drag the bundle across | A browser sets quarantine, so macOS shows the unidentified-developer dialog. |
-
-The `tervin` command is the in-bundle binary, `/Applications/Tervin.app/Contents/MacOS/tervin`. Only the formula puts a shim on `PATH`; nothing writes to `/usr/local/bin` or edits a shell rc file. Make your own link if you want the short form:
+The `tervin` command is the built binary, `target/release/tervin`, and the same binary sits inside the bundle at `Tervin.app/Contents/MacOS/tervin`. Nothing puts it on `PATH` or edits a shell rc file for you; make your own link if you want the short form:
 
 ```sh
 mkdir -p ~/.local/bin
-ln -s /Applications/Tervin.app/Contents/MacOS/tervin ~/.local/bin/tervin
+ln -s "$PWD/target/release/tervin" ~/.local/bin/tervin
 ```
 
-Verify a download before opening it:
-
-```sh
-shasum -a 256 -c SHA256SUMS.txt
-```
-
-On 1 September 2026 Homebrew removes unsigned casks from its own repository. This tap is not that repository, and Homebrew does not check signing on third-party taps, so the cask keeps working. What it cannot avoid is the Gatekeeper dialog, because `--no-quarantine` was removed in Homebrew 6. Prefer the installer or the formula.
+Building it yourself, below, has the development and test commands.
 
 ## What it is
 
@@ -80,25 +59,37 @@ When Tervin can see an action but not stop it, the interface says "observed", no
 
 Anything that speaks ACP or the OpenAI dialect can be added from Settings. The two gates differ: under ACP a refusal blocks the action; under Claude Code's hook the gate fails open if Tervin becomes unreachable, and the hook prints `This tool call was NOT checked against Tervin Rules` when that happens. Tervin never answers `allow` through a hook, only `deny` or `defer`. [AGENTS.md](docs/AGENTS.md) has the rest.
 
-## Seven surfaces
+## Nine surfaces
 
-Terminal ⌘1, Agents ⌘2, Ledger ⌘3, Review ⌘4, Plan ⌘5, Debug ⌘7 and History ⌘8. Tasks is out of the dock for now, with its chord unbound rather than renumbered.
+Terminal ⌘1, Board ⌘2, Agents ⌘3 and Review ⌘4 are the four places a working session moves between, and each is a row in the sidebar. History, Graph, Usage, Diagnostics and Settings are under More at the sidebar's foot: Settings is also ⌘, and the other four have an action with no default chord, which Settings can bind. The sidebar down the left side is the one navigation and there is no top bar. It is 256px wide, and a 64px icon rail below 1000px of window width or where you chose it. Above the four places it says what is waiting on you: "Nothing is waiting on you", or a count and one row per agent, and a row goes to that agent's pane and answers nothing. A problem row is drawn at its foot only while there is a problem: a daemon Tervin can no longer reach, errors logged since you last opened Diagnostics, a remote session that ended. A launch opens on the Terminal.
 
-- **Agents** is where something is waiting on you. Its badge counts decisions, not running agents.
-- **Ledger** is every command and every refusal in order, each row sealed against the one before it. Tamper-evident, not signed.
-- **Tasks** lists a project's runnable sequences. Where `.tervin/` has not been enabled, Run is absent rather than greyed out.
+- **Agents** is where something is waiting on you, and the block at the top of the sidebar is the same list from anywhere else.
+- **Board** is the work in flight. Four columns, To do, In progress, In review and Done, over the Task transition table; a card names its task, its repository and the agent on it with that agent's state, and moves by dragging, with Done taking no drop. Specs was a surface of its own and is a view of Board now.
+- **Review** is the working tree's changes, read hunk by hunk. Its row in the sidebar counts the files changed.
+- **History** is what ran, what was launched and what was answered, in three views. Commands is the Blocks. Runs lists the ledger and opens a trace: the Run, its named Block if present, and a bounded read of its Thread's events, which can be copied as Markdown. Decisions is the Ledger, every command and every refusal in order, each row sealed against the one before it: tamper-evident, not signed. Runs and the Ledger were surfaces of their own, and each loads when its view is opened.
+- **Graph** is this window's agents as a picture at full width: one circle per Thread, in a Threads view and a Roles view, over a timeline of when each started and ended that can be scrubbed and replayed. It draws no line between two agents, because no runtime reports a handoff yet, and says so. The Terminal's right-hand column is its preview, opened from the palette, and its one button opens this surface. Its Code view is the project's structure, read from a source that already knows it and only when you press that source's row: opening the view lists the project's root and reads nothing else. The Cargo row runs `cargo metadata --no-deps --offline` with the cargo your environment selects, from your home directory; the package.json row reads `package.json`, `pnpm-workspace.yaml` and `tsconfig.json` as data and runs nothing; the graphify row reads `graphify-out/graph.json` as data and does not run graphify. One source is drawn at a time, each says what it cannot tell, and Tervin parses no source code.
+- **Diagnostics** is the log and the parsed diagnostics, and was called Debug.
+- **Settings** is a surface rather than a dialog over one: one scrolling page of sections, not an interruption.
+- **Usage** is what was recorded about this window's agents, this machine's ledger and this project's board: how many usage reports each agent sent, with the tokens and the money in the newest report that carried each and that report's own time; how many of the newest runs a gate allowed, refused or only observed; and, over the last 30 local days, the board's verdict outcomes and how long its review gates waited. It draws no rate and no estimate, and it says on its face what it cannot show: cost and tokens per day, because a stored report does not say whether it is a running total or one turn's, and how long agents' requests for permission waited, because their answers carry no request id. It was called Insights.
 
-The rail, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
+Overview was the twelfth surface and is removed. The sidebar, the More menu, the command palette and the keymap's dispatch read one list, so a surface cannot be in the navigation and missing from a search.
+
+The interface is shadcn/ui on Base UI with Tailwind v4, in a light theme and a dark one; Settings follows the system or picks one. The terminal has its own colours and is the darkest thing in the dark window. One colour, a neon magenta, means an agent is waiting on you and is used for nothing else, and only something running glows. Token use, cost, machine load and tool versions are hidden until you turn them on under Settings, Readouts. [DESIGN.md](docs/DESIGN.md) has every token and the rules the interface keeps.
 
 ## Keys
 
 | | |
 | --- | --- |
-| ⌘P | Command palette |
+| ⌘K | Command palette |
 | ⇧⌘F | Search Blocks, prompts, files, commits and live panes at once |
 | ⌘J | Jump to a directory |
 | ⌘B | Toggle the context inspector |
+| ⌘T | New tab, its shell in the focused pane's directory |
+| ⇧⌘[ ⇧⌘] | Previous and next tab |
 | ⌘D | Split right |
+| ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ | Focus the pane in that direction |
+| ⌃⌘← ⌃⌘→ ⌃⌘↑ ⌃⌘↓ | Move the divider that way; ⌃⌘= evens the panes out |
+| ⌥⇧⌘← ⌥⇧⌘→ ⌥⇧⌘↑ ⌥⇧⌘↓ | Move the pane that way, trading places with its neighbour |
 | ⌘/ | Every binding, with the reason where a key answers nothing |
 
 Every binding is editable in Settings.
@@ -111,13 +102,13 @@ Several Threads can run at once, each in its own git worktree on a `tervin/` bra
 
 ## Triggers watch a pane's output
 
-A trigger is a regular expression over every line a pane produces, plus an action. Matching happens after Tervin's own markers are stripped and never inside the alternate screen. **notify** puts a line in the rail. **capture** annotates the Block. **run** dispatches a command through Tervin Rules with the trigger as the actor. **start a Thread** attaches the finished Block's output and starts an agent in its own worktree. `highlight` is accepted, stored, and performed nowhere, and is marked *(not performed)* wherever it is shown.
+A trigger is a regular expression over every line a pane produces, plus an action. Matching happens after Tervin's own markers are stripped and never inside the alternate screen. **notify** puts a line in the toast stack at the foot of the window. **capture** annotates the Block. **run** dispatches a command through Tervin Rules with the trigger as the actor. **start a Thread** attaches the finished Block's output and starts an agent in its own worktree. `highlight` is accepted, stored, and performed nowhere, and is marked *(not performed)* wherever it is shown.
 
 ## A project's own `.tervin/`
 
 Workflows, notebooks, saved commands, layouts and triggers can be committed to the repository. Opening a project lists what is there and runs none of it: every command line is shown unrendered before anything runs, and consent is recorded against a digest of the bytes you were shown, so a `git pull` that rewrote a workflow reads as stale rather than approved.
 
-Tervin also attaches to sessions you already have. `tmux -CC` windows become tabs and panes become splits, and zellij runs in a pane. That capability is `Partial` and says which half is missing.
+Tervin also attaches to sessions you already have. `tmux -CC` windows become tabs and panes become splits. That capability is `Partial` and says which half is missing.
 
 ## Driving Tervin from outside
 
@@ -125,15 +116,18 @@ Three ways in, each off until you turn it on and each gated: **`tervin://`** nav
 
 ## Building it yourself
 
-Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+; verified on Rust 1.97.1 and Node 22, which is what CI runs.
+After the install above, the development app with hot reload:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm app                 # development, with hot reload
-pnpm app:build           # a .app and .dmg
+pnpm app
+```
 
-cargo test --workspace   # the Rust suite: real PTYs, real subprocesses
-pnpm exec vitest run     # the UI suite
+The suites, and the two type checks:
+
+```sh
+cargo test --workspace --no-fail-fast   # the Rust suite: real PTYs, real subprocesses
+pnpm exec vitest run                    # the UI suite
+pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig.json
 ```
 
 `pnpm` rather than `npm`: the lockfile is `pnpm-lock.yaml` and `packageManager` pins the version.
@@ -143,28 +137,32 @@ pnpm exec vitest run     # the UI suite
 ## Documentation
 
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): the crate graph and the decisions behind it.
-- [DESIGN.md](docs/DESIGN.md): tokens, geometry, and what the interface may not do.
-- [COMPONENTS.md](docs/COMPONENTS.md): every component and its pinned geometry.
+- [DESIGN.md](docs/DESIGN.md): the two themes, every token, and what the interface may not do.
+- [COMPONENTS.md](docs/COMPONENTS.md): the stock components, the edits made to them, and Tervin's own.
 - [INDICATION.md](docs/INDICATION.md): what may be said about work in progress.
 - [AGENTS.md](docs/AGENTS.md): runtimes, accounts, permission status, MCP, handoff.
 - [ACCESSIBILITY.md](docs/ACCESSIBILITY.md): what a screen reader and a keyboard can reach.
 - [PERFORMANCE.md](docs/PERFORMANCE.md): where a launch goes.
 - [EXTENSIBILITY.md](docs/EXTENSIBILITY.md): why there is no plugin API.
 - [UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md): why one composer addresses two destinations.
+- [TESTING.md](docs/TESTING.md): what the Warden pipeline feeds Warden, and what is absent.
 - [SECURITY.md](SECURITY.md): the threat model, and how to report something.
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to work on this, and the release runbook.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to work on this.
 
 <a id="status"></a>
 
 ## Status
 
-> **v2.2.0 is released**, and every install route delivers it.
+> **v2.2.0 was the last published release.** The repository is private and built from source:
+> this tree builds v2.2.0 with `pnpm app:build`, and the `curl` installer, Homebrew and the
+> `.dmg` were removed on 2026-09-01. What you run is what is in your checkout; see Build from
+> source.
 >
 > **Local data formats are not stable.** Blocks, Threads and prompt history live in a SQLite database that gains columns as features land. Do not treat it as an archive.
 >
 > **macOS only, and now only macOS is built.** "Should work on Linux" is not a claim, it is a guess. Linux is deferred rather than merely unexercised: it was removed from the road to 1.0 on 2026-08-16, and on 2026-09-01 what was left of it went with it — the two CI jobs, `packaging/linux/`, and the one Rust module a Linux build needed. Nobody has opened a window, installed one of those packages or driven a pane on Linux, nothing was ever published, and `Platform::exercised` is still false. A lane that compiles a product nobody runs buys a claim rather than a check, which is why it is gone rather than kept warm. `Platform` still names Linux and Windows, because rounding an unknown OS to the nearest one is how a build comes to believe something false about itself.
 >
-> **Every build is unsigned and unnotarised**, so a checksum is the only thing vouching for a binary.
+> **Every build is unsigned and unnotarised.** Nothing but the checkout it was built from vouches for a binary.
 >
 > **Nothing here has been used in anger.** The suite is substantial, but a test suite is not a user.
 

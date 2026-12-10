@@ -33,7 +33,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { useWorkspace, type ThreadView } from "../lib/store";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
@@ -69,6 +69,10 @@ function bundle(over: Partial<api.ContextBundle> = {}): api.ContextBundle {
     carried_from: null,
     carried_briefing: null,
     omissions: [],
+    cut: [],
+    tokens_estimate: 0,
+    over_ceiling_by: null,
+    received_from_tervin: null,
     ...over,
   };
 }
@@ -78,6 +82,10 @@ function answersWith(over: Partial<api.ContextBundle> = {}): void {
     prompt: BRIEFING,
     summary: SUMMARY,
     bundle: bundle(over),
+    snapshot_id: "0".repeat(32),
+    cut: [],
+    tokens_estimate: 0,
+    over_ceiling_by: null,
   });
 }
 
@@ -144,6 +152,13 @@ function composer(): HTMLTextAreaElement {
   return found;
 }
 
+/** The handoff window's box, where Hand off now puts the packet (spec 028 stage 4). */
+function packetBox(): HTMLTextAreaElement {
+  const found = document.querySelector<HTMLTextAreaElement>('[data-testid="handoff-text"]');
+  if (!found) throw new Error("the handoff window is not open");
+  return found;
+}
+
 /** Open the Agents surface with the source Thread selected, then hand it off. */
 async function handOff(): Promise<void> {
   await mountApp();
@@ -151,10 +166,14 @@ async function handOff(): Promise<void> {
     useWorkspace.setState({ threads: { [THREAD_ID]: thread() }, activeThreadId: THREAD_ID });
     useWorkspace.getState().setSurface("agents");
   });
-  const press = [...document.querySelectorAll("button")].find(
-    (b) => b.textContent === "Hand off",
-  );
-  if (!press) throw new Error("the Agents surface offers no Hand off button");
+  // Agents is fetched when it is opened, so its controls follow the empty fallback.
+  const press = await waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Hand off",
+    );
+    if (!found) throw new Error("the Agents surface offers no Hand off button");
+    return found;
+  });
   await act(async () => {
     fireEvent.click(press);
   });
@@ -165,7 +184,7 @@ async function handOff(): Promise<void> {
   });
 }
 
-describe("the briefing waiting in the composer", () => {
+describe("the packet waiting in the handoff window", () => {
   it("says_where_it_came_from_and_what_it_carries_without_counting_anything_itself", async () => {
     await handOff();
 
@@ -240,7 +259,7 @@ describe("the briefing waiting in the composer", () => {
     expect(document.querySelector('[data-testid="briefing-edited"]')).toBeNull();
 
     await act(async () => {
-      fireEvent.change(composer(), {
+      fireEvent.change(packetBox(), {
         target: { value: "Start with the failing test. Ignore the migration." },
       });
     });
@@ -255,17 +274,27 @@ describe("the briefing waiting in the composer", () => {
     expect(text("briefing-omissions")).toContain("staging database");
   });
 
-  it("an_emptied_composer_holds_no_briefing_and_says_none", async () => {
+  it("an_emptied_packet_cannot_be_sent_and_says_why", async () => {
+    // The composer withdrew its strip when emptied; the window keeps the record, because
+    // the packet is still prepared, and refuses the press with its reason instead of
+    // sending an empty prompt.
     await handOff();
     await act(async () => {
-      fireEvent.change(composer(), { target: { value: "" } });
+      fireEvent.change(packetBox(), { target: { value: "  " } });
     });
-    expect(strip()).toBeNull();
-    expect(useWorkspace.getState().preparedHandoff).toBeNull();
+    const send = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (b) => b.textContent === "Launch" || b.textContent === "Send",
+    );
+    expect(send?.getAttribute("aria-disabled") ?? String(send?.disabled)).toBe("true");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "The box is empty, so there is nothing to send.",
+    );
+    expect(api.threadSend).not.toHaveBeenCalled();
+    expect(api.threadStart).not.toHaveBeenCalled();
   });
 
   it("a_plan_pushed_to_a_new_thread_is_not_described_as_a_briefing", async () => {
-    // `PlanSurface` reaches the composer through the same door and carries no record —
+    // `SpecsSurface` reaches the composer through the same door and carries no record:
     // there is no previous runtime and no refusal. An empty strip over it would be a
     // heading with nothing under it.
     await mountApp();

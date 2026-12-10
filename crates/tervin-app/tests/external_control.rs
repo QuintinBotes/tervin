@@ -21,6 +21,8 @@
 //! this suite does not have — the verb's own containment refusal and audit rows are
 //! asserted, and its reply claims only that the request was handed on.
 
+mod throwaway_home;
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -66,16 +68,40 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 struct Workspace {
     /// Held for the test's lifetime: dropping it removes the temporary home, and
     /// `HOME` still names it until then.
-    home: tempfile::TempDir,
+    home: crate::throwaway_home::ThrowawayHome,
     state: Arc<AppState>,
+    /// Every `(request id, via)` the socket told the window was refused, in order: the
+    /// recorder standing where `approval_resolved_emitter` emits at a real window.
+    resolved: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl Workspace {
     fn open() -> Self {
-        let home = tempfile::tempdir().expect("could not make a temporary home");
+        let home = crate::throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         let state = AppState::new().expect("could not build application state");
-        Self { home, state }
+        Self {
+            home,
+            state,
+            resolved: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn resolved_recorder(&self) -> ctl::Resolved {
+        let resolved = Arc::clone(&self.resolved);
+        Arc::new(move |request_id: &str, via: &str| {
+            resolved
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((request_id.to_string(), via.to_string()))
+        })
+    }
+
+    fn told_the_window(&self) -> Vec<(String, String)> {
+        self.resolved
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// The home the CLI tests hand to the real binary, so the client computes the
@@ -88,7 +114,7 @@ impl Workspace {
         // The production wiring minus the one dependency that needs a window; the
         // stand-in records nothing because most tests here assert through the pane
         // or the audit table instead.
-        ctl::CtlDeps::for_state(&self.state, Arc::new(|_| {}))
+        ctl::CtlDeps::for_state(&self.state, Arc::new(|_| {}), self.resolved_recorder())
     }
 
     /// Turn the socket on through the same path the Settings toggle runs.
@@ -99,7 +125,7 @@ impl Workspace {
     /// The same, with a caller-supplied `open_tab` — the seam the window plugs into,
     /// and therefore the seam a test records through.
     fn serve_with(&self, open_tab: ctl::OpenTab) -> Client {
-        let deps = ctl::CtlDeps::for_state(&self.state, open_tab);
+        let deps = ctl::CtlDeps::for_state(&self.state, open_tab, self.resolved_recorder());
         let status = ctl::apply(&self.state, deps, true).expect("could not serve ctl.sock");
         assert!(status.listening, "apply(true) did not report a listener");
         Client::connect()
@@ -123,14 +149,13 @@ impl Workspace {
         let pane_id = PaneId::new();
         let cwd = std::env::temp_dir().display().to_string();
 
-        let mut builder = BlockBuilder::new(
+        let builder = BlockBuilder::new(
             pane_id.clone(),
             SessionId::new(),
             cwd.clone(),
             self.state.spill_dir.clone(),
         );
-        builder.set_triggers(Arc::clone(&self.state.triggers().compiled));
-        self.state.panes.write().insert(
+        self.state.open_pane(
             pane_id.clone(),
             PaneState {
                 builder,
@@ -138,6 +163,7 @@ impl Workspace {
                 title: None,
                 exited: false,
                 supervisor_lost: None,
+                window: "main".to_string(),
             },
         );
 
@@ -612,6 +638,77 @@ fn a_denied_submit_is_actually_denied_and_lands_in_the_audit_log() {
     );
 }
 
+/// Spec 006, SC-001: a rule added through the body of the window's `rules_add` refuses a
+/// line sent to a real pane with `--submit`, the bytes never reach the pane, and the audit
+/// holds the rule's addition before the request and the refusal.
+#[test]
+fn a_rule_added_through_the_window_refuses_a_line_sent_by_ctl_with_submit() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+
+    tervin_app::commands::add_user_rule(
+        &ws.state,
+        tervin_app::commands::RuleDraft {
+            name: "No recursive deletes".to_string(),
+            pattern: rules_engine::Pattern::Prefix {
+                prefix: "rm -rf".to_string(),
+            },
+            effect: rules_engine::Effect::Deny,
+            reason: Some("Recursive deletes are run by hand here.".to_string()),
+        },
+    )
+    .expect("the window's rule was refused");
+
+    let mut client = ws.serve();
+    let refused = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": "rm -rf ui-dist",
+        "submit": true,
+        "tool": "ci-script",
+    }));
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    assert_eq!(
+        refused["error"],
+        json!("Recursive deletes are run by hand here.")
+    );
+
+    // Anchored to an ordering, as the deny test above is: a later allowed submit lands
+    // through the same door, and the refused bytes are still absent.
+    let allowed = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": "printf 'sentinel %s\\n' done",
+        "submit": true,
+        "tool": "ci-script",
+    }));
+    assert_eq!(allowed["ok"], json!(true), "{allowed}");
+    wait_for_output(&output, "sentinel done");
+    let seen = snapshot(&output);
+    assert!(
+        !seen.contains("ui-dist"),
+        "a refused submit reached the pane:\n{seen}"
+    );
+
+    let mut audit = ws
+        .state
+        .store
+        .recent_audit(50)
+        .expect("could not read the audit");
+    audit.reverse();
+    let order: Vec<String> = audit
+        .iter()
+        .filter(|r| r.action == "rm -rf" || r.action == "rm -rf ui-dist")
+        .map(|r| format!("{}/{}", r.phase, r.decision.as_deref().unwrap_or("")))
+        .collect();
+    assert_eq!(
+        order,
+        ["rule_added/deny", "requested/", "decided/denied"],
+        "{audit:#?}"
+    );
+}
+
 #[test]
 fn a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it() {
     let _lock = one_at_a_time();
@@ -762,7 +859,7 @@ const PASSWORD_PROMPT: &str = "printf 'Password: '; stty -echo; read secret; stt
 /// echoing, and until this test `ctl` never asked it: an external tool could fill — or,
 /// through the gate, submit into — a pane sitting at a `sudo` prompt. That is not an
 /// ordinary unwanted fill one layer down. The picker rule's whole safeguard is that the
-/// text lands at your prompt, where you read it before anything runs it; at an unechoed
+/// text lands at your prompt, where you read it before you send a Return; at an unechoed
 /// read there is no line to read, the bytes are invisible, and the process waiting on
 /// them is one whose next act is to decide with the answer. It is the same fact the
 /// window's broadcast fan-out stops on and the same one `commands::save_scrollback`
@@ -783,7 +880,7 @@ fn text_from_outside_never_reaches_a_pane_reading_a_password() {
     wait_for_secure_input(&ws.state, &pane_id, true, &output);
 
     // The fill form, which is ungated by the rules on purpose — the picker rule is that
-    // it cannot execute — and is exactly what has nowhere to be read here.
+    // it sends the text with no Return — and is exactly what has nowhere to be read here.
     let refused_fill = client.call(json!({
         "verb": "send-text",
         "pane_id": pane_id.as_str(),
@@ -1101,6 +1198,15 @@ fn tervin_ctl_list_panes_round_trips_the_real_socket_from_the_real_binary() {
         ids.contains(&pane_id.as_str()),
         "the pane opened here is not in the rows: {ids:?}"
     );
+    // Each row names its window, which is how a script tells the quick terminal's pane
+    // from the workspace's: the registry holds both.
+    let row = response["panes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| p["id"].as_str() == Some(pane_id.as_str()))
+        .expect("the row was just found by id");
+    assert_eq!(row["window"], json!("main"), "{row}");
 }
 
 #[test]
@@ -1113,7 +1219,7 @@ fn tervin_ctl_send_text_fills_without_running_and_submit_routes_through_the_gate
     // The submit first, while the prompt is empty: `--submit` reaches the wire as
     // `submit: true`, the rules allow `printf`, and the proof of the run is the
     // command's own output — a string the echoed source never contains. First because
-    // the fill below deliberately leaves unrun text at the prompt, and a submit
+    // the fill below deliberately leaves typed text at the prompt, and a submit
     // landing after it would run the concatenation of the two.
     let (code, stdout, stderr) = run_ctl(
         ws.home(),
@@ -1244,6 +1350,7 @@ fn what_settings_draws_is_the_switch_the_apple_verbs_consult() {
                 .unwrap_or_else(|e| e.into_inner())
                 .push(cwd.map(|p| p.to_path_buf()))
         }),
+        ws.resolved_recorder(),
     );
     tervin_app::scripting_new_tab(&deps, None).expect("a script was refused while the row said on");
     assert_eq!(
@@ -1751,6 +1858,46 @@ fn list_runs_narrows_to_one_thread_and_says_whether_a_gate_was_real() {
 }
 
 #[test]
+fn read_plan_answers_with_the_newest_plan_in_a_thread_longer_than_the_events_it_reads() {
+    // #211's other reader: the newest plan was searched for among the Thread's *oldest*
+    // 500 events, so a plan proposed after them read as an older one.
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let thread_id = record_thread(&ws, "codex", "Codex", "Planned twice");
+    let plan = |description: &str| tervin_core::EventPayload::PlanProposed {
+        steps: vec![tervin_core::events::PlanStep {
+            description: description.to_string(),
+            touches: Vec::new(),
+        }],
+        raw_text: None,
+    };
+    record_event(&ws, &thread_id, "codex", "Plan", plan("The first plan"));
+    for _ in 0..500 {
+        record_event(
+            &ws,
+            &thread_id,
+            "codex",
+            "Codex replied",
+            tervin_core::EventPayload::AgentMessage {
+                text: "working".to_string(),
+                is_reasoning: false,
+                parent_tool_use_id: None,
+            },
+        );
+    }
+    record_event(&ws, &thread_id, "codex", "Plan", plan("The newest plan"));
+
+    let mut client = ws.serve();
+    let read = client.call(json!({ "verb": "read-plan", "thread_id": thread_id.as_str() }));
+    assert_eq!(read["ok"], json!(true), "{read}");
+    assert_eq!(
+        read["plan"]["steps"][0]["description"],
+        json!("The newest plan"),
+        "{read}"
+    );
+}
+
+#[test]
 fn tervin_ctl_reads_a_thread_a_plan_and_the_ledger_from_the_real_binary() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
@@ -1927,8 +2074,8 @@ fn a_command_the_socket_submitted_reports_the_gate_that_let_it_through() {
     // The other half of the row, over the same real socket into the same real shell.
     // Tervin Rules held this command, allowed it, and wrote both halves of the pair — and
     // the Run said `ungated`, *no rule asked about this*, beside a command a rule had just
-    // answered. `Store::gate_for` keys on a Thread and this route has none, so the
-    // decision was in the database and unreachable.
+    // answered. The pair is written with `thread_id` NULL, so the decision was in the
+    // database and unreachable until the origin carried its id.
     //
     // And the same command typed at that prompt afterwards is ungated for real: nobody
     // asked about theirs. That pair is the whole claim — the fix must reach one row and
@@ -1978,5 +2125,330 @@ fn a_command_the_socket_submitted_reports_the_gate_that_let_it_through() {
             .gate,
         block_engine::run::Gate::Ungated,
         "a command the user typed inherited the gate the socket's submit had passed"
+    );
+}
+
+// ------------------------------------------------- held requests over the socket (spec 030)
+//
+// `list-approvals` and `answer`, deny-only by the owner's decision of 2026-11-07. The claims
+// are about what another process can do to a request a Thread is holding: read it without
+// the Thread's contents, refuse it in a way the audit and the agent attribute to the tool,
+// and never grant it.
+
+/// Recursive deletion of a build directory: `High`, destructive, and not the cwd, so the
+/// rules hold it for a person rather than refusing or allowing it.
+const HELD: &str = "rm -rf build/";
+
+/// Hold [`HELD`] for one Thread through the real rules engine, as the arbiter asks for an
+/// agent Tervin can stop.
+fn hold_for(ws: &Workspace, thread: &tervin_core::ThreadId) -> rules_engine::ApprovalRequest {
+    let ctx = rules_engine::ActionContext::agent(
+        "test-acp",
+        ws.home().display().to_string(),
+        thread.clone(),
+        true,
+    );
+    match ws
+        .state
+        .rules
+        .evaluate(HELD, rules_engine::ActionKind::Command, &ctx)
+    {
+        rules_engine::Decision::RequireApproval { request } => *request,
+        other => panic!("`{HELD}` was not held: {other:?}"),
+    }
+}
+
+/// Every `decided` audit row for [`HELD`], newest first.
+fn decided_rows(ws: &Workspace) -> Vec<block_engine::AuditRecord> {
+    ws.state
+        .store
+        .recent_audit(1000)
+        .expect("could not read the audit table")
+        .into_iter()
+        .filter(|row| row.phase == "decided" && row.action == HELD)
+        .collect()
+}
+
+/// The actor a socket answer from `telegram-bridge` is filed under, quotes and all.
+const BRIDGE_ACTOR: &str = "external tool \u{201c}telegram-bridge\u{201d}";
+
+/// An ACP agent that, on its first prompt, asks Tervin to run [`HELD`] through
+/// `terminal/create` and writes the whole reply it got to the path in `argv[1]`.
+///
+/// `terminal/create` rather than `session/request_permission`, because ACP's permission
+/// reply carries only the option the client chose: a refusal's prose reaches an ACP agent
+/// only on a request whose error Tervin writes, and this is the one that runs a command.
+const ASKING_AGENT: &str = r#"
+import json, sys
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+def read():
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            return None
+        if line.strip():
+            return json.loads(line)
+
+while True:
+    msg = read()
+    if msg is None:
+        break
+    method, mid = msg.get("method"), msg.get("id")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}})
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s1"}})
+    elif method == "session/prompt":
+        send({"jsonrpc": "2.0", "id": 7, "method": "terminal/create", "params": {
+            "sessionId": "s1", "command": "rm", "args": ["-rf", "build/"]}})
+        while True:
+            reply = read()
+            if reply is None or reply.get("id") == 7:
+                break
+        with open(sys.argv[1], "w") as out:
+            out.write(json.dumps(reply))
+        send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+    elif mid is not None:
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+"#;
+
+#[test]
+fn a_denial_over_the_socket_stops_the_command_and_the_audit_and_the_agent_name_the_tool() {
+    use agent_runtime::runtime::{AgentRuntime, LaunchConfig};
+
+    let _lock = one_at_a_time();
+    let Some(python) = tervin_core::binaries::locate("python3")
+        .path()
+        .map(|p| p.to_path_buf())
+    else {
+        return;
+    };
+    let ws = Workspace::open();
+    let project = tempfile::tempdir().expect("could not make a project");
+    let script = project.path().join("agent.py");
+    std::fs::write(&script, ASKING_AGENT).expect("could not write the agent");
+    let reply_file = project.path().join("reply.json");
+    // What the command would delete, so a command that ran would be seen to have run.
+    let build = project.path().join("build");
+    std::fs::create_dir(&build).expect("could not make build/");
+
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python.display().to_string(),
+        vec![
+            script.display().to_string(),
+            reply_file.display().to_string(),
+        ],
+    )
+    .with_arbiter(ws.state.arbiter().expect("the state wired no arbiter"));
+    let thread = tervin_core::ThreadId::new();
+    let config = LaunchConfig::new(thread.clone(), project.path().display().to_string())
+        .with_prompt("clean the build");
+    let agents = tokio::runtime::Runtime::new().expect("could not start a runtime");
+    let launched = agents
+        .block_on(runtime.launch(config))
+        .expect("the agent did not start");
+
+    let mut client = ws.serve();
+    let deadline = Instant::now() + TIMEOUT;
+    let request_id = loop {
+        let listed = client.call(json!({ "verb": "list-approvals" }));
+        assert_eq!(listed["ok"], json!(true), "{listed}");
+        let held = listed["approvals"]
+            .as_array()
+            .expect("approvals is not an array")
+            .iter()
+            .find(|row| row["thread_id"] == json!(thread.as_str()))
+            .map(|row| row["id"].as_str().expect("a row with no id").to_string());
+        if let Some(id) = held {
+            break id;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the agent's command was never held"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+
+    let answer = client.call(json!({
+        "verb": "answer",
+        "request_id": request_id,
+        "outcome": "deny",
+        "tool": "telegram-bridge",
+    }));
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(answer["result"], json!("denied"), "{answer}");
+
+    let deadline = Instant::now() + TIMEOUT;
+    let reply = loop {
+        if let Ok(text) = std::fs::read_to_string(&reply_file) {
+            if !text.is_empty() {
+                break serde_json::from_str::<Value>(&text).expect("the agent wrote no JSON");
+            }
+        }
+        assert!(Instant::now() < deadline, "the agent was never answered");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let told = reply["error"]["message"].as_str().unwrap_or_default();
+    let reason = format!("Refused by {BRIDGE_ACTOR} over Tervin's control socket.");
+    assert!(told.contains(&reason), "the agent was told: {reply}");
+    assert!(!told.contains("the user"), "the agent was told: {reply}");
+    assert!(build.is_dir(), "the refused command ran");
+
+    let rows = decided_rows(&ws);
+    let denied: Vec<_> = rows
+        .iter()
+        .filter(|row| row.decision.as_deref() == Some("denied"))
+        .collect();
+    assert_eq!(denied.len(), 1, "{rows:?}");
+    assert_eq!(denied[0].actor, BRIDGE_ACTOR, "{rows:?}");
+    assert_eq!(
+        denied[0].detail.as_deref(),
+        Some(reason.as_str()),
+        "{rows:?}"
+    );
+    assert_eq!(
+        ws.told_the_window(),
+        vec![(request_id, "telegram-bridge".to_string())]
+    );
+
+    let _ = agents.block_on(launched.session.shutdown());
+}
+
+#[test]
+fn an_allow_from_the_socket_is_refused_and_nothing_runs() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let request = hold_for(&ws, &tervin_core::ThreadId::new());
+    let mut client = ws.serve();
+
+    for outcome in ["allow_once", "approve"] {
+        let answer = client.call(json!({
+            "verb": "answer",
+            "request_id": request.id.as_str(),
+            "outcome": outcome,
+            "tool": "telegram-bridge",
+        }));
+        assert_eq!(answer["ok"], json!(false), "{outcome}: {answer}");
+        assert!(
+            answer["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("deny"),
+            "{outcome}: {answer}"
+        );
+        // No command handed back to run, which is what a grant would have carried.
+        assert!(answer.get("command").is_none(), "{outcome}: {answer}");
+    }
+
+    assert!(
+        decided_rows(&ws).is_empty(),
+        "a refused answer was recorded as a decision"
+    );
+    assert!(
+        ws.state
+            .rules
+            .pending_requests()
+            .iter()
+            .any(|held| held.id == request.id),
+        "a refused answer took the request out of the pending set"
+    );
+    assert!(ws.told_the_window().is_empty());
+}
+
+#[test]
+fn list_approvals_serves_the_sheets_text_and_thread_and_no_scrollback_file_or_environment() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let first = tervin_core::ThreadId::new();
+    let second = tervin_core::ThreadId::new();
+    let a = hold_for(&ws, &first);
+    let b = hold_for(&ws, &second);
+    let mut client = ws.serve();
+
+    let listed = client.call(json!({ "verb": "list-approvals" }));
+    assert_eq!(listed["ok"], json!(true), "{listed}");
+    let rows = listed["approvals"]
+        .as_array()
+        .expect("approvals is not an array");
+    assert_eq!(rows.len(), 2, "{listed}");
+
+    let expected: std::collections::BTreeSet<&str> = [
+        "id",
+        "thread_id",
+        "action",
+        "kind",
+        "risk",
+        "reason",
+        "deadline",
+        "created_at",
+        "interceptable",
+        "digest",
+    ]
+    .into_iter()
+    .collect();
+    for (request, thread) in [(&a, &first), (&b, &second)] {
+        let row = rows
+            .iter()
+            .find(|row| row["id"] == json!(request.id.as_str()))
+            .unwrap_or_else(|| panic!("{} is not listed: {listed}", request.id.as_str()));
+        let keys: std::collections::BTreeSet<&str> = row
+            .as_object()
+            .expect("a row is not an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        // Exactly these: a field nobody chose for an outside reader cannot ride along.
+        assert_eq!(keys, expected, "{row}");
+        // The same command twice, told apart by the Thread holding it.
+        assert_eq!(row["thread_id"], json!(thread.as_str()), "{row}");
+        assert_eq!(row["action"], json!(HELD), "{row}");
+        assert_eq!(row["reason"], json!(request.reason), "{row}");
+        assert_eq!(row["kind"], json!("command"), "{row}");
+        assert_eq!(row["risk"], json!("high"), "{row}");
+        assert_eq!(row["deadline"], json!("waits"), "{row}");
+        assert_eq!(row["interceptable"], json!(true), "{row}");
+        assert_eq!(
+            row["digest"],
+            json!(tervin_app::handoff_snapshots::sha256_hex(HELD)),
+            "{row}"
+        );
+    }
+    // A read decides nothing and records nothing.
+    assert!(decided_rows(&ws).is_empty());
+}
+
+#[test]
+fn an_answer_to_a_request_already_answered_writes_nothing_and_tells_the_window_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let request = hold_for(&ws, &tervin_core::ThreadId::new());
+    let mut client = ws.serve();
+    let deny = json!({
+        "verb": "answer",
+        "request_id": request.id.as_str(),
+        "outcome": "deny",
+        "tool": "telegram-bridge",
+    });
+
+    let first = client.call(deny.clone());
+    assert_eq!(first["result"], json!("denied"), "{first}");
+    assert_eq!(decided_rows(&ws).len(), 1);
+    assert_eq!(ws.told_the_window().len(), 1);
+
+    let again = client.call(deny);
+    assert_eq!(again["ok"], json!(true), "{again}");
+    assert_eq!(again["result"], json!("unknown"), "{again}");
+    assert_eq!(decided_rows(&ws).len(), 1, "a second answer wrote a row");
+    assert_eq!(
+        ws.told_the_window().len(),
+        1,
+        "the window was told about an answer that decided nothing"
     );
 }

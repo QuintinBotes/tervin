@@ -19,6 +19,7 @@ import {
   appStderrLog,
   appStdoutLog,
   artifactDir,
+  freePort,
   launchEnv,
   logDir,
   pinWindow,
@@ -27,6 +28,7 @@ import {
   screenshotDir,
 } from "./app";
 import { writeAppLauncher } from "./app-launcher";
+import { assertE2eStamp } from "./e2e-stamp";
 import { buildFixture } from "./fixture";
 import {
   beginScenarioLedger,
@@ -34,8 +36,9 @@ import {
   scenariosRun,
   whyThisRunProvesNothing,
 } from "./scenarios";
-import { writeCaptureNotice, writeMissingFrameNote } from "./screenshots";
-import { VISUAL_ARTEFACT_ROOT } from "./visual";
+import { scenarioFrameName, writeCaptureNotice, writeMissingFrameNote } from "./screenshots";
+import { VISUAL_ARTEFACT_ROOT, clearRendererState } from "./visual";
+import WardenReporter, { WARDEN_REPORT_DIR } from "./warden-reporter";
 
 const configDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -47,9 +50,21 @@ const configDir = path.dirname(fileURLToPath(import.meta.url));
 // Computed once and written back to the environment because the launcher forks a
 // worker per capability: without this the worker would mkdtemp a second directory
 // and assert against a profile the app never wrote to.
+//
+// Resolved, because macOS's temporary directory is under `/var`, a link to `/private/var`,
+// and a shell started there reports the resolved path. With HOME left unresolved no
+// directory a shell reported was under it, so the pane header drew this run's whole
+// temporary path where a person's home draws `~`: a picture of it is a different picture
+// every run, and holds a path off this machine (spec 048, T112).
 const profileHome =
-  process.env.TERVIN_E2E_HOME ?? fs.mkdtempSync(path.join(os.tmpdir(), "tervin-e2e-"));
+  process.env.TERVIN_E2E_HOME ??
+  fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tervin-e2e-")));
 process.env.TERVIN_E2E_HOME = profileHome;
+
+// A port of this run's own, unless one was set by hand, so that two runs on one machine
+// cannot drive each other's window (#424). The service, the app and every worker read it
+// from here, and their own default is one port for all of them.
+process.env.TAURI_WEBDRIVER_PORT ??= String(await freePort());
 
 /**
  * The specs to run, in the order they are run in.
@@ -61,14 +76,21 @@ process.env.TERVIN_E2E_HOME = profileHome;
  * all of them with it, turning one broken thing into a page of red that says nothing
  * about which.
  *
- * Between the two restarting specs the order is not alphabetical and is load-bearing.
+ * Between the three specs pinned last the order is not alphabetical and is load-bearing.
  * `persistence.e2e.ts` asserts that a restored pane says nothing above it is running,
  * which is true of a window that owns its own pseudo-terminals; `reattach.e2e.ts`
  * starts a daemon and leaves the window connected to it, after which restored panes are
  * reattached and correctly say the opposite. Running them the other way round would
  * have the first spec assert the old line about a pane that had just been taken over.
+ *
+ * `well.e2e.ts` is third and last, and it is the one in this list that does not restart
+ * the application: the row that did was form B's, deleted with the prototype on 2026-09-13.
+ * It stays pinned here for the two reasons that never depended on that. It is a measurement
+ * rather than an assertion, so it wants a window nothing is about to take from it; and it
+ * fills a pane with thousands of rows and a Block card on each of them, which is not a
+ * window any other spec should inherit.
  */
-const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts"];
+const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts", "well.e2e.ts"];
 
 /**
  * The specs that have to see a window nothing has been done to yet, first.
@@ -186,6 +208,13 @@ function killLeftoverApp(when: string): void {
 // Done at module scope rather than in `onPrepare` because the service spawns the app
 // from its own `onPrepare`, and nothing guarantees which of the two runs first.
 if (!process.env.WDIO_WORKER_ID) {
+  try {
+    assertE2eStamp(appBinaryPath);
+  } catch (error) {
+    // WDIO can send thrown errors to its log file; the cure must reach the terminal too.
+    console.error(`[e2e] ${(error as Error).message}`);
+    throw error;
+  }
   fs.mkdirSync(logDir, { recursive: true });
   killLeftoverApp("left behind by an earlier run");
   // After the sweep and before the service spawns anything, which is the only window in
@@ -203,6 +232,12 @@ if (!process.env.WDIO_WORKER_ID) {
   // with nothing in it to say which day. Somebody reading it after a green run would be
   // looking at a regression that has already been fixed.
   fs.rmSync(VISUAL_ARTEFACT_ROOT, { recursive: true, force: true });
+  // And the same reasoning a third time, for the reports Warden ingests. This one is not
+  // read by a person at all: `scripts/warden.mjs` converts every file in that directory and
+  // puts the results in a store as this run's. A report left by a spec that was deleted, or
+  // by a run made with a filter, would arrive as evidence of scenarios that did not happen
+  // today, and nothing downstream could tell it from the rest.
+  fs.rmSync(WARDEN_REPORT_DIR, { recursive: true, force: true });
   removeStaleLogs();
   fs.writeFileSync(appStdoutLog, "");
   fs.writeFileSync(appStderrLog, "");
@@ -226,11 +261,6 @@ fs.mkdirSync(logDir, { recursive: true });
 // this run's frames and is not itself deleted with last run's. A worker rewriting it
 // would be a second copy of the same sentence racing the first for nothing.
 if (!process.env.WDIO_WORKER_ID) writeCaptureNotice(screenshotDir);
-
-/** Filesystem-safe name for a test title, so a screenshot can be found by eye. */
-function slug(title: string): string {
-  return title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 80);
-}
 
 /**
  * Save the window as it stands, under `name`.
@@ -300,7 +330,13 @@ export const config: WebdriverIO.Config = {
   ],
 
   framework: "mocha",
-  reporters: ["spec"],
+  // `spec` is what a person reads on the way past, and the second one is what Warden
+  // ingests: one JSON file per spec under `artifacts/e2e/warden/`, naming the frame this
+  // config's own `afterTest` photographed. Nothing else in this run writes a scenario's
+  // duration or its error text down. Options are empty because every path it needs is a
+  // constant the harness already owns; the object is there so the entry reads as a
+  // configured reporter rather than a bare class somebody might take for a typo.
+  reporters: ["spec", [WardenReporter, {}]],
   // WebDriver protocol logs; the flag `--logLevel debug` makes these worth reading.
   outputDir: logDir,
   logLevel: "info",
@@ -314,10 +350,23 @@ export const config: WebdriverIO.Config = {
 
   mochaOpts: {
     ui: "bdd",
-    // Long enough for the one scenario that stops the application and starts it
-    // again: a debug build takes most of a minute to come back up, and that has to
-    // fit inside the test that asked for it.
-    timeout: 180_000,
+    // Long enough for the scenarios that stop the application and start it again: a debug
+    // build takes most of a minute to come back up, and that has to fit inside the test
+    // that asked for it. What moved this number from three minutes to ten was a scenario
+    // that did it twice, with a daemon and a flood between; that scenario went with form B
+    // of the well on 2026-09-13, and the bound stays, because it is what the two specs that
+    // still restart the application are run under and neither has been measured against a
+    // smaller one.
+    //
+    // **A test's own `this.timeout()` does not raise this, which is worth knowing before
+    // trusting one.** That row calls `this.timeout(40 * 60_000)` as its neighbours do, and
+    // it was still stopped at 181 seconds with a bare `Error: Timeout` and no row
+    // recorded. So the bound a scenario actually runs under is this one, and a scenario
+    // that needs longer has to be argued for here rather than in its own first line.
+    //
+    // What it costs: a wedged scenario now takes ten minutes to fail rather than three.
+    // That is the trade, and it is why this is not larger.
+    timeout: 600_000,
   },
 
   onPrepare() {
@@ -350,26 +399,20 @@ export const config: WebdriverIO.Config = {
    * `~/Library/WebKit/tervin/WebsiteData/Default/<origin>/LocalStorage/localstorage.sqlite3`
    * under the developer's real home, and it is there on the next run whatever HOME said.
    *
-   * The four keys below are the ones that change what the window *says*.
-   * `renderer-comparison.e2e.ts` pins a renderer so its published throughput figure is
-   * taken on the renderer a user gets; left behind, that pin puts a permanent
-   * "Renderer pinned to webgl in settings." in the notice rail of every run afterwards,
-   * and `chooseRenderer` re-raises it every time a pane mounts. Two specs refuse to
-   * photograph a window with an unanswered rail, which is those specs working — the bug
-   * was a machine that could never present an empty one again.
+   * `clearRendererState` is what removes the four keys that change what the window
+   * *says*, and its own docblock in `./visual` carries why all four matter and not only
+   * the one a previous run happened to pin: a run stopped by a signal before its first
+   * frame paints is indistinguishable from a crash to anything reading the marker
+   * afterward, and this suite stops the app with signals as routinely as
+   * `scripts/warden.mjs` does.
    *
    * Cleared here rather than left to the spec that wrote it, because a run whose
    * renderer spec crashed halfway is exactly the run that needs this, and because the
-   * pins already sitting on developers' machines were written by a build that had no
+   * state already sitting on developers' machines was written by a build that had no
    * cleanup at all.
    */
   async before() {
-    await browser.execute(() => {
-      localStorage.removeItem("tervin.renderer.force");
-      localStorage.removeItem("tervin.renderer.fellBack");
-      localStorage.removeItem("tervin.renderer.fellBackFrom");
-      localStorage.removeItem("tervin.renderer.attempt");
-    });
+    await clearRendererState();
     await pinWindow();
   },
 
@@ -391,7 +434,7 @@ export const config: WebdriverIO.Config = {
     // is the exact thing `onComplete` needs to know.
     const outcome = result.passed ? "passed" : "failed";
     recordScenario(scenarioLog, outcome, `${test.parent} > ${test.title}`);
-    await capture(`${slug(test.parent)}--${slug(test.title)}--${outcome}`);
+    await capture(scenarioFrameName(test.parent, test.title, outcome));
   },
 
   /**
@@ -402,7 +445,7 @@ export const config: WebdriverIO.Config = {
    */
   async afterHook(test, _context, result) {
     if (result.passed) return;
-    await capture(`${slug(test.parent)}--${slug(test.title)}--hook-failed`);
+    await capture(scenarioFrameName(test.parent, test.title, "hook-failed"));
   },
 
   /**

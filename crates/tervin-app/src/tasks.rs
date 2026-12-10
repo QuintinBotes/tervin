@@ -34,7 +34,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Arc;
 use tervin_core::task::{Task, TaskKind, TaskProgress, TaskState};
-use tervin_core::TaskId;
+use tervin_core::BackgroundTaskId;
 
 /// The event a task change arrives on.
 ///
@@ -89,7 +89,7 @@ impl Tasks {
     }
 
     /// Record work that has started, returning the handle to finish it with.
-    pub fn start(&self, kind: TaskKind, title: impl Into<String>) -> TaskId {
+    pub fn start(&self, kind: TaskKind, title: impl Into<String>) -> BackgroundTaskId {
         let task = Task::new(kind, title);
         let id = task.id.clone();
         {
@@ -111,12 +111,17 @@ impl Tasks {
     /// `progress` is the count the source reported, and `detail` is the caveat on a
     /// success that was not complete — a walk that hit its size cap succeeded and is
     /// still missing part of the project.
-    pub fn succeeded(&self, id: &TaskId, progress: Option<TaskProgress>, detail: Option<String>) {
+    pub fn succeeded(
+        &self,
+        id: &BackgroundTaskId,
+        progress: Option<TaskProgress>,
+        detail: Option<String>,
+    ) {
         self.finish(id, TaskState::Succeeded, progress, detail);
     }
 
     /// Finish a task that did not, in the words of whatever refused it.
-    pub fn failed(&self, id: &TaskId, reason: impl std::fmt::Display) {
+    pub fn failed(&self, id: &BackgroundTaskId, reason: impl std::fmt::Display) {
         self.finish(id, TaskState::Failed, None, Some(reason.to_string()));
     }
 
@@ -127,7 +132,7 @@ impl Tasks {
     /// cannot be asked to care whether it was still on the list.
     pub fn finish(
         &self,
-        id: &TaskId,
+        id: &BackgroundTaskId,
         state: TaskState,
         progress: Option<TaskProgress>,
         detail: Option<String>,
@@ -156,7 +161,7 @@ impl Tasks {
     }
 
     /// One task, by id.
-    pub fn get(&self, id: &TaskId) -> Option<Task> {
+    pub fn get(&self, id: &BackgroundTaskId) -> Option<Task> {
         self.tasks.lock().iter().find(|t| &t.id == id).cloned()
     }
 
@@ -202,6 +207,17 @@ fn make_room(tasks: &mut VecDeque<Task>) {
 /// this walk was running, in which case [`FileIndex::rebuild`] declines to install and
 /// the newer one answers for the index — see the ordering rule written down there.
 pub fn index_project(tasks: &Tasks, files: &FileIndex, root: &Path) -> Arc<Snapshot> {
+    index_project_with(tasks, files, root, files.ticket())
+}
+
+/// [`index_project`] in a place in the order of rebuilds taken earlier, for a walk that
+/// runs on a thread of its own and may start after a later request (the startup walk).
+pub fn index_project_with(
+    tasks: &Tasks,
+    files: &FileIndex,
+    root: &Path,
+    ticket: file_index::Ticket,
+) -> Arc<Snapshot> {
     let id = tasks.start(TaskKind::ProjectIndex, format!("Index {}", root.display()));
 
     // Asked before the walk rather than read off the result. `FileIndex::rebuild`
@@ -210,7 +226,7 @@ pub fn index_project(tasks: &Tasks, files: &FileIndex, root: &Path) -> Arc<Snaps
     // afterwards from one with nothing in it — and calling that success is the fake
     // this slice exists to refuse.
     let missing = !root.is_dir();
-    let snapshot = files.rebuild(root);
+    let snapshot = files.rebuild_with(ticket, root);
 
     if missing {
         tasks.failed(
@@ -242,13 +258,16 @@ pub fn index_project(tasks: &Tasks, files: &FileIndex, root: &Path) -> Arc<Snaps
 pub fn prune_history(
     tasks: &Tasks,
     store: &Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
     days: u32,
 ) -> std::result::Result<usize, StoreError> {
     let id = tasks.start(
         TaskKind::HistoryRetention,
         format!("Prune agent history older than {days} days"),
     );
-    match store.prune_events(days) {
+    // At startup, before this process has launched anything, so no session is held.
+    let none = RwLock::new(std::collections::HashMap::<tervin_core::ThreadId, ()>::new());
+    match snapshots.prune(store, days, &none) {
         Ok(removed) => {
             tasks.succeeded(&id, Some(TaskProgress::new(removed as u64, "events")), None);
             Ok(removed)
@@ -397,7 +416,13 @@ mod tests {
         }
 
         let tasks = Tasks::new();
-        let removed = prune_history(&tasks, &store, 30).expect("the prune should succeed");
+        let removed = prune_history(
+            &tasks,
+            &store,
+            &crate::handoff_snapshots::HandoffSnapshots::default(),
+            30,
+        )
+        .expect("the prune should succeed");
         assert_eq!(removed, 2);
 
         let task = tasks

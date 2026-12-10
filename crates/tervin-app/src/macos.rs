@@ -25,7 +25,7 @@
 //! here that does something rather than describes something. Two rows moved with it.
 //! [`dock`] and [`menu_bar`] followed, from 18.2a and 18.3, and each moved one more.
 //!
-//! Twenty-two rows against the mockup's nineteen, and the four differences are
+//! Twenty-three rows against the mockup's nineteen, and the five differences are
 //! deliberate. "Shortcuts.app and URL scheme" is split, because the two have nothing in
 //! common but a line in a mockup: one is blocked by code signing for ever and the other
 //! is a bundle declaration with a security constraint attached to it, and a single
@@ -42,6 +42,10 @@
 //! shells in a window's panes alive. A convention that quietly reversed would be the
 //! opposite failure to the one this table exists for — not a capability overclaimed,
 //! but a capability nobody was told about, on the one control every user presses.
+//!
+//! "A program asks to notify you" answers no mockup switch either. It is spec 036's
+//! fourth notification switch, and it has a row because it is a switch: a preference
+//! with no row would have nowhere to be turned on and nowhere to state its limits.
 //!
 //! Later slices upgrade a row by building the thing and re-earning the level. None of
 //! them should add a control here without doing that first.
@@ -212,11 +216,11 @@ pub fn status_on(platform: Platform, observed_appearance: Option<&str>) -> Macos
     }
 }
 
-/// The five Notification Center rows.
+/// The six Notification Center rows.
 ///
 /// Each carries its own reason or note rather than sharing one, and after slice 18.1b
-/// they no longer share a level either. Three are `Partial`: Tervin posts them, and the
-/// caveat is the same for all three — [`notify::post`] refuses to call into Notification
+/// they no longer share a level either. Four are `Partial`: Tervin posts them, and the
+/// caveat is the same for all four — [`notify::post`] refuses to call into Notification
 /// Center from a process with no application bundle, so delivery is observable from the
 /// built `Tervin.app` and from nothing a test or `tauri dev` can run. That is the
 /// honesty rule as written: `Supported` is earned by an observation, and nobody has
@@ -231,12 +235,13 @@ fn notification_rows() -> Vec<MacosRow> {
         MacosRow::caveated(
             "notify_approval",
             "Agent needs approval",
-            "A banner carrying Approve and Deny, answerable without bringing Tervin forward.",
-            "Posted when an agent's action is held for your decision, with Approve, Deny and \
-             Open thread on the banner; an answer runs the same Rules path and writes the \
-             same audit row as the approval sheet, and approves for this one execution \
-             only. An action Tervin could only observe reads \"Action observed\" and \
-             \"Acknowledge\", and \
+            "A banner carrying Deny and Open thread; approving is done in Tervin.",
+            "Posted when an agent's action is held for your decision, with Deny and Open \
+             thread on the banner; Deny runs the same Rules path and writes the same audit \
+             row as the approval sheet. There is no Approve on it, because a banner shows \
+             one line, can hide its body, and a tool request's action is a summary: the \
+             approval is given in the window. An action Tervin could only observe reads \
+             \"Action observed\", and \
              says on the banner that answering does not undo it. Two limits: only an agent's \
              request is posted, so a command you typed or a trigger fired waits in the sheet \
              as before; and delivery can be observed from the built Tervin.app alone, because \
@@ -269,6 +274,21 @@ fn notification_rows() -> Vec<MacosRow> {
              and every test binary. Whether a banner then appears is decided by your Focus \
              and per-app notification settings, which Tervin does not read. \
              Nobody has observed one from the built app.",
+        ),
+        MacosRow::caveated(
+            "notify_program",
+            "A program asks to notify you",
+            "Off until you turn it on. A program in a pane that sends OSC 9, 99 or 777 \
+             always reaches the notice rail; this also raises a macOS banner.",
+            "Posted only while Tervin's window is not focused, and at most once per pane \
+             every 10 seconds; the rest stay on the notice rail. The title is always \"A \
+             program in Tervin asked to notify you\" and the program's words are in the \
+             body, with control and text-direction characters removed and each field cut \
+             to 80 characters. It carries no buttons, so it cannot ask you to approve \
+             anything, and clicking it goes to the pane. It does not say which tab or SSH \
+             profile the pane belongs to, because the part of Tervin that posts it is not \
+             told. Delivery is observed from the built Tervin.app only. Nobody has \
+             observed one from the built app.",
         ),
         MacosRow::absent(
             "notify_time_sensitive",
@@ -311,7 +331,7 @@ pub const TAO_APP_DELEGATE: &str = "TaoAppDelegateParent";
 /// bump any of the three and the suite fails, asking for the check to be made again
 /// rather than letting a stale sentence go on being shown.
 pub const DOCK_MENU_TOOLKIT: [(&str, &str); 3] =
-    [("tauri", "2.11.5"), ("muda", "0.19.3"), ("tao", "0.35.3")];
+    [("tauri", "2.11.6"), ("muda", "0.19.3"), ("tao", "0.35.3")];
 
 /// `crate` at `version`, for each of [`DOCK_MENU_TOOLKIT`], in a sentence.
 fn toolkit_versions() -> String {
@@ -386,14 +406,18 @@ fn dock_rows() -> Vec<MacosRow> {
         MacosRow::caveated(
             "menu_bar_extra",
             "Menu bar extra",
-            "A compact Deck in the menu bar: approve or stop a Thread without switching apps.",
+            "A compact Deck in the menu bar: deny a request or stop a Thread without switching apps.",
             "A status item lists what is waiting for a decision and which Threads are \
-             running, and every answer on it runs the same Rules path and writes the same \
-             audit row as the approval sheet: it approves this one execution and no \
-             wider, and reads \"Acknowledge\" rather than \"Approve\" where Tervin could \
-             only have watched the action. Two limits, both deliberate. It lists Threads \
+             running. Deny on it runs the same Rules path and writes the same audit row as \
+             the approval sheet; it has no Approve, because an item shows one line of the \
+             action, so approving is done in the window it opens. Two limits, both \
+             deliberate. It lists Threads \
              Tervin started: an agent you ran yourself in a pane is in the Deck and not \
              here, because Tervin holds no session for it and \"Stop\" would not stop it. \
+             It also lists each pane's latest notification from a program, which only goes \
+             to that pane and stays until pressed, marked read, or its pane closes, because \
+             Tervin is not told which pane you looked at; bells are not listed. Its other \
+             items open the window and run the window's own actions. \
              And the strip itself has been seen by no test, so what the suite holds is \
              the menu Tervin decided on and the decision an item takes, while the item \
              appearing in the bar is a check somebody has to make by hand.",
@@ -451,13 +475,16 @@ fn security_rows() -> Vec<MacosRow> {
              being observed at all, which that pane says rather than keeping the mark. \
              SECURITY.md carries the whole of it.",
         ),
-        MacosRow::absent(
+        MacosRow::caveated(
             "hold_sleep",
             "Hold sleep during long runs",
             "Keep the machine awake until a long agent run or build finishes.",
-            "Nothing in this build asks macOS to stay awake, so a long run is subject to the \
-             machine suspending under it. `caffeinate -i` in a pane does exactly this and \
-             ends when you end it.",
+            "Keep Mac Awake in the menu bar extra holds a `PreventUserIdleSystemSleep` \
+             assertion while it is ticked, and is remembered across launches. It is switched \
+             by hand, not tied to a run ending. It stops idle sleep only: the display can \
+             still sleep, and closing the lid still sleeps the Mac. A test has seen the \
+             assertion appear in `pmset -g assertions` and go when released; nobody has \
+             ticked the item in the built app and watched the Mac stay awake.",
         ),
     ]
 }
@@ -701,7 +728,7 @@ pub mod dock {
 /// menu bar extra that grew a Blocks list and a composer would be a worse copy of the
 /// window six inches below it, and every surface added here is one more place a decision
 /// can be taken without the risk detail on screen. So the menu says what is waiting,
-/// offers the two answers to each of them, and offers "Open Tervin" for everything else.
+/// offers Deny for each of them, and offers "Open Tervin" for everything else.
 ///
 /// Same constraint as the notification banner, in the same words spec 18 uses: the
 /// decision path is the real one, not a shortcut around Rules. Nothing in this module
@@ -711,14 +738,12 @@ pub mod dock {
 /// or into a Thread id for [`crate::commands::thread_stop`], which is the function the
 /// Deck's own Stop button calls.
 ///
-/// Three consequences of that worth stating where they are decided:
+/// Two consequences of that worth stating where they are decided:
 ///
-/// - **`Once` and nothing wider**, for 18.1c's reason. A scope is how far an approval
-///   reaches, and the two wider ones are decisions to take with `available_scopes` and
-///   the risk detail in front of you. A menu item has room for a label.
-/// - **"Acknowledge", never "Approve", for a request Tervin could only watch.** The
-///   sheet chooses between those two words on `interceptable` and so does this, and the
-///   line under the item says outright that answering does not undo the action.
+/// - **No affirmative at all** (#260). A label has one line and `request.action` is itself a
+///   summary for a tool request (`Write notes.txt` releases content nobody was shown), so an
+///   approval is given in the window, where the request is in front of the person; this
+///   offers Deny, which releases nothing, and a way there.
 /// - **Only Threads Tervin holds a session for are listed.** A coding agent started in a
 ///   pane by hand is in the Deck and is not here, because `thread_stop` cannot end a
 ///   process Tervin never launched — an item reading "Stop" that did not stop anything
@@ -727,21 +752,21 @@ pub mod menu_bar {
     use std::sync::Arc;
     use std::sync::LazyLock;
 
-    use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope};
+    use rules_engine::{ApprovalOutcome, ApprovalRequest};
     use tervin_core::{RequestId, ThreadId, ThreadState};
 
-    use crate::commands::{first_line, pending_request, resolve_request};
+    use crate::commands::{approval_label, first_line, pending_request, resolve_request};
     use crate::state::AppState;
 
-    /// Answer a request for this one execution.
+    /// Refuse a request.
     ///
     /// A prefix rather than a whole id, because the request the item is about is the
     /// rest of the string: one item per request, and the answer names the question it
     /// was drawn for. The same reason the notification banner sets its identifier to the
     /// request id.
-    pub const APPROVE: &str = "tervin.menu.approve/";
-    /// Refuse a request.
     pub const DENY: &str = "tervin.menu.deny/";
+    /// Bring the workspace forward from one request's submenu, where it is answered.
+    pub const REVIEW: &str = "tervin.menu.review/";
     /// End a Thread Tervin started.
     pub const STOP: &str = "tervin.menu.stop/";
     /// The submenu one request's answers live under. Not clickable, and carried in the
@@ -752,6 +777,45 @@ pub mod menu_bar {
     pub const THREAD: &str = "tervin.menu.thread/";
     /// Bring the workspace forward. The answer to everything this surface refuses to be.
     pub const OPEN: &str = "tervin.menu.open";
+    /// Go to the pane a program's notification came from. The pane id follows.
+    pub const NOTIFICATION: &str = "tervin.menu.notification/";
+    /// Empty the list of program notifications, and clear the window's bell marks.
+    pub const MARK_READ: &str = "tervin.menu.mark-read";
+    /// Take or release the idle-sleep assertion. A checkmark.
+    pub const KEEP_AWAKE: &str = "tervin.menu.keep-awake";
+    /// Run one of [`WINDOW_ACTIONS`] in the window. The keymap action id follows.
+    pub const WINDOW: &str = "tervin.menu.window/";
+
+    /// Spec 050: the window's own keymap actions this menu offers, with their labels.
+    ///
+    /// The id travels to the window on [`MENU_ACTION_EVENT`] and reaches `runAction`, the
+    /// function a keystroke reaches, so this list bounds what the event can do: an id not
+    /// in it is not one of this menu's items. None of them answers anything.
+    pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
+        // ⌥⌘U's own action, so the menu and the chord read one derivation, `paneWantsYou`,
+        // which lives in the window. Offered whatever the host knows: when nothing waits
+        // the window says so, rather than this being a silent disabled item.
+        ("pane.focus.waiting", "Go to the Pane Waiting on You"),
+        ("search.everywhere", "Search Everywhere…"),
+        ("surface.agents", "Show Agents"),
+        // Spec 048 renamed the Debug surface Diagnostics, and its keymap id with it.
+        ("surface.diagnostics", "Diagnostics…"),
+        ("settings.open", "Settings…"),
+    ];
+
+    /// `{ action }`: run this keymap action in the window. One of [`WINDOW_ACTIONS`].
+    pub const MENU_ACTION_EVENT: &str = "menu://action";
+    /// The program notifications were marked read: the window clears every bell mark.
+    pub const ATTENTION_CLEARED_EVENT: &str = "pane://attention-cleared";
+    /// `{ threadId }`: a Stop pressed here has settled. The window re-reads `thread_info`,
+    /// as its own End Thread does, so it stops offering an end for a session that is gone.
+    pub const THREAD_STOPPED_EVENT: &str = "menu://thread-stopped";
+
+    /// What sits under the Keep Mac Awake checkmark. An idle-sleep assertion holds
+    /// neither the display nor a closed lid, and the checkmark alone would claim both.
+    const KEEP_AWAKE_LIMITS: &str =
+        "Stops idle sleep only. The display can still sleep, and closing the lid still \
+         sleeps the Mac.";
 
     /// How many requests, and how many Threads, the menu draws before it stops.
     ///
@@ -770,11 +834,16 @@ pub mod menu_bar {
     /// id because it is not a control: `docs/DESIGN.md` rejects a silent disabled
     /// control, and the answer to that is not to give this one an id but to make sure
     /// every one of them is a sentence rather than a greyed-out button.
+    ///
+    /// `Toggle` is a checkmark item and `on` is what is true now, not what was chosen.
+    /// `Quit` is macOS's own Quit item, the path ⌘Q takes, so it carries no id here.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum Entry {
         Separator,
         Statement(String),
         Item(Item),
+        Toggle { id: String, label: String, on: bool },
+        Quit,
     }
 
     /// A named line: clickable when `children` is empty, a submenu when it is not.
@@ -803,9 +872,13 @@ pub mod menu_bar {
         pub fn ids(&self) -> Vec<&str> {
             fn walk<'a>(entries: &'a [Entry], out: &mut Vec<&'a str>) {
                 for entry in entries {
-                    if let Entry::Item(item) = entry {
-                        out.push(&item.id);
-                        walk(&item.children, out);
+                    match entry {
+                        Entry::Item(item) => {
+                            out.push(&item.id);
+                            walk(&item.children, out);
+                        }
+                        Entry::Toggle { id, .. } => out.push(id),
+                        _ => {}
                     }
                 }
             }
@@ -818,18 +891,30 @@ pub mod menu_bar {
         pub fn label(&self, id: &str) -> Option<&str> {
             fn walk<'a>(entries: &'a [Entry], id: &str) -> Option<&'a str> {
                 for entry in entries {
-                    if let Entry::Item(item) = entry {
-                        if item.id == id {
-                            return Some(&item.label);
+                    match entry {
+                        Entry::Item(item) => {
+                            if item.id == id {
+                                return Some(&item.label);
+                            }
+                            if let Some(found) = walk(&item.children, id) {
+                                return Some(found);
+                            }
                         }
-                        if let Some(found) = walk(&item.children, id) {
-                            return Some(found);
-                        }
+                        Entry::Toggle { id: own, label, .. } if own == id => return Some(label),
+                        _ => {}
                     }
                 }
                 None
             }
             walk(&self.entries, id)
+        }
+
+        /// Whether the checkmark item `id` is ticked, or `None` when there is no such item.
+        pub fn toggled(&self, id: &str) -> Option<bool> {
+            self.entries.iter().find_map(|entry| match entry {
+                Entry::Toggle { id: own, on, .. } if own == id => Some(*on),
+                _ => None,
+            })
         }
 
         /// Every line that only says something, in order. What the menu states rather
@@ -840,7 +925,7 @@ pub mod menu_bar {
                     match entry {
                         Entry::Statement(text) => out.push(text),
                         Entry::Item(item) => walk(&item.children, out),
-                        Entry::Separator => {}
+                        Entry::Separator | Entry::Toggle { .. } | Entry::Quit => {}
                     }
                 }
             }
@@ -866,12 +951,60 @@ pub mod menu_bar {
         pub state: ThreadState,
     }
 
-    /// The menu, from what is waiting and what is running.
+    /// Spec 050: the latest notification a program in one pane sent, as the menu lists it.
     ///
-    /// Pure, and takes both lists rather than reading them, so the shape of the surface
+    /// One per pane, held in `AppState::program_notices`, so the list is bounded by the
+    /// panes open. `title` and `body` are the program's words after
+    /// [`super::notify::program::clean`]; `folder` is the last component of the pane's
+    /// working directory, which is what the host observed, and not a project.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ProgramNotice {
+        pub title: String,
+        pub body: String,
+        pub folder: Option<String>,
+        pub at: chrono::DateTime<chrono::Local>,
+    }
+
+    /// Remember a program's notification for the menu, replacing that pane's last one.
+    ///
+    /// Called before `pane://notification` is emitted, because that event is one the
+    /// menu rebuilds on and the rebuild must find this already here.
+    pub fn note_program_notification(
+        state: &AppState,
+        pane: &tervin_core::PaneId,
+        title: &str,
+        body: &str,
+    ) {
+        use super::notify::program::clean;
+        let folder = state.panes.read().get(pane).and_then(|p| {
+            std::path::Path::new(p.builder.cwd())
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        });
+        state.program_notices.lock().insert(
+            pane.clone(),
+            ProgramNotice {
+                title: clean(title),
+                body: clean(body),
+                folder,
+                at: chrono::Local::now(),
+            },
+        );
+    }
+
+    /// The menu, from what is waiting, what is running, what programs said, and whether
+    /// the Mac is being held awake.
+    ///
+    /// Pure, and takes every list rather than reading them, so the shape of the surface
     /// can be asserted against real requests from a real engine without a running
     /// application anywhere. [`deck_menu_for`] is the one-line reader that supplies them.
-    pub fn deck_menu(pending: &[ApprovalRequest], threads: &[MenuThread]) -> DeckMenu {
+    /// `notices` arrive newest first.
+    pub fn deck_menu(
+        pending: &[ApprovalRequest],
+        threads: &[MenuThread],
+        notices: &[(String, ProgramNotice)],
+        keep_awake: bool,
+    ) -> DeckMenu {
         let mut entries = Vec::new();
 
         if pending.is_empty() && threads.is_empty() {
@@ -908,13 +1041,87 @@ pub mod menu_bar {
         }
 
         entries.push(Entry::Separator);
+        if notices.is_empty() {
+            entries.push(Entry::Statement("No program has notified you.".to_string()));
+        } else {
+            // A program's words are only ever shown under this heading, so nothing one
+            // prints can read as Tervin's own line in this menu.
+            entries.push(Entry::Statement("From programs in your panes".to_string()));
+            for (pane, notice) in notices.iter().take(MOST_SHOWN) {
+                entries.push(Entry::Item(Item {
+                    id: format!("{NOTIFICATION}{pane}"),
+                    label: notice_label(notice),
+                    children: Vec::new(),
+                }));
+            }
+            if let Some(more) = overflow(notices.len()) {
+                entries.push(Entry::Statement(format!(
+                    "{more} more panes notified you. Open Tervin to see them."
+                )));
+            }
+        }
+        let (focus_waiting, label) = WINDOW_ACTIONS[0];
+        entries.push(window_item(focus_waiting, label));
+        if !notices.is_empty() {
+            entries.push(Entry::Item(Item {
+                id: MARK_READ.to_string(),
+                label: "Mark Program Notifications Read".to_string(),
+                children: Vec::new(),
+            }));
+        }
+
+        entries.push(Entry::Separator);
+        for (action, label) in &WINDOW_ACTIONS[1..4] {
+            entries.push(window_item(action, label));
+        }
+
+        entries.push(Entry::Separator);
+        entries.push(Entry::Toggle {
+            id: KEEP_AWAKE.to_string(),
+            label: "Keep Mac Awake".to_string(),
+            on: keep_awake,
+        });
+        entries.push(Entry::Statement(KEEP_AWAKE_LIMITS.to_string()));
+
+        entries.push(Entry::Separator);
         entries.push(Entry::Item(Item {
             id: OPEN.to_string(),
             label: "Open Tervin".to_string(),
             children: Vec::new(),
         }));
+        let (settings, label) = WINDOW_ACTIONS[4];
+        entries.push(window_item(settings, label));
+        entries.push(Entry::Quit);
 
         DeckMenu { entries }
+    }
+
+    fn window_item(action: &str, label: &str) -> Entry {
+        Entry::Item(Item {
+            id: format!("{WINDOW}{action}"),
+            label: label.to_string(),
+            children: Vec::new(),
+        })
+    }
+
+    /// "title: body · folder · 14:02", leaving out whatever the program or the host did
+    /// not supply. The program's half is cut by `first_line` for the reason the request
+    /// rows are.
+    fn notice_label(notice: &ProgramNotice) -> String {
+        let said = [notice.title.as_str(), notice.body.as_str()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(": ");
+        let said = if said.is_empty() {
+            "A notification with no text".to_string()
+        } else {
+            first_line(&said)
+        };
+        let mut parts = vec![said];
+        parts.extend(notice.folder.clone());
+        parts.push(notice.at.format("%H:%M").to_string());
+        parts.join(" · ")
     }
 
     /// How many were left out, or `None` when none were.
@@ -922,26 +1129,18 @@ pub mod menu_bar {
         total.checked_sub(MOST_SHOWN).filter(|left| *left > 0)
     }
 
-    /// One waiting request: the action, what Tervin makes of it, and the two answers.
-    ///
-    /// The affirmative reads "Approve once" or "Acknowledge" on exactly the field the
-    /// approval sheet reads — `ApprovalSheet.tsx` chooses between those two words on
-    /// `interceptable`, and this is the same choice made from the same value rather than
-    /// a second opinion about when a gate is real.
+    /// One waiting request: the action, what Tervin makes of it, Deny, and the way to the
+    /// window where it is approved.
     fn request_item(request: &ApprovalRequest) -> Item {
         let mut children = vec![
             Entry::Item(Item {
-                id: format!("{APPROVE}{}", request.id.as_str()),
-                label: if request.interceptable {
-                    "Approve once".to_string()
-                } else {
-                    "Acknowledge".to_string()
-                },
+                id: format!("{DENY}{}", request.id.as_str()),
+                label: "Deny".to_string(),
                 children: Vec::new(),
             }),
             Entry::Item(Item {
-                id: format!("{DENY}{}", request.id.as_str()),
-                label: "Deny".to_string(),
+                id: format!("{REVIEW}{}", request.id.as_str()),
+                label: "Open Tervin".to_string(),
                 children: Vec::new(),
             }),
             Entry::Separator,
@@ -968,7 +1167,7 @@ pub mod menu_bar {
             // from the same function: a heredoc pasted into a command would otherwise
             // stretch the menu across the screen. Eighty characters of the menu font is
             // some 420pt, which fits under any menu bar this runs on.
-            label: first_line(&request.action),
+            label: approval_label(&request.action),
             id: format!("{REQUEST}{}", request.id.as_str()),
             children,
         }
@@ -997,7 +1196,29 @@ pub mod menu_bar {
 
     /// The menu for the workspace as it stands.
     pub fn deck_menu_for(state: &Arc<AppState>) -> DeckMenu {
-        deck_menu(&state.rules.pending_requests(), &held_threads(state))
+        deck_menu(
+            &state.rules.pending_requests(),
+            &held_threads(state),
+            &open_notices(state),
+            state.keep_awake.lock().is_some(),
+        )
+    }
+
+    /// The program notices whose pane is still open, newest first.
+    ///
+    /// A closed pane's notice is dropped here rather than in `pty_close`: the pane
+    /// registry is what says a pane is open, so this cannot disagree with it.
+    fn open_notices(state: &AppState) -> Vec<(String, ProgramNotice)> {
+        let panes = state.panes.read();
+        let mut notices = state.program_notices.lock();
+        notices.retain(|pane, _| panes.contains_key(pane));
+        let mut open: Vec<(String, ProgramNotice)> = notices
+            .iter()
+            .map(|(pane, notice)| (pane.as_str().to_string(), notice.clone()))
+            .collect();
+        // Newest first; the pane id breaks a tie so two openings draw one order.
+        open.sort_by(|a, b| b.1.at.cmp(&a.1.at).then_with(|| a.0.cmp(&b.0)));
+        open
     }
 
     /// The Threads Tervin is holding a session for, in the order the menu draws them.
@@ -1015,14 +1236,13 @@ pub mod menu_bar {
 
         let mut threads: Vec<MenuThread> = held
             .into_iter()
-            .filter_map(|id| {
+            .map(|id| {
                 let known = state.store.get_thread(&id).ok().flatten();
                 match known {
-                    // Finished, and the session is still in the map because nobody has
-                    // stopped it. An item reading "Stop" for a Thread that has already
-                    // ended would describe work that is not happening.
-                    Some(thread) if thread.state.is_terminal() => None,
-                    Some(thread) => Some(MenuThread {
+                    // A finished Thread is listed too while its session is held (#358):
+                    // Stop is what ends that session and retires its worktree, and its
+                    // state line says it has finished.
+                    Some(thread) => MenuThread {
                         id: id.as_str().to_string(),
                         // A Thread launched a moment ago may have no title yet. The id
                         // is what the Deck lists it under until one arrives.
@@ -1033,16 +1253,16 @@ pub mod menu_bar {
                         },
                         agent: thread.agent.display_name.clone(),
                         state: thread.state,
-                    }),
+                    },
                     // Launched, and not yet written down. `Unknown` is a first-class
                     // state in this vocabulary and is the true one here: Tervin holds
                     // the session and has heard nothing from it.
-                    None => Some(MenuThread {
+                    None => MenuThread {
                         id: id.as_str().to_string(),
                         title: id.as_str().to_string(),
                         agent: String::new(),
                         state: ThreadState::Unknown,
-                    }),
+                    },
                 }
             })
             .collect();
@@ -1067,6 +1287,14 @@ pub mod menu_bar {
         Stop(String),
         /// Bring the workspace forward.
         Open,
+        /// Go to the pane a program's notification came from.
+        Notification(String),
+        /// Empty the program notifications.
+        MarkRead,
+        /// Take or release the idle-sleep assertion.
+        KeepAwake,
+        /// Run one of [`WINDOW_ACTIONS`] in the window.
+        Window(&'static str),
         /// Not one of this menu's items.
         Elsewhere,
     }
@@ -1079,15 +1307,6 @@ pub mod menu_bar {
     /// would otherwise be invisible — a menu item whose id nothing recognises is a menu
     /// item that silently does nothing.
     pub fn action_for(item: &str) -> MenuAction {
-        if let Some(request) = item.strip_prefix(APPROVE) {
-            return MenuAction::Decide {
-                request: request.to_string(),
-                outcome: ApprovalOutcome::Approve {
-                    // `Once`, and only ever `Once`. See the module docs.
-                    scope: ApprovalScope::Once,
-                },
-            };
-        }
         if let Some(request) = item.strip_prefix(DENY) {
             return MenuAction::Decide {
                 request: request.to_string(),
@@ -1103,8 +1322,25 @@ pub mod menu_bar {
         if let Some(thread) = item.strip_prefix(STOP) {
             return MenuAction::Stop(thread.to_string());
         }
-        if item == OPEN {
+        if item == OPEN || item.starts_with(REVIEW) {
             return MenuAction::Open;
+        }
+        if let Some(pane) = item.strip_prefix(NOTIFICATION) {
+            return MenuAction::Notification(pane.to_string());
+        }
+        if item == MARK_READ {
+            return MenuAction::MarkRead;
+        }
+        if item == KEEP_AWAKE {
+            return MenuAction::KeepAwake;
+        }
+        // Matched against the list rather than passed through: the id reaches the
+        // window's `runAction`, and only these are this menu's to send.
+        if let Some((action, _)) = item
+            .strip_prefix(WINDOW)
+            .and_then(|asked| WINDOW_ACTIONS.iter().find(|(action, _)| *action == asked))
+        {
+            return MenuAction::Window(action);
         }
         // Including the two submenu ids, which macOS never sends because a submenu is
         // not a control — and which would still mean nothing if it did.
@@ -1128,6 +1364,15 @@ pub mod menu_bar {
         Stop(String),
         /// Show the workspace.
         Open,
+        /// Bring the window forward and put the keyboard in this pane, through
+        /// `pane://focus-request`, the event a banner click already sends.
+        FocusPane(String),
+        /// The program notifications were emptied; the window clears its bell marks.
+        MarkedRead,
+        /// The assertion was taken or released, or why it could not be.
+        KeepAwake(Result<(), String>),
+        /// Bring the window forward and run this keymap action there.
+        Window(&'static str),
         /// The decision was put to [`resolve_request`] and not put through, and why.
         ///
         /// Slice 18.4b's gate is the only thing that produces this: the sensor did not
@@ -1184,6 +1429,22 @@ pub mod menu_bar {
         match action_for(item) {
             MenuAction::Elsewhere => MenuAnswer::Elsewhere,
             MenuAction::Open => MenuAnswer::Open,
+            MenuAction::Notification(pane) => {
+                state
+                    .program_notices
+                    .lock()
+                    .remove(&tervin_core::PaneId::from_external(pane.clone()));
+                MenuAnswer::FocusPane(pane)
+            }
+            MenuAction::MarkRead => {
+                state.program_notices.lock().clear();
+                MenuAnswer::MarkedRead
+            }
+            MenuAction::KeepAwake => {
+                let held = state.keep_awake.lock().is_some();
+                MenuAnswer::KeepAwake(super::keep_awake::set(state, !held))
+            }
+            MenuAction::Window(action) => MenuAnswer::Window(action),
             MenuAction::Stop(thread) => {
                 if !state
                     .threads
@@ -1205,7 +1466,7 @@ pub mod menu_bar {
                               nothing left to decide.",
                     };
                 }
-                let answer = resolve_request(state, &request, outcome);
+                let answer = resolve_request(state, &request, outcome, "user");
                 match crate::commands::not_decided(&answer) {
                     Some(why) => MenuAnswer::Ignored { request, why },
                     None => MenuAnswer::Decided { request, answer },
@@ -1235,60 +1496,57 @@ pub mod menu_bar {
     /// Retina display and blurs, and a 72-pixel one is reduced, which AppKit does with
     /// filtering. The width follows the mark's own proportions.
     pub const MARK_HEIGHT: u32 = 72;
-    /// 69, not 48, because the mark changed shape. The seam mark was tall and narrow —
-    /// 50 units by 84 — and the chevron with its caret is nearly square at 67 by 70, so a
-    /// bitmap sized for the old proportions would have squeezed the new one.
-    pub const MARK_WIDTH: u32 = 69;
+    /// 77, which is the mark's own proportions at that height and not a choice: the T is
+    /// 240 units by 222 in the logo's box, and with the clear space [`VIEW_TOP`] leaves
+    /// around it that is 260 by 242. It has been 48 for the seam mark, which was tall and
+    /// narrow, and 69 for the chevron and for the tilted T after it; a bitmap sized for
+    /// either would squeeze this one.
+    pub const MARK_WIDTH: u32 = 77;
 
-    /// The Tervin mark, on the 128-unit grid the brand geometry is drawn on.
-    ///
-    /// The same two shapes as `ui/src/components/Mark.tsx`: a prompt chevron and the
-    /// block caret after it. **This is the second mark this constant has held, and the
-    /// first one outlived its replacement here by a release.** `Mark.tsx` stopped drawing
-    /// two tapered halves around a seam when the accent went violet; this rasteriser kept
-    /// drawing them, so the menu bar showed a mark the application no longer used
-    /// anywhere else. Copied rather than derived, which is what let them drift: the
-    /// authoritative asset is an SVG path in a React component and this is a rasteriser
-    /// in Rust, and nothing compares the two.
-    ///
-    /// `Mark.tsx` strokes its chevron; a rasteriser fills polygons, so the stroke is
-    /// written out as its outline. Thirteen units wide with square caps and a miter join,
-    /// which is what produces the long point at 75.6 — the miter is the shape, and
-    /// rounding the join here would make the menu bar's mark a different one from the
-    /// interface's.
-    ///
-    /// Flat black loses the accent that separates the caret from the chevron, which is
-    /// what a template image is: macOS reads the alpha and paints the shape in whatever
-    /// the menu bar's own colour is. At 18 points the two read as a chevron with a mark
-    /// beside it, which is the intended reading — an icon is recognised by outline and
-    /// never by detail.
-    const CHEVRON: &[(f32, f32)] = &[
-        (28.8, 38.3),
-        (56.4, 64.0),
-        (28.8, 89.7),
-        (37.7, 99.2),
-        (75.6, 64.0),
-        (37.7, 28.8),
-    ];
-    const CARET: &[(f32, f32)] = &[(76.0, 76.0), (96.0, 76.0), (96.0, 90.0), (76.0, 90.0)];
+    /// One bar of the mark in the logo's 512-unit box: x, y, width, height, corner radius.
+    type Bar = (f32, f32, f32, f32, f32);
 
-    /// The horizontal centre of the mark on the grid.
+    /// The Tervin mark: the logo's two bars, upright, and nothing else of it.
     ///
-    /// Stated rather than assumed to be 64. The seam mark was symmetric about the grid's
-    /// middle and this one is not — the caret hangs off the chevron's right — so a window
-    /// centred on 64 would have clipped the chevron's left cap.
-    const MARK_CENTRE_X: f32 = 62.4;
+    /// **These are the two `<rect>`s of `docs/superpowers/specs/assets/tervin-mark.svg`,
+    /// number for number**, in that file's own box. The logo's tile, gradient and glow are
+    /// left out because a template image is alpha only: macOS paints the shape in whatever
+    /// colour the menu bar is using, which is what keeps it legible in a light bar, a dark
+    /// one and under a desktop tint, and a tile would be painted as a solid square.
+    ///
+    /// **This is the fourth mark this constant has held and the third time it was found
+    /// behind the brand.** The first comment here said the mark was "copied rather than
+    /// derived, which is what let them drift". Then the accent went violet, `Mark.tsx`
+    /// became a tilted two-bar T, and this rasteriser went on drawing a prompt chevron for
+    /// two phases. The rewrite that fixed that derived two sixty-point polygons from the
+    /// asset by hand, said so, and was left behind again on 2026-11-15 when the logo became
+    /// an upright T on a tile: the app icon was regenerated and the menu bar still drew
+    /// the tilted one, which its owner saw before any test did.
+    ///
+    /// Nothing compares these numbers with the SVG, and that is still true. What changed
+    /// is that there is no longer a derivation to get wrong: an upright rounded rectangle
+    /// needs no polygon, so the ten numbers below can be read against the file's by eye.
+    /// `the_menu_bar_mark_is_an_upright_t_of_two_bars_that_do_not_touch` holds the shape.
+    const CROSSBAR: Bar = (136.0, 150.0, 240.0, 44.0, 22.0);
+    const STEM: Bar = (220.0, 222.0, 72.0, 150.0, 16.0);
 
-    /// The vertical slice of the grid the bitmap shows: the mark, plus four units of
-    /// clear space above and below it. Any less and the mark touches the menu bar's
-    /// edges; any more and it shrinks inside a status item that is already small.
-    const VIEW_TOP: f32 = 24.8;
-    const VIEW_HEIGHT: f32 = 78.4;
+    /// The horizontal centre of the mark, which is the centre of the logo's box.
+    ///
+    /// Stated rather than assumed, because it was not always the middle: the chevron's
+    /// caret hung off its right and the window had to follow it.
+    const MARK_CENTRE_X: f32 = 256.0;
+
+    /// The vertical slice of the box the bitmap shows: the mark, which runs from 150 to
+    /// 372, plus ten units of clear space above and below it. Any less and the mark
+    /// touches the menu bar's edges; any more and it shrinks inside a status item that is
+    /// already small.
+    const VIEW_TOP: f32 = 140.0;
+    const VIEW_HEIGHT: f32 = 242.0;
 
     /// Samples per pixel edge, so sixteen per pixel.
     ///
-    /// The mark's inner edges are diagonals, and a diagonal drawn without anti-aliasing
-    /// at this size is a staircase the eye reads as a different shape. Sixteen levels of
+    /// The bars' corners are arcs, and an arc drawn without anti-aliasing at this size is
+    /// a staircase the eye reads as a different shape. Sixteen levels of
     /// coverage is enough that the step is invisible at 18 points; sixty-four would cost
     /// four times as much for a difference nothing can see.
     const SAMPLES: u32 = 4;
@@ -1313,7 +1571,7 @@ pub mod menu_bar {
                             view_left + view_width * (px as f32 + subpixel(sx)) / MARK_WIDTH as f32;
                         let y = VIEW_TOP
                             + VIEW_HEIGHT * (py as f32 + subpixel(sy)) / MARK_HEIGHT as f32;
-                        if inside(CHEVRON, x, y) || inside(CARET, x, y) {
+                        if inside(CROSSBAR, x, y) || inside(STEM, x, y) {
                             covered += 1;
                         }
                     }
@@ -1333,25 +1591,147 @@ pub mod menu_bar {
         (step as f32 + 0.5) / SAMPLES as f32
     }
 
-    /// Even-odd point-in-polygon: a ray cast to the right, counting crossings.
+    /// Whether a point is inside a rounded rectangle.
     ///
     /// Written out rather than pulled in, because the alternative is a 2-D graphics
-    /// crate in a terminal's dependency graph to fill three convex-ish polygons once at
-    /// startup.
-    fn inside(polygon: &[(f32, f32)], x: f32, y: f32) -> bool {
-        let mut crossings = false;
-        let mut previous = polygon.len() - 1;
-        for current in 0..polygon.len() {
-            let (cx, cy) = polygon[current];
-            let (px, py) = polygon[previous];
-            // Half-open on `y` so a vertex exactly on the ray is counted once rather
-            // than twice, which is what stops a horizontal seam from being drawn hollow.
-            if (cy > y) != (py > y) && x < (px - cx) * (y - cy) / (py - cy) + cx {
-                crossings = !crossings;
-            }
-            previous = current;
+    /// crate in a terminal's dependency graph to fill two rectangles once at startup.
+    fn inside((left, top, width, height, radius): Bar, x: f32, y: f32) -> bool {
+        // How far the point is outside the rectangle the corner centres make. Zero on
+        // both axes is the body; anything else is in a corner or past an edge, and is
+        // inside exactly when it is within one radius of that inner rectangle.
+        let dx = ((x - (left + width / 2.0)).abs() - (width / 2.0 - radius)).max(0.0);
+        let dy = ((y - (top + height / 2.0)).abs() - (height / 2.0 - radius)).max(0.0);
+        dx.hypot(dy) <= radius
+    }
+}
+
+/// Spec 050: Keep Mac Awake, an IOKit power assertion that stops idle system sleep.
+///
+/// `PreventUserIdleSystemSleep`, the type cmux's item holds (observed in `pmset -g
+/// assertions` on 2026-11-15), and deliberately not display sleep: an agent needs the
+/// machine running, not the screen lit. macOS drops a process's assertions when it
+/// exits, so a crash cannot leave the Mac held awake; `RunEvent::Exit` releases it
+/// anyway. The choice is stored under [`SETTING`] and taken again at launch, and
+/// whether it is *held* is `AppState::keep_awake`, which is what the checkmark reads.
+pub mod keep_awake {
+    use crate::state::AppState;
+
+    /// The name `pmset -g assertions` lists it under.
+    pub const NAME: &str = "Tervin Keep Mac Awake";
+    /// The settings-table row: `"on"` takes it at launch, anything else does not.
+    pub const SETTING: &str = "power.keep_awake";
+
+    /// A held assertion. Dropping it releases it.
+    #[derive(Debug)]
+    pub struct Assertion(u32);
+
+    impl Assertion {
+        /// Ask the power manager to stop idle system sleep until this is dropped.
+        pub fn take() -> Result<Self, String> {
+            platform::create(NAME).map(Self)
         }
-        crossings
+    }
+
+    impl Drop for Assertion {
+        fn drop(&mut self) {
+            platform::release(self.0);
+        }
+    }
+
+    /// Take or release it, and remember the choice.
+    pub fn set(state: &AppState, on: bool) -> Result<(), String> {
+        let mut held = state.keep_awake.lock();
+        if on && held.is_none() {
+            *held = Some(Assertion::take()?);
+        } else if !on {
+            held.take();
+        }
+        state
+            .store
+            .kv_set(SETTING, if on { "on" } else { "off" })
+            .map_err(|e| format!("Keep Mac Awake could not be remembered: {e}"))
+    }
+
+    /// At launch: take it again if it was on. A refusal reaches the notice rail, so a
+    /// Mac that is not being held awake is not believed to be.
+    pub fn restore(state: &AppState) {
+        let on = matches!(state.store.kv_get(SETTING), Ok(Some(v)) if v == "on");
+        let mut held = state.keep_awake.lock();
+        if !on {
+            held.take();
+        } else if held.is_none() {
+            match Assertion::take() {
+                Ok(assertion) => *held = Some(assertion),
+                Err(why) => {
+                    drop(held);
+                    state.notice(why);
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod platform {
+        use std::ffi::c_void;
+
+        use objc2_foundation::NSString;
+
+        /// `kIOPMAssertionLevelOn`.
+        const LEVEL_ON: u32 = 255;
+        /// `kIOReturnSuccess`.
+        const SUCCESS: i32 = 0;
+
+        #[link(name = "IOKit", kind = "framework")]
+        extern "C" {
+            // The two strings are `CFStringRef`; an `NSString` is the same object
+            // (toll-free bridged), which keeps a CoreFoundation crate out of the graph.
+            fn IOPMAssertionCreateWithName(
+                assertion_type: *const c_void,
+                level: u32,
+                name: *const c_void,
+                id: *mut u32,
+            ) -> i32;
+            fn IOPMAssertionRelease(id: u32) -> i32;
+        }
+
+        pub fn create(name: &str) -> Result<u32, String> {
+            let kind = NSString::from_str("PreventUserIdleSystemSleep");
+            let name = NSString::from_str(name);
+            let mut id = 0u32;
+            // SAFETY: both strings outlive the call, and `id` is a valid out pointer.
+            let status = unsafe {
+                IOPMAssertionCreateWithName(
+                    &*kind as *const NSString as *const c_void,
+                    LEVEL_ON,
+                    &*name as *const NSString as *const c_void,
+                    &mut id,
+                )
+            };
+            if status == SUCCESS {
+                Ok(id)
+            } else {
+                Err(format!(
+                    "macOS refused to keep the Mac awake (IOKit returned {status:#x})."
+                ))
+            }
+        }
+
+        pub fn release(id: u32) {
+            // SAFETY: `id` came from a successful create and is released once, on drop.
+            let status = unsafe { IOPMAssertionRelease(id) };
+            if status != SUCCESS {
+                tracing::warn!("the keep-awake assertion was not released: {status:#x}");
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    mod platform {
+        pub fn create(_name: &str) -> Result<u32, String> {
+            Err("Keep Mac Awake exists only on macOS.".to_string())
+        }
+
+        pub fn release(_id: u32) {}
     }
 }
 
@@ -1362,8 +1742,11 @@ pub mod menu_bar {
 /// argued in this crate's `Cargo.toml`; what matters at this level is the shape it
 /// leaves behind. Tervin decides what is worth a banner in Rust, and the webview is
 /// given no route to that decision at all — no IPC command, no capability grant. A
-/// program's OSC 777 still ends at Tervin's own notice rail, because a process asking
-/// for a notification is not the same as the person wanting one.
+/// program's OSC 9, 99 or 777 is always surfaced on Tervin's own notice rail, and
+/// becomes a banner only when the person has turned on [`NotificationPrefs::program`]:
+/// a process asking for a notification is not the same as the person wanting one, so
+/// the person's switch is what decides, and [`program`] is what keeps such a banner
+/// from passing for Tervin's own.
 ///
 /// **What this module cannot claim.** `UNUserNotificationCenter::currentNotificationCenter`
 /// raises when the process it is asked in has no application bundle, which is every
@@ -1399,11 +1782,16 @@ pub mod notify {
     /// about a build that finished and silencing a question about a command about to run
     /// are not the same request, so they are not the same switch.
     ///
-    /// Every field defaults to `true`, and `#[serde(default)]` is what makes that
+    /// Tervin's own three default to `true`, and `#[serde(default)]` is what makes that
     /// survive: a profile written by a build that knew two switches must not read as a
     /// profile that switched the third one off. The direction matters — the failure of
     /// defaulting to `true` is one unwanted banner, and the failure of defaulting to
     /// `false` is a permission request that never announced itself.
+    ///
+    /// [`program`](Self::program) is the exception and defaults to `false`, through the
+    /// same `#[serde(default)]`: a row written before the switch existed reads as off.
+    /// That one is a program's words reaching the system, and nobody has asked for that
+    /// until they turn it on.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(default, rename_all = "camelCase")]
     pub struct NotificationPrefs {
@@ -1414,6 +1802,8 @@ pub mod notify {
         pub approval: bool,
         /// A Thread reaching a terminal state.
         pub thread_end: bool,
+        /// A program in a pane asking to notify you (OSC 9, 99 or 777). See [`program`].
+        pub program: bool,
     }
 
     impl Default for NotificationPrefs {
@@ -1422,6 +1812,7 @@ pub mod notify {
                 long_command: true,
                 approval: true,
                 thread_end: true,
+                program: false,
             }
         }
     }
@@ -1591,27 +1982,25 @@ pub mod notify {
     /// [`ApprovalOutcome`], and hands that to `commands::resolve_request`, which is the
     /// same function `rules_resolve` runs for the sheet.
     ///
-    /// **Only `Once`.** "Approve for this task" and "for this workspace" are absent
-    /// from the banner on purpose. A scope is how far an approval reaches, and the two
-    /// wider ones are decisions a person should take with `available_scopes` and the
-    /// risk detail in front of them — the sheet's own body. A banner has three buttons
-    /// and no room to say what a standing grant would cover, so offering one there
-    /// would be asking for consent to something it had not described.
+    /// **No affirmative** (#260). The banner offered Approve after showing the action's
+    /// first line, and no check over that line can establish that the person saw the
+    /// operation: Show Previews set to Never hides the whole body with no sign in the
+    /// response, and `request.action` is itself a summary for a tool request. So a banner
+    /// carries Deny, which releases nothing, and Open thread, and approving is done in the
+    /// window.
     ///
-    /// **Two categories, because the words differ.** macOS fixes an action's title when
-    /// the category is registered, and Tervin has two things to say: the sheet reads
-    /// "Approve once" where a decision genuinely stops the action and "Acknowledge"
-    /// where Tervin could only watch it. The same split is the reason the banner cannot
-    /// be one category with one set of labels.
+    /// **Two categories, because the headings differ** ("Approval required", "Action
+    /// observed"), and because a banner already in Notification Center names one of them.
     pub mod approval {
-        use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope};
+        use rules_engine::{ApprovalOutcome, ApprovalRequest};
 
-        /// A request Tervin can actually stop: Approve, Deny, Open thread.
+        /// A request Tervin can actually stop: Deny, Open thread.
         pub const CATEGORY_GATE: &str = "tervin.approval.gate";
-        /// A request Tervin only observed: Acknowledge, Deny, Open thread.
+        /// A request Tervin only observed: Deny, Open thread.
         pub const CATEGORY_OBSERVED: &str = "tervin.approval.observed";
 
-        /// The three buttons, by identifier.
+        /// The buttons, by identifier. `APPROVE` is no longer registered; it is named so
+        /// that a press on a banner an earlier build posted is recognised and refused.
         ///
         /// The identifier is what comes back on the response, and it is deliberately
         /// not the button's label: the label differs between the two categories above,
@@ -1684,10 +2073,11 @@ pub mod notify {
         /// person and a banner is unobserved.
         pub fn action_for(identifier: &str) -> BannerAction {
             match identifier {
-                APPROVE => BannerAction::Decide(ApprovalOutcome::Approve {
-                    // `Once`, and only ever `Once`. See the module docs.
-                    scope: ApprovalScope::Once,
-                }),
+                // A banner an earlier build posted, still in Notification Center. It showed
+                // one line of the action, which is what #260 is about, so it approves nothing.
+                APPROVE => BannerAction::Ignore(
+                    "Nothing was approved from this banner. Open Tervin to review the request.",
+                ),
                 DENY => BannerAction::Decide(ApprovalOutcome::Deny {
                     reason: Some(DENIED_BY_THE_USER.to_string()),
                 }),
@@ -1717,8 +2107,7 @@ pub mod notify {
         /// The banner for a request that is waiting on somebody.
         ///
         /// Reads `interceptable` and says two different things, in the sheet's own
-        /// words. The heading is "Approval required" or "Action observed"; the buttons
-        /// are "Approve"/"Acknowledge" from the category the title picks. And when
+        /// words. The heading is "Approval required" or "Action observed". And when
         /// Tervin could not have stopped the action the body says so outright, because
         /// the sheet's disclosure block has a paragraph to explain it in and a banner
         /// has one line — a banner that skipped it would be presenting an observation
@@ -1726,7 +2115,7 @@ pub mod notify {
         pub fn banner(request: &ApprovalRequest) -> super::Notification {
             let mut body = format!(
                 "{}\n{} · {} risk",
-                one_line(&request.action),
+                crate::commands::approval_label(&request.action),
                 request.actor,
                 request.risk.level.label()
             );
@@ -1763,16 +2152,132 @@ pub mod notify {
                 id: Some(request.id.as_str().to_string()),
             }
         }
+    }
 
-        /// The action on one line, short enough to survive a banner.
+    /// A program's notification, as a banner the person switched on.
+    ///
+    /// Spec 036 US4. A program in a pane can write OSC 9, 99 or 777 and Tervin always
+    /// shows it on the notice rail; this module is the part that may hand it to macOS,
+    /// and everything in it exists so that such a banner can never pass for one of
+    /// Tervin's own. The title is Tervin's sentence with no program text in it, the
+    /// program's words go in the body under a line Tervin wrote, and there is no
+    /// category, so no buttons: an approval banner is the one with buttons, and a
+    /// program must never be able to draw one.
+    pub mod program {
+        use std::time::Duration;
+
+        /// The banner's whole title, whatever the program said.
         ///
-        /// Eighty characters and the first line only, which is the bound
-        /// `commands::first_line` uses for the two banners beside this one — a body
-        /// wraps to about three lines before Notification Center truncates it, and a
-        /// heredoc pasted into a command would otherwise push the risk line and the
-        /// disclosure off the banner entirely.
-        fn one_line(action: &str) -> String {
-            crate::commands::first_line(action)
+        /// Fixed rather than built from the pane's title, because a pane's title is set
+        /// by the program with OSC 0 or 2: a program that named itself "Approval
+        /// required" would otherwise put those words where Tervin's own approval banner
+        /// puts them.
+        pub const TITLE: &str = "A program in Tervin asked to notify you";
+
+        /// The first line of the body: where it came from, in Tervin's words.
+        ///
+        /// Only "a pane", because that is all the host knows about where a pane sits.
+        /// Tabs and their order live in the webview, and the SSH profile a pane was
+        /// launched from is a webview fact the host is never told, so a tab number or a
+        /// profile name here would be a guess. The pane's title is known and is the
+        /// program's own word, which is exactly what this line must not be.
+        pub const PROVENANCE: &str = "From a pane in Tervin. Clicking this goes to that pane.";
+
+        /// How long one pane's banner keeps the next one from that pane on the rail.
+        ///
+        /// Ten seconds is long enough that a loop printing OSC 9 — the ordinary way a
+        /// script goes wrong — raises one banner rather than a flood the person turned
+        /// on by accident, and short enough that two real events a minute apart, a build
+        /// and then its tests, each get theirs. Nothing is lost inside the window: every
+        /// one of them is still on the notice rail and still rings the pane.
+        pub const QUIET_FOR: Duration = Duration::from_secs(10);
+
+        /// The longest a program's title or body may be in a banner, in characters.
+        ///
+        /// Eighty is the bound `commands::first_line` puts on the banners beside this
+        /// one, for the same reason: a body wraps to about three lines before
+        /// Notification Center truncates it, and Tervin's provenance line is the first of
+        /// them. A longer field would push the program's own body out of sight, or let a
+        /// program fill the banner with text that reads like a second heading.
+        pub const FIELD_CHARS: usize = 80;
+
+        /// What a program banner's notification id starts with.
+        ///
+        /// The pane id follows it, so a click names the pane it was about; a fresh
+        /// suffix after a `/` keeps two banners from one pane from silently replacing
+        /// each other (see `Notification::id`).
+        pub const ID_PREFIX: &str = "tervin.pane.";
+
+        /// Whether a program's notification earns a banner.
+        ///
+        /// The whole rule, as one pure function, because the half that posts cannot be
+        /// observed from a test binary. `since_last_banner` is how long ago this pane's
+        /// last banner was raised, `None` if it has not had one.
+        pub fn should_notify_program(
+            prefs: super::NotificationPrefs,
+            window_focused: bool,
+            since_last_banner: Option<Duration>,
+        ) -> bool {
+            // First, because it is the person's own answer, and it is off until given.
+            if !prefs.program {
+                return false;
+            }
+            // Tervin is in front, so the rail and the ring are on the screen being
+            // looked at. The host cannot tell which pane has the keyboard; the window is
+            // the most it knows, and it errs towards quiet.
+            if window_focused {
+                return false;
+            }
+            !matches!(since_last_banner, Some(elapsed) if elapsed < QUIET_FOR)
+        }
+
+        /// A program's text with everything that could disguise it removed, then capped.
+        ///
+        /// C0 and C1 controls go, because a banner has no use for an escape or a bell
+        /// and a stray one renders as a box. The bidi overrides and isolates (U+202A to
+        /// U+202E, U+2066 to U+2069) go, because they let text display in an order other
+        /// than the one it was written in, which is how a program would make its body
+        /// read as something Tervin said. Line breaks, including U+2028 and U+2029,
+        /// become spaces, so a program cannot start a line of its own under Tervin's.
+        pub fn clean(text: &str) -> String {
+            let kept: String = text
+                .chars()
+                .map(|c| if c.is_whitespace() { ' ' } else { c })
+                .filter(|c| {
+                    !c.is_control()
+                        && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+                })
+                .collect();
+            let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+            if joined.chars().count() > FIELD_CHARS {
+                joined.chars().take(FIELD_CHARS).collect::<String>() + "…"
+            } else {
+                joined
+            }
+        }
+
+        /// The banner for one program notification from `pane`.
+        pub fn banner(pane: &str, title: &str, body: &str) -> super::Notification {
+            let mut lines = vec![PROVENANCE.to_string()];
+            lines.extend(
+                [clean(title), clean(body)]
+                    .into_iter()
+                    .filter(|l| !l.is_empty()),
+            );
+            super::Notification {
+                title: TITLE.to_string(),
+                body: lines.join("\n"),
+                category: None,
+                // One stack per pane in Notification Center.
+                group: format!("{ID_PREFIX}{pane}"),
+                id: Some(format!("{ID_PREFIX}{pane}/{}", uuid::Uuid::new_v4())),
+            }
+        }
+
+        /// The pane a clicked banner was about, or `None` for any other banner.
+        pub fn pane_from_notification_id(id: &str) -> Option<&str> {
+            let (pane, _) = id.strip_prefix(ID_PREFIX)?.split_once('/')?;
+            (!pane.is_empty()).then_some(pane)
         }
     }
 
@@ -1990,8 +2495,8 @@ pub mod notify {
 
             let center = UNUserNotificationCenter::currentNotificationCenter();
             center.setNotificationCategories(&NSSet::from_retained_slice(&[
-                category(CATEGORY_GATE, "Approve"),
-                category(CATEGORY_OBSERVED, "Acknowledge"),
+                category(CATEGORY_GATE),
+                category(CATEGORY_OBSERVED),
             ]));
 
             let delegate = Delegate::alloc().set_ivars(responder);
@@ -2008,24 +2513,8 @@ pub mod notify {
             Installed::Ready
         }
 
-        /// One category: three buttons, of which only the first is worded differently.
-        ///
-        /// `affirmative` is "Approve" where a decision genuinely stops the action and
-        /// "Acknowledge" where Tervin only watched it — the same two words the approval
-        /// sheet chooses between, for the same reason. Deny and Open thread read the
-        /// same in both, because both mean the same thing in both.
-        fn category(identifier: &str, affirmative: &str) -> Retained<UNNotificationCategory> {
-            let approve = UNNotificationAction::actionWithIdentifier_title_options(
-                &NSString::from_str(super::approval::APPROVE),
-                &NSString::from_str(affirmative),
-                // The one button that lets something through, and the one that should
-                // not be pressable from a locked screen: a Mac left on a desk should not
-                // be able to approve `sudo` because somebody walked past it. macOS
-                // requires the device to be unlocked before it delivers an action
-                // carrying this. Not a biometric check — that is spec 18.4's row and a
-                // stated absence.
-                UNNotificationActionOptions::AuthenticationRequired,
-            );
+        /// One category: Deny and Open thread. No affirmative; see `approval`'s docs.
+        fn category(identifier: &str) -> Retained<UNNotificationCategory> {
             let deny = UNNotificationAction::actionWithIdentifier_title_options(
                 &NSString::from_str(super::approval::DENY),
                 &NSString::from_str("Deny"),
@@ -2044,7 +2533,7 @@ pub mod notify {
 
             UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
                 &NSString::from_str(identifier),
-                &NSArray::from_retained_slice(&[approve, deny, open]),
+                &NSArray::from_retained_slice(&[deny, open]),
                 // No intent identifiers: those are for Siri and App Intents, which need
                 // a signed extension Tervin does not ship.
                 &NSArray::from_slice(&[]),
@@ -2172,12 +2661,12 @@ pub mod touch_id {
 
     /// Where the user's answer is kept.
     ///
-    /// Spelled the same way in `SettingsPanel.tsx`, which is the only other place that
-    /// reads or writes it. There is no shared source for a key across the two languages,
-    /// so the pair is held together by a test on each side — the arrangement
-    /// `commands::HELP_PARSING_KEY` already uses. Absent means off and nothing writes a
-    /// default row, so "off" and "never asked" behave identically while staying
-    /// distinguishable in the database.
+    /// Spelled the same way in `ui/src/surfaces/settings/macos.tsx`, as `TOUCH_ID_KEY`,
+    /// which is the only other place that reads or writes it. There is no shared source
+    /// for a key across the two languages, so the pair is held together by a test on each
+    /// side, which is the arrangement `commands::HELP_PARSING_KEY` already uses. Absent
+    /// means off and nothing writes a default row, so "off" and "never asked" behave
+    /// identically while staying distinguishable in the database.
     pub const SETTING_KEY: &str = "security.touch_id_high_risk";
 
     /// How long a caller waits for the sensor before giving up on it.
@@ -2286,16 +2775,13 @@ pub mod touch_id {
     /// Whether an outcome makes something happen that a fingerprint should stand in front
     /// of.
     ///
-    /// Two of the four do and two do not, each for its own reason rather than for one.
+    /// One of the three does and two do not, each for its own reason rather than for one.
+    /// (A fourth, adding a rule from the sheet, was gated here until spec 006 deleted it: a
+    /// rule is added in Settings.)
     fn changes_what_runs(outcome: &ApprovalOutcome) -> bool {
         match outcome {
             // The action runs.
             ApprovalOutcome::Approve { .. } => true,
-            // The action may run, and either way a standing rule is written that decides
-            // this class of action from now on without asking again. That is a larger
-            // grant than a single approval rather than a smaller one, so `run_now: false`
-            // is gated too.
-            ApprovalOutcome::AddRule { .. } => true,
             // Nothing runs and nothing is granted. Requiring a fingerprint to say no
             // would make the safe answer the one that can fail, and a sensor that would
             // not confirm would leave somebody unable to refuse an action at all.
@@ -3715,6 +4201,7 @@ mod tests {
             "notify_approval",
             "notify_thread_end",
             "notify_long_command",
+            "notify_program",
         ] {
             let status = status_on(Platform::Macos, None);
             let row = status

@@ -33,11 +33,14 @@
 
 mod harness;
 
-use harness::{only_in_output, run, InProcess};
+use harness::{only_in_output, plain, run, InProcess, Pane};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use terminal_core::{PrivateMode, PtyConfig, PtyEvent, PtySession};
+use terminal_core::{
+    program_status_changes, PrivateMode, ProgramStatus, ProgramStatusChange, ProgressState,
+    PtyConfig, PtyEvent, PtySession, ShellSignal,
+};
 use tervin_core::PaneId;
 
 /// How long to wait for a shell to produce expected output.
@@ -228,6 +231,365 @@ fn a_two_line_paste_into_a_shell_without_bracketed_paste_runs_both_commands() {
 }
 
 #[test]
+fn a_line_ending_in_ctrl_o_runs_in_a_real_zsh_without_a_return() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // The evidence behind `writeToPane`'s refusal of control characters, which lives in
+    // `ui/src/components/TerminalPane.tsx` and is held there by
+    // `inserting_a_block_command_ending_in_ctrl_o_writes_nothing_and_says_why`, on this
+    // same text: a picker refusing a byte is only a safeguard if the byte does something.
+    // This is what it does. 0x0F is zsh's accept-line-and-down-history, so a "fill" that
+    // ends in it runs, with no `\r` or `\n` anywhere in what was written.
+    //
+    // `-f` and `bindkey -e` so the keymap is zsh's own emacs one, the default, rather than
+    // whatever this machine's rc files or an `EDITOR` naming vi would select. What this
+    // does not show is any other keymap or shell; readline's operate-and-get-next is the
+    // same byte, and the refusal is by class so that no one keymap has to be measured.
+    let fill = "printf 'RAN%s' -BY-CTRL-O-\x0f";
+    assert!(
+        !fill.contains(['\r', '\n']),
+        "the fill carries its own Return"
+    );
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &["bindkey -e\n", fill],
+        |text| plain(text).contains("RAN-BY-CTRL-O-"),
+    );
+    // The echo of the typed line reads `printf 'RAN%s' -BY-CTRL-O-`; only running it
+    // joins the two halves.
+    assert!(
+        collected.plain().contains("RAN-BY-CTRL-O-"),
+        "a line ending in Ctrl-O did not run:\n{}",
+        collected.plain()
+    );
+}
+
+#[test]
+fn a_recalled_paste_ending_in_a_carriage_return_runs_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // The evidence behind Paste History's refusal, held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_recalled_paste_holding_a_carriage_return_types_nothing_says_why_and_stays_open` on
+    // this same text, the one pane-writes review round 1 recalled. A paste's own gate
+    // counts U+000A and nothing else, so this was one line to it, and with bracketed paste
+    // off it reached the PTY whole. U+000D is what the Return key sends.
+    let recalled = "printf 'RAN%s' -FROM-HISTORY-\r";
+    assert!(!recalled.contains('\n'), "the entry carries a line feed");
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &["bindkey -e\n", recalled],
+        |text| plain(text).contains("RAN-FROM-HISTORY-"),
+    );
+    assert!(
+        collected.plain().contains("RAN-FROM-HISTORY-"),
+        "a recalled line ending in a carriage return did not run:\n{}",
+        collected.plain()
+    );
+}
+
+/// The bytes the completion menu wrote before pane-writes review round 1 for one line and
+/// one candidate, written to a real zsh after `prefix`, and Return; what the shell printed.
+///
+/// `en_US.UTF-8` so ZLE counts characters rather than bytes. `None` when this machine's
+/// zsh would not take that locale, because the claim below is about a UTF-8 line editor
+/// and under `C` the same DELs take bytes of the emoji instead, a different wrong answer.
+fn line_after_erases(typed: &str, erases: &str, done: &str) -> Option<String> {
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &[
+            "bindkey -e\n",
+            "export LC_ALL=en_US.UTF-8\n",
+            // One character, counted by the shell: the precondition, said in the output.
+            "print -r -- WIDTH-${#${:-\u{1F600}}}\n",
+            typed,
+            erases,
+            "\r",
+        ],
+        |text| plain(text).contains(done),
+    );
+    let text = collected.plain();
+    if !text.contains("WIDTH-1") {
+        eprintln!("this zsh did not count an emoji as one character under en_US.UTF-8; not exercised:\n{text}");
+        return None;
+    }
+    Some(text)
+}
+
+#[test]
+fn two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // One of the three reasons the completion menu writes no DEL at all (the round 2 one is
+    // `a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh`'s binding), held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_replacing_a_word_after_an_emoji_types_nothing_and_says_why` on the
+    // review's line, `echo 😀` completed to `X`. The menu counted the word in UTF-16 units,
+    // two for one emoji, and wrote U+007F U+007F U+0058. A line editor erases a character
+    // per DEL, so the second one took the space: `echo 😀` became `echoX`. The same here,
+    // with `print` so the result can be read: the two halves joined.
+    let Some(text) = line_after_erases("print -r -- ER''ASED \u{1F600}", "\x7f\x7fX", "ERASEDX")
+    else {
+        return;
+    };
+    assert!(
+        text.contains("ERASEDX"),
+        "two DELs after an emoji did not reach the space before it:\n{text}"
+    );
+}
+
+#[test]
+fn two_erases_for_a_control_character_drawn_in_two_cells_reach_the_space_before_it_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // Why printable ASCII read off the screen is not the line, and a second reason the
+    // completion menu writes no DEL at all: Ctrl-V Ctrl-A puts one U+0001 in ZLE's buffer and draws it as `^A`, two cells. A count
+    // taken from the screen is two, and the second DEL takes the space before it. Held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_replacing_a_word_drawn_for_a_control_character_types_nothing_and_says_why`.
+    let Some(text) = line_after_erases("print -r -- KE''PT \x16\x01", "\x7f\x7fX", "KEPTX") else {
+        return;
+    };
+    assert!(
+        text.contains("^A"),
+        "the control character was not drawn as ^A:\n{text}"
+    );
+    assert!(
+        text.contains("KEPTX"),
+        "two DELs for the two cells of ^A did not reach the space before it:\n{text}"
+    );
+}
+
+#[test]
+fn a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // What the completion menu writes since pane-writes review round 2: the rest of a
+    // candidate that extends the typed word, and no DEL, so the line is the typed word with
+    // the rest after it. Held in `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_that_extends_the_word_types_only_the_rest_of_it`, on `git chec` and
+    // `checkout`. With the review's binding in place, `bindkey '^?' backward-kill-word`,
+    // under which the three DELs the menu used to write for `abc` took `echo` too: what is
+    // written now does not depend on what DEL is bound to.
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &[
+            "bindkey -e\n",
+            "bindkey '^?' backward-kill-word\n",
+            "print -r -- LAND''ED-chec",
+            "kout",
+            "\r",
+        ],
+        |text| plain(text).contains("LANDED-checkout"),
+    );
+    // The echo of the typed line reads `LAND''ED-checkout`; only running it joins the
+    // halves, so this is the line the shell ran and not the one it drew.
+    assert!(
+        collected.plain().contains("LANDED-checkout"),
+        "the rest of the word did not land after what was typed:\n{}",
+        collected.plain()
+    );
+}
+
+/// `typed`, then `fill` exactly as `writeToPane` sends it, the text and nothing else, written
+/// to a real zsh under the person's own `binding`, then `after`; and whether zsh had turned
+/// bracketed paste on, which is what xterm would have been reporting when the fill was sent.
+fn line_after_a_typed_fill(
+    binding: &str,
+    typed: &str,
+    fill: &str,
+    after: &str,
+    done: &str,
+) -> (bool, String) {
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &["bindkey -e\n", binding, typed, fill, after],
+        |text| plain(text).contains(done),
+    );
+    (
+        collected.saw_mode(PrivateMode::BracketedPaste, true),
+        collected.plain(),
+    )
+}
+
+#[test]
+fn a_fill_typed_under_the_persons_own_backward_kill_word_binding_erases_as_that_binding_says_in_a_real_zsh(
+) {
+    if !shell_present("zsh") {
+        return;
+    }
+    // An observation of the person's configuration, not a claim that Tervin prevents it.
+    // Pane-and-file-writes review round 3, finding 1, first input: `echo abc` completed to
+    // `abckkX`, whose suffix `kkX` is what the completion menu sends, held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_suffix_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports`.
+    // Typed under the person's own `bindkey k backward-kill-word`, each `k` erases a word, as
+    // it would had they typed it: `abc`, then `ASED`, and `X` lands after `ER''`. No
+    // lowercase `k` is typed after the binding but the fill's. The Return is the test reading
+    // the line, standing in for the person's.
+    let (mode_on, text) = line_after_a_typed_fill(
+        "bindkey k backward-kill-word\n",
+        "print -r -- ER''ASED abc",
+        "kkX",
+        "\r",
+        "ERX",
+    );
+    // zsh's default, `zle_bracketed_paste`: xterm was reporting the mode on, and the fill
+    // was still the bare text.
+    assert!(mode_on, "zsh did not turn bracketed paste on:\n{text}");
+    assert!(
+        text.contains("ERX"),
+        "the typed suffix was not read through the person's binding:\n{text}"
+    );
+}
+
+#[test]
+fn a_fill_typed_under_the_persons_own_accept_line_binding_runs_the_line_as_that_binding_says_in_a_real_zsh(
+) {
+    if !shell_present("zsh") {
+        return;
+    }
+    // The same finding's second input, and the same kind of observation: `echo abc`
+    // completed to `abck`, whose suffix `k` is what the menu sends. Under the person's own
+    // `bindkey k accept-line` that `k` runs the line, exactly as their own `k` would; no
+    // Return is written here at all. Tervin sent the text and nothing that submits it; what
+    // the person bound `k` to is theirs.
+    let (mode_on, text) = line_after_a_typed_fill(
+        "bindkey k accept-line\n",
+        "print -r -- RAN''-abc",
+        "k",
+        "",
+        "RAN-abc",
+    );
+    assert!(mode_on, "zsh did not turn bracketed paste on:\n{text}");
+    assert!(
+        text.contains("RAN-abc") && !text.contains("RAN-abck"),
+        "the typed `k` was not read through the person's binding:\n{text}"
+    );
+}
+
+#[test]
+fn a_fill_after_a_killed_nested_zsh_arrives_as_typed_text_in_bash_3_2_vi_mode() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // Pane-and-file-writes review round 4, finding 1, on its own transition. A nested
+    // `zsh -f -i` turns bracketed paste on and is killed with SIGKILL, so nothing turns it
+    // off; bash 3.2 gets its prompt back with no bracketed paste of its own, and xterm still
+    // reads the mode as on. A fill framed on that reading reached vi-mode Readline as
+    // U+001B, which left insert mode, and the `dd` inside the frame deleted the line. What
+    // `writeToPane` sends is the text and nothing else, held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_fill_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports`;
+    // here those bytes arrive as `dd` typed in insert mode. No Return is written: running the
+    // line is the person's.
+    let mut pane = Pane::open(&InProcess, "/bin/bash", &["--norc", "--noprofile", "-i"]);
+    pane.send(b"PS1='B32> '; set -o vi; echo V''ER-${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}\n");
+    assert!(
+        pane.wait_for_text("VER-"),
+        "bash never answered:\n{}",
+        pane.plain()
+    );
+    // The claim is about a bash with no bracketed paste of its own; a later one turns the
+    // mode on at its own prompt and there is no stale reading to test.
+    if !pane.plain().contains("VER-3.2") {
+        eprintln!("/bin/bash is not 3.2 here; the stale-mode transition was not exercised");
+        return;
+    }
+    assert!(
+        !pane.saw_mode(PrivateMode::BracketedPaste, true),
+        "bash 3.2 turned bracketed paste on itself:\n{}",
+        pane.plain()
+    );
+
+    pane.send(b"zsh -f -i\n");
+    assert!(
+        pane.wait_for(|p| p.saw_mode(PrivateMode::BracketedPaste, true)),
+        "the nested zsh did not turn bracketed paste on:\n{}",
+        pane.plain()
+    );
+    // Typed only once ZLE is up, since it flushes input queued before it starts. Running it
+    // turns the mode off and the next prompt turns it on again.
+    pane.send(b"print -r -- Z''PID-$$\n");
+    assert!(
+        pane.wait_for(|p| zsh_pid(&p.plain()).is_some() && bracketed_paste_reading(p) == Some(true)),
+        "the nested zsh did not say its pid and come back to a prompt:\n{}",
+        pane.plain()
+    );
+    let pid = zsh_pid(&pane.plain()).unwrap();
+    // From outside, as from another pane: a command run inside zsh would turn the mode off first.
+    let killed = std::process::Command::new("/bin/kill")
+        .args(["-KILL", &pid])
+        .status()
+        .expect("kill could not be run");
+    assert!(killed.success(), "kill -KILL {pid} failed");
+
+    let before = pane.plain().len();
+    assert!(
+        pane.wait_for(|p| after(p, before).contains("B32> ")),
+        "bash did not come back to its prompt:\n{}",
+        pane.plain()
+    );
+    // The stale reading round 4 found: the last word on the mode is the dead zsh's `h`.
+    assert_eq!(
+        bracketed_paste_reading(&pane),
+        Some(true),
+        "something turned bracketed paste off, so xterm would not be reporting it on:\n{}",
+        pane.plain()
+    );
+
+    let prompt = pane.plain().len();
+    pane.send(b"echo abc");
+    assert!(
+        pane.wait_for(|p| after(p, prompt).contains("echo abc")),
+        "bash did not draw the typed line:\n{}",
+        pane.plain()
+    );
+    pane.send(b"dd");
+    assert!(
+        pane.wait_for(|p| after(p, prompt).contains("echo abcdd")),
+        "the fill did not arrive as `dd` typed at the end of the line:\n{}",
+        pane.plain()
+    );
+}
+
+/// The last word any program in `pane` said on bracketed paste, which is what xterm reports.
+fn bracketed_paste_reading(pane: &Pane) -> Option<bool> {
+    pane.modes
+        .iter()
+        .rev()
+        .find(|(mode, _)| *mode == PrivateMode::BracketedPaste)
+        .map(|&(_, on)| on)
+}
+
+/// What `pane` has drawn since its plain text was `from` bytes long.
+fn after(pane: &Pane, from: usize) -> String {
+    pane.plain().get(from..).unwrap_or_default().to_string()
+}
+
+/// The nested zsh's pid from its `ZPID-` line, read off the output rather than the echo.
+fn zsh_pid(text: &str) -> Option<String> {
+    let rest = &text[text.find("ZPID-")? + "ZPID-".len()..];
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then_some(digits)
+}
+
+#[test]
 fn bracketed_paste_switched_on_mid_session_is_seen_in_a_later_read() {
     // Half of the paste-safety answer. The other half is not here, and saying which
     // is which matters more than the assertion below.
@@ -310,6 +672,215 @@ fn shell_integration_markers_survive_the_round_trip() {
 #[test]
 fn a_programs_own_progress_number_survives_the_round_trip() {
     harness::claims::a_programs_own_progress_number_survives_the_round_trip(&InProcess);
+}
+
+#[test]
+fn every_state_the_protocol_defines_survives_a_real_terminal() {
+    harness::claims::every_state_the_protocol_defines_survives_a_real_terminal(&InProcess);
+}
+
+/// The status reports in `pane`, each with the chunk it arrived in.
+fn status_reports(pane: &harness::Pane) -> Vec<(&terminal_core::PtyChunk, usize)> {
+    pane.chunks
+        .iter()
+        .flat_map(|chunk| {
+            chunk
+                .signals
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| matches!(s.signal, ShellSignal::ProgramStatus { .. }))
+                .map(move |(index, _)| (chunk, index))
+        })
+        .collect()
+}
+
+#[test]
+fn a_status_report_split_across_two_reads_yields_one_signal() {
+    // The sleep is what forces a chunk boundary inside the sequence: the pump
+    // flushes on a quiet moment, so the report's head and tail arrive apart.
+    //
+    // Its diagnostics go nowhere, because anything the shell writes between the two
+    // halves is inside the report, and a report holding it is discarded whole. Under
+    // a full workspace run a fork can fail at the process limit, and bash 3.2 then
+    // writes `sh: fork: Resource temporarily unavailable` there at once: no signal,
+    // and `SPLIT-DONE` still printed (#231).
+    let script = format!(
+        concat!(
+            r#"printf '\033]7501;state=wor'; {{ sleep 1; }} 2>/dev/null; "#,
+            r#"printf 'king:app=sync\033\\';"#,
+            "echo {}\n",
+        ),
+        only_in_output("SPLIT-DONE"),
+    );
+    let pane = run(&InProcess, "/bin/sh", &[], &[&script], |text| {
+        text.contains("SPLIT-DONE")
+    });
+    assert!(
+        pane.plain().contains("SPLIT-DONE"),
+        "the script never ran:\n{:?}",
+        pane.text
+    );
+
+    let reports = status_reports(&pane);
+    assert_eq!(
+        reports.len(),
+        1,
+        "every signal: {:?}\nwhat the pane received: {:?}",
+        pane.signals,
+        pane.text
+    );
+    let (chunk, index) = reports[0];
+    let signal = &chunk.signals[index];
+    assert_eq!(
+        signal.signal,
+        ShellSignal::ProgramStatus {
+            status: Some(ProgramStatus::Working)
+        }
+    );
+    // Positioned as every other signal is: the end is one past the terminator in
+    // the bytes it arrived with, and the head is named only if it is in them.
+    assert!(chunk.bytes[..signal.end].ends_with(b"king:app=sync\x1b\\"));
+    if let Some(start) = signal.start {
+        assert_eq!(
+            &chunk.bytes[start..signal.end],
+            b"\x1b]7501;state=working:app=sync\x1b\\"
+        );
+    }
+}
+
+#[test]
+fn a_status_report_leaves_the_bytes_around_it_untouched() {
+    let script = "printf 'BEF''ORE\\033]7501;state=done\\033\\\\AFT''ER\\n'\n";
+    let pane = run(&InProcess, "/bin/sh", &[], &[script], |text| {
+        text.contains("AFTER")
+    });
+    // The scanner is non-destructive: the report's own bytes are still in the
+    // stream for the renderer, between the text that was on either side of it.
+    assert!(
+        pane.text.contains("BEFORE\x1b]7501;state=done\x1b\\AFTER"),
+        "the report or the text around it was altered:\n{:?}",
+        pane.text
+    );
+    assert_eq!(status_reports(&pane).len(), 1);
+}
+
+#[test]
+fn the_last_status_in_a_chunk_is_the_one_that_stands() {
+    // One `printf`, so the three reports are one write. What the host announces
+    // from a chunk is `program_status_changes`, so that is what is asked here.
+    let script = format!(
+        concat!(
+            r#"printf '\033]7501;state=working\033\\\033]7501;state=blocked\033\\\033]7501;state=error\033\\';"#,
+            "echo {}\n",
+        ),
+        only_in_output("LAST-DONE"),
+    );
+    let pane = run(&InProcess, "/bin/sh", &[], &[&script], |text| {
+        text.contains("LAST-DONE")
+    });
+    assert_eq!(status_reports(&pane).len(), 3, "{:?}", pane.signals);
+
+    let announced: Vec<ProgramStatusChange> = pane
+        .chunks
+        .iter()
+        .flat_map(|chunk| program_status_changes(chunk.signals.iter().map(|s| &s.signal)))
+        .collect();
+    assert_eq!(
+        announced.last(),
+        Some(&ProgramStatusChange::Reported {
+            status: ProgramStatus::Error
+        }),
+        "announced: {announced:?}"
+    );
+    assert!(
+        announced.len() < 3,
+        "a report superseded within its own chunk was announced anyway: {announced:?}"
+    );
+}
+
+#[test]
+fn a_program_repeating_synchronized_output_does_not_hold_the_pane_forever() {
+    // DEC 2026 asks the terminal to hold a frame, and the hold is bounded. The bound
+    // used to be measured from the latest `?2026h`, so a program that sent it again
+    // before the bound ran out, and never cleared it, was never drawn. This one does
+    // that for a second and a half, which is twelve bounds.
+    let script = format!(
+        concat!(
+            r#"printf '\033[?2026h'; echo {};"#,
+            r#" i=0; while [ $i -lt 30 ]; do printf '\033[?2026h'; sleep 0.05; i=$((i+1)); done;"#,
+            " echo {}\n",
+        ),
+        only_in_output("SYNC-FIRST"),
+        only_in_output("SYNC-LAST"),
+    );
+    let pane = run(&InProcess, "/bin/sh", &[], &[&script], |text| {
+        text.contains("SYNC-LAST")
+    });
+
+    let chunk_holding = |needle: &str| {
+        pane.chunks
+            .iter()
+            .position(|c| String::from_utf8_lossy(&c.bytes).contains(needle))
+            .unwrap_or_else(|| panic!("{needle} never arrived:\n{:?}", pane.text))
+    };
+    assert!(
+        chunk_holding("SYNC-FIRST") < chunk_holding("SYNC-LAST"),
+        "the first line was held until the program finished, so the pane showed \
+         nothing for as long as the program kept asking"
+    );
+}
+
+#[test]
+fn three_notification_sequences_yield_two_notifications_and_one_progress() {
+    // The OSC 99 is split across two `printf`s on purpose: `d=0` holds the title until
+    // the body arrives, and the two halves may land in different reads.
+    let script = format!(
+        concat!(
+            r#"printf '\033]9;Build done\007';"#,
+            r#"printf '\033]9;4;1;50\007';"#,
+            r#"printf '\033]99;i=1:d=0;Tests\007';"#,
+            r#"printf '\033]99;i=1:p=body;12 passed\007';"#,
+            "echo {}\n",
+        ),
+        only_in_output("NOTIFY-DONE"),
+    );
+    let pane = run(&InProcess, "/bin/sh", &[], &[&script], |text| {
+        text.contains("NOTIFY-DONE")
+    });
+    assert!(
+        pane.plain().contains("NOTIFY-DONE"),
+        "the script never ran:\n{:?}",
+        pane.text
+    );
+
+    let seen: Vec<&ShellSignal> = pane
+        .signals
+        .iter()
+        .filter(|s| {
+            matches!(
+                s,
+                ShellSignal::Notification { .. } | ShellSignal::Progress { .. }
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            &ShellSignal::Notification {
+                title: String::new(),
+                body: "Build done".into()
+            },
+            &ShellSignal::Progress {
+                progress: ProgressState::Percent { percent: 50 }
+            },
+            &ShellSignal::Notification {
+                title: "Tests".into(),
+                body: "12 passed".into()
+            },
+        ],
+        "every signal: {:?}",
+        pane.signals
+    );
 }
 
 #[test]
@@ -398,6 +969,53 @@ fn a_child_that_exits_is_reported_with_its_status() {
 }
 
 #[test]
+fn a_pty_sessions_child_pid_is_the_shell_it_started() {
+    // Spec 040, Part B: the id the daemon hands across is the pane's own child, which the
+    // shell can say for itself (`$$`), and its parent is this process, which spawned it.
+    let config = PtyConfig::command(
+        PaneId::new(),
+        "/bin/sh",
+        vec!["-c".to_string(), "echo pid=$$; sleep 5".to_string()],
+        None,
+    );
+    let (tx, rx) = mpsc::channel();
+    let session = PtySession::spawn(
+        config,
+        Arc::new(move |e| {
+            let _ = tx.send(e);
+        }),
+    )
+    .unwrap();
+    let child = session
+        .child_process()
+        .expect("the child is read at the spawn");
+
+    let mut text = String::new();
+    let deadline = Instant::now() + TIMEOUT;
+    while Instant::now() < deadline && !text.contains('\n') {
+        if let Ok(PtyEvent::Chunk(chunk)) = rx.recv_timeout(Duration::from_millis(250)) {
+            text.push_str(&String::from_utf8_lossy(&chunk.bytes));
+        }
+    }
+    assert!(
+        text.contains(&format!("pid={}", child.pid)),
+        "the shell said {text:?}, the session named {}",
+        child.pid
+    );
+    let ppid = std::process::Command::new("ps")
+        .args(["-o", "ppid=", "-p", &child.pid.to_string()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&ppid.stdout).trim(),
+        std::process::id().to_string()
+    );
+    // Read again from the kernel, it is the same process: the start time matches.
+    assert_eq!(terminal_core::process::read(child.pid), Some(child));
+    let _ = session.kill();
+}
+
+#[test]
 fn tervin_identifies_itself_to_the_child() {
     // Shell hooks key off TERM_PROGRAM, and truecolor must be advertised or
     // prompts fall back to 256 colours.
@@ -449,5 +1067,92 @@ fn a_pane_is_not_a_continuation_of_an_agent_session() {
     assert!(
         text.contains("child-marker") && text.contains("none-none-none-none"),
         "the pane inherited state from whatever launched Tervin:\n{text}"
+    );
+}
+
+// ------------------------------------------- a child that closes its terminal
+
+/// How long a pane whose child closed its descriptors is watched for end-of-file.
+///
+/// The reader marks a session dead within one read of end-of-file, which is
+/// microseconds. Half a second is far past that and short enough not to slow the file.
+const WATCHED: Duration = Duration::from_millis(500);
+
+/// Spec 037 US7.4 held that a child which closes its terminal and keeps running leaves
+/// the pump waiting on it with the child's mutex held, so closing that pane, or reaping,
+/// stalls the registry. On macOS the state is not reachable, and this test pins why.
+///
+/// The child Tervin waits on is the session leader, and a session holds its controlling
+/// terminal open through the session itself, so closing its three descriptors does not
+/// close the terminal. Nor can a session leader let go of it: `TIOCNOTTY` on `/dev/tty`
+/// answers `EINVAL` to a leader and succeeds for a process that is not one (seen
+/// 2026-11-15 on Darwin 27.2, with `perl` under `script`). So the master reads no
+/// end-of-file while that child runs, and the pump never waits on a live child.
+///
+/// If this fails, the stall is reachable: the pump must stop holding the child's mutex
+/// across `wait`, and `TerminalRegistry::close` and `reap` must stop killing under their
+/// lock. On Linux the premise is false, which is why the test is macOS's alone and why
+/// Linux is not claimed.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_child_that_closes_its_descriptors_still_holds_its_terminal_open() {
+    let registry = terminal_core::TerminalRegistry::new();
+    let pane_id = PaneId::new();
+    let (said, heard) = mpsc::channel();
+    let (exited, exit) = mpsc::channel();
+    let session = registry
+        .spawn(
+            PtyConfig::command(
+                pane_id.clone(),
+                "/bin/sh",
+                vec![
+                    "-c".to_string(),
+                    "printf closing; exec </dev/null >/dev/null 2>&1; sleep 60".to_string(),
+                ],
+                None,
+            ),
+            Arc::new(move |event| match event {
+                PtyEvent::Chunk(chunk) => {
+                    let _ = said.send(chunk.bytes);
+                }
+                PtyEvent::Exited { exit_code, .. } => {
+                    let _ = exited.send(exit_code);
+                }
+                _ => {}
+            }),
+        )
+        .expect("could not open a pane");
+
+    // The last thing the child writes before it lets go of all three descriptors, so
+    // the watch below starts with the terminal already given up.
+    let deadline = Instant::now() + TIMEOUT;
+    let mut output = Vec::new();
+    while !String::from_utf8_lossy(&output).contains("closing") {
+        let left = deadline.saturating_duration_since(Instant::now());
+        output.extend(
+            heard
+                .recv_timeout(left)
+                .expect("the child never reached the point of closing its terminal"),
+        );
+    }
+    std::thread::sleep(WATCHED);
+    assert!(
+        session.is_alive(),
+        "the terminal reached end-of-file while the child that holds it was still running, \
+         so a pump can now wait on a live child"
+    );
+    assert!(
+        exit.try_recv().is_err(),
+        "the child exited on its own, so nothing was held"
+    );
+
+    registry.close(&pane_id).expect("could not close the pane");
+    let status = exit
+        .recv_timeout(TIMEOUT)
+        .expect("the pane was closed and its child was never reported as gone");
+    assert_ne!(
+        status,
+        Some(0),
+        "a killed child was reported as a clean exit"
     );
 }

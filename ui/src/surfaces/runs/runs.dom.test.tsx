@@ -1,0 +1,399 @@
+/** @vitest-environment jsdom */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import type { LedgerVerification, RunFilter, SealedRun, Trace, TraceBlock, TervinEvent } from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import * as pasteboard from "../../lib/pasteboard";
+import { RunsSurface } from "./RunsSurface";
+
+function run(id: string, seq: number): SealedRun {
+  return {
+    id, seq, parent_id: null, actor: { kind: "agent", runtime_id: "codex" },
+    intent: `intent ${id}`, cwd: "/repo", repo_root: "/repo", worktree: null, branch: "main",
+    started_at: "2026-09-18T09:00:00Z", ended_at: "2026-09-18T09:01:00Z",
+    exit_code: 0, outcome: "ok", gate: "observed", thread_id: `thread-${id}`,
+    block_id: `block-${id}`, cost_json: null, task_id: null, spec_hash: null,
+    hash: "a".repeat(64), prev_hash: "0".repeat(64),
+  };
+}
+
+function block(id: string): TraceBlock {
+  return {
+    id: `block-${id}`, pane_id: "pane", session_id: "session", thread_id: `thread-${id}`,
+    command: `command ${id}`, cwd: "/repo", host: "local", shell: "zsh", project: "/repo",
+    started_at: "2026-09-18T09:00:00Z", ended_at: "2026-09-18T09:01:00Z", duration_ms: 60000,
+    exit_code: 0, status: "succeeded", output: { inline: btoa(`output ${id}`), spill_path: null, total_bytes: new TextEncoder().encode(`output ${id}`).length, truncated: false },
+    git: { repo_root: "/repo", branch: "main", dirty: false, head_sha: "abc" },
+    parsed: { paths: [], urls: [], ports: [], diagnostics: [], tests: null, error_count: 0, warning_count: 0 },
+    tags: [], note: null, bookmarked: false, artifacts: [],
+  };
+}
+
+function event(id: string): TervinEvent {
+  return {
+    id: `event-${id}`, thread_id: `thread-${id}`, ts: "2026-09-18T08:00:00Z",
+    agent: { runtime_id: "codex", display_name: "Codex", tier: "cli" },
+    project: "/repo", cwd: "/repo", summary: `event summary ${id}`, raw: null, links: [],
+    payload: { type: "runtime.unclassified", raw_payload: { untouched: `payload ${id}` } },
+  };
+}
+
+function trace(id: string, seq: number): Trace {
+  return { run: run(id, seq), block: block(id), events: [event(id)], event_rows_read: 1,
+    event_limit: 1000, event_limit_reached: false, thread_present: true };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+let traces: Record<string, Trace | Promise<Trace>>;
+let listing: (filter: RunFilter) => SealedRun[] | Promise<SealedRun[]>;
+let markdown: string | Promise<string>;
+let verification: LedgerVerification | Promise<LedgerVerification>;
+let calls: { command: string; args: Record<string, unknown> }[];
+let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
+
+beforeEach(() => {
+  traces = { alpha: trace("alpha", 2), beta: trace("beta", 1) };
+  listing = () => [run("alpha", 2), run("beta", 1)];
+  markdown = "# alpha trace\ncommand alpha";
+  verification = { result: "intact", checked: 2 };
+  calls = [];
+  writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: vi.fn(() => false) });
+  pasteboard.clear();
+  useWorkspace.setState({ appearance: { ...useWorkspace.getState().appearance, pasteHistory: true } });
+  // Only the IPC transport is substituted; wrappers, hook, components and clipboard run.
+  (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+    invoke(command: string, args: Record<string, unknown>) {
+      calls.push({ command, args });
+      if (command === "run_list") return Promise.resolve(listing(args.filter as RunFilter));
+      if (command === "run_trace") return Promise.resolve(traces[String(args.id)]);
+      if (command === "run_trace_markdown") return Promise.resolve(markdown);
+      if (command === "ledger_verify") return Promise.resolve(verification);
+      throw new Error(`unstubbed command ${command}`);
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  pasteboard.clear();
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
+
+async function show() {
+  const view = render(<RunsSurface />);
+  await view.findByText("intent alpha");
+  return view;
+}
+
+async function select(view: ReturnType<typeof render>, id = "alpha") {
+  fireEvent.click(view.getByText(`intent ${id}`));
+  await view.findByTestId("run-trace");
+}
+
+describe("Runs and the observed trace", () => {
+  it("shows_the_recorded_task_on_the_run_list_that_can_be_filtered_by_it", async () => {
+    listing = () => [{ ...run("alpha", 2), task_id: "task-alpha" }, run("beta", 1)];
+    const view = await show();
+    expect(view.getByText("intent alpha").closest("tr")!.textContent).toContain("Task task-alpha");
+    expect(view.getByText("intent beta").closest("tr")!.textContent).not.toContain("task-alpha");
+  });
+
+  it("calls_an_uninterceptable_permission_observed_even_when_its_risk_says_enforceable", async () => {
+    (traces.alpha as Trace).events = [{ ...event("alpha"), payload: {
+      type: "permission.requested", interceptable: false, risk: { enforceable: true },
+    } }];
+    const view = await show();
+    await select(view);
+    expect(view.getByTestId("run-trace").textContent).toContain("observed: Tervin could not stop this action");
+  });
+
+  it("labels_external_actor_names_as_self_reported", async () => {
+    const external = run("alpha", 2);
+    external.actor = { kind: "external", tool: "claimed-tool" };
+    listing = () => [external, run("beta", 1)];
+    const view = await show();
+    const row = view.getByText("intent alpha").closest("tr")!;
+    expect(row.textContent).toContain("claimed-tool (self-reported)");
+  });
+
+  it("keeps_zero_duration_as_a_measurement", async () => {
+    const zero = run("alpha", 2);
+    zero.ended_at = zero.started_at;
+    listing = () => [zero, run("beta", 1)];
+    const view = await show();
+    expect(view.getByText("intent alpha").closest("tr")!.textContent).toContain("0ms");
+  });
+
+  it("states_that_the_run_seal_does_not_seal_the_mutable_trace_attachments", async () => {
+    const view = await show();
+    await select(view);
+    expect(view.getByTestId("run-trace").textContent).toContain("The seal covers the Run row, not its mutable Block or Thread events.");
+  });
+
+  it("labels_an_unenforceable_event_observed_and_renders_a_refusal_without_inventing_approval", async () => {
+    const selected = traces.alpha as Trace;
+    selected.events = [
+      { ...event("alpha"), payload: { type: "permission.requested", risk: { enforceable: false } } },
+      { ...event("alpha"), id: "refusal-alpha", summary: "refused action alpha", payload: { type: "permission.resolved", decision: "deny" } },
+    ];
+    selected.event_rows_read = 2;
+    const view = await show();
+    await select(view);
+    expect(view.getByTestId("run-trace").textContent).toContain("observed: Tervin could not stop this action");
+    expect(view.getByTestId("run-trace").textContent).toContain("refused action alpha");
+    expect(view.getByTestId("run-trace").textContent).toContain('"decision": "deny"');
+    expect(view.getByTestId("run-trace").textContent).not.toContain("Allowed by a gate");
+  });
+
+  it("verifies_only_on_request_and_reports_the_measured_chain_result_with_its_limit", async () => {
+    const view = await show();
+    await select(view);
+    expect(calls.some((call) => call.command === "ledger_verify")).toBe(false);
+    expect(view.getByText(/Tamper-evident, not signed/)).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Verify chain" }));
+    await view.findByText("2 rows checked; every seal agreed.");
+    verification = { result: "broken", checked: 1, at_seq: 2, run_id: "alpha", detail: "row hash mismatch" };
+    fireEvent.click(view.getByRole("button", { name: "Verify chain" }));
+    await view.findByText(/First broken seal: row 2/);
+    expect(view.getByTestId("runs-verification").textContent).toContain("row hash mismatch");
+    verification = { result: "unsealable", checked: 1, at_seq: 2, run_id: "alpha", field: "intent", detail: "separator in field" };
+    fireEvent.click(view.getByRole("button", { name: "Verify chain" }));
+    await view.findByText(/Seal cannot decide at row 2/);
+    expect(view.getByTestId("runs-verification").textContent).not.toContain("broken");
+  });
+
+  it("requests_a_bounded_page_and_copies_the_selected_trace_through_the_clipboard_contract", async () => {
+    const view = await show();
+    expect(calls[0]).toEqual({ command: "run_list", args: { filter: { task_id: null, spec_hash: null, limit: 50, cursor: null } } });
+    await select(view);
+    const detail = within(view.getByTestId("run-trace"));
+    expect(detail.getByText("command alpha")).toBeTruthy();
+    expect(detail.getByText("output alpha")).toBeTruthy();
+    expect(detail.getByText("event summary alpha")).toBeTruthy();
+    expect(detail.getByText(/payload alpha/)).toBeTruthy();
+    // Both off-target records exist; a one-row fixture could not prove exclusion.
+    expect(Object.keys(traces)).toEqual(["alpha", "beta"]);
+    expect((traces.beta as Trace).block?.command).toBe("command beta");
+    expect((traces.beta as Trace).events[0]?.thread_id).toBe("thread-beta");
+    expect(view.getByTestId("run-trace").textContent).not.toContain("command beta");
+    expect(view.getByTestId("run-trace").textContent).not.toContain("event summary beta");
+    expect(detail.getByText("Observed, not gated")).toBeTruthy();
+    expect(detail.getByText(/These are the Thread's events/)).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Copy as Markdown" }));
+    await view.findByText("Trace copied as Markdown.");
+    expect(calls.at(-1)).toEqual({ command: "run_trace_markdown", args: { id: "alpha" } });
+    expect(writeText).toHaveBeenCalledWith(markdown);
+    expect(pasteboard.entries()).toEqual([markdown]);
+  });
+
+  it("reports_clipboard_refusal_without_claiming_the_trace_was_copied", async () => {
+    writeText.mockRejectedValue(new Error("not permitted"));
+    const view = await show();
+    await select(view);
+    fireEvent.click(view.getByRole("button", { name: "Copy as Markdown" }));
+    await view.findByText("The clipboard refused the trace.");
+    expect(view.queryByText("Trace copied as Markdown.")).toBeNull();
+    expect(pasteboard.entries()).toEqual([markdown]);
+  });
+
+  it("keeps_the_latest_selection_when_an_older_trace_succeeds_or_fails", async () => {
+    const old = deferred<Trace>();
+    traces.alpha = old.promise;
+    const view = await show();
+    fireEvent.click(view.getByText("intent alpha"));
+    await select(view, "beta");
+    await act(async () => old.resolve(trace("alpha", 2)));
+    expect(view.getByTestId("run-trace").textContent).toContain("command beta");
+    const failed = deferred<Trace>();
+    traces.alpha = failed.promise;
+    fireEvent.click(view.getByText("intent alpha"));
+    await select(view, "beta");
+    await act(async () => failed.reject(new Error("old failure")));
+    expect(view.getByTestId("run-trace").textContent).toContain("command beta");
+    expect(view.queryByText(/old failure/)).toBeNull();
+  });
+
+  it("treats_alpha_beta_alpha_as_three_requests_rather_than_matching_only_the_id", async () => {
+    const old = deferred<Trace>();
+    traces.alpha = old.promise;
+    const view = await show();
+    fireEvent.click(view.getByText("intent alpha"));
+    await select(view, "beta");
+    const current = trace("alpha", 2);
+    current.block!.command = "new alpha command";
+    traces.alpha = current;
+    await select(view);
+    await view.findByText("new alpha command");
+    await act(async () => old.resolve(trace("alpha", 2)));
+    expect(view.getByTestId("run-trace").textContent).toContain("new alpha command");
+    expect(view.getByTestId("run-trace").textContent).not.toContain("command alpha");
+  });
+
+  it("applies_optional_filters_and_does_not_install_an_older_list_after_a_reset", async () => {
+    const pending = deferred<SealedRun[]>();
+    const view = await show();
+    listing = (filter) => filter.task_id ? pending.promise : [run("beta", 1)];
+    fireEvent.change(view.getByLabelText("Task id"), { target: { value: "task-a" } });
+    fireEvent.change(view.getByLabelText("Spec hash"), { target: { value: "hash-a" } });
+    fireEvent.click(view.getByRole("button", { name: "Apply filters" }));
+    expect(calls.at(-1)?.args).toEqual({ filter: { task_id: "task-a", spec_hash: "hash-a", limit: 50, cursor: null } });
+    fireEvent.click(view.getByRole("button", { name: "Reset filters" }));
+    await view.findByText("intent beta");
+    await act(async () => pending.resolve([run("alpha", 2)]));
+    expect(view.queryByText("intent alpha")).toBeNull();
+  });
+
+  it("uses_the_last_sequence_as_the_next_page_cursor_and_reports_the_page_bound", async () => {
+    listing = (filter) => filter.cursor ? [run("older", 50)] : Array.from({ length: 50 }, (_, i) => run(`page-${i}`, 100 - i));
+    const view = render(<RunsSurface />);
+    await view.findByText("intent page-0");
+    expect(view.getByText(/50 rows read/).textContent).toContain("more may remain");
+    fireEvent.click(view.getByRole("button", { name: "Older runs" }));
+    await view.findByText("intent older");
+    expect(calls.at(-1)?.args).toEqual({ filter: { task_id: null, spec_hash: null, limit: 50, cursor: "51" } });
+    expect(view.queryByText("intent page-0")).toBeNull();
+  });
+
+  it("states_the_event_bound_unreadable_rows_and_every_missing_phase_without_deriving_a_causal_chain", async () => {
+    const selected = traces.alpha as Trace;
+    selected.event_rows_read = 1000;
+    selected.event_limit_reached = true;
+    const view = await show();
+    await select(view);
+    const content = view.getByTestId("run-trace").textContent!;
+    expect(content).toContain("1000 stored event rows read");
+    expect(content).toContain("999 could not be decoded");
+    expect(content).toContain("The read reached its limit; more Thread events may remain.");
+    expect(content).toContain("Role was not recorded on this Run; phase 5 adds role presentation.");
+    expect(content).toContain("Task linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.");
+    expect(content).toContain("Spec linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.");
+    expect(content).toContain("Cost was not recorded; phase 4 adds the cost basis.");
+    expect(content).toContain("Nested timelines belong to phase 5; this build records no parent Run links.");
+    expect(content).toContain("2026-09-18T08:00:00Z");
+  });
+
+  it("does_not_call_zero_retained_events_nothing_happened_or_claim_retention_was_observed", async () => {
+    traces.alpha = { ...trace("alpha", 2), events: [], event_rows_read: 0, thread_present: false };
+    const view = await show();
+    await select(view);
+    const content = view.getByTestId("run-trace").textContent!;
+    expect(content).toContain("command alpha");
+    expect(content).toContain("No Thread events were retained in this read.");
+    expect(content).toContain("Retention may have pruned them; this does not mean nothing happened.");
+    expect(content).toContain("The Thread record is not present.");
+  });
+
+  it("distinguishes_no_block_reference_from_a_named_block_that_could_not_be_found", async () => {
+    traces.alpha = { ...trace("alpha", 2), block: null };
+    traces.beta = { ...trace("beta", 1), block: null, run: { ...run("beta", 1), block_id: null } };
+    const view = await show();
+    await select(view);
+    expect(view.getByText(/The named Block is not available/).textContent).toContain("block-alpha");
+    await select(view, "beta");
+    expect(view.getByText("This Run names no Block.")).toBeTruthy();
+  });
+
+  it("does_not_copy_a_stale_markdown_response_after_the_reader_selects_another_trace", async () => {
+    const pending = deferred<string>();
+    markdown = pending.promise;
+    const view = await show();
+    await select(view);
+    fireEvent.click(view.getByRole("button", { name: "Copy as Markdown" }));
+    await select(view, "beta");
+    await act(async () => pending.resolve("old alpha markdown"));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(pasteboard.entries()).toEqual([]);
+    expect(view.queryByText("Trace copied as Markdown.")).toBeNull();
+  });
+
+  it("does_not_write_the_clipboard_after_the_surface_unmounts", async () => {
+    const pending = deferred<string>();
+    markdown = pending.promise;
+    const view = await show();
+    await select(view);
+    fireEvent.click(view.getByRole("button", { name: "Copy as Markdown" }));
+    view.unmount();
+    await act(async () => pending.resolve("unmounted trace"));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(pasteboard.entries()).toEqual([]);
+  });
+
+  it("does_not_attach_an_old_markdown_error_to_the_new_selection", async () => {
+    const pending = deferred<string>();
+    markdown = pending.promise;
+    const view = await show();
+    await select(view);
+    fireEvent.click(view.getByRole("button", { name: "Copy as Markdown" }));
+    await select(view, "beta");
+    await act(async () => pending.reject(new Error("old markdown failure")));
+    expect(view.container.textContent).not.toContain("old markdown failure");
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("keeps_the_latest_list_when_an_earlier_refresh_fails", async () => {
+    const old = deferred<SealedRun[]>();
+    const view = await show();
+    listing = () => old.promise;
+    fireEvent.click(view.getByRole("button", { name: "Refresh runs" }));
+    listing = () => [run("beta", 1)];
+    fireEvent.click(view.getByRole("button", { name: "Refresh runs" }));
+    await view.findByText("intent beta");
+    await act(async () => old.reject(new Error("old list failure")));
+    expect(view.container.textContent).not.toContain("old list failure");
+    expect(view.getByText("intent beta")).toBeTruthy();
+  });
+
+  it("keeps_the_surface_line_visible_while_loading_after_a_failed_read_and_when_empty", async () => {
+    const pending = deferred<SealedRun[]>();
+    listing = () => pending.promise;
+    const view = render(<RunsSurface />);
+    const line = "Runs record what happened; Thread events show what was observed.";
+    expect(view.getByText(line)).toBeTruthy();
+    await act(async () => pending.reject(new Error("database unavailable")));
+    await view.findByText("The runs could not be read");
+    expect(view.getByText(line)).toBeTruthy();
+    listing = () => [];
+    fireEvent.click(view.getByRole("button", { name: "Read runs again" }));
+    await view.findByText("No runs match this page");
+    expect(view.getByText(line)).toBeTruthy();
+    expect(view.queryByText(/database unavailable/)).toBeNull();
+  });
+});
+
+/**
+ * Replay (spec 017 US4) from the Runs tab: the design's Replay panel under a Run whose Thread
+ * is named, and nothing under one that names none.
+ */
+describe("Replay", () => {
+  it("replay_plays_the_runs_thread_on_the_graph_and_says_what_a_replay_proves", async () => {
+    traces.alpha = { ...trace("alpha", 2), run: { ...run("alpha", 2), thread_id: "thr_4f2c1a0e99" } };
+    const view = await show();
+    await select(view);
+    const panel = view.getByTestId("run-replay");
+    expect(panel.textContent).toContain("Replay is deterministic");
+    expect(panel.textContent).toContain(
+      "Tervin re-runs the recorded events in order. It calls no model and writes no file, so a replay proves what happened, not what would happen now.",
+    );
+    const sent = calls.length;
+    fireEvent.click(within(panel).getByRole("button", { name: "Replay run_4f2c1a0e" }));
+    expect(useWorkspace.getState().fleetReplay).toEqual({ thread: "thr_4f2c1a0e99" });
+    expect(useWorkspace.getState().surface).toBe("graph");
+    expect(calls.length).toBe(sent);
+  });
+
+  it("draws_no_replay_for_a_run_that_names_no_thread", async () => {
+    traces.alpha = { ...trace("alpha", 2), run: { ...run("alpha", 2), thread_id: null } };
+    const view = await show();
+    await select(view);
+    expect(view.queryByTestId("run-replay")).toBeNull();
+  });
+});

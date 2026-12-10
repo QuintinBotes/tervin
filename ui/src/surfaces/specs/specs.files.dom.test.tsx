@@ -1,0 +1,611 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * What the Specs surface says about the project's spec files.
+ *
+ * Section 6 of the v3 spec gives this surface one honesty clause and it is the first
+ * claim below: *unparsed lines shown raw*. `block-engine`'s `spec_file.rs` keeps every
+ * line it could not classify in `ParsedSpec::raw` for exactly this, and a surface that
+ * dropped them would be quietly incomplete about somebody's own committed document while
+ * looking complete.
+ *
+ * The rest are the same rule pointed at the other absences this region can have: a file
+ * too large to read, a list that could not be read at all, an approval that was refused,
+ * and a board with no Tasks on it. Each of those is a different fact, and none of them is
+ * the empty list.
+ *
+ * The whole surface is rendered rather than `SpecFiles` alone, because the region and
+ * the hook are the thing under test together: a view object written by hand here would
+ * be a fixture of the answer.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { installBrowserGaps, resetWorkspace } from "../../app.harness";
+import * as api from "../../lib/api";
+import { SpecsSurface, forgetPlanRevisions } from "./SpecsSurface";
+import { useWorkspace, type ThreadView } from "../../lib/store";
+
+/** What a disabled button says beside itself, which is an element on screen and not a tooltip. */
+function reasonFor(container: HTMLElement, control: HTMLButtonElement): string {
+  const id = control.getAttribute("aria-describedby");
+  expect(id, "a disabled control with no reason pointed at").not.toBeNull();
+  return container.querySelector(`#${CSS.escape(id!)}`)?.textContent ?? "";
+}
+
+function summary(over: Partial<api.SpecSummary> = {}): api.SpecSummary {
+  return {
+    id: "spec_1",
+    project_root: "/proj",
+    declared_id: null,
+    hash: "digest-on-disk",
+    approved_hash: null,
+    slug: "work-model",
+    title: "The work model and the board",
+    status: "draft",
+    path: "/proj/.tervin/specs/work-model.md",
+    repos: ["tervin"],
+    execution_mode: "single_agent",
+    skill_profile: null,
+    open_questions: 1,
+    criteria_total: 2,
+    criteria_met: 1,
+    unparsed_lines: 0,
+    problem: null,
+    listing_truncated: false,
+    updated_at: "2026-09-14T09:00:00Z",
+    approved_at: null,
+    ...over,
+  };
+}
+
+function detail(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
+  return {
+    summary: summary(),
+    text: "## Requirements\n\nA Spec is a file with state in SQLite.\n",
+    requirements: "A Spec is a file with state in SQLite.",
+    criteria: [
+      { text: "The parser reads every section", met: true, test_name: "a_file_with_every_section_parses" },
+      { text: "Unclassified lines are kept", met: false, test_name: null },
+    ],
+    questions: [
+      { id: "specq_1", text: "Should Runs share the Ledger's own command?", resolution: null, resolved_at: null },
+    ],
+    constraints: "",
+    decisions: "",
+    raw: [],
+    read_problem: null,
+    frontmatter_problem: null,
+    findings: [],
+    task_count: 0,
+    ...over,
+  };
+}
+
+/**
+ * A Thread whose plan arrived as two numbered steps.
+ *
+ * The same shape `specs.document.dom.test.tsx` builds one file over: the plan is
+ * reconstructed from the Thread's own `plan.proposed` event rather than stored, so a
+ * fixture of the plan is a fixture of the event.
+ */
+function threadWithPlan(): ThreadView {
+  return {
+    id: "thr_plan",
+    profileId: "p1",
+    runtimeId: "claude",
+    title: "Fix the tax rounding",
+    state: "executing",
+    events: [
+      {
+        id: "e1",
+        thread_id: "thr_plan",
+        ts: "2026-09-14T09:00:00Z",
+        summary: "Plan proposed",
+        payload: {
+          type: "plan.proposed",
+          steps: [
+            { description: "Read the failing test", touches: [] },
+            { description: "Fix the tax rounding", touches: ["src/inventory.py"] },
+          ],
+          raw_text: null,
+        },
+        links: [],
+      },
+    ] as never,
+    capabilities: null,
+    permissions: null,
+    paneId: null,
+    info: { running: true, thread_id: "thr_plan" } as never,
+  } as unknown as ThreadView;
+}
+
+/** Mount the surface with the six commands answered, and wait for the list. */
+async function mount(rows: api.SpecSummary[]) {
+  vi.spyOn(api, "specList").mockResolvedValue(rows);
+  const view = render(<SpecsSurface />);
+  // By its rows: the section is drawn before the list has answered, and a test that
+  // reached for a row after the section alone could find none.
+  await waitFor(() => {
+    for (const { slug } of rows) {
+      expect(view.container.querySelector(`[data-testid="spec-row-${slug}"]`)).not.toBeNull();
+    }
+  });
+  return view;
+}
+
+beforeAll(() => {
+  installBrowserGaps();
+});
+
+beforeEach(() => {
+  forgetPlanRevisions();
+  resetWorkspace();
+  vi.restoreAllMocks();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("the spec files a project holds", () => {
+  it("shows_the_lines_the_parser_could_not_classify_rather_than_leaving_them_out", async () => {
+    // Section 6's clause for this surface. The file is somebody's own document and the
+    // parser reads five headings; everything else is kept verbatim, and a region that
+    // dropped it would be showing a complete-looking Spec with a section missing.
+    const raw = ["## Threat model", "A hostile .tervin/ is untrusted input."];
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ raw, summary: summary({ unparsed_lines: 2 }) }));
+    const { container } = await mount([summary({ unparsed_lines: 2 })]);
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() => expect(container.querySelector('[data-testid="spec-raw"]')).not.toBeNull());
+
+    const block = container.querySelector('[data-testid="spec-raw"]')!;
+    for (const line of raw) expect(block.textContent).toContain(line);
+    expect(block.textContent).toContain("could not say which part of the Spec these lines are");
+    // And the row says it before the reader has opened anything, because a list is what
+    // they are scanning.
+    expect(container.querySelector('[data-testid="spec-row-work-model"]')!.textContent).toContain(
+      "2 lines shown raw",
+    );
+  });
+
+  it("names_a_file_it_could_not_read_and_says_why_rather_than_leaving_it_off_the_list", async () => {
+    // A file left out of a list looks exactly like a file that is not there, which is the
+    // one answer this must not give about somebody's committed Spec.
+    const { container } = await mount([
+      summary({
+        slug: "huge",
+        title: "huge",
+        problem: "This file is 300000 bytes, which is too large to read",
+      }),
+    ]);
+    const row = container.querySelector('[data-testid="spec-row-huge"]')!;
+    expect(row.textContent).toContain("too large to read");
+  });
+
+  it("says_a_read_failed_rather_than_drawing_a_project_with_no_specs_in_it", async () => {
+    // The two facts a single empty list would collapse: this project has no Specs, and
+    // Tervin could not find out.
+    vi.spyOn(api, "specList").mockRejectedValue(new Error("the board could not be opened"));
+    const { container } = render(<SpecsSurface />);
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="specs-problem"]')).not.toBeNull(),
+    );
+    expect(container.querySelector('[data-testid="specs-problem"]')!.textContent).toContain(
+      "the board could not be opened",
+    );
+    expect(container.querySelector('[data-testid="specs-empty"]')).toBeNull();
+  });
+
+  it("draws_the_empty_state_only_once_the_read_has_answered", async () => {
+    // Nothing is claimed before the answer. An empty state drawn while the first read is
+    // in flight says this project has no Specs on the strength of not having looked.
+    let answer: (rows: api.SpecSummary[]) => void = () => {};
+    vi.spyOn(api, "specList").mockReturnValue(
+      new Promise<api.SpecSummary[]>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { container } = render(<SpecsSurface />);
+    expect(container.querySelector('[data-testid="specs-empty"]')).toBeNull();
+
+    await act(async () => {
+      answer([]);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="specs-empty"]')).not.toBeNull(),
+    );
+    expect(container.querySelector('[data-testid="specs-empty"]')!.textContent).toContain(
+      ".tervin/specs/",
+    );
+  });
+
+  it("says_a_refused_approval_was_refused_and_why_rather_than_reporting_success", async () => {
+    // The refusal is an answer and not a failure: the reader is looking at the open
+    // question and can resolve it without leaving the screen, so the sentence stays on
+    // screen beside the control that was refused.
+    const open = detail();
+    vi.spyOn(api, "specRead").mockResolvedValue(open);
+    vi.spyOn(api, "specApprove").mockResolvedValue({
+      approved: false,
+      refused_because: "One open question has no resolution: Should Runs share the Ledger's own command?",
+      promoted: 0,
+      spec: open,
+    });
+    const { container } = await mount([summary()]);
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() => expect(container.querySelector('[data-testid="spec-approve"]')).not.toBeNull());
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-approve"]')!);
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-testid="spec-refusal"]')).not.toBeNull());
+    expect(container.querySelector('[data-testid="spec-refusal"]')!.textContent).toContain(
+      "Should Runs share the Ledger's own command?",
+    );
+  });
+
+  it("writes_the_file_only_when_save_is_pressed_and_never_on_a_keystroke", async () => {
+    // Spec section 8.2: the file is written by `spec_save` on an explicit Save and at no
+    // other moment. `.tervin/` arrives with `git clone`, so an edit box that wrote as you
+    // typed would be Tervin rewriting somebody's committed document unasked.
+    const save = vi.spyOn(api, "specSave").mockResolvedValue(detail());
+    vi.spyOn(api, "specRead").mockResolvedValue(detail());
+    const { container } = await mount([summary()]);
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() => expect(container.querySelector('[data-testid="spec-document"]')).not.toBeNull());
+
+    const box = container.querySelector('[data-testid="spec-document"]') as HTMLTextAreaElement;
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "## Requirements\n\nRevised.\n" } });
+    });
+    expect(save).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-save"]')!);
+    });
+    expect(save).toHaveBeenCalledWith("spec_1", "## Requirements\n\nRevised.\n");
+  });
+
+  it("offers_no_save_while_the_box_still_holds_what_the_file_holds", async () => {
+    // A control that is live over a file that already matches is a control that claims a
+    // write is outstanding when none is. Dim with the reason beside it, rather than dim
+    // and silent.
+    vi.spyOn(api, "specRead").mockResolvedValue(detail());
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() => expect(container.querySelector('[data-testid="spec-save"]')).not.toBeNull());
+
+    const save = container.querySelector('[data-testid="spec-save"]') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    // Read off the element the button points a screen reader at rather than off a
+    // tooltip: `Empty`'s sibling is the reason on screen, and a browser is not obliged to
+    // open a tooltip over a disabled control at all.
+    expect(reasonFor(container, save)).toContain("Nothing has been changed");
+  });
+
+  it("says_a_resolution_goes_to_the_board_rather_than_into_the_committed_file", async () => {
+    // The other half of section 8.2's rule, and the one a reader would otherwise assume
+    // wrongly: answering a question here does not edit the markdown anybody else pulls.
+    const resolve = vi.spyOn(api, "specResolveQuestion").mockResolvedValue(detail());
+    vi.spyOn(api, "specRead").mockResolvedValue(detail());
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="spec-question-specq_1"]')).not.toBeNull(),
+    );
+
+    const question = container.querySelector('[data-testid="spec-question-specq_1"]')!;
+    const box = question.querySelector("input") as HTMLInputElement;
+    const button = question.querySelector("button") as HTMLButtonElement;
+    // Blank is refused with the reason, rather than sending an answer that says nothing.
+    expect(button.disabled).toBe(true);
+    expect(reasonFor(container, button)).toContain("cannot be blank");
+
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "No, section 6 keeps them apart." } });
+    });
+    const live = question.querySelector("button") as HTMLButtonElement;
+    expect(live.title).toContain("The file is written only by Save");
+    await act(async () => {
+      fireEvent.click(live);
+    });
+    expect(resolve).toHaveBeenCalledWith("spec_1", "specq_1", "digest-on-disk", "No, section 6 keeps them apart.");
+  });
+
+  /** Open the Spec holding `questions`, and answer how to read it again holding others. */
+  async function opened(questions: api.SpecQuestion[]) {
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ questions }));
+    vi.spyOn(api, "specValidate").mockResolvedValue([]);
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    const rows = () => [...container.querySelectorAll('[data-testid^="spec-question-"]')];
+    await waitFor(() => expect(rows()).toHaveLength(questions.length));
+    const readAgain = async (found: api.SpecQuestion[]) => {
+      read.mockResolvedValue(detail({ questions: found }));
+      await act(async () => {
+        fireEvent.click(container.querySelector('[data-testid="spec-revalidate"]')!);
+      });
+    };
+    return { rows, readAgain };
+  }
+
+  const asked = (id: string, text: string): api.SpecQuestion => ({
+    id,
+    text,
+    resolution: null,
+    resolved_at: null,
+  });
+
+  it("offers_no_answer_to_a_question_the_file_holds_twice_until_one_is_reworded", async () => {
+    // #450. Both bullets are one row on the board, so an answer typed beside the second
+    // would land on the first once somebody reworded the second in another window.
+    const { rows, readAgain } = await opened([asked("specq_1", "Q?"), asked("specq_1", "Q?")]);
+    for (const row of rows()) {
+      expect(row.querySelector("input, button"), "an answer nothing could place").toBeNull();
+      expect(row.textContent).toContain("in the file more than once");
+    }
+
+    await readAgain([asked("specq_1", "Q?"), asked("specq_2", "R?")]);
+    for (const row of rows()) expect(row.querySelector("input, button")).not.toBeNull();
+  });
+
+  it("draws_one_row_for_each_question_and_keeps_a_draft_with_the_question_it_answers", async () => {
+    // #452. Two rows under one React key left a third on screen once they parted, with a
+    // draft in a box no question was behind.
+    const { rows, readAgain } = await opened([asked("specq_1", "Q?")]);
+    fireEvent.change(rows()[0]!.querySelector("input")!, { target: { value: "Redis" } });
+
+    await readAgain([asked("specq_1", "Q?"), asked("specq_1", "Q?")]);
+    await readAgain([asked("specq_2", "R?"), asked("specq_1", "Q?")]);
+
+    const drawn = rows().map((row) => [
+      row.querySelector("span")!.textContent,
+      row.querySelector("input")!.value,
+    ]);
+    expect(drawn).toEqual([
+      ["R?", ""],
+      ["Q?", "Redis"],
+    ]);
+  });
+
+  it("draws_no_control_to_file_a_plan_when_no_thread_has_proposed_one", async () => {
+    // Ruling R10 read the way round it is usually read. The gate is built now, so the
+    // sentence names what fills the absence rather than saying the command is missing,
+    // and there is still no dim button implying a plan is waiting somewhere.
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 0 }));
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="spec-tasks-absent"]')).not.toBeNull(),
+    );
+    const said = container.querySelector('[data-testid="spec-tasks-absent"]')!.textContent ?? "";
+    expect(said).toContain("No Tasks are filed under this Spec");
+    expect(said).toContain("no Thread on screen has proposed one");
+    expect(container.querySelector('[data-testid="spec-file-plan"]')).toBeNull();
+  });
+
+  it("files_the_steps_of_a_proposed_plan_as_tasks_under_the_selected_spec", async () => {
+    // The plan gate. Every step the reader did not skip becomes a Task, the files it
+    // expects to touch become that Task's body, and where they land is the host's answer
+    // rather than a prediction this surface makes.
+    const plan = threadWithPlan();
+    useWorkspace.setState({ activeThreadId: plan.id, threads: { [plan.id]: plan } });
+    const gate = vi.spyOn(api, "planGateApprove").mockResolvedValue({
+      created: [],
+      status: "backlog",
+      replayed: false,
+    } as unknown as api.PlanGateResult);
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 0 }));
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="spec-file-plan"]')).not.toBeNull(),
+    );
+
+    const button = container.querySelector('[data-testid="spec-file-plan"]') as HTMLButtonElement;
+    expect(button.textContent).toContain("File the 2 proposed Tasks");
+    // The sentence beside it states the rule and does not predict which arm applies.
+    const said = container.querySelector('[data-testid="spec-tasks-absent"]')!.textContent ?? "";
+    expect(said).toContain("ready for an agent under an approved Spec");
+    expect(said).toContain("in Backlog under one nobody has approved");
+
+    read.mockResolvedValue(detail({ task_count: 2 }));
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(gate).toHaveBeenCalled());
+    // The plan's identity travels with it: the Thread, the moment it proposed, and a
+    // digest of the list it would file. Without the first two the host cannot tell a
+    // second approval of one plan from a second plan; without the third a *revised* plan
+    // carries the original's identity and replays its cards.
+    expect(gate).toHaveBeenCalledWith(
+      expect.stringMatching(/^thr_plan@2026-09-14T09:00:00Z#[0-9a-f]{8}$/) as unknown as string,
+      "spec_1",
+      [
+        { title: "Read the failing test", body: "" },
+        { title: "Fix the tax rounding", body: "src/inventory.py" },
+      ],
+    );
+    // And the count is read back from the host rather than incremented here, because the
+    // count is the host's answer about the board.
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-testid="spec-tasks-absent"]')!.textContent,
+      ).toContain("The cards themselves are on the Board"),
+    );
+  });
+
+  it("does_not_invite_a_second_press_once_a_plan_has_been_filed", async () => {
+    // The courtesy half of the idempotency. The guarantee is the host's: it records the
+    // plan's identity and a second approval files nothing, which is the answer when the
+    // two presses are in two windows. This is what stops the control asking for one.
+    const plan = threadWithPlan();
+    useWorkspace.setState({ activeThreadId: plan.id, threads: { [plan.id]: plan } });
+    const gate = vi.spyOn(api, "planGateApprove").mockResolvedValue({
+      created: [],
+      status: "backlog",
+      replayed: false,
+    } as unknown as api.PlanGateResult);
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 0 }));
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="spec-file-plan"]')).not.toBeNull(),
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-file-plan"]')!);
+    });
+    await waitFor(() => expect(gate).toHaveBeenCalledTimes(1));
+
+    const after = container.querySelector('[data-testid="spec-file-plan"]') as HTMLButtonElement;
+    expect(after.disabled).toBe(true);
+    expect(reasonFor(container, after)).toContain("already been filed");
+    // And pressing it again sends nothing, rather than a second approval the host would
+    // have to recognise and refuse.
+    await act(async () => {
+      fireEvent.click(after);
+    });
+    expect(gate).toHaveBeenCalledTimes(1);
+  });
+
+  it("a_refresh_that_answers_after_another_spec_was_selected_does_not_move_the_editor", async () => {
+    // **The second appearance of a class task 6 fixed on the selection path.** File a plan
+    // under A, select B, edit B, then let A's refresh land. Unguarded, `selectedId` is B
+    // and `detail` is A while B's draft survives, so the next Save sends B's text to A's
+    // file.
+    //
+    // The interleaving is forced rather than raced: A's `specRead` is a promise this test
+    // resolves by hand, so the order is fixed by the test and not by timing.
+    const plan = threadWithPlan();
+    useWorkspace.setState({ activeThreadId: plan.id, threads: { [plan.id]: plan } });
+    vi.spyOn(api, "planGateApprove").mockResolvedValue({
+      created: [],
+      status: "backlog",
+      replayed: false,
+    } as unknown as api.PlanGateResult);
+
+    const a = detail({ text: "A's document\n" });
+    const b = detail({
+      summary: summary({ id: "spec_2", slug: "the-board", title: "The board" }),
+      text: "B's document\n",
+    });
+    let releaseA: (value: api.SpecDetail) => void = () => {};
+    let refresh = false;
+    vi.spyOn(api, "specRead").mockImplementation((id: string) => {
+      if (id === "spec_2") return Promise.resolve(b);
+      // The first read of A answers at once; the refresh after the filing is the one held
+      // open, because that is the call the finding is about.
+      if (!refresh) {
+        refresh = true;
+        return Promise.resolve(a);
+      }
+      return new Promise<api.SpecDetail>((resolve) => {
+        releaseA = resolve;
+      });
+    });
+    const save = vi.spyOn(api, "specSave").mockResolvedValue(b);
+
+    const { container } = await mount([summary(), b.summary]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="spec-file-plan"]')).not.toBeNull(),
+    );
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-file-plan"]')!);
+    });
+
+    // B is selected and edited while A's refresh is still open.
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-the-board"]')!);
+    });
+    await waitFor(() =>
+      expect((container.querySelector("textarea") as HTMLTextAreaElement).value).toContain(
+        "B's document",
+      ),
+    );
+    const box = container.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "B's document, edited\n" } });
+    });
+
+    // Now let A answer.
+    await act(async () => {
+      releaseA(a);
+      await Promise.resolve();
+    });
+
+    const shown = (container.querySelector("textarea") as HTMLTextAreaElement).value;
+    expect(shown, "A's refresh replaced the document the reader is typing in").toContain(
+      "B's document, edited",
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-save"]')!);
+    });
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(
+      save,
+      "the reader's edit of B was written to A's file",
+    ).toHaveBeenCalledWith("spec_2", "B's document, edited\n");
+  });
+
+  it("counts_criteria_as_a_fraction_of_what_somebody_wrote_and_draws_no_bar_from_it", async () => {
+    // The only denominator on this surface, and it is a real one. Every other count here
+    // is a count, and none of them is a track with a fill in it.
+    const { container } = await mount([summary({ criteria_met: 1, criteria_total: 2 })]);
+    const row = container.querySelector('[data-testid="spec-row-work-model"]')!;
+    expect(row.textContent).toContain("1 of 2 criteria met");
+    expect(row.querySelector(".glow-bar, progress, [role='progressbar']")).toBeNull();
+  });
+
+  it("says_the_status_in_a_word_rather_than_only_in_a_colour", async () => {
+    const { container } = await mount([summary({ status: "clarifying" })]);
+    expect(container.querySelector('[data-testid="spec-row-work-model"]')!.textContent).toContain(
+      "clarifying",
+    );
+  });
+
+  it("says_when_the_listing_was_cut_short_rather_than_presenting_part_of_it_as_all_of_it", async () => {
+    const { container } = await mount([summary({ listing_truncated: true })]);
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="specs-truncated"]')).not.toBeNull(),
+    );
+    expect(container.querySelector('[data-testid="specs-truncated"]')!.textContent).toContain(
+      "more spec files than Tervin lists",
+    );
+  });
+
+  it("keeps_the_plan_gate_beside_the_files_rather_than_replacing_it", async () => {
+    // R8's whole claim about this task: the plan review is migrated, not deleted. With no
+    // Thread selected the gate still says what is absent and how to reach a Thread.
+    const { container } = await mount([summary()]);
+    const gate = container.querySelector('[data-testid="specs-plan-gate"]')!;
+    expect(gate).not.toBeNull();
+    expect(gate.textContent).toContain("No Thread selected");
+  });
+});

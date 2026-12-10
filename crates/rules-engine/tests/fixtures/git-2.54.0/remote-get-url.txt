@@ -1,0 +1,11 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--push --all --no-push -- --no-all
+## usage
+usage: git remote get-url [--push] [--all] <name>
+
+    --[no-]push           query push URLs rather than fetch URLs
+    --[no-]all            return all URLs
+
+## dry-run
+(none)

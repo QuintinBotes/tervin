@@ -138,6 +138,27 @@ pub struct Capabilities {
     /// runtime and is otherwise only discovered by hitting it: what happens to a
     /// prompt sent into a session that is already busy.
     pub concurrent_turns: CapabilityLevel,
+    /// Whether a prompt can be put into the turn that is running now and change it.
+    ///
+    /// Not `concurrent_turns`, which asks what happens to a second prompt: Claude Code
+    /// takes one mid-turn and nothing has observed it redirect the turn, so a composer
+    /// that read "accepted" as "steered" would offer a control that only queues. Raised
+    /// per session only on the host's own word that a steer landed.
+    pub steer: CapabilityLevel,
+    /// Whether a held permission prompt can be relayed to a channel outside this window and
+    /// answered there (Claude Code's `--channels`).
+    ///
+    /// A row of its own rather than a launch option because a capability row is where Tervin
+    /// says what it cannot do: no build passes `--channels` yet, so every adapter declares it
+    /// absent, and the reason says whether that is the binary's absence or Tervin's.
+    pub channel_relay: CapabilityLevel,
+    /// Whether Tervin can say which Agent Skills this runtime loads (spec 038).
+    ///
+    /// `Unsupported` everywhere in this build, because no surface lists a skill; the reason
+    /// names the directories a cited host reads (`agent_runtime::skills::capability`). It can
+    /// rise to `Partial` only with a listing a person can see, and to `Supported` only once
+    /// Tervin reads a host's own report of the skills it found.
+    pub skills: CapabilityLevel,
     pub interrupt: CapabilityLevel,
 }
 
@@ -161,6 +182,9 @@ impl Capabilities {
             remote_execution: CapabilityLevel::Unknown,
             multi_turn: CapabilityLevel::Unknown,
             concurrent_turns: CapabilityLevel::Unknown,
+            steer: CapabilityLevel::Unknown,
+            channel_relay: CapabilityLevel::Unknown,
+            skills: CapabilityLevel::Unknown,
             interrupt: CapabilityLevel::Unknown,
         }
     }
@@ -195,6 +219,18 @@ impl Capabilities {
                  typed, and what it does with a second request is its own business. Open \
                  another pane to run something alongside it.",
             ),
+            steer: CapabilityLevel::unsupported(
+                "No adapter for this command: what you type goes to the process as typed. To \
+                 redirect it, interrupt it in the pane and type the new instruction.",
+            ),
+            channel_relay: CapabilityLevel::unsupported(
+                "No adapter for this command, so nothing it asks reaches Tervin to be relayed. \
+                 Answer it in the pane.",
+            ),
+            skills: CapabilityLevel::unsupported(
+                "No adapter for this command, so Tervin has not confirmed where it loads skills \
+                 from and claims none. Its own documentation names the directories it reads.",
+            ),
             interrupt: CapabilityLevel::partial("Signals the process; the agent may not exit cleanly."),
         }
     }
@@ -220,6 +256,9 @@ impl Capabilities {
             ("Remote execution", &self.remote_execution),
             ("Multi-turn session", &self.multi_turn),
             ("Concurrent turns", &self.concurrent_turns),
+            ("Steer a running turn", &self.steer),
+            ("Channel relay", &self.channel_relay),
+            ("Skills", &self.skills),
             ("Interrupt", &self.interrupt),
         ]
     }
@@ -248,6 +287,30 @@ mod tests {
             reason.contains("pane"),
             "the reason should say what to do instead: {reason}"
         );
+    }
+
+    #[test]
+    fn a_baseline_capability_set_claims_nothing_about_steering() {
+        let caps = Capabilities::unknown(Tier::Structured);
+        assert_eq!(caps.steer, CapabilityLevel::Unknown);
+    }
+
+    #[test]
+    fn an_unmanaged_command_says_how_to_redirect_a_running_turn() {
+        let caps = Capabilities::generic_terminal();
+        let CapabilityLevel::Unsupported { reason } = &caps.steer else {
+            panic!("expected a stated absence, got {:?}", caps.steer);
+        };
+        assert!(
+            reason.contains("interrupt"),
+            "the reason should say what to do instead: {reason}"
+        );
+    }
+
+    #[test]
+    fn a_baseline_capability_set_claims_nothing_about_a_relay() {
+        let caps = Capabilities::unknown(Tier::Structured);
+        assert_eq!(caps.channel_relay, CapabilityLevel::Unknown);
     }
 
     #[test]

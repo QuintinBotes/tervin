@@ -24,7 +24,8 @@ use std::os::unix::net::UnixListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use terminal_core::daemon::{
-    encode_control, ClientError, ControlMessage, DaemonClient, MAX_FRAME_BYTES, PROTOCOL_VERSION,
+    encode_control, ClientError, ControlMessage, DaemonClient, PaneStatus, Request,
+    MAX_FRAME_BYTES, PROTOCOL_VERSION,
 };
 use terminal_core::{ColorScheme, PtyConfig, PtyEvent, TerminalQuery};
 use tervin_core::PaneId;
@@ -46,6 +47,12 @@ fn a_programs_own_progress_number_survives_the_socket() {
     // Protocol 3 exists for this variant; passing here is what "the new signal
     // survives the chunk-metadata framing" means in practice.
     harness::claims::a_programs_own_progress_number_survives_the_round_trip(&Daemon::start());
+}
+
+#[test]
+fn every_state_the_protocol_defines_survives_the_socket() {
+    // Protocol 4 exists for this variant, as 3 does for the one above.
+    harness::claims::every_state_the_protocol_defines_survives_a_real_terminal(&Daemon::start());
 }
 
 #[test]
@@ -355,8 +362,8 @@ fn a_daemon_speaking_another_protocol_version_is_refused_before_a_pane_is_opened
 
 #[test]
 fn a_refusal_no_call_was_waiting_for_is_kept_rather_than_dropped() {
-    // A refusal carries no pane id, so it is matched to a request by order alone —
-    // which means a refusal that answers nothing has nowhere to be delivered. It is
+    // A refusal that names no request is matched to one by order alone, which means
+    // one that answers nothing has nowhere to be delivered. It is
     // still the daemon's own account of something that did not work, and the
     // alternative to keeping it is a failure with no record anywhere.
     //
@@ -381,6 +388,7 @@ fn a_refusal_no_call_was_waiting_for_is_kept_rather_than_dropped() {
         encode_control(
             &ControlMessage::Refused {
                 reason: reason.to_string(),
+                about: None,
             },
             &mut wire,
         )
@@ -403,6 +411,147 @@ fn a_refusal_no_call_was_waiting_for_is_kept_rather_than_dropped() {
         Some(reason),
         "the daemon's own words are what was kept, not a paraphrase of them"
     );
+
+    drop(client);
+    stand_in.join().expect("the stand-in daemon panicked");
+}
+
+/// A stand-in daemon that greets, waits for one spawn, and answers it with `answers`.
+///
+/// A stand-in for the reason the test above gives: the supervisor refuses only in
+/// answer to something, and what is under test is a refusal for one request arriving
+/// while another is waiting. Nothing is written until the spawn has been read, so the
+/// client is inside its call when the first answer lands, on every run.
+fn stand_in_answering_a_spawn(
+    answers: Vec<ControlMessage>,
+) -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    std::thread::JoinHandle<()>,
+) {
+    let dir = tempfile::tempdir().expect("could not make a temporary directory");
+    let socket = dir.path().join("d.sock");
+    let listener = UnixListener::bind(&socket).expect("could not bind a socket");
+    let stand_in = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("nothing connected");
+        let mut wire = Vec::new();
+        encode_control(
+            &ControlMessage::Hello {
+                protocol: PROTOCOL_VERSION,
+            },
+            &mut wire,
+        )
+        .expect("could not encode a hello");
+        stream.write_all(&wire).expect("could not greet the client");
+
+        let mut heard = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !String::from_utf8_lossy(&heard).contains("\"spawn\"") {
+            match stream.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(read) => heard.extend_from_slice(&buf[..read]),
+            }
+        }
+
+        let mut wire = Vec::new();
+        for answer in &answers {
+            encode_control(answer, &mut wire).expect("could not encode an answer");
+        }
+        let _ = stream.write_all(&wire);
+        // Held open until the client hangs up.
+        while matches!(stream.read(&mut buf), Ok(read) if read > 0) {}
+    });
+    (dir, socket, stand_in)
+}
+
+fn a_pane_nobody_will_run(pane_id: &PaneId) -> PtyConfig {
+    PtyConfig::command(pane_id.clone(), "/bin/sh", Vec::new(), None)
+}
+
+#[test]
+fn a_refusal_about_a_resize_is_not_taken_as_the_answer_to_a_spawn() {
+    let pane_id = PaneId::from("pane_new");
+    let resize = "could not resize pane pane_gone: session pane_gone is not running";
+    let (_dir, socket, stand_in) = stand_in_answering_a_spawn(vec![
+        ControlMessage::Refused {
+            reason: resize.to_string(),
+            about: Some(Request::Resize {
+                pane_id: PaneId::from("pane_gone"),
+            }),
+        },
+        ControlMessage::Panes {
+            panes: vec![PaneStatus {
+                pane_id: pane_id.clone(),
+                alive: true,
+                child: None,
+            }],
+        },
+    ]);
+
+    let client = DaemonClient::connect(&socket).expect("could not connect to the stand-in daemon");
+    let status = client
+        .spawn(a_pane_nobody_will_run(&pane_id), Arc::new(|_: PtyEvent| {}))
+        .expect("a spawn the daemon answered was reported as refused, on a refusal for a resize");
+    assert!(status.alive);
+    assert_eq!(
+        client.last_unprompted().as_deref(),
+        Some(resize),
+        "the refusal for the resize was dropped instead of kept"
+    );
+
+    drop(client);
+    stand_in.join().expect("the stand-in daemon panicked");
+}
+
+#[test]
+fn a_refusal_about_another_panes_spawn_is_not_this_spawns_answer() {
+    let pane_id = PaneId::from("pane_new");
+    let (_dir, socket, stand_in) = stand_in_answering_a_spawn(vec![
+        ControlMessage::Refused {
+            reason: "pane pane_other is already open in this daemon".to_string(),
+            about: Some(Request::Spawn {
+                pane_id: PaneId::from("pane_other"),
+            }),
+        },
+        ControlMessage::Refused {
+            reason: "pane pane_new is already open in this daemon".to_string(),
+            about: Some(Request::Spawn {
+                pane_id: pane_id.clone(),
+            }),
+        },
+    ]);
+
+    let client = DaemonClient::connect(&socket).expect("could not connect to the stand-in daemon");
+    match client.spawn(a_pane_nobody_will_run(&pane_id), Arc::new(|_: PtyEvent| {})) {
+        Err(ClientError::Refused(reason)) => assert!(
+            reason.contains("pane_new"),
+            "the spawn was answered with another pane's refusal: {reason}"
+        ),
+        Err(other) => panic!("expected the spawn's own refusal, got {other}"),
+        Ok(status) => panic!("a refused spawn came back as {status:?}"),
+    }
+
+    drop(client);
+    stand_in.join().expect("the stand-in daemon panicked");
+}
+
+#[test]
+fn an_untagged_refusal_still_answers_the_request_that_is_waiting() {
+    // A refusal that names no request is about the connection, which is what a call
+    // in flight is using. The daemon's own example is a client that fell behind.
+    let pane_id = PaneId::from("pane_new");
+    let reason = "this client fell more than 8 MiB behind the panes it subscribes to";
+    let (_dir, socket, stand_in) = stand_in_answering_a_spawn(vec![ControlMessage::Refused {
+        reason: reason.to_string(),
+        about: None,
+    }]);
+
+    let client = DaemonClient::connect(&socket).expect("could not connect to the stand-in daemon");
+    match client.spawn(a_pane_nobody_will_run(&pane_id), Arc::new(|_: PtyEvent| {})) {
+        Err(ClientError::Refused(said)) => assert_eq!(said, reason),
+        Err(other) => panic!("expected the connection's refusal, got {other}"),
+        Ok(status) => panic!("a refused spawn came back as {status:?}"),
+    }
 
     drop(client);
     stand_in.join().expect("the stand-in daemon panicked");

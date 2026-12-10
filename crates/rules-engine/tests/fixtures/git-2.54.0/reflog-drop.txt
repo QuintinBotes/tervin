@@ -1,0 +1,12 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--all --single-worktree --no-all -- --no-single-worktree
+## usage
+usage: git reflog drop [--all [--single-worktree] | <refs>...]
+
+    --[no-]all            drop the reflogs of all references
+    --[no-]single-worktree
+                          drop reflogs from the current worktree only
+
+## dry-run
+(none)

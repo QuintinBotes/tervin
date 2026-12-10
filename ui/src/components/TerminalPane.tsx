@@ -48,14 +48,36 @@
  * the hook appended the marker to it; that was never the reason, and bash reports
  * 133;B like every other injected shell. Both remaining cases are limitations to
  * state, not to guess around.
+ *
+ * WHERE A BLOCK IS COMES FROM THE SAME MARKS, and the `block://` events say only what it
+ * is. `133;C` opens a position on the row `133;B` recorded and `133;D` closes it, both read
+ * in the parser handler for the reason the prompt column is read there. The event naming a
+ * Block crosses a different transport and either side can be first, so whichever half
+ * arrives first is held and whichever arrives second draws the Block. `Pairing` below is the
+ * start channel's rendezvous, matched by ordinal because a mark carries no Block id, and
+ * `EndChannel` is the finish channel's, routed through each Block's own ordinal because a
+ * finish event carries an id and its *arrival order* carries nothing. Nothing is drawn from
+ * the cursor when an event lands: for a command that finishes inside one PTY read the cursor
+ * is 31 rows past the Block's own first row by the time the read has been applied, which is
+ * another command's row rather than an imprecision.
+ *
+ * **Where no end row was observed, the card keeps the rows its own `133;C` and the frames
+ * since gave it, and stops growing.** Three things produce that: a Block `on_session_end`
+ * closed, which writes no `133;D` at all and whose event is then held for the life of the
+ * pane; a `133;D` written with the shell at the buffer's very first row, which has no row
+ * above it to register on; and a `133;D` on a buffer no card is drawn from. None of them is
+ * measured to the cursor, and the interface says nothing extra about any of them.
+ * `docs/ARCHITECTURE.md`'s terminal-well section argues it where a reader will look.
  */
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { isOnAltScreen, publishAltScreen, subscribeAltScreen } from "../lib/altscreen";
 import { nextMarkLine } from "../lib/blocknav";
 import { writeClipboard } from "../lib/clipboard";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
-import { t } from "../lib/strings";
-import { formatChord } from "../lib/keymap";
+import { programStatusLabel, t } from "../lib/strings";
+import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
@@ -88,20 +110,24 @@ import type { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { CanvasAddon } from "@xterm/addon-canvas";
-import "@xterm/xterm/css/xterm.css";
 
 import * as api from "../lib/api";
 import {
   BROADCAST_SECURE_INPUT_NOTICE,
+  anyReadout,
   describeBroadcast,
   describeError,
   keyContextFor,
   noteClipboardText,
+  approvalsForThread,
   overlayOpen,
   paneAppearance,
+  paneHoldsApproval,
   runningInPanes,
+  tabDisplayTitle,
+  useKeymap,
   useWorkspace,
+  zoomHides,
   type Appearance,
 } from "../lib/store";
 import {
@@ -113,22 +139,67 @@ import {
   type LinkMatch,
 } from "../lib/links";
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
-import { lineFromPaneExit, lineFromSupervisorLost } from "../lib/logfeed";
+import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
-// header draws is the position ⌥⌘→ counts to rather than a second ordering of its own.
+// header draws is the position ⌘] counts to rather than a second ordering of its own.
 import { listPanes, paneNameId } from "../lib/panes";
 // A type, and it has to stay a type: `steprunner` reads the store, and the store's own
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
 // there — this is the shape the two agree on, and the three functions below fill it.
 import type { PaneAccess } from "../lib/steprunner";
-import { RemoteIntegration, loadableShell, supportedShell } from "./RemoteIntegration";
 import {
   chooseRenderer,
   clearRendererAttempt,
   markRendererAttempt,
   type RendererMode,
 } from "../lib/renderer";
-import { BRAND, findChrome, findPalette, toXtermTheme } from "../design/themes";
+import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
+import { measureOnceLoaded } from "../lib/terminalfont";
+// The glass well. Everything about a Block card lives behind these modules, which is what
+// let the second prototype be deleted as a directory on 2026-09-13 rather than unpicked
+// from this file.
+import {
+  cardsOn,
+  cardsVersion,
+  closeCard,
+  disposeCardsOn,
+  openCard,
+  sealCard,
+  subscribeCards,
+} from "../terminal/blockcards";
+import type { BlockRole, CardView } from "../terminal/blockcards";
+// The sentinel that separates a scrollback trim from the other ways a marker dies. Armed
+// here as well as in `blockcards.ts`, because it is only evidence about the trims that
+// happen after it is registered and a Block's own marker must never be the older of the two.
+import { watchFrontTrims } from "../terminal/fronttrim";
+import { disposePathsOn, refreshPaths } from "../terminal/pathdecorations";
+import { BlockHeader } from "../terminal/BlockHeader";
+import {
+  agentBlocks,
+  attachHistory,
+  historyCards,
+  setCurrentFind,
+  subscribeHistory,
+  type PaneHistory,
+} from "../terminal/history";
+import { cardMatches, commandsMatched, firstStop, nextStop, type FindStop } from "../terminal/historyfind";
+import { runningAgentCommands } from "../terminal/nesting";
+import { cardsAsAnsi } from "../terminal/historyansi";
+import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
+import { PaneHeader } from "../design/tervin/PaneHeader";
+import { PaneApproval } from "../design/tervin/ApprovalCard";
+import {
+  agentGlyph,
+  agentNote,
+  gitRailTitle,
+  isolationOf,
+  modeOf,
+  railDirectory,
+  usePaneRepo,
+} from "../surfaces/terminal/panefacts";
+import { PaneChromeContext } from "./panechrome";
+import { formatClock } from "../lib/time";
+import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -136,10 +207,253 @@ interface Props {
   onFocus: () => void;
 }
 
+/**
+ * The empty card list, as one array rather than a fresh one per render.
+ *
+ * A pane with no terminal yet produces this on every render, and a new `[]` each time would
+ * make the portal list a new value for React to reconcile for a pane that is drawing no
+ * cards at all.
+ */
+const EMPTY_CARDS: ReturnType<typeof cardsOn> = [];
+
+/**
+ * How far one side of a rendezvous may run ahead of the other before this pane lets go of
+ * what it is holding for it.
+ *
+ * Both sides cost memory and neither is bounded by anything else. A mark waiting for its
+ * event holds a marker; an event waiting for its mark holds a `BlockSummary`. The lead is
+ * real in both directions and was measured in both: a thirty-line command applied in one
+ * PTY read leaves the bytes 31 rows ahead, and `docs/PERFORMANCE.md`'s row 2 has the events
+ * seconds and thousands of rows ahead instead. 1,024 is far beyond either, and beyond the
+ * bursts observed in the running app: ten command lines in the harness, with unbracketed
+ * pasted scripts expected to be tens of lines. Every live `133;C` produces a
+ * `BlockEvent::Started`, so a lead past this is a pairing defect rather than transport
+ * latency.
+ *
+ * At the crossing the side that is ahead lets go of everything it holds, and says so once.
+ * What that costs is a card for each of those Blocks and nothing else: the ordinals below
+ * go on counting, so every command after the reset still meets its own half. The number is
+ * a recovery policy rather than proof of a lost event, since a large enough real paste or
+ * delay can reach it too.
+ */
+const MAX_UNPAIRED_BLOCK_STARTS = 1024;
+
+/**
+ * A row one of the shell's own marks was written on, with the fact that decides what a dead
+ * marker means.
+ *
+ * The marker alone cannot answer it. `Marker.dispose` sets the line to `-1` before it fires,
+ * so by the time anything asks, a marker trimmed out of the scrollback and a marker cleared
+ * off the alternate screen look identical, and
+ * `cannot_tell_a_trimmed_start_from_an_alternate_screen_start_by_the_marker_alone` in
+ * `ui/src/terminal/pairingbytes.dom.test.ts` is that refusal driven through a real xterm.
+ * Reading the *active* buffer instead answers only for the moment of asking.
+ *
+ * So the buffer is recorded where it is observed, which is the instant the marker is
+ * registered. Deciding it later from where the marker came from ("a marked row is on the
+ * normal buffer, because that is where a shell sits at its prompt") is an argument rather
+ * than an observation, and a program that exits without `\x1b[?1049l` is the case it gets
+ * wrong: the shell then draws its prompt, its `133;C` and its `133;D` on the *alternate*
+ * buffer, and a row there is not a row any card on the normal buffer may be measured to.
+ * Form A's re-anchor runs a frame after the disposal, by which time the active buffer is
+ * normal and this field is the only guard left, so a card would be moved over rows
+ * belonging to other commands.
+ */
+interface MarkedRow {
+  marker: IMarker;
+  /** The marker was registered while the normal buffer was on, rather than the alternate. */
+  onNormalBuffer: boolean;
+}
+
+/**
+ * The command-start channel: `133;C` marks meeting `block://started` events, by ordinal.
+ *
+ * The bytes decide *where* a Block is and the events decide *what* it is, and neither
+ * channel can be waited for: a command that finishes inside one PTY read has its whole
+ * exchange applied before its `block://started` crosses, and a window whose writes are
+ * seconds behind its events has the opposite. So both sides are held and whichever half
+ * arrives second draws the Block.
+ *
+ * **The ordinal is what they meet at, and matching positionally is forced rather than
+ * chosen.** A `133;C` carries no Block id, so there is nothing else to match it on.
+ * `handle_block_events` in `crates/tervin-app/src/commands.rs` emits `BlockEvent::Started`
+ * inline, in the order `block-engine` produced it, so start event n really is the answer to
+ * mark n. That is a fact about one arm of one function and is written here because the
+ * pairing rests on it: **the finish arm of the same function does not hold it**, which is
+ * why `EndChannel` below is routed by Block id instead of counted.
+ *
+ * A queue says the same thing as an ordinal right up until something has to be dropped, and
+ * then it says it one Block out for the rest of the pane's life. `marked` and `evented` are
+ * therefore the whole of the accounting, and a mark with no row to offer needs no
+ * placeholder to hold its slot: the counter has already counted it. A `133;C` the shell drew
+ * no `133;B` before, and a row the scrollback trimmed before its event arrived, both leave
+ * nothing in `rows` and are still counted, which is why an event whose ordinal is below
+ * `marked` and finds no row is answered with "no row was observed" rather than held.
+ *
+ * At most one of the two maps holds anything at a time, which is the arithmetic rather than
+ * a rule: `rows` only ever holds ordinals at or above `evented`, `events` only ever holds
+ * ordinals at or above `marked`, and one of those two ranges is always empty.
+ *
+ * **What is not guaranteed**: that the two counts end level. A start mark with no event
+ * behind it is not one of the ways they part, because `builder.rs` pushes a
+ * `BlockEvent::Started` on every `133;C` it reads, including the last one before a shell
+ * exits under its command. What does part them is a start *event* whose mark has not been
+ * parsed, which the maps above hold until it is, and a half released at the bound, which is
+ * counted and drawn as nothing.
+ *
+ * The end channel's own unmatched half is a finish rather than a mark, and `on_session_end`
+ * is where it comes from: the builder closes that Block with no `133;D` behind it, so its
+ * finish event waits in `EndChannel` for a mark that will never be read. A supervisor's
+ * replay is on neither list: `forgetBlockStarts` clears both channels and resumes every
+ * counter at one ordinal rather than holding anything.
+ */
+interface Pairing {
+  /** How many marks this pane has read on this channel, and the ordinal the next one takes. */
+  marked: number;
+  /** How many events it has been handed, and the ordinal the next one takes. */
+  evented: number;
+  /** Rows whose event has not arrived, by ordinal. Absent is "no row was observed". */
+  rows: Map<number, MarkedRow>;
+  /** Events whose mark has not been parsed, by ordinal. */
+  events: Map<number, api.BlockSummary>;
+}
+
+/**
+ * The command-end channel: end marks meeting `block://finished` events, routed by Block id.
+ *
+ * **Counting arrivals here would be wrong, and it was.** `handle_block_events` spawns a
+ * detached thread per finished Block, writes it to SQLite there, and emits
+ * `block://finished` from inside that thread, so two Blocks whose writes take different
+ * times arrive in either order. Nothing about the arrival order of this channel is a fact
+ * about which command ended, and an ordinal taken from it hands command 1 the rows of
+ * command 2 while both counters stay level, so nothing detects it either.
+ *
+ * A finish event does carry a Block id, which is what makes the other route available. The
+ * *marks* are still in stream order and still one end per start, which `markedCommandOpen`
+ * mirrors from `builder.rs`, so the nth end mark belongs to the nth command. The start
+ * channel already learned which ordinal a Block is, so a finish is routed through its
+ * Block's start ordinal rather than through its own arrival: `ordinalOf` is that hop, and
+ * the two absences below are the two ways it can be waited on.
+ *
+ * The rule this leaves is one sentence: a Block's end row is the row of the end mark with
+ * its own command's ordinal, or nothing.
+ */
+interface EndChannel {
+  /** How many end marks this pane has read, and the ordinal the next one takes. */
+  marked: number;
+  /**
+   * Which command ordinal each Block is, learned when its start event met its mark.
+   *
+   * The entry goes when the Block's finish is drawn. One that never finishes leaves it, so
+   * it carries the same 500 the per-Block collections around it do and for the same reason:
+   * a session that never scrolls trims nothing that would remove it.
+   */
+  ordinalOf: Map<string, number>;
+  /** End rows whose Block has not been routed here yet, by command ordinal. */
+  rows: Map<number, MarkedRow>;
+  /** Finish events whose command ordinal is known and whose end mark is not parsed yet. */
+  awaitingRow: Map<number, api.BlockSummary>;
+  /**
+   * Finish events whose Block has no ordinal yet, by Block id.
+   *
+   * Its `block://started` has not met its own `133;C`, so nothing here knows which command
+   * this is. Emitted inline and ahead of this event, so it is a wait rather than a loss,
+   * except where the start channel let that half go at its bound.
+   */
+  awaitingStart: Map<string, api.BlockSummary>;
+}
+
+/**
+ * A mark was read here: the event that was waiting for it, or null while none is.
+ *
+ * The row is handed back to the caller rather than stored when an event is waiting, because
+ * the caller is the one that draws. A null row is counted exactly as a row is, for the
+ * reason `Pairing` gives: what holds the pairing is the ordinal.
+ */
+function markArrived(pairing: Pairing, row: MarkedRow | null): api.BlockSummary | null {
+  const ordinal = pairing.marked;
+  pairing.marked += 1;
+  const waiting = pairing.events.get(ordinal);
+  if (waiting) {
+    pairing.events.delete(ordinal);
+    return waiting;
+  }
+  // Below the event channel's own count with nothing held here is an event the bound let go
+  // of, so this row is owed to nobody. Kept, it would be memory nothing will ever read.
+  if (ordinal < pairing.evented) {
+    row?.marker.dispose();
+    return null;
+  }
+  if (row) pairing.rows.set(ordinal, row);
+  return null;
+}
+
+/**
+ * An event arrived here: the row marked for it, or `met: false` while its mark has not been
+ * parsed.
+ *
+ * `met` with a null row is the answer that draws no card, and it is a different answer from
+ * `met: false`: the first is "this pane read the mark and observed no row", which nothing
+ * later will improve on, and the second is "the bytes are still coming".
+ */
+function eventArrived(
+  pairing: Pairing,
+  block: api.BlockSummary,
+): { met: true; ordinal: number; row: MarkedRow | null } | { met: false } {
+  const ordinal = pairing.evented;
+  pairing.evented += 1;
+  if (ordinal < pairing.marked) {
+    const row = pairing.rows.get(ordinal) ?? null;
+    pairing.rows.delete(ordinal);
+    return { met: true, ordinal, row };
+  }
+  pairing.events.set(ordinal, block);
+  return { met: false };
+}
+
+/**
+ * Let go of everything one side is holding once it is past the bound, and say how many.
+ *
+ * Zero while the pane is inside the bound, which is the ordinary answer and the one that
+ * writes no line. The ordinals are untouched on purpose: they are the pairing, and releasing
+ * them as well is what let a delayed counterpart of a discarded mark meet the event of a
+ * command that ran after the reset.
+ */
+function releaseUnpaired(pairing: Pairing): number {
+  const held = pairing.rows.size + pairing.events.size;
+  if (held <= MAX_UNPAIRED_BLOCK_STARTS) return 0;
+  for (const row of pairing.rows.values()) row.marker.dispose();
+  pairing.rows.clear();
+  pairing.events.clear();
+  return held;
+}
+
+/**
+ * The same, for the end channel's three halves, and `ordinalOf` is not one of them.
+ *
+ * That map is per Block rather than per unmatched half: a running command has an entry and
+ * is owed nothing, so clearing it here would strand every Block currently on screen. It
+ * carries its own 500, stated where it is declared.
+ */
+function releaseUnpairedEnds(ends: EndChannel): number {
+  const held = ends.rows.size + ends.awaitingRow.size + ends.awaitingStart.size;
+  if (held <= MAX_UNPAIRED_BLOCK_STARTS) return 0;
+  for (const row of ends.rows.values()) row.marker.dispose();
+  ends.rows.clear();
+  ends.awaitingRow.clear();
+  ends.awaitingStart.clear();
+  return held;
+}
+
 /** Per-pane handles, held outside React so effects can reach them cheaply. */
 interface Handles {
   term: Terminal;
   fit: FitAddon;
+  /**
+   * This pane's finished commands, released out of the grid into cards at each prompt mark
+   * (spec 049). Fed from the OSC 133 handler and the pairing below; `HistoryColumn` draws it.
+   */
+  history: PaneHistory;
   /**
    * Null until the first search touches this pane. The addon is attached by
    * `searchAddonFor`, from a module that is only fetched once a search opens —
@@ -178,6 +492,89 @@ interface Handles {
    */
   prompt: { marker: IMarker; col: number } | null;
   /**
+   * The prompt a `133;C` has already opened a Block on, or null.
+   *
+   * The entry itself rather than a copy of its line, so the comparison is identity: `B`
+   * replaces `handles.prompt` wholesale for every prompt the shell draws, and a row number
+   * would match the next prompt drawn on a reused row of a cleared screen.
+   *
+   * One Block per prompt is what it holds, and the shell is what makes that true: it draws
+   * one prompt per command, so two execute marks with no `133;B` between them are two
+   * commands and only the first of them has a prompt row of its own. Without this the second
+   * would take a second marker on the first one's row and a second card would claim it.
+   * `attachMarkOnlyPairing` in `ui/src/terminal/pairingbytes.dom.test.ts` spends the prompt
+   * the same way, one line after it opens a position on it.
+   */
+  blockOpenedOnPrompt: { marker: IMarker; col: number } | null;
+  /**
+   * Where each command start this pane has read was, waiting for the event that names it.
+   *
+   * A Block begins on the row its shell drew the prompt on, and that row is only knowable
+   * from where the shell's own `133;C` sits in the byte stream. The event naming the Block
+   * crosses a different transport and arrives whenever it arrives: for a command that
+   * finishes inside one PTY read, which is most of them, that is after the output *and* the
+   * next prompt have been written. Measured, and it is what this exists for: a card's
+   * `startLine` read 2 in a five-line buffer whose command was on line 0, with the header
+   * drawn under the output rather than over the command, and
+   * `reaches_the_end_of_a_one_read_exchange_before_the_cursor_is_still_on_the_block` in
+   * `ui/src/terminal/pairingbytes.dom.test.ts` puts the same lead at 31 rows.
+   *
+   * **Nothing here is ever read off the cursor.** The row is the one the mark sits on or it
+   * is nothing at all, in both directions and on both channels. A cursor read at event time
+   * is another command's row far more often than it is this Block's, and a card there is not
+   * a Block drawn imprecisely: it is a header and a fill over somebody else's output. That
+   * is what `docs/PERFORMANCE.md`'s row 2 attributed 67,466 row tints to, with all five
+   * hundred cards opening on line 0 of a buffer nothing had been written into.
+   *
+   * See `Pairing` for how the two halves meet and why the meeting point is an ordinal.
+   */
+  startPairing: Pairing;
+  /**
+   * Where each command end this pane has read was, and which Block each one belongs to.
+   *
+   * A Block ends on the row the shell wrote `133;D` on, and the event reporting it is
+   * emitted from the backend's own persistence thread, so it can arrive after the next
+   * command has written *and* out of order against its neighbours: a card that took its last
+   * row from the cursor drew an accent bar over the next command's output, and one that took
+   * it by counting arrivals took the next command's mark outright. See `EndChannel`.
+   *
+   * What counts as an end here mirrors `builder.rs` rather than guessing at it, because two
+   * readers that disagreed about what an end is would put this channel's ordinals out by one
+   * for good: `133;D` is one, a `133;A` with a command open is one because the builder closes
+   * that command as Unknown, and a `133;C` with a command open is one because the builder
+   * closes the previous command before it starts the next.
+   */
+  ends: EndChannel;
+  /**
+   * A backlog has been reported here and the pairing has not been observably in step since.
+   *
+   * One line per failure rather than one per command. A pane whose two channels sit exactly
+   * at the bound crosses it again on every command that arrives, and the reader would be told
+   * the same thing forever. Cleared the moment both channels have counted the same number of
+   * commands, which is the pairing observably back in step rather than a guess that it might
+   * be.
+   */
+  pairingReported: boolean;
+  /**
+   * A command start has been marked here and nothing has marked its end yet.
+   *
+   * The pane's own copy of the one bit of `builder.rs`'s phase machine that decides whether
+   * a mark is an end: the builder finishes an open command on `133;D`, on a `133;A` that
+   * arrives with one open, and on a `133;C` that starts the next one. Reading only `133;D`
+   * would leave those two ends uncounted, and one uncounted end puts `endPairing` out by one
+   * for the rest of the pane's life.
+   */
+  markedCommandOpen: boolean;
+  /**
+   * The terminal in this pane a selection was most recently made in, or null.
+   *
+   * Null and the live terminal mean the same thing and are kept apart only because null is
+   * "nothing has been selected here yet". It could name a second terminal in the pane while
+   * the deleted prototype put one card terminal per finished Block above the live shell, and
+   * `selectionSource` is what checks the recorded one is still one of the pane's.
+   */
+  selectionFrom: Terminal | null;
+  /**
    * Why this pane is not recording command boundaries, in the words it already used,
    * or null.
    *
@@ -197,6 +594,19 @@ interface Handles {
    * a store read there would mean subscribing a pane to its own reason.
    */
   noBlocksReason: string | null;
+  /**
+   * Why Blocks are forming here and cannot be drawn where they happened.
+   *
+   * Held beside `noBlocksReason` rather than inside it, for the reason the store's
+   * copy gives: a prompt that stopped sending its end mark still produces Blocks, and
+   * the keystroke paths that read `noBlocksReason` — `paneObservability`, the
+   * tab-close question — would answer with a loss the pane did not have.
+   *
+   * What it does reach is ⌘↑ and ⌘↓, which have nothing to jump to either way: a Block
+   * with no prompt mark behind it gets no row and so no marker, and this is the only
+   * sentence that says why.
+   */
+  unplacedBlocksReason: string | null;
   /**
    * The renderer this pane attached — not the one `chooseRenderer` asked for.
    *
@@ -245,6 +655,8 @@ interface Handles {
    * mount and always points at the terminal the pane is actually using.
    */
   respawn: (() => void) | null;
+  /** The toast offering this pane's stored command, which stays until answered or the pane goes. */
+  offer: string | null;
   /**
    * This pane's history has been written and its shell asked for.
    *
@@ -253,11 +665,6 @@ interface Handles {
    */
   started: boolean;
   disposed: boolean;
-  /**
-   * False until `safeFit` has restored the scrollbar width this pane's terminal was
-   * built without. See `openDetached` and `restoreScrollBarWidth`.
-   */
-  scrollBarMeasured: boolean;
   /**
    * The vi-mode cursor over this pane's scrollback, or null when the mode is off.
    *
@@ -349,6 +756,25 @@ interface ScrollbackView {
 const handlesByPane = new Map<string, Handles>();
 
 /**
+ * Panes with output no checkpoint has saved, by the store's pane id, each with the number of
+ * the last of it (spec 055, US2).
+ *
+ * A map beside the handles rather than a field in the store: it changes on every chunk of
+ * output, which is exactly the state CLAUDE.md keeps out of React. A pane leaves it only
+ * when a save of everything up to its number has worked ({@link checkpointSerialiser}), or
+ * when the pane goes.
+ */
+const unsavedOutput = new Map<string, number>();
+let outputCount = 0;
+
+/**
+ * Each pane's card column, by pane id rather than on the handles: the column mounts with the
+ * component and `anchorToBottom` runs from the terminal's own callbacks, which outlive a move
+ * between tabs while the component on either side does not.
+ */
+const columnsByPane = new Map<string, HTMLDivElement>();
+
+/**
  * How long the pane border stays marked after a bell, in milliseconds.
  *
  * 180ms is roughly eleven frames at 60Hz: long enough to register in peripheral
@@ -356,8 +782,8 @@ const handlesByPane = new Map<string, Handles>();
  * per ambiguous completion — which is what a bell mostly is in practice — does not
  * leave the border permanently lit.
  *
- * `base.css` fades the mark over the same span. That duration is written there as a
- * literal and checked against this one by `design/bell-pulse.test.ts`, because an
+ * `tervin/app.css` fades the mark over the same span. That duration is written there as a
+ * literal and checked against this one by `design/motion.test.ts`, because an
  * animation outlasting the attribute would snap the border back mid-fade.
  */
 const BELL_PULSE_MS = 180;
@@ -372,18 +798,14 @@ const BELL_PULSE_MS = 180;
 const BELL_TONE_SECONDS = 0.09;
 
 /**
- * How long a command stored with a launch configuration waits for a prompt.
+ * How long a command stored with a launch configuration waits for a prompt before it is
+ * offered anyway.
  *
- * A login shell that sources a large `.zshrc` — nvm, a version manager, a completion
- * cache being rebuilt — regularly takes a second or two to draw its first prompt, and a
- * cold machine takes longer, so anything under a few seconds would report a shell that
- * was simply slow. Five seconds is well past that, which makes a prompt that has not
- * arrived by then a shell that does not report one at all: a pane opened on `ssh`, a
- * shell whose hook was declined, or a program started in place of a shell.
- *
- * It is a deadline for *reporting*, never for writing. What happens on expiry is a
- * sentence naming the command, because typing it blind is the one outcome that could
- * put a stored line somewhere the user cannot see it — see `typeStoredCommand`.
+ * A login shell that sources a large `.zshrc` regularly takes a second or two to draw its
+ * first prompt, so five seconds is well past a slow shell, and a pane that has reported no
+ * prompt by then (an `ssh`, a declined hook, a program started in place of a shell) gets
+ * the offer without one. Nothing is typed on this deadline or on the prompt mark: see
+ * `offerStoredCommand`.
  */
 export const PROMPT_WAIT_MS = 5000;
 
@@ -468,7 +890,11 @@ function soundBell(): void {
  * for the reason written there: nothing xterm owns lives outside the element it built.
  * This does the same thing one step earlier.
  *
- * What it costs is `scrollBarWidth`, and that is why `restoreScrollBarWidth` exists.
+ * It used to cost `scrollBarWidth`, which is why `restoreScrollBarWidth` stood below this
+ * and handed the measurement back. xterm.js 6.0.0 removed the field: `FitAddon` reserves
+ * `overviewRuler.width || 14` now instead of asking a `Viewport` that no longer exists,
+ * so a terminal opened detached and one opened attached reserve the same gutter and there
+ * is nothing left to restore.
  */
 function openDetached(term: Terminal, host: HTMLElement): void {
   // Not `document.createDocumentFragment()`: xterm reads `parent.ownerDocument`, and a
@@ -476,40 +902,6 @@ function openDetached(term: Terminal, host: HTMLElement): void {
   const scratch = document.createElement("div");
   term.open(scratch);
   if (term.element) host.replaceChildren(term.element);
-}
-
-/**
- * Give back the scrollbar width `openDetached` could not measure.
- *
- * `Viewport` sets `scrollBarWidth` once, in its constructor, and never again — and
- * `FitAddon.proposeDimensions` subtracts it from the available width before dividing by
- * the cell, so it decides the column count. Opened detached, both `offsetWidth` reads
- * are 0, `|| FALLBACK_SCROLL_BAR_WIDTH` applies, and the pane keeps 15.
- *
- * On macOS that is not a change at all: overlay scrollbars take no layout width, the
- * subtraction is 0 on a live tree too, and the fallback is what the measured path
- * already produced — 15 either way, confirmed by probing both in the running app. On a
- * platform whose scrollbars occupy space the two differ, so the measurement is taken
- * again here rather than assumed away.
- *
- * Here, and not straight after the move, because doing it there would reinstate exactly
- * the interleaving this change removes. `safeFit` runs inside the mount's deferred
- * double-`requestAnimationFrame`, by which point every pane in this batch has attached
- * and the browser lays out once for all of them. It is xterm's own expression, read off
- * the elements xterm built, so the two cannot drift apart silently.
- */
-function restoreScrollBarWidth(handles: Handles): void {
-  const root = handles.term.element;
-  if (!root) return;
-  const viewport = root.querySelector<HTMLElement>(".xterm-viewport");
-  const scrollArea = root.querySelector<HTMLElement>(".xterm-scroll-area");
-  if (!viewport || !scrollArea) return;
-  const core = (handles.term as unknown as { _core?: { viewport?: { scrollBarWidth: number } } })
-    ._core;
-  if (!core?.viewport) return;
-  // 15 is `FALLBACK_SCROLL_BAR_WIDTH` in `Viewport.ts`, and repeated here for the same
-  // reason xterm has it: a zero-width answer is an overlay scrollbar, not an absent one.
-  core.viewport.scrollBarWidth = viewport.offsetWidth - scrollArea.offsetWidth || 15;
 }
 
 /**
@@ -526,12 +918,6 @@ function restoreScrollBarWidth(handles: Handles): void {
 function safeFit(handles: Handles, host: HTMLElement): boolean {
   if (handles.disposed) return false;
   if (host.clientWidth < 2 || host.clientHeight < 2) return false;
-  // Before the first fit, because the fit is what consumes it. The guard above is also
-  // what makes this the right moment: a host with a real width has been laid out.
-  if (!handles.scrollBarMeasured) {
-    handles.scrollBarMeasured = true;
-    restoreScrollBarWidth(handles);
-  }
   try {
     handles.fit.fit();
     return true;
@@ -597,16 +983,29 @@ useWorkspace.subscribe((state, previous) => {
  */
 function searchAddonFor(handles: Handles): SearchAddon | null {
   if (handles.disposed) return null;
-  if (!handles.search) {
+  return attachSearch(handles);
+}
+
+/**
+ * The half of the above that is about a terminal rather than about a pane.
+ *
+ * A pane holds one terminal, so today this is only ever reached with that one. It is split
+ * out because the addon holds the cursor a `findNext` advances and the decorations it
+ * paints, so a pane that grew a second terminal would need a second addon rather than a
+ * shared one walking two buffers at once, which is what the deleted prototype's card
+ * terminals needed, and is the shape to reach for if a pane ever holds more than one again.
+ */
+function attachSearch(target: { term: Terminal; search: SearchAddon | null }): SearchAddon | null {
+  if (!target.search) {
     if (!searchAddonCtor) {
       void loadSearchAddon();
       return null;
     }
     const addon = new searchAddonCtor();
-    handles.term.loadAddon(addon);
-    handles.search = addon;
+    target.term.loadAddon(addon);
+    target.search = addon;
   }
-  return handles.search;
+  return target.search;
 }
 
 /** Where the image addon stands for one pane. Every value is an observation. */
@@ -741,6 +1140,8 @@ export class ImageAddonGate {
    */
   private pending: Uint8Array | null = null;
   private disposed = false;
+  /** Called once bytes held for the addon have been written, which is after they arrived. */
+  onReleased: () => void = () => {};
 
   constructor(
     private readonly term: Terminal,
@@ -828,6 +1229,7 @@ export class ImageAddonGate {
     this.held = [];
     if (!this.disposed) {
       for (const chunk of held) this.term.write(chunk);
+      this.onReleased();
     }
   }
 }
@@ -872,33 +1274,79 @@ export function searchInPane(
     regex: options.regex ?? false,
     caseSensitive: options.caseSensitive ?? false,
     wholeWord: options.wholeWord ?? false,
-    // Brand constants rather than tokens, and this is the second place in the product
-    // where that is the correct answer rather than a shortcut. xterm.js takes colour
-    // *values* — it paints these into its own canvas and never parses CSS — so a
-    // `var(--tervin-amber)` here would resolve to nothing. They do not move with the
-    // chrome either: a match is drawn inside the well, the well is dark under both
-    // Paper and Graphite, and a highlight tinted for light chrome would be a dark mark
-    // on a dark background. Amber for a match and the accent for the current one, which
-    // is what every other "found" and "focused" pair in the product uses.
+    // Hex constants rather than tokens: xterm.js paints these into its own canvas and
+    // never parses CSS, so a `var(--foreground)` here would resolve to nothing.
     decorations: {
-      matchBackground: BRAND.amber,
-      matchOverviewRuler: BRAND.amber,
-      activeMatchBackground: BRAND.accent,
-      activeMatchColorOverviewRuler: BRAND.accent,
+      matchBackground: SEARCH_MATCH.match,
+      matchOverviewRuler: SEARCH_MATCH.match,
+      activeMatchBackground: SEARCH_MATCH.active,
+      activeMatchColorOverviewRuler: SEARCH_MATCH.active,
     },
   };
-  try {
-    return forward ? search.findNext(query, opts) : search.findPrevious(query, opts);
-  } catch {
-    // An in-progress regex such as `[` is a parse error, not a failure worth
-    // surfacing — the user is still typing.
-    return false;
-  }
+  const run = (addon: SearchAddon): boolean => {
+    try {
+      return forward ? addon.findNext(query, opts) : addon.findPrevious(query, opts);
+    } catch {
+      // An in-progress regex such as `[` is a parse error rather than a failure worth
+      // surfacing, because the user is still typing.
+      return false;
+    }
+  };
+  // The pane's one terminal, which holds every row of it: a Block's rows are drawn where the
+  // shell wrote them, with the card's decorations over them, so there is no second buffer a
+  // match could be in. The deleted prototype had one per finished Block and this ran each of
+  // their addons in turn, at a `findNext` per card per keystroke.
+  return run(search);
 }
 
 export function clearSearch(paneId: string): void {
   // `?.` on the addon too: a pane that was never searched has no decorations to clear.
   handlesByPane.get(paneId)?.search?.clearDecorations();
+  findStops.delete(paneId);
+  setCurrentFind(paneId, null);
+}
+
+/** Where each pane's find bar stands: a card's line, or the grid. */
+const findStops = new Map<string, { query: string; stop: FindStop | null; grid: boolean }>();
+
+/** What one press of the find bar found: whether anything, in how many commands, and on screen. */
+export interface FindResult {
+  found: boolean;
+  /** Finished commands (cards) with a match. */
+  commands: number;
+  /** The grid has a match: the running command or the prompt. */
+  onScreen: boolean;
+}
+
+/**
+ * Find across a pane's finished commands and its grid (spec 049, `terminal/historyfind.ts`).
+ *
+ * `restart` is a new query: it lands on the grid when the grid has a match and on the newest
+ * matching card otherwise. A step walks the cards oldest to newest and then the grid.
+ */
+export function findInPane(
+  paneId: string,
+  query: string,
+  forward: boolean,
+  options: SearchOptions,
+  restart: boolean,
+): FindResult {
+  const matches = cardMatches(historyCards(paneId), query, options);
+  const held = findStops.get(paneId);
+  let grid = held?.grid ?? false;
+  let stop: FindStop | null;
+  if (restart || !held || held.query !== query) {
+    grid = searchInPane(paneId, query, true, options);
+    stop = firstStop(matches, grid);
+  } else {
+    stop = nextStop(matches, held.stop, forward, grid);
+    if (stop?.kind === "grid") grid = searchInPane(paneId, query, forward, options);
+  }
+  // A card's match is drawn by the card; the grid's by the addon, cleared while a card holds it.
+  if (stop?.kind === "card") handlesByPane.get(paneId)?.search?.clearDecorations();
+  findStops.set(paneId, { query, stop, grid });
+  setCurrentFind(paneId, stop?.kind === "card" ? { key: stop.key, line: stop.line } : null);
+  return { found: matches.length > 0 || grid, commands: commandsMatched(matches), onScreen: grid };
 }
 
 /**
@@ -1083,8 +1531,27 @@ export function revealPaneLine(paneId: string, line: number): boolean {
   return true;
 }
 
+/**
+ * What is selected in this pane, whichever of its terminals holds it.
+ *
+ * A pane holds one terminal again, so the answer is that one. The indirection stays because
+ * the question it answers is real whenever a pane holds more than one: xterm does not clear
+ * one terminal's selection when another takes one, so "the live one first" would report a
+ * selection the user had moved on from. That is what the deleted prototype's card terminals
+ * made true, and `handles.selectionFrom` is still recorded against it.
+ */
 export function selectionInPane(paneId: string): string {
-  return handlesByPane.get(paneId)?.term.getSelection() ?? "";
+  const handles = handlesByPane.get(paneId);
+  if (!handles) return "";
+  return selectionSource(handles).getSelection();
+}
+
+/** The terminal a pane's selection belongs to, validated as one it still has. */
+function selectionSource(handles: Handles): Terminal {
+  // The live terminal is the only one a pane has, so a recorded source that is not it names
+  // a terminal this pane no longer holds, and reading a selection off a disposed terminal is
+  // reading whatever it left behind.
+  return handles.selectionFrom === handles.term ? handles.selectionFrom : handles.term;
 }
 
 /**
@@ -1125,27 +1592,111 @@ export function currentLine(paneId: string): string | null {
   return row.translateToString(false, prompt.col, buffer.cursorX);
 }
 
+/** What became of text a picker handed to {@link writeToPane}. */
+export type PaneWrite = "written" | "noShell" | "notOneLine" | "controlCharacter";
+
+/** C0, DEL and C1: the code points a terminal and a line editor act on rather than type. */
+const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
+
 /**
- * Type text into a pane.
+ * Type text at a pane's prompt, and send nothing with it: no Return, no other key.
  *
- * Every caller in the interface hands it a command line without a newline, and that is
- * the rule rather than an accident: the text was written at one time and read at
- * another, so pressing Return is the user's. The single exception is `lib/steprunner.ts`,
- * which appends the carriage return itself, and its header carries the argument for why
- * a sequence consented to in full is a different act from a line left on a prompt.
- * A `terminal.sendText` binding is not a second exception: its bytes cross here exactly
- * as authored, and a carriage return among them is one the user wrote into the binding —
- * neither this function nor its dispatch appends one.
+ * Text holding a `\r` or `\n` is refused whole, because each one written to a prompt is
+ * a Return nobody pressed: the text was written at one time and read at another, so
+ * pressing Return is the user's. This is the one place that holds the rule, so a picker
+ * handed a recorded multi-line command cannot run its first line by inserting it.
  *
- * Answers whether the bytes were handed to a session, which is what a performable
- * binding's dispatch needs: false is a pane with no reachable shell, and it is knowable
- * here and now rather than moments later.
+ * Text holding any other control character is refused whole too, because a line editor
+ * reads each as a key, and a Return is not the only key that runs the line: zsh's Ctrl-O
+ * does (`a_line_ending_in_ctrl_o_runs_in_a_real_zsh_without_a_return` in
+ * `terminal-core/tests/pty_roundtrip.rs`). By class rather than by the bytes known to run,
+ * because a list of named bytes is a list the next keymap falsifies; `tervin ctl
+ * send-text` refuses the same class for the same reason.
+ *
+ * It writes no key of its own either, DEL included: what a DEL erases is decided by the
+ * receiving editor's binding and mode, which Tervin cannot see, so the completion menu
+ * types only the rest of a word and never replaces one (pane-writes review round 2).
+ *
+ * **It sends the text and nothing else**, bracketed-paste markers included. A printable
+ * character is read through the person's own bindings (under `bindkey k accept-line` a
+ * fill holding `k` runs the line, pane-and-file-writes review round 3), and a frame was
+ * tried for that and adds two ESCs, each a key in some editor: xterm's paste mode is the
+ * last program's request, so a nested zsh killed with SIGKILL leaves it on for bash 3.2,
+ * whose vi-mode Readline read the frame's ESC as leaving insert mode and the `dd` inside
+ * it as deleting the line (round 4). No terminal-side signal says which editor will read
+ * the bytes. So the text arrives exactly as if the person typed it, and what their line
+ * editor does with typed text, their key bindings included, is their configuration, which
+ * Tervin neither reads nor overrides.
+ *
+ * The answer says which refusal it was, so a caller's notice can say the right one:
+ * `noShell` is a pane with no reachable shell, knowable here and now.
+ * {@link paneWriteRefusal} is the sentence for each.
  */
-export function writeToPane(paneId: string, text: string): boolean {
+export function writeToPane(paneId: string, text: string): PaneWrite {
+  const refused = paneTextRefusal(text);
+  if (refused !== null) return refused;
+  return submitToPane(paneId, text) ? "written" : "noShell";
+}
+
+/**
+ * The refusal {@link writeToPane} gives `text` whatever pane it is aimed at, or null for
+ * text it would type.
+ *
+ * The one copy of the rule, newline first because its sentence says more. A caller that
+ * decides whether to offer a fill at all asks this rather than restating it: the Ledger
+ * kept half of it, the line-break half, and offered a row holding U+000F that the write
+ * then refused. A pane with no shell is not here, because that is a fact about the moment
+ * of the write and only the write can see it.
+ */
+export function paneTextRefusal(text: string): "notOneLine" | "controlCharacter" | null {
+  if (/[\r\n]/.test(text)) return "notOneLine";
+  if (CONTROL_CHARACTER.test(text)) return "controlCharacter";
+  return null;
+}
+
+/**
+ * What a caller says when {@link writeToPane} wrote nothing.
+ *
+ * A switch with no default, so an answer added to {@link PaneWrite} fails to compile here
+ * until it has a sentence, rather than arriving at ten callers' ternaries as whichever
+ * branch came last. `noShell` is the caller's, because which pane it can name differs by
+ * caller; `notOneLine` is the caller's to replace, because a composer's way out of a
+ * multi-line text is not a command line's.
+ */
+export function paneWriteRefusal(
+  wrote: Exclude<PaneWrite, "written">,
+  noShell: string,
+  notOneLine: string = t("app.notice.notOneLine"),
+): string {
+  switch (wrote) {
+    case "noShell":
+      return noShell;
+    case "notOneLine":
+      return notOneLine;
+    case "controlCharacter":
+      return t("app.notice.controlCharacter");
+  }
+}
+
+/**
+ * Write bytes to a pane as they are, line breaks included: the one write that can submit.
+ *
+ * Two callers, each with consent given in full beforehand. `lib/steprunner.ts` appends
+ * the carriage return to a sequence whose every line was listed (its header carries the
+ * argument), and a `terminal.sendText` binding sends bytes its author wrote, `\r` and all.
+ * A picker uses {@link writeToPane}.
+ *
+ * Answers whether the bytes were handed to a session.
+ */
+export function submitToPane(
+  paneId: string,
+  text: string,
+  origin: number | null = null,
+): boolean {
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
   if (!target) return false;
-  void api.ptyWrite(target, new TextEncoder().encode(text));
+  void api.ptyWrite(target, new TextEncoder().encode(text), origin);
   return true;
 }
 
@@ -1220,7 +1771,7 @@ export function backendPaneId(paneId: string): string | null {
  * xterm the wrong object looks correct everywhere else. It is the seam
  * `terminal-profiles.dom.test.tsx` and `terminal-themesync.dom.test.tsx` assert through,
  * and it exists because since spec 20.4 the background is no longer the evidence — the
- * well is chrome-owned, so two panes on different palettes paint the same viewport and
+ * well is theme-owned, so two panes on different palettes paint the same viewport and
  * differ only in the sixteen colours and the foreground, none of which lands in the DOM
  * until something is printed.
  */
@@ -1252,17 +1803,11 @@ export function paneIdForBackendPane(backendId: string): string | null {
 }
 
 /**
- * Whether the program in this pane has asked for bracketed paste.
+ * Whether the program in this pane has asked for bracketed paste, as xterm read it.
  *
- * xterm's own answer, from the `CSI ? 2004 h` it read out of the program's output —
- * the same source {@link bracketedPasteEverywhere} uses for the paste gate, and the same
- * argument for asking it: what frames a paste is a fact about the program at this prompt,
- * not about the shell somebody launched the pane with.
- *
- * Asked about one pane rather than about a broadcast set, because that is what the caller
- * does: `lib/steprunner.ts` writes into the pane it gated a command against and no other.
- * False for a pane with no terminal, which is the safe reading of the question — a
- * multi-line step is refused rather than typed in line by line.
+ * Nothing that writes to a pane decides on this any more: it is the last program's
+ * request, not the current editor's (#223). It stays so the tests that hold that claim can
+ * see the mode they set really was read.
  */
 export function paneFramesPaste(paneId: string): boolean {
   const handles = handlesByPane.get(paneId);
@@ -1278,13 +1823,12 @@ export function paneFramesPaste(paneId: string): boolean {
  * would be gating commands against a shell that never sees them. Assembled here, where
  * all three come from one map.
  *
- * `submit` is `writeToPane`, and `lib/steprunner.ts` appends the carriage return — see
- * that file's header, and `writeToPane` above.
+ * `submit` is `submitToPane`, and `lib/steprunner.ts` appends the carriage return — see
+ * that file's header, and `submitToPane` above.
  */
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,
-  bracketedPaste: paneFramesPaste,
-  submit: writeToPane,
+  submit: submitToPane,
   backendId: backendPaneId,
 };
 
@@ -1377,6 +1921,8 @@ function broadcastTargets(fromPaneId: string): Handles[] {
     // The store rather than the handle: a pane whose shell has ended keeps its backend id
     // until it is asked for a new session, and writing into that is writing into nothing.
     if (state.panes[id]?.exited) continue;
+    // A member drawing an approval refuses this as it refuses its own typing.
+    if (paneHoldsApproval(state, id)) continue;
     targets.push(handles);
   }
   return targets;
@@ -1456,21 +2002,28 @@ function deliverPaste(fromPaneId: string, text: string): void {
 /**
  * Put text into a pane the way a paste made in it would go, gate included.
  *
- * The paste-history picker recalls arbitrary text somebody copied, and multi-line entries
- * are the ordinary case — `onPaste` records what was pasted before the gate runs, so a
- * paste the user cancelled is in the list precisely because they meant to come back for
- * it. Written to the PTY directly, as this used to be, that text reached the shell with
- * no bracketed-paste framing and no confirmation, and a shell runs each line as it
- * arrives: "Enter fills the pane; it does not run", printed on the picker's own footer,
- * was false for exactly the entries most worth recalling.
+ * Two callers. The pane's own menu, whose Paste is a paste. And the paste-history picker,
+ * which first holds an entry to {@link paneTextRefusal}, because the gate here counts `\n`
+ * and nothing else: an entry ending in `\r`, with bracketed paste off, was one line to it
+ * and a Return to the shell (pane-writes review round 1, finding 1). What reaches this
+ * from the picker is one line with no control character in it, framed the way the pane's
+ * program asked for and confirmed at the length ⌘V would confirm.
  *
- * Says which of the three things happened, because a caller that closes an overlay over
+ * Says which of the four things happened, because a caller that closes an overlay over
  * the pane needs to tell "it is in the pane" from "the pane is asking about it" from
- * "there was nothing to put it in".
+ * "there was nothing to put it in" from "there is a pane and no shell this window can
+ * reach behind it". The last is {@link writeToPane}'s `noShell`, decided by the same
+ * {@link writableBackendId}: a pane whose supervisor is lost keeps its session id, and a
+ * test of the id alone answered `sent` for a paste xterm then had nowhere to write
+ * (pane-writes review round 2, finding 2).
  */
-export function pasteIntoPane(paneId: string, text: string): "sent" | "asked" | "no-pane" {
+export function pasteIntoPane(
+  paneId: string,
+  text: string,
+): "sent" | "asked" | "no-pane" | "noShell" {
   const handles = handlesByPane.get(paneId);
-  if (!handles || handles.disposed || !handles.backendPaneId) return "no-pane";
+  if (!handles || handles.disposed) return "no-pane";
+  if (!writableBackendId(handles)) return "noShell";
   const verdict = pasteNeedsConfirmation(
     text,
     bracketedPasteEverywhere(paneId, handles.term.modes.bracketedPasteMode),
@@ -1485,6 +2038,23 @@ export function pasteIntoPane(paneId: string, text: string): "sent" | "asked" | 
   }
   deliverPaste(paneId, text);
   return "sent";
+}
+
+/**
+ * The command that reaches a remote pane's host again, or null where this window has none.
+ *
+ * A command counts only when it is `ssh`, the one program a remote pane is opened with: the
+ * snapshot it came from is a file, and anything else in it would run on this machine (#485).
+ */
+function hostCommand(pane: {
+  program?: string;
+  args?: string[];
+  heldCommand?: HeldCommand;
+}): HeldCommand | null {
+  const command = pane.program
+    ? { program: pane.program, args: pane.args ?? [] }
+    : pane.heldCommand;
+  return command && runsSsh(command.program) ? command : null;
 }
 
 /**
@@ -1506,6 +2076,9 @@ export function pasteIntoPane(paneId: string, text: string): "sent" | "asked" | 
  * to look for that session first, and says what starting a new one leaves behind — this
  * is the answer for someone who has read that and wants a prompt anyway.
  *
+ * Refused, too, for a pane that reached another host and has lost the command that did: the
+ * only shell left to start is on this machine.
+ *
  * Returns whether a spawn was sent, so a caller outside React can say why nothing
  * happened rather than appearing to do nothing.
  */
@@ -1514,6 +2087,8 @@ export function reconnectPane(paneId: string): boolean {
   if (!handles || handles.disposed || !handles.respawn) return false;
   const pane = useWorkspace.getState().panes[paneId];
   if (!pane?.exited && !pane?.supervisorLost) return false;
+  // Nothing here reaches the host any more, and a spawn without it is a local shell (#435).
+  if (pane.remote && !hostCommand(pane)) return false;
   // The session that ended. Cleared before the spawn so `startPty`'s own guard lets
   // it through, and so a late event naming the old session is ignored rather than
   // acted on as though it were about the new one.
@@ -1525,6 +2100,9 @@ export function reconnectPane(paneId: string): boolean {
   // started again and may answer differently, and carrying the sentence across would
   // have the pane describing a process that no longer exists.
   withdrawNoBlocks(paneId);
+  // The other sentence, on the same argument: the new shell draws its own prompt and
+  // has not yet failed to mark the end of one.
+  withdrawUnplacedBlocks(paneId);
   handles.respawn();
   return true;
 }
@@ -1563,7 +2141,13 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return null;
   try {
-    return handles.serialize.serialize({ scrollback: lines });
+    // The cards go first, as the terminal output they were read from, so a relaunch restores the
+    // finished commands as well as the grid; they are no longer in the buffer to serialise. The
+    // bound is on the two together: the grid, being the newest, takes its share first, and the
+    // screen's own rows are always written, so its scrollback is the bound less them.
+    // shortcut: a bound below the pane's height is exceeded by the difference; every caller passes 2,000.
+    const grid = handles.serialize.serialize({ scrollback: Math.max(0, lines - handles.term.rows) });
+    return cardsAsAnsi(handles.history.cards(), Math.max(0, lines - grid.split("\r\n").length)) + grid;
   } catch {
     // Serialising is a convenience, and a renderer in an odd state must not be able to
     // stop the session from being saved at all.
@@ -1571,8 +2155,63 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
   }
 }
 
+/** A checkpoint's serialiser, and what to call for each pane whose output it saved. */
+export interface Checkpoint {
+  serialise: (paneId: string) => string | null;
+  saved: (paneId: string) => void;
+}
+
+/**
+ * What a checkpoint saves: `serialisePane` for every pane with unsaved output, and nothing for
+ * any other, or null when there is none.
+ *
+ * A pane's mark goes when `saved` is called for it and not before, so a save that failed is
+ * tried again by the next checkpoint (#436), and it stays if the pane wrote anything since this
+ * call. `saveSession` skips a pane its serialiser answers null for, so an idle pane's saved row
+ * is not rewritten every interval; a pane at a password prompt is skipped by `saveSession` as on
+ * every other save.
+ */
+export function checkpointSerialiser(): Checkpoint | null {
+  if (unsavedOutput.size === 0) return null;
+  const due = new Map(unsavedOutput);
+  return {
+    serialise: (paneId) => (due.has(paneId) ? serialisePane(paneId) : null),
+    saved: (paneId) => {
+      if (unsavedOutput.get(paneId) === due.get(paneId)) unsavedOutput.delete(paneId);
+    },
+  };
+}
+
+/**
+ * The Block cards this pane is drawing, or an empty list.
+ *
+ * A pane-shaped door onto `blockcards.ts`, which is keyed by terminal and knows nothing
+ * about pane ids. It exists so that a caller with a pane id does not have to reach through
+ * `handlesByPane` for a terminal it has no other use for, and it is what the pane's own
+ * dom test asks the question through.
+ *
+ * Empty for a pane whose terminal has gone, which is "this pane is drawing no cards".
+ */
+export function paneCards(paneId: string): CardView[] {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return EMPTY_CARDS;
+  return cardsOn(handles.term);
+}
+
 export function clearPane(paneId: string): void {
-  handlesByPane.get(paneId)?.term.clear();
+  const handles = handlesByPane.get(paneId);
+  if (!handles) return;
+  // The cards go before the rows do, because `term.clear()` disposes every marker in the
+  // buffer and nothing afterwards can tell that from a scrollback trim: the registry would
+  // re-anchor each card it held onto rows the Block never wrote. `clear()` calls
+  // `clearAllMarkers()` *before* it shortens the buffer to one screen, so the "the buffer
+  // holds every row it can" evidence a trim is read from is still true at the disposal,
+  // which is what makes doing it here rather than at the disposal the only answer.
+  // `draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of` holds it.
+  disposeCardsOn(handles.term);
+  handles.term.clear();
+  // ⌘K takes the finished commands' cards with it. The Blocks stay in History.
+  handles.history.removeCards();
 }
 
 /**
@@ -1598,6 +2237,60 @@ function paneNote(text: string): string {
  */
 export function replayedBanner(): string {
   return `\r\n${paneNote("restored from your last session; nothing above is running")}`;
+}
+
+/**
+ * Restored output, drawn faint so it reads as old (spec 055, US4).
+ *
+ * Dim is written in front of it and appended to every SGR inside it, because the output
+ * resets its own attributes and a dim written once would end at the first `ESC[0m`. SGR
+ * parameters apply in order, so dim is the last word of each and the colours before it are
+ * kept. Only `ESC[` digits, `;` and `:` then `m` is SGR: `ESC[>4;2m` is a private sequence and
+ * is left as it is. A row trimmed from the front can begin inside a sequence; a fragment has
+ * no `ESC[` in front of it, so it is not matched and is drawn as the text it is.
+ */
+function faintRestored(saved: string): string {
+  const faint = saved.replace(/\x1b\[([0-9;:]*)m/g, (_, params: string) =>
+    params === "" ? "\x1b[0;2m" : `\x1b[${params};2m`,
+  );
+  return `\x1b[2m${faint}\x1b[0m`;
+}
+
+/**
+ * The line under a restored pane's old output that says what the prompt below it is.
+ *
+ * A new process, started at the time on the line, never the one that wrote the output above:
+ * the line `replayedBanner` draws says that output is over, and this one says what replaced it.
+ * "After Tervin restarted" is true whether or not the Mac did; saying the Mac restarted needs
+ * its boot time, which the host does not yet send (spec 055, FR-008).
+ */
+function newShellBanner(startedAt: string, program: string | null): string {
+  const at = formatClock(startedAt);
+  return paneNote(
+    program
+      ? `started again at ${at} after Tervin restarted, as a new process`
+      : `a new shell, started ${at} after Tervin restarted`,
+  );
+}
+
+/**
+ * What a restored pane says about an agent session that was seen in it (spec 055, US6).
+ *
+ * Named and never typed: nothing is written to the new shell's input. The command is named only
+ * for Claude Code, whose `--resume` takes the session id its transcript is named by; for any other
+ * agent no command has been observed here, so none is named. Both strings were checked as short
+ * tokens when they were saved and read (`session.ts`), so neither can carry an escape sequence.
+ */
+function restoredAgentBanner(agent: AgentSession, resume: string | null): string {
+  if (resume) {
+    return (
+      paneNote("a Claude Code session was seen in this pane before Tervin restarted; it was not continued") +
+      paneNote(`${resume} continues it`)
+    );
+  }
+  return paneNote(
+    `a ${agent.runtimeId} session (${agent.sessionId}) was seen in this pane before Tervin restarted; it was not continued`,
+  );
 }
 
 /**
@@ -1695,6 +2388,28 @@ export function selectAllInPane(paneId: string): void {
   handlesByPane.get(paneId)?.term.selectAll();
 }
 
+/**
+ * One of a pane's terminals by the Block it draws, or the live one for null.
+ *
+ * The resolution `ContextMenuState.blockId` exists for: the menu holds an id and looks the
+ * terminal up when a row is run, so a card that stopped drawing rows while the menu was open
+ * resolves to nothing rather than to a terminal that has been disposed.
+ *
+ * A pane holds one terminal, and a card is decorations over its rows rather than a terminal
+ * of its own, so `blockId` is always null and this always answers with the live one. See
+ * `terminalUnder`, which is where the id would come from.
+ */
+function terminalIn(paneId: string, blockId: string | null): Terminal | null {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return null;
+  return blockId ? null : handles.term;
+}
+
+/** Select the whole of whichever of a pane's terminals was pointed at. */
+function selectAllUnder(paneId: string, blockId: string | null): void {
+  terminalIn(paneId, blockId)?.selectAll();
+}
+
 /** What a move between command starts did, and what the user should be told about it. */
 export type BlockNavOutcome =
   /** The viewport now begins at a recorded command. */
@@ -1725,10 +2440,34 @@ export function goToBlock(paneId: string, forward: boolean): BlockNavOutcome {
   // as an empty pane rather than as a missing hook: there is no evidence of either.
   if (!handles || handles.disposed) return { kind: "no-marks" };
 
+  // The finished commands are cards above the grid (spec 049), so the walk goes through
+  // them: from the grid's first command up into the newest card, card by card, and from
+  // the newest card down into the grid again.
+  const cards = [...(columnsByPane.get(paneId)?.querySelectorAll<HTMLElement>(":scope > article") ?? [])];
+  const focus = document.activeElement;
+  const on = cards.findIndex((card) => card === focus || card.contains(focus));
+  if (on >= 0) {
+    const next = cards[on + (forward ? 1 : -1)];
+    if (next) {
+      // Focusing scrolls the card into view.
+      next.focus();
+    } else if (forward) {
+      handles.term.focus();
+    } else {
+      return { kind: "at-end" };
+    }
+    return { kind: "moved" };
+  }
+
   const lines = handles.marks.map((m) => m.marker.line);
   const target = nextMarkLine(lines, handles.term.buffer.active.viewportY, forward);
   if (target !== null) {
     handles.term.scrollToLine(target);
+    return { kind: "moved" };
+  }
+  const newest = cards[cards.length - 1];
+  if (!forward && newest) {
+    newest.focus();
     return { kind: "moved" };
   }
 
@@ -1736,9 +2475,12 @@ export function goToBlock(paneId: string, forward: boolean): BlockNavOutcome {
   // and the screen already says so.
   if (lines.some((line) => line >= 0)) return { kind: "at-end" };
 
-  return handles.noBlocksReason
-    ? { kind: "no-integration", reason: handles.noBlocksReason }
-    : { kind: "no-marks" };
+  // Either sentence answers this, and the second one is why it is asked at all: a pane
+  // whose prompt lost its end mark records Blocks and places none of them, so ⌘↑ finds
+  // no marker in a pane whose run list is filling up. "Nothing to jump to" with a list
+  // of runs beside it is the silence this whole state exists to break.
+  const reason = handles.noBlocksReason ?? handles.unplacedBlocksReason;
+  return reason ? { kind: "no-integration", reason } : { kind: "no-marks" };
 }
 
 /** Whether Tervin would have seen a command start in this pane. */
@@ -1783,14 +2525,6 @@ export function paneObservability(paneId: string): PaneObservability {
  * it is true again.
  */
 function withdrawNoBlocks(paneId: string): void {
-  // The sheet goes with the sentence, and before the early return below: the offer
-  // outlives the state that raised it otherwise. `ssh build-server bash -c 'make'`
-  // used to reach `unreported` while the build ran and return to `reporting` when it
-  // finished, and only the sentence was taken back — leaving a modal question about
-  // installing a hook on a host nobody was sitting on, whose answer is then written
-  // down against that host for ever.
-  useWorkspace.getState().withdrawRemoteIntegration(paneId);
-
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.noBlocksReason === null) return;
   const reason = handles.noBlocksReason;
@@ -1805,6 +2539,55 @@ function withdrawNoBlocks(paneId: string): void {
     if (!other.disposed && other.noBlocksReason === reason) return;
   }
   useWorkspace.getState().clearNotice(reason);
+}
+
+/**
+ * Withdraw a pane's reason for recording Blocks it cannot draw.
+ *
+ * Called from exactly two places, and neither is a guess: a `133;B` that arrived, which
+ * is the one mark that refutes the observation, and a session that ended and took the
+ * shell the observation was about with it. Not from a Block forming — a Block forms
+ * without a prompt mark, which is the whole point of this state — and not from a
+ * `133;A`, which says a prompt started and nothing about the end mark that did not
+ * follow the last one.
+ */
+function withdrawUnplacedBlocks(paneId: string): void {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.unplacedBlocksReason === null) return;
+  const reason = handles.unplacedBlocksReason;
+  handles.unplacedBlocksReason = null;
+  useWorkspace.getState().setPaneUnplacedBlocks(paneId, null);
+
+  // One notice answers for more than one pane — `pushNotice` de-duplicates by text and
+  // this sentence names no pane — so it is taken back only once the last pane holding
+  // it has stopped. Same rule as `withdrawNoBlocks`, one state along.
+  for (const other of handlesByPane.values()) {
+    if (!other.disposed && other.unplacedBlocksReason === reason) return;
+  }
+  useWorkspace.getState().clearNotice(reason);
+}
+
+/**
+ * What a pane says when its own prompt stops sending one of its marks.
+ *
+ * Two absences and two sentences, because one sentence covering both would be false for
+ * one of them. The existing `noBlocksSentence` says Blocks are not forming, which on a
+ * shell that lost only its prompt-end mark is untrue: they are recorded, listed and
+ * searchable, and what is gone is where they can be drawn.
+ *
+ * Both state what Tervin observed in the byte stream and stop there. No program is
+ * named in either, and that is not caution — Tervin saw a mark that did not arrive, and
+ * it has read nobody's prompt configuration. The causes found so far are a prompt
+ * framework rebuilding the prompt string, three stock themes doing it from a hook, and
+ * a `DEBUG` trap on macOS's bash that a sourced file cannot replace; naming any of them
+ * would be a conclusion about a machine from a gap in a stream.
+ */
+function missingMarkSentence(missing: api.MissingMark): string {
+  return missing === "prompt_end"
+    ? "A command started in this pane with no prompt-end mark before it. Blocks are still " +
+        "being recorded; the well cannot draw them and the line you type cannot be read."
+    : "A prompt was drawn here and output followed with neither a prompt-end nor a command " +
+        "mark between them. Nothing in this pane is being recorded as a Block.";
 }
 
 /**
@@ -1854,42 +2637,14 @@ export function paneUsesAltScreen(paneId: string): boolean {
 }
 
 /**
- * The panes currently on the alternate screen, and the readers watching that set.
+ * Whether a pane is showing a full-screen program, as a subscription.
  *
  * `paneUsesAltScreen` above answers for one pane at the moment it is asked, which is
  * everything an action handler needs and nothing a rendered sentence can use: the tab
  * strip says whether Tervin is recording, and that sentence has to change when `vim`
- * starts rather than when something else happens to re-render the strip.
- *
- * A module-level set with its own listeners rather than a field in the workspace store,
- * for the reason the store's own pane records give: this is a property of the *terminal*
- * — xterm's buffer type — and the store is the record of what the workspace was asked
- * for. `handlesByPane` is already the registry for that half, and this is one bit of it
- * published so React can subscribe.
- *
- * It is not per-frame state. `onBufferChange` fires when a program claims the grid and
- * again when it gives it back, which is twice per full-screen program — nothing like the
- * per-line events `scheduleBehind` coalesces a frame at a time.
- */
-const altScreenPanes = new Set<string>();
-/** Everything that wants telling when the set above changes. */
-const altScreenListeners = new Set<() => void>();
-
-/** Record the buffer a pane is on, and tell the readers only when it actually moved. */
-function publishAltScreen(paneId: string, alternate: boolean): void {
-  if (altScreenPanes.has(paneId) === alternate) return;
-  if (alternate) altScreenPanes.add(paneId);
-  else altScreenPanes.delete(paneId);
-  for (const listener of altScreenListeners) listener();
-}
-
-function subscribeAltScreen(listener: () => void): () => void {
-  altScreenListeners.add(listener);
-  return () => altScreenListeners.delete(listener);
-}
-
-/**
- * Whether a pane is showing a full-screen program, as a subscription.
+ * starts rather than when something else happens to re-render the strip. The set it
+ * reads is `lib/altscreen.ts`', which this file publishes into, so the store can ask the
+ * same question without importing a component (broadcast's exclusions, spec 051 T036).
  *
  * `null` for "no pane", which is a real answer here rather than a missing one: the tab
  * strip asks about the focused pane and a tab can be between panes.
@@ -1901,7 +2656,7 @@ function subscribeAltScreen(listener: () => void): () => void {
 export function useAltScreen(paneId: string | null): boolean {
   return useSyncExternalStore(
     subscribeAltScreen,
-    () => (paneId !== null && altScreenPanes.has(paneId)),
+    () => (paneId !== null && isOnAltScreen(paneId)),
     // The server snapshot, which this app never renders — it is required by the hook's
     // signature and returning the same constant keeps it from being a second source of
     // truth that could disagree with the one above.
@@ -2223,15 +2978,15 @@ function showScrollback(handles: Handles, state: ScrollbackState): void {
  * option, which takes only a literal `#RRGGBB` and would have to be re-derived from the
  * theme on every change.
  *
- * The well's accent, not the chrome's: this is drawn over cells, on the well, and the
- * chrome's accent is a dark teal under Paper — which is the same argument `searchPane`
- * makes for handing xterm the brand constants rather than the chrome's colours.
+ * The well's accent, not the page's: this is drawn over cells, on the well, and the
+ * page's accent may not read against it — which is the same argument `searchPane`
+ * makes for handing xterm the brand constants rather than the theme's colours.
  */
 function paintScrollbackCursor(element: HTMLElement): void {
   element.dataset.tervin = "scrollback-cursor";
   element.style.boxSizing = "border-box";
-  element.style.border = "1px solid var(--tervin-well-accent)";
-  element.style.background = "color-mix(in srgb, var(--tervin-well-accent) 25%, transparent)";
+  element.style.border = "1px solid var(--primary)";
+  element.style.background = "color-mix(in srgb, var(--primary) 25%, transparent)";
   // A mark over output, not a control: clicks belong to the terminal underneath.
   element.style.pointerEvents = "none";
 }
@@ -2387,8 +3142,11 @@ interface PointerSpan {
  * by the same amount, which is why the two at least agree. Fixing it is one shared
  * mapping, and it belongs with whichever of the two is changed next.
  */
-function expandAtPointer(paneId: string, clientX: number, clientY: number): PointerSpan | null {
-  const term = handlesByPane.get(paneId)?.term;
+function expandAtPointer(
+  term: Terminal | null | undefined,
+  clientX: number,
+  clientY: number,
+): PointerSpan | null {
   const screen = term?.element?.querySelector(".xterm-screen");
   if (!term || !screen) return null;
 
@@ -2420,9 +3178,8 @@ function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
 }
 
-/** Put a widened span on screen as the pane's selection. */
-function selectSpan(paneId: string, span: PointerSpan): void {
-  const term = handlesByPane.get(paneId)?.term;
+/** Put a widened span on screen as the selection of the terminal it was taken from. */
+function selectSpan(term: Terminal | null | undefined, span: PointerSpan): void {
   if (!term) return;
   const { start, end } = span.expansion;
   if (end <= start) {
@@ -2434,6 +3191,54 @@ function selectSpan(paneId: string, span: PointerSpan): void {
   term.select(start, span.row, end - start);
 }
 
+/**
+ * One of a pane's terminals, and which one.
+ *
+ * A pane is one terminal, so every pointer-driven feature in this file could take a pane id
+ * and reach for `handles.term`, and every one of them did, until the deleted prototype made
+ * a pane a column of card terminals over the live shell. The difference was not cosmetic
+ * there: a right-click inside a card read the *live* terminal's selection and expanded at a
+ * `clientY` that `expandAtPointer` clamps onto the live grid, so the menu answered about the
+ * live viewport's row 0 and "Select word" lit a selection there. Answering for the wrong row
+ * is worse than not answering, so what is under the pointer is resolved first. Kept for that
+ * reason rather than because a pane has a second terminal today; it has not since
+ * 2026-09-13, and nothing reaches the card arm.
+ */
+interface PaneTerminal {
+  /** The finished Block the pointer was inside, or null for the live shell. */
+  blockId: string | null;
+  /** The terminal itself, or null for a card that has no rows on screen. */
+  term: Terminal | null;
+  /**
+   * Why there is no terminal here, or null.
+   *
+   * The menu carries this onto the row it dims, because a dim control with no reason is the
+   * thing the design rejects by name.
+   */
+  absent: string | null;
+}
+
+/**
+ * Which of a pane's terminals an event landed in.
+ *
+ * From the event's own target rather than from a hit test over rectangles, and that is the
+ * deliberate half: a column of cards would be ordinary DOM, so the element the browser
+ * dispatched to already knows which card it is in, and `getBoundingClientRect` is a second
+ * answer that can disagree with it while a scroll is in flight.
+ *
+ * Nothing in the pane writes `data-block-id` today, because a card is decorations over the
+ * live terminal's own rows, so this resolves to the live shell for every press.
+ */
+function terminalUnder(paneId: string, target: EventTarget | null): PaneTerminal | null {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return null;
+  const node = target instanceof Element ? target : null;
+  const card = node?.closest<HTMLElement>("[data-block-id]") ?? null;
+  const blockId = card?.dataset.blockId ?? null;
+  if (!blockId) return { blockId: null, term: handles.term, absent: null };
+  return { blockId, term: null, absent: "these rows were not captured" };
+}
+
 // ------------------------------------------------------------------ component
 
 interface ContextMenuState {
@@ -2441,6 +3246,22 @@ interface ContextMenuState {
   y: number;
   selection: string;
   link: LinkMatch | null;
+  /**
+   * The finished Block the press landed in, or null for the live shell.
+   *
+   * An id rather than the terminal, so nothing holds a `Terminal` in React state: the menu
+   * outlives a frame and a card can be re-anchored or disposed while it is open, and an id
+   * resolves to whatever is there when a row is actually run.
+   */
+  blockId: string | null;
+  /**
+   * Why this menu can act on no rows, or null.
+   *
+   * Set only for a card with nothing drawn under its header, which is a Block whose rows
+   * were never captured. It is drawn on the row it dims, because a dim control with no
+   * reason is what the design rejects by name.
+   */
+  absent: string | null;
   /**
    * What Option-click at this position would have selected.
    *
@@ -2491,11 +3312,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const paletteId = useWorkspace(
     (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).paletteId,
   );
-  // The chrome, which is workspace-wide rather than per-pane and is subscribed to here
-  // anyway: the well's background and the selection colour come out of it, and both are
-  // xterm options rather than CSS, so this pane has to be told when it moves.
-  const chromeId = useWorkspace(
-    (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).chromeId,
+  // The theme, which is workspace-wide rather than per-pane and is subscribed to here
+  // anyway: the terminal's background and selection come out of it, and both are xterm
+  // options rather than CSS, so this pane has to be told when it moves.
+  const dark = useWorkspace(
+    (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).dark,
   );
   const fontFamily = useWorkspace(
     (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).fontFamily,
@@ -2515,6 +3336,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const program = useWorkspace((s) => s.panes[paneId]?.program ?? null);
   const paneArgs = useWorkspace((s) => s.panes[paneId]?.args);
   const paneEnv = useWorkspace((s) => s.panes[paneId]?.env);
+  const heldCommand = useWorkspace((s) => s.panes[paneId]?.heldCommand);
   // The pane id this one is standing in for, set only by session restore. Read once at
   // mount rather than subscribed to: history is written before the shell starts and
   // must not be replayed if the value changes later.
@@ -2531,6 +3353,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // so the strip points at Connections instead of offering to look for a session
   // this window can name.
   const isTmuxCc = useWorkspace((s) => Boolean(s.panes[paneId]?.tmuxCc));
+  // What starting a session again on the other host would run, or null where it is gone.
+  const reaching = hostCommand({ program: program ?? undefined, args: paneArgs, heldCommand });
+  const reachesHost = reaching && [reaching.program, ...reaching.args].join(" ");
   // Whether a program has claimed the grid in this pane, from the terminal rather than
   // from the store: xterm's buffer type is the fact, and `publishAltScreen` is what
   // makes it something React can subscribe to.
@@ -2604,22 +3429,39 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const setPaneCwd = useWorkspace((s) => s.setPaneCwd);
   const setPaneTitle = useWorkspace((s) => s.setPaneTitle);
   const setPaneProgress = useWorkspace((s) => s.setPaneProgress);
+  const applyProgramStatusChange = useWorkspace((s) => s.applyProgramStatusChange);
   const noteLogLine = useWorkspace((s) => s.noteLogLine);
   const noteBlockStarted = useWorkspace((s) => s.noteBlockStarted);
   const clearRunningBlocks = useWorkspace((s) => s.clearRunningBlocks);
   const requestClipboardWrite = useWorkspace((s) => s.requestClipboardWrite);
   const noteClipboardReadRefused = useWorkspace((s) => s.noteClipboardReadRefused);
   const setPaneNoBlocks = useWorkspace((s) => s.setPaneNoBlocks);
-  const offerRemoteIntegration = useWorkspace((s) => s.offerRemoteIntegration);
+  const setPaneUnplacedBlocks = useWorkspace((s) => s.setPaneUnplacedBlocks);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   /** True while a dialog is layered over the workspace. */
   const blocked = useWorkspace(overlayOpen);
+
+  /**
+   * The Block cards this pane's terminal is holding, for the portals at the foot of the
+   * render.
+   *
+   * A version number is what the hook compares, because `cardsOn` builds a fresh array
+   * and identity comparison over one of those is an infinite render. The list is filtered
+   * to the cards whose element exists: a decoration's element is created lazily by
+   * `BufferDecorationRenderer`, the first time its row is inside the viewport, so a card
+   * far up the scrollback has nothing to portal into and that is not a fault.
+   */
+  // Subscribed for the notification rather than for a value: `cardsOn` below reads the
+  // module state directly, and this is what says when to read it again.
+  useSyncExternalStore(subscribeCards, cardsVersion, () => 0);
+  const term = handlesByPane.get(paneId)?.term;
+  const cards = term ? cardsOn(term).filter((card) => card.element !== null) : EMPTY_CARDS;
 
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
   const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
 
-  // A file dragged in from Finder fills this pane with its path and does not run it — the
+  // A file dragged in from Finder types its path at this pane's prompt with no Return — the
   // same rule as every picker in this product, and for the same reason: what makes a drop
   // safe is reading the line at your prompt before pressing Return. `writeToPane` is the
   // one door that goes through, and it appends no carriage return.
@@ -2634,7 +3476,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     return registerFileDropTarget(surface, (paths) => {
       // The trailing space is for the next argument: a path dropped onto `claude ` is
       // usually not the end of the line.
-      writeToPane(paneId, `${shellLineForPaths(paths)} `);
+      const wrote = writeToPane(paneId, `${shellLineForPaths(paths)} `);
+      if (wrote !== "written") {
+        useWorkspace.getState().pushNotice(paneWriteRefusal(wrote, t("app.notice.dropNoShell")));
+      }
     });
   }, [paneId]);
   // Both members are stable for the life of the component — a `useState` setter and a
@@ -2682,8 +3527,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   appearanceRef.current = appearance;
   // Same reason: the mount effect below builds the terminal once and would otherwise
   // close over whichever appearance was in force on first render.
-  const paneColoursRef = useRef({ paletteId, chromeId });
-  paneColoursRef.current = { paletteId, chromeId };
+  const paneColoursRef = useRef({ paletteId });
+  paneColoursRef.current = { paletteId };
   const fontRef = useRef({ fontFamily, fontSize });
   fontRef.current = { fontFamily, fontSize };
 
@@ -2692,6 +3537,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // whichever `onFocus` the first render happened to pass.
   const onFocusRef = useRef(onFocus);
   onFocusRef.current = onFocus;
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   // The answer to the dialog, carried out. Through `deliverPaste` rather than
   // `term.paste` so that a confirmed paste is framed by each pane that receives it, the
@@ -2699,6 +3546,43 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const sendPaste = useCallback((text: string) => {
     deliverPaste(paneId, text);
   }, [paneId]);
+
+  /**
+   * A selection was made in one of this pane's terminals.
+   *
+   * Two jobs, and the first one is why this is not simply the copy-on-select handler.
+   * Recording *which* terminal it happened in is what lets ⌘C, the context menu and the
+   * scrollback reader answer for the terminal the pointer was in; a pane has one again, so
+   * the fact it records is that the live terminal was the one, and `selectionSource` is
+   * where it is read. It happens whether or not copy-on-select is on, because it is a fact
+   * about the pane and not a preference.
+   *
+   * Then the copy. A copy through this path is one the user made in Tervin, so it belongs
+   * in the paste list on the same terms as a paste. Recorded before the write rather than
+   * in its `.then`, because the clipboard call is best-effort: it is swallowed on refusal,
+   * which is a permission fact about the browser and not a fact about what was selected.
+   * Silent on refusal, because nobody pressed anything; this fires on a drag, and a rail
+   * notice on every drag would be noise.
+   *
+   * It takes the terminal rather than reaching for `handles.term`, so a pane that grows a
+   * second one cannot quietly give it half of the behaviour. It is a `useCallback` on the
+   * pane id alone so the mount effect below may close over it without rebuilding anything.
+   */
+  const noteSelectionIn = useCallback(
+    (source: Terminal) => {
+      const handles = handlesByPane.get(paneId);
+      if (!handles || handles.disposed) return;
+      // A search is not a selection somebody made. See `searchDrivesSelection`.
+      if (searchDrivesSelection) return;
+      const selection = source.getSelection();
+      if (!selection) return;
+      handles.selectionFrom = source;
+      if (!appearanceRef.current.copyOnSelect) return;
+      noteClipboardText(selection);
+      void writeClipboard(selection);
+    },
+    [paneId],
+  );
 
   // Create the terminal and its PTY exactly once per pane — and adopt the one this pane
   // already has when the mount is the far side of a move.
@@ -2758,10 +3642,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // restored pane arrives before the appearance effect below has run, and that
         // pane is the one most likely to be opened already scrolled up.
         scrollOnUserInput: a.scrollOnInput,
-        theme: toXtermTheme(
-          findPalette(paneColoursRef.current.paletteId),
-          findChrome(paneColoursRef.current.chromeId),
-        ),
+        theme: toXtermTheme(findPalette(paneColoursRef.current.paletteId)),
         convertEol: false,
         macOptionIsMeta: true,
         rightClickSelectsWord: false,
@@ -2865,19 +3746,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           term.loadAddon(webgl);
           attached = "webgl";
         } catch {
-          try {
-            term.loadAddon(new CanvasAddon());
-            attached = "canvas";
-          } catch {
-            // The DOM renderer stays active: slower, still correct.
-          }
-        }
-      } else if (rendererMode === "canvas") {
-        try {
-          term.loadAddon(new CanvasAddon());
-          attached = "canvas";
-        } catch {
-          // As above.
+          // The DOM renderer stays active: slower, still correct. There is no rung
+          // between the two since xterm.js 6.0.0, which published no canvas addon.
         }
       }
       // "dom" needs no addon; it is xterm's built-in renderer.
@@ -2889,10 +3759,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       handles = {
         term,
         fit,
-        // False because `openDetached` built this terminal outside the document, so its
-        // `Viewport` measured no scrollbar. `safeFit` takes the measurement once the
-        // element is attached and laid out.
-        scrollBarMeasured: false,
+        // `clearPane`'s order: form A's decorations go before the rows they are anchored to.
+        history: attachHistory(paneId, term, () => {
+          disposeCardsOn(term);
+          term.clear();
+        }),
         // Attached by the first search to touch this pane; see the lazy-addons section.
         search: null,
         serialize,
@@ -2900,13 +3771,27 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // One marker per command start, so the viewport can be mapped back to a command —
         // by the sticky header below and by ⌘↑/⌘↓ from outside.
         marks: [],
+        startPairing: { marked: 0, evented: 0, rows: new Map(), events: new Map() },
+        ends: {
+          marked: 0,
+          ordinalOf: new Map(),
+          rows: new Map(),
+          awaitingRow: new Map(),
+          awaitingStart: new Map(),
+        },
+        pairingReported: false,
+        markedCommandOpen: false,
+        selectionFrom: null,
         prompt: null,
+        blockOpenedOnPrompt: null,
         noBlocksReason: null,
+        unplacedBlocksReason: null,
         renderer: attached,
         backendPaneId: null,
         supervisorLost: null,
         reattach: null,
         respawn: null,
+        offer: null,
         started: false,
         disposed: false,
         scrollback: null,
@@ -3050,13 +3935,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // A program that has asked for mouse reporting owns the mouse. Taking its clicks
       // would be Tervin deciding what Option-click means inside vim.
       if (term.modes.mouseTrackingMode !== "none") return;
-      const span = expandAtPointer(paneId, event.clientX, event.clientY);
+      // The live terminal's own, which is the pane's only one: a card is decorations over
+      // its rows, so the whole grid is inside this listener's host.
+      const span = expandAtPointer(term, event.clientX, event.clientY);
       // Nothing resolved — a pane with no measured geometry. The click goes on to xterm
       // and behaves as it always has rather than being swallowed here.
       if (!span) return;
       event.preventDefault();
       event.stopPropagation();
-      selectSpan(paneId, span);
+      selectSpan(term, span);
       term.focus();
       // The half `term.focus()` cannot do. React 19 delegates `mousedown` at the root
       // container in the bubble phase, so the `stopPropagation` above — thrown during
@@ -3071,24 +3958,24 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     host.addEventListener("mousedown", onExpandClick, true);
 
     // -------------------------------------------------------- copy on select
-    const selectionSub = term.onSelectionChange(() => {
-      // A search is not a selection somebody made — see `searchDrivesSelection`.
-      if (searchDrivesSelection) return;
-      if (!appearanceRef.current.copyOnSelect) return;
-      const selection = term.getSelection();
-      if (!selection) return;
-      // A copy through this path is a copy the user made in Tervin, so it belongs in the
-      // list on the same terms as a paste. Recorded before the write rather than in its
-      // `.then`: the clipboard call is best-effort — it is swallowed on refusal, which is
-      // a permission fact about the browser and not a fact about what was selected.
-      //
-      // Silent on refusal and still silent, because nobody pressed anything: this fires
-      // on a selection gesture, and a rail notice on every drag would be noise. What it
-      // gains is the synchronous fallback, which is the difference between best effort
-      // and no effort in this WebView.
-      noteClipboardText(selection);
-      void writeClipboard(selection);
-    });
+    //
+    // The whole of it is `noteSelectionIn`, which every card's terminal subscribes to as
+    // well: a selection made in a card is a selection made in this pane, and a handler
+    // that lived here would have been the live terminal's alone.
+    const selectionSub = term.onSelectionChange(() => noteSelectionIn(term));
+
+    // ------------------------------------------------------------------- focus
+    //
+    // The keyboard can reach this terminal without a mousedown on the surface: Tab, an
+    // assistive technology, a script. The focus line is drawn from the store's active pane,
+    // so it is moved here too, or the line and the keyboard name two panes (#188). Only
+    // from an inactive pane, because the active one's own `term.focus()` lands here as well.
+    // The text area's own event: xterm's public API has no focus event.
+    const keyboard = term.textarea;
+    const onKeyboardFocus = () => {
+      if (!handles.disposed && !activeRef.current) onFocusRef.current();
+    };
+    keyboard?.addEventListener("focus", onKeyboardFocus);
 
     // ------------------------------------------------------------------- bell
     //
@@ -3136,21 +4023,82 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // fabricate Blocks for commands that already ran. (`SerializeAddon` emits cell
     // contents and colour attributes; the OSC markers Blocks are built from are
     // consumed as they stream and are not part of the buffer.)
+    let sayStarted: (() => void) | null = null;
     const restoreScrollback = async () => {
-      if (!restoreKey || handles.disposed) return;
+      if (handles.disposed) return;
+      // The first pane of a window with nothing to restore can hold a command too (#487).
+      if (!restoreKey) return offerKeptBack();
       try {
         // The backend refuses to return output saved against a different program, so a
         // local shell's history cannot reappear inside an SSH session.
-        const saved = await api.scrollbackLoad(restoreKey, program ?? null);
-        if (!saved || handles.disposed) return;
-        term.write(saved);
-        // Said plainly, because a restored screen is indistinguishable from a live one
-        // and someone could otherwise believe a command is still running.
-        term.write(replayedBanner());
+        // A command held back at this restore is what the saved output was filed under.
+        const wroteIt =
+          program ?? useWorkspace.getState().panes[paneId]?.heldCommand?.program ?? null;
+        const saved = await api.scrollbackLoad(restoreKey, wroteIt);
+        if (saved && !handles.disposed) {
+          // One card at the first prompt, named for where it came from (spec 049, Q2's default).
+          handles.history.markSource("restore");
+          // Faint, so the rows themselves read as old and not only the line under them.
+          term.write(faintRestored(saved));
+          // Said plainly, because a restored screen is indistinguishable from a live one
+          // and someone could otherwise believe a command is still running.
+          term.write(replayedBanner());
+        }
       } catch {
         // A pane with no history is the normal case, not a failure worth a notice.
       }
+      if (handles.disposed) return;
+      // Whether or not anything was saved: this path is only reached when no supervisor
+      // handed the pane back, so what starts below is new, and the pane says so.
+      offerKeptBack();
+      // Said when the start is seen, not here: the spawn can still fail (#488).
+      sayStarted = () => term.write(newShellBanner(new Date().toISOString(), program));
     };
+
+    /** Say and offer what this pane was opened with, where a launch of Tervin did not run it. */
+    function offerKeptBack() {
+      const restored = useWorkspace.getState().panes[paneId];
+      const restoredAgent = restored?.restoredAgent;
+      // Only for a pane that was on this machine: a session seen over ssh is on the other one,
+      // and the shell about to start here is not (#409).
+      const resume =
+        restoredAgent?.runtimeId === "claude-code" && !restored?.remote
+          ? `claude --resume ${restoredAgent.sessionId}`
+          : null;
+      if (restoredAgent) term.write(restoredAgentBanner(restoredAgent, resume));
+      // The session's own resume comes first: the pane has one prompt, and the saved command
+      // would start the same agent again from its beginning.
+      const keptBack = resume || !restored?.offerHeld ? undefined : restored.heldCommand;
+      const held = keptBack ? heldCommandLine(keptBack) : null;
+      if (keptBack) {
+        term.write(
+          paneNote("what this pane was opened with may start an agent, so Tervin did not start it"),
+        );
+      }
+      const offer = resume ?? held;
+      // Offered at the new shell's prompt and typed only on a press (#334): a resume starts a
+      // process and can spend tokens. Only here, so a pane handed back, where the agent may
+      // still be reading its input, is never offered it.
+      if (offer) {
+        useWorkspace.getState().setPendingCommand(paneId, offer);
+        promptWait ??= setTimeout(() => {
+          promptWait = null;
+          offerStoredCommand();
+        }, PROMPT_WAIT_MS);
+      } else if (restoredAgent) {
+        useWorkspace.getState().clearPendingCommand(paneId);
+      }
+    }
+
+    /**
+     * Mark this pane as having unsaved output, once the output is in the buffer a save reads.
+     * Marked as it arrived, a checkpoint in between would save the pane without it and clear
+     * the mark.
+     */
+    const noteOutput = () =>
+      term.write("", () => {
+        if (!handles.disposed) unsavedOutput.set(paneId, ++outputCount);
+      });
 
     /**
      * Take back the session this pane was running, if a supervisor still has it.
@@ -3186,19 +4134,48 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // Whether this is the mid-session offer rather than a restore at launch. Read
       // before the round trip, because taking the session back is what clears it.
       const wasLost = Boolean(pane?.supervisorLost);
+      // A replay's marks were read the first time round and have no events coming, so none
+      // of them releases a card; the replay becomes one card at the next real prompt.
+      handles.history.suspend();
       try {
         const response = await api.ptyAttach(
           sessionId,
           pane?.cwd ?? cwd ?? null,
           (bytes) => {
-            if (!handles.disposed) handles.images.write(bytes);
+            if (handles.disposed) return;
+            handles.images.write(bytes);
+            noteOutput();
           },
           // The boundary, on the same channel as the bytes and therefore after all of
           // them. This is the only line the user gets that says which half of the
           // screen is history, so it is written where the daemon says the history
           // stopped rather than wherever this promise happened to resolve.
           (boundary) => {
-            if (!handles.disposed) term.write(reattachedBanner(boundary));
+            if (handles.disposed) return;
+            // Everything above this line is output the supervisor is repeating, and the
+            // backend read it the first time round: a `133;C` inside it has no
+            // `block://started` coming, and one of those rows left counted would be
+            // handed to the next command that really does start, whose card's header
+            // would then be drawn somewhere up in the replay. The credit goes with it,
+            // for the mirror of the same reason: events this window answered before it
+            // lost sight of the session are not owed a mark by the shell it has just
+            // been handed back.
+            //
+            // Inside a write callback, and that is the whole of what makes it work.
+            // Arriving on the bytes' own channel puts this after the last `onOutput`,
+            // but `term.write` only *queues* those bytes: `WriteBuffer` parses them from
+            // a timer, so at this moment the replay is unparsed and its marks have not
+            // been seen. Cleared here, this would empty a list that is already empty and
+            // the replay's own marks would go in behind it, which is exactly the entries
+            // it exists to remove. The callback runs when the queue reaches it, which is
+            // after the replay and before the banner below. Same mechanism, same reason,
+            // as the `block://started` handler.
+            term.write("", () => {
+              if (handles.disposed) return;
+              forgetBlockStarts();
+              handles.history.resume("replay");
+            });
+            term.write(reattachedBanner(boundary));
           },
         );
         if (handles.disposed) return false;
@@ -3209,6 +4186,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           reportNotTakenBack(
             "the supervisor still remembers this session and watched it finish",
           );
+          handles.history.resume(null);
           return false;
         }
         handles.backendPaneId = response.pane_id;
@@ -3239,6 +4217,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       } catch (e) {
         void api.uiLog("info", `pane ${paneId} could not be reattached: ${String(e)}`);
         reportNotTakenBack(String(e));
+        handles.history.resume(null);
         return false;
       } finally {
         // The other edge of the loss, and it is asked on every outcome rather than only
@@ -3286,6 +4265,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const startPty = (again = false) => {
       if (handles.disposed || handles.backendPaneId) return;
       const pane = useWorkspace.getState().panes[paneId];
+      // What a restore held back runs here only on a press, and only where it is how the pane
+      // reached its host (#435). `again` is that press; a first start never reads it.
+      const runs = pane?.program ?? program;
+      const held = again && !runs && pane?.remote ? hostCommand(pane) : null;
+      const launched = runs ?? held?.program ?? null;
 
       if (again) {
         setPaneConnecting(paneId, true);
@@ -3301,27 +4285,36 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           pane?.supervisorLost
             ? "\r\n\x1b[90m[starting a new session: whatever was running above is not " +
                 "resumed and may still be running where this window cannot see it]\x1b[0m"
-            : "\r\n\x1b[90m[starting a new session: the one above has ended and is not resumed]\x1b[0m",
+            : "\r\n\x1b[90m[starting a new session: the connection above has ended and is not resumed]\x1b[0m",
         );
       }
 
+      // The shell's first bytes can arrive before the spawn's own answer; either is the start.
+      const started = () => {
+        if (!handles.disposed) sayStarted?.();
+        sayStarted = null;
+      };
       void api
       .ptySpawn(
         {
           cwd: pane?.cwd ?? cwd ?? null,
           cols: term.cols,
           rows: term.rows,
-          // Absent for a plain shell; set for SSH, tmux, serial and agent panes.
-          program: pane?.program ?? program,
-          args: pane?.args ?? paneArgs ?? [],
+          // Absent for a plain shell; set for SSH, tmux and agent panes.
+          program: launched,
+          args: held?.args ?? pane?.args ?? paneArgs ?? [],
           env: pane?.env ?? paneEnv ?? [],
           thread_id: threadId,
         },
         (bytes) => {
-          if (!handles.disposed) handles.images.write(bytes);
+          if (handles.disposed) return;
+          started();
+          handles.images.write(bytes);
+          noteOutput();
         },
       )
       .then((response) => {
+        started();
         handles.backendPaneId = response.pane_id;
         // The same id, in the one place a session snapshot can read it. The handle is
         // where the keystroke path reads it from and must stay; this copy is what
@@ -3331,6 +4324,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // was showing. A no-op on a first spawn, which is why it is safe to do here
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
+        // Anything but `ssh` is running on this machine, whatever the pane was saved as.
+        if (!launched || !hostCommand({ program: launched })) {
+          useWorkspace.getState().markPaneLocal(paneId);
+        }
         // Starting a new session is the other way a lost connection comes back:
         // `Terminals::spawn` reconnects before it spawns, so a daemon that answered
         // here is one this window can reach again. Same reason as the attach path.
@@ -3359,7 +4356,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // is not: Tervin declined to reconfigure something that is not its shell, the
           // rail says so, and the far side may load a hook of its own within one
           // command, at which point all of this is withdrawn.
-          if (!(pane?.program ?? program)) pushNotice(handles.noBlocksReason);
+          if (!launched) pushNotice(handles.noBlocksReason);
         }
       })
       .catch((e) => {
@@ -3372,7 +4369,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
     // Reassigned on every mount, so a pane that moved between tabs reconnects into
     // the terminal it is drawn in now.
-    handles.respawn = () => startPty(true);
+    handles.respawn = () => {
+      // Made to the shell this one replaces.
+      withdrawOffer();
+      startPty(true);
+    };
+    handles.images.onReleased = noteOutput;
     handles.reattach = () => {
       const sessionId = handles.backendPaneId;
       if (!sessionId) return;
@@ -3451,6 +4453,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // — so replaying a saved copy on top would print an overlapping second version
       // of it under a line saying nothing above is running.
       void attachPty().then((attached) => {
+        if (attached) useWorkspace.getState().clearPendingCommand(paneId);
         if (attached || handles.disposed) return;
         // The shell is not made to wait on a database read completing successfully,
         // because a slow restore must not delay a usable prompt.
@@ -3532,22 +4535,23 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       scheduleBehind();
     };
 
-    const scrollSub = term.onScroll(viewportMoved);
-    // `onScroll` is not the whole of scrolling, and the half it misses is the half a
-    // human performs. xterm's `Viewport.handleWheel` scrolls by writing the viewport
-    // element's `scrollTop`; the DOM `scroll` event that follows reaches its own
-    // `_handleScroll`, which asks the buffer to move with `suppressScrollEvent: true`,
-    // and `BufferService.scrollLines` then fires nothing. So wheel, trackpad and dragging
-    // the scrollbar move the view in silence — leaving the strip absent in the one case
-    // it exists for, and leaving a stale "N lines below" behind after a trackpad scroll
-    // back to the bottom, where Jump to bottom is already a no-op because there is
-    // nothing left to jump.
+    // `onScroll` is the whole of scrolling since xterm.js 6.0.0, and it was not before.
     //
-    // Registered after `open()`, so it runs after the listener xterm attached in the
-    // Viewport's constructor and reads a buffer position that has already moved. Passive:
-    // this only reads.
-    const viewportElement = host.querySelector<HTMLElement>(".xterm-viewport");
-    viewportElement?.addEventListener("scroll", viewportMoved, { passive: true });
+    // A second listener stood here until then, on the viewport element's DOM `scroll`
+    // event, because `onScroll` missed exactly the half a human performs: 5.5's
+    // `Viewport.handleWheel` scrolled by writing `scrollTop`, and the `scroll` event that
+    // followed reached `_handleScroll`, which asked the buffer to move with
+    // `suppressScrollEvent: true`, so `BufferService.scrollLines` fired nothing. Wheel,
+    // trackpad and scrollbar drag moved the view in silence, leaving the strip absent in
+    // the one case it exists for.
+    //
+    // 6.0.0 routes every scroll through the viewport's scrollable element and asks for
+    // the move with the flag off (`super.scrollLines(amount, false)`), so a wheel now
+    // fires `onScroll` like the keyboard does. The extra listener would be both
+    // unnecessary and inert: `.xterm-viewport` no longer scrolls and emits nothing.
+    // `a_wheel_scroll_reaches_the_strip_the_same_way_the_keyboard_does` in
+    // `terminal-scroll.dom.test.tsx` drives a real wheel event and is what holds this.
+    const scrollSub = term.onScroll(viewportMoved);
     // Also on resize: reflow moves every marker, so a header correct a moment ago can
     // become the wrong one without any scrolling at all.
     const resizeStickySub = term.onResize(viewportMoved);
@@ -3563,26 +4567,80 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // the ones it was placed on — and the keys it swallows are the ones the editor needs.
     const altScreenSub = term.buffer.onBufferChange(() => {
       if (term.buffer.active.type !== "normal") exitScrollback(paneId);
-      // The other well, handed to the grid itself.
-      //
-      // The pane's own rectangle changes through `data-alt-screen` and a rule in
-      // `base.css`, which is where the 160ms lives; xterm paints its cells from
-      // `theme.background` and answers to no stylesheet, so without this line the padding
-      // ring around the grid would go dark and the grid would not. Written here, on the
-      // terminal's own event, rather than from the React render that reads
-      // `useAltScreen`: the buffer type is the fact, this is the moment it moves, and a
-      // second path deriving it would be a second answer that could disagree.
-      term.options.theme = toXtermTheme(
-        findPalette(paneColoursRef.current.paletteId),
-        findChrome(paneColoursRef.current.chromeId),
-        term.buffer.active.type,
-      );
-      // Published as well as acted on, because the sentence in the tab strip is about
+      // The grid stays on the terminal's own surface on the alternate screen (spec 048
+      // retired the second well), so a buffer switch re-themes nothing.
+      // Published, because the sentence in the tab strip is about
       // this same fact and nothing else knows it. `publishAltScreen` is a no-op when the
       // bit has not moved, so the two `onBufferChange` subscriptions on this terminal
       // cannot make two announcements out of one switch.
       publishAltScreen(paneId, term.buffer.active.type === "alternate");
     });
+
+    // Bottom-anchored, the way the design draws a pane (`design/screens/Main.html`): until
+    // the buffer has filled the grid once, the rows in use sit at the bottom with the empty
+    // ones above them, rather than at the top over a well of nothing.
+    //
+    // **An offset on `.xterm-screen` and nothing else.** The grid keeps its full size, so
+    // the shell is never told a smaller one and a program that starts later gets the whole
+    // pane. `top` and not a transform: this element holds the renderer's canvas, and a
+    // transform on it is the second rasterising pass `TerminalSurface.tsx` forbids. xterm
+    // takes mouse coordinates from this element's own box, so selection and clicks follow
+    // it. The rows pushed past the bottom are the empty ones, clipped by the pane. Zero on
+    // the alternate screen and once the buffer has scrolled, which is every pane that has
+    // filled. Written only when the count moves, so a render that changed nothing costs a
+    // comparison; the scan runs only while the buffer has not filled, over one screen.
+    let anchoredBelow = -1;
+    const anchorToBottom = () => {
+      const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+      if (!screen) return;
+      const buf = term.buffer.active;
+      let below = 0;
+      if (buf.type === "normal" && buf.baseY === 0) {
+        let used = buf.cursorY;
+        for (let y = term.rows - 1; y > used; y--) {
+          if ((buf.getLine(y)?.translateToString(true) ?? "") !== "") {
+            used = y;
+            break;
+          }
+        }
+        below = Math.max(0, term.rows - 1 - used);
+      }
+      // Pixels, read off the screen's own height: a percentage `top` resolves to nothing
+      // against `.xterm`, whose height is its content's. Compared as pixels and not as rows:
+      // on a resize the row count moves before the screen's height does, and a comparison
+      // of rows alone kept the stale height until the next change of count.
+      const px = (below * screen.clientHeight) / term.rows;
+      const column = columnsByPane.get(paneId);
+      if (below === anchoredBelow && (!column || column.dataset.px === String(px))) return;
+      anchoredBelow = below;
+      screen.style.position = "relative";
+      screen.style.top = below === 0 ? "" : `${px}px`;
+      // The finished commands take the rows the grid is not using (spec 049,
+      // `HistoryColumn.tsx`). Written here and never through React: this runs per render.
+      if (column) {
+        column.dataset.rows = String(below);
+        column.dataset.px = String(px);
+        column.style.height = `${px}px`;
+        column.hidden = below === 0;
+        followBottom(column);
+      }
+    };
+    // A selection in the grid takes the one in the cards away, and a press in the cards takes
+    // the grid's (`onSelectStart` below): the two cannot cross, so only one is ever copied.
+    const exclusiveSelectionSub = term.onSelectionChange(() => {
+      if (!term.hasSelection()) return;
+      const selection = window.getSelection();
+      const column = columnsByPane.get(paneId);
+      if (selection?.anchorNode && column?.contains(selection.anchorNode)) selection.removeAllRanges();
+    });
+    const anchorRenderSub = term.onRender(anchorToBottom);
+    const anchorBufferSub = term.buffer.onBufferChange(anchorToBottom);
+    const anchorResizeSub = term.onResize(anchorToBottom);
+
+    // Armed with the terminal rather than with the first Block, because the sentinel is only
+    // evidence about the trims that happen after it is registered and a Block's own marker
+    // must never be the older of the two by accident.
+    watchFrontTrims(term);
 
     const startedUnlisten = api.on<api.BlockSummary>("block://started", (block) => {
       if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
@@ -3602,24 +4660,267 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // Outside the write callback below, because the registry does not care where the
       // command landed on screen — only that it started, which is now.
       noteBlockStarted(paneId, block.id, block.command);
-      // Registered inside a write callback, not immediately. `term.write` is buffered, so
-      // at the moment this event arrives the bytes that moved the cursor to the command's
-      // line may not have been applied yet, and the marker would land a line or two off.
+      // Inside a write callback, not immediately. `term.write` is buffered, so at the moment
+      // this event arrives the bytes carrying this command's own `133;C` may already be
+      // queued and unparsed, and answering here would hold an event whose mark is one line
+      // of the same chunk away. The ordinal would still pair them; what the callback buys is
+      // that the ordinary case stays the ordinary case, with the row already recorded.
       term.write("", () => {
         if (handles.disposed) return;
-        const marker = term.registerMarker(0);
-        if (!marker) return;
-        handles.marks.push({ marker, command: block.command });
-        marker.onDispose(() => {
-          const i = handles.marks.findIndex((m) => m.marker === marker);
-          if (i >= 0) handles.marks.splice(i, 1);
-        });
-        // Bounded independently of xterm's own disposal, so a session that never scrolls
-        // cannot accumulate markers without limit.
-        if (handles.marks.length > 500) {
-          handles.marks.splice(0, handles.marks.length - 500);
+        const met = eventArrived(handles.startPairing, block);
+        if (!met.met) {
+          // Held until its `133;C` is parsed, and bounded because holding events is memory in
+          // exactly the way holding rows is. See `MAX_UNPAIRED_BLOCK_STARTS`.
+          const released = releaseUnpaired(handles.startPairing);
+          if (released > 0) reportPairingBacklog(released, "start-events");
+          return;
         }
+        notePairingSettled();
+        drawBlockStart(block, met.row, met.ordinal);
       });
+    });
+
+    /**
+     * Draw a Block on the row its own `133;C` marked, now that both halves are here.
+     *
+     * Called from whichever half arrives second, so it runs from a write callback when the
+     * event is last and from inside the parser handler when the mark is. Nothing in it reads
+     * the cursor, and a Block with no row observed draws nothing at all: a gap a reader can
+     * see is the better of the two answers, and the other one is a header over the rows of
+     * whatever ran while the two channels were apart.
+     *
+     * `ordinal` is which command this is, and it is what tells the end channel where to send
+     * this Block's finish event. It is also read here, because a Block whose own end mark has
+     * *already* been parsed must not be opened as a running card: see `openCardForStart`.
+     */
+    function drawBlockStart(
+      block: api.BlockSummary,
+      at: MarkedRow | null,
+      ordinal: number,
+    ): void {
+      if (handles.disposed) return;
+      // The card for this command, if it has been released already, takes its record now.
+      handles.history.bind(ordinal, block);
+      // Which command this Block is, recorded before anything is judged: a Block with no row
+      // still has an ordinal, and a finish event routed through it then finds no card and
+      // draws nothing, which is the answer. Without it that finish waits for the life of the
+      // pane in `awaitingStart`.
+      noteBlockOrdinal(block.id, ordinal);
+      if (!at || at.marker.isDisposed || at.marker.line < 0) {
+        at?.marker.dispose();
+        releaseWaitingFinish(block.id);
+        return;
+      }
+      const marker = at.marker;
+      // Which buffer this marker lives on, taken from whoever registered it rather than from
+      // what is on screen now. `recordBlockStartRow` observed it at the mark, which is the
+      // instant it is true, and by here the marker may be dead and reports nothing about
+      // where it lived.
+      //
+      // Reading the active buffer instead is the defect this replaces, and it cost a card
+      // rather than misplacing one: for `vim file` the row is marked a few milliseconds
+      // before the program takes the grid, so a normal-buffer marker was recorded as the
+      // program's own, the eventual scrollback trim of that row was read as a full-screen
+      // program exiting, and the card was disposed instead of re-anchored.
+      const onNormalBuffer = at.onNormalBuffer;
+      handles.marks.push({ marker, command: block.command });
+      marker.onDispose(() => {
+        const i = handles.marks.findIndex((m) => m.marker === marker);
+        if (i >= 0) handles.marks.splice(i, 1);
+      });
+      // Bounded independently of xterm's own disposal, so a session that never scrolls
+      // cannot accumulate markers without limit.
+      if (handles.marks.length > 500) {
+        handles.marks.splice(0, handles.marks.length - 500);
+      }
+      // The same marker, read a second way. `handles.marks` is the navigation index
+      // that Command-Up and Command-Down walk and `lib/blocknav` reads; the card
+      // registry is keyed by Block id and knows about status and rows.
+      // Kept apart rather than merged, so a change to how a Block is drawn cannot take the
+      // chord's index with it.
+      openCardForStart(block, marker, onNormalBuffer, ordinal);
+      // Last, because a finish event already waiting for this Block closes the card the lines
+      // above have just opened.
+      releaseWaitingFinish(block.id);
+    }
+
+    /**
+     * Open the card for a Block whose start row is known, running or already ended.
+     *
+     * **A card is only opened as a *running* one while this command's end mark has not been
+     * read.** `sealCard` picks the newest running card with no end, which is the rule that
+     * stops a delayed finish event growing a card over the next command; a card opened after
+     * its own `133;D` has gone past is exactly that newest card, so the *next* command's
+     * `133;D` seals it across every row in between and `closeCard` then keeps them. It needs
+     * only a start event running a little late, which a burst produces.
+     *
+     * So a start that arrives behind its own end is settled here rather than left to grow. If
+     * the end row is still held, the card opens and is sealed at it in the same breath, which
+     * is where it was always going to stop. If it is not, this command's end was let go of at
+     * the bound and nothing left can say where the Block stopped, so no card is drawn at all.
+     */
+    function openCardForStart(
+      block: api.BlockSummary,
+      marker: IMarker,
+      onNormalBuffer: boolean,
+      ordinal: number,
+    ): void {
+      const ended = ordinal < handles.ends.marked;
+      const held = handles.ends.rows.get(ordinal);
+      const endLine =
+        held && held.onNormalBuffer && !held.marker.isDisposed && held.marker.line >= 0
+          ? held.marker.line
+          : null;
+      if (ended && endLine === null) return;
+      openCard(term, block.id, marker, {
+        command: block.command,
+        // The one thing the payload says about who ran it. See `CardMeta.agent`.
+        agent: block.thread_id !== null,
+        // The role behind the Thread that ran this, or null. R5: a role is drawn only
+        // where one is known, and a shell command you typed has none.
+        role: blockRole(block.thread_id),
+        onNormalBuffer,
+      });
+      if (ended && endLine !== null) sealCard(term, endLine);
+    }
+
+    /** The role behind a Thread, in the header's own vocabulary, or null. */
+    function blockRole(threadId: string | null): BlockRole | null {
+      if (threadId === null) return null;
+      const role = useWorkspace.getState().threads[threadId]?.role ?? null;
+      if (role === null) return null;
+      // The record's own glyph, never one read off the id; none draws the word alone.
+      return { icon: role.glyph, label: role.name };
+    }
+
+    /**
+     * Remember which command a Block is, and let a finish event that was waiting for it go.
+     *
+     * The one hop the end channel is routed through. Bounded at the 500 the per-Block
+     * collections around it carry, and for the same reason: a Block that starts and never
+     * reports an end leaves an entry.
+     */
+    function noteBlockOrdinal(blockId: string, ordinal: number): void {
+      handles.ends.ordinalOf.set(blockId, ordinal);
+      for (const oldest of handles.ends.ordinalOf.keys()) {
+        if (handles.ends.ordinalOf.size <= 500) break;
+        handles.ends.ordinalOf.delete(oldest);
+      }
+    }
+
+    /**
+     * A Block now has an ordinal, so a finish event that was waiting on one can go.
+     *
+     * Separate from recording it, and always called *after* the start has been drawn: a
+     * finish released into a card that has not been opened yet closes nothing and the card
+     * is then left running for good.
+     */
+    function releaseWaitingFinish(blockId: string): void {
+      const waiting = handles.ends.awaitingStart.get(blockId);
+      if (!waiting) return;
+      handles.ends.awaitingStart.delete(blockId);
+      routeBlockFinish(waiting);
+    }
+
+    /**
+     * Send one finish event to the end mark of its own command, or hold it until it can be.
+     *
+     * Never by arrival order. `block://finished` is emitted from a detached thread per Block,
+     * so two of them race each other; the Block id it carries is the only thing about it that
+     * says which command ended. See `EndChannel`.
+     */
+    function routeBlockFinish(block: api.BlockSummary): void {
+      const ordinal = handles.ends.ordinalOf.get(block.id);
+      if (ordinal === undefined) {
+        // This Block's `block://started` has not met its own `133;C` yet, so nothing here
+        // knows which command it is. It waits, and if that start never pairs it is never
+        // drawn: the bound below, a supervisor's replay and the pane's own teardown each
+        // discard it where it sits, and none of them lets it take a substitute end. A Block
+        // the start channel released at *its* bound is the ordinary way in.
+        handles.ends.awaitingStart.set(block.id, block);
+        const released = releaseUnpairedEnds(handles.ends);
+        if (released > 0) reportPairingBacklog(released, "end-events");
+        return;
+      }
+      if (ordinal >= handles.ends.marked) {
+        handles.ends.awaitingRow.set(ordinal, block);
+        const released = releaseUnpairedEnds(handles.ends);
+        if (released > 0) reportPairingBacklog(released, "end-events");
+        return;
+      }
+      // The mark has been read. A row against it is this Block's last row; none is the
+      // answer every way of losing one gives, and they are all the same answer here.
+      const row = handles.ends.rows.get(ordinal) ?? null;
+      handles.ends.rows.delete(ordinal);
+      handles.ends.awaitingRow.delete(ordinal);
+      handles.ends.ordinalOf.delete(block.id);
+      notePairingSettled();
+      drawBlockFinish(block, row);
+    }
+
+    /**
+     * The shell reported how a command in *this* pane went.
+     *
+     * `App.tsx` subscribes to the same event for the store's registry, and this is a
+     * second listener rather than a route through it, for the reason the `block://started`
+     * handler above gives: the card is held against a marker inside this terminal, and
+     * only the component knows both pane ids. The filter is the backend's id, which is
+     * what the payload carries.
+     */
+    const finishedUnlisten = api.on<api.BlockSummary>("block://finished", (block) => {
+      if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
+      // Inside a write callback for the reason the start event's answer is: `term.write` is
+      // buffered, so at the moment this event arrives the shell's own end mark may already be
+      // queued and unparsed, and this Block would be held for a mark a few bytes away.
+      //
+      // Routed by the Block id it carries and never by its arrival, because these events race
+      // each other: the backend writes each finished Block to SQLite on a detached thread and
+      // emits from inside it, so the one that wrote faster arrives first. A Block
+      // `on_session_end` closed writes no end mark at all, so its event waits for the life of
+      // the pane and its card is never closed: it keeps the rows it has and its header keeps
+      // saying the command is running, because nothing in this pane observed it stop.
+      term.write("", () => {
+        if (handles.disposed) return;
+        routeBlockFinish(block);
+      });
+    });
+
+    /**
+     * Close a Block on the row its own `133;D` marked, now that both halves are here.
+     *
+     * A row on the alternate buffer and a row whose marker has died are the same answer as
+     * no row at all: this pane observed no end it may measure a card to. The card keeps the
+     * rows the shell's own mark already sealed it at and stops growing.
+     *
+     * The ordinal this Block was routed on has already been spent by `routeBlockFinish`,
+     * one level above every return below. That is deliberate and it is the whole of a class
+     * of defect: a draw that returned before taking it would leave the end channel one behind
+     * for the life of the pane and hand every later Block the previous command's end row.
+     * `spends_the_end_mark_of_a_cleared_block_that_is_drawn_no_card` holds it.
+     */
+    function drawBlockFinish(block: api.BlockSummary, at: MarkedRow | null): void {
+      if (handles.disposed) return;
+      handles.history.finish(block);
+      const marker =
+        at && at.onNormalBuffer && !at.marker.isDisposed && at.marker.line >= 0
+          ? at.marker
+          : null;
+      if (at && !marker && !at.marker.isDisposed) at.marker.dispose();
+      // `closeCard` takes the marker from here, including when there is no card left to
+      // give it to.
+      closeCard(block.id, block.status, block.duration_ms, marker, block.exit_code);
+    }
+
+    /**
+     * Paths on the rows that are on screen, re-read when the screen changes.
+     *
+     * `onRender` rather than a timer, so the work happens in the same frame the rows
+     * moved in and not at all in a frame where nothing did: `refreshPaths` is a no-op for
+     * a viewport that has not moved.
+     */
+    const pathSub = term.onRender(() => {
+      if (handles.disposed) return;
+      refreshPaths(term);
     });
 
     // Fires immediately before every `onData` that xterm attributes to the user, and not
@@ -3641,6 +4942,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // standing would make the next reply look like something somebody typed.
       const typed = handles.userInput && !handles.pointerGesture;
       handles.userInput = false;
+      // The pane is drawing an approval, and the card takes no focus: a Return typed here
+      // would answer the agent's own prompt or run a line in the shell. Typing is refused
+      // until the request is answered, and the card says so.
+      if (typed && paneHoldsApproval(useWorkspace.getState(), paneId)) return;
       const bytes = new TextEncoder().encode(data);
       const target = writableBackendId(handles);
       if (target) {
@@ -3664,6 +4969,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const resizeSub = term.onResize(({ cols, rows }) => {
       const target = writableBackendId(handles);
       if (target) void api.ptyResize(target, cols, rows);
+      // A reflow moves text between rows and a path span's `x` and `width` are cell
+      // counts that are not re-derived, so every one of them is dropped here and the next
+      // frame's `onRender` reads the new line text. The card's own decorations need no
+      // such thing: they span the full width and follow their markers.
+      disposePathsOn(term);
     });
 
     // ResizeObserver rather than a window listener: a pane also changes size
@@ -3712,8 +5022,34 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
         if (payload.state === "reporting") {
           // A mark arrived from a shell that is actually running, which is evidence and
-          // outranks every reason there was to expect none.
+          // outranks every reason there was to expect none. The builder only sends this
+          // once every mark it was missing has come back, so both sentences go.
           withdrawNoBlocks(paneId);
+          withdrawUnplacedBlocks(paneId);
+          return;
+        }
+
+        // This pane's own shell, half-quiet. Two absences, mutually exclusive, and each
+        // withdraws the other: a prompt that has lost its command marks as well is no
+        // longer forming the Blocks the first sentence says it cannot draw.
+        if (payload.state === "partial") {
+          const sentence = missingMarkSentence(payload.missing);
+          if (payload.missing === "prompt_end") {
+            withdrawNoBlocks(paneId);
+            handles.unplacedBlocksReason = sentence;
+            setPaneUnplacedBlocks(paneId, sentence);
+          } else {
+            withdrawUnplacedBlocks(paneId);
+            handles.noBlocksReason = sentence;
+            setPaneNoBlocks(paneId, sentence);
+          }
+          // Raised on the rail whatever this pane was opened as, and this is the one
+          // place that differs from `unreported` below. The withheld case there is a
+          // pane the user opened *to* run a handoff, where losing the marks is what
+          // they asked for; nobody opens a pane in order to have its prompt stop
+          // marking where it ends. `pushNotice` drops a repeat, so a pane that
+          // re-enters this state does not stack a second line.
+          pushNotice(sentence);
           return;
         }
 
@@ -3733,66 +5069,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // Withheld from a pane that was opened to run the handoff, on the same rule the
         // spawn above applies and for the same reason: a shell that stopped reporting
         // mid-session is a surprise, and an SSH pane the user opened deliberately is
-        // not. The rail still says it, and where an install would help the sheet below
-        // is louder than any notice.
+        // not. The rail still says it either way.
         // Read now rather than closed over: a pane's program is settled before its
         // first byte, but this handler outlives the spawn that set it.
         const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
         if (!openedOn) pushNotice(handles.noBlocksReason);
-
-        // And, where there is something to be done about it, the offer to do it.
-        //
-        // Raised from the confirmed state and never from `entered`, so nothing is
-        // offered on the strength of a command line that may yet reach a host with
-        // the hook already loaded. A `kubectl exec` pod is gone at the next restart
-        // and a `sudo -i` shell writes into another account's startup file, so
-        // neither is offered anything; both keep the sentence above.
-        //
-        // A destination with no name is skipped as well: an answer is remembered
-        // about a named host, and there is nothing to remember one about here.
-        //
-        // And so is a prompt the command line says is running a shell Tervin ships no
-        // hook for — `docker exec -it api sh`. Installing zsh's hook there would not
-        // make that prompt report anything, so the offer would be a control that
-        // claims a capability by existing. A shell the line did *not* name is a
-        // different case and is offered: `ssh build-server` may reach anything, and
-        // the sheet asks rather than guessing.
-        if (
-          (payload.kind === "ssh" || payload.kind === "container") &&
-          payload.target &&
-          (payload.shell === null || supportedShell(payload.shell) !== null)
-        ) {
-          offerRemoteIntegration({
-            paneId,
-            kind: payload.kind,
-            target: payload.target,
-            configuredTarget: payload.configuredTarget,
-            shell: payload.shell,
-            command: payload.command,
-          });
-        }
-
-        // A second shell on this machine is a different offer in the same sheet, and
-        // a much smaller one: nothing is installed, nothing is written, and the hook
-        // is already on this disk under this process's `TERM_PROGRAM`. One line
-        // reads it back.
-        //
-        // Only when the command line said which shell it started, and only when that
-        // shell is one a line can be handed to — see `loadableShell`. `nix-shell`
-        // and a bare `su` name no shell, and guessing bash for them would type a
-        // path into a prompt that may not be a POSIX shell at all.
-        if (payload.kind === "subshell" && loadableShell(payload.shell)) {
-          offerRemoteIntegration({
-            paneId,
-            kind: "subshell",
-            // The shell, because a second shell names no destination and this is the
-            // only thing "never ask about this again" could be about.
-            target: payload.shell as string,
-            configuredTarget: null,
-            shell: payload.shell,
-            command: payload.command,
-          });
-        }
       },
     );
 
@@ -3821,33 +5102,246 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       setPaneProgress(paneId, payload.progress.state === "clear" ? null : payload.progress);
     });
 
+    // The program in this pane stating its own status, through OSC 7501. Here for the
+    // reason the progress listener is: this component holds both pane ids.
+    const programStatusUnlisten = api.on<api.PaneProgramStatusEvent>(
+      "pane://program-status",
+      (payload) => {
+        if (payload.paneId !== handles.backendPaneId) return;
+        applyProgramStatusChange(paneId, payload.change);
+      },
+    );
+
     /**
-     * How long a stored command waits for a prompt to be typed at.
-     *
-     * Cleared by the first OSC 133;B, and on expiry the command is reported rather than
-     * written — a shell that has not reported a prompt is a shell Tervin cannot see the
-     * command line of, so it cannot tell a `$` from `Password:`.
+     * When the stored command is offered if the shell reports no prompt first.
      *
      * Started here, with the terminal, rather than when the spawn answers: the wait the
-     * user experiences begins when the pane appears, and the round trip that starts the
-     * shell is part of what they are waiting through.
+     * user experiences begins when the pane appears.
      */
     let promptWait: ReturnType<typeof setTimeout> | null =
       useWorkspace.getState().panes[paneId]?.pendingCommand
         ? setTimeout(() => {
             promptWait = null;
-            const stored = useWorkspace.getState().panes[paneId]?.pendingCommand;
-            if (!stored || handles.disposed) return;
-            useWorkspace.getState().clearPendingCommand(paneId);
-            pushNotice(
-              `The shell in “${useWorkspace.getState().panes[paneId]?.title ?? paneId}” has ` +
-                `not reported a prompt, so the command saved with this pane was not typed ` +
-                `into it: ${stored}`,
-            );
+            offerStoredCommand();
           }, PROMPT_WAIT_MS)
         : null;
 
-    // The shell in this pane finishing a prompt, through its own OSC 133;B.
+    /**
+     * Let go of every unpaired command start and end, counting included.
+     *
+     * A supervisor's replay is the one discontinuity where the counting is worth nothing:
+     * the marks in those bytes were read by the backend the first time round and no event
+     * is coming for any of them, so a count kept here would be a debt nothing will ever pay.
+     *
+     * Both ordinals are moved to the higher of the two rather than to zero, which is what
+     * makes this a realignment rather than a reset. Whichever channel had counted more is
+     * the one that has seen the commands the other is about to stop hearing about, and the
+     * next real command after the replay is the next ordinal on both.
+     */
+    function forgetBlockStarts(): void {
+      const starts = handles.startPairing;
+      for (const row of starts.rows.values()) row.marker.dispose();
+      starts.rows.clear();
+      starts.events.clear();
+      const resumeAt = Math.max(starts.marked, starts.evented);
+      starts.marked = resumeAt;
+      starts.evented = resumeAt;
+      // The end channel has no arrival count to realign, only marks and the Blocks routed
+      // through them. The replay's marks are read here and no event is coming for any of
+      // them, so what they left goes; `ordinalOf` goes with it, because an ordinal is a claim
+      // about a mark this pane is about to stop knowing anything about.
+      const ends = handles.ends;
+      for (const row of ends.rows.values()) row.marker.dispose();
+      ends.rows.clear();
+      ends.awaitingRow.clear();
+      ends.awaitingStart.clear();
+      ends.ordinalOf.clear();
+      // **Its counter moves to the same ordinal the starts resume at, and leaving it where it
+      // was is a defect that reached the tree.** The two counters name the same command, so
+      // they have to resume together. A replay that ends *inside* a command carries a `133;C`
+      // with no `133;D` behind it, which puts the starts one ahead of the ends; clearing
+      // `markedCommandOpen` below then means no later mark ever closes that command, so the
+      // gap never shuts. The next live command took start ordinal 1 and end ordinal 0, its
+      // finish waited for the command after it and consumed that row, and the first card
+      // reported four rows where it had two, for the rest of the session.
+      ends.marked = resumeAt;
+      handles.markedCommandOpen = false;
+      handles.pairingReported = false;
+    }
+
+    /**
+     * Say once that a channel ran past the bound, and what a reader may see because of it.
+     *
+     * The release itself is `releaseUnpaired`'s and happens every time the bound is crossed,
+     * because that is the memory bound; the line is written once per failure. See
+     * `Handles.pairingReported`.
+     */
+    function reportPairingBacklog(
+      unpaired: number,
+      direction: "start-marks" | "start-events" | "end-marks" | "end-events",
+    ): void {
+      if (handles.pairingReported) return;
+      handles.pairingReported = true;
+      noteLogLine(lineFromPairingReset(paneId, unpaired, direction, new Date().toISOString()));
+    }
+
+    /**
+     * Both channels have counted the same number of commands, so the next failure is a new
+     * one to report.
+     *
+     * Equal counts is the whole test on the start channel, and it is exact rather than a
+     * proxy: `rows` only holds ordinals at or above `evented` and `events` only holds
+     * ordinals at or above `marked`, so a channel that has counted alike is holding nothing.
+     * The end channel has no arrival count to compare, so it is asked directly what it is
+     * still holding, and `ordinalOf` is not part of the question: a running command has an
+     * entry there and is owed nothing.
+     */
+    function notePairingSettled(): void {
+      if (!handles.pairingReported) return;
+      if (handles.startPairing.marked !== handles.startPairing.evented) return;
+      const ends = handles.ends;
+      if (ends.rows.size > 0 || ends.awaitingRow.size > 0 || ends.awaitingStart.size > 0) return;
+      handles.pairingReported = false;
+    }
+
+    /**
+     * A marker on the row this pane's shell last finished a prompt on, or null.
+     *
+     * Its own marker rather than `handles.prompt`'s, because that one is disposed and
+     * replaced by the next prompt's `B`, and for a command that finishes inside one PTY
+     * read that next prompt is in the same chunk as the mark asking for this. Two markers
+     * on the row is what that costs, and they answer different questions: one is where
+     * typing began, the other is where a Block begins.
+     */
+    function promptRowMarker(): IMarker | null {
+      const prompt = handles.prompt;
+      if (!prompt || prompt.marker.isDisposed) return null;
+      const line = prompt.marker.line;
+      if (line < 0) return null;
+      const buffer = term.buffer.active;
+      // `registerMarker` counts from the terminal's own cursor rather than from the top
+      // of the buffer, so the offset is the distance between the two. The same arithmetic
+      // the vi-mode cursor and `blockcards`'s `markerAt` do, and the same reason: there
+      // is no API that takes a line.
+      return term.registerMarker(line - (buffer.baseY + buffer.cursorY)) ?? null;
+    }
+
+    /**
+     * Open a position for this command start, on the row its prompt was drawn on.
+     *
+     * Called from the `133;C` arm below, where the shell says it is handing off to a
+     * command. The row is the one `B` left its marker on and not the row the cursor is on
+     * here: by `C` the command line has been echoed and the cursor has moved under it.
+     *
+     * A `C` with no prompt behind it opens a position with no row, and is counted all the
+     * same. The row is not guessed from the cursor, which is one row under the command line
+     * only if the echo arrived in this chunk, and a guessed row is not one a header may be
+     * drawn over; but the *command* is counted, because the ordinal is the pairing.
+     */
+    function recordBlockStartRow(): void {
+      // One Block per prompt, spent here rather than read back later. The shell draws one
+      // prompt per command, so a second `133;C` with no `133;B` between them is a second
+      // command with no prompt row of its own, and a marker registered for it would put two
+      // Blocks on one command's row. See `Handles.blockOpenedOnPrompt`.
+      const prompt = handles.prompt;
+      const spendable = prompt && handles.blockOpenedOnPrompt !== prompt ? prompt : null;
+      const marker = spendable ? promptRowMarker() : null;
+      if (marker) handles.blockOpenedOnPrompt = spendable;
+      // The buffer that row is in, observed here because this is the instant it is true and
+      // the marker cannot be asked afterwards. Usually the normal buffer, since this is the
+      // shell handing off at its own prompt, and the alternate one when a program exited
+      // without restoring the screen and the shell has been drawing its prompt on the grid
+      // that program claimed. See `MarkedRow` for what reads it.
+      const row: MarkedRow | null = marker
+        ? { marker, onNormalBuffer: term.buffer.active.type === "normal" }
+        : null;
+      // A trimmed row is unavailable and its ordinal is still counted, which is the whole of
+      // why nothing has to be left behind in its place. The ordinal is read before the
+      // rendezvous rather than searched for afterwards, because a scrollback trim disposes
+      // many markers at once and a scan per marker is the bound's size of work each time.
+      const ordinal = handles.startPairing.marked;
+      marker?.onDispose(() => handles.startPairing.rows.delete(ordinal));
+      const waiting = markArrived(handles.startPairing, row);
+      // Before the branch, because a mark can be what brings the two counts level again even
+      // when it meets nothing: the last mark owed to a released event is one of those.
+      notePairingSettled();
+      if (waiting) {
+        // Drawn from inside the parser handler rather than from a write callback, because the
+        // rest of this same chunk can decide what happens to the card: a `133;D` a few bytes
+        // on is this Block's end mark and seals it.
+        drawBlockStart(waiting, row, ordinal);
+        return;
+      }
+      const released = releaseUnpaired(handles.startPairing);
+      if (released > 0) reportPairingBacklog(released, "start-marks");
+    }
+
+    /**
+     * Close the position for this command end, on the row the shell marked it on.
+     *
+     * Called from the three arms of the OSC handler that `builder.rs` finishes a command
+     * on. The row is the cursor's, which is where the mark sits: the shell writes it after
+     * the command's last line and before it draws the next prompt, so the row is the last
+     * one of this Block and, for a command whose output ended in a newline, the row the
+     * next prompt is about to be drawn on. Reading the cursor *here* is reading the byte
+     * stream, because a parser handler is called where the sequence sits; it is the reading
+     * at event time, a transport later, that this design has nothing left of.
+     *
+     * A mark whose row could not be registered is counted with no row, for the reason
+     * `recordBlockStartRow` counts one: the ordinal is what a Block is routed to, and the nth
+     * end mark belongs to the nth command whatever it managed to record.
+     */
+    function recordBlockEndRow(): void {
+      // The row above the mark's own whenever the shell was at the start of a fresh one,
+      // which is what a command whose output ended in a newline leaves. That row is where
+      // the next prompt is about to be drawn rather than a row this Block wrote, and a card
+      // that took it copied the next command's prompt and echo into its own body and
+      // painted its accent bar down over them.
+      const buffer = term.buffer.active;
+      const back = buffer.cursorX === 0 ? 1 : 0;
+      const marker =
+        buffer.baseY + buffer.cursorY - back >= 0 ? term.registerMarker(-back) : null;
+      const row: MarkedRow | null = marker
+        ? { marker, onNormalBuffer: buffer.type === "normal" }
+        : null;
+      // Which command this end belongs to. The marks are in stream order and there is one end
+      // per start, which `Handles.markedCommandOpen` mirrors from `builder.rs`, so the nth end
+      // mark is the nth command's. Read before anything else for the reason
+      // `recordBlockStartRow` reads its own there: a trim disposes many markers at once.
+      const ordinal = handles.ends.marked;
+      handles.ends.marked += 1;
+      marker?.onDispose(() => handles.ends.rows.delete(ordinal));
+      // The card that is open right now stops growing here, rather than at whatever the
+      // finish event finds. Between the mark and the event a frame would otherwise extend
+      // this Block over the rows of the command after it, and the shell has already said
+      // where it stops. Its own marker, because the position's belongs to the position: two
+      // markers on a row is what `promptRowMarker` already pays for the same separation.
+      //
+      // Before the bound below and not after it, which is what makes a card at a crossing cost
+      // nothing: sealed, it is off the grower's list and is no longer the newest card with no
+      // end, so neither of the two things that used to happen to it can. Its finish event then
+      // arrives with no row and keeps the rows the shell's own mark gave it.
+      //
+      // `sealCard` answers false when this command's card is not open yet, which is a start
+      // event still crossing. That card is opened later by `openCardForStart`, which is where
+      // the same rule is applied from the other side.
+      if (marker) sealCard(term, marker.line);
+      const waiting = handles.ends.awaitingRow.get(ordinal);
+      if (waiting) {
+        handles.ends.awaitingRow.delete(ordinal);
+        handles.ends.ordinalOf.delete(waiting.id);
+        notePairingSettled();
+        drawBlockFinish(waiting, row);
+        return;
+      }
+      if (row) handles.ends.rows.set(ordinal, row);
+      notePairingSettled();
+      const released = releaseUnpairedEnds(handles.ends);
+      if (released > 0) reportPairingBacklog(released, "end-marks");
+    }
+
+    // The shell in this pane finishing a prompt and then handing off to a command,
+    // through its own OSC 133;B and 133;C.
     //
     // Read out of the byte stream rather than out of a backend event, and the position
     // in the stream is the entire reason. A `pane://prompt` event crosses a different
@@ -3867,18 +5361,68 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // stored, sent, or accumulated — see the module comment for why reading the screen
     // is the only version of this that stays correct.
     const promptHandler = term.parser.registerOscHandler(133, (data) => {
-      // `B` and nothing else. `A` says the prompt has *begun*, and for zsh the gap
-      // between the two is where ZLE flushes typed input, so a column taken on `A`
-      // names a place the shell is still writing to. `C` and `D` are about a command
-      // that has started or finished, not about where typing begins.
+      // False, always, on every arm below: these are observations, and returning true
+      // would tell xterm the sequence has been consumed and stop anything else from ever
+      // seeing it.
+      if (handles.disposed) return false;
+      // `C` says a command line has been accepted and is about to run, which is the mark
+      // `block-engine` opens a Block on. Read here rather than when `block://started`
+      // arrives, for the reason the prompt column is: the event crosses a different
+      // transport, and for a command whose prompt, echo, output and next prompt arrive in
+      // one PTY read it arrives after all of them, so the Block's own row is gone by then.
       //
-      // False, always: this is an observation, and returning true would tell xterm the
-      // sequence has been consumed and stop anything else from ever seeing it.
-      if (data !== "B" || handles.disposed) return false;
+      // The first character and not the whole payload, which is the rule `parse_osc133`
+      // in `terminal-core` reads this same mark by: `C` may carry fields after it. The
+      // queue pairs one entry to one event, so a reader that disagreed with the backend
+      // about what a command start is would put the pairing out by one for good.
+      if (data.startsWith("C")) {
+        // An execute mark with a command already open ends that command as well as starting
+        // this one, which is what `builder.rs`'s `start_command` does before it opens the
+        // next Block. Counted first, so the two queues stay in the order the builder emits.
+        if (handles.markedCommandOpen) recordBlockEndRow();
+        // The ordinal the start channel is about to give this command, which is what the
+        // card is matched to its record by when `block://started` pairs.
+        handles.history.commandStart(handles.startPairing.marked);
+        recordBlockStartRow();
+        handles.markedCommandOpen = true;
+        return false;
+      }
+      // `D` says the command has finished and says where: the row the shell was standing on
+      // when it wrote the mark. Read here rather than when `block://finished` arrives, for
+      // the reason the start row is read here, and it is the same reason twice over: the
+      // event crosses a different transport and is emitted from a detached persistence
+      // thread, so it can land after the next command's output.
+      if (data.startsWith("D")) {
+        if (handles.markedCommandOpen) recordBlockEndRow();
+        handles.markedCommandOpen = false;
+        return false;
+      }
+      // A prompt mark with a command still open is the builder closing that command as
+      // Unknown, which is a `block://finished` like any other and needs its row counted or
+      // the next Block's end would answer for it.
+      if (data.startsWith("A")) {
+        if (handles.markedCommandOpen) recordBlockEndRow();
+        handles.markedCommandOpen = false;
+        // The release (spec 049): every row above this prompt goes into cards, then the grid
+        // is cleared, here, before the bytes after the mark are parsed. After the end row
+        // above is recorded, so the end channel counts this command whatever the clear does
+        // to its marker. A promise while a large release reads in slices: xterm holds the
+        // parser on it, so nothing after the mark lands until the cards hold the rows.
+        return handles.history.promptStart();
+      }
+      // `B` and nothing else, by the same first-character rule the arms above use and for
+      // the same reason: the readers of these marks must not disagree about what one is.
+      // `A` is where a prompt *begins*, and for zsh the gap between the two is where ZLE
+      // flushes typed input, so a column taken on `A` names a place the shell is still
+      // writing to; it is read above for the command it may be ending and never for this.
+      if (!data.startsWith("B")) return false;
       // The previous prompt has been submitted; its marker would pin a row in
       // scrollback for something nothing reads.
       handles.prompt?.marker.dispose();
       handles.prompt = null;
+      // The prompt a Block was opened on goes with the prompt itself: what the record says
+      // is "this one is spent", and there is no longer a this one.
+      handles.blockOpenedOnPrompt = null;
       const marker = term.registerMarker(0);
       if (!marker) return false;
       const at = { marker, col: term.buffer.active.cursorX };
@@ -3889,32 +5433,74 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       marker.onDispose(() => {
         if (handles.prompt === at) handles.prompt = null;
       });
-      typeStoredCommand();
+      offerStoredCommand();
       return false;
     });
 
     /**
-     * A command a launch configuration saved with this pane, put on the prompt.
+     * A command a launch configuration saved with this pane, offered rather than typed.
      *
-     * Typed, never sent. The stored line was written when the arrangement was saved and
-     * is read back on a machine that has moved on, so the last look at it belongs to
-     * the person about to press Return — which is also why it goes onto a *prompt*
-     * rather than into the PTY the moment the shell starts: bytes written before the
-     * shell reads would land in whatever asks first, and a passphrase prompt is one of
-     * the things that can ask first.
+     * It used to be typed, without Return, on the first OSC 133;B, and nothing in the byte
+     * stream proves the shell wrote that mark: a motd catted by `.zshrc` before `ssh-add`
+     * asks for a passphrase can carry one, and nushell's title can (#317). A per-spawn key
+     * the hook writes into its own mark was reviewed twice and still lost to a prompt
+     * expanded during startup and to input reaching the PTY from writers this window
+     * cannot see (`specs/fix-terminal-and-approvals/review-round2.md`). So the mark only
+     * says when to offer it: the person, who can see what is asking, chooses to type it.
      *
-     * Cleared from the record before the write, so a second prompt arriving in the same
-     * chunk cannot type it twice.
+     * Cleared from the record before the offer, so a second prompt cannot offer it twice.
      */
-    function typeStoredCommand() {
+    function offerStoredCommand() {
       const stored = useWorkspace.getState().panes[paneId]?.pendingCommand;
-      if (!stored) return;
+      if (!stored || handles.disposed) return;
       if (promptWait !== null) {
         clearTimeout(promptWait);
         promptWait = null;
       }
-      useWorkspace.getState().clearPendingCommand(paneId);
-      writeToPane(paneId, stored);
+      const state = useWorkspace.getState();
+      state.clearPendingCommand(paneId);
+      const title = state.panes[paneId]?.title ?? paneId;
+      const pane = state.panes[paneId];
+      const says = (vars?: { title: string; command: string }) =>
+        pane?.heldCommand && stored === heldCommandLine(pane.heldCommand)
+          ? t("app.toast.heldCommand", vars)
+          : pane?.restoredAgent
+            ? t("app.toast.resumeAgent", vars)
+            : t("app.toast.storedCommand", vars);
+      handles.offer = state.pushToast({
+        // The person is asked to judge a command, so it is not taken away unread (#429).
+        stays: true,
+        text: says({ title, command: stored }),
+        // What the person consents to by pressing Type it, so it is drawn as it will be typed.
+        parts: says()
+          .split(/\{(title|command)\}/)
+          .map((part) =>
+            part === "title"
+              ? { untrusted: title }
+              : part === "command"
+                ? { untrusted: stored, ltr: true }
+                : part,
+          ),
+        tone: "info",
+        action: {
+          label: t("app.toast.storedCommand.type"),
+          onSelect: () => {
+            // Withdrawn, and drawn until it has faded.
+            if (!handles.offer) return;
+            const wrote = writeToPane(paneId, stored);
+            if (wrote !== "written") {
+              useWorkspace
+                .getState()
+                .pushNotice(paneWriteRefusal(wrote, t("app.notice.storedCommandNoShell")));
+            }
+          },
+        },
+      });
+    }
+
+    function withdrawOffer() {
+      if (handles.offer) useWorkspace.getState().dismissToast(handles.offer);
+      handles.offer = null;
     }
 
     // A program in this pane asking to write the system clipboard, through OSC 52.
@@ -3967,6 +5553,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       (payload) => {
         if (payload.paneId !== handles.backendPaneId) return;
         markPaneExited(paneId, payload.exitCode);
+        withdrawOffer();
         // The supervisor's id goes with the session it named. A snapshot that kept it
         // would send the next launch to ask a daemon about a pane it has finished
         // with, and the answer would be a refusal in place of a restored shell.
@@ -4080,6 +5667,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       observer.disconnect();
       linkDisposable.dispose();
       selectionSub.dispose();
+      keyboard?.removeEventListener("focus", onKeyboardFocus);
       bellSub.dispose();
       // The element is about to go; a timer left running would clear an attribute on a
       // detached node, which is harmless, and would hold the node until it fired, which
@@ -4089,11 +5677,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       dataSub.dispose();
       binarySub.dispose();
       resizeSub.dispose();
+      pathSub.dispose();
       scrollSub.dispose();
-      viewportElement?.removeEventListener("scroll", viewportMoved);
       resizeStickySub.dispose();
       bufferSub.dispose();
       altScreenSub.dispose();
+      anchorRenderSub.dispose();
+      exclusiveSelectionSub.dispose();
+      anchorBufferSub.dispose();
+      anchorResizeSub.dispose();
       // And the pane leaves the published set with it. A pane closed while `vim` was up
       // would otherwise stay in the set for the life of the window, and the strip would
       // go on saying a program owns a grid that no longer exists.
@@ -4109,6 +5701,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // mount that no longer owns the terminal.
       if (behindFrame !== null) cancelAnimationFrame(behindFrame);
       void startedUnlisten.then((un) => un());
+      void finishedUnlisten.then((un) => un());
       host.removeEventListener("paste", onPaste, true);
       for (const kind of ["mousedown", "mouseup", "mousemove", "wheel"] as const) {
         host.removeEventListener(kind, onPointerEvent as EventListener, true);
@@ -4118,6 +5711,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
       void progressUnlisten.then((un) => un());
+      void programStatusUnlisten.then((un) => un());
       // Synchronous, unlike the IPC subscriptions around it: a parser handler belongs to
       // the terminal, and a pane being moved keeps its terminal. Disposing it here is
       // what stops a re-mount from stacking a second handler on the same instance.
@@ -4149,6 +5743,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
 
       handles.disposed = true;
+      unsavedOutput.delete(paneId);
+      withdrawOffer();
+      // The cards and the path spans go with the pane and not with the mount. A pane that
+      // is only moving keeps its terminal, its scrollback and its markers, so it keeps its
+      // cards too; this is the branch where the terminal itself is about to be disposed.
+      disposeCardsOn(term);
+      disposePathsOn(term);
+      handles.history.dispose();
       // Held image-gate bytes go with the pane: an addon fetch resolving after this
       // must find nothing to write into a disposed terminal.
       handles.images.dispose();
@@ -4174,13 +5776,20 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const handles = handlesByPane.get(paneId);
     const host = hostRef.current;
     if (!handles || !host) return;
-    applyAppearance(handles.term, appearance, { paletteId, chromeId, fontFamily, fontSize });
+    applyAppearance(handles.term, appearance, { paletteId, fontFamily, fontSize });
     // A font change alters cell size, so the grid has to be remeasured.
     safeFit(handles, host);
+    // And again once a bundled face that was still loading has arrived. A failure leaves
+    // the pane measured in the fallback, which is what it was before this line existed.
+    void measureOnceLoaded(handles.term, () => !handles.disposed).then(
+      (measured) => measured && safeFit(handles, host),
+      () => {},
+    );
     // `paletteRegistry` is not read here: it is what `applyAppearance` resolves
     // `paletteId` through, so an edit to a custom palette has to re-run this even though
-    // every other value is unchanged.
-  }, [paneId, appearance, paletteId, chromeId, fontFamily, fontSize, paletteRegistry]);
+    // every other value is unchanged. Nor is `dark`, which re-runs this because switching
+    // it moves the `dark` class, and `toXtermTheme` reads the terminal tokens that selects.
+  }, [paneId, appearance, paletteId, dark, fontFamily, fontSize, paletteRegistry]);
 
   // Focus follows the active pane — but never while something is layered over the
   // workspace. A pane holding focus under a dialog sends the dialog's keystrokes to
@@ -4253,8 +5862,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
-    const term = handlesByPane.get(paneId)?.term;
-    const selection = term?.getSelection() ?? "";
+    // Which terminal the press landed in, before anything is read. On form B this surface
+    // contains the column as well as the live shell, and answering for the live terminal
+    // about a press inside a card would report the wrong selection and expand the wrong
+    // row. A card with nothing drawn under its header resolves to no terminal at all, and
+    // the menu says which of the two reasons it is rather than acting on the live one.
+    const under = terminalUnder(paneId, event.target);
+    const selection = under?.term?.getSelection() ?? "";
     // Offer to act on whatever is under the pointer, not just the selection.
     const link = selection ? (findLinks(selection)[0] ?? null) : null;
     setMenu({
@@ -4262,9 +5876,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       y: event.clientY,
       selection,
       link,
+      blockId: under?.blockId ?? null,
+      absent: under?.absent ?? null,
       // Resolved at the moment of the click, because the menu is a snapshot of what was
       // under the pointer and the buffer keeps moving underneath it.
-      span: expandAtPointer(paneId, event.clientX, event.clientY),
+      span: expandAtPointer(under?.term, event.clientX, event.clientY),
     });
   };
 
@@ -4279,17 +5895,23 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // paint and can be renamed by a stylesheet tidy that has no idea a test depends
       // on it.
       data-testid="pane-well"
-      // Which of the chrome's two wells this pane is on, as an attribute rather than as a
-      // colour: `.terminal-surface[data-alt-screen]` in `base.css` redefines
-      // `--tervin-well` here, so every mark already drawn out of the well moves with it
-      // and nothing in this file has to know a second colour's name. `undefined` and not
+      // Which of the two wells this pane is on, as an attribute rather than as a
+      // colour, so a stylesheet can key a second well off it and nothing in this file has
+      // to know a second colour's name. No sheet the page loads reads it. `undefined` and not
       // `false`, because React writes `data-alt-screen="false"` for the boolean and CSS
       // would match on it.
       data-alt-screen={altScreen || undefined}
+      // While this pane is reading input it does not echo, three things about it behave
+      // differently — its screen is not being saved, a broadcast covering it is sending
+      // nothing, and a paste into it is not being kept. The strip below says what; this is
+      // what makes the pane findable in a split without reading four strips. Amber rather
+      // than red: nothing has gone wrong. `undefined` and not `false`, for the reason
+      // `data-alt-screen` gives above.
+      data-secure-input={secureInput || undefined}
       style={{
         // The pane's own terminal face, published to the bars drawn on its grid.
         //
-        // `--tervin-font-mono` exists so that the bars follow whatever face the terminal
+        // `--pane-font` exists so that the bars follow whatever face the terminal
         // is set to, and it was an alias of `--font-mono`, which `App` writes on the
         // root from `appearance.fontFamily`. That is the *workspace* font. A pane
         // carries its own — `paneAppearance` resolves `pane.fontFamily` over it, which
@@ -4301,8 +5923,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // right in a split the moment two panes disagree. It is a preference and not a
         // per-frame value — this component already re-renders on `fontFamily`, so
         // nothing new enters React and nothing is written per frame.
-        "--tervin-font-mono": fontFamily,
-        background: "var(--tervin-well)",
+        "--pane-font": fontFamily,
+        // The terminal's own token, light in the light theme and the darkest surface in the
+        // dark one (spec 048). xterm paints the same value from `toXtermTheme`.
+        background: "var(--terminal)",
         // A column, and the padding has moved off this box onto the grid's own wrapper
         // below. The well now opens with a header naming the pane, which is full-bleed:
         // it rules across the whole width of the well and cannot be inset by a padding
@@ -4313,44 +5937,32 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         display: "flex",
         flexDirection: "column",
         // The well: zone 3's subject, and a bounded region rather than a patch of the
-        // same colour as the chrome around it. `--tervin-well` is chrome-owned, so no
-        // palette can light this rectangle; under Graphite it now sits one step *above*
-        // `panel` and under Paper it is still a dark slab on a light page. Which of the
-        // chrome's two wells the property holds is `data-alt-screen`'s answer above.
+        // same colour as the page around it. `--terminal` is theme-owned, so no
+        // palette can light this rectangle; it is a dark slab on a light page under the
+        // light theme. Which of the two wells the property holds is `data-alt-screen`'s
+        // answer above.
         //
         // One well per pane, which is what "one scroll container per pane" means when a
         // tab is split: each pane is bounded on its own and the divider between two of
         // them separates two wells rather than cutting one in half.
         //
-        // `overflow: hidden` below is what makes the corner cut anything — without it
-        // xterm's rows paint straight through the curve. It was already here for its own
-        // reasons, so this is a dependency worth naming rather than a line to remove.
-        borderRadius: "var(--radius-well)",
-        // The edge of the well, and it belongs to the well rather than to the chrome:
-        // under Graphite `--tervin-well-line` is a seam between the slab and the page it
-        // sits above; under Paper it is *equal* to the well, because a dark slab on a
-        // light page needs no rim and a lighter one around it would read as a bevel. It
-        // does not follow the pane onto the alt-screen well — this pixel is the boundary
-        // with the chrome, and the chrome does not move when a program claims the grid.
+        // **No corner and no resting border, and that is the v3 design rather than a
+        // deletion.** `Tervin.dc.html:199` draws the well as the `<section>` that *is* the
+        // centre column: filled with the design's own `--well`, no radius, no border, the strip
+        // ruled off the top of it and nothing else around it. A rounded slab with a rim
+        // read as a panel floating in a column it was supposed to be. The rule
+        // above it is `.terminal-band`'s; the rules to either side are the Threads column's
+        // and the dock's; the rule below is the composer's. Each boundary is drawn once, by
+        // the thing on the page side of it, which is the arrangement the design uses.
         //
-        // What the corner reveals is the chrome behind the pane — `--tervin-line`,
-        // the fill `TerminalSurface` paints between panes — and that is now the right
-        // answer rather than a compromise: the slab is rounded and the page shows
-        // through at each corner, which is the whole of what a corner is for. Before
-        // this the border borrowed that same fill so the two could not disagree, which
-        // made the well's edge a chrome colour and left Paper drawing a light hairline
-        // around a dark rectangle.
+        // `overflow: hidden` stays and is unrelated: it bounds the bars this file
+        // positions against the pane, and it was load-bearing for the corner as well.
         //
-        // The one thing that changes it, and it is not decoration: while this pane is
-        // reading input it does not echo, three things about it are behaving differently
-        // — its screen is not being saved, a broadcast covering it is sending nothing,
-        // and a paste into it is not being kept. The strip says what; the border is what
-        // makes the pane findable in a split without reading four strips. Amber rather
-        // than red: nothing has gone wrong. The well's amber, because this pixel is read
-        // against the well on the inside under both chromes.
-        border: secureInput
-          ? "1px solid var(--tervin-well-amber)"
-          : "1px solid var(--tervin-well-line)",
+        // The secure-input mark went with the border and is now
+        // `.terminal-surface[data-secure-input]` in `tervin/app.css` — an inset ring rather than
+        // a border, for the reason `[data-file-drop]` and `[data-bell]` already give: a
+        // border changes the box xterm measures its grid from, so a mark that came and went
+        // would reflow the terminal and tell the shell it had been resized.
         minHeight: 0,
         minWidth: 0,
         overflow: "hidden",
@@ -4376,12 +5988,29 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // resolved against a containing block's *padding* box, so `left: 0` still reaches
         // the well's inside edge and not the inside of the padding: the bars span exactly
         // the width they did before this wrapper existed.
+        //
+        // **The four sides are the design's well, plus the Block card's accent bar.**
+        // `Tervin.dc.html:214` insets the well's content by `14px 16px 18px`; 18 is on no
+        // rung of the spacing scale and 16 is the one above it, so the foot is 16px and
+        // that two-pixel approximation is the whole of what this padding does not match.
+        // The left is those 16 plus the card's 3px accent bar, which is drawn in this
+        // padding rather than over the first character of every row.
+        //
+        // **There is no reserved column for received-at times.** One stood here from
+        // 2026-09-19, about 86px and eleven columns of every pane, on the owner's decision
+        // to follow the design's leading time column. The owner reversed it on 2026-11-14
+        // after seeing it: beside a bare prompt the column is empty and reads as a layout
+        // bug. The time is drawn at a row's trailing end where the row has room for it,
+        // which `terminal/blockcards.ts` decides, and costs the grid nothing.
+        // `the_grids_leading_inset_is_the_wells_sixteen_and_the_accent_bar_and_no_stamp_column`
+        // in `terminal/blockcards.test.ts` holds this line.
         style={{
           flex: 1,
           minHeight: 0,
           minWidth: 0,
           position: "relative",
-          padding: "var(--sp-3)",
+          padding:
+            "14px 16px 16px calc(16px + 3px)",
         }}
       >
         {/*
@@ -4415,8 +6044,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             // `well-strip` because this is inside the well: it draws over the grid, in the
             // well's own material, and the command it carries is the same string the
             // terminal drew two lines up — so it takes the well's text colour rather than
-            // the chrome's, which under Paper is near-black. `well-mark` is the rest of
-            // it: one `--h-22` line at the grid's own face and size, which this bar used
+            // the page's, which is near-black in the light theme. `well-mark` is the rest of
+            // it: one 28px line at the grid's own face and size, which this bar used
             // to assemble out of a 3px padding and a 16px line-height.
             className="well-strip well-mark"
             style={{
@@ -4429,7 +6058,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
               left: 0,
               right: 0,
               zIndex: 5,
-              borderBottom: "1px solid var(--tervin-well-hairline)",
+              borderBottom: "1px solid var(--terminal-border)",
               // Clicks belong to the terminal underneath; this is a label, not a control.
               pointerEvents: "none",
             }}
@@ -4460,8 +6089,67 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           ref={hostRef}
           // `display: flex` rather than block: if anything ever does leave a second
           // element behind, it cannot silently stack and shrink the real terminal.
+          //
+          // No scrolling box around it. The deleted prototype stacked a column of card
+          // terminals above this one and needed a shared `overflow-y` for the pair; a card
+          // is decorations over the live terminal's own rows again, so the grid is the only
+          // child the well has and `overflow` is left alone, which is what lets the accent
+          // bar bleed three pixels into the pane's padding.
           style={{ width: "100%", height: "100%", display: "flex", minHeight: 0 }}
         />
+
+        {/*
+          The finished commands, in the rows above the prompt that the grid is not using
+          (spec 049). Positioned over the grid's empty rows rather than beside the grid, so
+          the terminal keeps its size; `anchorToBottom` writes the height.
+        */}
+        {/* The pane's own face and size, which the grid draws in. */}
+        <div style={{ fontSize, fontFamily: "var(--font-mono)" }}>
+          <HistoryColumn
+            paneId={paneId}
+            onEscape={() => handlesByPane.get(paneId)?.term.focus()}
+            onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
+            onLink={(match) => void activateLink(match, paneId)}
+            columnRef={(el) => {
+              if (el) columnsByPane.set(paneId, el);
+              else if (columnsByPane.get(paneId)?.isConnected === false) columnsByPane.delete(paneId);
+              // A column that mounts after the grid has drawn gets its height at once.
+              if (el) handlesByPane.get(paneId)?.term.refresh(0, 0);
+            }}
+          />
+        </div>
+
+        {/*
+          The Block cards' headers, drawn into elements xterm owns.
+
+          A portal per card rather than a component tree of its own, because the element is
+          the decoration's and this is the only way React may write into one. The list is
+          published by the registry through `useSyncExternalStore`, and it changes when a
+          Block starts, ends, grows or scrolls into view for the first time, and never
+          on the `onRender` that fires for every decoration on every frame, which is what
+          keeps the invariant: what changes per frame does not live in React.
+        */}
+        {cards.map((card) =>
+          createPortal(
+            <BlockHeader
+              command={card.command}
+              status={card.status}
+              durationMs={card.durationMs}
+              exitCode={card.exitCode}
+              agent={card.agent}
+              role={card.role}
+              beganBeforeScrollback={card.beganBeforeScrollback}
+              rows={card.rows}
+              // Null unless the row-tint ceiling has decided this card's fill, which is
+              // what keeps the clause off every ordinary Block: the count is the tints the
+              // registry is holding, and the ceiling is the only thing that makes it
+              // differ from the Block's rows once the card has caught up with its output.
+              filledRows={card.fillBounded ? card.tints.length : null}
+            />,
+            card.element!,
+            card.blockId,
+          ),
+        )}
 
         {/*
           The mark for vi-mode scrollback, on the bottom edge where a modal editor puts its
@@ -4542,7 +6230,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           <ConnectionStrip
             connecting={connecting}
             exitCode={exitCode}
-            command={[program, ...(paneArgs ?? [])].filter(Boolean).join(" ")}
+            command={reachesHost}
             onReconnect={() => reconnectPane(paneId)}
           />
         )}
@@ -4558,11 +6246,18 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           <SupervisorLostStrip
             reason={supervisorLost}
             connecting={connecting}
+            {...(remote ? { hostCommand: reachesHost } : {})}
             onReattach={() => reattachPane(paneId)}
             onNewSession={() => reconnectPane(paneId)}
           />
         )}
       </div>
+
+      {/*
+        An approval for the Thread running here, at the pane's foot and in normal flow:
+        it takes rows from the grid rather than covering any, and takes no focus.
+      */}
+      <PaneApproval paneId={paneId} />
 
       {/*
         The three things that are drawn over the *whole* pane rather than on the grid,
@@ -4603,14 +6298,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           }}
         />
       )}
-
-      {/*
-        The offer to install the hook where this pane's prompt has gone. Drawn by the
-        pane rather than by `App` because only the pane can carry out the answer: the
-        script is typed into this terminal, through the id `pty_spawn` gave it. It
-        renders nothing unless the question in the store is this pane's own.
-      */}
-      <RemoteIntegration paneId={paneId} onSubmit={(text) => writeToPane(paneId, text)} />
     </div>
   );
 }
@@ -4620,85 +6307,36 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 /**
  * Height of a bar drawn on the well's edge, in pixels.
  *
- * `--h-22`, spec 20.9's inline rung, and the height `.well-mark` gives all four of
- * them: the two that stack on the top edge have to agree, and a stack of two strips of
- * different heights reads as a mistake. It arrived at 22 as `3 + 16 + 3` — a padding
- * and a line box, written out at four call sites — which is the same number by
- * accumulation rather than by decision, and is why moving it used to mean editing five
- * places.
+ * 28px, the height `.well-mark` gives all four of them: the two that stack on the
+ * top edge have to agree, and a stack of two strips of different heights reads as a
+ * mistake. It arrived at 22 as `3 + 16 + 3`: a padding and a line box, written out at
+ * four call sites, which is a number by accumulation rather than by decision, and is why
+ * moving it used to mean editing five places. It is 28, which is the
+ * rung the design gives the tightest control it draws.
  *
  * A number here rather than a measurement, because the sticky header has to be offset
  * by exactly this much and reading a rendered height back would mean a frame in which
  * one strip is drawn over the other. `design/terminal-surfaces.test.ts` is what holds
- * it equal to the rung: this constant and `--h-22` are one value in two languages, and
+ * it equal to `.well-mark`'s: this constant and that rule are one value in two languages, and
  * only a test can join them.
  */
-const BROADCAST_STRIP_H = 22;
+const BROADCAST_STRIP_H = 28;
 
 /**
- * Height of the well's header, in pixels.
+ * The well's header: where this pane is, its branch, and what its agent is doing.
  *
- * 29 is the redesign's own rung for it, and it is the tab strip's height on purpose:
- * the tab wearing the well's fill and the first line inside the well are the two ends
- * of one shape, and a header a pixel off the strip above it reads as a misalignment
- * rather than as a header. `--tabstrip-h` is that number in CSS and this is it in
- * TypeScript; they are not yet joined by a test, because the header has no rule in
- * `base.css` to hold the other end of it — see the note on `PaneHead`.
- */
-const PANE_HEAD_H = 29;
-
-/**
- * The well's header: which pane this is, where it is, and what Tervin can see of it.
+ * Drawn on every pane, single or split (spec 048): the folder and the branch moved here from
+ * the top bar, and the facts the status bar under the well carried about one pane moved
+ * with them. `PaneHeader` draws it; this reads the store field by field, so a `cd` or a
+ * command starting re-renders the header and not the terminal around it.
  *
- * The redesign opens every pane with this line, and it is the only thing in the terminal
- * that describes a pane rather than reporting what is happening inside one. That is what
- * it is for: two idle shells in a split had nothing to tell them apart but which of them
- * wore the ring, and "which of these is pane 2" is the question every chord about panes
- * is phrased in.
+ * **The facts that used to fill the row are in the directory's tooltip.** The program, how
+ * Tervin reaches the session, and what Tervin is getting out of it (`seeing` below) are each
+ * still said, exhaustively, in one place that does not change shape: a row that gained a
+ * segment when a spawn answered would move under the reader.
  *
- * **Everything here is drawn out of the well's own material** — `--tervin-well-ink-2`,
- * `--tervin-well-accent`, `--tervin-well-hairline` — and never out of the chrome's, for
- * the reason `app.well.dom.test.tsx` enforces over every element inside this box: the
- * well does not move when the chrome does, so a chrome colour on it is near-black ink on
- * a near-black ground the moment somebody switches to Paper. It follows the pane to the
- * darker well too, because those tokens are what `[data-alt-screen]` redefines.
- *
- * **Nothing in the row is composed to fill it.** The reference build's header ends
- * `zsh · shell integration on · 3 runs`, and Tervin has two of those three facts:
- *
- * - The **program** is what this pane was opened to run, or the login shell the
- *   environment reported, and `interactive session` where neither is known.
- *
- *   That last arm was an absent slot, on the argument that a generic noun standing where
- *   a name goes is worse than nothing. Two things changed it, and the first is not
- *   taste: `Shell::from_env` answers `None` for an unset `$SHELL` and for anything
- *   outside the five shells it knows, so the empty case is *ordinary* rather than a
- *   moment during startup — a machine whose login shell is `ksh` had this slot missing
- *   for good. The second is the transport beside it, which made an absent first slot
- *   leave the row opening on a middot. `interactive session` names no shell and guesses
- *   at none; it is what the pane holds, said at the only precision Tervin has.
- * - The **transport** is how Tervin reaches the session, and every arm is something it
- *   did rather than something it inferred: a control-mode window it attached
- *   (`tmux -CC`), an `ssh` it spawned, a `picocom`/`screen` it spawned at a `/dev/`
- *   argument (`serial`), a pseudo-terminal it opened here (`local pty`). The fifth arm
- *   is the honest gap — a pane the connection layer marked as reaching beyond this
- *   machine by a route this row cannot name reads `remote`, not a guess at which.
- * - **Whether the hook is in it** is `noBlocksReason`: the backend writes a sentence
- *   exactly when a prompt mark cannot be expected, so its absence is an observation and
- *   not an assumption. Said only once a session has actually answered, because before
- *   that there is nothing to have observed.
- * - **A count of runs** is the one this file will not draw. `blocks` in the store is a
- *   filtered query over SQLite whose length is a fact about the last query, and there is
- *   no per-pane total anywhere else — so the slot reports what is *running*, which the
- *   window watches directly, and says nothing at all when nothing is.
- *
- * Its own component, and subscribed field by field, so the header's inputs — a `cd`, a
- * spawn answering, a command starting — do not re-render the terminal around it.
- *
- * Styled inline rather than from a class, which is the one thing here that is a
- * compromise and not a decision: this row belongs in `base.css` beside `.well-strip`,
- * whose fill it deliberately does not take. The declarations it wants are in the
- * handoff note for the stylesheet pass.
+ * **The pane's name is always in the document**, because `PaneTree` labels the pane's
+ * `role="group"` by it. A name somebody typed is drawn; the ordinal is for a screen reader.
  */
 function PaneHead({
   paneId,
@@ -4709,83 +6347,75 @@ function PaneHead({
   active: boolean;
   altScreen: boolean;
 }) {
-  // Where this pane sits in its own tab. `find` over the tabs rather than a lookup,
-  // because a pane knows its id and nothing else — the tree is the tab's. Null while a
-  // pane is between tabs mid-move, and then the label is `pane` with no number: a 1
-  // there would be a claim about an ordering that does not currently hold it.
+  // Where this pane sits in its own tab, by the walk the pane chords step through. Null
+  // while a pane is between tabs mid-move: a 1 there would be a claim about an order that
+  // does not currently hold it.
   const ordinal = useWorkspace((s) => {
     const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
     if (!tab?.root) return null;
     return listPanes(tab.root).indexOf(paneId) + 1;
   });
-  // A name somebody typed, which outranks the ordinal and is the only thing here that
-  // does. Nothing but a person writes it, so there is no source it has to beat.
+  // The tab's tree rather than what is on screen: a zoom hides the siblings and leaves them.
+  const split = useWorkspace((s) => {
+    const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    return tab?.root ? listPanes(tab.root).length > 1 : false;
+  });
   const name = useWorkspace((s) => s.panes[paneId]?.name ?? null);
   const cwd = useWorkspace((s) => s.panes[paneId]?.cwd ?? "");
-  // A path on another machine. This machine's home is not a prefix of it however much
-  // the two look alike, so the `~` folding below is refused for these.
+  // A path on another machine: this machine's home is not a prefix of it, and git here
+  // cannot answer for it.
   const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
   const home = useWorkspace((s) => s.environment?.home ?? null);
-  // The program this pane was opened to run, or the shell the environment reported.
-  // `Shell::from_env` answers null for anything outside zsh/bash/fish/pwsh/nu — an unset
-  // `$SHELL` and a `ksh` login both land there — so the last arm is a neutral noun rather
-  // than an absent slot. See the note above: it names no shell and guesses at none.
+  const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
+  const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
+  // `Shell::from_env` answers null for anything outside the five shells it knows, so the
+  // last arm is a neutral noun: it names no shell and guesses at none.
   const shell = useWorkspace(
     (s) =>
       s.panes[paneId]?.program?.split("/").pop() ??
       s.environment?.shell ??
       "interactive session",
   );
-  // How Tervin reaches the session in this pane. Read from what it launched rather than
-  // from the kind of connection it was asked for, so the row cannot say `ssh` about a
-  // pane running something else.
+  // Read from what Tervin launched rather than the kind of connection it was asked for.
   const transport = useWorkspace((s) => {
     const pane = s.panes[paneId];
     if (!pane) return "local pty";
     if (pane.tmuxCc) return "tmux -CC";
-    const program = pane.program?.split("/").pop();
-    if (program === "ssh") return "ssh";
-    // What `serial_launch` writes: `picocom --baud 115200 /dev/tty.usbserial` or
-    // `screen /dev/tty.usbserial 115200`. The device argument is the observation — the
-    // program alone is not, because `screen` is a multiplexer people run locally.
-    if (pane.args?.some((arg) => arg.startsWith("/dev/"))) return "serial";
-    // Marked as reaching beyond this machine by a route this row cannot name. Left as
-    // the gap it is rather than guessed into one of the two above it.
+    if (pane.program?.split("/").pop() === "ssh") return "ssh";
     if (pane.remote) return "remote";
     return "local pty";
   });
-  // A session has answered here. Cleared again when the process exits, which is why the
-  // exit is asked about first below: `backendId` is gone by then, and "no session yet"
-  // over a shell that has been and finished would be the wrong half of the same fact.
   const started = useWorkspace((s) => Boolean(s.panes[paneId]?.backendId));
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const noBlocks = useWorkspace((s) => s.panes[paneId]?.noBlocksReason ?? null);
+  const unplaced = useWorkspace((s) => s.panes[paneId]?.unplacedBlocksReason ?? null);
   const running = useWorkspace((s) => runningInPanes(s, [paneId]).length);
   const asked = useWorkspace((st) => st.renamingPaneId === paneId);
+  const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
+  // The store's own record, not the pane's pointer alone: `forgetThread` can take the row
+  // away while the pane goes on running, and a header naming a record that no longer
+  // exists is worse than one naming none.
+  const thread = useWorkspace((s) => (threadId ? (s.threads[threadId] ?? null) : null));
+  const pending = useWorkspace((s) => s.pendingApprovals);
+  const broadcast = useWorkspace((s) => s.broadcast?.paneIds.includes(paneId) ?? false);
+  // Two numbers rather than the object, so the selector's answer compares equal between
+  // renders that changed nothing.
+  const zoomHidden = useWorkspace((s) => zoomHides(s, paneId)?.hidden ?? 0);
+  const zoomWaiting = useWorkspace((s) => zoomHides(s, paneId)?.waiting ?? 0);
+  // The held first half of a two-chord sequence belongs to the pane with the keyboard.
+  const keyPrefix = useWorkspace((s) => (active ? s.pendingKeyPrefix : null));
+  const readoutsOn = useWorkspace((s) => anyReadout(s.appearance.readouts));
+  const repo = usePaneRepo(cwd, remote);
+  const chrome = useContext(PaneChromeContext);
 
-  // What has been typed so far, and null when nothing is being renamed. Local, because
-  // an abandoned rename must leave no trace and nothing outside this header can act on
-  // a half-typed name — the store holds only *which* pane is asking, which is the one
-  // bit the context menu and the palette need to be able to set.
   const [renaming, setRenaming] = useState<string | null>(null);
   /**
-   * That this rename has already been answered.
-   *
-   * A ref, and it is load-bearing rather than defensive. Escape calls `commitRename`,
-   * which moves the keyboard back to the shell — and moving focus fires `onBlur`
-   * *synchronously*, before React has re-rendered, so the blur handler still attached is
-   * the one closed over the name that was being abandoned. Without this the Escape
-   * discarded the name and the blur one microtask later put it back, which is the
-   * defect `app.panehead.dom.test.tsx` reproduces from the keyboard.
-   *
-   * `useRef` rather than state for the same reason the tab strip's `abandoned` is: the
-   * two events are in one tick and a state write would not be visible to the second.
+   * That this rename has already been answered. A ref because Escape moves focus back to the
+   * shell, which fires `onBlur` synchronously with the handler still closed over the name
+   * being abandoned; without it the blur put the abandoned name back.
    */
   const settled = useRef(false);
   useEffect(() => {
-    // Seeded with the name the pane currently has, so an edit starts from it rather than
-    // from blank — and cleared when the request is withdrawn, which is what makes a
-    // second open start from the pane's name again rather than from the last attempt.
     settled.current = false;
     setRenaming(asked ? (useWorkspace.getState().panes[paneId]?.name ?? "") : null);
   }, [asked, paneId]);
@@ -4798,32 +6428,15 @@ function PaneHead({
     setRenaming(null);
     useWorkspace.getState().setRenamingPane(null);
     if (commit) useWorkspace.getState().renamePane(paneId, typed);
-    // Where the keyboard was before the field took it. A field inside the terminal
-    // surface keeps focus after Return, so without this the keystroke after a rename
-    // would go to the box rather than to the shell — the same reason `BehindStrip`'s
-    // jump control calls this.
     handlesByPane.get(paneId)?.term.focus();
   }
 
   const where = !remote && home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
 
   /**
-   * What Tervin is getting out of this pane, in one word, always.
-   *
-   * Five answers and no sixth, and the reason it is exhaustive rather than dropped where
-   * nothing is known is that the row would otherwise change *shape* a beat after a pane
-   * opens: the spawn answers, a slot appears, and the line the eye had settled on moves.
-   * "Unknown is a real state" is this product's own rule, and it is cheaper to keep here
-   * than to discover on the one surface where nothing is supposed to move.
-   *
-   * The alternate screen comes first because it outranks the rest: a program painting
-   * the whole grid writes no prompt marks, so whether the hook is loaded is true and
-   * beside the point while it holds.
-   *
-   * Every `why` is one clause, and each keeps the claim its word is short for: what is
-   * being recorded, or that nothing is. Naming the pane in them — "in this pane", "in
-   * this shell" — was the header saying twice over where it is drawn, and the sentences
-   * lost it rather than the fact after it.
+   * What Tervin is getting out of this pane, in a few words, always. Exhaustive rather than
+   * dropped where nothing is known, because "unknown is a real state". The alternate screen
+   * outranks the rest: a program painting the whole grid writes no prompt marks.
    */
   const seeing: { text: string; why: string } = altScreen
     ? {
@@ -4842,187 +6455,149 @@ function PaneHead({
           }
         : noBlocks
           ? { text: "no prompt marks", why: noBlocks }
-          : {
-              text: "shell integration on",
-              why: "Tervin's hook is loaded here, so each command it reports becomes a run.",
-            };
+          : unplaced
+            ? { text: "some prompt marks", why: unplaced }
+            : {
+                text: "shell integration on",
+                why: "Tervin's hook is loaded here, so each command it reports becomes a run.",
+              };
 
-  // The right-hand end, built as a list rather than as one string with the separators
-  // written into it — which is how a dangling middot gets onto a screen at first paint.
-  const facts: { text: string; why?: string }[] = [];
-  facts.push({ text: shell });
-  facts.push({
-    text: transport,
-    // The gap is the one arm that has to explain itself: the other four name what Tervin
-    // launched, and this one says only that it was told the session is not on this
-    // machine.
-    why:
-      transport === "remote"
-        ? "This pane reaches beyond this machine. Tervin did not launch the transport, so it cannot name it."
-        : undefined,
-  });
-  facts.push(seeing);
-  if (running > 0) {
-    facts.push({
-      text: `${running} running`,
-      // Deliberately not a count of what this pane has *run*. `blocks` in the store is a
-      // filtered query whose length is a fact about the last query, so a total there
-      // would be a number nobody could defend; this is what the window is watching.
-      why: "Commands this window watched start here and has not seen finish.",
-    });
-  }
+  const facts = [shell, transport, seeing.text];
+  // What the window is watching, never a total: `blocks` is a filtered query and there is
+  // no per-pane count anywhere to defend one with.
+  if (running > 0) facts.push(`${running} running`);
+  // The path in full, and what it is to the open project: the branch is read only inside
+  // it, so "outside the project" is also why a pane draws no branch.
+  const directory = railDirectory(cwd || null, projectRoot, remote);
+  const whereTitle = [
+    directory.title || cwd,
+    facts.join(" · "),
+    seeing.why,
+    transport === "remote"
+      ? "This pane reaches beyond this machine. Tervin did not launch the transport, so it cannot name it."
+      : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const isolation = isolationOf(thread);
+  const mode = modeOf(thread);
+  // The agent's own commands still running, counted rather than drawn (spec 049, Q6).
+  const agentRuns = useSyncExternalStore(subscribeHistory, agentBlocks);
+  const commands = threadId ? runningAgentCommands(agentRuns, new Set([threadId])) : 0;
+  const agent = (() => {
+    if (!thread) return null;
+    const { note, enforceable } = agentNote(thread, pending);
+    return {
+      name: thread.runtimeId,
+      state: agentGlyph(thread, pending),
+      observed: !enforceable,
+      commands,
+      isolation: isolation?.tier ?? null,
+      title: [
+        note,
+        mode ? `Mode: ${mode.name}. ${mode.description}` : null,
+        isolation ? `${isolation.note.claim}\n${isolation.note.detail}\n${isolation.path}` : null,
+        `${thread.runtimeId} is running in this pane. This opens Tervin's record of it, “${thread.title}”.`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      onOpen: () => useWorkspace.getState().revealPaneThread(paneId),
+    };
+  })();
+
+  const branch = repo
+    ? {
+        // A detached HEAD has no branch, and a fresh `git init` has one nothing has
+        // committed to: both are states, and neither is "Tervin has not looked".
+        name: repo.detached ? "detached" : (repo.branch ?? "no branch"),
+        ahead: repo.ahead,
+        behind: repo.behind,
+        operation: repo.operation_in_progress ?? null,
+        title: gitRailTitle(repo),
+      }
+    : null;
+
+  const nameText = name ?? (ordinal === null ? "pane" : `pane ${ordinal}`);
 
   return (
-    <div
-      className="row"
-      data-testid="pane-head"
-      style={{
-        flex: "none",
-        height: PANE_HEAD_H,
-        padding: "0 var(--sp-6)",
-        gap: "var(--dc-3)",
-        // The rule under the header is the well's own hairline, so it goes to the darker
-        // one with the pane instead of staying a line drawn in the ordinary well's.
-        borderBottom: "1px solid var(--tervin-well-hairline)",
-        // The grid's own face, not the workspace's: this line sits directly above the
-        // terminal, and on a pane with a profile font the two would otherwise be set in
-        // different faces one pixel apart. `.well-mark` takes the same property for the
-        // same reason and `terminal-surfaces.test.ts` holds it there.
-        fontFamily: "var(--tervin-font-mono, monospace)",
-        fontSize: "var(--text-meta)",
-        color: "var(--tervin-well-ink-2)",
-        // One line, whatever the width. The two elastic items are `.truncate` and give
-        // way by eliding; this is what stops a narrow pane from wrapping the row into a
-        // second line and painting it over the first row of output.
-        whiteSpace: "nowrap",
-        overflow: "hidden",
-      }}
-    >
-      {/*
-        The name, in the accent while this pane has the keyboard. The ring says the same
-        thing and a colour alone is not allowed to carry a state, which is what the word
-        beside this is for.
-
-        Double-click to rename, which is the tab strip's gesture and is here so that the
-        two things you can name in this product are named the same way. Unlike the tab's,
-        it has never been the *only* route: the pane's own context menu and the command
-        palette both open this field, because a gesture nobody is told about is what the
-        tab's rename spent a release being.
-      */}
-      {renaming === null ? (
-        <span
-          id={paneNameId(paneId)}
-          data-testid="pane-head-name"
-          onDoubleClick={() => useWorkspace.getState().setRenamingPane(paneId)}
-          title={
-            name
-              ? `${name} · renamed. Double-click to rename this pane.`
-              : "Double-click to rename this pane."
-          }
-          style={{
-            flex: "none",
-            color: active ? "var(--tervin-well-accent)" : "var(--tervin-well-ink-2)",
-          }}
-        >
-          {name ?? (ordinal === null ? "pane" : `pane ${ordinal}`)}
-        </span>
-      ) : (
-        <input
-          className="mono"
-          id={paneNameId(paneId)}
-          data-testid="pane-head-rename"
-          aria-label="Pane name"
-          value={renaming}
-          // Focused and selected on arrival so the name can be typed straight over.
-          // Guarded, because this runs on every render of an open field and re-selecting
-          // under the caret would make it unusable — the tab strip's field carries the
-          // same guard for the same reason.
-          ref={(el) => {
-            if (el && document.activeElement !== el) {
-              el.focus();
-              el.select();
-            }
-          }}
-          onChange={(e) => setRenaming(e.target.value)}
-          // The surface's own `onMouseDown={onFocus}` makes an inactive pane active, and
-          // the effect that follows calls `term.focus()` — which would take the keyboard
-          // out of this field the instant it opened on a pane that did not have it.
-          // Stopping here means a pane can be named without first being switched to.
-          onMouseDown={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commitRename(true);
-            else if (e.key === "Escape") commitRename(false);
-            else return;
-            e.preventDefault();
-          }}
-          onBlur={() => commitRename(true)}
-          style={{
-            flex: "none",
-            width: 140,
-            height: "var(--h-20)",
-            padding: "0 var(--sp-2)",
-            background: "var(--tervin-well-raised)",
-            border: "1px solid var(--tervin-well-accent)",
-            borderRadius: "var(--radius-chip)",
-            color: "var(--tervin-well-ink)",
-            fontSize: "var(--text-meta)",
-          }}
-        />
-      )}
-      {where && (
-        <span className="truncate" title={cwd} style={{ flex: "0 1 auto", minWidth: 0 }}>
-          {where}
-        </span>
-      )}
-      {/*
-        The state as a word. Only on the pane that has the keyboard, because "not
-        focused" on three panes at once is the same fact written where nobody needs it.
-      */}
-      {active && (
-        <span
-          data-testid="pane-head-focused"
-          style={{
-            flex: "none",
-            color: "var(--tervin-well-accent)",
-            fontSize: "var(--text-chip)",
-            letterSpacing: ".07em",
-            textTransform: "uppercase",
-          }}
-        >
-          focused
-        </span>
-      )}
-      <span style={{ flex: 1, minWidth: "var(--sp-2)" }} />
-      {/*
-        The right-hand end, in a group of its own rather than as three more items in the
-        header's row: the row is spaced for the pane's name, its path and its state, and
-        these three read as one sentence with middots in it. One tight gap here is what
-        makes them that instead of three separate labels that happen to be adjacent.
-
-        Each fact keeps its own element because each carries its own `title` — the
-        sentence behind `no prompt marks` is the backend's and does not fit on the row.
-      */}
-      <span
-        className="row"
-        data-testid="pane-head-facts"
-        style={{ flex: "0 1 auto", minWidth: 0, gap: "var(--sp-1)" }}
-      >
-        {facts.map((fact, index) => (
-          <span
-            key={fact.text}
-            className="truncate"
-            title={fact.why}
-            style={{ flex: "0 1 auto", minWidth: 0 }}
-          >
-            {/* The separator belongs to the item after it, so the row cannot end in one
-                when the last fact is absent. Inside the span rather than beside it, so a
-                middot never survives the fact it was separating. */}
-            {index > 0 ? "· " : ""}
-            {fact.text}
+    <PaneHeader
+      nameId={paneNameId(paneId)}
+      name={nameText}
+      renamed={name !== null}
+      onRename={() => useWorkspace.getState().setRenamingPane(paneId)}
+      renameField={
+        renaming === null ? null : (
+          <input
+            className="mono"
+            id={paneNameId(paneId)}
+            data-testid="pane-head-rename"
+            aria-label="Pane name"
+            value={renaming}
+            // Guarded, because this runs on every render of an open field and re-selecting
+            // under the caret would make it unusable.
+            ref={(el) => {
+              if (el && document.activeElement !== el) {
+                el.focus();
+                el.select();
+              }
+            }}
+            onChange={(e) => setRenaming(e.target.value)}
+            // The pane's own mousedown would focus the terminal and take the keyboard out
+            // of this field the instant it opened.
+            onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitRename(true);
+              else if (e.key === "Escape") commitRename(false);
+              else return;
+              e.preventDefault();
+            }}
+            onBlur={() => commitRename(true)}
+            style={{
+              flex: "none",
+              width: 140,
+              height: "20px",
+              padding: "0 6px",
+              background: "var(--terminal-card)",
+              border: "1px solid var(--primary)",
+              borderRadius: 6,
+              color: "var(--terminal-foreground)",
+              fontSize: "11.5px",
+            }}
+          />
+        )
+      }
+      programStatus={
+        programStatus ? (
+          // The program's own claim (OSC 7501), marked as its own: a glyph and a word, and
+          // no motion, because Tervin cannot see whether it is true.
+          <span data-testid="pane-head-status" data-program-status={programStatus}>
+            {programStatusLabel(programStatus)}
           </span>
-        ))}
-      </span>
-    </div>
+        ) : null
+      }
+      where={where}
+      whereTitle={whereTitle}
+      branch={branch}
+      // Only a request Tervin is holding: an observed one has not paused the agent, and a
+      // badge saying it waits would present an observation as a gate.
+      waiting={approvalsForThread(pending, threadId).some((r) => r.interceptable)}
+      agent={agent}
+      broadcast={broadcast}
+      zoom={zoomHidden > 0 ? { hidden: zoomHidden, waiting: zoomWaiting } : null}
+      keyPrefix={keyPrefix ? formatChord(keyPrefix) : null}
+      split={split}
+      focused={active}
+      // The workspace's actions, handed down by the Terminal surface. The quick window
+      // draws a pane outside any tab and passes none, so it has no Split, no Close and no
+      // readouts.
+      onSplit={chrome ? () => chrome.split(paneId) : null}
+      onClose={chrome && split ? () => chrome.close(paneId) : null}
+      onDragStart={chrome ? (event) => chrome.beginDrag(paneId, event, event.currentTarget) : null}
+      // Off by default, each under its own switch. Drawn in the pane with the keyboard, because every
+      // readout is about the session in front of you.
+      readouts={chrome && active && readoutsOn ? chrome.readouts(paneId) : null}
+    />
   );
 }
 
@@ -5066,8 +6641,8 @@ function BroadcastStrip({
         // happening to the shell, and that outranks a reminder of what produced the
         // output on screen.
         zIndex: 7,
-        borderBottom: "1px solid var(--tervin-well-accent)",
-        color: "var(--tervin-well-ink-2)",
+        borderBottom: "1px solid var(--primary)",
+        color: "var(--terminal-foreground)",
         // A label, not a control. Clicks belong to the terminal underneath, and the way
         // out of the mode is the chord or the palette entry that put it on.
         pointerEvents: "none",
@@ -5117,8 +6692,8 @@ function SecureInputStrip({ announce }: { announce: boolean }) {
         zIndex: 8,
         // The same amber the pane's own border wears while this is up, so the strip and
         // the edge it explains are one mark rather than two colours.
-        borderBottom: "1px solid var(--tervin-well-amber)",
-        color: "var(--tervin-well-ink-2)",
+        borderBottom: "1px solid var(--terminal-foreground)",
+        color: "var(--terminal-foreground)",
         // A label, not a control. The way out of it is to answer the prompt.
         pointerEvents: "none",
       }}
@@ -5183,16 +6758,13 @@ function ScrollbackStrip({
         right: 0,
         bottom: 0,
         zIndex: 6,
-        borderTop: "1px solid var(--tervin-well-accent)",
+        borderTop: "1px solid var(--primary)",
         // No `color` here, unlike the two marks on the top edge. This bar has two
         // registers in it — where the cursor is, and what the keys do — and it took the
         // secondary ink for both and then dropped the legend to 75% opacity to separate
-        // them again. A colour multiplied by an opacity is a colour nothing measured:
-        // `well.test.ts` holds `--tervin-well-ink-2` above a contrast floor at full
-        // strength, and three quarters of it clears nothing. So the label takes
-        // `.well-strip`'s own ink and the legend takes `.meta`, which inside a well
-        // strip *is* `--tervin-well-ink-2`. Two measured colours instead of one
-        // measured and one derived.
+        // them again. A colour multiplied by an opacity is a colour nothing measured. So
+        // the label takes `.well-strip`'s own ink and the legend takes `.meta`, which
+        // inside a well strip is `--terminal-foreground` too.
       }}
     >
       <span className="tabular" data-testid="scrollback-label">
@@ -5233,25 +6805,25 @@ function ScrollbackStrip({
               // takes the keyboard, and hiding the one mark that says so left the mode's
               // most consequential field — every unmodified key belongs to it while it
               // is up — with nothing at all to distinguish it from the label beside it.
-              // The ring it now takes is `--tervin-well-accent`, from the `.well-strip`
-              // rule in `base.css`, because it is read against the well.
+              // The ring it now takes is `--primary`, from the `.well-strip` rule in
+              // `tervin/app.css`, because it is read against the well.
               border: "none",
               background: "transparent",
               // The one thing that has to be said about the box rather than the ink.
-              // `input` in `base.css` is padded `10px 12px` for a form field, which in
+              // `input` in `tervin/app.css` is padded `10px 12px` for a form field, which in
               // this bar is 35px of control in a 22px line — the strip had no height of
               // its own, so opening the field grew it to 41px and the comment above
               // about "a 22px bar" was describing a bar that only existed while nobody
               // was searching. `.well-mark` pins the height now, so the padding goes.
               padding: 0,
               // What is being typed, so the well's text colour rather than the strip's
-              // secondary one — and the well's rather than the chrome's, because this
+              // secondary one — and the well's rather than the page's, because this
               // field is drawn on the well.
-              color: "var(--tervin-well-ink)",
+              color: "var(--terminal-foreground)",
               // The face comes down from `.well-mark` through `font: inherit`; only the
-              // size is set here, because the element rule pins that at `--text-control`
+              // size is set here, because the element rule pins that at 12.5px
               // and a field in this bar is the same 11.5px as the label beside it.
-              fontSize: "var(--text-meta)",
+              fontSize: "11.5px",
             }}
           />
           {view.missed !== null && (
@@ -5315,7 +6887,7 @@ function ScrollbackStrip({
  * a claim about the foreground process — which nothing here makes.
  *
  * Stacked with the existing arithmetic rather than a nested column: both bars are
- * `--h-22`, so the upper one sits exactly one rung above the lower, which is the same sum
+ * 28px, so the upper one sits exactly one bar above the lower, which is the same sum
  * the two top-edge marks make. A column would have been one absolute box whose height is
  * the sum of two rungs, which is the same number written twice.
  */
@@ -5331,18 +6903,18 @@ function AltScreenStrip({ command }: { command: string | null }) {
           // One rung up, over the escape row below it.
           bottom: BROADCAST_STRIP_H,
           zIndex: 6,
-          gap: "var(--sp-3)",
-          padding: "0 var(--sp-3)",
+          gap: "8px",
+          padding: "0 8px",
           // The accent, filled rather than outlined: this is the one moment the pane
           // stops doing something it does the rest of the time, and a hairline would put
           // it at the same weight as the bars that report where the scroll is.
           //
-          // Ink out of the well and not out of the chrome, for the reason every mark in
-          // here takes the well's material: under Paper the chrome's ink is near-black
+          // Ink out of the well and not out of the page, for the reason every mark in
+          // here takes the well's material: in the light theme the page's ink is near-black
           // and this bar is drawn on a near-black rectangle.
-          background: "var(--tervin-well-accent)",
-          color: "var(--tervin-well)",
-          borderTop: "1px solid var(--tervin-well-accent)",
+          background: "var(--primary)",
+          color: "var(--terminal)",
+          borderTop: "1px solid var(--primary)",
         }}
         // A state that arrives on its own, so it is announced — but politely, and once.
         // A program claiming the grid is not an error and does not interrupt.
@@ -5365,8 +6937,8 @@ function AltScreenStrip({ command }: { command: string | null }) {
           right: 0,
           bottom: 0,
           zIndex: 6,
-          padding: "0 var(--sp-3)",
-          borderTop: "1px solid var(--tervin-well-hairline)",
+          padding: "0 8px",
+          borderTop: "1px solid var(--terminal-border)",
         }}
         aria-hidden="true"
       >
@@ -5399,11 +6971,11 @@ function BehindStrip({ behind, onJump }: { behind: number; onJump: () => void })
         right: 0,
         bottom: 0,
         zIndex: 6,
-        gap: "var(--sp-3)",
-        padding: "var(--sp-2) var(--sp-3)",
+        gap: "8px",
+        padding: "6px 8px",
         alignItems: "center",
         justifyContent: "flex-end",
-        borderTop: "1px solid var(--tervin-well-hairline)",
+        borderTop: "1px solid var(--terminal-border)",
       }}
     >
       <span className="meta tabular" data-testid="scroll-behind">
@@ -5437,7 +7009,8 @@ function ConnectionStrip({
 }: {
   connecting: boolean;
   exitCode: number | null;
-  command: string;
+  /** What Reconnect would run, or null where this window no longer has it. */
+  command: string | null;
   onReconnect: () => void;
 }) {
   return (
@@ -5446,9 +7019,9 @@ function ConnectionStrip({
       // Along the bottom, over the output rather than pushing it: the terminal's row
       // count is what the shell was told, and taking a row away would reflow it.
       //
-      // A well strip and not a chrome panel, even though the session behind it has
+      // A well strip and not a page panel, even though the session behind it has
       // ended: it is drawn inside the well's border, over whatever the last screen left
-      // there, and under Paper a chrome fill would put a light slab in the middle of the
+      // there, and in the light theme a page fill would put a light slab in the middle of the
       // dark rectangle. What ended is not a reason for the well to stop being the well.
       style={{
         position: "absolute",
@@ -5456,22 +7029,26 @@ function ConnectionStrip({
         right: 0,
         bottom: 0,
         zIndex: 6,
-        gap: "var(--sp-4)",
-        padding: "var(--sp-3) var(--sp-4)",
-        borderTop: "1px solid var(--tervin-well-hairline)",
+        gap: "10px",
+        padding: "8px 10px",
+        borderTop: "1px solid var(--terminal-border)",
       }}
       role="status"
     >
       <span className={connecting ? "dot" : "dot dot-amber"} aria-hidden="true" />
-      <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-        <span style={{ fontSize: "var(--text-control)" }}>
+      <div className="col grow" style={{ gap: "2px", minWidth: 0 }}>
+        <span style={{ fontSize: "12.5px" }}>
           {connecting ? "Connecting" : "Disconnected"}
         </span>
         <span className="meta" style={{ textWrap: "pretty" }}>
-          {connecting ? connectingDetail(command) : disconnectedDetail(command, exitCode)}
+          {command === null
+            ? COMMAND_GONE
+            : connecting
+              ? connectingDetail(command)
+              : disconnectedDetail(command, exitCode)}
         </span>
       </div>
-      {!connecting && (
+      {!connecting && command !== null && (
         <button className="btn" onClick={onReconnect}>
           Reconnect
         </button>
@@ -5522,15 +7099,15 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
         right: 0,
         bottom: 0,
         zIndex: 6,
-        gap: "var(--sp-4)",
-        padding: "var(--sp-3) var(--sp-4)",
-        borderTop: "1px solid var(--tervin-well-hairline)",
+        gap: "10px",
+        padding: "8px 10px",
+        borderTop: "1px solid var(--terminal-border)",
       }}
       role="status"
     >
       <span className="dot dot-amber" aria-hidden="true" />
-      <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-        <span style={{ fontSize: "var(--text-control)" }}>Control mode ended</span>
+      <div className="col grow" style={{ gap: "2px", minWidth: 0 }}>
+        <span style={{ fontSize: "12.5px" }}>Control mode ended</span>
         <span className="meta" style={{ textWrap: "pretty" }}>
           {`${reason} Nothing above is updating. The session and everything in it keeps ` +
             "running under tmux, so nothing is reported as exited; attach again from " +
@@ -5547,11 +7124,17 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
 function SupervisorLostStrip({
   reason,
   connecting,
+  hostCommand,
   onReattach,
   onNewSession,
 }: {
   reason: string;
   connecting: boolean;
+  /**
+   * What New session would run on a pane that reached another host, null where this window no
+   * longer has it, and absent on a local pane, whose new session is a shell.
+   */
+  hostCommand?: string | null;
   onReattach: () => void;
   onNewSession: () => void;
 }) {
@@ -5568,15 +7151,15 @@ function SupervisorLostStrip({
         right: 0,
         bottom: 0,
         zIndex: 6,
-        gap: "var(--sp-4)",
-        padding: "var(--sp-3) var(--sp-4)",
-        borderTop: "1px solid var(--tervin-well-hairline)",
+        gap: "10px",
+        padding: "8px 10px",
+        borderTop: "1px solid var(--terminal-border)",
       }}
       role="status"
     >
       <span className={connecting ? "dot" : "dot dot-amber"} aria-hidden="true" />
-      <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-        <span style={{ fontSize: "var(--text-control)" }}>
+      <div className="col grow" style={{ gap: "2px", minWidth: 0 }}>
+        <span style={{ fontSize: "12.5px" }}>
           {connecting ? "Starting a new session" : "Supervisor unreachable"}
         </span>
         <span className="meta" style={{ textWrap: "pretty" }}>
@@ -5585,8 +7168,12 @@ function SupervisorLostStrip({
               "this window cannot see it."
             : `${reason} Nothing above is updating. The session may still be running where ` +
               "this window cannot see it, so nothing is reported as exited. Reattach asks a " +
-              "supervisor for it; New session starts a fresh shell, leaving whatever was " +
-              "running where it is."}
+              "supervisor for it" +
+              (hostCommand === null
+                ? `. ${COMMAND_GONE}`
+                : `; New session ${
+                    hostCommand === undefined ? "starts a fresh shell" : `runs ${hostCommand}`
+                  }, leaving whatever was running where it is.`)}
         </span>
       </div>
       {/* Withdrawn rather than disabled while a spawn is in flight. A greyed button with
@@ -5597,14 +7184,21 @@ function SupervisorLostStrip({
           <button className="btn" onClick={onReattach}>
             Reattach
           </button>
-          <button className="btn" onClick={onNewSession}>
-            New session
-          </button>
+          {hostCommand !== null && (
+            <button className="btn" onClick={onNewSession}>
+              New session
+            </button>
+          )}
         </>
       )}
     </div>
   );
 }
+
+/** Said in place of Reconnect, on a remote pane with nothing left that reaches its host. */
+const COMMAND_GONE =
+  "Tervin no longer has the command that reached the host, so it cannot reconnect. Open the " +
+  "host again from Connections.";
 
 /**
  * What ended, and what Reconnect would actually do.
@@ -5612,34 +7206,39 @@ function SupervisorLostStrip({
  * The second sentence is the honest half and it is worded to be unmistakable: the
  * command runs again, which starts a *new* session. Nothing is restored, resumed or
  * recovered — those words are all wrong here and one of them would be believed.
- *
- * `ssh` gets a sentence of its own because it is the case where "a new shell" is
- * exactly true and worth saying; a serial device gets one that claims only what
- * reopening it does, since what answers on the other end is the device's business.
  */
 function disconnectedDetail(command: string, exitCode: number | null): string {
   const ended =
     exitCode === null
       ? `${command} ended.`
       : `${command} exited with status ${exitCode}.`;
-  return `${ended} Reconnect runs it again: ${newSessionClause(command)}`;
+  return `${ended} Reconnect runs it again: ${NEW_SESSION}`;
 }
 
 function connectingDetail(command: string): string {
-  return `Running ${command} again: ${newSessionClause(command)}`;
+  return `Running ${command} again: ${NEW_SESSION}`;
 }
 
-/** What running the command a second time gets you — and what it does not. */
-function newSessionClause(command: string): string {
-  // Matched on the program rather than the whole line, so `/usr/bin/ssh` is the same
-  // case as `ssh`. Anything else gets the sentence that claims only what reopening it
-  // does: what answers on the far side of a serial device is the device's business.
-  return /(^|\/)ssh$/.test(command.split(" ")[0] ?? "")
-    ? "a new shell on the host, below the output above. The previous shell and anything " +
-        "running in it have ended, and nothing above is restored."
-    : "a new session, below the output above. The previous one has ended, and nothing " +
-        "above is restored.";
-}
+/**
+ * What running `ssh` a second time gets you, and what it does not. The end of the connection
+ * was seen; what became of the shell on the host was not (#488).
+ */
+const NEW_SESSION =
+  "a new shell on the host, below the output above. The connection to the previous one has " +
+  "ended, and nothing above is restored.";
+
+/**
+ * What the pane's menu offers to do to the layout, each through `runAction` and under the
+ * keymap's own label. Only where a Terminal surface handed down its chrome: the quick
+ * window's pane has no tab to split, zoom, move or close in.
+ */
+const PANE_MENU_ACTIONS = [
+  "pane.split.right",
+  "pane.split.down",
+  "pane.zoom",
+  "pane.detach",
+  "pane.close",
+];
 
 function ContextMenu({
   state,
@@ -5653,6 +7252,8 @@ function ContextMenu({
   onClose: () => void;
 }) {
   const s = useWorkspace();
+  const chrome = useContext(PaneChromeContext);
+  const keymap = useKeymap();
   const items: {
     label: string;
     run: () => void;
@@ -5674,10 +7275,13 @@ function ContextMenu({
     {
       label: "Copy",
       disabled: !state.selection,
-      // The one reason it is ever dim, and it is not obvious from the menu: the
-      // right-click that opened this did not clear the selection, so a reader who has
-      // nothing selected sees a dim Copy and no account of what would make it live.
-      note: !state.selection ? "nothing selected" : undefined,
+      // Why it is dim, and it is never obvious from the menu: the right-click that opened
+      // this did not clear the selection, so a reader who has nothing selected sees a dim
+      // Copy and no account of what would make it live. `absent` is the second reason and
+      // arrived with form B: the press landed on a card with no rows drawn under it, and
+      // saying "nothing selected" there would send the reader looking for a selection they
+      // cannot make.
+      note: !state.selection ? (state.absent ?? "nothing selected") : undefined,
       chord: formatChord("mod+c"),
       run: () => {
         noteClipboardText(state.selection);
@@ -5707,7 +7311,16 @@ function ContextMenu({
         });
       },
     },
-    { label: "Select all", chord: formatChord("mod+a"), run: () => selectAllInPane(paneId) },
+    {
+      label: "Select all",
+      chord: formatChord("mod+a"),
+      disabled: state.absent !== null,
+      note: state.absent ?? undefined,
+      // All of what was pressed on, which under form B is one finished Block rather than
+      // the whole session when the press landed in a card. Selecting the live buffer from
+      // a card's menu would be a different pane's worth of text than the one pointed at.
+      run: () => selectAllUnder(paneId, state.blockId),
+    },
   ];
 
   // Only when the pointer landed on a recognised kind. A "Select word" here would name
@@ -5716,7 +7329,9 @@ function ContextMenu({
   if (state.span?.expansion.kind) {
     items.push({
       label: `Select ${KIND_NOUNS[state.span.expansion.kind]}`,
-      run: () => selectSpan(paneId, state.span!),
+      // Back onto the terminal the span was taken from. The span's row is that buffer's
+      // coordinate and means something else entirely in any other one.
+      run: () => selectSpan(terminalIn(paneId, state.blockId), state.span!),
     });
   }
 
@@ -5764,6 +7379,28 @@ function ContextMenu({
     { label: "Clear terminal", run: () => clearPane(paneId) },
   );
 
+  if (chrome) {
+    for (const id of PANE_MENU_ACTIONS) {
+      items.push({
+        label: DEFAULT_BINDINGS.find((b) => b.id === id)!.label,
+        // The chord in force, read here because these rows are in the keymap, unlike Copy
+        // and Paste above. Unbound, the row carries no key cap rather than a stale one.
+        chord: keymap.keysFor(id) ?? undefined,
+        run: () => void chrome.act(paneId, id),
+      });
+    }
+    // The keyboard and pointer twin of dropping this pane on a tab in the strip (spec 051,
+    // US5 AS4 and US6): one row per other tab, under the name the strip shows it by.
+    const home = s.tabs.find((tab) => tab.root && listPanes(tab.root).includes(paneId));
+    for (const tab of s.tabs) {
+      if (tab.id === home?.id || !tab.root) continue;
+      items.push({
+        label: `Move pane to tab: ${tabDisplayTitle(tab, s.panes)}`,
+        run: () => s.movePaneToTab(paneId, tab.id),
+      });
+    }
+  }
+
   return (
     <div
       className="overlay-surface"
@@ -5775,7 +7412,7 @@ function ContextMenu({
         left: Math.min(state.x, window.innerWidth - 240),
         top: Math.min(state.y, window.innerHeight - items.length * 26 - 16),
         minWidth: 220,
-        padding: "var(--sp-1) 0",
+        padding: "4px 0",
         zIndex: 300,
       }}
     >
@@ -5791,14 +7428,12 @@ function ContextMenu({
           className="row truncate"
           style={{
             width: "100%",
-            // The shell rung, read rather than written: a menu item is a control and
-            // spec 20.9 pins the set it may be one of. `design/components.test.ts`
-            // fails on a literal in this range.
-            height: "var(--h-26)",
-            padding: "0 var(--sp-6)",
-            gap: "var(--sp-2)",
-            fontSize: "var(--text-control)",
-            color: item.disabled ? "var(--tervin-dim)" : "var(--tervin-ink)",
+            // The default control height: a menu item is a control.
+            height: "32px",
+            padding: "0 13px",
+            gap: "6px",
+            fontSize: "12.5px",
+            color: item.disabled ? "var(--muted-foreground)" : "var(--foreground)",
             textAlign: "left",
           }}
         >
@@ -5852,7 +7487,7 @@ function PasteConfirmDialog({
       aria-modal="true"
       aria-label="Confirm paste"
       onClick={onCancel}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-9)" }}
+      style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
       <div
         className="overlay-surface col"
@@ -5862,26 +7497,26 @@ function PasteConfirmDialog({
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderBottom: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderBottom: "1px solid var(--border)",
           }}
         >
           <span className="dot dot-amber" aria-hidden="true" />
           <strong className="title">Paste {paste.lines} lines?</strong>
         </div>
 
-        <div style={{ padding: "var(--sp-7)", overflow: "auto" }}>
+        <div style={{ padding: "16px", overflow: "auto" }}>
           <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
             {paste.reason}
           </p>
           <pre
             className="mono selectable"
             style={{
-              margin: "var(--sp-5) 0 0",
-              padding: "var(--sp-4)",
-              background: "var(--tervin-bg)",
-              border: "1px solid var(--tervin-line)",
-              borderRadius: "var(--radius-control)",
+              margin: "12px 0 0",
+              padding: "10px",
+              background: "var(--background)",
+              border: "1px solid var(--border)",
+              borderRadius: "8px",
               maxHeight: 260,
               overflow: "auto",
               fontSize: "var(--font-mono-size)",
@@ -5896,8 +7531,8 @@ function PasteConfirmDialog({
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderTop: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderTop: "1px solid var(--border)",
           }}
         >
           <span className="meta grow">
@@ -5938,7 +7573,7 @@ function OpenConfirmDialog({
       aria-modal="true"
       aria-label="Confirm opening a path outside the project"
       onClick={onCancel}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-9)" }}
+      style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
       <div
         className="overlay-surface col"
@@ -5948,26 +7583,26 @@ function OpenConfirmDialog({
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderBottom: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderBottom: "1px solid var(--border)",
           }}
         >
           <span className="dot dot-amber" aria-hidden="true" />
           <strong className="title">Open a path outside the project?</strong>
         </div>
 
-        <div style={{ padding: "var(--sp-7)", overflow: "auto" }}>
+        <div style={{ padding: "16px", overflow: "auto" }}>
           <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
             {request.reason}
           </p>
           <pre
             className="mono selectable"
             style={{
-              margin: "var(--sp-5) 0 0",
-              padding: "var(--sp-4)",
-              background: "var(--tervin-bg)",
-              border: "1px solid var(--tervin-line)",
-              borderRadius: "var(--radius-control)",
+              margin: "12px 0 0",
+              padding: "10px",
+              background: "var(--background)",
+              border: "1px solid var(--border)",
+              borderRadius: "8px",
               fontSize: "var(--font-mono-size)",
               whiteSpace: "pre-wrap",
               wordBreak: "break-all",
@@ -5980,8 +7615,8 @@ function OpenConfirmDialog({
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderTop: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderTop: "1px solid var(--border)",
           }}
         >
           <span className="meta grow">Opens with your default application for this file.</span>
@@ -6095,23 +7730,13 @@ async function openThroughHost(
 function applyAppearance(
   term: Terminal,
   a: Appearance,
-  pane: { paletteId: string; chromeId: string; fontFamily: string; fontSize: number },
+  pane: { paletteId: string; fontFamily: string; fontSize: number },
 ): void {
-  // The palette, the chrome and the font travel separately from the record they usually
-  // come out of, because they do not always come out of it: sync decides the chrome from
-  // the observed system, and a terminal profile can override the palette or the font on
-  // one pane. Only the caller inside React can see all of that, so it resolves and this
-  // applies.
-  //
-  // Which well, though, is the terminal's to say and not the caller's: switching chrome
-  // while `vim` is up must not put the shell's well under it, and nothing in the
-  // appearance record knows the buffer type. Reading it off `term` is what keeps the two
-  // paths — this one and `onBufferChange` — from being two answers.
-  term.options.theme = toXtermTheme(
-    findPalette(pane.paletteId),
-    findChrome(pane.chromeId),
-    term.buffer.active.type,
-  );
+  // The palette and the font travel separately from the record they usually come out of,
+  // because a terminal profile can override either on one pane. Only the caller inside
+  // React can see that, so it resolves and this applies. The background is the theme's
+  // `--terminal`, which `toXtermTheme` reads off the root when it is called.
+  term.options.theme = toXtermTheme(findPalette(pane.paletteId));
   term.options.fontFamily = pane.fontFamily;
   term.options.fontSize = pane.fontSize;
   term.options.lineHeight = a.lineHeight;

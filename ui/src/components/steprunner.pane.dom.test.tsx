@@ -16,10 +16,9 @@
  * — the product's own wiring, not a rebuild of it — and asserts on the id the bytes went
  * to and the id the run listened for. Everything is real except the Tauri boundary.
  *
- * The second thing only a mounted pane can answer is whether a step of several lines may
- * be submitted at all. That turns on `term.modes.bracketedPasteMode`, which is xterm's own
- * reading of the `CSI ? 2004 h` a program wrote — so the mode is turned on here the only
- * way it is ever turned on, by feeding those bytes through the PTY callback.
+ * The second is that xterm's own reading of a program's `CSI ? 2004 h` does not make a step
+ * of several lines submittable (#223), so the mode is turned on here the only way it is
+ * ever turned on, by feeding those bytes through the PTY callback.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -234,22 +233,12 @@ describe("a step run against a mounted pane", () => {
     expect(await handle.outcome).toEqual({ kind: "cancelled", at: 1 });
   });
 
-  it("a_multi_line_step_is_framed_only_when_the_program_asked_for_framing", async () => {
+  it("a_multi_line_step_is_refused_whatever_xterms_paste_mode_reports", async () => {
     await openPane();
 
-    // The mode is off: nothing has written `CSI ? 2004 h`, which is the state a pane is
-    // in until a program says otherwise. A two-line step written here would be two
-    // Returns, so the sequence is refused with nothing submitted.
-    const refused = startStepRun(
-      { name: "Delete branch", paneId: PANE, cwd: "/fixture", steps: [{ name: null, command: TWO_LINES }] },
-      livePorts(stepPaneAccess),
-    );
-    expect((await refused.outcome).kind).toBe("refused");
-    expect(written).toEqual([]);
-
-    // Now the program turns it on, through the PTY callback — the only route these bytes
-    // ever take. The trailing text is what says xterm's parser has consumed the sequence
-    // in front of it; its write queue is asynchronous.
+    // The program turns the mode on through the PTY callback, the only route these bytes
+    // ever take, and nothing turns it off: round 4's nested zsh killed with SIGKILL (#223).
+    // The trailing text says xterm's parser has consumed the sequence in front of it.
     feed!(new TextEncoder().encode(ENABLE_BRACKETED));
     await waitFor(() => expect(serialisePane(PANE)).toContain("BRACKETED-ON"));
 
@@ -257,14 +246,8 @@ describe("a step run against a mounted pane", () => {
       { name: "Delete branch", paneId: PANE, cwd: "/fixture", steps: [{ name: null, command: TWO_LINES }] },
       livePorts(stepPaneAccess),
     );
-    await settle();
 
-    // One write, to the backend's id, with both lines inside one pair of markers.
-    expect(written).toEqual([
-      { paneId: BACKEND_PANE, text: `\x1b[200~${TWO_LINES}\x1b[201~\r` },
-    ]);
-
-    finishBlock(TWO_LINES, BACKEND_PANE);
-    expect(await handle.outcome).toEqual({ kind: "completed" });
+    expect((await handle.outcome).kind).toBe("refused");
+    expect(written).toEqual([]);
   });
 });

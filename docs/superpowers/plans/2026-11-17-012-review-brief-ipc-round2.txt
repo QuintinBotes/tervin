@@ -1,0 +1,162 @@
+You are reviewing, read-only, a set of amended changes to one IPC command surface in the
+repository in the current directory. Change no file. Tervin is a terminal workspace for the owner's
+own machine; its window is a React webview that reaches the Rust host only through the commands
+registered in crates/tervin-app/src/lib.rs (`generate_handler!`, :1140-). CLAUDE.md lists that
+command surface as one that needs a written plan and a review before code. This is round 2 of a
+design and correctness review before any code is written. Round 1 said NO-GO on all five parts; its
+record is specs/012-coordinator/reviews/ipc-review-round1.md. The owner and the coordinating
+session have agreed at most three rounds per surface, so say plainly what, if anything, still
+stands between each part and GO.
+
+Read, in order: CLAUDE.md; the round 1 record; specs/012-coordinator/plan.md, section "Round 1 of
+the three reviews, and what round 2 asks" (the owner's answers (a), (b), (d) and (e) and the
+coordinating session's rules 1, 6 and 7 govern here), section "Protected changes, exactly", part B,
+which is the amended design, and entries D9 to D13 under "Deferred"; specs/012-coordinator/spec.md,
+User Stories 1 to 4 and 6, FR-003, FR-004, FR-007, FR-009 and FR-011; and tasks T005, T006, T011,
+T012, T016, T021, T025, T026, T031, T033, T036 and T047 in specs/012-coordinator/tasks.md. Read the
+code at the head of branch wave-4-012-coordinator. No code has changed since round 1; only these
+documents have, and every code line round 1 cited still holds. Two neighbouring designs are
+separate reviews; take them as given: the board schema
+(docs/superpowers/plans/2026-11-17-012-review-brief-board-schema-round2.txt: `roles.tools` with
+`read` always held, and the `board_rules` table with its cascade and guard) and the approval path
+(docs/superpowers/plans/2026-11-17-012-review-brief-approvals-round2.txt: the arbiter's check before
+Rules, and no `--disallowed-tools`). Give a verdict for each part separately.
+
+Two rules every part keeps. A reshaped or new command lands in the same commit as its first
+`invoke()` caller in ui/src/lib/api.ts (ui/src/lib/ipc.registered.test.ts,
+exports.reachable.test.ts). And the host decides; the webview never names a project, an actor or a
+gate answer.
+
+PART B1. A proposed row carries its Role (T005, T006).
+
+Amended, plan.md part B1: `Store::file` (crates/tervin-work/src/store.rs:1393-) keeps its order,
+the replay resolved first under the write lock (:1410-1460) and returning the cards as they stand
+now, Roles unvalidated; only for a new filing, inside the same immediate transaction, each card's
+Role must be a row at this project's root or the empty root, otherwise nothing is filed and the
+error names the row. A legacy Role may be named and is not bound by filing. The digest stays titles
+and bodies. A replay that carried Roles says "Already filed; the Roles chosen on these rows were not
+applied. Change Roles on the Board." through `PlanGateResult.status`, with no shape change.
+
+Round 1's findings for B1: B1.1 (P2) the Role scope check must share the filing transaction; B1.2
+(P3) replay before Role validation, the replay's notice, a deleted Role and a legacy one.
+
+Questions for B1:
+1. For B1.1 and B1.2: CLOSED or OPEN, and for OPEN what is still missing.
+2. Is there any interleaving of two windows (`role_save`, `role_delete`, `plan_gate_approve`)
+   under which a first filing commits a Task whose Role, at that commit, is neither this project's
+   nor at the empty root?
+3. Is the replay notice true in every replay, including one whose cards' Roles were changed on the
+   Board after the first filing?
+
+PART B2. The pattern on the launch preview (T011, T012, T047).
+
+Amended, plan.md part B2: `kind` is one of `single`, `plan`, `maker_checker`, `handoff`. No
+`fan_out` and no sibling count (D11): the built coordinator is narrowed by T047. One
+target-selection contract, `coordinator::handoff_target`, the first readable rule naming a Role in
+the project, read by both the preview and B4's proposal; later rules are named in `warnings` as not
+followed (D13). The sentence describes the target's Role ("whose Role holds no edit"), not an
+outcome. T012 lands after `roles.tools` exists, so no provisional wording is needed; the handoff
+suffix changes once T026 proposes. Reads: what `preview_launch` already reads and one
+`plan_approvals` read.
+
+Round 1's findings for B2: B2.1 (P2) sharing a plan does not establish independence; B2.2 (P3) the
+sentence before tool sets exist; B2.3 (P3) the sibling count's semantics.
+
+Questions for B2:
+1. For each of B2.1 to B2.3: CLOSED or OPEN, and for OPEN what is still missing.
+2. With `fan_out` gone, does any sentence the preview, the coordinator or the documents produce
+   still call Tasks independent or a merge set? Is `single` a true description of a Task filed with
+   siblings by one plan?
+3. Does the one contract give the preview and the card the same target in every state, including
+   a rule naming a Role deleted, renamed or bound to another project after the launch?
+4. Is "whose Role holds no edit" true at preview time on every runtime path, given that how a host
+   holds a Role is B3's line and not this sentence's?
+
+PART B3. The tool line on the launch preview (T021).
+
+Amended, plan.md part B3: `LaunchPreview.tools: { kinds, removed, enforcement, conflicts }`. `kinds`
+is the Role's set, the one the arbiter's snapshot installs; `removed` is the kinds the Role lacks.
+No Rules deny rule is read as removing a kind (D12). `enforcement` leads with the runtime's own
+declared `Capabilities.native_permission_bridge`, level and note verbatim, then one fixed clause per
+runtime path from the table in plan.md: Claude Code, Codex's app-server, `codex exec`, ACP.
+`conflicts` names a Claude profile's `--allowed-tools` naming a tool of a kind outside the set.
+
+Round 1's findings for B3: B3.1 (P3) "covers a whole kind" has no sound definition; B3.2 (P2) the
+enforcement sentences claimed more than the capabilities declare.
+
+Questions for B3:
+1. For B3.1 and B3.2: CLOSED or OPEN, and for OPEN what is still missing.
+2. Does any clause in the table claim more than the code holds today, or than the approvals design
+   will hold? Check each against the routes that reach the arbiter (crates/agent-runtime/src/acp/
+   mod.rs:1741-1790, :2081-2110, :2230; codex/app_server.rs:1004-1036, :1117-1125;
+   claude/hooks.rs:498-514).
+3. Is the declared `native_permission_bridge` the right reading at preview time, before any session
+   exists, for each runtime, and is each note fit to stand beside a Role's tool line without
+   contradicting the clause after it?
+
+PART B4. A handoff proposal on the Task listing (T025, T026, T047).
+
+Amended, plan.md part B4: `TaskCard.handoff: { toRole, because, evidence } | null`, `evidence` a
+Block (`blockId`, `at`) or an event (`eventId`, `eventKind`, `at`). Target from
+`coordinator::handoff_target`. For "when tests pass" the newest test evidence on the maker's Thread
+decides, a Block with a `TestSummary` or a `test.completed`, whichever is later; it qualifies only
+as a Block that exited 0 with `passed > 0` and `failed == 0`, or a `test.completed` with outcome
+`passed`, `passed > 0` and `failed == 0`; a `test.completed` naming a Block of the Thread is that
+Block's run and the Block decides; a newer run that failed, errored or ran nothing means no
+proposal. For "when the Thread ends", `thread.completed`. `because` is history with its time. Reads
+stay in `task_list`: Roles once, at most two newest-first reads per applicable Task on the existing
+Thread indexes. Proposal only, and until spec 028's `handoff.sent` a handoff sent from the Thread
+panel does not clear it.
+
+Round 1's findings for B4: B4.1 (P2) a run of zero tests satisfies "tests pass"; B4.2 (P2) B4's rule
+selection can contradict B2's; B4.3 (P3) the reads `task_list` takes on; B4.4 (P3) old evidence needs
+historical wording and supersession; B4.5 (P3) evidence without a Block, and the proposal-only
+limit said.
+
+Questions for B4:
+1. For each of B4.1 to B4.5: CLOSED or OPEN, and for OPEN what is still missing.
+2. Is "the newest test evidence decides" well defined for every pair of a Block and a
+   `test.completed` on one Thread: one naming the other, two runs at the same instant, an event with
+   no Block, a Block still running?
+3. Are the reads bounded for a Thread with many Blocks and no test summary among them, and on a
+   board with many live Tasks?
+4. Is the proposal that stays after a handoff sent from the Thread panel an honest line, given what
+   it says and what a person can then press?
+
+PART B5. Role tools and board rules in Settings (T016's IPC half, T031, T033).
+
+Amended, plan.md part B5: `RoleDraft.tools` and `RoleView.tools`, `role_save` refusing a word
+outside the six and a set without `read`. Two new commands, `board_rule_save` and
+`board_rule_list`, landing in one commit with the Settings rows that call them, since their
+wrappers need a caller outside api.ts. The draft is `{ id?, whenStatus, moveTo, enabled,
+seenTrippedAt? }`; the host takes the project from `AppState` and owns `project_root`, the times,
+`tripped_at`, `sub` and the actor of every rule move; an ordinary save keeps a tripped rule off, and
+turning it on needs `seenTrippedAt` equal to the stored trip. Which changes fire a rule is board
+schema part A2, item 3: a person's move, a Spec approval's promotion, a verdict's move and a
+retained Send back, not a launch or a creation. A rule's only effect is a board move, in a crate
+that depends on no crate that can start an agent; T031's test on a real board file holds it, and a
+source scan over `board_rules.rs` and the drain is supplementary.
+
+Round 1's findings for B5: B5.1 (P3) a name scan is not a guarantee that rules cannot launch; B5.2
+(P3) all committed transitions should fire, with launch timing, same-status no-ops and
+pending-verdict refusals specified; B5.3 (P3) a draft distinct from the row, host-owned fields and an
+explicit re-arm.
+
+Questions for B5:
+1. For each of B5.1 to B5.3: CLOSED or OPEN. A finding is CLOSED if the narrowed design does not
+   build what it was about and nothing kept claims it, or if the kept design meets it.
+2. Can any field of the draft, or any argument of either command, reach a column or a value the
+   host is said to own?
+3. Is the crate boundary with the cascade test a sound guarantee that no board rule launches,
+   requests or answers a gate, records a verdict or merges? Name a path if one exists.
+4. Is the list of changes that fire a rule complete: does any other store function write a Task's
+   status (an archive, a claim, a release, a reconcile) and should it fire or not?
+5. T032 builds the table and the cascade before T033 lands the commands and their surface, so for a
+   time no person can create a rule. Is anything said or drawn in that time that is not true?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a command and
+its arguments, a board and workspace state, a sequence of presses or windows, with what the code
+under the amended design then does. Anything without a concrete input is a P3. Give file:line for
+each. Answer CLOSED or OPEN for every round 1 finding. End with GO or NO-GO for starting code,
+separately for B1, B2, B3, B4 and B5, and for each NO-GO exactly what must still change in the
+design.

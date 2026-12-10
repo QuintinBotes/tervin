@@ -57,10 +57,10 @@ describe("Something that is not there", () => {
     // establish. `Located::NotInstalled` answers "`{binary}` is not an executable file."
     // for a name containing a slash (crates/tervin-core/src/binaries.rs), and the panel
     // prints discovery's own note rather than a flat claim of its own
-    // (`AddAcpAgent`, ui/src/components/SettingsPanel.tsx). That changed in 2011b33,
+    // (`AddAcpAgent`, ui/src/surfaces/settings/agents.tsx). That changed in 2011b33,
     // which fixed a released Tervin calling a user's install missing; this line was
     // written before it (1f19ccd) and had been asking for the sentence the fix removed.
-    // `ui/src/components/settings.addacp.dom.test.tsx` asserts the *absence* of "not
+    // `ui/src/surfaces/settings/settings.addacp.dom.test.tsx` asserts the *absence* of "not
     // found on PATH" here, so the two suites were requiring opposite things.
     expect(added).toContain("is not an executable file");
 

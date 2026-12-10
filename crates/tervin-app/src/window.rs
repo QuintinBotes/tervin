@@ -69,11 +69,21 @@ pub enum CloseIntent {
     HideToBackground,
     /// Let the window close, and let the consequences of that follow.
     LetItClose,
+    /// Hide this window and nothing else: the workspace's session is not involved.
+    HideOnly,
 }
+
+/// The label of the quick terminal's window, which `crate::quick` builds on first use.
+pub const QUICK_WINDOW: &str = "quick";
 
 /// Whether closing `label` should put Tervin away or take it apart.
 ///
-/// Three conditions, and each one is a different mistake if it is dropped.
+/// Decided on the label alone, and what is missing from the signature is the point. It
+/// used to take a count of the other windows open and let `main` close whenever there was
+/// one. The quick terminal made that count wrong: its window exists, hidden, for the rest
+/// of the run, so closing `main` destroyed it and the summon chord found nothing to bring
+/// back. A hidden window is not one the user can see, and nothing here can tell the two
+/// apart better than the label already does.
 ///
 /// **The platform**, because this is a convention rather than an improvement. On macOS
 /// an application without windows is an ordinary state and the Dock icon is how you get
@@ -83,23 +93,27 @@ pub enum CloseIntent {
 /// Neither of those platforms is claimed by this build, which is exactly why the arm has
 /// to be written rather than assumed: an untested platform should get the boring answer.
 ///
-/// **The window**, because a second window closing is not the application being put
-/// away. Tervin opens one today and this rule is what keeps that from being load-bearing.
-///
-/// **Whether anything else is still open**, because hiding the last window while another
-/// is on screen would leave Tervin looking half-gone — the user closed one window and a
-/// different one stayed, which is what they asked for.
-pub fn close_intent(platform: Platform, label: &str, other_windows_open: usize) -> CloseIntent {
-    if !matches!(platform, Platform::Macos) {
-        return CloseIntent::LetItClose;
+/// **The quick window is never closed while the app runs**, on any platform, because its
+/// one pane is a shell somebody left running in it. It has no close button; ⌘W reaches it
+/// through the application menu, and that is a request to put it away.
+pub fn close_intent(platform: Platform, label: &str) -> CloseIntent {
+    if label == QUICK_WINDOW {
+        return CloseIntent::HideOnly;
     }
-    if label != MAIN_WINDOW {
-        return CloseIntent::LetItClose;
-    }
-    if other_windows_open > 0 {
+    if !matches!(platform, Platform::Macos) || label != MAIN_WINDOW {
         return CloseIntent::LetItClose;
     }
     CloseIntent::HideToBackground
+}
+
+/// Whether the person was in front of Tervin: any of its windows had focus.
+///
+/// Any, not `main`: a command watched to its end in the quick terminal was watched, and a
+/// banner about it would be telling somebody what they just saw. One answer per window; a
+/// window that cannot answer counts as focused, which is the direction
+/// that stays quiet, for the reason `commands::notify_long_command` gives.
+pub fn in_front(answers: impl IntoIterator<Item = Option<bool>>) -> bool {
+    answers.into_iter().any(|focused| focused.unwrap_or(true))
 }
 
 /// Put the window away, having first told the workspace it is about to happen.
@@ -124,15 +138,24 @@ pub fn hide(app: &AppHandle) {
 
 /// Answer the Dock icon.
 ///
-/// `has_visible_windows` is `NSApplication`'s own reading, and the early return is what
-/// keeps this from stealing focus: clicking the Dock tile of an application already in
-/// front of you is not a request to raise anything, and macOS sends the event either
-/// way.
+/// `has_visible_windows` is `NSApplication`'s own reading, and doing nothing while `main` is
+/// on screen is what keeps this from stealing focus: clicking the Dock tile of an
+/// application already in front of you is not a request to raise anything, and macOS sends
+/// the event either way.
 pub fn reopened(app: &AppHandle, has_visible_windows: bool) {
-    if has_visible_windows {
-        return;
+    let main_visible = app
+        .get_webview_window(MAIN_WINDOW)
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(false);
+    if reopen_raises_main(has_visible_windows, main_visible) {
+        crate::hotkey::summon(app);
     }
-    crate::hotkey::summon(app);
+}
+
+/// Whether a Dock click brings `main` back: unless `main` itself is on screen. macOS's own
+/// flag counts the quick terminal, so on its own it kept a hidden `main` hidden.
+fn reopen_raises_main(has_visible_windows: bool, main_visible: bool) -> bool {
+    !(has_visible_windows && main_visible)
 }
 
 /// Whether the webview may go to `url`, or must stay where it is.
@@ -197,7 +220,7 @@ pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("tauri.conf.json declares no `{MAIN_WINDOW}` window"))?;
 
-    tauri::WebviewWindowBuilder::from_config(app, &config)?
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?
         .on_navigation(|url| {
             let allowed = navigation_allowed(url);
             if !allowed {
@@ -209,7 +232,56 @@ pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
             allowed
         })
         .build()?;
+    #[cfg(all(target_os = "macos", any(feature = "e2e", feature = "e2e-live")))]
+    keep_drawing_while_hidden(&window)?;
+    #[cfg(not(all(target_os = "macos", any(feature = "e2e", feature = "e2e-live"))))]
+    let _ = window;
     Ok(())
+}
+
+/// E2E builds only: the page stays visible to WebKit while its window is covered or the
+/// session is locked (#387).
+///
+/// WebKit marks a page `hidden` once its window is occluded, and a hidden page runs no
+/// `requestAnimationFrame` callback, so every enter transition stays on its first frame: the
+/// palette sat at `opacity: 0` and a run with another app in front failed every scenario that
+/// opened it, saying nothing of why. Measured with the session locked on 2026-12-10: `hidden`
+/// and 0 frames a second without this, `visible` and 62 with it. Tauri's
+/// `backgroundThrottling: "disabled"` changed neither, and neither did the switch alone:
+/// setting it re-reads nothing, so the notification AppKit posts on every occlusion change
+/// is posted once more for WebKit to read the state again.
+///
+/// The switch is private WebKit API, which is why only the e2e build carries it; a WebKit
+/// without it is left as it was, and the run says so in its log.
+#[cfg(all(target_os = "macos", any(feature = "e2e", feature = "e2e-live")))]
+fn keep_drawing_while_hidden(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| {
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{class, msg_send, sel};
+        // SAFETY: `inner` is the window's live WKWebView, and this closure runs on the main
+        // thread, where AppKit and WebKit expect every message below.
+        unsafe {
+            let view = &*webview.inner().cast::<AnyObject>();
+            let known: bool = msg_send![
+                view,
+                respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)
+            ];
+            if !known {
+                tracing::warn!(
+                    "this WebKit has no occlusion switch; a covered e2e window stops drawing"
+                );
+                return;
+            }
+            let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: Bool::NO];
+            let ns_window: *mut AnyObject = msg_send![view, window];
+            if ns_window.is_null() {
+                return;
+            }
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let name = objc2_foundation::ns_string!("NSWindowDidChangeOcclusionStateNotification");
+            let _: () = msg_send![center, postNotificationName: name, object: ns_window];
+        }
+    })
 }
 
 #[cfg(test)]
@@ -269,7 +341,7 @@ mod tests {
     #[test]
     fn closing_the_only_window_on_macos_puts_tervin_away_rather_than_ending_it() {
         assert_eq!(
-            close_intent(Platform::Macos, MAIN_WINDOW, 0),
+            close_intent(Platform::Macos, MAIN_WINDOW),
             CloseIntent::HideToBackground
         );
     }
@@ -280,7 +352,7 @@ mod tests {
         // Tervin's opinion — a process still running with no window and no Dock tile is
         // one the user cannot find.
         assert_eq!(
-            close_intent(ELSEWHERE, MAIN_WINDOW, 0),
+            close_intent(ELSEWHERE, MAIN_WINDOW),
             CloseIntent::LetItClose
         );
     }
@@ -288,19 +360,60 @@ mod tests {
     #[test]
     fn a_window_that_is_not_the_workspace_closes_normally() {
         assert_eq!(
-            close_intent(Platform::Macos, "inspector", 0),
+            close_intent(Platform::Macos, "inspector"),
             CloseIntent::LetItClose
         );
     }
 
     #[test]
-    fn the_workspace_closes_normally_while_another_window_is_still_on_screen() {
-        // Otherwise closing one of two windows would hide it and leave the other up,
-        // which reads as Tervin half-quitting.
+    fn closing_main_with_a_hidden_quick_window_hides_main() {
+        // The quick window exists, hidden, from its first use to the end of the run. When
+        // this decision counted windows, that hidden one made closing `main` destroy it,
+        // and the summon chord then had nothing to bring back. The decision now has no
+        // count to be misled by; that the real close button then hides is unobserved.
         assert_eq!(
-            close_intent(Platform::Macos, MAIN_WINDOW, 1),
-            CloseIntent::LetItClose
+            close_intent(Platform::Macos, MAIN_WINDOW),
+            CloseIntent::HideToBackground
         );
+    }
+
+    #[test]
+    fn a_command_watched_to_the_end_in_the_quick_window_raises_no_banner() {
+        use crate::macos::notify::{should_notify_long_command, NotificationPrefs};
+        // Forty seconds, past the long-command threshold. `main` is behind another
+        // application and the quick terminal has the keyboard.
+        let watched = in_front([Some(false), Some(true)]);
+        assert!(!should_notify_long_command(
+            Some(40_000),
+            watched,
+            NotificationPrefs::default()
+        ));
+        // The control: nobody was looking at either window, and the banner is wanted.
+        let away = in_front([Some(false), Some(false)]);
+        assert!(should_notify_long_command(
+            Some(40_000),
+            away,
+            NotificationPrefs::default()
+        ));
+    }
+
+    #[test]
+    fn a_dock_click_with_only_the_quick_window_showing_brings_back_a_hidden_main() {
+        // macOS counts the quick window as a visible window, so reading only its flag left a
+        // hidden `main` hidden behind a Dock click while the quick terminal was down.
+        assert!(reopen_raises_main(true, false));
+        // Nothing on screen at all: the ordinary way back.
+        assert!(reopen_raises_main(false, false));
+        // `main` already on screen: a click on the tile of the application in front raises
+        // nothing, which is what keeps it from stealing focus.
+        assert!(!reopen_raises_main(true, true));
+    }
+
+    #[test]
+    fn closing_the_quick_window_hides_it_so_its_shell_keeps_running() {
+        for platform in [Platform::Macos, ELSEWHERE] {
+            assert_eq!(close_intent(platform, QUICK_WINDOW), CloseIntent::HideOnly);
+        }
     }
 
     #[test]

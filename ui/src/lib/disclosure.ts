@@ -26,12 +26,12 @@ export type DisclosureLevel = "guided" | "standard" | "expert";
 /**
  * The level a profile that has never chosen one is on.
  *
- * Standard rather than Guided, which is the opposite of what a first-run default
- * usually is. Guided now adds a sentence where the classifier has one, so the original
- * reason — a level nothing implemented — has gone; the decision has not, for a better
- * one. Guided changes what every Block row looks like, and a workspace that quietly
- * arrived that way would have someone hunting for the setting that did it. Onboarding
- * asks the question directly, so a user who wants Guided says so.
+ * Standard rather than Guided, which is the opposite of what a default usually is.
+ * Guided now adds a sentence where the classifier has one, so the original reason, a
+ * level nothing implemented, has gone; the decision has not, for a better one. Guided
+ * changes what every Block row looks like, and a workspace that quietly arrived that
+ * way would have someone hunting for the setting that did it. Nobody is asked, so the
+ * level nobody chose has to be the one that changes nothing.
  */
 export const DEFAULT_DISCLOSURE: DisclosureLevel = "standard";
 
@@ -41,7 +41,7 @@ export const DEFAULT_DISCLOSURE: DisclosureLevel = "standard";
  * Its own row rather than a field on the `appearance` record, for the reason
  * `customThemes` is kept out of it: that record is a set of scalars rewritten whole on
  * every font-size nudge, and the disclosure level moves on an entirely different
- * schedule — once during onboarding, and then rarely.
+ * schedule, set once in Settings and then rarely.
  */
 export const DISCLOSURE_KEY = "disclosureLevel";
 
@@ -91,16 +91,6 @@ export const DISCLOSURE_NOTES: Record<DisclosureLevel, string> = {
  * the constant that names it. It is flagged `UNSHORTENABLE` there for the reason above.
  */
 export const DISCLOSURE_READS_TODAY = t("disclosure.readsToday");
-
-/** The status rail's slot for a level: `Guided mode`. */
-export function disclosureRailLabel(level: DisclosureLevel): string {
-  return `${DISCLOSURE_NAMES[level]} mode`;
-}
-
-/** The rail slot's tooltip: what the level means, what it does today, where it moves. */
-export function disclosureRailTitle(level: DisclosureLevel): string {
-  return `${DISCLOSURE_NOTES[level]}\n\n${DISCLOSURE_READS_TODAY}\n\nChange it in Settings under Appearance.`;
-}
 
 /** A stored value read back: the level in force, and why it is not the stored one. */
 export interface ParsedDisclosure {

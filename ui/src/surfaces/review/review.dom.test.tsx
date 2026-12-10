@@ -1,0 +1,350 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Review as change sets: what one is, what Accept and Reject send, and what they say back.
+ *
+ * A change set is one tree with uncommitted work, the project directory or a copy of the
+ * repo Tervin cut for an agent. Accept stages a whole file and Reject discards a whole
+ * file's unstaged changes, each through `git_apply_hunks` with every hunk of the file,
+ * because an index names a hunk only in the diff it was read from (spec 037, #156).
+ *
+ * `git_diff` and `git_apply_hunks` are stubbed at the IPC boundary; the parse and the apply
+ * are tested against real repositories in `git-service` and `tervin-app`.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor, within, type RenderResult } from "@testing-library/react";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { ReviewSurface } from "./ReviewSurface";
+
+const WT = "/Users/x/Library/Application Support/tervin/worktrees/thr_c0ffee";
+
+function hunk(start: number, from: string, to: string): api.Hunk {
+  return {
+    old_start: start, old_lines: 1, new_start: start, new_lines: 1, section: null,
+    lines: [
+      { kind: "removed", content: from, old_lineno: start, new_lineno: null },
+      { kind: "added", content: to, old_lineno: null, new_lineno: start },
+    ],
+  };
+}
+
+function file(path: string, over: Partial<api.FileDiff> = {}): api.FileDiff {
+  return {
+    path, old_path: null, kind: "modified", binary: false,
+    hunks: [hunk(14, "const intent = 1;", "const session = 1;"), hunk(20, "return intent;", "return session;")],
+    added_lines: 2, removed_lines: 2, raw_header: [`diff --git a/${path} b/${path}`], ...over,
+  };
+}
+
+interface Tree { whole: api.FileDiff[]; pending: api.FileDiff[] }
+
+/** What git answers, per tree: `""` is the project, a path is a worktree. */
+let repo: Record<string, Tree>;
+
+function stubGit() {
+  return vi.spyOn(api, "gitDiff").mockImplementation(async (mode, path, root) => {
+    const tree = repo[root ?? ""] ?? { whole: [], pending: [] };
+    const list = mode === "unstaged" ? tree.pending : tree.whole;
+    return path ? list.filter((d) => d.path === path) : list;
+  });
+}
+
+function kept(over: Partial<api.KeptWorktree> = {}): api.KeptWorktree {
+  return { path: WT, branch: "tervin/c0ffee11", in_use: true, uncommitted: 2, ...over };
+}
+
+let apply: MockInstance<typeof api.gitApplyHunks>;
+
+beforeEach(() => {
+  repo = { "": { whole: [file("src/a.ts"), file("src/b.ts")], pending: [file("src/a.ts"), file("src/b.ts")] } };
+  stubGit();
+  apply = vi.spyOn(api, "gitApplyHunks").mockResolvedValue(undefined);
+  vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
+  vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
+  vi.spyOn(api, "gateList").mockResolvedValue([]);
+  vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+  useWorkspace.setState({ reviewFile: null, notices: [], dismissedNotices: [], threads: {} });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+async function review(): Promise<RenderResult> {
+  const view = render(<ReviewSurface />);
+  await waitFor(() => expect(view.queryByTestId("review-file")).toBeTruthy());
+  return view;
+}
+
+function sets(view: RenderResult): string[] {
+  return within(view.getByTestId("review-sets")).getAllByRole("button").map((b) => b.textContent ?? "");
+}
+
+function applied() {
+  return apply.mock.calls.map((call) => call.slice(0, 5));
+}
+
+describe("what a change set is", () => {
+  it("each_tree_with_changes_is_one_change_set", async () => {
+    vi.spyOn(api, "threadWorktrees").mockResolvedValue([
+      kept(),
+      kept({ path: "/tmp/wt/thr_clean", branch: "tervin/clean", uncommitted: 0 }),
+    ]);
+    repo[WT] = { whole: [file("src/c.ts")], pending: [file("src/c.ts")] };
+
+    const view = await review();
+    await waitFor(() => expect(sets(view)).toHaveLength(2));
+
+    // The project and the one copy with work in it; the clean copy is not a change set.
+    expect(sets(view)[0]).toBe("Your project directory2 files · +4 −4");
+    expect(sets(view)[1]).toBe("tervin/c0ffee111 file · +2 −2");
+    expect(view.getByText("2 change sets")).toBeTruthy();
+    // Every tree was read twice: everything uncommitted, and what the index does not hold.
+    expect(api.gitDiff).toHaveBeenCalledWith("working_tree", undefined, WT);
+    expect(api.gitDiff).toHaveBeenCalledWith("unstaged", undefined, WT);
+    expect(api.gitDiff).not.toHaveBeenCalledWith("working_tree", undefined, "/tmp/wt/thr_clean");
+  });
+
+  it("a_change_set_is_named_by_its_task_or_its_thread", async () => {
+    vi.spyOn(api, "threadWorktrees").mockResolvedValue([kept(), kept({ path: "/tmp/wt/thr_task", branch: "task/rename" })]);
+    repo[WT] = { whole: [file("src/c.ts")], pending: [file("src/c.ts")] };
+    repo["/tmp/wt/thr_task"] = { whole: [file("src/d.ts")], pending: [file("src/d.ts")] };
+    useWorkspace.setState({
+      threads: {
+        thr_c0ffee: {
+          id: "thr_c0ffee", profileId: "p1", runtimeId: "claude-code", title: "Tidy README install steps",
+          placement: { kind: "isolated", worktree: { path: WT, cwd: WT, repo: "/repo", branch: "tervin/c0ffee11" } },
+        },
+      } as never,
+    });
+    vi.spyOn(api, "gateList").mockResolvedValue([{
+      task: { id: "task_a", worktree: "/tmp/wt/thr_task", title: "Rename PaymentIntent to PaymentSession", thread_id: null, key: "T-1", branch: "task/rename" },
+      thread_live: false, merge_target: "main", gate: null,
+    } as never]);
+
+    const view = await review();
+    await waitFor(() => expect(sets(view)).toHaveLength(3));
+
+    expect(sets(view)[1]).toBe("Tidy README install stepsclaude-code · 1 file · +2 −2");
+    expect(sets(view)[2]).toContain("Rename PaymentIntent to PaymentSession");
+  });
+
+  it("says_the_agents_own_copy_only_when_that_is_what_is_being_read", async () => {
+    vi.spyOn(api, "threadWorktrees").mockResolvedValue([kept()]);
+    repo[WT] = { whole: [file("src/c.ts")], pending: [file("src/c.ts")] };
+
+    const view = await review();
+    expect(view.getByTestId("review-line").textContent).toBe(
+      "All in your project directory, not in a copy of the repo an agent is editing.",
+    );
+    await waitFor(() => expect(sets(view)).toHaveLength(2));
+    fireEvent.click(within(view.getByTestId("review-sets")).getAllByRole("button")[1]!);
+
+    await waitFor(() =>
+      expect(view.getByTestId("review-line").textContent).toBe("All inside the agent's own copy of the repo."),
+    );
+    // And the attribution question goes to the tree the diff came from.
+    await waitFor(() => expect(api.reviewAttribution).toHaveBeenLastCalledWith(WT));
+  });
+});
+
+describe("accepting and rejecting", () => {
+  it("accept_file_applies_every_hunk_of_that_file_and_no_other", async () => {
+    const view = await review();
+
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Accept file" }));
+    });
+
+    // Forward and into the index, every hunk, the open file only, in the tree it came from.
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply).toHaveBeenCalledWith("src/a.ts", "unstaged", [0, 1], false, true, undefined);
+  });
+
+  it("reject_file_reverts_them_after_asking_and_says_nothing_brings_them_back", async () => {
+    const view = await review();
+
+    fireEvent.click(view.getByRole("button", { name: "Reject file" }));
+    // The first press arms; nothing is discarded until the second.
+    expect(apply).not.toHaveBeenCalled();
+    expect(view.getByText(/Discard the changes to src\/a.ts/).textContent).toContain("Tervin cannot bring them back.");
+
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    expect(view.queryByText(/Discard the changes/)).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+
+    fireEvent.click(view.getByRole("button", { name: "Reject file" }));
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Discard" }));
+    });
+    // Reversed, in the working tree and not the index.
+    expect(apply).toHaveBeenCalledWith("src/a.ts", "unstaged", [0, 1], true, false, undefined);
+  });
+
+  it("accept_all_names_the_count_it_will_act_on", async () => {
+    repo[""]!.whole.push(file("src/new.ts", { kind: "untracked" }));
+    repo[""]!.pending.push(file("src/new.ts", { kind: "untracked" }));
+    const view = await review();
+
+    // Three files are listed and two can be staged: the label counts the two.
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Accept all 2 files" }));
+    });
+    expect(applied()).toEqual([
+      ["src/a.ts", "unstaged", [0, 1], false, true],
+      ["src/b.ts", "unstaged", [0, 1], false, true],
+    ]);
+    await waitFor(() => expect(view.getByTestId("review-report").textContent).toBe("2 of 2 files applied."));
+  });
+
+  it("reject_all_asks_first", async () => {
+    const view = await review();
+
+    fireEvent.click(view.getByRole("button", { name: "Reject all" }));
+    expect(apply).not.toHaveBeenCalled();
+    expect(view.getByText(/Discard the changes that are not accepted in 2 files/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Discard" }));
+    });
+    expect(applied().map((call) => [call[0], call[3], call[4]])).toEqual([
+      ["src/a.ts", true, false],
+      ["src/b.ts", true, false],
+    ]);
+  });
+
+  it("a_file_that_failed_to_apply_is_named_and_the_rest_are_counted", async () => {
+    apply.mockImplementation(async (path) => {
+      if (path === "src/a.ts") throw new Error("patch does not apply");
+    });
+    const view = await review();
+
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Accept all 2 files" }));
+    });
+
+    // Every file was tried; the one that failed did not stop the next.
+    expect(apply).toHaveBeenCalledTimes(2);
+    const report = view.getByTestId("review-report").textContent ?? "";
+    expect(report).toContain("1 of 2 files applied.");
+    expect(report).toContain("src/a.ts was not applied: patch does not apply");
+  });
+
+  it("a_file_that_changed_since_it_was_drawn_is_refused_and_not_applied_unseen", async () => {
+    const view = await review();
+    // An agent writes to the file after Review read it.
+    repo[""]!.pending[0] = file("src/a.ts", { hunks: [hunk(14, "const intent = 1;", "const other = 2;")] });
+
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Accept file" }));
+    });
+
+    expect(apply).not.toHaveBeenCalled();
+    expect(view.getByTestId("review-report").textContent).toContain("src/a.ts was not applied: it changed after Review read it.");
+  });
+
+  it("a_file_git_does_not_track_offers_no_accept_or_reject_and_says_why", async () => {
+    repo = { "": { whole: [file("src/new.ts", { kind: "untracked" })], pending: [file("src/new.ts", { kind: "untracked" })] } };
+    const view = await review();
+
+    expect(view.queryByRole("button", { name: "Accept file" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Reject file" })).toBeNull();
+    expect(view.queryByRole("button", { name: /Accept all/ })).toBeNull();
+    expect(view.getByTestId("review-file").textContent).toContain("git does not track this file yet");
+  });
+
+  it("nothing_on_the_surface_acts_on_a_single_hunk", async () => {
+    const view = await review();
+    const labels = view.getAllByRole("button").map((b) => b.textContent ?? "");
+
+    for (const label of labels) expect(label).not.toMatch(/hunk|stage|revert/i);
+  });
+});
+
+describe("what a file says about itself", () => {
+  it("a_file_says_accepted_or_not_reviewed_in_words", async () => {
+    // b.ts is wholly staged: in the uncommitted diff and absent from the unstaged one.
+    repo[""]!.pending = [file("src/a.ts")];
+    const view = await review();
+    const row = within(view.getByTestId("review-others")).getByRole("button");
+
+    expect(row.textContent).toContain("src/b.ts");
+    expect(row.textContent).toContain("Accepted");
+
+    fireEvent.click(row);
+    await waitFor(() => expect(view.getByTestId("review-file").textContent).toContain("src/b.ts"));
+    expect(view.getByTestId("review-file").textContent).toContain("Every change to this file is staged.");
+    // An accepted file offers neither answer again.
+    expect(view.queryByRole("button", { name: "Accept file" })).toBeNull();
+    const other = within(view.getByTestId("review-others")).getByRole("button");
+    expect(other.textContent).toContain("Not reviewed");
+  });
+
+  it("the_open_file_says_its_place_and_its_counts", async () => {
+    const view = await review();
+    const head = view.getByTestId("review-file").textContent ?? "";
+
+    expect(head).toContain("src/a.ts");
+    expect(head).toContain("+2 −2");
+    expect(head).toContain("File 1 of 2");
+  });
+});
+
+describe("test results", () => {
+  function agentTree() {
+    vi.spyOn(api, "threadWorktrees").mockResolvedValue([kept()]);
+    repo = { "": { whole: [], pending: [] }, [WT]: { whole: [file("src/c.ts")], pending: [file("src/c.ts")] } };
+    useWorkspace.setState({
+      threads: {
+        thr_c0ffee: {
+          id: "thr_c0ffee", profileId: "p1", runtimeId: "claude-code", title: "Rename",
+          placement: { kind: "isolated", worktree: { path: WT, cwd: WT, repo: "/repo", branch: "tervin/c0ffee11" } },
+        },
+      } as never,
+    });
+  }
+
+  it("a_change_set_shows_the_last_test_result_its_agent_recorded", async () => {
+    agentTree();
+    vi.spyOn(api, "blocksQuery").mockResolvedValue([
+      { id: "b2", command: "ls", tests: null } as never,
+      { id: "b1", command: "pnpm test", tests: { runner: "vitest", passed: 23, failed: 1, skipped: 0 } } as never,
+    ]);
+
+    const view = await review();
+    await waitFor(() => expect(view.queryByTestId("review-tests")).toBeTruthy());
+
+    expect(api.blocksQuery).toHaveBeenCalledWith(expect.objectContaining({ thread_id: "thr_c0ffee" }));
+    expect(view.getByTestId("review-tests").textContent).toContain("Tests: 23 passed, 1 failed");
+    expect(view.getByTestId("review-tests").textContent).toContain("pnpm test");
+  });
+
+  it("no_recorded_result_draws_no_line_and_no_number", async () => {
+    agentTree();
+    const view = await review();
+    await waitFor(() => expect(api.blocksQuery).toHaveBeenCalled());
+
+    expect(view.queryByTestId("review-tests")).toBeNull();
+    expect(view.container.textContent).not.toMatch(/\d+ passed/);
+    expect(view.container.querySelector("[role='progressbar'], progress")).toBeNull();
+  });
+});
+
+describe("the verdict", () => {
+  it("the_verdict_bar_still_has_three_endings", async () => {
+    vi.spyOn(api, "gateList").mockResolvedValue([{
+      task: { id: "task_a", key: "task_a", title: "Review task_a", worktree: null, branch: null, thread_id: null },
+      thread_live: false, merge_target: "main", gate: null,
+    } as never]);
+    const view = await review();
+
+    fireEvent.click(await view.findByRole("button", { name: "Task awaiting verdict" }));
+    fireEvent.click(await view.findByRole("option", { name: "task_a: Review task_a" }));
+
+    for (const name of ["Approve and merge", "Send back", "Reject"]) {
+      expect(view.getByRole("button", { name })).toBeTruthy();
+    }
+  });
+});

@@ -36,7 +36,7 @@
  *
  * No syntax theme ships here. The palette is six of Paper Chrome's existing tokens —
  * comment, keyword, string, literal, punctuation, invalid — and nothing else, so the
- * editor is legible under both chromes without this component ever asking which one is
+ * editor is legible under every chrome without this component ever asking which one is
  * on, and a reader who has learnt that amber is a value and red is wrong elsewhere in
  * Tervin has already learnt it here. A seventh role would be a colour that means one
  * thing inside this box and nothing outside it, which is the "colour as decoration"
@@ -246,22 +246,22 @@ export function modeFor(path: string): EditorMode | null {
 }
 
 /**
- * The six roles, each an existing chrome token.
+ * The six roles, each a theme token.
  *
  * Read the tags rather than the colours to see the shape: a comment is quieter than the
- * code, a keyword carries the accent the rest of the product uses for *this is the
- * structure*, a string and a literal are the two things in a line that are data, and
- * `invalid` is the one place a parser says something is wrong — which is red here for
- * the same reason it is red in a Block.
+ * code, a keyword carries the primary the rest of the product uses for *this is the
+ * structure*, a string is the one thing in a line drawn in `success`, a number and a
+ * literal take the plain ink, and `invalid` is the one place a parser says something is
+ * wrong, which is destructive here for the same reason it is in a Block.
  *
  * `tags.invalid` is the only entry that is a claim rather than a rendering, and it is
  * the grammar's claim: a Lezer parser marks a node it could not fit, and colouring it
- * red is reporting that, not diagnosing the file. Nothing here runs a compiler.
+ * is reporting that, not diagnosing the file. Nothing here runs a compiler.
  */
 const HIGHLIGHT = HighlightStyle.define([
   {
     tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment],
-    color: "var(--tervin-muted)",
+    color: "var(--muted-foreground)",
   },
   {
     tag: [
@@ -273,33 +273,31 @@ const HIGHLIGHT = HighlightStyle.define([
       tags.modifier,
       tags.self,
     ],
-    color: "var(--tervin-accent)",
+    color: "var(--primary)",
   },
   {
     tag: [tags.string, tags.special(tags.string), tags.character, tags.regexp, tags.escape],
-    color: "var(--tervin-green)",
+    color: "var(--success)",
   },
   {
     tag: [tags.number, tags.integer, tags.float, tags.bool, tags.null, tags.unit, tags.atom],
-    color: "var(--tervin-amber)",
+    color: "var(--foreground)",
   },
   {
     tag: [tags.punctuation, tags.separator, tags.bracket, tags.operator, tags.derefOperator],
-    color: "var(--tervin-ink-2)",
+    color: "var(--muted-foreground)",
   },
-  { tag: tags.invalid, color: "var(--tervin-red)" },
+  { tag: tags.invalid, color: "var(--destructive)" },
 ]);
 
 /**
- * The editor's own surface, in tokens and in nothing else.
+ * The editor's own surface, in theme tokens and in nothing else.
  *
- * Every value here is a `var()`. That is the rule the whole design system rests on —
- * a component never branches on which chrome is on, only tokens do — and it is what
- * makes one theme object correct under Paper and under Graphite without this file
- * knowing either exists. CodeMirror's own themes are the opposite arrangement: a fixed
- * palette per theme, chosen at configuration time, which would have needed a compartment
- * and a subscription to the chrome and would still have looked like somebody else's
- * editor embedded in Tervin.
+ * Every colour here is a `var()` of the new theme, so one object is correct under the
+ * light and the dark chrome without this file knowing either exists. CodeMirror's own
+ * themes are the opposite arrangement: a fixed palette per theme, chosen at configuration
+ * time, which would have needed a compartment and a subscription to the chrome and would
+ * still have looked like somebody else's editor embedded in Tervin.
  *
  * The selection is deliberately **not** drawn here and `drawSelection` is not installed,
  * so the browser paints it exactly as it paints a selection anywhere else in the chrome.
@@ -307,9 +305,9 @@ const HIGHLIGHT = HighlightStyle.define([
  */
 const THEME = EditorView.theme({
   "&": {
-    color: "var(--tervin-ink)",
-    backgroundColor: "var(--tervin-bg)",
-    border: "1px solid var(--tervin-line)",
+    color: "var(--foreground)",
+    backgroundColor: "var(--background)",
+    border: "1px solid var(--border)",
     borderRadius: "var(--radius-md)",
     // The editor fills whatever the caller gave it and scrolls inside itself. Without a
     // height CodeMirror grows with the document, which would put a five-thousand-line
@@ -321,72 +319,68 @@ const THEME = EditorView.theme({
     fontSize: "var(--font-mono-size)",
   },
   // The focus ring is deliberately absent from this object. It is `.cm-editor.cm-focused`
-  // in `base.css`, where the argument for it and for its offset lives, because a
-  // component may not answer the focus question for itself —
-  // `no_component_answers_the_focus_question_for_itself` is what enforces that, and it
-  // caught this file writing one.
+  // in `legacy.css`, outside the layers, because CodeMirror injects an unlayered sheet of
+  // its own that a layered rule would lose to, and a component may not answer the focus
+  // question for itself: `no_component_answers_the_focus_question_for_itself` is what
+  // enforces that, and it caught this file writing one.
   ".cm-scroller": {
-    fontFamily: "var(--tervin-font-mono)",
+    fontFamily: "var(--font-mono)",
     lineHeight: "var(--font-mono-line-height)",
   },
   ".cm-content": {
-    caretColor: "var(--tervin-accent)",
-    padding: "var(--sp-3) 0",
+    caretColor: "var(--primary)",
+    padding: "8px 0",
   },
-  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--tervin-accent)" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--primary)" },
   ".cm-gutters": {
-    backgroundColor: "var(--tervin-bg)",
-    color: "var(--tervin-muted)",
+    backgroundColor: "var(--background)",
+    color: "var(--muted-foreground)",
     border: "none",
-    borderRight: "1px solid var(--tervin-hairline)",
+    borderRight: "1px solid var(--border)",
   },
-  // The gutter's own padding, and it is `FileView`'s `GUTTER_PADDING` in a token: the
-  // same 11px it puts between a number and the line it numbers, so a reader moving
-  // between the two renderings of one file does not find the text starting at a
-  // different distance from the ruler.
-  ".cm-lineNumbers .cm-gutterElement": { padding: "0 var(--sp-5) 0 var(--sp-4)" },
-  ".cm-activeLine": { backgroundColor: "var(--tervin-hover)" },
+  // The gutter's own padding, and it is `FileView`'s `GUTTER_GAP` in pixels: the same 11px
+  // it puts between a number and the line it numbers, so a reader moving between the two
+  // renderings of one file does not find the text starting at a different distance from
+  // the ruler.
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 11px 0 12px" },
+  ".cm-activeLine": { backgroundColor: "var(--accent)" },
   ".cm-activeLineGutter": {
-    backgroundColor: "var(--tervin-hover)",
-    color: "var(--tervin-ink-2)",
+    backgroundColor: "var(--accent)",
+    color: "var(--foreground)",
   },
-  // A matched pair is marked by weight and by the accent rather than by a box: a filled
+  // A matched pair is marked by weight and by the primary rather than by a box: a filled
   // rectangle behind a brace is a second highlight competing with the selection.
-  ".cm-matchingBracket": { color: "var(--tervin-accent)", fontWeight: "600" },
-  ".cm-nonmatchingBracket": { color: "var(--tervin-red)", fontWeight: "600" },
-  ".cm-specialChar": { color: "var(--tervin-red)" },
+  ".cm-matchingBracket": { color: "var(--primary)", fontWeight: "600" },
+  ".cm-nonmatchingBracket": { color: "var(--destructive)", fontWeight: "600" },
+  ".cm-specialChar": { color: "var(--destructive)" },
   // The find panel. CodeMirror ships it with its own inputs and buttons, and left alone
   // they are the browser's defaults sitting inside Tervin's chrome.
   ".cm-panels": {
-    backgroundColor: "var(--tervin-panel)",
-    color: "var(--tervin-ink)",
-    borderBottom: "1px solid var(--tervin-line)",
+    backgroundColor: "var(--card)",
+    color: "var(--foreground)",
+    borderBottom: "1px solid var(--border)",
   },
-  ".cm-panel.cm-search": { padding: "var(--sp-2) var(--sp-3)" },
+  ".cm-panel.cm-search": { padding: "6px 8px" },
   ".cm-panel.cm-search input, .cm-panel.cm-search button": {
-    fontFamily: "var(--font-ui)",
-    // `--text-control` is the button rung the rest of the chrome uses, and it is above
-    // the 10.5px floor. Nothing in this file writes a pixel size of its own.
-    fontSize: "var(--text-control)",
-    color: "var(--tervin-ink)",
-    backgroundColor: "var(--tervin-raised)",
-    border: "1px solid var(--tervin-line)",
-    borderRadius: "var(--radius-control)",
-    padding: "var(--sp-1) var(--sp-2)",
+    fontFamily: "var(--font-sans)",
+    fontSize: "14px",
+    color: "var(--foreground)",
+    backgroundColor: "var(--background)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-md)",
+    padding: "2px 6px",
   },
   ".cm-panel.cm-search label": {
-    fontFamily: "var(--font-ui)",
-    fontSize: "var(--text-meta)",
-    color: "var(--tervin-muted)",
+    fontFamily: "var(--font-sans)",
+    fontSize: "12px",
+    color: "var(--muted-foreground)",
   },
-  // Every match is a fill; the one the cursor is on is the accent in the *ink* and not in
-  // the fill. That is the same choice the matching bracket above makes, and it is not
-  // only consistency: `writes_no_accent_fill_at_a_call_site` closes the list of controls
-  // the accent may fill to five, all of them in `base.css` and all under thirty pixels
-  // across, and a run of found text is neither.
-  ".cm-searchMatch": { backgroundColor: "var(--tervin-block-hover)" },
+  // Every match is a fill; the one the cursor is on is the primary in the *ink* and not in
+  // the fill, the same choice the matching bracket above makes: a run of found text is not
+  // a control the accent may fill.
+  ".cm-searchMatch": { backgroundColor: "var(--accent)" },
   ".cm-searchMatch.cm-searchMatch-selected": {
-    color: "var(--tervin-accent)",
+    color: "var(--primary)",
     fontWeight: "600",
   },
 });
@@ -401,14 +395,10 @@ const THEME = EditorView.theme({
  *
  * Each name is one the standard, history or search keymaps below would otherwise
  * install: ⌘F ⌘G ⇧⌘G are the terminal's find, ⌘D splits a pane, ⌘[ and ⌘] move focus
- * between panes, ⇧⌘U opens the character picker, and Escape closes the panel.
+ * between panes, and Escape closes the panel.
  *
- * ⇧⌘U is the one nobody would have predicted, and it is why this list is checked rather
- * than reasoned about: CodeMirror binds it to `redoSelection`, which restores a previous
- * selection without touching the document. Nothing about "insert a character" and
- * "redo a selection" suggests a collision, and the cost of missing it would have been a
- * key that opens the picker over the editor while looking like an editor binding that
- * broke.
+ * ⇧⌘U was on this list until the character picker went. Nothing in `keymap.ts` claims
+ * that chord now, so the editor keeps CodeMirror's own binding for it, `redoSelection`.
  */
 const CLAIMED_BY_THE_APP = new Set([
   "Mod-f",
@@ -418,7 +408,6 @@ const CLAIMED_BY_THE_APP = new Set([
   "Mod-[",
   "Mod-]",
   "Mod-/",
-  "Mod-Shift-u",
   "Escape",
 ]);
 

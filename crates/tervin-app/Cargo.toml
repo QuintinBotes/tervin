@@ -2,6 +2,7 @@
 name = "tervin-app"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Tervin desktop host: wires the terminal, blocks, git, rules, and agent runtimes to the workspace UI."
 default-run = "tervin"
@@ -24,6 +25,7 @@ session-manager.workspace = true
 file-index.workspace = true
 agent-runtime.workspace = true
 rules-engine.workspace = true
+tervin-work.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true
@@ -33,17 +35,8 @@ tokio.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 parking_lot.workspace = true
-base64.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# The update check of spec 30.1: one `GET` to the GitHub releases API, and the only
-# HTTP this crate does — `src/update.rs` is the whole of it, and it is in the OUTBOUND
-# list `tests/nothing_leaves_this_machine.rs` holds. The version and TLS backend match
-# agent-runtime's exactly, so this is a second edge into a crate the lock file already
-# resolves rather than a second HTTP stack; the feature set is the subset this one call
-# needs (no `stream` — nothing here is a body worth streaming, and an update that
-# downloaded anything is the thing spec 30.1 rules out by name).
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 # `tray-icon` is the menu bar extra of slice 18.3, and it is the only feature turned on
 # here. Notably *not* `image-png`: that one exists so an icon can be decoded from a file,
 # and Tervin's status item is drawn rather than shipped — `macos::menu_bar::mark_rgba`
@@ -68,6 +61,21 @@ dirs = "6.0.0"
 # depends on, so the workspace lock file resolves one copy and this is a direct edge into
 # it rather than a new crate.
 sha2 = "0.11.0"
+# 128 random bits for a prepared packet's id; already locked through Tauri.
+getrandom = "0.3.4"
+# The code map's `node` arm (spec 053). `serde_norway` reads `pnpm-workspace.yaml`, the
+# same crate and version `block-engine` reads `.tervin/` YAML with, and with the same
+# caveat its line there records: it pulls in `unsafe-libyaml-norway`, a machine
+# translation of libyaml, so the parser reading a file out of a cloned repository is not
+# memory-safe Rust; `a_yaml_bomb_is_rejected_rather_than_expanded` measured it against an
+# alias bomb. `globset` matches workspace patterns and is already locked through `ignore`.
+# Both are direct edges into crates the lock file already resolves.
+serde_norway = "0.9.42"
+globset = "0.4.19"
+# `src/isolation_defaults.rs` reads and writes `config_dir()/isolation.toml` (spec 008, A3). The
+# version agent-runtime, block-engine and session-manager already use, so the lock file gains
+# an edge and no crate.
+toml = "1.1.4"
 
 # The embedded W3C WebDriver server that drives the app in E2E tests. Optional and
 # off by default: a shipped Tervin must not carry a socket that can script the
@@ -109,6 +117,12 @@ libc = "0.2"
 # page script post a system notification would let it post one Tervin never decided to,
 # which is the distinction `crate::macos::notify` exists to hold.
 [target.'cfg(target_os = "macos")'.dependencies]
+# `tervin preview` (`src/preview.rs`): a window and a web view with no Tauri around
+# them, so the page in it has no IPC to call. Both are in the lock file already at
+# these versions, as Tauri's own runtime, and the features are the ones it turns on, so
+# this names two edges and compiles nothing new.
+tao = { version = "0.35.3", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.55.1", default-features = false, features = ["os-webview"] }
 # `objc2::runtime::Bool`, which is the first argument of the authorisation callback.
 objc2 = "0.6.4"
 # `default-features = false` and named features rather than the default set: the default
@@ -150,6 +164,14 @@ block2 = "0.6.2"
 # binary opens on an empty page waiting for vite at localhost:5173, and every
 # selector times out against `about:blank`.
 e2e = ["dep:tauri-plugin-wdio-webdriver", "tauri/custom-protocol"]
+# The same automation socket over the *dev server*: `custom-protocol` left off, so the
+# window loads `devUrl` and a UI edit reaches it through Vite without a Rust build. Worth
+# a feature because the other one embeds `ui-dist` at compile time, which makes every
+# stylesheet change a full recompile of this crate — 47 minutes on 2026-09-26 under a
+# loaded machine — and a design pass is a loop of stylesheet changes and photographs.
+# Needs `pnpm app` (or `pnpm dev`) serving on 5173, and is for looking, never for a
+# verdict: a frame taken here is of the source tree, not of what `pnpm e2e:build` ships.
+e2e-live = ["dep:tauri-plugin-wdio-webdriver"]
 
 [build-dependencies]
 tauri-build = { version = "2.6.3", features = ["codegen"] }
@@ -163,3 +185,6 @@ tempfile = "3.27.0"
 session-manager = { workspace = true, features = ["sshd-fixture"] }
 # The shell hook base64-encodes the command; a Block test has to do the same.
 base64.workspace = true
+# `tests/insights_series.rs` writes values no board writer produces, and drops a table, on
+# the board's own file. The version and features `tervin-work` already locks.
+rusqlite = { version = "0.43.0", features = ["bundled"] }

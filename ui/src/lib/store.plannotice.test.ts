@@ -1,100 +1,146 @@
 /**
- * The chord a notice names is the chord that is bound.
+ * The plan notice names where the plan is, and no chord.
  *
- * The plan notice said `⌘2` and had said it for the life of the surface. `⌘2` is
- * Agents; Plan is `⌘5`. A reader who followed the instruction landed on the wrong
- * surface, and nothing went red, because a chord written as a string literal is not a
- * claim anything can check — `docs.chords.test.ts` scans the *documents* and stops at
- * the repository's Markdown.
+ * This file was written for a chord. The notice said `⌘2` for the life of the surface,
+ * `⌘2` was Agents, and a reader who followed it landed on the wrong surface with nothing
+ * red, because a chord written as a string literal is not a claim anything can check. The
+ * fix made the sentence read the binding, and every case here held the sentence to
+ * whatever `surface.specs` was bound to.
  *
- * So the assertion here is not "the notice says ⌘5". That would be the same literal one
- * file further away, and the first version of this test made exactly that mistake in a
- * second way as well: it compared against `⌘5` with no platform stubbed, and
- * `formatChord` branches on the platform. The UI suite runs on `ubuntu-latest`, where
- * `navigator.platform` is empty and the primary modifier renders `Ctrl+`, so a test that
- * passed on the author's Mac failed in CI on a string the product never draws there.
+ * **Spec 048 phase 2 removed the thing the chord was for.** Specs is a view of Board and
+ * has no action, so there is no binding to read and `planReadyNotice()` takes no argument.
+ * The defect the file exists for can now only come back one way: somebody writing a chord
+ * into the sentence by hand again. So each of the five chord cases is restated as the
+ * claim that survives it: no chord, on any platform, under any stored override, and the
+ * two places a reader will actually find the plan.
  *
- * What is asserted instead is split in two, and neither half names a rendered chord:
- *
- * - **The binding.** `surface.plan` is `mod+5` and not `mod+2`, read out of the keymap as
- *   the `keys` string, which is what the defaults are written in and is the same on every
- *   platform. This is the half that catches the original defect coming back.
- * - **The notice.** It carries whatever `keysFor` answers, whatever that is. Rebind Plan
- *   and the sentence follows; that is the property the fix added.
- *
- * The rendered form is pinned once, in its own case, with the platform stubbed the way
- * `docs.readme.test.ts` stubs it — macOS is the only platform Tervin claims, so it is the
- * only notation worth pinning, and it is pinned where a reader can see the stub.
+ * The sentence is read from `strings.ts` rather than repeated here in full, for the reason
+ * the old header gave: a literal one file further away is the same literal.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_BINDINGS, keymapFor } from "./keymap";
+import { ACTION_STATUS, DEFAULT_BINDINGS, keymapFor } from "./keymap";
 import { planReadyNotice, useWorkspace } from "./store";
+import { t } from "./strings";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/**
+ * Every way this product writes a chord: the macOS glyphs, the `Ctrl+` and `Alt+` prefixes
+ * `formatChord` uses off macOS, and the `mod+` notation the keymap stores.
+ */
+const A_CHORD = /[⌘⇧⌥⌃]|Ctrl\+|Alt\+|Shift\+|mod\+/;
+
 describe("the notice a proposed plan writes", () => {
-  it("is built from the binding rather than from a chord written out by hand", () => {
-    const state = useWorkspace.getState();
-    const bound = keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.plan");
-
-    expect(bound, "surface.plan resolves to no chord, so the notice has nothing to name").not
-      .toBeNull();
+  // Was "is built from the binding rather than from a chord written out by hand". There is
+  // no binding to build it from, so what is held is the half that still means something:
+  // nothing written out by hand either.
+  it("names_no_chord_because_specs_has_no_action_to_bind", () => {
     expect(
-      planReadyNotice(state),
-      `The notice does not name what surface.plan is bound to (${bound}). It named ⌘2 for ` +
-        `the life of the surface, which is Agents: everyone who followed it landed ` +
-        `somewhere else, and no test could see it because the chord was a literal.`,
-    ).toBe(`A plan is ready for your decision. Open the Plan surface (${bound}).`);
+      DEFAULT_BINDINGS.find((b) => b.id === "surface.specs"),
+      "surface.specs is a default binding again, so the notice has a chord it could name " +
+        "and this file should go back to holding the sentence to it",
+    ).toBeUndefined();
+    expect(Object.keys(ACTION_STATUS)).not.toContain("surface.specs");
+    expect(keymapFor({}, []).keysFor("surface.specs")).toBeNull();
+
+    expect(planReadyNotice()).toBe(t("app.notice.planReady"));
+    expect(
+      planReadyNotice(),
+      "The notice names a chord, and no action reaches Specs. This is the original defect: " +
+        "a chord in a literal, which nothing can check and which sent readers to Agents.",
+    ).not.toMatch(A_CHORD);
   });
 
-  it("names Plan's own chord, which is the defect it exists for", () => {
-    const plan = DEFAULT_BINDINGS.find((b) => b.id === "surface.plan");
-    const agents = DEFAULT_BINDINGS.find((b) => b.id === "surface.agents");
+  // Was "names Specs's own chord, which is the defect it exists for". The sentence still
+  // has to send a reader somewhere the plan is, and it now does that with two places
+  // rather than one key.
+  it("names_the_two_places_a_plan_is_found", () => {
+    const sentence = planReadyNotice();
 
-    expect(plan, "surface.plan is no longer a default binding").toBeDefined();
-    expect(
-      plan!.keys,
-      `Plan is bound to ${plan!.keys}. The notice reads the binding now, so it would ` +
-        `follow this and still be wrong in the way the original defect was wrong: the ` +
-        `sentence sends a reader to the Plan surface, and this is the key that has to ` +
-        `reach it.`,
-    ).toBe("mod+5");
-    expect(agents?.keys, "the chord the notice used to name is no longer Agents").toBe("mod+2");
-  });
-
-  it("follows the binding when Plan is rebound", () => {
-    const state = useWorkspace.getState();
-    const rebound = { ...state, keybindings: { "surface.plan": "mod+shift+9" } };
-    const chord = keymapFor(rebound.keybindings, rebound.customKeybindings).keysFor("surface.plan");
-
-    expect(planReadyNotice(rebound)).toBe(
-      `A plan is ready for your decision. Open the Plan surface (${chord}).`,
+    expect(sentence).toMatch(/^A plan is ready for your decision\./);
+    expect(sentence, "the waiting slot is where a click reaches the plan").toContain(
+      "at the top of the sidebar",
     );
-    expect(chord, "the override did not reach the keymap, so this case tests nothing").not.toBe(
-      keymapFor({}, []).keysFor("surface.plan"),
+    expect(sentence, "Specs is a view of Board, and the sentence has to say so").toContain(
+      "under Specs on the Board",
     );
   });
 
-  it("spells the chord the way macOS draws it", () => {
+  // Was "follows the binding when Specs is rebound". A stored record from before the phase
+  // can still hold that override; it is an orphan now and must not find its way back into
+  // the sentence.
+  it("a_stored_override_for_the_specs_action_that_is_gone_puts_no_chord_in_the_sentence", () => {
+    const before = planReadyNotice();
+    const stored = useWorkspace.getState().keybindings;
+    useWorkspace.setState({ keybindings: { "surface.specs": "mod+shift+y" } });
+    try {
+      const state = useWorkspace.getState();
+      expect(
+        keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.specs"),
+        "the orphaned override resolves to a chord, so the action is back",
+      ).toBeNull();
+      expect(planReadyNotice()).toBe(before);
+    } finally {
+      useWorkspace.setState({ keybindings: stored });
+    }
+  });
+
+  // Was "spells the chord the way macOS draws it", which pinned the rendered form with the
+  // platform stubbed because `formatChord` branches on it. With no chord there is nothing
+  // to render, so the claim is that the platform changes nothing.
+  it("reads_the_same_on_macos_as_where_the_primary_modifier_is_ctrl", () => {
     vi.stubGlobal("navigator", { platform: "MacIntel" });
-    const state = useWorkspace.getState();
+    const onMac = planReadyNotice();
+    vi.stubGlobal("navigator", { platform: "" });
 
-    expect(planReadyNotice(state)).toBe(
-      "A plan is ready for your decision. Open the Plan surface (⌘5).",
-    );
+    expect(planReadyNotice()).toBe(onMac);
+    expect(onMac).not.toMatch(A_CHORD);
   });
 
-  it("drops the parenthesis rather than naming a key that answers nothing", () => {
-    const state = useWorkspace.getState();
-    const unbound = { ...state, keybindings: { "surface.plan": "" } };
+  // Was "drops the parenthesis rather than naming a key that answers nothing". The
+  // parenthesis was where the chord went, and an unbound Specs dropped it; Specs is always
+  // unbound now, so it is always dropped.
+  it("carries_no_parenthesis_where_the_chord_used_to_go", () => {
+    expect(planReadyNotice()).not.toMatch(/[()]/);
+  });
 
-    expect(
-      keymapFor(unbound.keybindings, unbound.customKeybindings).keysFor("surface.plan"),
-      "an empty override no longer unbinds the action, so this case is not the one it tests",
-    ).toBeNull();
-    expect(planReadyNotice(unbound)).toBe("A plan is ready for your decision. Open the Plan surface.");
+  it("is_said_once_when_a_second_plan_arrives_before_the_first_is_dismissed", () => {
+    useWorkspace.setState({ threads: {}, heldThreadEvents: {}, notices: [] });
+    useWorkspace.getState().upsertThread({
+      id: "thr_plans",
+      profileId: "claude",
+      runtimeId: "claude-code",
+      title: "two plans",
+      state: "starting",
+      events: [],
+      capabilities: null,
+      permissions: null,
+      info: null,
+    });
+    const proposed = (id: string) =>
+      useWorkspace.getState().appendThreadEvent({
+        id,
+        thread_id: "thr_plans",
+        ts: "2026-11-14T09:00:00Z",
+        agent: { runtime_id: "claude-code", display_name: "Claude Code", tier: "structured" },
+        project: "/repo",
+        cwd: "/repo",
+        summary: "Proposed a plan",
+        raw: null,
+        links: [],
+        payload: { type: "plan.proposed", steps: [] },
+      });
+
+    proposed("plan-1");
+    proposed("plan-2");
+
+    // The rail keys and clears its rows by their text: the same sentence twice is two
+    // rows it cannot tell apart, and one dismissal that removes both.
+    const sentence = planReadyNotice();
+    expect(useWorkspace.getState().notices.filter((n) => n === sentence)).toHaveLength(1);
+    expect(useWorkspace.getState().threads["thr_plans"]?.events).toHaveLength(2);
   });
 });

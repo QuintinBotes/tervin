@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from "vitest";
 import type * as api from "./api";
-import { threadStatus, type ThreadLike } from "./threadstate";
+import { deckGroup, inFlight, threadStatus, type ThreadLike } from "./threadstate";
 
 /** A Thread as the derivation reads one. */
 function thread(over: Partial<ThreadLike> = {}): ThreadLike {
@@ -188,5 +188,79 @@ describe("no surface can hold on to the result", () => {
 
     expect(threadStatus(t, [request({ interceptable: false })]).enforceable).toBe(false);
     expect(threadStatus(t, []).enforceable).toBe(true);
+  });
+});
+
+/**
+ * Every state, and whether a Thread in it is still in flight.
+ *
+ * A `Record` keyed by the union rather than a list of examples, which is the idiom
+ * `GROUP_FOR_STATE` uses one file over and for the same reason: a state added to
+ * `api.ThreadState` fails to compile here rather than arriving with an answer nobody
+ * chose. The two scenarios below then only have to read this table out.
+ */
+const IN_FLIGHT: Record<api.ThreadState, boolean> = {
+  awaiting_input: true,
+  waiting_for_permission: true,
+  review_required: true,
+
+  starting: true,
+  understanding: true,
+  planning: true,
+  reading: true,
+  editing: true,
+  executing: true,
+  testing: true,
+  waiting_for_external_tool: true,
+
+  failed: false,
+  interrupted: false,
+  disconnected: false,
+  completed: false,
+
+  idle: false,
+  unknown: false,
+};
+
+describe("whether a Thread is still in flight", () => {
+  it("counts_every_state_where_an_agent_is_working_or_a_person_is_being_waited_on", () => {
+    // Both halves, because the predicate spans two of the Deck's five groups and the
+    // waiting half is the one an "is it running" reading would drop. A Thread held on a
+    // permission request is not running and something is still happening: somebody is
+    // being waited on, which is one of the three states `Pill` draws as live.
+    const counted = Object.entries(IN_FLIGHT)
+      .filter(([, expected]) => expected)
+      .map(([state]) => state as api.ThreadState);
+
+    expect(counted.filter((state) => !inFlight(state))).toEqual([]);
+  });
+
+  it("counts_nothing_that_has_stopped_and_nothing_it_cannot_read", () => {
+    // The half with consequences on screen. Two readers ask this question, the dock's
+    // Live pill, which pulses on the answer, and the Threads column's ages clock, which
+    // ticks on it, so a `completed` Thread reading as in flight is an infinite animation
+    // beside a run that ended, which `docs/DESIGN.md` refuses outright.
+    //
+    // `unknown` is here deliberately. It is a first-class state for an agent Tervin
+    // genuinely cannot read, and answering true for it would be the product claiming
+    // something is happening on the strength of not knowing.
+    const uncounted = Object.entries(IN_FLIGHT)
+      .filter(([, expected]) => !expected)
+      .map(([state]) => state as api.ThreadState);
+
+    expect(uncounted.filter((state) => inFlight(state))).toEqual([]);
+  });
+
+  it("answers_the_same_partition_the_deck_groups_by_rather_than_a_second_one", () => {
+    // What stops this table becoming a copy that drifts. `inFlight` is defined as two of
+    // `deckGroup`'s five groups, and this is that definition asserted rather than
+    // restated: a state moved between groups moves here with it, and a state moved here
+    // alone fails the table above.
+    for (const state of Object.keys(IN_FLIGHT) as api.ThreadState[]) {
+      const group = deckGroup(state);
+      expect(inFlight(state), `${state} is grouped as ${group}`).toBe(
+        group === "working" || group === "waiting",
+      );
+    }
   });
 });

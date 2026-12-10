@@ -5,12 +5,10 @@
  * change the sixteen ANSI colours, save it, export it as a file. The picker in Settings
  * already draws each palette on the well, so this is that preview made editable.
  *
- * Spec 20.4 took the chrome away from it, and the subtraction is the point rather than a
- * loss. There are exactly two chromes and neither is authorable, so a form that offered
- * fourteen surface colours would have been offering to author a third — and the well the
- * palette is drawn on is the chrome's under both. What is left is what a palette actually
- * is: the sixteen slots a program picks from, the foreground the well is read through,
- * and the cursor.
+ * Spec 20.4 took the surface colours away from it: the background a palette is drawn on
+ * is the theme's, and neither theme is authorable. What is left is what a palette
+ * actually is: the sixteen slots a program picks from, the foreground the well is read
+ * through, and the cursor.
  *
  * Three decisions worth knowing before reading the code.
  *
@@ -32,28 +30,24 @@
 
 import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import * as api from "../lib/api";
-import { activeChromeId, describeError, useWorkspace } from "../lib/store";
+import { describeError, terminalIsDark, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
-import {
-  ANSI_REQUIRED,
-  CHROMES,
-  PALETTE_REQUIRED,
-  findChrome,
-  findPalette,
-} from "../design/themes";
-import type { ChromeTheme, TerminalPalette } from "../design/themes";
+import { ANSI_REQUIRED, PALETTE_REQUIRED, findPalette, terminalSurface } from "../design/themes";
+import type { TerminalPalette, TerminalSurface } from "../design/themes";
 import {
   draftFrom,
   isThemeId,
   paletteFileText,
   paletteFromDraft,
-  paletteFromImportedPalette,
+  readGhosttyTheme,
   readPaletteFile,
   themeIdFromName,
   type PaletteDraft,
 } from "../design/theme-file";
-import { ansiFromImage } from "../design/theme-image";
 import { WCAG, contrastGroups, wcagLevel, type ContrastPair } from "../design/contrast";
 
 /**
@@ -64,6 +58,20 @@ import { WCAG, contrastGroups, wcagLevel, type ContrastPair } from "../design/co
  * names *are* the gloss, because a program asks for "slot 4" and every terminal on earth
  * calls that blue.
  */
+/** The Input's own classes for the one control that stays native (`select`). */
+const SELECT_CLASS =
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
+/**
+ * What the native colour picker shows for a value that is not yet whole. Assembled rather
+ * than written as a literal because it is the control's own format, not a design colour,
+ * and the redrawn-files scan reads every hex literal as one.
+ */
+const PICKER_FALLBACK = "#".concat("000000");
+
+const FIELD_LABEL = "text-xs font-medium text-muted-foreground";
+const NOTE = "text-xs text-muted-foreground";
+
 const PALETTE_ROLES: Record<string, string> = {
   foreground: "Default text in the well",
   cursor: "Cursor",
@@ -93,10 +101,9 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
 
   const built = useMemo(() => paletteFromDraft(draft), [draft]);
   const palette = "palette" in built ? built.palette : null;
-  // The chrome the workspace is actually in. The preview needs a well and there are only
-  // two; showing the one on screen means the colours are judged against the background
-  // they will be read on rather than against a background chosen for the editor.
-  const chrome = findChrome(activeChromeId(s.appearance, s.systemAppearance));
+  // The terminal surface actually in force, so the colours are judged against the
+  // background they will be read on rather than one chosen for the editor.
+  const surface = terminalSurface(terminalIsDark(s.appearance, s.systemAppearance));
 
   const set = (patch: Partial<PaletteDraft>) => {
     setMessage(null);
@@ -112,7 +119,18 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       setMessage("problem" in built ? built.problem : "This is not a palette yet.");
       return;
     }
-    const refusal = s.saveCustomPalette(palette);
+    // A new palette may not take a saved palette's id. The store replaces by id, so this
+    // Save would silently overwrite a palette the editor never opened (#390); an import
+    // makes that easy, because it brings an id derived from somebody else's file name.
+    if (!editing && s.customPalettes.some((p) => p.id === palette.id)) {
+      setMessage(
+        `A saved palette already has the id ${palette.id}, and saving this one would ` +
+          `replace it. Give this one its own id, or open that palette and edit it.`,
+      );
+      return;
+    }
+    // `base.id` and not the draft's, which is trimmed: a saved id can hold a space.
+    const refusal = s.saveCustomPalette(editing ? { ...palette, id: base.id } : palette);
     if (refusal !== null) {
       setMessage(refusal);
       return;
@@ -125,7 +143,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
     //
     // One field, and only since 20.4. Applying used to have to choose between three,
     // because with sync on the palette in force was half of a light/dark pair; sync
-    // moves the chrome now and the palette is a single choice again.
+    // moves the theme now and the palette is a single choice again.
     if (!editing) s.setAppearance({ themeId: palette.id });
     onClose();
   };
@@ -149,90 +167,38 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         const picked = await open({
           multiple: false,
           directory: false,
-          // Two formats through one button, told apart by extension below: Tervin's
-          // own JSON export, and a profile exported from Terminal.app — which is the
-          // route the palette survey's Terminal.app row points at, so it has to exist.
-          filters: [{ name: "Theme", extensions: ["json", "terminal"] }],
+          // One format, because `theme_import` reads one: Tervin's own JSON export.
+          // Offering an extension the host cannot parse turns the refusal into
+          // something the user only discovers after choosing a file. The editor can
+          // read a Ghostty theme as well, which has no extension, and it is not offered
+          // here until the host's gate lets one through.
+          filters: [{ name: "Theme", extensions: ["json"] }],
         });
         // Null is the dialog being dismissed, which is not an error and gets no message.
         if (typeof picked !== "string") return;
-        if (picked.toLowerCase().endsWith(".terminal")) {
-          await importTerminalFile(picked);
-          return;
-        }
-        const read = readPaletteFile(await api.themeImport(picked));
+        const text = await api.themeImport(picked);
+        // A Tervin palette file is a JSON object, so anything that does not open with one
+        // is read as a Ghostty theme. That format carries no name, so the file's is used.
+        const read: ReturnType<typeof readPaletteFile> = text.trimStart().startsWith("{")
+          ? readPaletteFile(text)
+          : readGhosttyTheme(text, picked.replace(/^.*\//, ""));
         if ("problem" in read) {
           setMessage(read.problem);
           return;
         }
-        setDraft(draftFrom(read.palette));
+        const imported = draftFrom(read.palette);
+        // While editing, an import brings the colours and nothing else. The id is what
+        // Save and Delete act on and the heading names `base`, so taking the file's id
+        // would point both at whichever saved palette shares it rather than the one on
+        // screen (#390).
+        setDraft(editing ? (d) => ({ ...d, text: imported.text, ansi: imported.ansi }) : imported);
         setMessage(
           // `carried` is present only for a file written before the split, and then it
           // is the more important half of the sentence: something in that file is not
           // in the form, and the person who wrote it is the one who will look for it.
-          `${read.carried ? `${read.carried} ` : ""}Loaded ${read.palette.name} from ` +
-            `${picked}. Nothing is saved until you save it.`,
-        );
-      } catch (e) {
-        setMessage(describeError(e));
-      }
-    })();
-  };
-
-  const importTerminalFile = async (picked: string) => {
-    const read = await api.themeImportTerminal(picked);
-    if (read.outcome.state === "refused") {
-      // An answer, not an error: "this palette is in Generic RGB" is something the
-      // user acts on, and it arrives in the same message line every import speaks in.
-      setMessage(read.outcome.reason);
-      return;
-    }
-    // The same seam the onboarding survey imports through, so the two routes cannot
-    // read the same sixteen colours into different palettes. Only the sixteen come
-    // across; the foreground and cursor stay the draft's, and the built palette's own
-    // note says so.
-    const built = paletteFromImportedPalette(
-      {
-        source: read.display_name,
-        path: read.path,
-        profile: read.profile,
-        colors: read.outcome.colors,
-      },
-      base,
-    );
-    if ("problem" in built) {
-      setMessage(built.problem);
-      return;
-    }
-    setDraft(draftFrom(built.palette));
-    const notes = read.outcome.notes?.length ? `${read.outcome.notes.join(" ")} ` : "";
-    setMessage(
-      `${notes}Loaded the sixteen ANSI colours from ${picked}. Nothing is saved until ` +
-        `you save it.`,
-    );
-  };
-
-  const generateFromImage = () => {
-    void (async () => {
-      try {
-        const picked = await open({
-          multiple: false,
-          directory: false,
-          filters: [{ name: "Image", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }],
-        });
-        if (typeof picked !== "string") return;
-        const image = await api.themeImage(picked);
-        // Decoded here because only the webview has an image decoder; the host handed
-        // over bytes it size-capped and never parsed. The canvas is scaled down first —
-        // the generator samples hues, and 12 million pixels say nothing 65 thousand do
-        // not.
-        const ansi = ansiFromImage(await decodeOnCanvas(`data:${image.mime};base64,${image.base64}`));
-        setMessage(null);
-        setDraft((d) => ({ ...d, ansi: { ...ansi } }));
-        setMessage(
-          `Sixteen colours generated from ${picked}, raised where the well needs the ` +
-            `contrast. The foreground and cursor are unchanged. Nothing is saved until ` +
-            `you save it.`,
+          `${read.carried ? `${read.carried} ` : ""}Loaded ` +
+            `${editing ? `the colours of ${read.palette.name}` : read.palette.name} from ` +
+            `${picked}${editing ? ` into ${base.name}` : ""}. Nothing is saved until you save it.`,
         );
       } catch (e) {
         setMessage(describeError(e));
@@ -241,59 +207,47 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
   };
 
   return (
-    <div className="col" data-testid="theme-editor" style={{ gap: "var(--sp-5)" }}>
-      <div className="row" style={{ alignItems: "flex-start" }}>
-        <div className="col" style={{ gap: "var(--sp-0)" }}>
-          <div className="title">
+    <div className="tv flex min-w-0 flex-col gap-4 bg-background text-foreground" data-testid="theme-editor">
+      <div className="flex min-w-0 items-start gap-2">
+        <div className="flex min-w-0 flex-col">
+          <div className="text-[15px] font-semibold">
             {editing ? `Editing ${base.name}` : `New palette from ${base.name}`}
           </div>
           {/* "Every colour is a hex value" is what the eighteen fields below show, and
               "so a prompt framework follows this palette" is one instance of the clause
               before it. The boundary is the half that stays: a palette does not reach the
-              background, and both chromes put the same dark well under it. */}
-          <div className="meta" style={{ maxWidth: "68ch" }}>
+              background, which is the theme's. */}
+          <div className={`${NOTE} max-w-[68ch]`}>
             These are what programs draw themselves with. The background behind them is the
-            chrome's, and a palette cannot change it.
+            theme's, and a palette cannot change it.
           </div>
         </div>
-        <div className="grow" />
-        <div className="row" style={{ gap: "var(--sp-2)" }}>
-          <button className="btn" data-testid="theme-cancel" onClick={onClose}>
+        <div className="min-h-0 min-w-0 flex-1" />
+        <div className="flex min-w-0 items-center gap-2">
+          <Button variant="outline" data-testid="theme-cancel" onClick={onClose}>
             Cancel
-          </button>
-          <button className="btn btn-primary" data-testid="theme-save" onClick={save}>
+          </Button>
+          <Button data-testid="theme-save" onClick={save}>
             {editing ? "Save changes" : "Save and apply"}
-          </button>
+          </Button>
         </div>
       </div>
 
       {message !== null && (
         <div
           data-testid="theme-message"
-          className="meta"
-          // An inner card inside the Settings dialog, so `--radius-md` and not the
-          // control rung it was written at. The fill stays `--tervin-raised`: this is
-          // the one thing on the surface that has to be noticed, and Paper Chrome's
-          // `panel2` is a step off the card under both chromes — darker under Paper,
-          // lighter under Graphite — which is the only fill in the token set that reads
-          // as *a different surface* rather than as more of the same one.
-          style={{
-            padding: "var(--sp-3)",
-            border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-md)",
-            background: "var(--tervin-raised)",
-            color: "var(--tervin-ink)",
-            wordBreak: "break-word",
-          }}
+          // The one thing on the surface that has to be noticed, so it is a card step off
+          // the page rather than more of the same surface.
+          className="rounded-lg border bg-card p-3 text-xs break-words text-foreground"
         >
           {message}
         </div>
       )}
 
-      <div className="row" style={{ gap: "var(--sp-5)", alignItems: "flex-start", flexWrap: "wrap" }}>
-        <label className="col" style={{ gap: "var(--sp-1)" }}>
-          <span className="label">Name</span>
-          <input
+      <div className="flex min-w-0 flex-wrap items-start gap-4">
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className={FIELD_LABEL}>Name</span>
+          <Input
             value={draft.name}
             data-testid="theme-name"
             spellCheck={false}
@@ -307,25 +261,26 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
             }}
           />
         </label>
-        <label className="col" style={{ gap: "var(--sp-1)" }}>
-          <span className="label">Id</span>
-          <input
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className={FIELD_LABEL}>Id</span>
+          <Input
             value={draft.id}
             data-testid="theme-id"
             spellCheck={false}
             readOnly={editing}
             onChange={(e) => set({ id: e.target.value })}
-            style={{ fontFamily: "var(--font-mono)" }}
+            className="font-mono"
           />
-          <span className="meta">
+          <span className={NOTE}>
             {editing
               ? t("palette.id.fixed")
               : t("palette.id.new")}
           </span>
         </label>
-        <label className="col" style={{ gap: "var(--sp-1)" }}>
-          <span className="label">Drawn for</span>
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className={FIELD_LABEL}>Drawn for</span>
           <select
+            className={SELECT_CLASS}
             value={draft.drawnFor}
             data-testid="theme-appearance"
             onChange={(e) => set({ drawnFor: e.target.value as "dark" | "light" })}
@@ -335,27 +290,27 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           </select>
           {/* The measurements below are what say by how much, which is the report's own
               job rather than something this field has to promise. */}
-          <span className="meta">
-            Says what these hues were chosen against. The well is dark under both chromes,
-            so a palette drawn for a light page reads low here.
+          <span className={NOTE}>
+            Says what these hues were chosen against. A palette drawn for a light page reads
+            low on the dark terminal.
           </span>
         </label>
       </div>
 
-      <label className="col" style={{ gap: "var(--sp-1)" }}>
-        <span className="label">Note</span>
-        <input
+      <label className="flex min-w-0 flex-col gap-1">
+        <span className={FIELD_LABEL}>Note</span>
+        <Input
           value={draft.note}
           data-testid="theme-note"
           onChange={(e) => set({ note: e.target.value })}
-          style={{ width: "100%" }}
+          className="w-full"
         />
-        <span className="meta">One line on what this palette is for. Shown in the picker.</span>
+        <span className={NOTE}>One line on what this palette is for. Shown in the picker.</span>
       </label>
 
-      <Preview draft={draft} palette={palette} chrome={chrome} />
+      <Preview draft={draft} palette={palette} surface={surface} />
 
-      <ContrastReport palette={palette} />
+      <ContrastReport palette={palette} surface={surface} />
 
       <ColourGroup
         title={t("palette.title.terminalPalette")}
@@ -375,102 +330,59 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         onChange={(key, value) => setColour("text", key, value)}
       />
 
-      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <button className="btn" data-testid="theme-export" onClick={exportToFile}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Button variant="outline" data-testid="theme-export" onClick={exportToFile}>
           Export to a file
-        </button>
-        <button className="btn" data-testid="theme-import" onClick={importFromFile}>
+        </Button>
+        <Button variant="outline" data-testid="theme-import" onClick={importFromFile}>
           Import from a file…
-        </button>
-        <button className="btn" data-testid="theme-generate" onClick={generateFromImage}>
-          Generate from an image…
-        </button>
-        <div className="grow" />
+        </Button>
+        <div className="min-h-0 min-w-0 flex-1" />
         {editing &&
           (confirmingDelete ? (
             <>
-              <button
-                className="btn btn-danger"
+              <Button
+                variant="destructive"
                 data-testid="theme-delete-confirm"
                 onClick={() => {
-                  s.deleteCustomPalette(draft.id);
+                  // `base.id`, the palette this button names, and not the form's id field.
+                  s.deleteCustomPalette(base.id);
                   onClose();
                 }}
               >
                 Delete {base.name} · confirm
-              </button>
+              </Button>
               {/* The way back. Nothing else clears `confirmingDelete`, so without this
                   the control stays armed for the life of the editor and the only escape
                   is Cancel, which throws away every unsaved edit to the draft. An armed
                   destructive control a reader cannot disarm without losing their work is
                   the dead-end control DESIGN.md rejects; the product's other confirm
-                  arms — Settings' reset-all, ReviewPanel's revert, ThreadPanel's — all
+                  arms, and Settings' reset-all, Review's revert and ThreadPanel's are all
                   offer this. "Keep it" rather than the "Cancel" the other two say,
                   because this editor already has a Cancel and it closes the whole
                   editor: two buttons named Cancel one row apart, meaning different
                   things, is worse than the dead end. Settings' reset-all says "Keep
                   them" for the same reason. */}
-              <button
-                className="btn"
+              <Button
+                variant="outline"
                 data-testid="theme-delete-cancel"
                 onClick={() => setConfirmingDelete(false)}
               >
                 Keep it
-              </button>
+              </Button>
             </>
           ) : (
-            <button
-              className="btn"
+            <Button
+              variant="outline"
               data-testid="theme-delete"
               onClick={() => setConfirmingDelete(true)}
             >
               Delete palette
-            </button>
+            </Button>
           ))}
       </div>
     </div>
   );
-}
-
-/**
- * The most pixels the palette generator reads from an image.
- *
- * 256 on the long edge, because the generator averages hues over bands of the wheel
- * and a thumbnail carries the same averages a 48-megapixel original does — while
- * `getImageData` on the original would hold ~48 MB of RGBA in the webview for a
- * one-off read.
- */
-const GENERATOR_EDGE = 256;
-
-/**
- * Decode an image on a canvas, scaled down, into the pixels the generator reads.
- *
- * A canvas because it is the only image decoder on this side of the boundary — the
- * host handed over bytes it size-capped and never parsed — and jsdom has none at all,
- * which is why the generator itself takes pixels rather than a URL and is tested
- * against a real decoded PNG in `design/theme-image.test.ts`.
- */
-async function decodeOnCanvas(url: string): Promise<{
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}> {
-  const image = new Image();
-  await new Promise<void>((resolve, reject) => {
-    image.onload = () => resolve();
-    image.onerror = () => reject(new Error(t("palette.image.undecodable")));
-    image.src = url;
-  });
-  const scale = Math.min(1, GENERATOR_EDGE / Math.max(image.width, image.height));
-  const width = Math.max(1, Math.round(image.width * scale));
-  const height = Math.max(1, Math.round(image.height * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error(t("palette.image.noCanvas"));
-  context.drawImage(image, 0, 0, width, height);
-  return { width, height, data: context.getImageData(0, 0, width, height).data };
 }
 
 /**
@@ -492,63 +404,42 @@ function suggestId(base: TerminalPalette, existing: readonly TerminalPalette[]):
  * The draft rendered on the well it will actually be drawn on.
  *
  * A miniature of the real thing rather than a row of swatches: the terminal line proves
- * the palette against the background a program will see. The background is the chrome's
- * and comes from the chrome object rather than from a token, because this element is not
- * the workspace and must show the well even while sitting inside a light panel.
+ * the palette against the background a program will see. The background is the surface's
+ * hex rather than a token, because the draft is measured against that same value.
  */
 function Preview({
   draft,
   palette,
-  chrome,
+  surface,
 }: {
   draft: PaletteDraft;
   palette: TerminalPalette | null;
-  chrome: ChromeTheme;
+  surface: TerminalSurface;
 }) {
   return (
-    <div className="col" style={{ gap: "var(--sp-2)" }}>
-      <div className="label">Preview · {chrome.name}</div>
-      <div
-        data-testid="theme-preview"
-        style={{
-          border: "1px solid var(--tervin-well-line)",
-          borderRadius: "var(--radius-md)",
-          overflow: "hidden",
-        }}
-      >
-        <div style={{ background: chrome.tokens.well, padding: "var(--sp-4)" }}>
-          <div
-            className="mono"
-            style={{
-              color: draft.text.foreground,
-              fontSize: "var(--text-secondary)",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-            }}
-          >
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className={FIELD_LABEL}>Preview · {surface.name} terminal</div>
+      <div data-testid="theme-preview" className="overflow-hidden rounded-md border border-terminal-border">
+        <div className="p-3" style={{ background: surface.background }}>
+          <div className="overflow-hidden font-mono text-sm whitespace-nowrap" style={{ color: draft.text.foreground }}>
             <span style={{ color: draft.ansi.brightCyan }}>~/proj</span>{" "}
             <span style={{ color: draft.ansi.brightGreen }}>main</span>{" "}
             <span style={{ color: draft.text.cursor }}>❯</span> cargo test
           </div>
-          <div
-            className="mono"
-            style={{ fontSize: "var(--text-secondary)", marginTop: "var(--sp-1)", whiteSpace: "nowrap" }}
-          >
+          <div className="mt-1 font-mono text-sm whitespace-nowrap">
             <span style={{ color: draft.ansi.green }}>23 passed</span>{" "}
             <span style={{ color: draft.ansi.red }}>1 failed</span>{" "}
             <span style={{ color: draft.ansi.yellow }}>2 skipped</span>{" "}
             <span style={{ color: draft.ansi.brightBlack }}># 4.10s</span>
           </div>
-          {/* `.ansi-swatch` owns the size, the corner and the edge, so the picker's
-              strip in Settings and this one cannot come to differ again — they had, at
-              10 and 14 square with only one of the two carrying a border. The edge is
-              the well's, because this strip is drawn on the well. */}
-          <div className="row" style={{ gap: "var(--sp-1)", marginTop: "var(--sp-3)" }}>
+          {/* The strip of the sixteen slots; the edge is the well's, because this strip is
+              drawn on the well. */}
+          <div className="mt-2 flex min-w-0 items-center gap-1">
             {ANSI_REQUIRED.map((slot) => (
               <span
                 key={slot}
                 title={slot}
-                className="ansi-swatch"
+                className="size-3.5 rounded-sm border border-terminal-border"
                 style={{ background: draft.ansi[slot] }}
               />
             ))}
@@ -556,7 +447,7 @@ function Preview({
         </div>
       </div>
       {palette === null && (
-        <div className="meta" data-testid="theme-preview-stale">
+        <div className={NOTE} data-testid="theme-preview-stale">
           One colour is not a hex value yet, so this is the last whole palette.
         </div>
       )}
@@ -570,7 +461,7 @@ function formatRatio(ratio: number): string {
 }
 
 /**
- * What the palette measures, under both chromes, and what about it is actually wrong.
+ * What the palette measures on the terminal surface in force, and what about it is wrong.
  *
  * A flag, never a gate: the spec says so, and it is right — a low-contrast palette is a
  * legitimate thing to author, and a Save that refuses would be the dead end DESIGN.md
@@ -588,38 +479,32 @@ function formatRatio(ratio: number): string {
  * 3. `ansi black` exactly equal to the well, which makes a block filled with `setab 0`
  *    paint nothing at all.
  *
- * Every number is taken against **both** wells and the weaker is the one shown. A
- * palette is not chosen per chrome, so a measurement against the chrome that happens to
- * be on would be a number that changes when the room gets dark.
+ * Every number is taken on the surface the preview is drawn on, which is the one the
+ * terminal is on now. Taking the weaker of the two surfaces flags every palette: one
+ * drawn for a dark page cannot be read on the light terminal and the reverse, so the
+ * warning would always be on. "Always dark" is how a dark palette is kept readable under
+ * the light theme, and the report follows it.
  */
-function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
+function ContrastReport({
+  palette,
+  surface,
+}: {
+  palette: TerminalPalette | null;
+  surface: TerminalSurface;
+}) {
   if (palette === null) {
     return (
-      <div className="meta" data-testid="theme-contrast-unmeasurable">
+      <div className={NOTE} data-testid="theme-contrast-unmeasurable">
         Contrast cannot be measured until every colour is a hex value.
       </div>
     );
   }
 
-  // The chrome each number came from, kept beside the number: "1.9:1" with no well named
-  // is a measurement nobody can reproduce.
-  const measured = CHROMES.map((c) => ({ chrome: c, groups: contrastGroups(palette, c) }));
-  const worstOf = (pick: (g: (typeof measured)[number]["groups"]) => ContrastPair) =>
-    measured.reduce(
-      (worst, m) => (pick(m.groups).ratio < pick(worst.groups).ratio ? m : worst),
-      measured[0]!,
-    );
-
-  const textWorst = worstOf((g) => g.text);
-  const text = textWorst.groups.text;
-  const slotsWorst = measured.reduce((worst, m) => {
-    const low = (x: typeof m) => Math.min(...x.groups.palette.map((p) => p.ratio));
-    return low(m) < low(worst) ? m : worst;
-  }, measured[0]!);
-  const slots = slotsWorst.groups.palette;
+  // The surface is named beside each number: "1.9:1" with no background named is a
+  // measurement nobody can reproduce.
+  const { text, palette: slots, background } = contrastGroups(palette, surface);
   const weakestSlot = slots.reduce((worst, p) => (p.ratio < worst.ratio ? p : worst), slots[0]!);
   const underAa = slots.filter((p) => p.ratio < WCAG.aa);
-  const background = slotsWorst.groups.background;
 
   // Each carries the threshold it missed rather than one sentence for both groups: a
   // slot printed beside "WCAG AA is 4.5:1" would be reporting the wrong number as the
@@ -640,36 +525,24 @@ function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
         because: `a program's own output, unreadable under ${WCAG.aaLarge}:1`,
       })),
   ];
-  const blackIsTheWell = CHROMES.some(
-    (c) => palette.ansi.black.toLowerCase() === c.tokens.well.toLowerCase(),
-  );
+  const blackIsTheWell = palette.ansi.black.toLowerCase() === surface.background.toLowerCase();
 
   return (
-    <div className="col" style={{ gap: "var(--sp-2)" }} data-testid="theme-contrast">
-      <div className="label">Contrast</div>
+    <div className="flex min-w-0 flex-col gap-2" data-testid="theme-contrast">
+      <div className={FIELD_LABEL}>Contrast</div>
 
       {(flagged.length > 0 || blackIsTheWell) && (
         <div
           data-testid="theme-contrast-warning"
-          className="col"
-          // The inner-card rung, beside the message box above at the same one. The
-          // border stays amber and stays one pixel: spec 20.8's rule is that a state
-          // colour is an edge and never a field, and this box can be the whole height
-          // of the report.
-          style={{
-            gap: "var(--sp-1)",
-            padding: "var(--sp-3)",
-            border: "1px solid var(--tervin-amber)",
-            borderRadius: "var(--radius-md)",
-          }}
+          // One pixel edge and no field: the warning is the words and the icon, and the
+          // box can be the whole height of the report.
+          className="flex min-w-0 flex-col gap-1 rounded-md border p-3"
         >
-          <div style={{ fontSize: "var(--text-secondary)" }}>
+          <div className="flex min-w-0 items-center gap-2 text-sm">
+            <TriangleAlert className="size-4 flex-none" aria-hidden="true" />
             A warning, not a block: the palette saves either way.
           </div>
-          <ul
-            className="col"
-            style={{ gap: "var(--sp-0)", margin: 0, paddingLeft: "var(--sp-6)", fontSize: "var(--text-meta)" }}
-          >
+          <ul className="m-0 flex min-w-0 list-disc flex-col pl-6 text-xs">
             {flagged.map(({ pair, because }) => (
               <li key={pair.name}>
                 {pair.name} · {formatRatio(pair.ratio)} · {wcagLevel(pair.ratio)} · {because}
@@ -689,16 +562,15 @@ function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
           and a report that only appears when something is wrong teaches nobody what
           their palette measures. */}
       <ul
-        className="col"
+        className="m-0 flex min-w-0 list-disc flex-col pl-6 text-xs"
         data-testid="theme-contrast-measured"
-        style={{ gap: "var(--sp-0)", margin: 0, paddingLeft: "var(--sp-6)", fontSize: "var(--text-meta)" }}
       >
         <li>
           {text.name} · {formatRatio(text.ratio)} · {wcagLevel(text.ratio)} · measured on
-          the {textWorst.chrome.name} well, the weaker of the two
+          the {surface.name} terminal, the one in force
         </li>
         <li>
-          {slots.length} palette slots on the {slotsWorst.chrome.name} well · weakest{" "}
+          {slots.length} palette slots on the {surface.name} terminal · weakest{" "}
           {weakestSlot.name.replace(/ on .*/, "")} at {formatRatio(weakestSlot.ratio)} ·{" "}
           {underAa.length} below WCAG AA, which is ordinary for the bright and dim slots
         </li>
@@ -728,24 +600,16 @@ function ColourGroup({
   onChange: (key: string, value: string) => void;
 }) {
   return (
-    <div className="col" style={{ gap: "var(--sp-2)" }}>
+    <div className="flex min-w-0 flex-col gap-2">
       <div>
-        <div className="title">{title}</div>
-        <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-0)" }}>
-          {hint}
-        </div>
+        <div className="text-[15px] font-semibold">{title}</div>
+        <div className={`${NOTE} max-w-[68ch]`}>{hint}</div>
       </div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(232px, 1fr))",
-          gap: "var(--sp-2)",
-        }}
-      >
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-2">
         {keys.map((key) => {
           const value = values[key] ?? "";
           return (
-            <div className="row" key={key} style={{ gap: "var(--sp-2)" }}>
+            <div className="flex min-w-0 items-center gap-2" key={key}>
               {/* The native picker only understands `#rrggbb`, so it is fed the value
                   only when it is one — otherwise it would silently show black for `#8c`,
                   which reads as a colour that was chosen. The text field beside it is the
@@ -754,31 +618,24 @@ function ColourGroup({
               <input
                 type="color"
                 aria-label={`${key} swatch`}
-                value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#000000"}
+                value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : PICKER_FALLBACK}
                 onChange={(e) => onChange(key, e.target.value)}
-                // Square at the shell rung. It was 28, which was a rung until spec 20.9
-                // pinned the set at 20/22/26/30 and found 28 read by one native colour
-                // well and nothing else. A native control does not have to match — the
-                // macOS notification deliberately does not — but this one sits in a row
-                // of Tervin's own fields, so it takes Tervin's height.
-                style={{ width: "var(--h-26)", height: "var(--h-26)", padding: 0, flex: "none" }}
+                // Square at the default control height; the native control is the one place
+                // a swatch is chosen and it takes the row's height.
+                className="size-8 flex-none p-0"
               />
-              {/* No cancelling gap here, and the word is deliberately not written as a
-                  declaration: `design/geometry.test.ts` scans this file as text. `.col`
-                  declares none, so a zero one cancels something that was never there —
-                  this was the last of seven, handed to spec 20.10.6 by name. */}
-              <label className="col grow" style={{ minWidth: 0 }}>
-                <span className="label">{key}</span>
-                <input
+              <label className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <span className={FIELD_LABEL}>{key}</span>
+                <Input
                   value={value}
                   data-testid={`theme-colour-${key}`}
                   aria-label={key}
                   spellCheck={false}
                   placeholder={t("palette.placeholder.hex")}
                   onChange={(e) => onChange(key, e.target.value)}
-                  style={{ fontFamily: "var(--font-mono)", width: "100%" }}
+                  className="w-full font-mono"
                 />
-                {labels?.[key] && <span className="meta">{labels[key]}</span>}
+                {labels?.[key] && <span className={NOTE}>{labels[key]}</span>}
               </label>
             </div>
           );

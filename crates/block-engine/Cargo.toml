@@ -2,6 +2,7 @@
 name = "block-engine"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Tervin Blocks: command/output grouping, metadata, persistence, and full-text search."
 
@@ -16,7 +17,7 @@ uuid = { workspace = true, features = ["v4"] }
 chrono.workspace = true
 regex.workspace = true
 tracing.workspace = true
-rusqlite = { version = "0.40.1", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 base64.workspace = true
 shell-words.workspace = true
 # `.tervin/commands.toml`, in the same dialect as `agents.toml` and `terminals.toml`.
@@ -24,7 +25,7 @@ toml = "1.1.4"
 # Warp's workflow format is YAML, and `workflow.rs` says why reading someone else's
 # format beats inventing one. `serde_norway` rather than `serde_yaml` because upstream
 # was archived in 2024: this is the maintained fork of it, API for API, and it declares
-# an MSRV of 1.71.1 which is inside the 1.82 this workspace claims. It pulls in
+# an MSRV of 1.71.1 which is inside the 1.89 this workspace claims. It pulls in
 # `unsafe-libyaml-norway`, a machine translation of libyaml, so the parser reading files
 # out of a cloned repository is not memory-safe Rust; what that means for a hostile file
 # was measured rather than assumed, in `a_yaml_bomb_is_rejected_rather_than_expanded` and
@@ -36,6 +37,11 @@ serde_norway = "0.9.42"
 # let a rewritten workflow inherit consent given to a different one. Already in the
 # lockfile through Tauri's dependencies, so this adds a name and no new code.
 sha2 = "0.11.0"
+# `workspace_dir.rs` reads a committed layout through one handle reached by `openat` from
+# `.tervin/` with no link followed at any component, non-blocking and `fstat`ed (spec 051,
+# T039). rustix's `openat` and `fstat` are safe Rust, so that module gains no `unsafe`, and
+# rustix 1.1.4 is already in the lockfile through `tempfile`: this adds a name and no new code.
+rustix = { version = "1.1.4", features = ["fs"] }
 # Finding the newline in a chunk of terminal output, in `trigger.rs`. Already in the
 # lockfile through `regex`, so this adds a name and no new code, and the benchmark is
 # the reason it is named: the trigger scanner walks every byte of every pane, and a

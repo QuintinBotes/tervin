@@ -2,6 +2,7 @@
 name = "agent-runtime"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "The AgentRuntime interface, capability model, runtime discovery, and per-agent adapters."
 
@@ -9,7 +10,9 @@ description = "The AgentRuntime interface, capability model, runtime discovery, 
 tervin-core.workspace = true
 rules-engine.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# `float_roundtrip`: a Stint packet's hash is over the doubles JavaScript read, and the default
+# parser can land one unit away from them (handoff.rs, `js_number`).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
@@ -30,9 +33,24 @@ toml = "1.1.4"
 shell-words.workspace = true
 dirs = "6.0.0"
 futures-util = { version = "0.3.33", default-features = false, features = ["std"] }
+# `skills.rs` (spec 038), each at the version `block-engine` pins, so the lockfile gains no
+# package. `serde_norway` reads a `SKILL.md`'s frontmatter, and carries the gap `block-engine`'s
+# comment on it names: `unsafe-libyaml-norway` is a machine translation of libyaml, so the parser
+# reading a cloned project's skills is not memory-safe Rust (SECURITY.md). `sha2` is the digest a
+# project's skills are consented to by, for the reason `Workspace::digest` uses it. `rustix` opens
+# a project's file with `O_NOFOLLOW` in safe Rust, as `workspace_dir.rs` does.
+serde_norway = "0.9.42"
+sha2 = "0.11.0"
+rustix = { version = "1.1.4", features = ["fs"] }
 # For OpenAI-compatible model endpoints. `rustls-tls` rather than the default so
 # there is no OpenSSL system dependency; remote endpoints still work over HTTPS.
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "http2"] }
+
+# `getuid` and `getgid` for the probe's short containers, and, for the container records,
+# `proc_pidinfo`, `proc_pidpath` and `kill` (spec 008, A1 part 8). The version the other
+# crates already use, so the lock file gains no package.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 ctor = "1.0.12"

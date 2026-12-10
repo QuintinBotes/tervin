@@ -1,5 +1,6 @@
-//! The global hotkey: one chord, held by the operating system, that brings Tervin
-//! forward or puts it away.
+//! The global hotkeys: two named slots, each one chord held by the operating system.
+//! [`Slot::Summon`] brings the workspace forward or puts it away; [`Slot::Quick`] drops
+//! the quick terminal down from the top of the screen or puts it away (`crate::quick`).
 //!
 //! Unset by default, and that is a decision rather than an omission. A hotkey chosen
 //! for the user on first run takes the chord from whichever application already had
@@ -44,6 +45,83 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 /// with the parser used here.
 pub const HOTKEY_KEY: &str = "hotkey.summon";
 
+/// Where the quick terminal's chord is stored, in the same form as [`HOTKEY_KEY`].
+pub const QUICK_HOTKEY_KEY: &str = "hotkey.quick";
+
+/// Which of the two chords a request is about.
+///
+/// A slot is a stored setting, a registration, and the one thing a press can do. Two
+/// slots and not a list: each does something different, and a third would need a third
+/// thing for it to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    Summon,
+    Quick,
+}
+
+impl Slot {
+    pub const ALL: [Slot; 2] = [Slot::Summon, Slot::Quick];
+
+    /// The settings row this slot's chord is stored under.
+    pub fn key(self) -> &'static str {
+        match self {
+            Slot::Summon => HOTKEY_KEY,
+            Slot::Quick => QUICK_HOTKEY_KEY,
+        }
+    }
+
+    /// What the chord does, as the sentences about it name it.
+    pub fn purpose(self) -> &'static str {
+        match self {
+            Slot::Summon => "the global hotkey",
+            Slot::Quick => "the quick terminal's hotkey",
+        }
+    }
+
+    fn other(self) -> Slot {
+        match self {
+            Slot::Summon => Slot::Quick,
+            Slot::Quick => Slot::Summon,
+        }
+    }
+
+    fn held(self, state: &AppState) -> &Hotkey {
+        match self {
+            Slot::Summon => &state.hotkey,
+            Slot::Quick => &state.quick_hotkey,
+        }
+    }
+
+    fn pressed(self, app: &AppHandle) {
+        match self {
+            Slot::Summon => summon_or_hide(app),
+            Slot::Quick => crate::quick::toggle(app),
+        }
+    }
+}
+
+/// Refuse a chord the other slot already has.
+///
+/// The operating system would refuse it as well, with a message about a registration
+/// that already exists, which is true and does not say that the one holding it is
+/// Tervin. Compared as parsed shortcuts, because two accelerator strings can name one
+/// chord. A stored chord the system refused still counts: it is a choice the user made
+/// for the other slot, and taking it here would make that one unrecoverable.
+pub fn clash(
+    shortcut: Shortcut,
+    other: Slot,
+    other_accelerator: Option<&str>,
+) -> Result<(), String> {
+    match other_accelerator.map(to_shortcut) {
+        Some(Ok(held)) if held == shortcut => Err(format!(
+            "{} is already {}. One chord cannot do two things; clear it there first.",
+            other_accelerator.unwrap_or_default(),
+            other.purpose()
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// The window the hotkey summons: `app.windows[0].label` in `tauri.conf.json`.
 ///
 /// Re-exported from `window.rs` rather than spelled again here. The two used to be
@@ -53,7 +131,7 @@ pub const HOTKEY_KEY: &str = "hotkey.summon";
 /// handler that hides one window and a summon that goes looking for another.
 use crate::window::MAIN_WINDOW;
 
-/// What Settings shows about the hotkey.
+/// What Settings shows about one slot's chord.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct HotkeyStatus {
     /// The chord the user chose. `None` is the default and means no chord is wanted.
@@ -66,8 +144,7 @@ pub struct HotkeyStatus {
 
 /// The chord in force, and what the operating system said about it.
 ///
-/// One chord, not a set: this is the hotkey that summons the window, and a second one
-/// would need a second thing for it to do. `registered` holds the [`Shortcut`] itself
+/// One per [`Slot`]. `registered` holds the [`Shortcut`] itself
 /// rather than only a flag, because releasing a registration needs the value that was
 /// registered and re-parsing the string to get it back would be a second chance to
 /// disagree with what the OS is actually holding.
@@ -268,43 +345,55 @@ pub fn summon(app: &AppHandle) {
 pub fn apply(
     app: &AppHandle,
     state: &Arc<AppState>,
+    slot: Slot,
     accelerator: Option<&str>,
 ) -> Result<HotkeyStatus, String> {
+    let hotkey = slot.held(state);
     let Some(accelerator) = accelerator else {
-        if let Some(old) = state.hotkey.registered() {
+        if let Some(old) = hotkey.registered() {
             app.global_shortcut()
                 .unregister(old)
                 .map_err(|e| format!("the system would not release the hotkey: {e}"))?;
         }
-        state.hotkey.cleared();
-        return Ok(state.hotkey.status());
+        hotkey.cleared();
+        return Ok(hotkey.status());
     };
 
-    let shortcut = to_shortcut(accelerator).inspect_err(|problem| {
-        state.hotkey.refused(accelerator, problem.clone());
-    })?;
+    let shortcut = to_shortcut(accelerator)
+        .and_then(|shortcut| {
+            let other = slot.other();
+            clash(
+                shortcut,
+                other,
+                other.held(state).status().accelerator.as_deref(),
+            )
+            .map(|()| shortcut)
+        })
+        .inspect_err(|problem| {
+            hotkey.refused(accelerator, problem.clone());
+        })?;
 
     // Registering a chord that is already registered fails on macOS, so the no-op case
     // is answered here rather than by the OS. `took` still runs: two accelerator strings
     // can name one chord, and the one to keep is the one the user just chose.
-    if state.hotkey.registered() == Some(shortcut) {
-        state.hotkey.took(accelerator, shortcut);
-        return Ok(state.hotkey.status());
+    if hotkey.registered() == Some(shortcut) {
+        hotkey.took(accelerator, shortcut);
+        return Ok(hotkey.status());
     }
 
     app.global_shortcut()
-        .on_shortcut(shortcut, |app, _shortcut, event| {
+        .on_shortcut(shortcut, move |app, _shortcut, event| {
             if press_toggles(event.state) {
-                summon_or_hide(app);
+                slot.pressed(app);
             }
         })
         .map_err(|e| {
             let problem = format!("the system would not give Tervin this chord: {e}");
-            state.hotkey.refused(accelerator, problem.clone());
+            hotkey.refused(accelerator, problem.clone());
             problem
         })?;
 
-    if let Some(old) = state.hotkey.took(accelerator, shortcut) {
+    if let Some(old) = hotkey.took(accelerator, shortcut) {
         // Logged rather than returned: the new chord is registered and the setting is
         // the user's, so failing the call would report a failure of something that
         // worked. What it costs is a stale registration that toggles the same window.
@@ -313,33 +402,47 @@ pub fn apply(
         }
     }
 
-    Ok(state.hotkey.status())
+    Ok(hotkey.status())
 }
 
-/// Register the stored chord at startup, before the window has painted.
+/// Register the stored chords at startup, before the window has painted.
 ///
 /// Nothing happens for a profile that has never set one, which is every fresh profile.
 /// A failure is a notice rather than a startup error: a chord that another application
 /// has taken is worth one sentence, not a window that will not open.
 pub fn restore(app: &AppHandle, state: &Arc<AppState>) {
-    let stored = match state.store.kv_get(HOTKEY_KEY) {
-        Ok(stored) => stored,
-        Err(e) => {
-            state.notice(format!("Could not read the global hotkey setting: {e}"));
-            return;
+    for slot in Slot::ALL {
+        let stored = match state.store.kv_get(slot.key()) {
+            Ok(stored) => stored,
+            Err(e) => {
+                state.notice(format!(
+                    "Could not read the setting for {}: {e}",
+                    slot.purpose()
+                ));
+                continue;
+            }
+        };
+
+        let Some(accelerator) = chosen(stored) else {
+            continue;
+        };
+
+        if let Err(problem) = apply(app, state, slot, Some(&accelerator)) {
+            state.notice(format!(
+                "{} {accelerator} is not registered: {problem} \
+                 Settings → Keyboard shows it and can change it.",
+                capitalised(slot.purpose())
+            ));
         }
-    };
-
-    let Some(accelerator) = chosen(stored) else {
-        return;
-    };
-
-    if let Err(problem) = apply(app, state, Some(&accelerator)) {
-        state.notice(format!(
-            "The global hotkey {accelerator} is not registered: {problem} \
-             Settings → Keyboard shows it and can change it."
-        ));
     }
+}
+
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -477,6 +580,29 @@ mod tests {
         // One keystroke delivers both. Acting on the release as well would hide and
         // show the window inside a single press, and look like nothing happened.
         assert!(!press_toggles(ShortcutState::Released));
+    }
+
+    #[test]
+    fn the_two_slots_refuse_the_same_chord() {
+        let chord = shortcut("CommandOrControl+Alt+Space");
+        // Another spelling of the chord the summon slot holds: still the same chord.
+        let refused = clash(chord, Slot::Summon, Some("CmdOrCtrl+Alt+Space")).unwrap_err();
+        assert!(
+            refused.contains("already the global hotkey"),
+            "the refusal does not say which chord holds it: {refused}"
+        );
+        assert_eq!(clash(chord, Slot::Quick, None), Ok(()));
+        assert_eq!(
+            clash(chord, Slot::Quick, Some("CommandOrControl+Shift+KeyT")),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn each_slot_is_stored_under_its_own_row_and_the_quick_one_is_unset_by_default() {
+        assert_eq!(Slot::Summon.key(), "hotkey.summon");
+        assert_eq!(Slot::Quick.key(), "hotkey.quick");
+        assert_eq!(Hotkey::default().status(), HotkeyStatus::default());
     }
 
     #[test]

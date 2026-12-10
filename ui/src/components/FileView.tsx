@@ -56,7 +56,7 @@ export function isMarkdownPath(path: string): boolean {
 /**
  * The air between a line number and the line it numbers, in pixels.
  *
- * Eleven, which is `ReviewPanel`'s `GUTTER_PADDING`, and taken from it deliberately
+ * Eleven, which is the Review surface's `GUTTER_PADDING`, and taken from it deliberately
  * rather than measured again: both panels put a mono number beside mono text, and a
  * reader moving between a diff and the whole file it came out of should not find the
  * text starting at a different distance from the ruler. Review's own comment carries the
@@ -103,11 +103,11 @@ export function FileView({ text }: { text: string }) {
 
   return (
     <div
-      className="mono selectable"
+      className="tv font-mono select-text"
       data-testid="file-view"
       style={{
         // The user's own monospace size and leading, both of them, which is what
-        // `ReviewPanel` gives a diff and `BlocksPanel` gives terminal output. Somebody
+        // Review gives a diff and `BlocksPanel` gives terminal output. Somebody
         // who set the terminal to 16px because 13 is too small to read did not mean it
         // only for the shell — and this is the same kind of content, seen whole.
         //
@@ -121,25 +121,19 @@ export function FileView({ text }: { text: string }) {
       {lines.map((line, i) => (
         <div
           key={i}
-          className="row"
-          style={{
-            gap: 0,
-            // The number sits on the first row of a wrapped line rather than floating in
-            // the middle of it, which is what `.row`'s own centring would do.
-            alignItems: "baseline",
-          }}
+          // The number sits on the first row of a wrapped line rather than floating in
+          // the middle of it, which centring would do.
+          className="flex min-w-0 items-baseline"
         >
           <span
-            className="meta tabular"
+            className="flex-none text-right text-xs text-muted-foreground tabular-nums"
             style={{
               width: gutter,
-              flex: "none",
-              textAlign: "right",
               paddingRight: GUTTER_GAP,
               // The ruler does not come with the text. Selecting a file in a viewer means
               // wanting the file, and a copy that interleaved line numbers with the code
               // would have to be cleaned up by hand before it could be pasted anywhere.
-              // `ReviewPanel` deliberately differs: a diff's two numberings are part of
+              // Review deliberately differs: a diff's two numberings are part of
               // what somebody quoting a hunk is quoting.
               userSelect: "none",
             }}
@@ -150,7 +144,7 @@ export function FileView({ text }: { text: string }) {
             style={{
               flex: "1 1 0",
               minWidth: 0,
-              // Wrapped, not scrolled sideways, and the reasoning is `ReviewPanel`'s
+              // Wrapped, not scrolled sideways, and the reasoning is Review's
               // `Unified` verbatim: a horizontal scroller inside every long line is
               // invisible on a machine set to overlay scrollbars and ruinous on one set
               // to *Show scroll bars: Always*, where macOS draws a persistent grey bar
@@ -179,7 +173,7 @@ export function FileView({ text }: { text: string }) {
         // shorter and — the reason that decided it — the phrasing a reader has already
         // met on the diff two panels over.
         <div
-          className="meta"
+          className="text-xs text-muted-foreground"
           data-testid="file-view-no-newline"
           style={{ paddingLeft: `calc(${gutter} + ${GUTTER_GAP}px)`, fontStyle: "italic" }}
         >

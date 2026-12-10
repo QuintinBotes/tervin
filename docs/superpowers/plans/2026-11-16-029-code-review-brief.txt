@@ -1,0 +1,41 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its rules: it never claims a capability it does not have (Supported
+only once observed working); it never answers `allow` through a Claude Code hook, only deny or no
+objection; what it cannot enforce is drawn as observed. Read CLAUDE.md first.
+
+This is a design and correctness review of the code built for specification 029, host hooks, after
+its design review reached GO in round 3 (specs/029-host-hooks/review-round3.md). The change is
+`git diff 65776f7..HEAD`. The operative decisions are D1, D2, D3 (observational), D4, D5 and D9 in
+specs/029-host-hooks/review-gate.md; "Deferred to a follow-up spec" lists what must not be built.
+The evidence is research.md R13 and R14 (T001b, recorded against claude 2.1.325).
+
+Read:
+  crates/agent-runtime/src/claude/hooks.rs      serve_one, dispatch by event, typed replies, the client
+  crates/agent-runtime/src/claude/mod.rs        settings file by version, gate events, session metadata
+  crates/agent-runtime/src/claude/normalize.rs  the shared subagent record, T061, init.plugins
+  crates/agent-runtime/src/runtime.rs           SessionMetadata, tervin_hook_events
+  ui/src/components/ThreadPanel.tsx             the hook list
+and the tests under crates/agent-runtime/tests/ that the commits add, with their fixtures.
+
+Questions:
+1. Can the hook client print anything on stdout on any event, print `allow`, `ask` or `defer`, or
+   exit 2 on anything but a payload the server read as PreToolUse? Can a Stop or SubagentStop be kept
+   working by Tervin?
+2. Does PermissionRequest ever reach the arbiter, a rule, a hold, an audit or Ledger row, or a
+   permission event, or answer anything but no objection?
+3. Below 2.1.325, is the settings file byte for byte the reviewed PreToolUse-only file? Is
+   `onFailure` written on any handler but PreToolUse?
+4. Can the panel draw an event as fired without a validated payload for it reaching the server, or
+   read `HookRun.is_tervin` to decide it? Does any string call Tervin's own run "your hook"?
+5. Is the shared subagent record keyed on `agent_id` = `task_id` (R14) everywhere, and can a detached
+   background task be counted as a subagent finishing?
+6. Does the `Arc<Mutex<_>>` normalizer, now fed by the gate's observer and by the stream, admit a
+   deadlock, a lost event, or one event counted twice when both report the same thing?
+7. Does any capability or sentence claim Supported or observed beyond what R14 recorded?
+
+Severity: a P1 or P2 needs a concrete input (a hook payload, a stream line, a sequence of both) and
+what Tervin would then print, record or claim. Anything without one is P3.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for merging, and for a
+NO-GO exactly what must change first.

@@ -185,6 +185,43 @@ pub enum PaneIntegration {
         env: NestedEnvironment,
         command: String,
     },
+    /// Marks are arriving from this pane's own shell, and not all of them are.
+    ///
+    /// The three states above are all about *where* the prompt is. This one is
+    /// about a prompt that is still here and has stopped saying everything it used
+    /// to, which is a different failure and had no state at all: `133;A` alone was
+    /// enough to claim integration, and `133;A` is the one mark that does not
+    /// travel through the prompt string. So a prompt framework that rebuilds `PS1`
+    /// after Tervin appended to it took the product's visible promise away and left
+    /// the pane claiming to record every line.
+    ///
+    /// [`MissingMark`] says which half is gone, because the two cost different
+    /// things and a single sentence for both would be false for one of them.
+    Partial { missing: MissingMark, host: String },
+}
+
+/// Which of a shell's own marks stopped arriving, as this pane's stream showed it.
+///
+/// An observation about the byte stream and never a reading of anybody's
+/// configuration — that is what lets it cover causes nobody predicted, and it is
+/// why neither arm names a program. Tervin saw a mark go missing; it did not see
+/// what removed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MissingMark {
+    /// A prompt was drawn and a command started after it with no `133;B` between.
+    ///
+    /// Blocks still form: `133;C` is what opens one and it arrived. What is lost is
+    /// everything keyed to *where on the screen* the prompt ended — the Block cards
+    /// the well draws, and the reading of the line the user typed.
+    PromptEnd,
+    /// A prompt was drawn, output followed, and the next `133;A` arrived with
+    /// neither a `133;B` nor a `133;C` in between.
+    ///
+    /// Nothing is being recorded. `133;A` is still arriving, which is exactly why
+    /// this has to be said out loud: the one mark that survives is the one the pane
+    /// used to take as proof that all of them were.
+    CommandBoundary,
 }
 
 /// Longest title carried through, in characters.
@@ -204,6 +241,50 @@ const MAX_TITLE_CHARS: usize = 256;
 /// can be keyed to. `describeHost` in the workspace turns it back into "this machine".
 const LOCAL_HOST: &str = "local";
 
+/// What has happened since the last `133;A`, which is the window a mark goes missing in.
+///
+/// Three booleans rather than a state machine because the question asked of them is
+/// not "what order did these arrive in" but "which of them never did".
+#[derive(Debug, Clone, Copy, Default)]
+struct PromptCycle {
+    /// A `133;B` arrived: the shell said where its prompt ends.
+    ended: bool,
+    /// A `133;C` arrived: the shell said a command was submitted.
+    executed: bool,
+    /// Bytes were drawn, off the alternate screen.
+    ///
+    /// The condition that keeps this an observation about a *prompt* rather than
+    /// about a mark count. A shell that emitted `133;A` and then `133;C` with
+    /// nothing drawn between them displayed no prompt for an end mark to be missing
+    /// from, and in an interactive shell that never happens: the prompt itself, and
+    /// the echo of what was typed, are both bytes through here.
+    printed: bool,
+}
+
+/// Prompt cycles in a row that draw something and report nothing, before it is said.
+///
+/// Two, and one would be wrong twice over. Both were measured on real shells rather
+/// than reasoned about.
+///
+/// A healthy zsh writes its partial-line indicator — the inverse `%`, a row of spaces
+/// and a `\r \r` — between the `133;A` the hook emits as its own last act and the one
+/// `precmd` emits a moment later, and no prompt is drawn in between for an end mark to
+/// belong to. That window is excluded by [`BlockBuilder::prompt_marks`] rather than by
+/// this count, because it is the *first* one and not merely a quiet one.
+///
+/// What this count is for is the second case: a bare Return at a prompt that has
+/// already lost its end mark produces exactly one cycle that drew a prompt, echoed a
+/// newline and reported nothing else — and on such a shell commands *are* still being
+/// recorded, so calling that "nothing is being recorded" would be a worse claim than
+/// the one it replaced.
+///
+/// The cost is written down rather than hidden: a shell that really has stopped
+/// marking commands gets two prompt cycles, and so up to two commands, before the pane
+/// says so. That is the trade against a false refusal on a pane that works, and it is
+/// only this absence that pays it — a prompt that lost its end mark alone is announced
+/// on the first command, from the `133;C` that proves the shell is still marking them.
+const SILENT_CYCLES_BEFORE_BLIND: u32 = 2;
+
 /// Where the builder is in the prompt/command cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -222,6 +303,9 @@ struct InFlight {
     inline: Vec<u8>,
     /// Opened lazily once output outgrows the inline cap.
     spill: Option<(PathBuf, File)>,
+    /// The first failure to open or write the spill file. Nothing is written to it after
+    /// that, so what is kept is the beginning of the output and never one with a hole in it.
+    spill_error: Option<String>,
     written: u64,
     truncated: bool,
 }
@@ -263,6 +347,34 @@ pub struct BlockBuilder {
     last_title: Option<String>,
     /// What the pane can currently see, so only changes are announced.
     integration: PaneIntegration,
+    /// What this prompt cycle has produced, which is how a missing mark is seen.
+    ///
+    /// `None` until the first `133;A`, and that is load-bearing rather than tidy: a
+    /// mark is missing *since the last prompt start*, so a stream joined in the
+    /// middle has no window to judge. Without it, the first `133;C` in a pane that
+    /// had never sent a prompt start would be read as a prompt that lost its end
+    /// mark, when what actually happened is that Tervin was not watching yet.
+    cycle: Option<PromptCycle>,
+    /// How many `133;A` marks this pane has seen, which is what excludes the first.
+    ///
+    /// The hook emits one of its own as the last line of the file it lives in, before
+    /// the shell has drawn a prompt, and `precmd` emits another immediately after. The
+    /// window between those two is not a prompt cycle and must not be judged as one:
+    /// zsh writes its partial-line indicator into it, so a rule that looked at every
+    /// window would open every healthy zsh pane with a refusal. Observed on a real
+    /// zsh, which is the only way it would have been.
+    prompt_marks: u32,
+    /// Prompt cycles in a row that drew something and reported nothing else.
+    silent_cycles: u32,
+    /// Which mark this pane has been observed to stop sending, if any.
+    ///
+    /// Sticky, and cleared by exactly one thing: a `133;B`. Every other mark is
+    /// evidence about itself and none of them is evidence about the one that did not
+    /// come — which is the whole defect this field exists for. Left to
+    /// [`BlockBuilder::integration_reporting`], a `133;A` one line later would take
+    /// the observation back on every prompt, and the pane would flicker between two
+    /// claims once per command.
+    missing: Option<MissingMark>,
 
     /// The trigger set this pane matches against.
     ///
@@ -303,6 +415,10 @@ impl BlockBuilder {
             integration: PaneIntegration::Reporting {
                 host: LOCAL_HOST.to_string(),
             },
+            cycle: None,
+            prompt_marks: 0,
+            silent_cycles: 0,
+            missing: None,
             // Nothing until someone hands this pane a set. A builder that matched
             // against a default would be matching against whatever the default was.
             triggers: Arc::new(CompiledTriggers::empty()),
@@ -475,6 +591,27 @@ impl BlockBuilder {
                     self.finish_command(None, events);
                 }
                 self.phase = Phase::AtPrompt;
+                // A whole prompt cycle in which the shell drew something and then
+                // reported neither the end of its prompt nor a command. That is a
+                // shell whose only surviving mark is this one — and this one is the
+                // one that used to be taken as proof of all four.
+                //
+                // The first window is never judged: it is opened by the mark the hook
+                // emits at load and closed by `precmd`'s, with no prompt drawn between
+                // them. See `prompt_marks`, and `SILENT_CYCLES_BEFORE_BLIND` for why
+                // one silent cycle after that is still not enough.
+                if let Some(cycle) = self.cycle.filter(|_| self.prompt_marks > 1) {
+                    if cycle.printed && !cycle.ended && !cycle.executed {
+                        self.silent_cycles = self.silent_cycles.saturating_add(1);
+                        if self.silent_cycles >= SILENT_CYCLES_BEFORE_BLIND {
+                            self.missing = Some(MissingMark::CommandBoundary);
+                        }
+                    } else {
+                        self.silent_cycles = 0;
+                    }
+                }
+                self.prompt_marks = self.prompt_marks.saturating_add(1);
+                self.cycle = Some(PromptCycle::default());
                 // The way back from a nested shell, and the one a person actually
                 // types: `exit` ends the far side, the outer shell draws its prompt,
                 // and this is the mark it draws it with.
@@ -483,9 +620,31 @@ impl BlockBuilder {
 
             ShellSignal::PromptEnd => {
                 self.phase = Phase::AtPrompt;
+                if let Some(cycle) = &mut self.cycle {
+                    cycle.ended = true;
+                }
+                // The one mark that refutes a missing mark, and the only thing that
+                // clears the observation. Withdrawn here rather than on a timer or on
+                // a state that merely looked ambiguous: the prompt sent its end mark,
+                // so the reason the pane was giving no longer holds.
+                self.missing = None;
+                self.integration_reporting(events);
             }
 
             ShellSignal::CommandExecuted => {
+                if let Some(cycle) = self.cycle {
+                    // A prompt was drawn and a command started after it with no end
+                    // mark between the two. Blocks still form — this signal is what
+                    // opens one — so the loss is the placement of them, not the
+                    // record. Assigned before `start_command`, which announces the
+                    // state this decides.
+                    if cycle.printed && !cycle.ended {
+                        self.missing = Some(MissingMark::PromptEnd);
+                    }
+                }
+                if let Some(cycle) = &mut self.cycle {
+                    cycle.executed = true;
+                }
                 self.start_command(events);
             }
 
@@ -627,6 +786,12 @@ impl BlockBuilder {
             // ran and what came of it; a percentage mid-flight is current state, not
             // record.
             ShellSignal::Progress { .. } => {}
+
+            // A program's status is read off the chunk by the host for the reason
+            // progress is: this path pauses on the alternate screen, and a
+            // full-screen agent is exactly who reports one. It is the program's
+            // claim about now, so it makes no event and changes no Block.
+            ShellSignal::ProgramStatus { .. } => {}
         }
     }
 
@@ -647,9 +812,18 @@ impl BlockBuilder {
     /// This is the whole return path, and it covers more than leaving an SSH
     /// session: the far side of a hop may already have the hook, in which case its
     /// first mark says so and no guess about the command line survives.
+    ///
+    /// It is also where a mark already observed missing stops being overwritten. A
+    /// `133;A` says a prompt started; it says nothing about the `133;B` that did not
+    /// follow the last one, and reading it as a clean bill of health is precisely how
+    /// a pane went on claiming to record every line with the well empty.
     fn integration_reporting(&mut self, events: &mut Vec<BlockEvent>) {
         let host = self.host.clone();
-        self.set_integration(PaneIntegration::Reporting { host }, events);
+        let next = match self.missing {
+            Some(missing) => PaneIntegration::Partial { missing, host },
+            None => PaneIntegration::Reporting { host },
+        };
+        self.set_integration(next, events);
     }
 
     /// Turn the hypothesis in `Entered` into the observation in `Unreported`.
@@ -708,6 +882,7 @@ impl BlockBuilder {
             started: Instant::now(),
             inline: Vec::with_capacity(8 * 1024),
             spill: None,
+            spill_error: None,
             written: 0,
             truncated: false,
         });
@@ -731,6 +906,13 @@ impl BlockBuilder {
                 self.alt_screen_bytes += bytes.len() as u64;
             }
             return;
+        }
+
+        // Something was drawn in this prompt cycle. Recorded after the alternate-screen
+        // return above, for that return's own reason: a full-screen program repaints
+        // rather than prints, and no prompt is being drawn while it holds the grid.
+        if let Some(cycle) = &mut self.cycle {
+            cycle.printed = true;
         }
 
         // Bytes came back from inside the command that took the prompt, and no mark
@@ -776,28 +958,28 @@ impl BlockBuilder {
 
         // Fill the inline buffer first; it is what the row stores and what a
         // collapsed Block renders from.
-        if flight.inline.len() < MAX_INLINE_OUTPUT {
-            let room = MAX_INLINE_OUTPUT - flight.inline.len();
-            let take = room.min(bytes.len());
-            flight.inline.extend_from_slice(&bytes[..take]);
-        }
+        let take = (MAX_INLINE_OUTPUT - flight.inline.len()).min(bytes.len());
+        flight.inline.extend_from_slice(&bytes[..take]);
 
         // Everything is mirrored to the spill file once one exists, so the raw
         // output stays complete and available.
         if flight.written > MAX_INLINE_OUTPUT as u64 {
-            if flight.spill.is_none() {
-                if let Some(opened) = open_spill(&self.spill_dir, &flight.block.id) {
-                    let (path, mut file) = opened;
-                    // Seed with the inline head so the file is the whole output.
-                    let _ = file.write_all(&flight.inline);
-                    flight.spill = Some((path, file));
+            if flight.spill.is_none() && flight.spill_error.is_none() {
+                // Seeded with the inline head so the file is the whole output.
+                match open_spill(&self.spill_dir, &flight.block.id, &flight.inline) {
+                    Ok(opened) => flight.spill = Some(opened),
+                    Err(err) => flight.spill_error = Some(err.to_string()),
                 }
             }
-            if let Some((_, file)) = flight.spill.as_mut() {
-                if flight.written <= self.max_spill {
-                    let _ = file.write_all(bytes);
-                } else if !flight.truncated {
+            if let (Some((_, file)), None) = (&mut flight.spill, &flight.spill_error) {
+                // What the seed did not already hold, up to the ceiling.
+                let over = flight.written.saturating_sub(self.max_spill);
+                let fits = bytes.len().saturating_sub(over as usize).max(take);
+                if let Err(err) = file.write_all(&bytes[take..fits]) {
+                    flight.spill_error = Some(err.to_string());
+                } else if over > 0 && !flight.truncated {
                     flight.truncated = true;
+                    // Not an error if it does not fit: what is above it is whole.
                     let _ = file.write_all(
                         b"\n[tervin] output exceeded the per-block capture limit and was truncated here\n",
                     );
@@ -870,6 +1052,17 @@ impl BlockBuilder {
             let _ = file.flush();
         }
 
+        // A last line the shell blanked again before its prompt is not output (#188).
+        // shortcut: only a Block held whole inline; a larger one keeps those bytes at the
+        // end of its file. Upgrade if a spilled Block is ever shown by its tail.
+        let mut inline = flight.inline;
+        let mut written = flight.written;
+        if flight.written <= MAX_INLINE_OUTPUT as u64 {
+            let blank = blanked_tail(&inline);
+            inline.truncate(inline.len() - blank);
+            written -= blank as u64;
+        }
+
         let duration = flight.started.elapsed();
         let mut block = flight.block;
         block.exit_code = exit_code;
@@ -877,9 +1070,9 @@ impl BlockBuilder {
         block.ended_at = Some(tervin_core::now());
         block.duration_ms = Some(duration.as_millis() as u64);
         block.output = BlockOutput {
-            inline: flight.inline,
+            inline,
             spill_path: flight.spill.map(|(p, _)| p),
-            total_bytes: flight.written,
+            total_bytes: written,
             truncated: flight.truncated,
         };
         // Parse the inline head only. It holds the command's first output, which
@@ -896,9 +1089,51 @@ impl BlockBuilder {
             ));
             self.alt_screen_bytes = 0;
         }
+        if let Some(err) = flight.spill_error {
+            let lost = format!(
+                "The full output could not be saved ({err}). Only the beginning of it was kept."
+            );
+            block.note = Some(match block.note.take() {
+                Some(note) => format!("{note} {lost}"),
+                None => lost,
+            });
+        }
 
         self.phase = Phase::AtPrompt;
         events.push(BlockEvent::Finished(block));
+    }
+}
+
+/// How many bytes at the end of `inline` are a last line that a carriage return
+/// overwrote with nothing but spaces, which a terminal shows as nothing.
+///
+/// zsh's `PROMPT_SP` is what put it here (#188). Before `precmd` runs, and so before the
+/// hook's `133;D`, zsh draws its end-of-line mark, pads the line with spaces, returns the
+/// carriage and writes spaces over the mark; read as text, every Block's output ended in a
+/// line holding `%`. Only a line blanked whole is dropped: one the overwrite leaves
+/// anything on, a partial line and its mark included, is kept as it was.
+fn blanked_tail(inline: &[u8]) -> usize {
+    let start = inline
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |i| i + 1);
+    let tail = &inline[start..];
+    if !tail.contains(&b'\r') {
+        return 0;
+    }
+    let mut cells: Vec<char> = Vec::new();
+    for piece in parse::strip_ansi(&String::from_utf8_lossy(tail)).split('\r') {
+        for (column, ch) in piece.chars().enumerate() {
+            match cells.get_mut(column) {
+                Some(cell) => *cell = ch,
+                None => cells.push(ch),
+            }
+        }
+    }
+    if cells.iter().all(|&c| c == ' ') {
+        tail.len()
+    } else {
+        0
     }
 }
 
@@ -913,11 +1148,18 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
-fn open_spill(dir: &Path, block_id: &BlockId) -> Option<(PathBuf, File)> {
-    std::fs::create_dir_all(dir).ok()?;
+/// Open the file a Block's output spills to, holding the output so far.
+fn open_spill(dir: &Path, block_id: &BlockId, head: &[u8]) -> std::io::Result<(PathBuf, File)> {
+    std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("{block_id}.raw"));
-    let file = File::create(&path).ok()?;
-    Some((path, file))
+    // A name already there is not this Block's to truncate.
+    let mut file = File::create_new(&path)?;
+    if let Err(err) = file.write_all(head) {
+        // No Block will name it, so nothing would ever prune it (#430).
+        let _ = std::fs::remove_file(&path);
+        return Err(err);
+    }
+    Ok((path, file))
 }
 
 #[cfg(test)]
@@ -992,6 +1234,83 @@ mod tests {
         // Critically: the output is exactly the command's output, with no
         // marker bytes and no prompt.
         assert_eq!(finished.output.inline, b"hello\r\n");
+    }
+
+    #[test]
+    fn a_program_status_makes_no_block_event_and_changes_no_block() {
+        // OSC 7501 is the program's claim about now. The same command cycle is run
+        // with a report in the middle of its output and without, and what the
+        // Block engine says has to be the same thing both times.
+        let run = |report: &str| {
+            let (mut b, pane) = builder();
+            let stream = format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07hel{report}lo\r\n\x1b]133;D;0\x07",
+                b64("echo hello")
+            );
+            b.consume(&chunk(&pane, stream.as_bytes()))
+        };
+        // Kinds, with a run of one kind counted once: the report's bytes are cut
+        // out of the output like any marker's, so the output on either side of it
+        // is counted in two `Progress` events where the bare run has one.
+        let shape = |events: &[BlockEvent]| -> Vec<String> {
+            let mut kinds: Vec<String> = events
+                .iter()
+                .map(|e| match e {
+                    BlockEvent::Finished(b) => format!(
+                        "finished {:?} {:?} {:?} {:?}",
+                        b.command, b.exit_code, b.status, b.output.inline
+                    ),
+                    other => format!("{:?}", std::mem::discriminant(other)),
+                })
+                .collect();
+            kinds.dedup();
+            kinds
+        };
+
+        let without = run("");
+        let with = run("\x1b]7501;state=blocked:kind=permission\x1b\\");
+        assert_eq!(shape(&with), shape(&without));
+        assert!(shape(&with).iter().any(|e| e.starts_with("finished")));
+    }
+
+    /// The bytes zsh 5.9 wrote between `133;C` and `133;D` for `echo hi` in an 80-column
+    /// pane, captured from a real PTY on 2026-11-20: `PROMPT_SP` draws before `precmd`.
+    const ZSH_PROMPT_SP: &[u8] = b"\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m                                                                               \r \r";
+
+    fn finished_output(output: &[u8]) -> Vec<u8> {
+        let (mut b, pane) = builder();
+        let mut stream = format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64("echo hi")).into_bytes();
+        stream.extend_from_slice(output);
+        stream.extend_from_slice(b"\x1b]133;D;0\x07");
+        b.consume(&chunk(&pane, &stream))
+            .into_iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b.output.inline),
+                _ => None,
+            })
+            .expect("no Finished event")
+    }
+
+    #[test]
+    fn a_zsh_blocks_output_ends_where_the_command_s_output_ends() {
+        let mut output = b"hi\r\n".to_vec();
+        output.extend_from_slice(ZSH_PROMPT_SP);
+        assert_eq!(
+            finished_output(&output),
+            b"hi\r\n",
+            "zsh's end-of-line mark was kept as the Block's last line"
+        );
+    }
+
+    #[test]
+    fn a_partial_last_line_keeps_what_the_terminal_shows_of_it() {
+        // No newline, so zsh's mark follows `hi` on the same line and the overwrite at
+        // column 0 leaves the rest standing, as it does on screen: nothing is dropped.
+        let mut output = b"hi".to_vec();
+        output.extend_from_slice(ZSH_PROMPT_SP);
+        assert_eq!(finished_output(&output), output);
+        // And a line a carriage return only partly covers is kept too.
+        assert_eq!(finished_output(b"ok\r\n50%\r  "), b"ok\r\n50%\r  ");
     }
 
     #[test]
@@ -1357,7 +1676,14 @@ mod tests {
 
     #[test]
     fn spills_large_output_to_disk_and_keeps_it_complete() {
-        let (mut b, pane) = builder();
+        // The one test here that writes a spill, so the one that owns where it goes:
+        // removed when the test ends however it ends (#400).
+        let spill_dir = tempfile::Builder::new()
+            .prefix("tervin-blocks-")
+            .tempdir()
+            .unwrap();
+        let pane = PaneId::new();
+        let mut b = BlockBuilder::new(pane.clone(), SessionId::new(), "/tmp", spill_dir.path());
         b.consume(&chunk(
             &pane,
             format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64("yes")).as_bytes(),
@@ -1396,7 +1722,158 @@ mod tests {
         let on_disk = std::fs::metadata(&spill).unwrap().len();
         // The spill holds the whole stream, not just the overflow.
         assert_eq!(on_disk, finished.output.total_bytes);
-        std::fs::remove_file(spill).ok();
+    }
+
+    /// A builder spilling into `dir`, with a command running in it.
+    fn running_in(dir: &Path) -> (BlockBuilder, PaneId) {
+        let pane = PaneId::new();
+        let mut b = BlockBuilder::new(pane.clone(), SessionId::new(), "/tmp", dir);
+        b.consume(&chunk(
+            &pane,
+            format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64("yes")).as_bytes(),
+        ));
+        (b, pane)
+    }
+
+    fn finish(b: &mut BlockBuilder, pane: &PaneId) -> Block {
+        b.consume(&chunk(pane, b"\x1b]133;D;0\x07"))
+            .into_iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    fn says_it_lost_output(block: &Block) -> bool {
+        block
+            .note
+            .as_deref()
+            .is_some_and(|n| n.contains("could not be saved"))
+    }
+
+    /// A spill opened on a later try would lack everything in between and still be named as
+    /// the whole output (#369).
+    #[test]
+    fn a_spill_that_could_not_open_is_said_rather_than_opened_late_with_a_hole() {
+        let dir = tempfile::tempdir().unwrap();
+        let spill_dir = dir.path().join("blocks");
+        std::fs::write(&spill_dir, b"not a directory").unwrap();
+        let (mut b, pane) = running_in(&spill_dir);
+        b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT]));
+        b.consume(&chunk(&pane, &[b'B'; 4096]));
+        std::fs::remove_file(&spill_dir).unwrap();
+        b.consume(&chunk(&pane, &[b'C'; 4096]));
+        let block = finish(&mut b, &pane);
+
+        assert_eq!(
+            block.output.spill_path, None,
+            "a file with a hole was named"
+        );
+        assert_eq!(block.output.inline, vec![b'A'; MAX_INLINE_OUTPUT]);
+        assert!(!block.output.truncated);
+        assert!(says_it_lost_output(&block), "{:?}", block.note);
+    }
+
+    /// The same hole, made by a write that fails between two that work (#369).
+    #[test]
+    fn nothing_is_written_to_a_spill_after_a_write_that_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut b, pane) = running_in(dir.path());
+        b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT + 1]));
+        let swap = |b: &mut BlockBuilder, file: File| {
+            let spill = b.current.as_mut().unwrap().spill.as_mut().unwrap();
+            std::mem::replace(&mut spill.1, file)
+        };
+        let path = std::fs::read_dir(dir.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let writable = swap(&mut b, File::open(&path).unwrap());
+        b.consume(&chunk(&pane, &[b'B'; 4096]));
+        swap(&mut b, writable);
+        b.consume(&chunk(&pane, &[b'C'; 4096]));
+        let block = finish(&mut b, &pane);
+
+        let kept = std::fs::read(block.output.spill_path.as_ref().unwrap()).unwrap();
+        assert_eq!(kept, vec![b'A'; MAX_INLINE_OUTPUT + 1]);
+        assert!(says_it_lost_output(&block), "{:?}", block.note);
+    }
+
+    /// A name already on disk is not this Block's to truncate (#369).
+    #[test]
+    fn a_spill_leaves_a_file_already_at_its_name_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut b, pane) = running_in(dir.path());
+        let taken = dir
+            .path()
+            .join(format!("{}.raw", b.open_block_id().unwrap()));
+        std::fs::write(&taken, b"somebody else's").unwrap();
+        b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT + 1]));
+        let block = finish(&mut b, &pane);
+
+        assert_eq!(std::fs::read(&taken).unwrap(), b"somebody else's");
+        assert_eq!(block.output.spill_path, None);
+        assert!(says_it_lost_output(&block), "{:?}", block.note);
+    }
+
+    /// A spill whose first write fails leaves no file for nothing to prune (#430). In a
+    /// process of its own, because the file size limit that fails the write is the process's.
+    #[test]
+    fn a_spill_whose_first_write_fails_leaves_no_file_behind() {
+        const LIMITED: &str = "TERVIN_TEST_SPILL_UNDER_A_SIZE_LIMIT";
+        if let Some(dir) = std::env::var_os(LIMITED) {
+            let (mut b, pane) = running_in(Path::new(&dir));
+            b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT + 1]));
+            let block = finish(&mut b, &pane);
+            assert!(says_it_lost_output(&block), "{:?}", block.note);
+            assert_eq!(block.output.spill_path, None);
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "trap '' XFSZ; ulimit -f 1; exec \"$0\" --exact \
+                 builder::tests::a_spill_whose_first_write_fails_leaves_no_file_behind",
+            ])
+            .arg(std::env::current_exe().unwrap())
+            .env(LIMITED, dir.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(said.contains("1 passed"), "{said}");
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// A chunk crossing the inline cap is written once, and one crossing the ceiling is kept
+    /// up to it (#369).
+    #[test]
+    fn a_chunk_that_crosses_a_cap_is_kept_up_to_it_and_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut b, pane) = running_in(dir.path());
+        let ceiling = MAX_INLINE_OUTPUT + 8192;
+        b.max_spill = ceiling as u64;
+        let output: Vec<u8> = (b'a'..=b'z').cycle().take(ceiling + 100).collect();
+        b.consume(&chunk(&pane, &output[..MAX_INLINE_OUTPUT + 4096]));
+        b.consume(&chunk(&pane, &output[MAX_INLINE_OUTPUT + 4096..]));
+        b.consume(&chunk(&pane, b"past the ceiling"));
+        let block = finish(&mut b, &pane);
+
+        let kept = std::fs::read(block.output.spill_path.as_ref().unwrap()).unwrap();
+        assert!(
+            kept[..ceiling] == output[..ceiling],
+            "the file is not the output"
+        );
+        let rest = String::from_utf8_lossy(&kept[ceiling..]);
+        assert!(rest.starts_with("\n[tervin] output exceeded"), "{rest}");
+        assert!(!rest.contains("past the ceiling"));
+        assert!(block.output.truncated);
+        assert_eq!(block.note, None);
     }
 
     #[test]
@@ -1629,6 +2106,155 @@ mod tests {
             })
             .expect("no Finished event");
         assert_eq!(finished.host, "local");
+    }
+
+    /// One healthy prompt cycle: a prompt drawn, its end marked, a command, its status.
+    ///
+    /// Written out because the tests below are about what is *missing* from it, and a
+    /// fixture that quietly left out `133;B` would be asserting the defect rather than
+    /// the repair.
+    fn whole_cycle(command: &str) -> String {
+        format!(
+            "\x1b]133;A\x07$ \x1b]133;B\x07{command}\r\n{}ok\r\n\x1b]133;D;0\x07",
+            submitted(command)
+        )
+    }
+
+    #[test]
+    fn a_prompt_that_stops_marking_where_it_ends_is_announced_rather_than_left_reporting() {
+        // The defect this state exists for. A prompt framework that rebuilds the prompt
+        // string after Tervin appended to it takes `133;B` with it, and `133;A`, `133;C`
+        // and `133;D` all keep arriving — so every signal the pane used to read as
+        // health is still there while the well has stopped drawing anything.
+        let (mut b, pane) = builder();
+        assert!(
+            integration(&b.consume(&chunk(&pane, whole_cycle("echo hi").as_bytes()))).is_empty()
+        );
+
+        // The same cycle with the end mark gone. The prompt is drawn, the command is
+        // echoed, and `133;C` arrives with no `133;B` behind it.
+        let lost = b.consume(&chunk(
+            &pane,
+            format!("\x1b]133;A\x07$ ls\r\n{}", submitted("ls")).as_bytes(),
+        ));
+        assert_eq!(
+            integration(&lost),
+            vec![PaneIntegration::Partial {
+                missing: MissingMark::PromptEnd,
+                host: "local".to_string(),
+            }],
+            "a prompt that lost its end mark went on reporting"
+        );
+
+        // And the Block is still forming, which is why this may not borrow the sentence
+        // the unreported states use: what is lost is where it goes, not whether it exists.
+        let done = b.consume(&chunk(&pane, b"a b c\r\n\x1b]133;D;0\x07"));
+        assert!(
+            done.iter()
+                .any(|e| matches!(e, BlockEvent::Finished(block) if block.command == "ls")),
+            "the Block stopped forming, so the state above is describing the wrong loss"
+        );
+
+        // Said once. The marks that keep arriving are not evidence about the one that
+        // does not, and a pane that re-announced this per prompt would spend an IPC
+        // message a command saying nothing had changed.
+        let again = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]133;A\x07$ pwd\r\n{}\x1b]133;D;0\x07",
+                submitted("pwd")
+            )
+            .as_bytes(),
+        ));
+        assert!(
+            integration(&again).is_empty(),
+            "the same absence was announced twice: {:?}",
+            integration(&again)
+        );
+
+        // One thing takes it back, and it is the mark itself.
+        let back = b.consume(&chunk(&pane, b"\x1b]133;A\x07$ \x1b]133;B\x07"));
+        assert_eq!(integration(&back), vec![reporting("local")]);
+    }
+
+    #[test]
+    fn a_shell_whose_only_surviving_mark_is_the_prompt_start_stops_being_read_as_healthy() {
+        // macOS's `/bin/bash`: a prompt framework installs a `DEBUG` trap before the
+        // hook loads, the hook's own trap is discarded, and `133;B`, `133;C` and
+        // `133;D` all go. `133;A` arrives from `PROMPT_COMMAND` regardless — and it
+        // was, on its own, enough for the pane to claim it was recording every line
+        // while nothing at all was being recorded.
+        let (mut b, pane) = builder();
+        assert!(
+            integration(&b.consume(&chunk(&pane, whole_cycle("echo hi").as_bytes()))).is_empty()
+        );
+
+        // A prompt, what the user typed, what it printed, and the next prompt. No
+        // mark in any of it but the one that opens and closes the cycle. Two of them,
+        // because one is what a bare Return produces on a shell that is still marking
+        // commands — see `SILENT_CYCLES_BEFORE_BLIND`.
+        let first = b.consume(&chunk(
+            &pane,
+            b"\x1b]133;A\x07$ date\r\nTue Sep 19\r\n\x1b]133;A\x07",
+        ));
+        assert!(
+            integration(&first).is_empty(),
+            "one quiet prompt cycle was enough to claim a shell had gone blind: {:?}",
+            integration(&first)
+        );
+
+        let blind = b.consume(&chunk(&pane, b"$ uname\r\nDarwin\r\n\x1b]133;A\x07"));
+        assert_eq!(
+            integration(&blind),
+            vec![PaneIntegration::Partial {
+                missing: MissingMark::CommandBoundary,
+                host: "local".to_string(),
+            }],
+            "a pane recording nothing went on claiming to record"
+        );
+
+        // Nothing was recorded, which is the half of this the sentence has to carry.
+        assert!(
+            !first.iter().any(|e| matches!(e, BlockEvent::Started(_)))
+                && !blind.iter().any(|e| matches!(e, BlockEvent::Started(_))),
+            "a Block formed without a command mark"
+        );
+    }
+
+    #[test]
+    fn a_prompt_start_with_nothing_drawn_after_it_is_not_read_as_a_prompt_that_lost_a_mark() {
+        // Two `133;A` in a row is what every pane sends at startup: the hook emits one
+        // as its last act and `precmd` emits another before the prompt is drawn. No
+        // prompt was displayed in that window, so nothing can be missing from it — and
+        // a real zsh does not leave it empty either. It writes its partial-line
+        // indicator there, which is why the window is excluded by its position rather
+        // than by being quiet; the bytes below are what `tervin.zsh` produces on a
+        // machine whose last output did not end in a newline.
+        let (mut b, pane) = builder();
+        let startup = b.consume(&chunk(
+            &pane,
+            b"\x1b]7;file://local/tmp\x07\x1b]133;A\x07\x1b[1m\x1b[7m%\x1b[27m\x1b[0m  \r \r\x1b]133;A\x07$ \x1b]133;B\x07",
+        ));
+        assert!(
+            !startup.iter().any(|e| matches!(
+                e,
+                BlockEvent::IntegrationChanged {
+                    state: PaneIntegration::Partial { .. },
+                    ..
+                }
+            )),
+            "a pane opened by claiming a mark was missing: {:?}",
+            integration(&startup)
+        );
+
+        // And a bare Return, which produces a cycle with a prompt and no command in
+        // it, is not the same observation either: the end mark arrived.
+        let bare = b.consume(&chunk(&pane, b"\r\n\x1b]133;A\x07$ \x1b]133;B\x07"));
+        assert!(
+            integration(&bare).is_empty(),
+            "pressing Return at a healthy prompt was read as a loss: {:?}",
+            integration(&bare)
+        );
     }
 
     #[test]

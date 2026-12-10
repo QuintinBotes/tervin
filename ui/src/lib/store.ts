@@ -10,32 +10,34 @@
 import { create } from "zustand";
 import * as api from "./api";
 import {
-  DEFAULT_CHROME_ID,
   DEFAULT_PALETTE_ID,
-  GRAPHITE_CHROME_ID,
-  PAPER_CHROME_ID,
   RENAMED_PALETTES,
-  findChrome,
   findPalette,
   paletteExists,
   registerCustomPalettes,
   resolvePalette,
-  wellIsDark,
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
-import { paletteFromImportedPalette, type ImportedPalette } from "../design/theme-file";
 import {
+  arrange,
   closePane as closePaneNode,
   detachPane as detachPaneNode,
-  fromShape,
+  evenSizes,
   leaf,
   listPanes,
+  movePane,
+  neighbour,
   nextPane as nextPaneOf,
+  paneRects,
   prevPane as prevPaneOf,
   resizeSplit,
+  resizeToward,
   setDividerPosition,
   splitPane,
   swapPanes,
+  type ArrangePreset,
+  type DropEdge,
+  type PaneDirection,
   type PaneNode,
   type SplitDirection,
 } from "./panes";
@@ -60,6 +62,10 @@ import {
   parseSnapshot,
   planRestore,
   SESSION_ID,
+  runsSsh,
+  startsAgent,
+  type AgentSession,
+  type HeldCommand,
   type SavedPane,
 } from "./session";
 import {
@@ -71,9 +77,12 @@ import {
   type LaunchConfiguration,
   type SavedLayouts,
 } from "./layouts";
+// Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
+// `TerminalPane`; the set lives in a library module so the store imports no component.
+import { isOnAltScreen } from "./altscreen";
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
-import { deckGroup } from "./threadstate";
+import { deckGroup, threadStatus } from "./threadstate";
 // The only sentences this file says that a reader is meant to read. Every other notice
 // here is a literal at its call site, which is where the tree still keeps its copy —
 // these two are in the catalogue because they are the reports the honesty rule requires
@@ -96,26 +105,54 @@ import {
   withRunRecord,
   type LastRun,
 } from "./runrecord";
+// The toast list and its clock, written as a slice so the behaviour could be tested
+// without the workspace behind it. It is spread into `create` below rather than restated
+// here: what a toast is and how long it stays belongs in one module, and this file is the
+// place it becomes part of the store the shell reads.
+import { createToastSlice, type ToastSlice } from "./toasts";
 
 /**
- * The surfaces the top bar switches between, in the order it shows them.
+ * The surfaces the shell switches between, in the order the sidebar shows them.
  *
- * Seven, in the v3 build's order. History stays last for the reason `App.tsx`'s
- * `SURFACES` writes beside it — it is the one you go to deliberately rather than watch
- * — so Debug and Tasks went in before it rather than after, and `⌘5` and `⌘6` are what
- * moved. Nothing keys on the number: the actions are `surface.debug` and `surface.tasks`
- * and `keymap.ts` binds ids, which is what lets a user who has already rebound History
- * keep their chord while the default moves.
+ * Nine, and `App.tsx`'s `SURFACES` is the one list that carries their labels, their order
+ * and which four the sidebar draws above More. Spec 048 took the list from twelve to eight:
+ * Specs is a view of Board ({@link BoardView}), Runs and the Ledger are views of History
+ * ({@link HistoryView}), Overview is removed, Insights is `usage` and Debug is
+ * `diagnostics`. Spec 010 added `graph`, under More, whose view is {@link GraphSurfaceView},
+ * and spec 011 built `usage`, which was hidden until then.
+ *
+ * Nothing keys on a surface's position: the actions are `surface.<id>` and `keymap.ts`
+ * binds ids, which is what lets a user who has already rebound one keep their chord while
+ * the default moves.
  */
 export type Surface =
   | "terminal"
-  | "plan"
+  | "board"
   | "agents"
   | "review"
-  | "debug"
-  | "tasks"
-  | "ledger"
-  | "history";
+  | "history"
+  | "graph"
+  | "usage"
+  | "diagnostics"
+  | "settings";
+
+/** What Board is showing: its columns of tasks, or the specs the Specs surface drew. */
+export type BoardView = "tasks" | "specs";
+
+/**
+ * What History is showing: what ran, what was launched, and what was decided. Prompt
+ * search is the fourth, with no tab: the design draws three, and the palette opens it.
+ */
+export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
+
+/** What the Graph surface is showing: this window's agents, or the project's code (spec 053). */
+export type GraphSurfaceView = "agents" | "code";
+
+/**
+ * Which picture the Agents view draws. `graph-layout.ts`'s `GraphView` is the same three, and
+ * is not imported here because `lib` does not reach into `design`.
+ */
+export type FleetView = "trace" | "threads" | "roles";
 
 /**
  * A layout mode: a surface, and what zone 4 does on it.
@@ -188,12 +225,12 @@ export const LAYOUT_MODES: LayoutMode[] = [
   {
     id: "debug-bench",
     label: "Debug Bench",
-    surface: "debug",
+    surface: "diagnostics",
     inspector: true,
     // The inspector is not decoration here: selecting a diagnostic moves zone 4's
     // subject to the Thread whose Block produced it, which is how spec 21.3 meets the
     // "selected Thread context" requirement without a sixth zone.
-    hint: "Debug, inspector open",
+    hint: "Diagnostics, inspector open",
   },
 ];
 
@@ -300,6 +337,14 @@ export interface Pane {
    */
   progress?: PaneProgressShown;
   /**
+   * The status the program in this pane last reported about itself, through OSC 7501.
+   *
+   * The program's own claim and never Tervin's: it is drawn with "reported by the
+   * program" and changes no Thread. Held only while it stands, and absent from
+   * `SavedPane`, for the reasons `progress` is. See `applyProgramStatusChange`.
+   */
+  programStatus?: api.ProgramStatus;
+  /**
    * The program in this pane is reading input it does not echo — a password prompt.
    *
    * `sudo`, `ssh` asking for a passphrase, `read -s`, a bare `stty -echo`. Observed by
@@ -318,8 +363,8 @@ export interface Pane {
   /**
    * Program to run instead of the user's shell.
    *
-   * Set for SSH, tmux, serial, WSL, and Tier 3 agent panes — anything resolved
-   * through `session-manager` rather than opened as a plain shell.
+   * Set for SSH, tmux, WSL, and Tier 3 agent panes: anything resolved through
+   * `session-manager` rather than opened as a plain shell.
    */
   program?: string;
   args?: string[];
@@ -377,6 +422,24 @@ export interface Pane {
    */
   attachId?: string;
   /**
+   * The agent session seen in the pane this one replaces, before Tervin restarted.
+   *
+   * Set only while restoring, as {@link Pane.restoreKey} is, and read by
+   * `TerminalPane` on the path where no supervisor handed the pane back, to say which
+   * session was not continued and what continues it (spec 055, US6). Cleared once that is
+   * said and offered, or once a supervisor hands the pane back. Never saved: it is
+   * about the pane before the restart, and this pane's own shell is not that session.
+   */
+  restoredAgent?: AgentSession;
+  /**
+   * The program this pane was opened with, which the restore that made it did not run (#434).
+   *
+   * Kept for the life of the pane, so the next restart holds it too. `offerHeld` is set only
+   * while restoring: the command can start an agent, so it is offered at the prompt.
+   */
+  heldCommand?: HeldCommand;
+  offerHeld?: boolean;
+  /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
    *
@@ -417,6 +480,25 @@ export interface Pane {
    * mean re-rendering a pane per press.
    */
   noBlocksReason?: string;
+  /**
+   * Why Blocks are forming in this pane and cannot be drawn where they happened.
+   *
+   * The sibling of `noBlocksReason` and deliberately not the same field, because the
+   * two are different withdrawals and collapsing them would make one of them a lie.
+   * A prompt that stopped sending its end mark still produces Blocks — they are
+   * recorded, listed and searchable — and what goes is everything keyed to where on
+   * screen the prompt ended: the cards the well draws, and the reading of the line
+   * the user typed. Writing that into `noBlocksReason` would tell the Triggers
+   * surface no Blocks exist and tell `paneObservability` a running command would
+   * leave no trace, both of which would be false.
+   *
+   * Written only from `pane://integration`, on an observation about this pane's own
+   * byte stream, and withdrawn by the one thing that refutes it — a prompt-end mark.
+   *
+   * Absent from `SavedPane` for the reason `noBlocksReason` is: it describes a shell
+   * that will not exist after a restart.
+   */
+  unplacedBlocksReason?: string;
   /**
    * Set when this pane is one tmux pane of a control-mode attach.
    *
@@ -462,6 +544,14 @@ export interface Tab {
    * `%window-renamed` can find it and a `%window-close` can end it.
    */
   tmuxCc?: { connectionId: string; window: string };
+  /**
+   * Set on a Task's tab (spec 051, US8): the worktree it was opened in, which is how the
+   * control on the Board card and on the Agents row finds it again. The worktree rather
+   * than the Task id because the Agents row is a Thread and holds the worktree Tervin
+   * placed it in, not the Task. Not saved: after a relaunch it comes back as an ordinary
+   * pinned tab in the same directory, which is true.
+   */
+  worktree?: string;
 }
 
 /**
@@ -515,9 +605,10 @@ export function shortTabTitle(title: string): string {
  * unshortened form, for the tooltip.
  */
 export function tabDisplayTitle(tab: Tab, panes: Record<string, Pane>): string {
-  const full = tabFullTitle(tab, panes);
-  if (tab.titlePinned) return full;
-  return shortTabTitle(full);
+  if (tab.titlePinned) return tab.title;
+  return tabPaneTitles(tab, panes)
+    .map((t) => t.short)
+    .join(", ");
 }
 
 /**
@@ -528,18 +619,54 @@ export function tabDisplayTitle(tab: Tab, panes: Record<string, Pane>): string {
  */
 export function tabFullTitle(tab: Tab, panes: Record<string, Pane>): string {
   if (tab.titlePinned) return tab.title;
-  const active = tab.activePaneId ? panes[tab.activePaneId] : undefined;
-  return active?.oscTitle ?? tab.title;
+  return tabPaneTitles(tab, panes)
+    .map((t) => t.full)
+    .join(", ");
+}
+
+/**
+ * What each pane in a tab is called, once per distinct name, in tree order.
+ *
+ * A pane is called what its program last titled it, else the directory it is in, else the
+ * tab's own name: the design names a tab by its project (`shop-api`) and a split by both
+ * (`shop-api, shop-web`), where a fixed "Shell" said nothing and a `·2` said only how many.
+ * Joining every pane rather than following focus also keeps a split from flickering
+ * between two shells that retitle themselves independently.
+ */
+function tabPaneTitles(
+  tab: Tab,
+  panes: Record<string, Pane>,
+): { full: string; short: string }[] {
+  const ids = tab.root ? listPanes(tab.root) : tab.activePaneId ? [tab.activePaneId] : [];
+  const seen = new Set<string>();
+  const out: { full: string; short: string }[] = [];
+  for (const id of ids) {
+    const pane = panes[id];
+    // `.` is `makePane`'s placeholder for "no directory known yet", not a name.
+    const dir = pane?.cwd && pane.cwd !== "." ? pane.cwd : null;
+    const full = pane?.oscTitle ?? dir ?? tab.title;
+    const short = shortTabTitle(full);
+    if (seen.has(short)) continue;
+    seen.add(short);
+    out.push({ full, short });
+  }
+  return out.length > 0 ? out : [{ full: tab.title, short: tab.title }];
 }
 
 /**
  * The panes one keystroke goes to while broadcast is on.
  *
- * The membership is fixed at the moment it is switched on and only ever shrinks. A pane
- * that closes leaves the set; a pane opened afterwards does **not** join it, because a
+ * The membership is fixed at the moment it is switched on and never grows by itself. A
+ * pane that closes leaves the set; a pane opened afterwards does **not** join it, because a
  * pane joining a broadcast nobody re-confirmed is exactly the surprise this mode has to
  * avoid — you split a shell to watch a log and it starts receiving what you type at a
- * production prompt.
+ * production prompt. It grows only by `addToBroadcast`, the palette's "Add this pane to the
+ * broadcast" row, one pane of this tab at a time (spec 051, US9).
+ *
+ * Switching it on leaves out a pane bound to a Thread and a pane on the alternate screen:
+ * a broadcast `y` and Return answers an agent's own prompt in every member showing one,
+ * and a full-screen program reads keys as commands. A member that starts an agent
+ * afterwards stays a member (Q5's default).
  *
  * Scoped to one tab, which is also what makes the indicator possible: the members are on
  * screen together, so each of them can carry its own mark. A set spanning tabs would be
@@ -558,6 +685,11 @@ export interface Broadcast {
   tabId: string;
   /** Every member, including the pane focus happens to be in. */
   paneIds: string[];
+  /**
+   * The second sentence switching it on said, about the panes it left out or the one a
+   * row added since, kept so it is taken back with {@link BROADCAST_NOTICE} by text.
+   */
+  leftOut?: string;
 }
 
 /**
@@ -600,6 +732,52 @@ export function describeBroadcast(
   return `Broadcast · ${reachable} of ${total} panes; ${why.join(", ")}`;
 }
 
+/** The last write of the appearance that was asked for, until it has answered. */
+let appearanceWrite: Promise<void> | null = null;
+
+/** Saves of the session on their way, and the last delete of it. See {@link deleteSession}. */
+const sessionSaves = new Set<Promise<unknown>>();
+let sessionDelete: Promise<unknown> | null = null;
+
+/**
+ * Delete the session after every save and delete already asked for has finished; a save asked
+ * for meanwhile waits for it, in {@link saveAfterDelete}.
+ *
+ * They undo each other's rows: a delete that lands late takes a fresh save with it, and a save
+ * that lands late leaves output behind a delete that was said to have removed it all (#437).
+ */
+function deleteSession(write: () => Promise<void>): Promise<void> {
+  const asked = Promise.all([...sessionSaves, sessionDelete]).then(write);
+  const settled = asked
+    .catch(() => {})
+    .finally(() => {
+      if (sessionDelete === settled) sessionDelete = null;
+    });
+  sessionDelete = settled;
+  return asked;
+}
+
+/**
+ * Save the session, at once unless a delete of it is on its way. Never behind another save: the
+ * last is sent as the window goes, and what is still queued then is lost.
+ */
+function saveAfterDelete(write: () => Promise<void>): Promise<void> {
+  const asked = sessionDelete ? sessionDelete.then(write) : write();
+  const settled: Promise<void> = asked.catch(() => {}).finally(() => sessionSaves.delete(settled));
+  sessionSaves.add(settled);
+  return asked;
+}
+
+/** Delete the saved layout and every pane's saved output. Rejects if either was refused. */
+async function deleteSavedSession(): Promise<void> {
+  const answers = await Promise.allSettled([
+    api.workspaceSave(SESSION_ID, "Last session", ""),
+    api.scrollbackRetain([]),
+  ]);
+  const refused = answers.find((answer) => answer.status === "rejected");
+  if (refused) throw refused.reason;
+}
+
 /**
  * What is said on the rail the moment broadcast is switched on.
  *
@@ -636,11 +814,57 @@ export const BROADCAST_SECURE_INPUT_NOTICE =
   "prompt is answered.";
 
 /**
+ * What switching broadcast on says about the panes it left out, or null when it left none.
+ *
+ * Each pane is named, under why: an agent's pane and a full-screen program's are left out
+ * for different reasons, and the person deciding whether to add one back needs to know
+ * which it is. A pane that is both is counted once, as an agent's. A literal at its call
+ * site, as {@link BROADCAST_NOTICE} is.
+ */
+function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]): string | null {
+  const named = (ids: string[]) =>
+    ids
+      .map((id) => panes.find((p) => p.id === id))
+      .map((p) => `“${p?.name ?? p?.oscTitle ?? p?.title ?? "a shell"}”`)
+      .join(", ");
+  const parts: string[] = [];
+  if (agents.length > 0) {
+    parts.push(
+      agents.length === 1
+        ? `1 pane running an agent was left out: ${named(agents)}.`
+        : `${agents.length} panes running an agent were left out: ${named(agents)}.`,
+    );
+  }
+  if (fullScreen.length > 0) {
+    parts.push(
+      fullScreen.length === 1
+        ? `1 pane on the alternate screen was left out: ${named(fullScreen)}.`
+        : `${fullScreen.length} panes on the alternate screen were left out: ${named(fullScreen)}.`,
+    );
+  }
+  return parts.length > 0 ? parts.join(" ") : null;
+}
+
+/**
+ * Take back what switching broadcast on said, once `before`, the broadcast that said it,
+ * has ended. Every route that can end one calls this after its `set`.
+ */
+function withdrawBroadcastNotices(
+  state: { broadcast: Broadcast | null; clearNotice: (message: string) => void },
+  before: Broadcast | null,
+): void {
+  if (state.broadcast) return;
+  state.clearNotice(BROADCAST_NOTICE);
+  if (before?.leftOut) state.clearNotice(before.leftOut);
+}
+
+/**
  * The broadcast that survives a change to the pane tree.
  *
- * Only shrinks, never grows: this is what a pane closing does to the set, and the panes
- * it names are filtered against the tree rather than the pane records, so a pane detached
- * into a tab of its own leaves too.
+ * Only shrinks, never grows by itself: this is what a pane closing does to the set, and
+ * the panes it names are filtered against the tree rather than the pane records, so a
+ * pane detached into a tab of its own leaves too. An explicit `addToBroadcast` is the one
+ * way in after it is switched on.
  *
  * Null when one member is left, because a broadcast to one pane is ordinary typing with a
  * mark over it, and a mark that means nothing is worse than no mark.
@@ -772,9 +996,6 @@ const MAX_CLIPBOARD_REQUESTS = 8;
 /** Settings key holding the hosts whose clipboard writes were answered "always". */
 const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
 
-/** Settings key holding what was answered about installing the hook remotely. */
-const REMOTE_HOSTS_KEY = "remoteIntegrationHosts";
-
 /**
  * Settings key holding palettes the user authored or imported, as a JSON array.
  *
@@ -787,102 +1008,6 @@ const REMOTE_HOSTS_KEY = "remoteIntegrationHosts";
  * stored fused theme forward and says what it dropped.
  */
 const CUSTOM_THEMES_KEY = "customThemes";
-
-/**
- * The three destinations Tervin will offer a pane something about.
- *
- * A subset of `NestedKind` on purpose. A `kubectl exec` pod and a `sudo -i` shell both
- * end up somewhere with no hook, and neither is a place to write a startup file: a pod's
- * filesystem is gone at the next restart, and root's `.zshrc` is a file the user owns
- * twice over. Those panes keep the sentence 04.4 gives them and are offered nothing.
- *
- * `subshell` is a different offer wearing the same sheet, and the difference is worth
- * knowing before reading either. Nothing is installed for it and nothing is written:
- * the hook is on this disk already, the second shell inherited this pane's
- * `TERM_PROGRAM`, and the whole repair is one line that reads a file. Which shells need
- * it at all is an observation — `Shell::hook_reaches_a_nested_shell` in
- * `shell-integration`, measured against real second shells in `tests/real_shells.rs`.
- */
-export type RemoteIntegrationKind = "ssh" | "container" | "subshell";
-
-/**
- * A pane asking whether to install the hook on the other side of what it is running.
- *
- * Raised from evidence, never from configuration: `pane://integration` says `unreported`
- * only after bytes have come back from inside the command with no prompt mark attached.
- * One at a time — two panes into the same host would otherwise ask the same question
- * twice, and the second sheet would replace the first while it was being read.
- */
-export interface RemoteIntegrationOffer {
-  /** The *store's* pane id: the sheet writes into the pane that raised it. */
-  paneId: string;
-  kind: RemoteIntegrationKind;
-  /**
-   * The host or container the command line named, as typed.
-   *
-   * For a subshell it is the shell that command line started — `zsh` — because a
-   * second shell names no destination and the shell is the only thing an answer about
-   * it could sensibly be remembered against.
-   */
-  target: string;
-  /** What `~/.ssh/config` expands `target` to, when it names it. A claim by a file. */
-  configuredTarget: string | null;
-  /** The shell the command line named, when it named one. Null means it did not. */
-  shell: string | null;
-  /** The command line that took the prompt there, as the shell reported it. */
-  command: string;
-}
-
-/**
- * What was answered about one host or container. Persisted.
- *
- * Kept per destination rather than as a global switch, for the reason
- * `clipboardAllowedHosts` is: a blanket "never ask" would answer for machines nobody has
- * seen yet. `installed` records that the script was *sent* — whether it worked is a fact
- * about the far side, which only a prompt mark can settle, so this is deliberately not
- * called `installed on`.
- */
-export interface RemoteIntegrationAnswer {
-  kind: RemoteIntegrationKind;
-  target: string;
-  answer: "installed" | "declined";
-  /** The shell the install was for, which the uninstall needs. Null for a decline. */
-  shell: string | null;
-  /** When it was answered, ISO 8601, so Settings can say how old an answer is. */
-  at: string;
-}
-
-/**
- * How a remembered answer is matched to a pane.
- *
- * Prefixed by kind, so a container called `prod` and a host called `prod` are two
- * different questions with two different answers.
- */
-export function remoteIntegrationKey(kind: RemoteIntegrationKind, target: string): string {
-  return `${kind}:${target}`;
-}
-
-/**
- * Whether a stored entry is one of these, checked field by field rather than cast.
- *
- * This list decides whether a pane is asked before a script is typed into it, so a
- * settings file edited by hand — or written by an older build — must not be able to put
- * something unrecognisable where a destination is compared. An entry that fails here is
- * dropped rather than repaired: the cost of dropping it is one question asked again, and
- * the cost of keeping it is an answer nobody gave.
- */
-function recognisedAnswer(value: unknown): value is RemoteIntegrationAnswer {
-  if (typeof value !== "object" || value === null) return false;
-  const { kind, target, answer, shell, at } = value as Partial<RemoteIntegrationAnswer>;
-  return (
-    (kind === "ssh" || kind === "container" || kind === "subshell") &&
-    typeof target === "string" &&
-    target.length > 0 &&
-    (answer === "installed" || answer === "declined") &&
-    (typeof shell === "string" || shell === null) &&
-    typeof at === "string"
-  );
-}
 
 /**
  * How to name a host in a sentence.
@@ -926,58 +1051,12 @@ export interface PendingClose {
   running: string[];
   /** Once per distinct reason a pane here cannot be observed, in that pane's own words. */
   unobserved: string[];
+  /**
+   * Set when the question is "Replace this tab" (spec 051, US7 AS4): the layout that opens
+   * once the tab has gone, and every shell in the tab by name, since all of them end.
+   */
+  replaceWith?: { config: LaunchConfiguration; shells: string[] };
 }
-
-/**
- * What the machine survey has said so far.
- *
- * Four states rather than a survey and a boolean, because the two that would otherwise
- * collapse are the two that must not: a survey that has not been asked for yet and a
- * survey that came back with nothing found are both "no fields", and only one of them
- * is an observation. `failed` carries the host's own sentence, which is the only thing
- * on screen that can distinguish either of them from a backend that did not answer.
- *
- * Three of first run's four rows are built out of this, so the four states are also
- * four different state words on those rows: a row whose survey has not come back says
- * it is reading rather than claiming the thing it is about is absent.
- */
-export type SurveyState =
-  | { state: "unread" }
-  | { state: "running" }
-  | { state: "read"; survey: api.OnboardingSurvey }
-  | { state: "failed"; reason: string };
-
-/**
- * Everything the user left ticked on step 2, in the two halves that own their writes.
- *
- * The split is not cosmetic. `profiles` and `folders` go to the host, which writes a
- * file and a database table. `appearance` and `palettes` are settings rows the running
- * workspace owns and rewrites whole — `setAppearance` serialises the entire record from
- * memory on every change — so a host that wrote them behind the workspace's back would
- * lose whichever update landed first. Each half is applied by whoever owns it, and
- * `applyOnboardingChoices` reports both in one list.
- */
-export interface OnboardingSelection {
-  /** Agent installs, exactly as the survey offered them. See {@link api.OnboardingChoices}. */
-  profiles: api.AgentProfile[];
-  /** Absolute paths, never the abbreviated ones a screen shows. */
-  folders: string[];
-  /** The terminal font to adopt, or null when that row was unticked or absent. */
-  appearance: Pick<Partial<Appearance>, "fontFamily" | "fontSize"> | null;
-  /** Palettes to register as custom themes. Registering one does not apply it. */
-  palettes: ImportedPalette[];
-}
-
-/**
- * Settings key recording that first run has happened, and how it ended.
- *
- * The *presence* of the row is the whole question — see `openOnboardingIfUnseen` for
- * why an unrecognised value counts as "has been through it" — and the value says which
- * of the two ways it ended, for whoever reads the row later. A profile that skipped at
- * step 1 and one that chose a disclosure level at step 3 are different histories, and
- * collapsing them into `"true"` would throw that away for nothing.
- */
-export const ONBOARDING_KEY = "onboarding";
 
 /**
  * What the completion menu was opened about.
@@ -1008,8 +1087,8 @@ export interface Appearance {
    *
    * Still called `themeId` because it is a persisted row and the ids in it are the ones
    * it always held — the field names a `TerminalPalette` now, and no stored workspace
-   * has to be migrated for that to be true. Nothing here decides the chrome; that is
-   * `chromeId`, and the two never move together.
+   * has to be migrated for that to be true. Nothing here decides the window's light or
+   * dark; that is `theme`, and the two never move together.
    */
   themeId: string;
   fontFamily: string;
@@ -1147,8 +1226,8 @@ export interface Appearance {
    * The processes are not revived — unless a daemon is holding them, which is the
    * user's own decision and never Tervin's — and each restored pane says which of the
    * two happened to it, above its new prompt. Recent output is kept in the same local
-   * database as Blocks, ages out on the same retention window, and is cleared the
-   * moment this is switched off.
+   * database as Blocks, ages out on the history retention window (which never prunes a
+   * Block), and is cleared the moment this is switched off.
    */
   restoreSession: boolean;
   /**
@@ -1162,30 +1241,94 @@ export interface Appearance {
    */
   inactivePaneDim: number;
   /**
-   * Follow the operating system's light/dark setting, switching between the pair below.
+   * The window's theme: the operating system's, or one of the two the design draws.
    *
-   * Off by default, and this one is not timidity either: a terminal is a thing people
-   * pick a theme for deliberately, and a workspace that repainted itself at sunset
-   * because macOS is on Auto would be overriding a choice that was already made. It is
-   * on for whoever asks for it.
-   *
-   * Nothing here upgrades on configuration. Sync only does anything once Tervin has
-   * actually *observed* the system setting — see [`SystemAppearance`] — because a
-   * theme switched on the strength of a setting that could not be read is a guess
-   * wearing the clothes of an observation.
+   * Spec 048 replaced the three chromes with this. A record written before it holds
+   * `chromeId` and `themeSync` instead, which `themeFromStored` reads once and nothing
+   * writes back.
    */
-  themeSync: boolean;
+  theme: Theme;
   /**
-   * The chrome in force when sync is off, or when the system could not be read.
-   *
-   * There is no light/dark *pair* any more, and its absence is the point of spec 20.4
-   * rather than a simplification on the way past. The pair existed because a theme
-   * carried the terminal's sixteen colours as well as the chrome, so following the
-   * system meant repainting the prompt: a user whose room got dark watched powerlevel10k
-   * change colour. Chrome and palette are separate now, there is exactly one light
-   * chrome and one dark one, and sync moves the chrome alone.
+   * The terminal on the theme's own terminal tokens, or on the dark ones whatever the
+   * window is. "Always dark" is for somebody whose prompt was written for a dark
+   * background and who still wants a light window around it.
    */
-  chromeId: string;
+  terminalColours: "follow" | "dark";
+  /**
+   * The four readouts the design hides until asked for, each with its own switch.
+   *
+   * They replace Quiet chrome, which hid all of them at once. Nothing that waits on the
+   * person, no fault and no control is one of them: those are always drawn, which is why
+   * these four can be off by default.
+   */
+  readouts: ReadoutSwitches;
+}
+
+/** The three answers to Settings' Theme row. */
+export type Theme = "system" | "dark" | "light";
+
+/** Which readouts are drawn: token use, cost, machine load and tool versions. */
+export interface ReadoutSwitches {
+  tokens: boolean;
+  cost: boolean;
+  load: boolean;
+  versions: boolean;
+}
+
+/** Whether any readout is switched on, so a pane header draws the row at all. */
+export function anyReadout(on: ReadoutSwitches): boolean {
+  return on.tokens || on.cost || on.load || on.versions;
+}
+
+const READOUTS_OFF: ReadoutSwitches = { tokens: false, cost: false, load: false, versions: false };
+const READOUTS_ON: ReadoutSwitches = { tokens: true, cost: true, load: true, versions: true };
+
+const THEMES: readonly Theme[] = ["system", "dark", "light"];
+
+/**
+ * The theme a stored record asks for, and the chrome id it could not place.
+ *
+ * A record from before spec 048 has a `chromeId` and no `theme`. Paper was the light
+ * chrome and Glow and Graphite the two dark ones, so each becomes the theme of the same
+ * appearance; `themeSync` on means the person was already following the system. An id
+ * this build never shipped becomes Dark, and is handed back so the caller can say so
+ * rather than repaint somebody's window with nothing said.
+ */
+export function themeFromStored(stored: Record<string, unknown>): {
+  theme: Theme;
+  unknownChrome: string | null;
+} {
+  if (typeof stored.theme === "string" && (THEMES as readonly string[]).includes(stored.theme)) {
+    return { theme: stored.theme as Theme, unknownChrome: null };
+  }
+  if (stored.themeSync === true) return { theme: "system", unknownChrome: null };
+  const chrome = stored.chromeId;
+  if (chrome === "paper") return { theme: "light", unknownChrome: null };
+  if (chrome === undefined || chrome === "glow" || chrome === "graphite") {
+    return { theme: "dark", unknownChrome: null };
+  }
+  return { theme: "dark", unknownChrome: String(chrome) };
+}
+
+/**
+ * The readout switches a stored record asks for.
+ *
+ * Quiet chrome off meant every readout was drawn, so a person who had switched it off
+ * starts with all four on; on, or never set, starts with all four off, which is the
+ * design's calm default.
+ */
+function readoutsFromStored(stored: Record<string, unknown>): ReadoutSwitches {
+  const r = stored.readouts;
+  if (typeof r === "object" && r !== null) {
+    const o = r as Record<string, unknown>;
+    return {
+      tokens: o.tokens === true,
+      cost: o.cost === true,
+      load: o.load === true,
+      versions: o.versions === true,
+    };
+  }
+  return stored.quietChrome === false ? READOUTS_ON : READOUTS_OFF;
 }
 
 /**
@@ -1201,36 +1344,49 @@ export interface Appearance {
 export type SystemAppearance = "light" | "dark" | "unreadable";
 
 /**
- * The chrome actually in force: the user's, or the one the system chose for them.
+ * Whether the window is dark.
  *
- * A function of the record rather than a field on it, because `chromeId` has to survive
- * sync being switched on and off. Storing the resolved id would overwrite the user's
- * choice the first time the OS was observed, and turning sync back off would restore
- * whatever the system happened to be set to that morning.
- *
- * An unobserved system — not asked yet, or unreadable — resolves to the manual choice.
- * That is what makes the toggle inert rather than wrong on a host that cannot answer.
+ * System follows what was observed, and a system not yet read or unreadable is dark: the
+ * dark theme is the design's default, and guessing light on no evidence would be a flash
+ * of the wrong window at every launch on a machine that cannot answer.
  */
-export function activeChromeId(
+export function themeIsDark(theme: Theme, system: SystemAppearance | null): boolean {
+  if (theme === "system") return system !== "light";
+  return theme === "dark";
+}
+
+/** Whether the terminal is on its dark surface: a dark window, or "Always dark". */
+export function terminalIsDark(appearance: Appearance, system: SystemAppearance | null): boolean {
+  return appearance.terminalColours === "dark" || themeIsDark(appearance.theme, system);
+}
+
+/**
+ * Put the theme on the root: `dark` and `terminal-dark` (for "Always dark"), which
+ * `theme.css` answers with its tokens, and the appearance for the WebView's own controls
+ * and scrollbars. Two classes and two attributes on the root; no component is touched.
+ */
+export function applyTheme(
   appearance: Appearance,
   system: SystemAppearance | null,
-): string {
-  if (!appearance.themeSync) return appearance.chromeId;
-  if (system === "light") return PAPER_CHROME_ID;
-  if (system === "dark") return GRAPHITE_CHROME_ID;
-  return appearance.chromeId;
+  root: HTMLElement = document.documentElement,
+): void {
+  const dark = themeIsDark(appearance.theme, system);
+  root.dataset.appearance = dark ? "dark" : "light";
+  root.style.colorScheme = dark ? "dark" : "light";
+  root.classList.toggle("dark", dark);
+  root.classList.toggle("terminal-dark", appearance.terminalColours === "dark");
 }
 
 /**
  * How one pane is drawn: the workspace's appearance, with a profile's overrides on top.
  *
  * A function over both records rather than fields copied onto the pane at launch, so a
- * pane with no overrides follows every workspace change — including the chrome moving
+ * pane with no overrides follows every workspace change — including the theme moving
  * under "follow the system" — while a pane that overrode the palette keeps its own.
  *
- * **The chrome is not overridable and that is deliberate.** A terminal profile can name
+ * **The theme is not overridable and that is deliberate.** A terminal profile can name
  * a palette, because the sixteen colours are the profile's whole subject; it cannot name
- * a chrome, because the chrome is the furniture around every pane at once and a single
+ * a theme, because the theme is the furniture around every pane at once and a single
  * pane cannot repaint the window it is in.
  *
  * The unknown-palette rule is the honest half. A profile can name a palette that is not
@@ -1245,14 +1401,14 @@ export function paneAppearance(
   appearance: Appearance,
   system: SystemAppearance | null,
   pane: Pick<Pane, "themeId" | "fontFamily" | "fontSize"> | undefined,
-): { paletteId: string; chromeId: string; fontFamily: string; fontSize: number } {
+): { paletteId: string; dark: boolean; fontFamily: string; fontSize: number } {
   return {
     // The pane field is still called `themeId`: it is a stored row, on a pane and on a
     // terminal profile's `theme_id` column, and the ids in it did not change. Renaming
     // the column would be a migration in Rust for a word.
     paletteId:
       pane?.themeId && paletteExists(pane.themeId) ? pane.themeId : appearance.themeId,
-    chromeId: activeChromeId(appearance, system),
+    dark: themeIsDark(appearance.theme, system),
     fontFamily: pane?.fontFamily || appearance.fontFamily,
     fontSize: pane?.fontSize ?? appearance.fontSize,
   };
@@ -1286,12 +1442,19 @@ export function clampPaneDim(value: number): number {
   return Math.min(Math.max(value, 0), MAX_INACTIVE_PANE_DIM);
 }
 
+const DEFAULT_TERMINAL_FONT =
+  '"JetBrains Mono", "JetBrainsMono Nerd Font", "MesloLGS NF", "Berkeley Mono", "Iosevka", ui-monospace, Menlo, monospace';
+
+/** The default before spec 048 bundled JetBrains Mono. A record holding it chose nothing. */
+const PREVIOUS_DEFAULT_TERMINAL_FONT =
+  '"MesloLGS NF", "JetBrainsMono Nerd Font", "Berkeley Mono", "JetBrains Mono", "Iosevka", ui-monospace, Menlo, monospace';
+
 export const DEFAULT_APPEARANCE: Appearance = {
   themeId: DEFAULT_PALETTE_ID,
-  // A Nerd Font first: powerlevel10k and starship prompts draw glyphs that only
-  // exist in patched fonts, and falling back silently makes a prompt look broken.
-  fontFamily:
-    '"MesloLGS NF", "JetBrainsMono Nerd Font", "Berkeley Mono", "JetBrains Mono", "Iosevka", ui-monospace, Menlo, monospace',
+  // JetBrains Mono is bundled (`design/fonts.css`), so it is the face on every machine. The
+  // Nerd Fonts behind it still draw what it lacks: powerlevel10k and starship glyphs are
+  // private-use codepoints, and the WebView falls back per character.
+  fontFamily: DEFAULT_TERMINAL_FONT,
   fontSize: 13,
   lineHeight: 1.4,
   ligatures: false,
@@ -1317,8 +1480,9 @@ export const DEFAULT_APPEARANCE: Appearance = {
   keyHints: false,
   restoreSession: true,
   inactivePaneDim: 0,
-  themeSync: false,
-  chromeId: DEFAULT_CHROME_ID,
+  theme: "dark",
+  terminalColours: "follow",
+  readouts: READOUTS_OFF,
 };
 
 /**
@@ -1331,40 +1495,53 @@ export const DEFAULT_APPEARANCE: Appearance = {
  * would re-persist two keys nothing reads and leave the next reader wondering which of
  * three fields decides the theme.
  *
- * The chrome is carried forward rather than defaulted. Before the split, the workspace's
- * light or dark came from whichever fused theme was in force, and `TerminalPalette`'s
- * `drawnFor` is that same flag under a name that is true of a palette — so a user who
- * was on Tervin Light opens in Paper and one who was on Nocturne opens in Graphite,
- * which is what they had. Defaulting instead would put every light-theme user into a
- * dark workspace on upgrade with nothing said.
+ * The theme is carried forward rather than defaulted. A stored `theme` wins; a record
+ * from before spec 048 has `themeSync` and `chromeId` instead, which `themeFromStored`
+ * reads, and the three keys that went with the chromes (those two and `quietChrome`,
+ * which `readoutsFromStored` reads) are dropped so they are never written back.
  *
- * **`RENAMED_PALETTES` is consulted here and nowhere else on this path, because without
- * it that sentence was false for one of the four light themes.** Spec 20.4 renamed
- * `paper` to `parchment`, so a stored `paper` does not resolve, so `findPalette` handed
- * back the default — `tervin-dark` — and its `drawnFor` sent every Paper user into
- * Graphite on upgrade: exactly the failure the paragraph above says this code exists to
- * prevent, and the palette notice says nothing about the chrome. Reconstructing the
- * brightness is not the same act as resolving the palette, and only the second is a
- * choice the user made: the palette still reports `matched: false` and still says so.
- *
- * An id that names nothing and is not a known rename is left to the default chrome,
- * because there is genuinely no evidence about it — a custom palette deleted on another
- * machine could have been either. That user is told their stored palette is gone, which
- * is the fact they can act on.
+ * A record from before spec 20.4 has no `chromeId` either. Then the workspace's light or
+ * dark came from whichever fused theme was in force, and `TerminalPalette`'s `drawnFor`
+ * is that same flag, so a user who was on Tervin Light opens light and one who was on
+ * Nocturne opens dark, which is what they had. **`RENAMED_PALETTES` is consulted here
+ * and nowhere else on this path**: spec 20.4 renamed `paper` to `parchment`, so a stored
+ * `paper` resolves to the default `tervin-dark`, whose `drawnFor` would send every Paper
+ * user dark. Reconstructing the brightness is not the same act as resolving the palette,
+ * and only the second is a choice the user made: the palette still reports
+ * `matched: false` and still says so. An id that names nothing and is not a known rename
+ * opens dark, because there is no evidence about it.
  */
 export function appearanceFromStored(stored: unknown): Appearance {
   if (typeof stored !== "object" || stored === null) return DEFAULT_APPEARANCE;
   const rest: Record<string, unknown> = { ...(stored as Record<string, unknown>) };
   delete rest.lightThemeId;
   delete rest.darkThemeId;
+  // And `wellForm`, which chose between the two prototypes of the glass well while there
+  // were two. Form B was deleted on 2026-09-13 and the field went with it, so a row written
+  // before then names a setting this build has no arm for; keeping it would re-persist a key
+  // nothing reads, which is what the two deletes above exist to prevent.
+  // `drops_the_well_form_a_record_written_before_the_prototype_was_deleted_holds` holds it.
+  delete rest.wellForm;
+  if (rest.fontFamily === PREVIOUS_DEFAULT_TERMINAL_FONT) delete rest.fontFamily;
 
-  const appearance = { ...DEFAULT_APPEARANCE, ...(rest as Partial<Appearance>) };
-  if (typeof rest.chromeId === "string") return appearance;
-  const drawnFor = RENAMED_PALETTES[appearance.themeId] ?? appearance.themeId;
+  const readouts = readoutsFromStored(rest);
+  let chromeId = rest.chromeId;
+  if (typeof chromeId !== "string") {
+    const themeId = typeof rest.themeId === "string" ? rest.themeId : DEFAULT_APPEARANCE.themeId;
+    const drawnFor = RENAMED_PALETTES[themeId] ?? themeId;
+    chromeId = findPalette(drawnFor).drawnFor === "light" ? "paper" : "graphite";
+  }
+  const theme = themeFromStored({ ...rest, chromeId }).theme;
+  delete rest.chromeId;
+  delete rest.themeSync;
+  delete rest.quietChrome;
+
   return {
-    ...appearance,
-    chromeId:
-      findPalette(drawnFor).drawnFor === "light" ? PAPER_CHROME_ID : GRAPHITE_CHROME_ID,
+    ...DEFAULT_APPEARANCE,
+    ...(rest as Partial<Appearance>),
+    terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
+    readouts,
+    theme,
   };
 }
 
@@ -1468,7 +1645,7 @@ function surfaceMove(
     // seen, and now they can. Cleared on arrival rather than on scroll — a count of
     // errors you have not read to the bottom of would need a record of where you
     // read to, and there is no such record and no honest way to guess one.
-    unseenLogErrors: surface === "debug" ? 0 : state.unseenLogErrors,
+    unseenLogErrors: surface === "diagnostics" ? 0 : state.unseenLogErrors,
   };
 }
 
@@ -1610,7 +1787,7 @@ export function inspectorBlockId(state: WorkspaceState): string | null {
  * - **`"inspector"`**, zone 4's thread card, on every surface that draws zone 4. It
  *   shows one Thread, so the request has to belong to a Thread the workspace knows
  *   about and be the one that Thread's card would show.
- * - **`"queue"`**, `ApprovalInbox`, drawn above the Deck on Agents and nowhere else. It
+ * - **`"queue"`**, the Agents surface's inbox band, drawn there and nowhere else. It
  *   lists *every* pending request in the order they were asked, including the ones that
  *   belong to no Thread at all — a command a rule held, a trigger's command — which is
  *   the case the inspector cannot take.
@@ -1621,35 +1798,91 @@ export function inspectorBlockId(state: WorkspaceState): string | null {
  * it at z-index 100 every time it was not. A queue nobody can reach is not a queue, and
  * a request with no Thread had no hand-off anywhere in the product.
  *
- * `inspectorForceClosed` guards both arms, and for the queue it is a **proxy** rather
- * than the real question. What it records is that the window is too narrow for the well
- * plus zone 4; what matters to the queue is `App`'s `NARROW`, below which a two-column
- * surface collapses and the Agents list column goes behind a button. At every ordinary
- * terminal font size `inspectorMinWidth` is the larger by hundreds of pixels, which is
- * the safe direction — it refuses the move on windows that would still have drawn the
- * queue. The two cross at the smallest font, where it falls about ten pixels below
- * `NARROW`, and in that band the move would leave the queue one press away rather than
- * on screen. Named here rather than papered over: the alternative is putting the window
- * width into the store for a ten-pixel band at a nine-pixel font.
+ * **`inspectorForceClosed` guarded both arms and now guards one, because the basis the
+ * queue's half rested on is gone.** It was a *proxy*: what the flag records is that the
+ * window is too narrow for the well plus the inspector, and what mattered to the queue was
+ * `App`'s `NARROW`, below which a two-column surface collapsed and the Agents list column
+ * went behind a button. The proxy erred safe, refusing the move on some windows that would
+ * still have drawn the queue, and it was written down here rather than papered over.
+ *
+ * `NARROW` is deleted. The window minimum is 1280 by 760, so the width it named cannot be
+ * reached, and the Agents surface has been one full-width column since the redesign in any
+ * case: there is no width at which the queue is not drawn. A width gate on that arm is
+ * therefore a refusal with nothing behind it, which is the shape this file refuses
+ * everywhere else, so it is gone rather than kept as a conservative guess.
+ *
+ * The basis the queue's arm has instead is the one it always really had: **the queue is
+ * mounted on Agents and nowhere else**, so the surface is the whole condition. The
+ * inspector's arm keeps the flag, where it is not a proxy for anything: below that width no
+ * second column is drawn whatever the preference says.
  */
 export function deferralTarget(
   state: WorkspaceState,
   request: api.ApprovalRequest,
 ): "inspector" | "queue" | null {
-  // The condition pressing the button cannot fix. The move may open a *closed*
-  // inspector, which is why this does not simply ask `inspectorVisible` — but below the
-  // width threshold no second surface is drawn whatever the preference says, so the
-  // move would close the sheet, place the request nowhere, and `approvalSheetOpen`
-  // would put the sheet straight back. A button that flickers a dialog is worse than
-  // one that was never offered.
-  if (state.inspectorForceClosed) return null;
   // Before the Thread conditions rather than after them: the queue takes a request that
-  // belongs to no Thread, which is exactly the request the inspector cannot show.
+  // belongs to no Thread, which is exactly the request the inspector cannot show. And
+  // before the width condition, which is the inspector's alone: the Agents surface is one
+  // full-width column at every width the window config permits, so the queue is drawn
+  // whenever this surface is.
   if (state.surface === "agents") return "queue";
+  // The condition pressing the button cannot fix, for the inspector's arm. The move may
+  // open a *closed* inspector, which is why this does not simply ask `inspectorVisible`;
+  // below the width threshold no second column is drawn whatever the preference says, so
+  // the move would close the sheet, place the request nowhere, and `approvalSheetOpen`
+  // would put the sheet straight back. A button that flickers a dialog is worse than one
+  // that was never offered.
+  if (state.inspectorForceClosed) return null;
   if (request.thread_id === null || !state.threads[request.thread_id]) return null;
   return state.pendingApprovals.find((r) => r.thread_id === request.thread_id)?.id === request.id
     ? "inspector"
     : null;
+}
+
+/**
+ * The pending requests a Thread is holding, in the order they were asked.
+ *
+ * A request belongs to a pane only through its Thread: `ApprovalRequest` carries no pane
+ * id, and a command Tervin classified in a pane has `thread_id: null`, so such a request
+ * is never drawn in a guessed pane.
+ */
+export function approvalsForThread(
+  pending: readonly api.ApprovalRequest[],
+  threadId: string | null,
+): api.ApprovalRequest[] {
+  return threadId ? pending.filter((r) => r.thread_id === threadId) : [];
+}
+
+/** The pane whose Thread asked, or null when no open pane is running that Thread. */
+function paneForRequest(state: WorkspaceState, request: api.ApprovalRequest): string | null {
+  if (!request.thread_id) return null;
+  for (const [id, pane] of Object.entries(state.panes)) {
+    if (pane.threadId === request.thread_id) return id;
+  }
+  return null;
+}
+
+/**
+ * Whether this pane is drawing an approval, which is when it refuses typing.
+ *
+ * The card takes no focus, so the keyboard stays wherever it was; what stops plain Return
+ * from answering the agent's own prompt, or running a line in the shell, is the pane
+ * declining the keystroke. One predicate, so the card and the refusal cannot disagree
+ * about which panes those are.
+ */
+export function paneHoldsApproval(state: WorkspaceState, paneId: string): boolean {
+  return approvalsForThread(state.pendingApprovals, state.panes[paneId]?.threadId ?? null).length > 0;
+}
+
+/**
+ * The request the modal sheet is about: the first one no pane is drawing.
+ *
+ * A request whose Thread runs in a pane is answered in that pane (`ApprovalCard`), and the
+ * waiting slot goes to it. Everything else (a command a rule held in a pane with no Thread,
+ * a Thread with no pane) is still the sheet's.
+ */
+export function sheetRequest(state: WorkspaceState): api.ApprovalRequest | null {
+  return state.pendingApprovals.find((r) => paneForRequest(state, r) === null) ?? null;
 }
 
 /**
@@ -1669,73 +1902,17 @@ export function deferralTarget(
  * gets the sheet again.
  */
 export function approvalSheetOpen(state: WorkspaceState): boolean {
-  const request = state.pendingApprovals[0];
+  const request = sheetRequest(state);
   if (!request) return false;
   if (state.deferredApprovalId !== request.id) return true;
   // The queue lists every pending request, so it is holding this one by construction.
-  // `deferralTarget` is asked rather than the surface, because a window narrowed after
-  // the move collapses that column behind a button and the sheet has to come back.
+  // `deferralTarget` is asked rather than the surface read directly, because that function
+  // is where the conditions live and a second copy of them here is the divergence this
+  // store keeps refusing. It used to also cover a window narrowed after the move, which
+  // collapsed the column behind a button; nothing collapses now, so what is left is the
+  // surface, asked through the one function that answers it.
   if (deferralTarget(state, request) === "queue") return false;
   return inspectorRequest(state)?.id !== request.id;
-}
-
-/**
- * Wait for one permission request to be answered, however it is answered.
- *
- * `lastApprovalAnswer` has two writers and needs both.
- * {@link WorkspaceActions.resolveApproval} writes it for a decision taken in this window
- * — the sheet, or the inspector's card — before it re-reads the pending set, so a waiter
- * hears the host's word at the moment it is given rather than a round trip later.
- * {@link WorkspaceActions.noteApprovalAnswered} writes it for a decision taken where this
- * window could not see it: the macOS notification banner and the menu-bar Deck answer
- * through the host and come back on `rules://resolved`, which `App.tsx` subscribes to.
- * For a while only the first existed, and this comment claimed the second anyway — a
- * request approved from the banner refreshed the pending list and settled nothing, so the
- * caller waiting on it never ran, never said why, and never unsubscribed.
- *
- * **Deliberately untimed**, for `steprunner.ts`'s reason: there is a person on the other
- * end of this, and a wait that gave up on them after a minute would be answering its own
- * question. What is waiting is one closure; the request stays in the engine's pending set
- * and on screen until somebody decides.
- *
- * The caller must subscribe *before* the request can reach a screen. An answer is
- * published once, so a waiter that attached afterwards would be waiting for a second one
- * that is never coming.
- */
-function waitForApproval(requestId: string): Promise<ApprovalAnswer> {
-  return new Promise((settle) => {
-    const stop = useWorkspace.subscribe((state, previous) => {
-      const answer = state.lastApprovalAnswer;
-      if (!answer || answer === previous.lastApprovalAnswer) return;
-      if (answer.requestId !== requestId) return;
-      stop();
-      settle(answer);
-    });
-  });
-}
-
-/**
- * Whether the first-run dialog may be drawn.
- *
- * **Onboarding is never on screen while a request is waiting to be answered.** It is
- * the highest overlay in the product, so a dialog raised over a sheet would hide a
- * question the app is blocked on — the worst version of Tervin doing something and not
- * saying so, and the one thing spec 21.7 asks be asserted rather than assumed.
- *
- * `approvalSheetOpen` is the derivation and not `pendingApprovals.length`, because it
- * is the one that says whether a *sheet* is drawn: a request the user deliberately
- * moved into the inspector has already been seen, and it is answered in a column this
- * dialog is not covering.
- *
- * Yielded rather than closed, which is the whole reason this is derived. Closing would
- * have to either record the profile's one first run as spent — over a question the user
- * never asked for — or drop the flow with no row written and no way back except a
- * button in Settings they have not found yet. So `onboardingOpen` stays true, the
- * dialog steps aside for as long as the request is up, and it is back the moment the
- * request is answered.
- */
-export function onboardingVisible(state: WorkspaceState): boolean {
-  return state.onboardingOpen && !approvalSheetOpen(state);
 }
 
 /**
@@ -1754,19 +1931,12 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // field with a list under it, so a pane still holding the keyboard would send what
     // was typed into the box to the shell instead of to the box.
     state.universalSearchOpen ||
-    state.settingsOpen ||
+    // Settings is deliberately absent, and its absence is the phase 2b decision rather
+    // than an omission: it is a surface now, so the terminal is already off screen when
+    // it is on and there is no layer for a keystroke to fall through.
     state.connectionsOpen ||
     state.savedCommandsOpen ||
     state.workspaceDirOpen ||
-    // First run. It has to be here for the ordinary reason and for one of its own: it
-    // is the one overlay that can be on screen before the user has done anything at
-    // all, so the pane behind it is at a fresh prompt — and its controls are answered
-    // with Return, which that prompt would otherwise take as a command.
-    //
-    // Asked through `onboardingVisible` rather than the flag: while the dialog has
-    // stepped aside for an approval sheet it is drawing nothing, and the sheet below
-    // is what holds the keyboard for both of them.
-    onboardingVisible(state) ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
     // reach the shell under it, which is the pane the sequence is about to be typed at.
@@ -1780,7 +1950,6 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
-    state.unicodePickerOpen ||
     state.completionMenu !== null ||
     state.referenceOpen ||
     state.profileMenuOpen ||
@@ -1789,11 +1958,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // keyboard; a request being answered in the inspector instead has no dialog, and
     // muting the terminal for it would leave someone unable to type with nothing on
     // screen to explain why.
-    approvalSheetOpen(state) ||
-    // The remote-install sheet takes Return like every other question here. Without
-    // this the pane underneath still holds the keyboard, and answering "install" with
-    // the keyboard would run whatever is on the far side's command line instead.
-    state.remoteIntegrationOffer !== null
+    approvalSheetOpen(state)
   );
 }
 
@@ -1851,19 +2016,36 @@ export function keyContextFor(target: Element | null, state: WorkspaceState): Ke
  */
 const MAX_MIRRORED_TASKS = 64;
 
+/**
+ * One `cost.updated`: how many tokens it added, and when the runtime said so.
+ *
+ * @see WorkspaceState.costPoints, which holds these per Thread and bounds them.
+ */
+export interface CostPoint {
+  /**
+   * Tokens this snapshot added over the one before it, clamped at zero.
+   *
+   * A delta and never a total: see {@link WorkspaceState.costPoints}.
+   */
+  delta: number;
+  /**
+   * When the runtime said it, in epoch milliseconds, or `NaN` where its stamp would not
+   * parse.
+   *
+   * **`NaN` rather than dropping the point**, because the delta beside it *was* observed
+   * and losing a measurement to keep a clock tidy is the wrong trade. What is not honest is
+   * a repair: an interpolated stamp is a moment nobody observed. The reader decides — see
+   * `surfaces/terminal/tokenline.ts`, which puts the whole series back on even spacing and
+   * says on the card which axis it got.
+   */
+  at: number;
+}
+
 interface WorkspaceState {
   // layout
   surface: Surface;
   /** Width of the list column in a two-column surface, in pixels. Persisted. */
   listColumnWidth: number;
-  /**
-   * Whether Review draws diffs side by side rather than unified. Persisted.
-   *
-   * Held here rather than in `ReviewPanel` because the panel unmounts every time the
-   * user leaves the surface, and a choice that survives leaving the surface but not
-   * restarting the app is a worse promise than one that never persisted at all.
-   */
-  diffSideBySide: boolean;
   /**
    * Whether zone 4, the context inspector, is on screen. Persisted.
    *
@@ -1872,6 +2054,87 @@ interface WorkspaceState {
    * visit to a surface that cannot show it.
    */
   inspectorOpen: boolean;
+  /**
+   * Whether the sidebar draws its labels in a window wide enough to hold them. Persisted.
+   *
+   * Two widths and no third: 256 with the labels, 64 with the icons alone. Below 1000px of
+   * window the sidebar is the rail whatever this says, and this is not written then, so a
+   * window dragged narrow and back wide returns to what was chosen. The preference is its
+   * own settings row rather than a field on `Appearance`, which is the pattern
+   * `listColumnWidth` and `inspectorOpen` already follow: `Appearance` is the blob a
+   * terminal profile can overwrite, and how wide the navigation is drawn is not something
+   * a profile has any business changing.
+   *
+   * Expanded on a fresh workspace, which is what spec 048's design opens on. The old rail
+   * started collapsed; a stored `false` is still honoured, because it was only ever
+   * written by somebody pressing the control.
+   */
+  railExpanded: boolean;
+  /**
+   * Whether the Terminal surface draws its Threads column and its agent graph dock.
+   *
+   * In the store since spec 048 so the palette can open either: the design draws neither,
+   * and a column only its own chevron could reopen would be lost the day the chevron is.
+   * `useTerminalSurface` reads the stored choice into these and writes it back.
+   */
+  threadsColumnOpen: boolean;
+  graphDockOpen: boolean;
+  /**
+   * Whether Review draws the repository (`GitPanel`) beside its change sets.
+   *
+   * Closed by default since the fidelity pass: the design puts the change-set list
+   * directly beside the sidebar. The palette's "Show the repository beside Review" opens
+   * it, the way it opens the Terminal surface's undrawn columns. Not persisted.
+   */
+  repositoryColumnOpen: boolean;
+  /**
+   * Whether the Terminal surface draws the pinned Agents panel at its right
+   * (`design/screens/Wide.png`). Off by default, as the design calls it optional; the
+   * palette's "Show the pinned Agents panel" opens it and its own close mark shuts it.
+   */
+  agentsPanelOpen: boolean;
+  /** What Board is showing. Not persisted: a launch opens on the tasks. */
+  boardView: BoardView;
+  /**
+   * The Spec a Board card asked the Specs view to open, until that view has selected it.
+   *
+   * In the store because the card and the view are not mounted together: the press shows
+   * the Specs view, which then reads this once its list has answered and clears it.
+   */
+  wantedSpec: string | null;
+  /** What History is showing. Not persisted: a launch opens on the commands. */
+  historyView: HistoryView;
+  /** What the Graph surface is showing. Not persisted: a launch opens on the agents. */
+  graphView: GraphSurfaceView;
+  /**
+   * The code maps read this session, one per source, and which one is drawn (spec 053 T009).
+   *
+   * In the store because the Graph surface is unmounted when it is left, and a map read
+   * there is not read again on return: the cargo source runs a process. Not persisted (D8).
+   * One drawn at a time and never merged (D10): two sources do not say their nodes are one.
+   */
+  codeMaps: Partial<Record<api.CodeMapSource, api.CodeMap>>;
+  codeMapShown: api.CodeMapSource | null;
+  /**
+   * Raised, and `codeMaps` dropped, whenever `environment.project_root` changes (spec 053
+   * FR-016). A press captures it with the root, and its answer is kept only while both are
+   * still what it captured: a root string alone is defeated by A, then B, then A again.
+   */
+  codeMapGeneration: number;
+  /**
+   * The Agents view's own view, and the node its inspector is open on (spec 010 T022, T023).
+   * In the store rather than the view because the toast that follows an Open brings the reader
+   * back to one from another surface, and the view is unmounted while they are away. Not
+   * persisted: a launch opens on Trace with nothing chosen.
+   */
+  fleetView: FleetView;
+  fleetSelection: string | null;
+  /**
+   * The Thread a Replay is playing, or null (spec 017 US4). A new object per press, so a second
+   * Replay of the same Thread starts the playhead from zero again. The track draws this Thread
+   * alone until the playhead is on the present, which ends it.
+   */
+  fleetReplay: { thread: string } | null;
   /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
@@ -1899,8 +2162,8 @@ interface WorkspaceState {
   /**
    * The changed file Review is showing, or null for "whatever is first".
    *
-   * Here rather than in `ReviewPanel` because the inspector's changed-file footer is a
-   * cross-navigation: it selects a file *and* switches surface, and a panel that keeps
+   * Here rather than in the Review surface because the inspector's changed-file footer is
+   * a cross-navigation: it selects a file *and* switches surface, and a surface that keeps
    * its selection in local state would mount showing the first file in the list instead
    * of the one that was clicked. Deliberately not persisted — which file you were
    * reading is about this visit, unlike how you were reading it.
@@ -1962,8 +2225,7 @@ interface WorkspaceState {
    * panes that are closed and days that are over.
    */
   universalSearchOpen: boolean;
-  settingsOpen: boolean;
-  /** The Connections overlay: SSH hosts, tmux sessions, serial ports. */
+  /** The Connections overlay: SSH hosts and tmux sessions. */
   connectionsOpen: boolean;
   /** The saved-commands overlay. */
   savedCommandsOpen: boolean;
@@ -1976,62 +2238,6 @@ interface WorkspaceState {
    * rail saying it is there and that nothing in it is enabled.
    */
   workspaceDirOpen: boolean;
-  /**
-   * Whether first run is up: one dialog with four rows, per spec 21.7.
-   *
-   * A boolean and not a step, because there is no order. Installing the shell hook and
-   * choosing a project do not block each other, and a wizard forced somebody who wanted
-   * one of the four through all of them — so the four rows are independent and the
-   * dialog's `n of 4 done` is counted off them at render rather than tracked here.
-   *
-   * An overlay rather than a sixth surface, and for the argument the five zones already
-   * make about universal search: it is something you do over the workspace and leave,
-   * and it puts you back where you were. A surface would also make it a place you can
-   * navigate *to*, which is the opposite of what a first-run flow is.
-   *
-   * Read through {@link onboardingVisible} by everything that draws or guards it — the
-   * flag says the flow is up, that function says whether it is on screen.
-   */
-  onboardingOpen: boolean;
-  /**
-   * What the machine survey found. See {@link SurveyState}.
-   *
-   * Held here rather than in the component so that leaving the flow and re-entering it
-   * from Settings does not re-run a survey that spawns a subprocess per agent adapter.
-   */
-  onboardingSurvey: SurveyState;
-  /**
-   * Offer ids the user has unticked in the import row, by {@link Offer.id}.
-   *
-   * What was *refused* rather than what was accepted, because everything found is
-   * offered ticked and a set of acceptances would have to be seeded when the survey
-   * arrives — one render after the state exists.
-   *
-   * Here rather than in the component for one reason, and it is a correctness one: the
-   * dialog unmounts whenever it steps aside for an approval sheet, and a refusal that
-   * died with the component would come back ticked. Silently re-accepting something
-   * somebody refused is the worst failure this row has available to it.
-   */
-  onboardingDeclined: string[];
-  /**
-   * What applying did, or `null` while the fourth row is still a list of offers.
-   *
-   * The presence of this list is what the row reads as "Apply has been pressed": it
-   * draws the checklist while it is null and the summary once it is not, so the same
-   * items cannot be applied twice by pressing the same button again. An empty list is a
-   * real answer — everything was unticked — and says so on screen rather than reading
-   * as nothing having happened.
-   */
-  onboardingApplied: api.AppliedItem[] | null;
-  /** True between pressing Apply and the last write coming back. */
-  onboardingApplying: boolean;
-  /**
-   * Why applying did not happen at all, when the host refused the call outright.
-   *
-   * Distinct from a failed row: a row means an item was attempted and something else
-   * was not, and this means nothing on the machine was touched.
-   */
-  onboardingApplyError: string | null;
   /**
    * The panel listing the workflows this project committed, and running one.
    *
@@ -2070,7 +2276,7 @@ interface WorkspaceState {
    *
    * Any readable file in the project, not only a document: `MarkdownView` renders the
    * markdown ones and draws the rest as their own text. The field kept the older name
-   * when the panel widened because `App.tsx` mounts on it and `PlanSurface` and
+   * when the panel widened because `App.tsx` mounts on it and `SpecsSurface` and
    * `Notebook` write it — renaming a field across four components is a second concern
    * in a diff about opening files, and a name is cheaper to explain than a rename is to
    * review. What it holds is a path.
@@ -2113,14 +2319,6 @@ interface WorkspaceState {
    * into the box reached the shell instead.
    */
   pasteHistoryOpen: boolean;
-  /**
-   * The Unicode picker overlay.
-   *
-   * In `overlayOpen` below like the other pickers, for the same reason as paste
-   * history above it: a filter box with a list under it, so a pane still holding the
-   * keyboard would mean what was typed into the box reached the shell instead.
-   */
-  unicodePickerOpen: boolean;
   /**
    * The command line the completion menu is open for, or null while it is closed.
    *
@@ -2182,7 +2380,7 @@ interface WorkspaceState {
    *
    * Held beside `appearance` rather than inside it, and stored under its own settings
    * row for the same reason `customPalettes` is: the appearance record is rewritten whole
-   * on every font-size nudge, and this moves once during onboarding and then rarely.
+   * on every font-size nudge, and this one is set once in Settings and then rarely.
    * {@link DEFAULT_DISCLOSURE} until `loadAppearance` has read the row, so a component
    * mounted before startup finishes draws the default rather than nothing.
    */
@@ -2230,12 +2428,36 @@ interface WorkspaceState {
    * What the operating system last said it was set to, or `null` if never asked.
    *
    * An observation and nothing more: it records what Tervin saw, not what Tervin did
-   * about it. Whether the theme follows is `appearance.themeSync`'s decision, which is
+   * about it. Whether the theme follows is `appearance.theme`'s decision, which is
    * what keeps a machine that cannot answer from being indistinguishable from one that
    * answered "dark".
    */
   systemAppearance: SystemAppearance | null;
   environment: api.ShellEnvironment | null;
+  /**
+   * How many times a project switch has *begun* in this window.
+   *
+   * **`environment.project_root` says where the window thinks it is, and it is always the
+   * later of the two answers.** The host moves first: `set_project_root` and
+   * `follow_project_root` both write `state.project_root` inside the call, and a
+   * `tervin://project` link is a report of a move the host has already made. The window
+   * catches up afterwards, through `refreshEnvironment` or through {@link adoptProject}.
+   * Between those two moments every surface is drawing one project's rows while a command
+   * that writes would land on another's, and nothing readable from this store says so,
+   * which is precisely the gap a surface comparing the root against its own snapshot
+   * cannot see, because both values name the project being left.
+   *
+   * So this is the moment *before* the host is asked, counted rather than flagged: a
+   * counter cannot be left stuck on by a switch that throws, and two switches in a row are
+   * two changes rather than one edge a reader could miss. It is bumped by
+   * {@link beginProjectSwitch} and never cleared.
+   *
+   * A switch the host refuses still bumps it, and that is right rather than a wart: the
+   * window did not know the answer when it asked, and a surface that cleared and re-read
+   * for a refusal has done one wasted read, where a surface that trusted the question
+   * would have offered writes it could not honour.
+   */
+  projectSwitches: number;
   /**
    * The pane directory the project root was last decided from, or null before any.
    *
@@ -2319,16 +2541,6 @@ interface WorkspaceState {
    * `build-server-07` is a decision someone made about `build-server-07`.
    */
   clipboardAllowedHosts: string[];
-  /**
-   * The remote-install question currently on screen, or null.
-   *
-   * In the store rather than in the pane's own state for the reason `pendingClose`
-   * is: it is a question, `overlayOpen` has to see it, and the keyboard has to be taken
-   * off the terminal while it is up.
-   */
-  remoteIntegrationOffer: RemoteIntegrationOffer | null;
-  /** What has already been answered about a host or container. Persisted. */
-  remoteIntegrationHosts: RemoteIntegrationAnswer[];
   /**
    * The user's changes to the default keybindings, by action id. Persisted.
    *
@@ -2417,7 +2629,7 @@ interface WorkspaceState {
    * bounded, and never longer than it: a row past that is one the host has already
    * dropped, so nothing could ever correct it again.
    */
-  tasks: api.Task[];
+  tasks: api.BackgroundTask[];
 
   // threads
   threads: Record<string, ThreadView>;
@@ -2435,6 +2647,31 @@ interface WorkspaceState {
    * not a Thread the workspace has: nothing else reads this map.
    */
   heldThreadEvents: Record<string, HeldThreadEvents>;
+  /**
+   * What each `cost.updated` added and when it said so, per Thread, oldest first.
+   *
+   * Deltas rather than totals, because the shape a sparkline draws is the *rate*: a
+   * running total only ever climbs, so a line through it is the same line for an agent
+   * that has stopped and one that is halfway through a large file.
+   *
+   * A Thread appears here only once a runtime has reported tokens. That is the whole of
+   * the honesty claim the top bar's sparkline rests on: a Claude Code hook reports none, a
+   * runtime may report money without tokens, and neither of those is a series of zeroes.
+   * An absent key is *nothing was reported*, and the interface draws no line for it.
+   *
+   * Written by {@link WorkspaceState.appendThreadEvent} and read by the top bar and by the
+   * Threads column. Not derived from `threads[id].events` at render time, although it could
+   * be: the events are appended to on every message, so a reader deriving the series would
+   * walk a Thread's whole timeline on each frame of output.
+   *
+   * **One array of pairs rather than two arrays read by index**, which is handover H-C of
+   * the terminal redesign. The stamp arrived in a second map of the same keys, the same
+   * lengths and the same bound, kept in step by hand in two places — the append below and
+   * the pruning in `forgetThread` — because the top bar's reader belonged to another task
+   * at the time and could not change shape in the same commit. Nothing was ever read apart,
+   * and a pairing an invariant has to maintain is one a type can hold instead.
+   */
+  costPoints: Record<string, CostPoint[]>;
   activeThreadId: string | null;
   /**
    * Prompts Tervin is holding, per Thread, because the runtime would refuse them.
@@ -2471,6 +2708,15 @@ interface WorkspaceState {
    * from before there is a Thread to key it to.
    */
   composerDrafts: Record<string, string>;
+  /**
+   * The handoff window that is open, with the text as edited, or null.
+   *
+   * In the store for the reason drafts are: Agents unmounts when another surface is chosen,
+   * and a packet someone is reading and editing must not be destroyed by looking elsewhere.
+   * One at a time, keyed by the Thread it came from so the window reopens on that Thread's
+   * panel and nowhere else.
+   */
+  handoffWindow: HandoffWindow | null;
 
   // rules
   pendingApprovals: api.ApprovalRequest[];
@@ -2501,6 +2747,8 @@ interface WorkspaceState {
    * {@link ApprovalAnswer}.
    */
   lastApprovalAnswer: ApprovalAnswer | null;
+  /** Goes up with each rule an approval adds, for Settings to read its list again. */
+  rulesAdded: number;
   /**
    * The multi-step sequence being run in a pane, or the last one that ran.
    *
@@ -2758,6 +3006,22 @@ export interface ThreadView {
   permissions: api.PermissionState | null;
   info: api.ThreadInfo | null;
   /**
+   * The Role a board launch started this Thread under, as it was then, or null.
+   *
+   * The host's record (`Thread.role`, spec 005), copied from `thread://launched` and from
+   * `threads_recent`, so a window that did not launch the Thread draws it too. Ruling R5: a
+   * Thread started by typing in the composer has none, null is the ordinary answer, and the
+   * surfaces draw the absence rather than a fifth role meaning "we could not say". `glyph`
+   * is null for a Role written before glyphs were kept: its name and no tile.
+   *
+   * Optional rather than required, deliberately: every `ThreadView` in the tree is built
+   * by a literal, and a required field would make a Thread with no role unwritable
+   * instead of merely unlabelled.
+   */
+  role?: api.ThreadRole | null;
+  /** The runtime's product name (`Claude Code`) where the host sent one with the Thread. */
+  displayName?: string;
+  /**
    * The pane this Thread is being observed in, for a session the user started
    * themselves rather than one Tervin launched.
    *
@@ -2784,6 +3048,11 @@ export interface ThreadView {
    */
   windowPaneId?: string | null;
   /**
+   * The agent's own session id, for a session observed in a pane: what `claude --resume`
+   * takes. Kept so a session snapshot can name it on the pane it ran in (spec 055).
+   */
+  resumeId?: string | null;
+  /**
    * Set when this row is the memory of a Thread rather than a Thread.
    *
    * A restarted window cannot re-attach to an agent process that died with the window
@@ -2799,6 +3068,17 @@ export interface ThreadView {
    * most of which are never looked at.
    */
   storedOnly?: boolean;
+  /**
+   * Set where the stored events read back reached {@link STORED_THREAD_EVENTS} (spec 010
+   * T046, spec 011). `thread_events` returns the first that many in insertion order, so
+   * the beginning is here and later events may not be: a reader drawing this Thread's end,
+   * or a figure taken from its newest report, has to say so.
+   *
+   * shortcut: the host drops a stored row whose payload does not decode, so a read that
+   * reached the cap with one dropped comes back one short and is not marked; exact needs
+   * `thread_events` to return the rows it read, which the handoff's reader already counts.
+   */
+  eventsCut?: boolean;
   /**
    * Whether this Thread ever proposed a plan, as the event store answered.
    *
@@ -2822,6 +3102,12 @@ export interface ThreadView {
    * surfaces say nothing about a checkout nobody watched being made.
    */
   placement?: api.ThreadPlacement | null;
+  /**
+   * The worktree a stop from this window kept because it held uncommitted work (#360).
+   * Another stop retries its cleanup, and once the session has ended Kill no longer
+   * offers one.
+   */
+  keptWorktree?: string;
 }
 
 /**
@@ -2847,6 +3133,28 @@ export interface PreparedHandoff {
    * restored the original would be the defect `pendingHandoff` was already fixed for.
    */
   prompt: string;
+}
+
+/** An open handoff window: the host's packet, where it came from, and the text as edited. */
+export interface HandoffWindow {
+  handoff: api.HandoffResponse;
+  from: { id: string; title: string };
+  text: string;
+  /** The destination chosen, as a select row id: `profile:<id>` or `thread:<id>`. */
+  target: string | null;
+  /**
+   * The destination's name as it was when the send began, shown while it returns. Captured
+   * rather than looked up, because a running Thread can stop taking prompts mid-send and leave
+   * the list, and the line must still name where the packet went.
+   */
+  sendingTo?: string | null;
+  /**
+   * True while a send is returning. The box and the destination are locked meanwhile; the
+   * window can still be closed, and the send's answer then arrives as a notice.
+   */
+  sending: boolean;
+  /** The host's answer to the last failed send, and whether it used the packet up. */
+  problem: { message: string; packetGone: boolean } | null;
 }
 
 /**
@@ -2908,10 +3216,54 @@ export const NEW_THREAD_DRAFT = "";
 interface WorkspaceActions {
   setSurface: (surface: Surface) => void;
   setListColumnWidth: (width: number) => void;
-  /** Choose the side-by-side diff rendering, or unified with false. Persisted. */
-  setDiffSideBySide: (side: boolean) => void;
   /** Show or hide zone 4, the context inspector. Persisted. */
   setInspectorOpen: (open: boolean) => void;
+  /** Draw the sidebar at 256 with its labels, or at 64 with its icons. Persisted. */
+  setRailExpanded: (expanded: boolean) => void;
+  /** Open or close the Terminal surface's Threads column, or its graph dock. */
+  setTerminalColumn: (column: "threads" | "dock", open: boolean) => void;
+  setRepositoryColumn: (open: boolean) => void;
+  setAgentsPanel: (open: boolean) => void;
+  /**
+   * Go to something that is waiting on you, without answering it: the pane its Thread
+   * sits in, the plan review for a plan, and otherwise Agents, where it is answered.
+   * One route, so the sidebar's slot and the palette's rows cannot go to different places.
+   */
+  showWaiting: (item: WaitingItem) => void;
+  /**
+   * Show Board on its tasks or on its specs.
+   *
+   * In the store rather than in `useBoard`, because three routes outside Board open the
+   * specs: a waiting plan in the sidebar, the Agents surface's plan link and the palette.
+   */
+  showBoard: (view: BoardView) => void;
+  /** Show the Specs view on one Spec: the link on a Board card. */
+  showSpec: (specId: string) => void;
+  /** Said by the Specs view once it has selected the Spec a card asked for. */
+  specShown: () => void;
+  /** Show History on one of its three views, for the routes that used to name a surface. */
+  showHistory: (view: HistoryView) => void;
+  /**
+   * Show the Graph surface on one of its views: the Terminal's preview opens it on the
+   * agents rather than wherever it was left.
+   */
+  showGraph: (view: GraphSurfaceView) => void;
+  /** Replay one Thread's recorded events on the Graph's Trace view; sends nothing anywhere. */
+  replayThread: (threadId: string) => void;
+  /** The playhead is back on the present: every Thread is on the track again. */
+  endReplay: () => void;
+  /**
+   * Keep a code map, if it answers the press that asked for it: the generation the press
+   * captured is still the store's and the map names the root the press captured. Otherwise
+   * nothing is kept and nothing is said, because nobody is waiting for it any more.
+   */
+  keepCodeMap: (map: api.CodeMap, asked: { root: string; generation: number }) => void;
+  /** Draw a map already held. */
+  showCodeMap: (source: api.CodeMapSource) => void;
+  /** Change the Agents view's view, which shuts its inspector. */
+  setFleetView: (view: FleetView) => void;
+  /** Open the inspector on a node, or shut it with null. */
+  setFleetSelection: (id: string | null) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -2966,75 +3318,8 @@ interface WorkspaceActions {
   setRenamingPane: (paneId: string | null) => void;
   setSearch: (open: boolean) => void;
   setUniversalSearch: (open: boolean) => void;
-  setSettings: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
-  /**
-   * Open first run, from Settings, from the palette or from startup.
-   *
-   * Nothing is read here and nothing is written: this only puts the flow on screen.
-   * `openOnboardingIfUnseen` is the one that decides whether a profile has been through
-   * it, and Settings deliberately does not ask that question — "Run setup again" is a
-   * request, not a suggestion, and refusing it because a row already says `skipped`
-   * would be a control that does nothing.
-   */
-  beginOnboarding: () => void;
-  /**
-   * Tick or untick one offer in the import row. Neither writes anything.
-   *
-   * The refusal outlives the component; see {@link WorkspaceState.onboardingDeclined}.
-   */
-  setOnboardingOffer: (id: string, accept: boolean) => void;
-  /**
-   * Open first run only on a profile that has demonstrably never seen it.
-   *
-   * The distinction this exists for is between "the row is not there" and "the row
-   * could not be read", and only the first is evidence of a first launch. A read that
-   * threw says nothing about the profile — the database may be locked, the host may not
-   * have finished starting — and treating that silence as a fresh profile would put a
-   * setup dialog over the workspace of somebody who has used Tervin for a year.
-   * `loadAppearance` draws the same line about the system appearance, which is recorded
-   * as `"unreadable"` rather than assumed to be dark.
-   *
-   * Silent on failure, and that is the one place silence is right in this file: what a
-   * failed read costs is a screen the user was never going to be shown, and a sentence
-   * on the notice rail about a settings row nobody can act on is noise at the exact
-   * moment the workspace is first drawn.
-   */
-  openOnboardingIfUnseen: () => Promise<void>;
-  /**
-   * Ask the host what is on this machine — three of the four rows are built from it.
-   *
-   * The only slow thing in the flow — `onboarding_survey` spawns a probe per agent
-   * adapter — which is why the state it writes has a `running` member and why the
-   * dialog says so on screen while it runs. See {@link SurveyState}.
-   */
-  runOnboardingSurvey: () => Promise<void>;
-  /**
-   * Apply exactly what was left ticked, and record where every write landed.
-   *
-   * The one action in the flow that changes anything. It takes the accepted items
-   * rather than reading them out of the survey, so what is applied is what was on the
-   * screen when the question was asked — a re-read here could apply something nobody
-   * was shown.
-   *
-   * Never rejects. Either every accepted item comes back as a row saying where it went
-   * or why it did not — a summary with a missing line is the one thing this screen
-   * cannot afford — or the host refused the call before anything was written, and then
-   * `onboardingApplied` stays null and `onboardingApplyError` says so.
-   */
-  applyOnboardingChoices: (selection: OnboardingSelection) => Promise<void>;
-  /**
-   * Leave first run without finishing it, and do not offer it again.
-   *
-   * Called by `overlay.close` on every Escape, so it returns immediately when the
-   * dialog is not *drawn*: a keystroke that dismissed a palette must not write a
-   * settings row about a screen that was not on the screen, and neither must one
-   * aimed at an approval sheet the dialog has stepped aside for.
-   */
-  dismissOnboarding: () => void;
-  /** Leave first run by its own control. Same row, different word in it. */
-  completeOnboarding: () => void;
   setWorkspaceDirOpen: (open: boolean) => void;
   /**
    * Open or close the workflows panel, optionally on one named workflow.
@@ -3069,7 +3354,6 @@ interface WorkspaceActions {
   setCommandHistory: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
   setPasteHistory: (open: boolean) => void;
-  setUnicodePicker: (open: boolean) => void;
   /** Open the completion menu on a command line, or close it with null. */
   setCompletionMenu: (subject: CompletionSubject | null) => void;
   setReference: (open: boolean) => void;
@@ -3089,9 +3373,20 @@ interface WorkspaceActions {
    * Write the current layout and each pane's recent output to the local database.
    *
    * Takes the serialiser rather than importing it, so this module never depends on the
-   * terminal component that depends on it.
+   * terminal component that depends on it. `onSaved` is called for each pane whose output
+   * the host has answered that it saved.
    */
-  saveSession: (serialisePane: (paneId: string) => string | null) => Promise<void>;
+  saveSession: (
+    serialisePane: (paneId: string) => string | null,
+    onSaved?: (paneId: string) => void,
+  ) => Promise<void>;
+  /**
+   * Delete the saved layout and every pane's saved output, and say what the host answered.
+   *
+   * For the moment *Reopen last session* is switched off. Does nothing if it is back on by
+   * the time the saves already on their way have finished.
+   */
+  forgetSession: () => Promise<void>;
   /**
    * Whether startup has got as far as deciding what panes this window holds.
    *
@@ -3135,6 +3430,8 @@ interface WorkspaceActions {
   forgetThread: (threadId: string) => Promise<void>;
   /** Forget every Thread. Blocks survive. Not optimistic: this one cannot be undone. */
   forgetAllThreads: () => Promise<void>;
+  /** What a stop said about the Thread's worktree, kept so a kept one can be retried. */
+  noteStopOutcome: (threadId: string, outcome: api.WorktreeOutcome) => void;
   restoreSession: (
     freshPane: (saved: SavedPane) => Pane,
   ) => Promise<boolean>;
@@ -3178,6 +3475,42 @@ interface WorkspaceActions {
    */
   moveFocusedDivider: (splitId: string, dividerIndex: number, position: number) => void;
   focusAdjacentPane: (forward: boolean) => void;
+  /**
+   * Move the keyboard to the pane beside the focused one, by the tab's geometry rather
+   * than by focus order. Nothing moves at the edge of the tab.
+   */
+  focusPaneToward: (dir: PaneDirection) => void;
+  /** Move the divider nearest the focused pane one step the way `dir` points. */
+  resizeFocusedToward: (dir: PaneDirection) => void;
+  /** Give every split in the active tab equal shares. */
+  equalizeTab: () => void;
+  /**
+   * Put the active tab's panes in a preset's shape, keeping every shell. Says so rather
+   * than doing nothing when the tab has one pane.
+   */
+  arrangeTab: (preset: ArrangePreset) => void;
+  /**
+   * Swap the focused pane with its neighbour in a direction; the keyboard goes with it.
+   * Nothing moves at the edge of the tab.
+   */
+  movePaneToward: (dir: PaneDirection) => void;
+  /**
+   * A pane carried onto another pane of its tab: beside it on `edge`, or into its place on
+   * `centre`. The pane carried takes the keyboard. Nothing moves onto itself.
+   */
+  dropPane: (paneId: string, targetId: string, edge: DropEdge) => void;
+  /**
+   * A pane carried into another tab, split right of that tab's focused pane, and that tab
+   * brought forward. The tab it left goes when it held nothing else; the pane's record does
+   * not, because its shell has only moved.
+   */
+  movePaneToTab: (paneId: string, tabId: string) => void;
+  /**
+   * The tab of a Task's worktree (spec 051, US8): brought forward when it is open, or a
+   * new one, pinned under the Task's title, holding one login shell there and bound to no
+   * Thread. Says so and opens nothing when the worktree is not on disk any more.
+   */
+  openTaskTab: (task: { title: string; worktree: string }) => Promise<void>;
   swapFocusedPane: () => void;
   /**
    * Move a pane out of its split and into a tab of its own.
@@ -3195,16 +3528,23 @@ interface WorkspaceActions {
   /**
    * Switch broadcast on over the active tab's panes, or off.
    *
-   * Switching on takes the tab's panes as they are now; see {@link Broadcast} for why the
-   * set never grows afterwards. Declined when there is only one pane, because a broadcast
-   * to one pane is typing — and it says why on the rail rather than doing nothing, since
-   * the chord and the palette row both promise something happens.
+   * Switching on takes the tab's panes as they are now, less any bound to a Thread or on
+   * the alternate screen, each named on the rail with why; see {@link Broadcast} for why
+   * the set never grows by itself afterwards. Declined when fewer than two are left in,
+   * because a broadcast to one pane is typing — and it says why on the rail rather than
+   * doing nothing, since the chord and the palette row both promise something happens.
    *
    * Both routes to it — the chord and the palette — call this rather than repeating the
-   * sentence, so a mode with this much consequence cannot end up disclosed on one path
-   * and silent on the other.
+   * sentence or the exclusions, so a mode with this much consequence cannot end up
+   * disclosed, or scoped, differently on one path than on the other.
    */
   toggleBroadcast: () => void;
+  /**
+   * Add one pane to the broadcast in force: only while one is on, only a pane in the
+   * broadcast's own tab as it is now, and nothing for a pane already a member. The
+   * palette's "Add this pane to the broadcast" row is its one caller.
+   */
+  addToBroadcast: (paneId: string) => void;
   markPaneExited: (paneId: string, exitCode: number | null) => void;
   /**
    * A spawn for this pane is in flight, or is not any more.
@@ -3236,6 +3576,8 @@ interface WorkspaceActions {
    * with a session in it is one this window can see, however it got there.
    */
   markPaneRunning: (paneId: string) => void;
+  /** A shell on this machine started in a pane saved as remote (#409): it is remote no longer. */
+  markPaneLocal: (paneId: string) => void;
   /**
    * Record which session the supervisor is running in this pane, or that none is.
    *
@@ -3254,6 +3596,11 @@ interface WorkspaceActions {
    * signal, it has just pulsed its own border.
    */
   markPaneBell: (paneId: string) => void;
+  /**
+   * Spec 050: every bell and program-notification mark cleared at once, from the menu
+   * bar's Mark Read. A Thread or a program still waiting is not a mark and stays.
+   */
+  clearPaneBells: () => void;
   /**
    * A pane started, or stopped, reading input it does not echo.
    *
@@ -3293,6 +3640,14 @@ interface WorkspaceActions {
    */
   setPaneProgress: (paneId: string, progress: PaneProgressShown | null) => void;
   /**
+   * The program in a pane reported its status, withdrew it, or a shell prompt began
+   * after it, through OSC 7501. A prompt ends `working`, `blocked` and `idle`: a
+   * program that was killed never says it stopped, and the protocol ends its claim
+   * there. `done` and `error` are what a program leaves behind to be found, and stay
+   * until replaced, withdrawn, or the pane's process ends.
+   */
+  applyProgramStatusChange: (paneId: string, change: api.ProgramStatusChange) => void;
+  /**
    * Record, or withdraw, this pane's reason for recording no command boundaries.
    *
    * `null` withdraws it, and only evidence may: the pane calls this with null when a
@@ -3301,6 +3656,15 @@ interface WorkspaceActions {
    * the reason `noteBlockStarted` takes the store's.
    */
   setPaneNoBlocks: (paneId: string, reason: string | null) => void;
+  /**
+   * Record, or withdraw, this pane's reason for recording Blocks it cannot place.
+   *
+   * Separate from `setPaneNoBlocks` because the two states are mutually exclusive and
+   * each has to be able to take the other back: a pane that loses its command marks
+   * after losing its end mark has stopped forming Blocks, and the sentence about
+   * drawing them would then be describing Blocks that no longer exist.
+   */
+  setPaneUnplacedBlocks: (paneId: string, reason: string | null) => void;
   /**
    * Name a tab, and pin the name.
    *
@@ -3352,19 +3716,6 @@ interface WorkspaceActions {
    * using should not change what is on screen.
    */
   saveCustomPalette: (palette: TerminalPalette) => string | null;
-  /**
-   * Register a palette read from another terminal, and do not apply it.
-   *
-   * Offered, never adopted. The colours arrive from a file on this machine that the
-   * user has not been asked about yet, so importing them silently would be a workspace
-   * that changed colour because another application is installed. It goes into the
-   * picker with its source named, and `appearance.themeId` is untouched until somebody
-   * chooses it.
-   *
-   * Returns the sentence saying why it was refused, or null — the same contract as
-   * `saveCustomPalette`, which is what does the storing.
-   */
-  importPalette: (palette: ImportedPalette) => string | null;
   /**
    * Forget a palette the user wrote.
    *
@@ -3520,6 +3871,20 @@ interface WorkspaceActions {
    */
   adoptProject: (root: string) => Promise<void>;
   /**
+   * Say that a project switch is beginning, before the host is asked to move.
+   *
+   * Called by every route into a new root and called *first*, which is the whole of what
+   * it is for: {@link adoptProject} is where the window catches up, and by then the host
+   * has already been somewhere else for a round trip. See {@link projectSwitches} for what
+   * that gap costs a surface that only watches the root.
+   *
+   * Three callers, and `a_route_into_a_new_root_says_so_before_it_asks_the_host` in
+   * `lib/projectswitch.test.ts` is what holds them to it: it reads the sources and fails on
+   * a call to `setProjectRoot`, `followProjectRoot` or an adopted project link that does
+   * not say this first. A fourth route is the thing that list exists to catch.
+   */
+  beginProjectSwitch: () => void;
+  /**
    * Move the project root to the project enclosing `paneId`'s directory — if `paneId`
    * is the pane with focus, and if the host agrees the window should move.
    *
@@ -3643,7 +4008,7 @@ interface WorkspaceActions {
    * task on every change: a finish that appended would leave the started copy on the
    * Deck for ever, saying the work is still running.
    */
-  noteTaskChanged: (task: api.Task) => void;
+  noteTaskChanged: (task: api.BackgroundTask) => void;
 
   /**
    * A program asked to write the system clipboard.
@@ -3675,43 +4040,6 @@ interface WorkspaceActions {
    * stated reason instead of looking like a terminal that did not understand.
    */
   noteClipboardReadRefused: (host: string) => void;
-
-  /**
-   * Ask whether to install the hook where this pane's prompt has gone.
-   *
-   * Declines to ask twice: once a host or container has been answered, and while another
-   * question is already up. Both are refusals to nag rather than optimisations — a sheet
-   * that reappeared after "Never" would make the answer meaningless, and a second one
-   * replacing the first mid-read would be answered without being read.
-   */
-  offerRemoteIntegration: (offer: RemoteIntegrationOffer) => void;
-  /**
-   * Close the question, and remember it unless the answer was "not now".
-   *
-   * `shell` is recorded for an install because the uninstall is rendered for a shell,
-   * and nothing else knows which one was chosen. Sending the script is the caller's:
-   * this records what was decided, and only the pane can write to the pane.
-   *
-   * `loaded` is a subshell answer and is deliberately not remembered either. Nothing
-   * was installed, so there is nothing for Settings to offer to remove — and the next
-   * second shell someone starts is a new pane in a new state, not the same question
-   * asked twice.
-   */
-  answerRemoteIntegration: (
-    answer: "installed" | "declined" | "later" | "loaded",
-    shell: string | null,
-  ) => void;
-  /**
-   * Take the question back, because the pane it was about has started reporting.
-   *
-   * Not an answer and not remembered: nothing was decided and nothing was sent. The
-   * question simply stopped being a true one — `ssh build-server bash -c 'make'`
-   * reaches `unreported` while the build runs and returns to `reporting` when it
-   * ends, and a sheet left standing there asks about a host nobody is on.
-   */
-  withdrawRemoteIntegration: (paneId: string) => void;
-  /** Drop a remembered answer, so the next pane that goes there is asked again. */
-  forgetRemoteIntegrationHost: (kind: RemoteIntegrationKind, target: string) => void;
 
   refreshAgents: () => Promise<void>;
   /**
@@ -3774,8 +4102,11 @@ interface WorkspaceActions {
    * `commands` is keyed by *current* pane id — the ids the form displayed — and holds
    * the optional command line to type into each pane when the configuration is opened.
    * Resolves to whether it was written; a refusal is already in the notice rail.
+   *
+   * Saved under the window's project root (spec 051, US7), and of one tab only when
+   * `tabId` names it ("Save this tab as a layout").
    */
-  saveLayout: (name: string, commands: Record<string, string>) => Promise<boolean>;
+  saveLayout: (name: string, commands: Record<string, string>, tabId?: string) => Promise<boolean>;
   forgetLayout: (id: string) => Promise<void>;
   /**
    * Open a saved arrangement: its tabs are added beside the ones already open.
@@ -3791,26 +4122,14 @@ interface WorkspaceActions {
    * reason.
    */
   openLayout: (config: LaunchConfiguration) => void;
-  /**
-   * Open a zellij layout that has been read: a tab per tab, in the shape of the file.
-   *
-   * Beside what is open, for the reason {@link WorkspaceState.openLayout} is: a layout
-   * is a thing you open *as well*.
-   *
-   * The panes are Tervin's own — a local shell each, in the directory the layout named,
-   * with Blocks, the shell hook and everything else a pane opened by hand has. Nothing
-   * here runs zellij or emulates it: what was imported is the geometry, because geometry
-   * is the portable part. A command the layout would have run arrives as the pane's
-   * `pendingCommand`, typed at its prompt and never submitted.
-   *
-   * Synchronous, and takes the import rather than a path: the file has already been read
-   * by the host, so there is nothing left to ask anyone. The import's own notes are
-   * raised as notices — they are the difference between an import a user can trust and
-   * one they have to diff against the file by eye.
-   */
-  openZellijLayout: (imported: api.ZellijLayoutImport) => void;
-  /** Forget a pane's stored command, once it has been typed or given up on. */
+  /** Forget a pane's stored command and the agent it came from, once offered or given up on. */
   clearPendingCommand: (paneId: string) => void;
+  /**
+   * Give a pane a command to offer at its prompt, as a launch configuration's is offered.
+   * Used for the resume of an agent seen in a restored pane that no supervisor handed back
+   * (#334); offered and typed only on a press, never submitted.
+   */
+  setPendingCommand: (paneId: string, command: string) => void;
 
   refreshApprovals: () => Promise<void>;
   /**
@@ -3835,6 +4154,8 @@ interface WorkspaceActions {
     requestId: string,
     outcome: Record<string, unknown>,
   ) => Promise<boolean>;
+  /** Refuse a request, and add a rule that refuses exactly its line from now on. */
+  alwaysDeny: (request: api.ApprovalRequest) => Promise<boolean>;
   /**
    * Take in a decision this window did not make.
    *
@@ -3843,9 +4164,9 @@ interface WorkspaceActions {
    * {@link WorkspaceActions.resolveApproval}, the only other writer of
    * {@link WorkspaceState.lastApprovalAnswer}, never runs for those. Without this the
    * pending list was re-read and nothing else happened, and every caller waiting on the
-   * request waited forever: a workflow step, or a zellij row, held for approval and then
-   * approved from the banner did nothing at all, said nothing about why, and left its
-   * subscription attached.
+   * request waited forever: a workflow step held for approval and then approved from the
+   * banner did nothing at all, said nothing about why, and left its subscription
+   * attached.
    *
    * The answer is published in the shape the sheet's own decisions arrive in, and with
    * the host's word untouched, for `resolveApproval`'s reason: a word this build does not
@@ -3954,6 +4275,13 @@ interface WorkspaceActions {
    */
   openStoredThread: (threadId: string) => Promise<void>;
   /**
+   * Read a stored row's events into it without making it the active Thread (spec 010 T046):
+   * what the Graph surface's track draws a relaunched window's Threads from. A row whose
+   * history is already read ({@link historyRead}) is left alone, live events heard before the
+   * read are kept after it, and it stays a record (`storedOnly`).
+   */
+  loadThreadEvents: (threadId: string) => Promise<void>;
+  /**
    * Re-read one Thread's live facts, and release a held prompt if the turn has ended.
    *
    * The release lives here because this is the only place that learns a turn is over:
@@ -3994,8 +4322,19 @@ interface WorkspaceActions {
    * already, so a keystroke adds a write rather than a render.
    */
   setComposerDraft: (threadId: string | null, text: string) => void;
+  /** Open, edit or close the handoff window; `null` closes it. */
+  setHandoffWindow: (window: HandoffWindow | null) => void;
 
   stageAttachment: (attachment: Record<string, unknown>) => void;
+  /**
+   * Take one staged item back off, by its position in the list.
+   *
+   * By index rather than by identity, because a staged attachment has none: it is whatever
+   * object the staging call was handed, and two selections of the same length are equal in
+   * every field. The composer draws the list in this order, so the index is what the reader
+   * pointed at.
+   */
+  removeAttachment: (index: number) => void;
   clearAttachments: () => void;
   refreshConnections: () => Promise<void>;
   /**
@@ -4055,56 +4394,6 @@ interface WorkspaceActions {
    * here rather than each deciding.
    */
   launchConnectionProfile: (entry: api.SavedConnection) => void;
-  /**
-   * Run one zellij action against the session a pane Tervin opened is attached to, if
-   * Tervin Rules allows it.
-   *
-   * The gate is here rather than in the palette because this is where the decision is
-   * made: `zellij_action` on the host is an actuator with no gate of its own, exactly as
-   * `pty_write` is, and the one thing that stands between a row and a session is this
-   * function. A second caller that skipped it would be an action taken on somebody's
-   * session with nobody asked, which is why nothing else in `ui/src` may call
-   * `api.zellijAction`.
-   *
-   * The line evaluated is the host's own rendering of the argv it will run
-   * ({@link api.zellijActionLine}), so what the sheet shows and what reaches the session
-   * are one command. `trigger` is null: a person pressed a row.
-   *
-   * **What the gate is worth here is smaller than the paragraph above sounds.** A
-   * `zellij action` line classifies Low and the shipped rules name no zellij, so the
-   * usual answer is allow; and because `evaluate_action` writes its audit rows for a
-   * command Tervin will submit into a pane — which this is not, the argv goes to a
-   * session's socket and forms no Block — an allowed row leaves **no record anywhere**.
-   * This comment said the opposite for a while. What the route earns is that the line
-   * judged is the line run and that every refusal sends nothing — not that somebody is
-   * asked, and not that these leave a trail.
-   *
-   * A sheet does get raised, and the way it happens is worth knowing before it surprises
-   * someone. The shipped `RequireApproval` rules are unanchored patterns matched against
-   * the whole line, and a tab name is part of that line — so renaming a tab to
-   * `git push --force` is held, and held under that rule's own sentence, over an action
-   * that talks to a local socket and pushes nothing. Matching inside an argument is
-   * deliberate (`sh -c 'git push --force'` has to be caught and is the same shape) and
-   * failing towards asking is the right direction, but the reason on that sheet describes
-   * the phrase rather than the rename. `commands::tests::zellij_gate` pins both halves.
-   *
-   * **A press here acts, where every picker in the product only fills a prompt** — and
-   * the argument for that is `RemoteIntegration`'s and `steprunner`'s. A picker's
-   * safeguard is that the line lands at your prompt where you read it before running it,
-   * and there is no prompt here to land on: a zellij action is an argv sent to a server
-   * on a socket, and the pane shows the session rather than a shell that could hold the
-   * text. So the consent moves to the gate, which is shown the whole line before anything
-   * is sent and can refuse it — one command, never composed from anything the pane is
-   * holding. It is not a third exception to "a picker fills the pane": nothing is written
-   * to a pane at all, and `steprunner` is still the only thing in `ui/src` that appends a
-   * carriage return.
-   *
-   * Resolves when there is nothing left to do — after the action ran, or after the
-   * reason it did not was said. Every path says something on a refusal and nothing on
-   * success: what a verb does is visible in the pane, which is the surface the person is
-   * already looking at.
-   */
-  runZellijVerb: (session: string, verb: api.ZellijVerb, cwd: string | null) => Promise<void>;
 
   pushNotice: (message: string) => void;
   /**
@@ -4163,7 +4452,7 @@ interface WorkspaceActions {
    * no observed session, and the composer that starts a Thread is drawn.
    *
    * `prepared` is the record the briefing was built from, and is optional because not
-   * every text that takes this route is one: `PlanSurface` sends a plan to a new Thread
+   * every text that takes this route is one: `SpecsSurface` sends a plan to a new Thread
    * through the same door, and a plan carries no previous runtime's refusals. Absent
    * means the composer draws no strip, which is the honest reading — there is no record
    * to describe rather than an empty one.
@@ -4247,15 +4536,6 @@ function customBindingFromStored(row: unknown): CustomBinding[] {
 }
 
 /**
- * Settings key holding which of the two diff renderings Review draws.
- *
- * Written as the strings `"true"` and `"false"` rather than as JSON, because the value
- * is one bit and the loader has to be able to tell a value it wrote from a row someone
- * edited by hand. See `loadAppearance` for what an unrecognised value does.
- */
-const DIFF_SIDE_BY_SIDE_KEY = "diffSideBySide";
-
-/**
  * Settings key holding whether zone 4, the context inspector, is on screen.
  *
  * Written as `"true"`/`"false"` for the reason the diff rendering above is, and read
@@ -4263,6 +4543,15 @@ const DIFF_SIDE_BY_SIDE_KEY = "diffSideBySide";
  * turn on because a stored row happened to be non-empty.
  */
 const INSPECTOR_OPEN_KEY = "inspectorOpen";
+
+/**
+ * Settings key holding whether the surface rail draws its labels.
+ *
+ * Written as `"true"`/`"false"` and read back the same way, for the reason the two rows
+ * above are: a rail that expanded because a row edited by hand happened to be non-empty is
+ * 156 pixels the user never asked for.
+ */
+const RAIL_EXPANDED_KEY = "railExpanded";
 
 /**
  * Settings key holding how each `.tervin/` sequence last went when Tervin ran it.
@@ -4395,17 +4684,14 @@ async function writeSystemClipboard(text: string): Promise<boolean> {
  * Tell the backend whether a program drawing in the well should assume a dark
  * background, so a pane can be answered and, if it asked, told when that changes.
  *
- * Measured off the *well* rather than read off the chrome's declared appearance, which
- * is the split doing real work: under Paper the chrome is light and the well is still
- * `#141514`, and a TUI told "light" would draw dark text into a black rectangle. This is
- * a question about the terminal, and the terminal is the well.
+ * A question about the terminal rather than the window: under "Always dark" the window
+ * is light and the terminal is not, and a TUI told "light" would draw dark text into a
+ * dark rectangle.
  *
  * Best-effort. A program that never asked is unaffected, and one that did will ask again.
  */
-function reportColorScheme(chromeId: string): void {
-  // `findChrome` falls back to the default rather than returning nothing, so an unknown
-  // id still produces an honest answer instead of silence.
-  void api.colorSchemeSet(wellIsDark(findChrome(chromeId))).catch(() => {});
+function reportColorScheme(appearance: Appearance, system: SystemAppearance | null): void {
+  void api.colorSchemeSet(terminalIsDark(appearance, system)).catch(() => {});
 }
 
 /**
@@ -4461,6 +4747,7 @@ function paneFromSaved(
   return {
     id: crypto.randomUUID(),
     title: saved.title,
+    ...(saved.name ? { name: saved.name } : {}),
     cwd: saved.cwd || fallbackCwd,
     threadId: null,
     exited: false,
@@ -4475,115 +4762,6 @@ function paneFromSaved(
     ...(saved.remote ? { remote: true } : {}),
     ...(saved.command ? { pendingCommand: saved.command } : {}),
   };
-}
-
-/**
- * Where a pane an imported zellij layout describes opens.
- *
- * An absolute directory is the file's own answer and is used as it is — the host has
- * already inherited the layout's and the tab's `cwd` down into each pane, so most panes
- * arrive with one. The other two cases are the ones worth writing down.
- *
- * A *relative* directory in a layout is relative to wherever zellij was started, which
- * is not a thing this window has. The project root stands in for it: it is the directory
- * the user is working in, and launching zellij from here is what would have resolved
- * `backend` to this project's `backend`.
- *
- * A `~` is not a path — it is something a shell expands — and zellij does not expand one
- * here either, so a layout carrying it is already awkward in zellij. It is expanded
- * against the home directory the host reported because a hand-written layout has one
- * often enough to be worth handling, and left exactly as written when there is no home
- * directory to expand it against: a pane that cannot start says so in red, naming the
- * directory, which is a better answer than one that quietly opens somewhere else.
- */
-function importedPaneCwd(cwd: string | null, root: string, home: string | null): string {
-  if (!cwd) return root;
-  if (cwd.startsWith("/")) return cwd;
-  if (cwd === "~" || cwd.startsWith("~/")) return home ? `${home}${cwd.slice(1)}` : cwd;
-  return `${root.replace(/\/+$/, "")}/${cwd}`;
-}
-
-/**
- * One imported tab's pane tree, with a Tervin pane made for each leaf of it.
- *
- * The host's tree is `panes.ts`'s tree under different field names — that is the whole
- * point of `zellij_layout`'s serde shape — so this renames `fractions` to `sizes` and
- * hands the result to {@link fromShape}, which is the one way to build a tree from
- * outside that module and the only place its two invariants are restored. Building the
- * nesting out of `splitPane` calls instead would have flattened the file's real shape:
- * that operation splits a *leaf*, and a tab whose root is a column of two rows has no
- * leaf to split at the top.
- *
- * The leaves are keyed by the order the walk meets them because nothing in a layout is
- * unique enough to key on — two panes with the same name in the same directory are an
- * ordinary layout, not a mistake.
- */
-function zellijPaneTree(
-  root: api.ImportedNode,
-  make: (pane: api.ImportedPane) => string,
-): PaneNode | null {
-  const leaves: api.ImportedPane[] = [];
-  const shape = (node: api.ImportedNode): unknown => {
-    if (node.type === "leaf") {
-      leaves.push(node);
-      return { type: "leaf", paneId: String(leaves.length - 1) };
-    }
-    return {
-      type: "split",
-      direction: node.direction,
-      sizes: node.fractions,
-      children: node.children.map(shape),
-    };
-  };
-  return fromShape(shape(root), (key) => make(leaves[Number(key)]!));
-}
-
-/**
- * The zellij session running in this pane, or null for every other pane.
- *
- * The only evidence there is, and it is the pane's own: `connectionPane` records the
- * `LaunchSpec` the host built for a zellij attach — `session_manager`'s
- * `MultiplexerSession::to_launch`, whose argv is `attach <name> --create` — so a pane
- * whose program is a `zellij` and whose first argument is `attach` is a pane a person is
- * looking at a session through. Nothing asks zellij: a verb aimed at a session that has
- * gone answers with zellij's own sentence, which is a better answer than a row that
- * disappeared because a poll came back empty.
- *
- * The name is the second argument and only when it is not a flag. `zellij attach` takes
- * options of its own — `--index` takes a value — so "the first argument that is not a
- * flag" would call an index a session name on a command line Tervin did not build.
- * Refusing to guess costs the rows on a launch configuration somebody wrote by hand with
- * the flags in a different order, and says nothing untrue about one.
- *
- * The larger absence is the ordinary one, and the capability note names it so nobody
- * hunts for a bug: typing `zellij attach work` at a Tervin prompt gets you a pane that is
- * every bit as attached, and no rows. That pane's `program` is the shell, and what is
- * running inside it is bytes on a PTY. Reading a session name out of those would be a
- * guess about somebody else's screen, and a row aimed at the wrong session is worse than
- * no row — so the answer is null, and `session_manager::zellij::capability_for` tells the
- * user to open the session from Connections instead.
- *
- * An exited pane is not attached to anything. A zellij session outlives the client that
- * was watching it, so the session may well still be there — but this pane is not a view
- * of it any more, and rows offering to act on "this session" would be claiming an
- * attachment that ended.
- *
- * Exported because the palette's rows and the tests that pin them have to ask the same
- * question: two spellings of "is this a zellij pane" would be rows offered under one
- * rule and acted on under another.
- */
-export function zellijSessionOf(pane: Pane | undefined | null): string | null {
-  if (!pane || pane.exited || !pane.program) return null;
-  // The basename, because `binaries::locate` hands a spawn an absolute path when it
-  // resolves one and the pane records what was launched.
-  const program = pane.program.split("/").pop();
-  if (program !== "zellij") return null;
-  const args = pane.args ?? [];
-  if (args[0] !== "attach") return null;
-  const session = args[1];
-  return session !== undefined && session.length > 0 && !session.startsWith("-")
-    ? session
-    : null;
 }
 
 /**
@@ -4620,9 +4798,7 @@ function connectionPane(
  * What a new pane takes from the default terminal profile, when one is set.
  *
  * Everything except the id and the running state, so `makePane` can spread it and keep
- * deciding the directory itself — the caller's directory wins, because "+ Pane" from a
- * pane in `~/src` means there and the profile's own directory is only the answer for
- * when nobody said.
+ * deciding the directory itself, through {@link newPaneCwd}.
  *
  * Empty when no default is set, which is the same shape a pane had before profiles
  * existed: no program, so `pty_spawn` opens the login shell.
@@ -4639,9 +4815,59 @@ export function defaultPaneFields(
     ...(launch.cwd ? { cwd: launch.cwd } : {}),
     ...(launch.program ? { program: launch.program, args: launch.args } : {}),
     ...(launch.env.length > 0 ? { env: launch.env } : {}),
+    ...(runsSsh(launch.program) ? { remote: true } : {}),
     profileId: profile.id,
     ...paneOverrides(profile),
   };
+}
+
+/**
+ * Whether a program Tervin is about to start on its own can start an agent, as a function of
+ * it. It answers null where the host cannot say, and then any might, so none is run (#434).
+ */
+async function askWhichMayStart(): Promise<(command: HeldCommand) => boolean | null> {
+  const agents = await api
+    .agentsOverview()
+    .then(({ agent_programs: names }) =>
+      // The host always names the ones Tervin ships, so an empty list is no answer.
+      names?.length && names.every((name) => typeof name === "string" && name.trim()) ? names : null,
+    )
+    .catch(() => null);
+  return (command) => agents && startsAgent(command, agents);
+}
+
+/**
+ * The pane a window opens for itself, which nobody pressed for: its program, from the default
+ * terminal profile, is held as a restored pane's is (#487).
+ */
+export async function heldIfAgent(pane: Pane): Promise<Pane> {
+  const { program, args = [], ...plain } = pane;
+  if (!program) return pane;
+  const may = (await askWhichMayStart())({ program, args });
+  if (may === false) return pane;
+  return { ...plain, heldCommand: { program, args }, offerHeld: true };
+}
+
+/**
+ * Where a new pane's shell starts when its caller named no directory (spec 051, US1).
+ *
+ * The one rule for every route that opens a terminal beside or instead of the focused one.
+ * The default profile's directory first, because the person chose it for every new
+ * terminal. Then the focused pane's, which OSC 7 keeps current, so splitting a pane in
+ * `~/src/checkout` means there and not the repository it is in. Not a remote pane's, whose
+ * path is on another machine, and not `.`, the placeholder a pane made before the
+ * environment answered carries. Then the project root.
+ */
+export function newPaneCwd(
+  state: Pick<
+    WorkspaceState,
+    "terminalProfiles" | "defaultTerminalLaunch" | "tabs" | "activeTabId" | "panes" | "environment"
+  >,
+): string {
+  const focusedId = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
+  const focused = focusedId ? state.panes[focusedId] : undefined;
+  const here = focused && !focused.remote && focused.cwd !== "." ? focused.cwd : undefined;
+  return defaultPaneFields(state).cwd ?? (here || state.environment?.project_root) ?? ".";
 }
 
 /**
@@ -4701,6 +4927,34 @@ function summarise(text: string, max: number): string {
  */
 const releasing = new Set<string>();
 
+/** Per Thread, the last `thread_info` request issued and the newest one whose answer was written. */
+/** Threads heard from and not known, that the history has been asked about. */
+const lookedFor = new Set<string>();
+/** Long enough for an announcement on its way to land first. */
+const LOOK_AFTER_MS = 1000;
+
+/**
+ * Read the history again for a Thread this window hears from and was never told of: one a
+ * window before a reload asked for, whose start the host answered to that window (#356). Its
+ * row is written before its first event. Once per Thread, or one that was forgotten would be
+ * asked for at every event.
+ */
+function lookFor(threadId: string): void {
+  if (lookedFor.has(threadId)) return;
+  lookedFor.add(threadId);
+  const look = () => {
+    const { threads, loadRecentThreads } = useWorkspace.getState();
+    if (threads[threadId]) return;
+    // It may be this window's own, and that answer says more than the history does.
+    if (api.threadStartsUnanswered() > 0) setTimeout(look, LOOK_AFTER_MS);
+    else void loadRecentThreads();
+  };
+  setTimeout(look, LOOK_AFTER_MS);
+}
+
+const infoAsked = new Map<string, number>();
+const infoApplied = new Map<string, number>();
+
 /**
  * How many prompts have been released to each Thread.
  *
@@ -4754,6 +5008,15 @@ function storedDeckState(stored: api.ThreadState): api.ThreadState {
   return group === "done" || group === "failed" ? stored : "idle";
 }
 
+/**
+ * A delivered bucket in front of the row's events, less what the row already holds: an open's
+ * history read can install a held event before the registration delivers it (#414).
+ */
+function withHeldFirst(held: HeldThreadEvents | null, events: api.TervinEvent[]): api.TervinEvent[] {
+  const on = new Set(events.map((e) => e.id));
+  return [...(held?.events ?? []).filter((e) => !on.has(e.id)), ...events];
+}
+
 /** The held map without one id, for a bucket that has just been delivered. */
 function withoutHeld(
   map: Record<string, HeldThreadEvents>,
@@ -4795,6 +5058,156 @@ function putHeld(
     heldThreadEvents,
     notices: s.notices.includes(said) ? s.notices : [...s.notices, said],
   };
+}
+
+/**
+ * How many points of a Thread's token series are kept.
+ *
+ * The design draws this line 40px wide and the Glow stat chip draws its own at 60, so 60
+ * points is one point per pixel at the widest a sparkline is ever painted in this product.
+ * Past that the shape stops changing, since two samples land on one column, and what grows
+ * instead is an array that lives as long as the window: an agent left running overnight
+ * emits a `cost.updated` per turn, and nothing else would ever drop them.
+ *
+ * The oldest go, because a sparkline is the recent shape by definition.
+ */
+const COST_SERIES_POINTS = 60;
+
+/**
+ * What a heartbeat restates, as the key its readers fold it by, or null for any other event.
+ *
+ * `reasoning.progress` is a running token count the runtime restates several times a second
+ * (381 in one turn of the session the Thread panel was modelled from), and
+ * `subagent.progress` is the same for one `Task` call. Together they were most of a long
+ * Thread's events, and the only thing growing without a person doing anything (#164).
+ */
+function heartbeatKey(event: api.TervinEvent): string | null {
+  if (event.payload.type === "reasoning.progress") return "reasoning";
+  if (event.payload.type === "subagent.progress") {
+    return `subagent:${String(event.payload.tool_use_id ?? "")}`;
+  }
+  return null;
+}
+
+/**
+ * A Thread's events with `event` appended, and the heartbeat it restates dropped.
+ *
+ * Of each heartbeat key only the first and the newest are kept, which bounds the class at two
+ * events per key instead of a count cap, and is invisible to every reader rather than to most:
+ * the Thread panel folds a key to its newest event (the reasoning meter, the live subagents,
+ * both cleared by events that are never dropped, and a dropped heartbeat always has a newer one
+ * of its key after it); Fleet reads a subagent's first event for its node and its time; the
+ * timeline filters heartbeats out; and nothing counts them. A count cap was weighed and not
+ * taken (spec 037 plan.md D6): it drops tool calls, plans and cost reports that Fleet, Usage
+ * and Specs derive from the whole list. The Activity card's newest rows show what happened
+ * rather than a column of restated counts.
+ */
+function withEvent(events: api.TervinEvent[], event: api.TervinEvent): api.TervinEvent[] {
+  const key = heartbeatKey(event);
+  // The newest of this key, then whether an older one (the first) is still before it.
+  let newest = -1;
+  for (let i = events.length - 1; key !== null && i >= 0; i--) {
+    if (heartbeatKey(events[i]!) !== key) continue;
+    if (newest < 0) {
+      newest = i;
+      continue;
+    }
+    return [...events.slice(0, newest), ...events.slice(newest + 1), event];
+  }
+  return [...events, event];
+}
+
+/**
+ * How many of a stored Thread's events are read back, the oldest first.
+ *
+ * Five thousand because it is the host's own ceiling: `thread_events` clamps any larger
+ * request to it (`crates/tervin-app/src/commands.rs`), so asking for more would read no
+ * more. A Thread that reaches it carries `eventsCut`, because its later events may not be
+ * in memory.
+ */
+export const STORED_THREAD_EVENTS = 5000;
+
+/**
+ * Whether a row's stored events are in memory. A row this window started has seen every
+ * event since; a read-back row's live events are only the newest, so it counts once a read
+ * has set `eventsCut` (#395). The open path and the Graph's preload both ask this.
+ */
+export function historyRead(thread: ThreadView): boolean {
+  return !thread.storedOnly || thread.eventsCut !== undefined;
+}
+
+/**
+ * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
+ * none.
+ *
+ * The four field names and the argument for summing them are `App.tsx`'s `railCost`, which
+ * is where they are explained: the four are disjoint by contract, and the contract lives on
+ * `CostSnapshot` in `tervin-core` rather than on either reader. This is a second reader and
+ * not a second decision: it is here rather than imported because `App.tsx` imports this
+ * module, so the arrow only goes one way.
+ *
+ * Null rather than zero when the snapshot has no token field at all. A runtime that priced
+ * the work without counting tokens has reported money, not a zero token count, and a series
+ * of zeroes drawn from that would be a measurement nobody took.
+ */
+function tokensInSnapshot(payload: Record<string, unknown>): number | null {
+  const value = (payload as { snapshot?: unknown }).snapshot;
+  if (!value || typeof value !== "object") return null;
+  const snapshot = value as Record<string, unknown>;
+  let total: number | null = null;
+  for (const key of ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"]) {
+    const field = snapshot[key];
+    if (typeof field !== "number" || !Number.isFinite(field)) continue;
+    total = (total ?? 0) + field;
+  }
+  return total;
+}
+
+/**
+ * The token total of the newest `cost.updated` already on a Thread, or null where it has
+ * none.
+ *
+ * Backwards and stopping at the first one, because a snapshot is cumulative: what the next
+ * one adds is the difference against the one before it, and the one before it is the last
+ * event of this kind rather than the last event.
+ */
+function previousTokens(events: api.TervinEvent[]): number | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event?.payload.type !== "cost.updated") continue;
+    return tokensInSnapshot(event.payload);
+  }
+  return null;
+}
+
+/**
+ * The Thread's series with this snapshot's contribution on the end.
+ *
+ * Returns the map unchanged when the snapshot reported no tokens, which is what keeps an
+ * absent key meaning *nothing was reported*. Clamped at zero: a runtime that reports the
+ * turn's usage rather than the session's makes the difference negative, and a negative
+ * point in a series drawn as a rate is a picture of tokens being given back.
+ */
+function withCostPoint(
+  points: Record<string, CostPoint[]>,
+  threadId: string,
+  events: api.TervinEvent[],
+  event: api.TervinEvent,
+): { costPoints: Record<string, CostPoint[]> } | null {
+  const total = tokensInSnapshot(event.payload);
+  if (total === null) return null;
+  const before = previousTokens(events);
+  const delta = Math.max(0, total - (before ?? 0));
+  // The event's own clock rather than the window's. A reading is timed by when the
+  // runtime said it, and `Date.now()` here would time it by when this window happened to
+  // process it — which is the same number on a live Thread and a different one entirely
+  // for a batch of held events released at once.
+  //
+  // Unparseable stays `NaN` and keeps its slot; see {@link CostPoint.at}.
+  const kept = [...(points[threadId] ?? []), { delta, at: Date.parse(event.ts) }].slice(
+    -COST_SERIES_POINTS,
+  );
+  return { costPoints: { ...points, [threadId]: kept } };
 }
 
 /** Hold an event for a Thread the window has not been told about yet. */
@@ -4858,32 +5271,59 @@ function reportHeld(
 /**
  * The line a proposed plan writes into the notice rail.
  *
- * Built here rather than written out where it is pushed, because it names a chord and
- * a chord in a string literal is a claim nothing checks. This one was wrong: it said
- * `⌘2`, which opens Agents, for the whole of the surface's life. `keysFor` reads the
- * binding in force, so a rebound `surface.plan` moves the notice with it and an unbound
- * one drops the parenthesis rather than naming a key that does nothing.
+ * It names no chord: Specs is a view of Board since spec 048 and has none. The plan is
+ * also a row in the sidebar's waiting slot, which is where a click reaches it.
  */
-export function planReadyNotice(state: WorkspaceState): string {
-  const chord = keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.plan");
-  return chord === null
-    ? "A plan is ready for your decision. Open the Plan surface."
-    : `A plan is ready for your decision. Open the Plan surface (${chord}).`;
+export function planReadyNotice(): string {
+  return t("app.notice.planReady");
 }
 
-export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
+export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
+  // The toast list, its clock and the two pointer controls, spread in rather than written
+  // out. `lib/toasts.ts` owns them, and it is deliberately not the same list as `notices`
+  // below: a notice is a *condition* and de-duplicates on its text, a toast is an *event*
+  // and two identical ones are two things that happened. `ToastHost` draws both, which is
+  // why there is one live region and not two.
+  ...createToastSlice(set, get),
+  // Terminal, not Board: a launch lands on a prompt. It opened on Board from phase 3
+  // until the owner asked for the well first, and the Board is one chord away.
+  //
+  // **This is every launch, not only a first one.** No surface is persisted: `session.ts`'s
+  // `SnapshotSource` has no `surface` field, and `restoreSession` writes `tabs`, `panes`,
+  // `activeTabId` and `broadcast` and nothing else. So somebody who spent yesterday in the
+  // Ledger starts in the Terminal tomorrow. Whether the surface should be remembered is a
+  // decision nobody has taken; what this comment must not do is describe a restore that
+  // no code performs.
   surface: "terminal",
   listColumnWidth: 320,
   // Unified until the user says otherwise, and unified is also what an unreadable
   // stored value falls back to: it is the rendering that fits a narrow column, so a
   // profile whose setting cannot be read is not left with a two-column diff on a
   // laptop.
-  diffSideBySide: false,
   // Closed on a fresh workspace, which is Paper Chrome's "Terminal First" mode: the
   // first thing anyone sees is the terminal at full width, and the inspector is asked
   // for. A column that arrives before there is a Thread to put in it would be 330px of
   // empty state beside the only thing on screen that does anything.
   inspectorOpen: false,
+  railExpanded: true,
+  // Both closed by default since spec 048's phase 3 (T054): the terminal is the main
+  // thing, and with both open at the default window the well holds 60 columns
+  // (`columns.test.ts`). Each is one palette row or one chevron away, and a choice to open
+  // one is remembered.
+  threadsColumnOpen: false,
+  graphDockOpen: false,
+  repositoryColumnOpen: false,
+  agentsPanelOpen: false,
+  boardView: "tasks",
+  wantedSpec: null,
+  historyView: "commands",
+  graphView: "agents",
+  codeMaps: {},
+  codeMapShown: null,
+  codeMapGeneration: 0,
+  fleetView: "trace",
+  fleetSelection: null,
+  fleetReplay: null,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -4896,20 +5336,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   renamingPaneId: null,
   searchOpen: false,
   universalSearchOpen: false,
-  settingsOpen: false,
   connectionsOpen: false,
   tmuxConnections: {},
   savedCommandsOpen: false,
   workspaceDirOpen: false,
-  // False, and startup does not change that until it has read the settings row. A flow
-  // that opened optimistically and closed again once the row came back would put a
-  // setup dialog in front of every returning user for the length of one SQLite read.
-  onboardingOpen: false,
-  onboardingSurvey: { state: "unread" },
-  onboardingDeclined: [],
-  onboardingApplied: null,
-  onboardingApplying: false,
-  onboardingApplyError: null,
   workflowsOpen: false,
   workflowFocus: null,
   notebooksOpen: false,
@@ -4919,7 +5349,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   commandHistoryOpen: false,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
-  unicodePickerOpen: false,
   completionMenu: null,
   referenceOpen: false,
   profileMenuOpen: false,
@@ -4939,6 +5368,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   layouts: null,
   systemAppearance: null,
   environment: null,
+  projectSwitches: 0,
   followedCwd: null,
   rootMoveNotice: null,
   workspaceDir: null,
@@ -4950,8 +5380,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   finishedBlocks: {},
   clipboardRequests: [],
   clipboardAllowedHosts: [],
-  remoteIntegrationOffer: null,
-  remoteIntegrationHosts: [],
   keybindings: {},
   customKeybindings: [],
   pendingKeyPrefix: null,
@@ -4970,13 +5398,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   threads: {},
   heldThreadEvents: {},
+  costPoints: {},
   activeThreadId: null,
   queuedPrompts: {},
   composerDrafts: {},
+  handoffWindow: null,
 
   pendingApprovals: [],
   deferredApprovalId: null,
   lastApprovalAnswer: null,
+  rulesAdded: 0,
   stepRun: null,
   workflowRuns: {},
   pendingHandoff: null,
@@ -5014,26 +5445,80 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     void api.settingsSet("listColumnWidth", String(clamped)).catch(() => {});
   },
 
-  setDiffSideBySide: (diffSideBySide) => {
-    set({ diffSideBySide });
-    // Persisted for the reason the column width is: neither rendering is more correct
-    // than the other, so a choice that resets is one the reader has to make again on
-    // every restart. A failed write is swallowed rather than announced — the diff on
-    // screen already changed, and the only thing lost is the memory of it.
-    void api
-      .settingsSet(DIFF_SIDE_BY_SIDE_KEY, diffSideBySide ? "true" : "false")
-      .catch(() => {});
-  },
-
   setInspectorOpen: (inspectorOpen) => {
     set({ inspectorOpen });
-    // Persisted for the reason the diff rendering is, and a failed write is swallowed
-    // for the same one: the column on screen already moved, and only the memory of it
-    // is lost.
+    // Persisted, and a failed write is swallowed: the column on screen already moved,
+    // and only the memory of it is lost.
     void api
       .settingsSet(INSPECTOR_OPEN_KEY, inspectorOpen ? "true" : "false")
       .catch(() => {});
   },
+
+  setRailExpanded: (railExpanded) => {
+    set({ railExpanded });
+    // Swallowed for the reason the inspector's is: the rail on screen has already moved,
+    // and a failed write costs only the memory of it after a restart.
+    void api.settingsSet(RAIL_EXPANDED_KEY, railExpanded ? "true" : "false").catch(() => {});
+  },
+
+  setRepositoryColumn: (repositoryColumnOpen) => set({ repositoryColumnOpen }),
+  setAgentsPanel: (agentsPanelOpen) => set({ agentsPanelOpen }),
+
+  setTerminalColumn: (column, open) =>
+    set(column === "threads" ? { threadsColumnOpen: open } : { graphDockOpen: open }),
+
+  showWaiting: (item) => {
+    const state = get();
+    if (item.paneId !== null && state.panes[item.paneId]) {
+      // The route ⌥⌘U takes: the pane, then the surface it is drawn on.
+      state.setActivePane(item.paneId);
+      state.setSurface("terminal");
+    } else if (item.kind === "plan") {
+      state.showBoard("specs");
+    } else {
+      state.setSurface("agents");
+    }
+  },
+
+  showBoard: (boardView) => {
+    get().setSurface("board");
+    set({ boardView });
+  },
+
+  showSpec: (specId) => {
+    get().showBoard("specs");
+    set({ wantedSpec: specId });
+  },
+
+  specShown: () => set({ wantedSpec: null }),
+
+  showHistory: (historyView) => {
+    get().setSurface("history");
+    set({ historyView });
+  },
+
+  showGraph: (graphView) => {
+    get().setSurface("graph");
+    set({ graphView });
+  },
+
+  keepCodeMap: (map, asked) =>
+    set((s) =>
+      s.codeMapGeneration === asked.generation && map.root === asked.root
+        ? { codeMaps: { ...s.codeMaps, [map.source]: map }, codeMapShown: map.source }
+        : {},
+    ),
+  showCodeMap: (codeMapShown) => set({ codeMapShown }),
+
+  replayThread: (thread) => {
+    set({ fleetReplay: { thread }, activeThreadId: thread, fleetView: "trace", fleetSelection: null });
+    get().showGraph("agents");
+    get().pushToast({ text: t("graph.replay.toast"), tone: "info" });
+  },
+  endReplay: () => set({ fleetReplay: null }),
+
+  setFleetView: (fleetView) => set({ fleetView, fleetSelection: null }),
+  setFleetSelection: (fleetSelection) => set({ fleetSelection }),
 
   toggleInspector: () => {
     const state = get();
@@ -5098,161 +5583,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   setSearch: (searchOpen) => set({ searchOpen }),
   setUniversalSearch: (universalSearchOpen) => set({ universalSearchOpen }),
-  setSettings: (settingsOpen) => set({ settingsOpen }),
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
-
-  // The summary is cleared, so a second run is a list of offers again rather than a
-  // report of what a previous run did. The survey is deliberately *not* re-read here:
-  // it spawns a subprocess per agent adapter, and the dialog asks for it on open when
-  // it has never been read.
-  beginOnboarding: () =>
-    set({
-      onboardingOpen: true,
-      onboardingApplied: null,
-      onboardingApplyError: null,
-      // A second run is a fresh list of offers, so it is also a fresh set of answers
-      // about them: a box unticked last time is not an answer about this time's survey.
-      onboardingDeclined: [],
-    }),
-
-  setOnboardingOffer: (id, accept) =>
-    set((state) => ({
-      onboardingDeclined: accept
-        ? state.onboardingDeclined.filter((declined) => declined !== id)
-        : state.onboardingDeclined.includes(id)
-          ? state.onboardingDeclined
-          : [...state.onboardingDeclined, id],
-    })),
-
-  openOnboardingIfUnseen: async () => {
-    let stored: string | null;
-    try {
-      stored = await api.settingsGet(ONBOARDING_KEY);
-    } catch {
-      // Unknown, not absent. See the declaration for why this is the one silent
-      // failure here: what it costs is a screen nobody was going to be shown.
-      return;
-    }
-    // Any value at all closes the question, including one this build does not
-    // recognise. The row is only ever written by the two actions below, so something
-    // else in it means a different build or a hand edit — and re-running a first-run
-    // flow over somebody's workspace is a far worse answer to that than doing nothing.
-    if (stored !== null) return;
-    get().beginOnboarding();
-  },
-
-  runOnboardingSurvey: async () => {
-    set({ onboardingSurvey: { state: "running" } });
-    try {
-      set({ onboardingSurvey: { state: "read", survey: await api.onboardingSurvey() } });
-    } catch (e) {
-      // Into the dialog rather than onto the notice rail, which is the one place in this
-      // file that departs from the pattern. The rail is drawn *under* this overlay, so
-      // a sentence pushed there while the flow is up is a sentence nobody can read —
-      // and the reader who needs it is looking at the screen that has nothing on it.
-      set({ onboardingSurvey: { state: "failed", reason: describeError(e) } });
-    }
-  },
-
-  applyOnboardingChoices: async (selection) => {
-    set({ onboardingApplying: true, onboardingApplyError: null });
-
-    // The host first, and everything else only if it answered. Its half writes files;
-    // this half writes settings rows. A host that refused the call has touched nothing,
-    // and saying that whole is better than applying the rest of the list on top of a
-    // machine whose profiles did not arrive.
-    let report: api.ApplyReport;
-    try {
-      report = await api.onboardingApply({
-        profiles: selection.profiles,
-        folders: selection.folders,
-      });
-    } catch (e) {
-      // `onboardingApplied` stays null, which leaves the row showing the checklist and
-      // its button: nothing was applied, so the honest next screen is the one that can
-      // try again rather than a summary of an empty list.
-      set({ onboardingApplying: false, onboardingApplyError: describeError(e) });
-      return;
-    }
-
-    const items: api.AppliedItem[] = [...report.items];
-
-    // The row the setter above has already written best-effort, written again and
-    // waited for. Every other settings write in this file is fire-and-forget because
-    // what a refused one costs is the memory of a choice; here the same write is the
-    // evidence for a line that says "written to <file>", so it has to have been
-    // accepted before that line is drawn.
-    const confirm = async (key: string, value: string): Promise<api.ApplyOutcome> => {
-      try {
-        await api.settingsSet(key, value);
-        return { state: "wrote", path: report.settings_path };
-      } catch (e) {
-        return {
-          state: "failed",
-          reason:
-            `It is in force in this workspace and could not be stored: ${describeError(e)}. ` +
-            `It will be back to what it was after a restart.`,
-        };
-      }
-    };
-
-    const font = selection.appearance;
-    if (font && (font.fontFamily !== undefined || font.fontSize !== undefined)) {
-      get().setAppearance(font);
-      items.push({
-        id: "appearance:font",
-        label: "Terminal font",
-        detail: [font.fontFamily, font.fontSize !== undefined ? `${font.fontSize}` : null]
-          .filter(Boolean)
-          .join(" at "),
-        outcome: await confirm(APPEARANCE_KEY, JSON.stringify(get().appearance)),
-      });
-    }
-
-    for (const palette of selection.palettes) {
-      // Through the same setter a hand-written palette goes through, so an import is
-      // validated, capped and registered by machinery that already exists. It is
-      // registered and not applied: `themeId` is untouched, and the picker is where a
-      // choice makes it real.
-      const problem = get().importPalette(palette);
-      items.push({
-        id: `palette:${palette.source}`,
-        label: `${palette.source} palette`,
-        detail: palette.path,
-        outcome: problem
-          ? { state: "failed", reason: problem }
-          : await confirm(CUSTOM_THEMES_KEY, JSON.stringify(get().customPalettes)),
-      });
-    }
-
-    set({ onboardingApplied: items, onboardingApplying: false });
-  },
-
-  dismissOnboarding: () => {
-    // Every Escape in the workspace reaches this. Without the guard, dismissing a
-    // command palette would write a row saying first run was skipped.
-    //
-    // Asked through `onboardingVisible` rather than the flag, which is the second guard
-    // on the same one-way write: `overlay.close` already declines while anything else
-    // is layered over the workspace, and this one holds for any future caller — a
-    // dialog that has stepped aside for an approval sheet has not been seen, so nothing
-    // can record it as answered.
-    if (!onboardingVisible(get())) return;
-    set({ onboardingOpen: false });
-    // Best-effort like every settings write here. What a refused write costs is that
-    // the flow opens once more on the next launch, which is a repeated question rather
-    // than a lost setting — and the alternative, blocking the dismissal on a database,
-    // would make Escape the one key that does not work.
-    void api.settingsSet(ONBOARDING_KEY, "skipped").catch(() => {});
-  },
-
-  completeOnboarding: () => {
-    if (!get().onboardingOpen) return;
-    set({ onboardingOpen: false });
-    void api.settingsSet(ONBOARDING_KEY, "completed").catch(() => {});
-  },
 
   // The focus travels with the panel and is dropped when it closes, so a workflow named
   // once from the palette cannot decide what a later open — from the palette's own panel
@@ -5285,7 +5618,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
-  setUnicodePicker: (unicodePickerOpen) => set({ unicodePickerOpen }),
   setCompletionMenu: (completionMenu) => set({ completionMenu }),
   setReference: (referenceOpen) => set({ referenceOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
@@ -5307,8 +5639,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   // ------------------------------------------------------------------ panes
 
-  saveSession: async (serialisePane) => {
-    const state = get();
+  forgetSession: () =>
+    deleteSession(async () => {
+      if (get().appearance.restoreSession) return;
+      try {
+        await deleteSavedSession();
+        get().pushNotice(t("settings.notice.sessionDeleted"));
+      } catch (e) {
+        get().pushNotice(t("settings.notice.sessionNotDeleted", { reason: describeError(e) }));
+      }
+    }),
+
+  saveSession: async (serialisePane, onSaved) => {
     // Nothing is written until startup has said what this window holds, and this is the
     // only guard that covers both writers: the debounced effect in `App.tsx` and the
     // `pagehide` flush beside it.
@@ -5326,68 +5668,73 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // Refusing an *empty* snapshot would have been the smaller change and the wrong one:
     // closing the last tab is a state `closeTab` calls "the empty state, not a broken
     // one", and a window left that way has to come back that way.
-    if (!state.bootstrapped) return;
-    if (!state.appearance.restoreSession) {
+    if (!get().bootstrapped) return;
+    if (!get().appearance.restoreSession) {
       // Switched off: forget what was already saved rather than leaving a stale layout
-      // and old terminal output on disk indefinitely.
-      await Promise.all([
-        api.workspaceSave(SESSION_ID, "Last session", "").catch(() => {}),
-        api.scrollbackRetain([]).catch(() => {}),
-      ]);
+      // and old terminal output on disk indefinitely. Not said: `forgetSession` is the
+      // delete somebody asked for, and this is each later try.
+      await deleteSession(async () => {
+        if (!get().appearance.restoreSession) await deleteSavedSession().catch(() => {});
+      });
       return;
     }
+    await saveAfterDelete(async () => {
+      const state = get();
+      // It may have been switched off while this waited.
+      if (!state.appearance.restoreSession) return;
+      const snapshot = buildSnapshot(state, new Date().toISOString());
+      try {
+        await api.workspaceSave(SESSION_ID, "Last session", JSON.stringify(snapshot));
+      } catch {
+        // A failed save costs the next restore, not this session. Not worth a notice.
+        return;
+      }
 
-    const snapshot = buildSnapshot(state, new Date().toISOString());
-    try {
-      await api.workspaceSave(SESSION_ID, "Last session", JSON.stringify(snapshot));
-    } catch {
-      // A failed save costs the next restore, not this session. Not worth a notice.
-      return;
-    }
-
-    // Each pane's visible history, keyed by the id the snapshot recorded.
-    await Promise.all(
-      snapshot.panes.map(async (saved) => {
-        // A pane reading input it does not echo is at a password prompt, and its screen
-        // is the one screen that must not reach the database. Skipped before it is
-        // serialised rather than only refused at the other end — the host refuses it
-        // too, and both are wanted: this one keeps the text out of an IPC payload, and
-        // that one is the last point before the write and knows the pane's real state.
-        //
-        // The cost is stated rather than hidden: this pane keeps whatever row the last
-        // save left, so a restore brings back an older screen. The pane says it is
-        // holding a password prompt while it holds one, which is where the reason is
-        // readable — a capture that stops without saying so is a capability claim in
-        // reverse.
-        if (state.panes[saved.id]?.secureInput) return;
-        const body = serialisePane(saved.id);
-        if (!body) return;
-        await api
-          .scrollbackSave(
-            saved.id,
-            state.panes[saved.id]?.backendId ?? null,
-            saved.program ?? null,
-            saved.cwd || null,
-            body,
-          )
-          .catch(() => {});
-      }),
-    );
-    // Panes that are gone should not keep their output. Done after the save so a pane
-    // still in the snapshot is never caught by it.
-    //
-    // A pane's `restoreKey` is kept alongside its own id, and that is not tidiness: a
-    // save runs shortly after a restore — the restore *is* a layout change — and a pane
-    // reads the output it is restoring from a moment later still. Retaining only the
-    // new ids deleted the row the pane was about to read, so a restore that was merely
-    // slow became a restore with nothing to show and no way back. One generation is
-    // held at most: the next restart gives each pane a new key and drops the last.
-    const live = Object.values(state.panes)
-      .map((pane) => pane.restoreKey)
-      .filter((key): key is string => Boolean(key));
-    await api
-      .scrollbackRetain([...new Set([...snapshot.panes.map((p) => p.id), ...live])])
-      .catch(() => {});
+      // Each pane's visible history, keyed by the id the snapshot recorded.
+      await Promise.all(
+        snapshot.panes.map(async (saved) => {
+          // A pane reading input it does not echo is at a password prompt, and its screen
+          // is the one screen that must not reach the database. Skipped before it is
+          // serialised rather than only refused at the other end — the host refuses it
+          // too, and both are wanted: this one keeps the text out of an IPC payload, and
+          // that one is the last point before the write and knows the pane's real state.
+          //
+          // The cost is stated rather than hidden: this pane keeps whatever row the last
+          // save left, so a restore brings back an older screen. The pane says it is
+          // holding a password prompt while it holds one, which is where the reason is
+          // readable — a capture that stops without saying so is a capability claim in
+          // reverse.
+          if (state.panes[saved.id]?.secureInput) return;
+          const body = serialisePane(saved.id);
+          if (!body) return;
+          await api
+            .scrollbackSave(
+              saved.id,
+              state.panes[saved.id]?.backendId ?? null,
+              saved.program ?? saved.heldCommand?.program ?? null,
+              saved.cwd || null,
+              body,
+            )
+            .then(() => onSaved?.(saved.id))
+            .catch(() => {});
+        }),
+      );
+      // Panes that are gone should not keep their output. Done after the save so a pane
+      // still in the snapshot is never caught by it.
+      //
+      // A pane's `restoreKey` is kept alongside its own id, and that is not tidiness: a
+      // save runs shortly after a restore — the restore *is* a layout change — and a pane
+      // reads the output it is restoring from a moment later still. Retaining only the
+      // new ids deleted the row the pane was about to read, so a restore that was merely
+      // slow became a restore with nothing to show and no way back. One generation is
+      // held at most: the next restart gives each pane a new key and drops the last.
+      const live = Object.values(state.panes)
+        .map((pane) => pane.restoreKey)
+        .filter((key): key is string => Boolean(key));
+      await api
+        .scrollbackRetain([...new Set([...snapshot.panes.map((p) => p.id), ...live])])
+        .catch(() => {});
+    });
   },
 
   renameThread: async (threadId, title) => {
@@ -5417,21 +5764,53 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // it going is the answer to the press; a failed delete puts it back and says why,
     // which is a smaller lie than a row that lingers with no account of itself.
     const kept = get().threads[threadId];
+    // The token series goes with the row, and it is worth saying why it was not going
+    // before: every reader of `costPoints` starts from `threads` and looks the series up
+    // by id, so an orphaned key draws nothing, changes nothing and shows up nowhere. It is
+    // a leak that is invisible by construction, which is the kind that survives a review,
+    // and a window left open for a day forgetting Threads as it goes keeps every one of
+    // their series.
+    const keptPoints = get().costPoints[threadId];
+    // A handoff window prepared from this Thread goes with it: the host drops the packet when
+    // the Thread is forgotten, and a window still offering to send it would be offering a
+    // packet that no longer exists.
+    if (get().handoffWindow?.from.id === threadId) set({ handoffWindow: null });
     set((s) => {
       const next = { ...s.threads };
       delete next[threadId];
+      const points = { ...s.costPoints };
+      delete points[threadId];
       return {
         threads: next,
+        costPoints: points,
         activeThreadId: s.activeThreadId === threadId ? null : s.activeThreadId,
       };
     });
     try {
       await api.threadForget(threadId);
     } catch (e) {
-      if (kept) set((s) => ({ threads: { ...s.threads, [threadId]: kept } }));
+      // Both halves come back, because the row coming back with no series would be a
+      // Thread whose history had silently been dropped by a delete that failed.
+      if (kept) {
+        set((s) => ({
+          threads: { ...s.threads, [threadId]: kept },
+          costPoints:
+            keptPoints === undefined
+              ? s.costPoints
+              : { ...s.costPoints, [threadId]: keptPoints },
+        }));
+      }
       get().pushNotice(describeError(e));
     }
   },
+
+  noteStopOutcome: (threadId, outcome) =>
+    set((s) => {
+      const was = s.threads[threadId];
+      if (!was) return {};
+      const keptWorktree = outcome.kind === "kept" ? outcome.path : undefined;
+      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree } } };
+    }),
 
   forgetAllThreads: async () => {
     // Not optimistic, unlike the single delete. This one is unrecoverable and covers
@@ -5443,7 +5822,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       get().pushNotice(describeError(e));
       return;
     }
-    set({ threads: {}, activeThreadId: null, threadsLoaded: "loaded" });
+    set({
+      threads: {},
+      costPoints: {},
+      // Every packet went with every Thread, host-side; the window offering one goes too.
+      handoffWindow: null,
+      activeThreadId: null,
+      threadsLoaded: "loaded",
+    });
   },
 
   loadRecentThreads: async () => {
@@ -5465,12 +5851,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return;
     }
 
+    // What was heard of a row before it was here, given to it as a registration gives it. What
+    // did not fit is on disk, where opening the row reads it.
+    const heard: Array<[string, api.ThreadState]> = [];
     set((s) => {
       const merged: Record<string, ThreadView> = {};
+      const held = { ...s.heldThreadEvents };
       for (const row of stored) {
         // A live Thread outranks its stored row every time: the row is what was last
         // written to disk and the view is what is happening now.
         if (s.threads[row.id]) continue;
+        const bucket = held[row.id];
+        delete held[row.id];
+        if (bucket?.state) heard.push([row.id, bucket.state]);
         merged[row.id] = {
           id: row.id,
           profileId: "",
@@ -5478,10 +5871,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           title: row.task_title,
           // Never the stored state on a row loaded from disk, and for two reasons.
           //
-          // Nothing loaded is running: a Thread holds an agent process that is a child
-          // of the window. So a row that groups as *working* is a false claim however it
-          // got there — and nine of them did, all reading `starting` under a heading
-          // saying WORKING.
+          // A row the registry does not hold is not running: its agent process went
+          // with the host that started it. So a row that groups as *working* is a false
+          // claim however it got there — and nine of them did, all reading `starting`
+          // under a heading saying WORKING.
           //
           // And the stored state cannot be trusted anyway on rows written before this
           // landed: `thread_start` wrote `starting` once and nothing wrote it again, so
@@ -5490,15 +5883,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           // written. A terminal state is believed because both bugs only ever leave a
           // row *behind* its true state, never past it.
           state: storedDeckState(row.state),
-          events: [],
+          events: bucket?.events ?? [],
           capabilities: null,
           permissions: null,
           info: null,
-          // Nothing here is running. A Thread holds an agent process that is a child of
-          // the window, so every row loaded from disk names one that is gone — and a
-          // row whose *stored* state was not terminal is one that was cut off rather
-          // than one that finished. That is derived here rather than recorded at quit
-          // time, because the database knows it whether or not a snapshot was written.
+          // Nothing here is running, for the reason above — and a row whose *stored*
+          // state was not terminal is one that was cut off rather than one that
+          // finished. That is derived here rather than recorded at quit time, because
+          // the database knows it whether or not a snapshot was written. A registry
+          // answer that says otherwise takes both back (`refreshThreadInfo`).
           ...(deckGroup(row.state) === "done" || deckGroup(row.state) === "failed"
             ? {}
             : { interruptedByRestart: { wasDoing: row.state, cwd: row.cwd } }),
@@ -5507,13 +5900,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           // never opened.
           storedOnly: true,
           hasPlan: row.has_plan,
+          role: row.role ?? null,
         };
       }
       return {
         threads: { ...merged, ...s.threads },
+        heldThreadEvents: held,
         threadsLoaded: "loaded" as const,
       };
     });
+    for (const [threadId, state] of heard) get().setThreadState(threadId, state);
+    // A webview reload loses this map and not the host's sessions, so a row can still
+    // name a session the registry holds. Asked after the rows are in, so an answer written meanwhile, a stop's `null`
+    // included, is ordered against this one by `refreshThreadInfo` rather than lost.
+    for (const row of stored) {
+      if (!get().threads[row.id]?.info) void get().refreshThreadInfo(row.id);
+    }
   },
 
   restoreSession: async (freshPane) => {
@@ -5528,12 +5930,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     }
     if (!snapshot) return false;
 
+    const mayStart = snapshot.panes.some((pane) => pane.program || pane.heldCommand)
+      ? await askWhichMayStart()
+      : undefined;
     const created: Pane[] = [];
-    const plan = planRestore(snapshot, (saved) => {
-      const pane = freshPane(saved);
-      created.push(pane);
-      return pane.id;
-    });
+    const plan = planRestore(
+      snapshot,
+      (saved) => {
+        const pane = freshPane(saved);
+        created.push(pane);
+        return pane.id;
+      },
+      mayStart && ((command) => mayStart(command) !== false),
+    );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
     if (plan.tabs.length === 0) return false;
 
@@ -5553,6 +5962,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         ...pane,
         restoreKey: planned.restoreKey,
         ...(planned.backendId ? { attachId: planned.backendId } : {}),
+        ...(planned.agentSession ? { restoredAgent: planned.agentSession } : {}),
+        ...(planned.heldCommand ? { heldCommand: planned.heldCommand } : {}),
+        ...(planned.offerHeld ? { offerHeld: true } : {}),
       };
     }
 
@@ -5562,7 +5974,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       titlePinned: tab.titlePinned,
       root: tab.root,
       activePaneId: tab.activePaneId,
-      zoomedPaneId: null,
+      // A zoom is part of the arrangement, so it comes back (spec 051, Q8's default).
+      zoomedPaneId: tab.zoomedPaneId,
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -5637,6 +6050,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   },
 
   removePane: (paneId) => {
+    const before = get().broadcast;
     // Removing one side of a two-way split collapses it, and the pane that survives ends
     // up one level higher in the tree than it was — a new component, and a dead shell
     // without this. The pane being removed is marked too and is unaffected: its record
@@ -5690,15 +6104,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           s.pendingClose && !tabs.some((t) => t.id === s.pendingClose!.tabId)
             ? null
             : s.pendingClose,
-        // And for the same reason exactly, one field further on. The install sheet is
-        // drawn by the `TerminalPane` whose id the offer names and by no other, so
-        // closing that pane unmounts the only thing that could answer it while
-        // `overlayOpen` stays true: every pane in the window stops taking keystrokes,
-        // every Tervin chord is swallowed, and there is nothing on screen to say why.
-        // Nothing was sent for the question either way — `answerRemoteIntegration`
-        // finds it gone and returns.
-        remoteIntegrationOffer:
-          s.remoteIntegrationOffer?.paneId === paneId ? null : s.remoteIntegrationOffer,
         // A closed pane leaves the broadcast. It has to leave from here rather than being
         // skipped at the write: a set that still named it would keep saying "3 panes"
         // over two, which is the one claim this feature must not make.
@@ -5710,14 +6115,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     });
     // The mode can end here — one pane left is not a broadcast — and the sentence on the
     // rail describes a thing that is now off.
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), before);
   },
 
   setActivePane: (paneId) => {
     set((s) => ({
       tabs: s.tabs.map((tab) =>
         tab.root && listPanes(tab.root).includes(paneId)
-          ? { ...tab, activePaneId: paneId }
+          ? {
+              ...tab,
+              activePaneId: paneId,
+              // The keyboard is never in a pane a zoom hides: moving it to one ends the
+              // zoom, so the pane typed into is the pane on screen. Every route that moves
+              // focus comes through here: a chord, ⌥⌘U, a click, a banner click.
+              zoomedPaneId: tab.zoomedPaneId === paneId ? paneId : null,
+            }
           : tab,
       ),
       activeTabId:
@@ -5752,6 +6164,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   },
 
   closeTab: (tabId) => {
+    const before = get().broadcast;
     set((s) => {
       const tab = s.tabs.find((t) => t.id === tabId);
       if (!tab) return {};
@@ -5784,7 +6197,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           : (tabs[0]?.id ?? null),
       };
     });
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), before);
   },
 
   moveTab: (tabId, toIndex) =>
@@ -5875,18 +6288,204 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       ),
     })),
 
-  focusAdjacentPane: (forward) =>
-    set((s) => {
-      const tab = s.tabs.find((t) => t.id === s.activeTabId);
-      if (!tab?.root || !tab.activePaneId) return {};
-      const next = forward
-        ? nextPaneOf(tab.root, tab.activePaneId)
-        : prevPaneOf(tab.root, tab.activePaneId);
-      if (!next) return {};
-      return {
-        tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, activePaneId: next } : t)),
-      };
-    }),
+  focusAdjacentPane: (forward) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    const next = forward
+      ? nextPaneOf(tab.root, tab.activePaneId)
+      : prevPaneOf(tab.root, tab.activePaneId);
+    // Through `setActivePane`, so a zoom ends here as it does on every other route.
+    if (next) s.setActivePane(next);
+  },
+
+  focusPaneToward: (dir) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    // From the fractions, so a pane behind a zoom has a place, and through
+    // `setActivePane`, so arriving there ends the zoom.
+    const next = neighbour(paneRects(tab.root), tab.activePaneId, dir);
+    if (next) s.setActivePane(next);
+  },
+
+  // Sizes only: every node keeps its id, so no pane is rebuilt and nothing needs marking.
+  resizeFocusedToward: (dir) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) =>
+        tab.id === s.activeTabId && tab.root && tab.activePaneId
+          ? { ...tab, root: resizeToward(tab.root, tab.activePaneId, dir) }
+          : tab,
+      ),
+    })),
+
+  equalizeTab: () =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) =>
+        tab.id === s.activeTabId && tab.root ? { ...tab, root: evenSizes(tab.root) } : tab,
+      ),
+    })),
+
+  arrangeTab: (preset) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root) return;
+    if (listPanes(tab.root).length < 2) {
+      s.pushNotice(t("app.notice.nothingToArrange"));
+      return;
+    }
+    // Every pane changes place in the element tree, so every one is marked before the
+    // state change that remounts it, or its teardown would close the shell.
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? {
+              ...x,
+              root: arrange(x.root, preset, x.activePaneId ?? ""),
+              // An arrangement is asked for to be seen; a zoom would hide it.
+              zoomedPaneId: null,
+            }
+          : x,
+      ),
+    }));
+  },
+
+  movePaneToward: (dir) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    const target = neighbour(paneRects(tab.root), tab.activePaneId, dir);
+    if (!target) return;
+    // A swap rebuilds both components, as `swapFocusedPane` below says.
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? { ...x, root: movePane(x.root, tab.activePaneId!, target, "centre") }
+          : x,
+      ),
+    }));
+  },
+
+  dropPane: (paneId, targetId, edge) => {
+    const tab = get().tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    if (!tab?.root || paneId === targetId || !listPanes(tab.root).includes(targetId)) return;
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? {
+              ...x,
+              root: movePane(x.root, paneId, targetId, edge),
+              activePaneId: paneId,
+              // The drop is asked for to be seen; a zoom would hide where it landed.
+              zoomedPaneId: null,
+            }
+          : x,
+      ),
+    }));
+  },
+
+  movePaneToTab: (paneId, tabId) => {
+    const s = get();
+    const from = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    const to = s.tabs.find((t) => t.id === tabId);
+    if (!from?.root || !to?.root || from.id === to.id) return;
+    const moved = detachPaneNode(from.root, paneId);
+    if (!moved) return;
+    // Both trees reshape: the split the pane leaves collapses behind it, and the pane it
+    // lands beside becomes one half of a split.
+    markReshape(from.root);
+    markReshape(to.root);
+    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
+    const tabs = s.tabs.flatMap((t): Tab[] => {
+      if (t.id === from.id) {
+        // `closeTab` is not reused: it deletes the records of the panes it held.
+        if (!moved.remaining) return [];
+        return [
+          {
+            ...t,
+            root: moved.remaining,
+            activePaneId: t.activePaneId === paneId ? (remaining[0] ?? null) : t.activePaneId,
+            zoomedPaneId: t.zoomedPaneId === paneId ? null : t.zoomedPaneId,
+          },
+        ];
+      }
+      if (t.id === to.id && t.root) {
+        const beside = t.activePaneId ?? listPanes(t.root)[0]!;
+        return [
+          {
+            ...t,
+            root: splitPane(t.root, beside, "row", paneId),
+            activePaneId: paneId,
+            zoomedPaneId: null,
+          },
+        ];
+      }
+      return [t];
+    });
+    // The pane leaves the broadcast of the tab it left and joins none in the tab it went
+    // to, whose membership was fixed when it was switched on.
+    set({ tabs, activeTabId: to.id, broadcast: survivingBroadcast(s.broadcast, tabs) });
+    withdrawBroadcastNotices(get(), s.broadcast);
+    // As `detachPane` does: a tab nothing has drawn yet mounts only on the Terminal surface.
+    get().setSurface("terminal");
+  },
+
+  openTaskTab: async ({ title, worktree }) => {
+    const open = get().tabs.find((t) => t.worktree === worktree);
+    if (open) {
+      get().setActiveTab(open.id);
+      get().setSurface("terminal");
+      return;
+    }
+    // Asked first, because a spawn into a directory that has gone succeeds and starts the
+    // shell in $HOME with nothing said (T007), under a header claiming the worktree. Only
+    // `no_such_path` is evidence of absence: a worktree this process did not cut is refused
+    // as outside the project, which says it exists.
+    try {
+      await api.fsListDir(worktree);
+    } catch (e) {
+      if (errorCode(e) === "no_such_path") {
+        get().pushNotice(
+          `${title}'s worktree, ${worktree}, is not on disk any more, so no terminal was ` +
+            `opened there. ${describeError(e)}`,
+        );
+        return;
+      }
+    }
+    // A login shell and not the default profile: a profile can name a program, and an
+    // ssh session would not be this worktree. No Thread: a bound pane's Blocks are counted
+    // as the agent's (`builder.set_thread`), and these are the person's.
+    const pane: Pane = {
+      id: crypto.randomUUID(),
+      title: "Shell",
+      cwd: worktree,
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    };
+    const id = nextTabId();
+    set((s) => ({
+      tabs: [
+        ...s.tabs,
+        {
+          id,
+          title,
+          titlePinned: true,
+          root: leaf(pane.id),
+          activePaneId: pane.id,
+          zoomedPaneId: null,
+          worktree,
+        },
+      ],
+      panes: { ...s.panes, [pane.id]: pane },
+      activeTabId: id,
+    }));
+    get().setSurface("terminal");
+  },
 
   swapFocusedPane: () => {
     // A swap exchanges two leaves' pane ids, so each of the two components keeps its
@@ -5975,7 +6574,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       activeTabId: tabs[index + 1]!.id,
       broadcast: survivingBroadcast(s.broadcast, tabs),
     });
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), s.broadcast);
     // Through the action rather than by setting the field, so the markers a hidden
     // pane collected are answered the same way they are on every other route back
     // to the panes.
@@ -5990,13 +6589,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // The sentence on the rail was about a mode that is now off, and a warning about
       // something that has stopped being true is the kind of stale copy that teaches
       // people to ignore the rail.
-      get().clearNotice(BROADCAST_NOTICE);
+      withdrawBroadcastNotices(get(), s.broadcast);
       return;
     }
 
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    const paneIds = tab?.root ? listPanes(tab.root) : [];
-    if (!tab || paneIds.length < 2) {
+    const inTab = tab?.root ? listPanes(tab.root) : [];
+    if (!tab || inTab.length < 2) {
       s.pushNotice(
         "Broadcast needs a second pane in this tab: it covers the panes that are open " +
           "when you switch it on, and panes opened afterwards do not join.",
@@ -6004,8 +6603,52 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return;
     }
 
-    set({ broadcast: { tabId: tab.id, paneIds } });
+    // Decided here, the one action the chord and the palette row both call with nothing
+    // to pass, so neither entry point can let in what the other leaves out (spec 051
+    // review round 1, run B).
+    const agents = inTab.filter((id) => s.panes[id]?.threadId);
+    const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
+    const paneIds = inTab.filter((id) => !agents.includes(id) && !fullScreen.includes(id));
+    const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
+    const leftOut = leftOutSentence(named, agents, fullScreen);
+    if (paneIds.length < 2) {
+      // A broadcast of one member is ordinary typing with a mark over it, and of none a
+      // mark over nothing. Whether the members it would have can be reached is a separate
+      // fact, which each member's mark discloses (`describeBroadcast`).
+      s.pushNotice(
+        "Broadcast was not switched on: it needs at least two panes it does not leave " +
+          `out, and this tab has ${paneIds.length}. ${leftOut}`,
+      );
+      return;
+    }
+
+    // `broadcastTargets` fans out only from a member, so a focused pane left out is the
+    // one place typing does not go where the marks suggest.
+    const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
+    const second =
+      leftOut === null
+        ? undefined
+        : `${leftOut}${focusedOut ? " What you type in this pane reaches only it." : ""} ` +
+          `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`;
+    set({ broadcast: { tabId: tab.id, paneIds, leftOut: second } });
     s.pushNotice(BROADCAST_NOTICE);
+    if (second) s.pushNotice(second);
+  },
+
+  addToBroadcast: (paneId) => {
+    const s = get();
+    const before = s.broadcast;
+    // Only while one is on, only a pane of its own tab as that tab is now, and only once.
+    if (!before || before.paneIds.includes(paneId)) return;
+    const tab = s.tabs.find((t) => t.id === before.tabId);
+    if (!tab?.root || !listPanes(tab.root).includes(paneId)) return;
+    const pane = s.panes[paneId];
+    const name = pane?.name ?? pane?.oscTitle ?? pane?.title ?? "This pane";
+    // Replaces the left-out sentence rather than sitting beside it: that sentence named
+    // this pane as out, and a rail saying both would be saying something no longer true.
+    const sentence = `“${name}” was added to the broadcast: what you type in any member reaches it too.`;
+    set({ broadcast: { ...before, paneIds: [...before.paneIds, paneId], leftOut: sentence } });
+    s.replaceNotice(before.leftOut ?? null, sentence);
   },
 
   toggleZoom: () =>
@@ -6041,7 +6684,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // work it was doing, and a percentage that outlives the process is a claim
       // about nothing. There is no clearing event to wait for — the program that
       // would have sent st=0 is the one that just ended.
-      const { secureInput: _ended, progress: _stated, ...rest } = pane;
+      // The program's reported status goes too, every state of it. OSC 7501 lets `done`
+      // and `error` outlive the program that said them, and leaves how long to the
+      // terminal; here the process that ended is the pane's own, so nothing is left in it
+      // for a result to be found beside.
+      const { secureInput: _ended, progress: _stated, programStatus: _claimed, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
@@ -6074,7 +6721,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       //
       // Nothing else is touched — see the action's own documentation for why an exit is
       // not written here.
-      const { progress: _unobservable, ...rest } = pane;
+      // The program's reported status goes for the same reason, and silently: a pane
+      // that dropped "working" must not be read as one whose program finished.
+      const { progress: _unobservable, programStatus: _unseen, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, supervisorLost: reason, connecting: false } },
       };
@@ -6098,6 +6747,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           [paneId]: { ...rest, exited: false, exitCode: null, connecting: false },
         },
       };
+    }),
+
+  markPaneLocal: (paneId) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane?.remote) return {};
+      const { remote: _was, ...rest } = pane;
+      return { panes: { ...s.panes, [paneId]: rest } };
     }),
 
   setPaneBackend: (paneId, backendId) =>
@@ -6129,6 +6786,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       if (visiblePanes(s).includes(paneId) && activeTab?.activePaneId === paneId) return {};
       return { panes: { ...s.panes, [paneId]: { ...pane, bell: true } } };
     }),
+
+  clearPaneBells: () => set((s) => ({ panes: withoutBell(s.panes, Object.keys(s.panes)) })),
 
   markPaneSecureInput: (paneId, active) =>
     set((s) => {
@@ -6196,6 +6855,25 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return { panes: { ...s.panes, [paneId]: { ...pane, progress: next } } };
     }),
 
+  applyProgramStatusChange: (paneId, change) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane) return {};
+      const was = pane.programStatus;
+      if (change.change === "reported") {
+        // A program re-reports on every redraw, so the same state again is the common
+        // case and must not be a new object.
+        if (was?.state === change.status.state) return {};
+        return { panes: { ...s.panes, [paneId]: { ...pane, programStatus: change.status } } };
+      }
+      if (!was) return {};
+      if (change.change === "prompt_started" && (was.state === "done" || was.state === "error")) {
+        return {};
+      }
+      const { programStatus: _withdrawn, ...without } = pane;
+      return { panes: { ...s.panes, [paneId]: without } };
+    }),
+
   setPaneNoBlocks: (paneId, reason) =>
     set((s) => {
       const pane = s.panes[paneId];
@@ -6208,6 +6886,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // would rerender the workspace on every command it runs.
       if (!pane || pane.noBlocksReason === next) return {};
       return { panes: { ...s.panes, [paneId]: { ...pane, noBlocksReason: next } } };
+    }),
+
+  setPaneUnplacedBlocks: (paneId, reason) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      // Undefined rather than null, for the reason `setPaneNoBlocks` gives: an absent
+      // reason is one shape rather than two.
+      const next = reason ?? undefined;
+      // A pane whose prompt has lost its end mark re-announces nothing — the builder
+      // says it once — but the withdrawal arrives on every prompt of a healthy pane,
+      // and a new object each time would rerender the workspace per command.
+      if (!pane || pane.unplacedBlocksReason === next) return {};
+      return { panes: { ...s.panes, [paneId]: { ...pane, unplacedBlocksReason: next } } };
     }),
 
   renameTab: (tabId, title) =>
@@ -6244,7 +6935,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   // ------------------------------------------------------------- appearance
 
   setAppearance: (patch) => {
-    const appearance = { ...get().appearance, ...patch };
+    const before = get().appearance;
+    const appearance = { ...before, ...patch };
     set({ appearance });
     // Emptied here rather than in the control that switched it off, so every route to
     // that decision — Settings today, a restored record or a future control tomorrow —
@@ -6253,26 +6945,37 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // was already there until quit would be a control that does not do what it says.
     if (patch.pasteHistory === false) clearPasteHistory();
     // Persisted best-effort: a settings write must never block the UI, and a
-    // failure to save a font size is not worth an error dialog.
-    void api.settingsSet(APPEARANCE_KEY, JSON.stringify(appearance)).catch(() => {});
-    // The chrome in force, which is not always `chromeId`: turning sync on changes what
-    // is on screen without touching the manual choice. Reporting `chromeId` here would
-    // answer a program's DEC 2031 query with the chrome the user would go back to
-    // rather than the one they can see.
-    reportColorScheme(activeChromeId(appearance, get().systemAppearance));
+    // failure to save a font size is not worth an error dialog. Reopen last session is:
+    // the next launch deletes saved output on the strength of it (#483).
+    // In the order chosen: two answers to one switch, saved the other way round, are the
+    // wrong one at the next launch (#437).
+    const json = JSON.stringify(appearance);
+    const save = () =>
+      api.settingsSet(APPEARANCE_KEY, json).catch((e) => {
+        if (appearance.restoreSession === before.restoreSession) return;
+        get().pushNotice(t("settings.notice.reopenNotStored", { reason: describeError(e) }));
+      });
+    const write = appearanceWrite ? appearanceWrite.then(save) : save();
+    appearanceWrite = write;
+    void write.then(() => {
+      if (appearanceWrite === write) appearanceWrite = null;
+    });
+    // The theme in force, which under "system" is the observed one rather than a stored
+    // choice: a program's DEC 2031 query is answered with what the person can see.
+    reportColorScheme(appearance, get().systemAppearance);
   },
 
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
-    const before = activeChromeId(appearance, systemAppearance);
+    const before = themeIsDark(appearance.theme, systemAppearance);
     set({ systemAppearance: system });
 
-    const after = activeChromeId(appearance, system);
-    // Nothing is persisted and nothing is reported when the chrome did not move. The OS
+    const after = themeIsDark(appearance.theme, system);
+    // Nothing is persisted and nothing is reported when the theme did not move. The OS
     // is observed at startup and on every appearance notification, and most of those
     // say what the last one said; a report per observation would be a settings write
     // and a redraw in every subscribed program for no change at all.
-    if (after !== before) reportColorScheme(after);
+    if (after !== before) reportColorScheme(appearance, system);
   },
 
   saveCustomPalette: (palette) => {
@@ -6298,20 +7001,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // is the chrome's under both themes, so no edit to these sixteen colours changes
     // what a program should assume about the background it is drawing on.
     return null;
-  },
-
-  importPalette: (imported) => {
-    // The shipped default rather than whatever is in force. The foreground and the
-    // cursor have to come from a palette that was measured against the well; one in
-    // force may itself be an imported palette wearing borrowed text colours, and
-    // building the next one on it would compound.
-    const base = findPalette(DEFAULT_PALETTE_ID);
-
-    const built = paletteFromImportedPalette(imported, base);
-    if ("problem" in built) return built.problem;
-    // Through `saveCustomPalette`, so an imported palette is stored, capped, validated
-    // and persisted by exactly the machinery a hand-written one is. Nothing applies it.
-    return get().saveCustomPalette(built.palette);
   },
 
   deleteCustomPalette: (id) => {
@@ -6487,7 +7176,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         // Told at startup as well as on change: a program that asks before the first
         // chrome change would otherwise be answered with the default rather than the
         // well it is actually drawing on.
-        reportColorScheme(activeChromeId(appearance, get().systemAppearance));
+        reportColorScheme(appearance, get().systemAppearance);
+        const { unknownChrome } = themeFromStored(JSON.parse(raw) as Record<string, unknown>);
+        if (unknownChrome !== null) {
+          get().pushNotice(
+            `The stored window theme ${JSON.stringify(unknownChrome)} is not one this build ` +
+              `has, so the window is dark. Choose a theme in Settings → Appearance.`,
+          );
+        }
 
         // A stored palette id that resolves to nothing, said out loud. `findPalette`
         // paints the default, which is the right thing for a workspace that still has
@@ -6520,24 +7216,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         set({ listColumnWidth: Math.max(220, Math.min(parsedWidth, 640)) });
       }
 
-      // Matched against the two values this ever writes rather than coerced. `Boolean`
-      // on a stored string reads every value except `""` as true, so a row edited by
-      // hand — or written by a build that stored something else under this key — would
-      // turn into a preference the user never expressed. Anything unrecognised leaves
-      // the default alone and says nothing: the user is not on the Review surface at
-      // startup, and a notice about a settings row they cannot see is one they cannot
-      // act on either.
-      const sideBySide = await api.settingsGet(DIFF_SIDE_BY_SIDE_KEY);
-      if (sideBySide === "true" || sideBySide === "false") {
-        set({ diffSideBySide: sideBySide === "true" });
-      }
-
-      // Matched against the two values it writes, for the reason above it. The pin is
+      // Matched against the two values it writes rather than coerced: `Boolean` on a
+      // stored string reads every value except `""` as true, so a row edited by hand would
+      // turn into a preference nobody expressed. The pin is
       // not read back: it names a Thread from a previous run, and restoring a frozen
       // subject that no longer exists would open the inspector onto nothing.
       const inspector = await api.settingsGet(INSPECTOR_OPEN_KEY);
       if (inspector === "true" || inspector === "false") {
         set({ inspectorOpen: inspector === "true" });
+      }
+
+      // Matched against the two values it writes, for the reason above it.
+      const rail = await api.settingsGet(RAIL_EXPANDED_KEY);
+      if (rail === "true" || rail === "false") {
+        set({ railExpanded: rail === "true" });
       }
 
       const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);
@@ -6549,16 +7241,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         // something unrecognisable into it and have it compared against a hostname.
         if (Array.isArray(parsedHosts)) {
           set({ clipboardAllowedHosts: parsedHosts.filter((h) => typeof h === "string") });
-        }
-      }
-
-      const remote = await api.settingsGet(REMOTE_HOSTS_KEY);
-      if (remote) {
-        const parsedRemote: unknown = JSON.parse(remote);
-        // Element by element, for the reason the host list above is checked that way.
-        // See `recognisedAnswer` for what an unrecognised entry costs either way.
-        if (Array.isArray(parsedRemote)) {
-          set({ remoteIntegrationHosts: parsedRemote.filter(recognisedAnswer) });
         }
       }
 
@@ -6618,6 +7300,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // alias list is reloaded, or a project is opened. See `dismissedNotices`.
       set((s) => ({
         environment,
+        ...codeMapsAt(s, environment.project_root),
         notices: [
           ...s.notices,
           ...environment.notices.filter(
@@ -6691,6 +7374,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     await get().refreshWorkspaceDir();
   },
 
+  beginProjectSwitch: () => set((s) => ({ projectSwitches: s.projectSwitches + 1 })),
+
   adoptProject: async (root) => {
     // Both read before the three round trips below rather than after them, because the
     // claim the rail ends up making is about the moment the root moved: a Thread that
@@ -6723,7 +7408,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // and will bring the host's own root, which is already this one — because the
     // alternative is inventing a shell, a supervisor and an integration list to hang the
     // path off, which is the honesty rule's exact failure.
-    set((s) => (s.environment ? { environment: { ...s.environment, project_root: root } } : {}));
+    set((s) =>
+      s.environment
+        ? { environment: { ...s.environment, project_root: root }, ...codeMapsAt(s, root) }
+        : {},
+    );
     // The index is rebuilt on the Rust side; git and Blocks are scoped to the
     // project and would otherwise still describe the previous one.
     await get().refreshGit();
@@ -6736,7 +7425,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // is a task, so a project change produces a new row. Nothing here read it back, so
     // Tasks went on showing the previous project's index runs and never showed this
     // one's: `cd ~/Projects/resume` and the surface still said
-    // `Index /Users/quintinbotes/Projects/tervin`, three times, with no row for where the
+    // `Index ~/Projects/tervin`, three times, with no row for where the
     // reader actually was. Reported as "I am in a new folder and it still shows tervin
     // specific things".
     await get().refreshTasks();
@@ -6786,6 +7475,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // together cannot both ask, and so the answer below can tell whether it is still
     // about the directory the window is in.
     set({ followedCwd: cwd });
+    // `follow_project_root` is a question that moves the host when the answer is yes:
+    // `follow_project` calls `open_project`, which writes `state.project_root`, and only
+    // then returns the root. So the switch begins here rather than at the answer.
+    //
+    // It is said for every asked directory, including the ones that come back `null`,
+    // because the window cannot know which until the host has already moved. The cost is
+    // one wasted read on a `cd` inside the project already open; the alternative is a
+    // surface offering writes during the window where they would land elsewhere.
+    get().beginProjectSwitch();
     let root: string | null;
     try {
       root = await api.followProjectRoot(cwd);
@@ -7047,82 +7745,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return { clipboardAllowedHosts };
     }),
 
-  // ------------------------------------------------------- remote integration
-
-  offerRemoteIntegration: (offer) =>
-    set((s) => {
-      // One question at a time. Two panes into the same host raise the same question,
-      // and a second sheet replacing the first would be answered by someone reading
-      // the one it replaced.
-      if (s.remoteIntegrationOffer) return {};
-      const key = remoteIntegrationKey(offer.kind, offer.target);
-      if (
-        s.remoteIntegrationHosts.some((a) => remoteIntegrationKey(a.kind, a.target) === key)
-      ) {
-        return {};
-      }
-      return { remoteIntegrationOffer: offer };
-    }),
-
-  answerRemoteIntegration: (answer, shell) => {
-    const offer = get().remoteIntegrationOffer;
-    // Gone already — the pane closed under it, or a reload cleared it. Nothing was
-    // sent for it either way.
-    if (!offer) return;
-    set({ remoteIntegrationOffer: null });
-    // "Not now" is deliberately not a record. The question is worth asking again the
-    // next time someone is standing in front of that host, which is exactly when it
-    // can be answered properly.
-    //
-    // Neither is "load the hook here". It wrote nothing and installed nothing — the
-    // line it sent lives only in that shell process — so a record of it would put a
-    // row in Settings offering to undo something that ends when the shell does.
-    if (answer === "later" || answer === "loaded") return;
-
-    set((s) => {
-      const key = remoteIntegrationKey(offer.kind, offer.target);
-      const remoteIntegrationHosts = [
-        ...s.remoteIntegrationHosts.filter(
-          (a) => remoteIntegrationKey(a.kind, a.target) !== key,
-        ),
-        {
-          kind: offer.kind,
-          target: offer.target,
-          answer,
-          // Only an install chose a shell; a decline chose nothing, and storing the
-          // suggested one would make Settings offer to uninstall something nobody
-          // installed.
-          shell: answer === "installed" ? shell : null,
-          at: new Date().toISOString(),
-        },
-      ];
-      // Best-effort like the other settings writes: a failed write leaves the answer in
-      // force for this run rather than blocking the UI on a database.
-      void api
-        .settingsSet(REMOTE_HOSTS_KEY, JSON.stringify(remoteIntegrationHosts))
-        .catch(() => {});
-      return { remoteIntegrationHosts };
-    });
-  },
-
-  withdrawRemoteIntegration: (paneId) =>
-    set((s) =>
-      s.remoteIntegrationOffer?.paneId === paneId ? { remoteIntegrationOffer: null } : {},
-    ),
-
-  forgetRemoteIntegrationHost: (kind, target) =>
-    set((s) => {
-      const key = remoteIntegrationKey(kind, target);
-      const remoteIntegrationHosts = s.remoteIntegrationHosts.filter(
-        (a) => remoteIntegrationKey(a.kind, a.target) !== key,
-      );
-      if (remoteIntegrationHosts.length === s.remoteIntegrationHosts.length) return {};
-      void api
-        .settingsSet(REMOTE_HOSTS_KEY, JSON.stringify(remoteIntegrationHosts))
-        .catch(() => {});
-      return { remoteIntegrationHosts };
-    }),
-
   noteClipboardReadRefused: (host) =>
     get().pushNotice(
       `A program on ${describeHost(host)} asked to read the clipboard. Tervin never answers a clipboard read: the reply goes back to the program, which over SSH is another machine.`,
@@ -7190,6 +7812,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // session is built from.
       ...(launch.program ? { program: launch.program, args: launch.args } : {}),
       ...(launch.env.length > 0 ? { env: launch.env } : {}),
+      ...(runsSsh(launch.program) ? { remote: true } : {}),
       profileId: profile.id,
       ...paneOverrides(profile),
     });
@@ -7228,7 +7851,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     set({ layouts: { configurations, unreadable } });
   },
 
-  saveLayout: async (name, commands) => {
+  saveLayout: async (name, commands, tabId) => {
     const trimmed = name.trim();
     if (!trimmed) {
       get().pushNotice("A launch configuration needs a name.");
@@ -7240,6 +7863,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       name: trimmed,
       savedAt: new Date().toISOString(),
       commands,
+      projectRoot: get().environment?.project_root ?? null,
+      tabId,
     });
     // `buildSnapshot` keeps only the panes a fresh shell can be started in, so a
     // workspace of nothing but agent panes produces an empty document. Saving it would
@@ -7289,11 +7914,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     const known = get().terminalProfiles?.profiles.map((p) => p.id) ?? null;
     const fallbackCwd = get().environment?.project_root ?? ".";
     const created: Pane[] = [];
-    const plan = toTabs(config, known, (saved) => {
-      const pane = paneFromSaved(saved, get().terminalProfiles, fallbackCwd);
-      created.push(pane);
-      return pane.id;
-    });
+    // Against the project the window is in now, so a layout saved in one clone opens in
+    // this one's directories (spec 051, US7).
+    const plan = toTabs(
+      config,
+      known,
+      (saved) => {
+        const pane = paneFromSaved(saved, get().terminalProfiles, fallbackCwd);
+        created.push(pane);
+        return pane.id;
+      },
+      get().environment?.project_root ?? null,
+    );
 
     if (plan.tabs.length === 0) {
       get().pushNotice(
@@ -7331,91 +7963,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     plan.missingProfiles.forEach((sentence) => get().pushNotice(sentence));
   },
 
-  openZellijLayout: (imported) => {
-    const state = get();
-    const projectRoot = state.environment?.project_root ?? ".";
-    const home = state.environment?.home ?? null;
-    // A layout says where a pane opens and what it would have run, and nothing at all
-    // about which shell runs there — so the shell is whatever every other new pane gets,
-    // which is the default terminal profile when one is set and the login shell when
-    // none is. Read once: it cannot change while this loop runs.
-    const profile = defaultPaneFields(state);
-    // What an unnamed tab is called. zellij numbers them "Tab #1"; that numbering is
-    // zellij's own and is not in the file, so the file is named instead of inventing it.
-    const fromFile = imported.source.split("/").pop() || imported.source;
-
-    const panes: Record<string, Pane> = {};
-    const opened: Tab[] = [];
-
-    for (const tab of imported.tabs) {
-      // Per tab, and merged only once the tab exists. A record for a pane no tree
-      // references would be a shell nothing ever renders — `openLayout`'s care about the
-      // same thing, one level down.
-      const made: Record<string, Pane> = {};
-      const root = zellijPaneTree(tab.root, (leafPane) => {
-        const pane: Pane = {
-          id: crypto.randomUUID(),
-          title: "Shell",
-          ...profile,
-          // After the profile, because the layout's own name for a pane outranks the
-          // profile's name for the shell in it.
-          ...(leafPane.name ? { title: leafPane.name } : {}),
-          cwd: importedPaneCwd(leafPane.cwd, projectRoot, home),
-          threadId: null,
-          exited: false,
-          exitCode: null,
-          bell: false,
-          // Typed at the prompt when the pane reports one, and never submitted. A layout
-          // arrives with a `git clone`; reading its command out is not consent to run it.
-          ...(leafPane.command ? { pendingCommand: leafPane.command } : {}),
-        };
-        made[pane.id] = pane;
-        return pane.id;
-      });
-      if (!root) continue;
-      Object.assign(panes, made);
-      opened.push({
-        id: nextTabId(),
-        title: tab.name || fromFile,
-        titlePinned: false,
-        root,
-        // The first pane in focus order. A layout can mark one `focus=true` and the
-        // import does not carry it, so this is a position rather than a claim about
-        // which pane the file wanted.
-        activePaneId: listPanes(root)[0] ?? null,
-        zoomedPaneId: null,
-      });
-    }
-
-    if (opened.length === 0) {
-      // The host refuses a layout with no importable pane in it, so this is a shape
-      // nothing can currently send. Said rather than returned in silence, because the
-      // alternative to a sentence here is a button that did nothing.
-      get().pushNotice(
-        `${imported.source} describes no pane that can be opened, so nothing was opened.`,
-      );
-      return;
-    }
-
-    set((s) => ({
-      tabs: [...s.tabs, ...opened],
-      panes: { ...s.panes, ...panes },
-      // The layout's first tab. zellij's `focus` is not imported, so landing on the
-      // first is the file's order rather than a guess at which one it meant.
-      activeTabId: opened[0]!.id,
-    }));
-
-    // After the panes exist, so a note about what did not come with them arrives beside
-    // what did. Each is the host's own sentence, shown as written.
-    imported.notes.forEach((note) => get().pushNotice(note));
-  },
-
   clearPendingCommand: (paneId) =>
     set((s) => {
       const pane = s.panes[paneId];
-      if (!pane?.pendingCommand) return {};
-      const { pendingCommand: _typed, ...rest } = pane;
+      if (!pane?.pendingCommand && !pane?.restoredAgent && !pane?.offerHeld) return {};
+      const { pendingCommand: _typed, restoredAgent: _said, offerHeld: _offered, ...rest } = pane;
       return { panes: { ...s.panes, [paneId]: rest } };
+    }),
+
+  setPendingCommand: (paneId, command) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane) return {};
+      return { panes: { ...s.panes, [paneId]: { ...pane, pendingCommand: command } } };
     }),
 
   refreshAgentProfiles: async () => {
@@ -7447,10 +8007,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   },
 
   refreshAgents: async () => {
-    // Two calls, deliberately not one. What the user configured is read from disk and
-    // is on screen before anything is probed; what is installed takes a subprocess per
-    // agent and may be slow or fail. Fetched together, one failed probe took the
-    // profiles down with it and the user was told they had none.
+    // Profiles reach the screen before discovery, which may be slow or fail. Fetched
+    // together, one failed probe took the profiles down with it and the user was
+    // told they had none.
     if (!(await get().refreshAgentProfiles())) return;
 
     try {
@@ -7478,6 +8037,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           ? { agentsDiscovery, activeProfileId: null, activeModel: "", activeEffort: "", activeMode: "" }
           : { agentsDiscovery };
       });
+      // Discovery fills the adapters' catalogues. Read them through the existing
+      // overview, but merge only launch choices: reselecting a profile here would
+      // restore a default discovery just cleared. Ignore this overview's response
+      // if profiles or discovery changed while it was being read.
+      const previousAgents = get().agents;
+      const overview = await api.agentsOverview();
+      set((st) =>
+        previousAgents && st.agents === previousAgents && st.agentsDiscovery === agentsDiscovery
+          ? { agents: { ...previousAgents, launch_options: overview.launch_options } }
+          : {},
+      );
     } catch (e) {
       // Said, not swallowed — but the profiles above stay exactly where they are.
       get().pushNotice(describeError(e));
@@ -7510,6 +8080,36 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           `not on screen. Nothing was decided and no action was let through. ${describeError(e)}`,
       );
     }
+  },
+
+  alwaysDeny: async (request) => {
+    try {
+      // A press whose answer failed left its rule behind, and a second press needs no second.
+      const denied = (await api.rulesList()).some(
+        (r) =>
+          r.source === "user" &&
+          r.effect === "deny" &&
+          r.pattern.match === "exact" &&
+          r.pattern.command === request.action,
+      );
+      if (!denied) {
+        await api.rulesAdd({
+          name: t("approval.alwaysDeny.name"),
+          pattern: { match: "exact", command: request.action },
+          effect: "deny",
+          reason: t("approval.alwaysDeny.reason"),
+        });
+        set((s) => ({ rulesAdded: s.rulesAdded + 1 }));
+      }
+    } catch (e) {
+      // No rule, so no answer either: the request stays, and the person sees why.
+      get().pushNotice(describeError(e));
+      return false;
+    }
+    return get().resolveApproval(request.id, {
+      outcome: "deny",
+      reason: t("approval.alwaysDeny.reason"),
+    });
   },
 
   resolveApproval: async (requestId, outcome) => {
@@ -7607,16 +8207,30 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         [thread.id]: {
           ...s.threads[thread.id],
           ...thread,
+          // A registry answer is newer than a second registration of the same launch (#397).
+          ...(s.threads[thread.id]?.info
+            ? {
+                info: s.threads[thread.id]!.info,
+                capabilities: s.threads[thread.id]!.capabilities,
+                permissions: s.threads[thread.id]!.permissions,
+              }
+            : {}),
+          // The host announcement and the composer's response both register a
+          // launch. Any live state already observed is newer than their `starting`;
+          // a duplicate registration must not restart a completed Thread. A disk
+          // snapshot has no such authority over a newly announced live session.
+          state:
+            thread.state === "starting" &&
+            !s.threads[thread.id]?.storedOnly &&
+            !s.threads[thread.id]?.interruptedByRestart
+              ? (s.threads[thread.id]?.state ?? thread.state)
+              : thread.state,
           // Held first, because held is the *earliest* — these are the events that
           // arrived while the call registering the Thread was still returning. And
           // spelled out rather than left to the spread, which is what made this the
           // second half of the defect: every caller passes `events: []`, so the merge
           // wrote an empty array over anything that had already landed.
-          events: [
-            ...(held?.events ?? []),
-            ...(s.threads[thread.id]?.events ?? []),
-            ...thread.events,
-          ],
+          events: withHeldFirst(held, [...(s.threads[thread.id]?.events ?? []), ...thread.events]),
         },
       },
       heldThreadEvents: withoutHeld(s.heldThreadEvents, thread.id),
@@ -7653,6 +8267,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
             id: thread.id,
             profileId: existing?.profileId ?? "",
             runtimeId: thread.agent.runtime_id,
+            displayName: thread.agent.display_name || existing?.displayName,
             // The same fallback the history path already had, and this path did not.
             // `task_title` is a `String` on the wire rather than an `Option`, so a
             // Thread with no title reaches here as `""` — which is not null and so
@@ -7665,7 +8280,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
             state: thread.state,
             // Held first, for `upsertThread`'s reason: the bucket holds this Thread's
             // earliest events, so they belong in front of whatever the record already had.
-            events: [...(held?.events ?? []), ...(existing?.events ?? [])],
+            events: withHeldFirst(held, existing?.events ?? []),
             // Null on purpose: there is no session to ask, and inventing them would
             // put controls on screen that cannot work.
             capabilities: null,
@@ -7677,6 +8292,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
             // — a pane mid-remount, a handle not yet registered — must not retract a
             // route that was already established for the same session.
             windowPaneId: windowPaneId ?? existing?.windowPaneId ?? null,
+            // Kept from the last observation that carried one, for the reason the pane is.
+            resumeId: thread.resume_id ?? existing?.resumeId ?? null,
           },
         },
         heldThreadEvents: withoutHeld(s.heldThreadEvents, thread.id),
@@ -7688,7 +8305,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     if (held) reportHeld(get(), held, thread.id, thread.task_title.trim() || "Thread");
   },
 
-  appendThreadEvent: (event) =>
+  appendThreadEvent: (event) => {
+    if (event.thread_id && !get().threads[event.thread_id]) lookFor(event.thread_id);
     set((s) => {
       if (!event.thread_id) return {};
       const existing = s.threads[event.thread_id];
@@ -7698,6 +8316,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // {@link WorkspaceState.heldThreadEvents}: what does not fit is reported, and what
       // fits is delivered by the registration that follows.
       if (!existing) return holdThreadEvent(s, event.thread_id, event);
+      // Persisted before it is broadcast, so a history read can have installed it first (#394).
+      if (existing.events.some((e) => e.id === event.id)) return {};
 
       // A proposed plan stops the agent and waits on a person, so it is said out
       // loud rather than left to be noticed. Deliberately a notice and a badge
@@ -7708,19 +8328,37 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // and `⌘2` is Agents: the notice sent everyone who pressed it to the wrong
       // surface, and it kept doing so because a literal cannot go stale in a way a
       // test can see.
+      // Once, as `pushNotice` does: the rail keys its rows by their text and clears
+      // them by it, so the same sentence twice is two rows React cannot tell apart and
+      // one dismissal that takes both.
+      const planNotice = event.payload.type === "plan.proposed" ? planReadyNotice() : null;
       const notices =
-        event.payload.type === "plan.proposed"
-          ? [...s.notices, planReadyNotice(s)]
+        planNotice !== null && !s.notices.includes(planNotice)
+          ? [...s.notices, planNotice]
           : s.notices;
+
+      // The token series, appended before the event joins the timeline: what this
+      // snapshot adds is measured against the newest one already there, and adding the
+      // event first would measure it against itself.
+      //
+      // Null where the snapshot reported no tokens at all, and the spread then writes
+      // nothing — which is what keeps an absent key meaning *nothing was reported* rather
+      // than *nothing was spent*.
+      const cost =
+        event.payload.type === "cost.updated"
+          ? withCostPoint(s.costPoints, event.thread_id, existing.events, event)
+          : null;
 
       return {
         notices,
+        ...(cost ?? {}),
         threads: {
           ...s.threads,
-          [event.thread_id]: { ...existing, events: [...existing.events, event] },
+          [event.thread_id]: { ...existing, events: withEvent(existing.events, event) },
         },
       };
-    }),
+    });
+  },
 
   setThreadState: (threadId, state) => {
     // Held rather than dropped, for the events' reason and one of its own. `thread://state`
@@ -7734,13 +8372,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // for and none to have a prompt queued against it. `reportHeld` calls back into here
     // once there is.
     if (!get().threads[threadId]) {
+      lookFor(threadId);
       set((s) => holdThreadState(s, threadId, state));
       return;
     }
     set((s) => {
       const existing = s.threads[threadId];
       if (!existing) return {};
-      return { threads: { ...s.threads, [threadId]: { ...existing, state } } };
+      // A state the host announces now is one from a session it is still pumping, so a
+      // row read back as cut off by a restart was not, and its placeholder state is gone.
+      return {
+        threads: { ...s.threads, [threadId]: { ...existing, state, interruptedByRestart: undefined } },
+      };
     });
     // One of the two observations `runningThreads` is built from, and the one that
     // reaches a Thread nobody is looking at: `thread://state` is a window-wide listener,
@@ -7757,12 +8400,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // Whether the turn is actually over is `refreshThreadInfo`'s to decide off
     // `turn_active`; this only makes sure the question gets asked, and only for a
     // Thread that has something waiting.
-    if ((get().queuedPrompts[threadId]?.length ?? 0) > 0) {
-      void get().refreshThreadInfo(threadId);
-    }
+    //
+    // And asked on every state change regardless: an idle row runs no poll, so this is
+    // what keeps `turn_active`, which Pause and Interrupt read, and whether the session
+    // is held at all, as current as the state beside them.
+    void get().refreshThreadInfo(threadId);
   },
 
-  setActiveThread: (activeThreadId) => set({ activeThreadId }),
+  setActiveThread: (activeThreadId) => {
+    set({ activeThreadId });
+    // Graph's Open, a node click and the rows' own clicks come here: a row with no
+    // answer from the registry asks, since a held session is ended only through it.
+    if (activeThreadId && !get().threads[activeThreadId]?.info) {
+      void get().refreshThreadInfo(activeThreadId);
+    }
+  },
 
   revealThreadPane: (threadId) => {
     const s = get();
@@ -7889,55 +8541,108 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     }));
   },
 
+  loadThreadEvents: async (threadId) => {
+    const events = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
+    set((s) => {
+      const was = s.threads[threadId];
+      // Gone, or loaded by somebody else while this read was out: theirs stands.
+      if (!was || historyRead(was)) return {};
+      // Live events heard before the read go after it, unless the read already has them.
+      const read = new Set(events.map((e) => e.id));
+      return {
+        threads: {
+          ...s.threads,
+          [threadId]: {
+            ...was,
+            events: [...events, ...was.events.filter((e) => !read.has(e.id))],
+            eventsCut: events.length >= STORED_THREAD_EVENTS,
+          },
+        },
+      };
+    });
+  },
+
   openStoredThread: async (threadId) => {
+    // A row with no answer from the registry asks for one: it may have been built before
+    // the history read landed, by a link or a search, or that read may have failed, and a
+    // session the host holds is ended only through the controls this answer turns on.
+    const ask = () => {
+      if (!get().threads[threadId]?.info) void get().refreshThreadInfo(threadId);
+    };
     const existing = get().threads[threadId];
     if (existing && existing.events.length > 0) {
       set({ activeThreadId: threadId });
+      ask();
+      // A failed read leaves the live events on screen, as before; the next open asks again.
+      if (!historyRead(existing)) await get().loadThreadEvents(threadId).catch(() => {});
       return;
     }
 
-    const events = await api.threadEvents(threadId, 5000);
+    const recorded = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
     // field, and a missing title is better than a crash reading history.
-    const prompt = events.find((e) => e.payload.type === "user.prompted");
+    const prompt = recorded.find((e) => e.payload.type === "user.prompted");
     const promptText =
       typeof prompt?.payload.text === "string" ? prompt.payload.text : null;
     // 80 characters cut mid-word produced titles like "Repo conventions and traps -
     // Comments explai", which is unreadable in a narrow list and worse in a
     // sentence. Shorter, and cut at a word boundary.
     const title = promptText ? summarise(promptText, 48) : "Thread";
-    const started = events.find((e) => e.payload.type === "thread.started");
+    const started = recorded.find((e) => e.payload.type === "thread.started");
 
     // Capabilities and permissions are left null on purpose: this Thread is not running,
     // so there is no session to report them, and inventing them would put controls on
     // screen that cannot work.
-    set((s) => ({
-      activeThreadId: threadId,
-      threads: {
-        ...s.threads,
-        [threadId]: {
-          id: threadId,
-          profileId: existing?.profileId ?? "",
-          runtimeId: started?.agent.runtime_id ?? existing?.runtimeId ?? "",
-          title: existing?.title ?? title,
-          state: lastThreadState(events) ?? "completed",
-          events,
-          capabilities: existing?.capabilities ?? null,
-          permissions: existing?.permissions ?? null,
-          info: existing?.info ?? null,
-          // Recorded on the thread.started event, so a session reached from prompt
-          // history long after it ended is still known to be a pane session — and
-          // still does not get a composer.
-          paneId:
-            existing?.paneId ??
-            (started?.links.find((l) => "pane_id" in l) as { pane_id?: string } | undefined)
-              ?.pane_id ??
-            null,
+    // The row as it is now rather than as it was before the read: a registry answer
+    // written while the events were on their way, a `null` after a stop included, is
+    // newer than anything captured before the await.
+    const eventsCut = recorded.length >= STORED_THREAD_EVENTS;
+    const read = new Set(recorded.map((e) => e.id));
+    set((s) => {
+      const now = s.threads[threadId];
+      // What was heard while the read was out goes after it, as `loadThreadEvents` puts it (#425):
+      // on the row, or in the bucket where there was no row to hear it.
+      const heard = withHeldFirst(s.heldThreadEvents[threadId] ?? null, now?.events ?? []);
+      const events = [...recorded, ...heard.filter((e) => !read.has(e.id))];
+      return {
+        activeThreadId: threadId,
+        threads: {
+          ...s.threads,
+          [threadId]: {
+            // What the disk read does not carry (role, storedOnly, hasPlan, …) stays as the row has it (#393).
+            ...now,
+            id: threadId,
+            profileId: now?.profileId ?? "",
+            runtimeId: started?.agent.runtime_id ?? now?.runtimeId ?? "",
+            title: now?.title ?? title,
+            // A cut read is the oldest events, so its last state is not the Thread's (#357);
+            // the row's own state is what the Graph-preloaded open keeps too. Nor is it on a
+            // row a restart cut off: only the registry's answer takes that back (#413).
+            // And a record with no state in it says nothing about the row's (#426).
+            state:
+              (eventsCut || now?.interruptedByRestart ? null : lastThreadState(events)) ??
+              now?.state ??
+              "completed",
+            events,
+            eventsCut,
+            capabilities: now?.capabilities ?? null,
+            permissions: now?.permissions ?? null,
+            info: now?.info ?? null,
+            // Recorded on the thread.started event, so a session reached from prompt
+            // history long after it ended is still known to be a pane session — and
+            // still does not get a composer.
+            paneId:
+              now?.paneId ??
+              (started?.links.find((l) => "pane_id" in l) as { pane_id?: string } | undefined)
+                ?.pane_id ??
+              null,
+          },
         },
-      },
-    }));
+      };
+    });
+    ask();
   },
 
   refreshThreadInfo: async (threadId) => {
@@ -7946,6 +8651,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // `turn_active: false` would hand the runtime the second prompt this queue exists
     // to keep out of it.
     const generation = releaseGeneration.get(threadId) ?? 0;
+    const asked = (infoAsked.get(threadId) ?? 0) + 1;
+    infoAsked.set(threadId, asked);
     let info: api.ThreadInfo | null;
     try {
       info = await api.threadInfo(threadId);
@@ -7953,6 +8660,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // The Thread may have ended between render and fetch.
       return;
     }
+    // An answer older than one already written describes an earlier moment: a positive
+    // reply landing after a stop's `null` would put End Thread and Kill back on a session
+    // that is gone. Only a newer one is dropped, so a slow reply still lands.
+    if (asked < (infoApplied.get(threadId) ?? 0)) return;
+    infoApplied.set(threadId, asked);
     set((s) => {
       const existing = s.threads[threadId];
       if (!existing) return {};
@@ -7963,13 +8675,29 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // sentence stays on screen for a Thread that is gone. Dropped rather than
       // rewritten, because nothing here knows what those fields became.
       if (!info) {
-        return { threads: { ...s.threads, [threadId]: { ...existing, info: null } } };
+        // A read-back row's placement came from the session that is gone, and its worktree may
+        // be gone with it (#427).
+        const placement = existing.storedOnly ? undefined : existing.placement;
+        return { threads: { ...s.threads, [threadId]: { ...existing, info: null, placement } } };
       }
+      // A row read back as cut off by a restart whose session the registry holds was not
+      // cut off: a reload of the webview alone. Its stored state is the one this host last
+      // wrote, and stands where nothing newer has replaced the placeholder.
+      const cut = existing.interruptedByRestart;
       return {
         threads: {
           ...s.threads,
           [threadId]: {
             ...existing,
+            ...(cut
+              ? {
+                  interruptedByRestart: undefined,
+                  state: existing.state === "idle" ? (cut.wasDoing as api.ThreadState) : existing.state,
+                }
+              : {}),
+            // A row read back from disk carries no profile; the session names its own.
+            profileId: existing.profileId || info.profile_id,
+            placement: existing.placement ?? info.placement,
             info,
             capabilities: info.capabilities,
             permissions: info.permissions,
@@ -8063,6 +8791,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return { queuedPrompts: { ...s.queuedPrompts, [threadId]: rest } };
     }),
 
+  setHandoffWindow: (handoffWindow) => set({ handoffWindow }),
+
   setComposerDraft: (threadId, text) =>
     set((s) => ({
       composerDrafts: { ...s.composerDrafts, [threadId ?? NEW_THREAD_DRAFT]: text },
@@ -8079,6 +8809,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   stageAttachment: (attachment) =>
     set((s) => ({ stagedAttachments: [...s.stagedAttachments, attachment] })),
+
+  removeAttachment: (index) =>
+    set((s) => ({ stagedAttachments: s.stagedAttachments.filter((_, at) => at !== index) })),
 
   clearAttachments: () => set({ stagedAttachments: [] }),
 
@@ -8098,13 +8831,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       get().pushNotice(describeError(e));
       return;
     }
-    // An ssh or serial session reaches beyond this machine, and the two local kinds do
-    // not. Read off the kind here and nowhere else.
+    // An ssh session reaches beyond this machine, and the local kinds do not. Read off
+    // the kind here and nowhere else.
     get().addPane(
       connectionPane(
         spec,
         title,
-        kind.kind === "ssh" || kind.kind === "serial",
+        kind.kind === "ssh",
         get().environment?.project_root ?? ".",
       ),
     );
@@ -8119,92 +8852,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         get().environment?.project_root ?? ".",
       ),
     );
-  },
-
-  runZellijVerb: async (session, verb, cwd) => {
-    let line: string;
-    try {
-      line = await api.zellijActionLine(session, verb);
-    } catch (e) {
-      // Nothing was sent, and the reason is that Tervin could not say what it would
-      // send. A run that carried on from here would be gating one description of an
-      // action and performing another.
-      get().pushNotice(
-        `Tervin could not work out what that zellij action would run, so it did not ` +
-          `run it. ${describeError(e)}`,
-      );
-      return;
-    }
-
-    let evaluation: api.EvaluationResult;
-    try {
-      evaluation = await api.rulesEvaluate(line, cwd, null);
-    } catch (e) {
-      get().pushNotice(
-        `Tervin Rules could not be asked about \`${line}\`, so it was not run. ` +
-          `${describeError(e)}`,
-      );
-      return;
-    }
-
-    const decision = evaluation.decision;
-    if (decision.decision === "deny") {
-      get().pushNotice(`Tervin Rules denied \`${line}\`. ${decision.reason}`);
-      return;
-    }
-
-    if (decision.decision === "require_approval") {
-      const requestId = decision.request.id;
-      // Subscribed before the request can be put on screen, for `steprunner`'s reason:
-      // an answer is published to every subscriber once, and a waiter that attached
-      // after the answer would wait for a second one that is never coming. Ids are
-      // unique, so an answer already recorded belongs to an earlier request and the
-      // filter drops it.
-      const answered = waitForApproval(requestId);
-      // `PolicyEngine::evaluate` has already put the request in its pending set; this is
-      // what puts it on screen. The workspace learns about new requests from
-      // `permission.requested`, which is a *Thread* event, and a row a person pressed
-      // belongs to nobody's conversation — so without this read the sheet never mounts
-      // and the wait below is a wait on a question nobody was shown.
-      await get().refreshApprovals();
-      const answer = await answered;
-
-      if (answer.result === "denied") {
-        get().pushNotice(`\`${line}\` was denied, so nothing was sent to zellij.`);
-        return;
-      }
-      if (answer.result === "re_evaluate") {
-        // The sheet offers an edited command line, and this is the one caller that
-        // cannot honour one: the host runs an argv built from the verb, so a different
-        // line is a different action and there is nothing here to build it from.
-        // Refused by name rather than run as written, which would be answering "run this
-        // instead" with "I ran the other one".
-        get().pushNotice(
-          `The edited command was not run. A zellij row sends an action to the session ` +
-            `rather than a command line, so \`${line}\` is the only thing it could have ` +
-            `sent, and it was not sent.`,
-        );
-        return;
-      }
-      if (answer.result !== "approved") {
-        // The host's own word for something this build has no case for — `unknown`, or
-        // a word added later. Named rather than read as either answer, because it is
-        // neither.
-        get().pushNotice(
-          `The permission request for \`${line}\` came back as “${answer.result}”, ` +
-            `which is not an answer this build can act on. Nothing was sent to zellij.`,
-        );
-        return;
-      }
-    }
-
-    try {
-      await api.zellijAction(session, verb);
-    } catch (e) {
-      // zellij's own sentence, carried through — "Session 'x' not found." says more
-      // about what went wrong than anything this layer could add to it.
-      get().pushNotice(`\`${line}\` did not run. ${describeError(e)}`);
-    }
   },
 
   attachTmuxAsTabs: (attached) => {
@@ -8352,10 +8999,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       logLines: appendLogLine(s.logLines, line),
       logAppended: s.logAppended + 1,
       // Counted only while the reader is somewhere else. An error that arrives with
-      // Debug already on screen has been shown, and putting a badge on the surface you
-      // are looking at is the interface telling you about something you can see.
+      // Diagnostics already on screen has been shown, and a problem row about something
+      // you are looking at is the interface telling you about something you can see.
       unseenLogErrors:
-        line.severity === "error" && s.surface !== "debug"
+        line.severity === "error" && s.surface !== "diagnostics"
           ? s.unseenLogErrors + 1
           : s.unseenLogErrors,
     })),
@@ -8511,7 +9158,7 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
  * `info.running` is the registry's own word — `session.is_running()` — and it is the
  * field beside the `metadata.cwd` the sentence below names, so one object read once
  * cannot name a directory belonging to a session the same read says is gone. What it
- * is not is current: `refreshThreadInfo` is the only thing that writes `info`, and the
+ * is not is current: `info` is written only from a `thread_info` answer, and the
  * only poll of it lives in `ThreadPanel`, following the *selected* Thread while the
  * Agents surface is mounted. Start a second Thread and the first becomes a background
  * Thread nothing asks about again; start one from a trigger and it is never selected at
@@ -8575,6 +9222,18 @@ function rootMovedNotice(root: string, running: ThreadView[]): string | null {
   return `The project root is now ${root}; ${kept}, and the move applies to the next Thread started.`;
 }
 
+/**
+ * The code-map fields for a store whose root is about to be `root` (spec 053 FR-016): the
+ * maps dropped and the generation raised when the root moves, nothing otherwise. A map of
+ * the last project under this one's name is a false picture, and a press still in flight
+ * for it is answered into a generation nobody is drawing any more.
+ */
+function codeMapsAt(s: WorkspaceState, root: string): Partial<WorkspaceState> {
+  return s.environment?.project_root === root
+    ? {}
+    : { codeMaps: {}, codeMapShown: null, codeMapGeneration: s.codeMapGeneration + 1 };
+}
+
 export function describeError(error: unknown): string {
   if (typeof error === "string") return error;
   if (error && typeof error === "object" && "message" in error) {
@@ -8599,18 +9258,6 @@ export function errorCode(error: unknown): string | null {
 }
 
 /**
- * Threads that are actively working, which is what the top bar and the rail count.
- *
- * The membership test is `deckGroup`, not a list written here. This function used to
- * carry its own copy of the eight working states, so the rail could say "2 running"
- * beside a Deck whose Working group held three rows — two renderings of one fact,
- * disagreeing, with nothing on either screen to say which was right.
- */
-export function activeThreadCount(state: WorkspaceState): number {
-  return Object.values(state.threads).filter((t) => deckGroup(t.state) === "working").length;
-}
-
-/**
  * Threads that have proposed a plan and are waiting on a decision.
  *
  * A plan is the one moment where changing what an agent is about to do is still
@@ -8618,7 +9265,7 @@ export function activeThreadCount(state: WorkspaceState): number {
  * badge, so an agent could finish planning, stop, and wait indefinitely while the
  * only sign was a tab that looked exactly like it had all session.
  */
-export function threadsAwaitingPlan(state: WorkspaceState): ThreadView[] {
+function threadsAwaitingPlan(state: WorkspaceState): ThreadView[] {
   return Object.values(state.threads).filter((t) => {
     if (t.state !== "waiting_for_permission") return false;
     return t.events.some((e) => e.payload.type === "plan.proposed");
@@ -8648,18 +9295,78 @@ export function runningInPanes(
  * Deck keeps the finished ones — a failed index walk is the row worth reading when
  * path completion has gone quiet — which is why this narrows and the Deck does not.
  */
-export function runningTasks(state: WorkspaceState): api.Task[] {
+export function runningTasks(state: WorkspaceState): api.BackgroundTask[] {
   return state.tasks.filter((t) => t.state === "running");
 }
 
 /**
- * Threads blocked on the user, which the top bar's waiting chip surfaces.
+ * Threads blocked on the user, out of a list somebody already has.
  *
- * Same derivation as the Deck's "Waiting on you" group, so the chip's count and the
- * heading's count are the same number rather than two numbers that agree today.
+ * The predicate rather than the lookup, because the two callers hold different things: the
+ * shell has the whole state and the Agents surface has an array it has already taken out of
+ * it. Two copies of `deckGroup(t.state) === "waiting"` would be two claims about the one
+ * number in this product with a clock on it, and the surface's heading, the rail's badge,
+ * the top bar's chip and its live region are all drawn from it at once.
+ */
+export function waitingOnYou(threads: readonly ThreadView[]): ThreadView[] {
+  return threads.filter((t) => deckGroup(t.state) === "waiting");
+}
+
+/**
+ * Threads blocked on the user, which the top bar's bell and its live region surface.
+ *
+ * Same derivation as the Agents surface's waiting rows, so the chip's count and the
+ * surface's count are the same number rather than two numbers that agree today.
  */
 export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
-  return Object.values(state.threads).filter((t) => deckGroup(t.state) === "waiting");
+  return waitingOnYou(Object.values(state.threads));
+}
+
+/**
+ * A pane asking for someone: a bell or a program's notification not yet seen, a Thread
+ * in that pane waiting on you, or a program in it reporting that it is blocked on input
+ * (OSC 7501). The last is the program's claim and a state rather than an event, so no
+ * visit clears it: it goes when the program says otherwise or stops being there to say it.
+ *
+ * One derivation, so the ring a pane draws and the pane `pane.focus.waiting` goes to
+ * cannot disagree about which panes those are.
+ */
+export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
+  if (state.panes[paneId]?.bell) return true;
+  if (state.panes[paneId]?.programStatus?.state === "blocked") return true;
+  return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
+}
+
+/**
+ * What a zoom on this pane hides: how many other panes, and how many of those want you.
+ *
+ * Null for a pane that is not zoomed, and for a zoom that hides nothing (a tab of one
+ * pane), which has nothing to say. One derivation for the header's badge, the pane's
+ * spoken name and the tab's word, so the three cannot disagree about a count.
+ */
+export function zoomHides(
+  state: WorkspaceState,
+  paneId: string,
+): { hidden: number; waiting: number } | null {
+  const tab = state.tabs.find((t) => t.zoomedPaneId === paneId);
+  const hidden = tab?.root ? listPanes(tab.root).filter((id) => id !== paneId) : [];
+  if (hidden.length === 0) return null;
+  return { hidden: hidden.length, waiting: hidden.filter((id) => paneWantsYou(state, id)).length };
+}
+
+/**
+ * The next pane wanting you after the focused one, across every tab in strip order and
+ * each tab's panes in tree order, wrapping. Null when no other pane wants you.
+ */
+export function nextPaneWantingYou(state: WorkspaceState): string | null {
+  const order = state.tabs.flatMap((t) => (t.root ? listPanes(t.root) : []));
+  const current = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId ?? null;
+  const start = current ? order.indexOf(current) : -1;
+  for (let step = 1; step <= order.length; step++) {
+    const id = order[(start + step) % order.length]!;
+    if (id !== current && paneWantsYou(state, id)) return id;
+  }
+  return null;
 }
 
 /**
@@ -8732,6 +9439,145 @@ export function answerStillReaches(request: api.ApprovalRequest, now: number): b
   // telling somebody their answer arrived too late when it did not is the one that stops
   // them answering at all.
   return !Number.isFinite(until) || now <= until;
+}
+
+/**
+ * How long a held request was held for, as a person reads it: whole seconds, or a half
+ * where the hold is short enough for the half to matter. Read off the request rather than
+ * a constant, because the hold depends on the runtime that asked.
+ */
+export function holdSeconds(request: api.ApprovalRequest): string {
+  const held =
+    (Date.parse(request.holds_until ?? "") - Date.parse(request.created_at)) / 1000;
+  if (!Number.isFinite(held) || held <= 0) return "a few";
+  return held < 10 ? String(Math.round(held * 2) / 2) : String(Math.round(held));
+}
+
+/**
+ * One row of the sidebar's waiting slot: who is waiting, for what, and where to go.
+ *
+ * Derived on every read and stored nowhere, for the reason the bell's list was: a stored
+ * list is a second copy of facts the store already holds, and a decision answered
+ * somewhere else would leave a row nothing told about it.
+ */
+export interface WaitingItem {
+  id: string;
+  /** The Thread's title, or null for a command no agent is behind. */
+  agent: string | null;
+  kind: "approval" | "question" | "plan" | "review" | "waiting";
+  /** What it needs, in one line: the command, or the state in words. */
+  needs: string;
+  /** The pane the Thread sits in. Null sends a click to the place the answer is. */
+  paneId: string | null;
+}
+
+/**
+ * Everything waiting on you, agents first.
+ *
+ * **One row per agent, from {@link threadsNeedingUser}**, so the slot, the Dock badge, the
+ * Agents surface's heading and the live region count the same Threads. A Thread holding
+ * three requests is one row naming the oldest, because the slot answers "who" and the
+ * Agents surface answers "how many questions".
+ *
+ * **Then one row per request no waiting Thread is behind**: a command you typed that a
+ * rule held, or a trigger's. It is not an agent and is not counted as one, and it is
+ * listed because "Nothing is waiting on you" beside a held command would be false.
+ */
+export function waitingItems(state: WorkspaceState): WaitingItem[] {
+  const waiting = threadsNeedingUser(state);
+  const planned = new Set(threadsAwaitingPlan(state).map((thread) => thread.id));
+  const items: WaitingItem[] = waiting.map((thread) => {
+    const request = state.pendingApprovals.find((r) => r.thread_id === thread.id);
+    const base = { id: `thread:${thread.id}`, agent: thread.title, paneId: thread.windowPaneId ?? null };
+    // A request first: a Thread that proposed a plan an hour ago and now holds a command
+    // is waiting on the command, and its row has to name it.
+    if (request) return { ...base, kind: "approval", needs: request.action };
+    const needs = threadStatus(thread, state.pendingApprovals).label;
+    if (planned.has(thread.id)) return { ...base, kind: "plan", needs };
+    return {
+      ...base,
+      kind:
+        thread.state === "awaiting_input"
+          ? "question"
+          : thread.state === "review_required"
+            ? "review"
+            : "waiting",
+      needs,
+    };
+  });
+
+  const behind = new Set(waiting.map((thread) => thread.id));
+  for (const request of state.pendingApprovals) {
+    if (request.thread_id !== null && behind.has(request.thread_id)) continue;
+    items.push({
+      id: `approval:${request.id}`,
+      agent: null,
+      kind: "approval",
+      needs: request.action,
+      paneId: null,
+    });
+  }
+  return items;
+}
+
+/** One thing that is wrong, in a sentence, and where a click on it goes. */
+export interface Problem {
+  id: string;
+  sentence: string;
+  goTo: { surface: Surface } | { paneId: string };
+}
+
+/**
+ * What the sidebar's problem row has to say, and nothing when nothing is wrong.
+ *
+ * Three sources in phase 2 of spec 048: a daemon this window can no longer reach, errors
+ * logged since Diagnostics was last looked at, and a remote session that has ended. The
+ * two Block faults the status bar draws join when the status bar goes.
+ *
+ * **A lost daemon is never worded as an exit.** The window knows it cannot reach those
+ * panes and does not know whether their processes are running, so the sentence is about
+ * the connection and names no process.
+ */
+export function problems(state: WorkspaceState): Problem[] {
+  const out: Problem[] = [];
+  const lost = state.environment?.supervisor?.lost;
+  if (lost) {
+    out.push({
+      id: "daemon",
+      sentence: t("problem.daemonLost", { reason: lost }),
+      goTo: { surface: "diagnostics" },
+    });
+  }
+  if (state.unseenLogErrors > 0) {
+    out.push({
+      id: "log",
+      sentence: t("problem.logErrors", { n: state.unseenLogErrors }),
+      goTo: { surface: "diagnostics" },
+    });
+  }
+  for (const pane of Object.values(state.panes)) {
+    if (pane.remote && pane.exited && !pane.connecting) {
+      out.push({
+        id: `remote:${pane.id}`,
+        sentence: t("problem.remoteEnded", { host: pane.title }),
+        goTo: { paneId: pane.id },
+      });
+    }
+    // The two Block faults the status bar drew (spec 048 phase 3 removed the bar). Each is
+    // the pane's own sentence, so this row and the pane cannot word one observation twice;
+    // the second only where the first is not, because a pane recording nothing has nothing
+    // to say about where it cannot draw them.
+    if (pane.noBlocksReason) {
+      out.push({ id: `blocks:${pane.id}`, sentence: pane.noBlocksReason, goTo: { paneId: pane.id } });
+    } else if (pane.unplacedBlocksReason) {
+      out.push({
+        id: `unplaced:${pane.id}`,
+        sentence: pane.unplacedBlocksReason,
+        goTo: { paneId: pane.id },
+      });
+    }
+  }
+  return out;
 }
 
 /**

@@ -20,6 +20,8 @@
 //! take a lock and hold the directory for as long as they hold the state — the same
 //! arrangement, and for the same reason, as `config_reload.rs`.
 
+mod throwaway_home;
+
 use block_engine::trigger::{Trigger, TriggerAction, TriggerScanner, TriggerSource};
 use block_engine::{CompiledTriggers, Store};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -65,8 +67,8 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 /// The temporary directory comes back with it: dropping it removes the database, and a
 /// state whose database has been deleted underneath it is not what any of these tests
 /// mean to assert against.
-fn app_state() -> (Arc<AppState>, tempfile::TempDir) {
-    let home = tempfile::tempdir().expect("could not make a temporary home");
+fn app_state() -> (Arc<AppState>, crate::throwaway_home::ThrowawayHome) {
+    let home = crate::throwaway_home::ThrowawayHome::new();
     std::env::set_var("HOME", home.path());
     let state = AppState::new().expect("could not build application state");
     (state, home)
@@ -132,7 +134,7 @@ fn a_trigger_set_survives_a_restart_unchanged() {
 
     // A different `Store`, the same file — which is what a restart is from here.
     let store = db.open();
-    let (read_back, unreadable) = state::read_triggers(&store);
+    let (read_back, unreadable) = state::read_triggers(&store).unwrap();
     assert!(unreadable.is_none(), "{unreadable:?}");
     assert_eq!(
         read_back, written,
@@ -151,7 +153,7 @@ fn a_stored_set_that_cannot_be_read_says_so_rather_than_reading_as_no_triggers()
         .kv_set(state::TRIGGERS_KEY, "[{\"id\": \"t_1\", \"pattern\"")
         .expect("the settings table takes any string");
 
-    let (triggers, unreadable) = state::read_triggers(&store);
+    let (triggers, unreadable) = state::read_triggers(&store).unwrap();
     assert!(triggers.is_empty(), "{triggers:?}");
     let sentence = unreadable.expect("an unreadable set has a reason");
     assert!(
@@ -164,6 +166,43 @@ fn a_stored_set_that_cannot_be_read_says_so_rather_than_reading_as_no_triggers()
         sentence.contains("replaces the stored set"),
         "the sentence does not say what happens next: {sentence}"
     );
+    // #494: which keeps a copy, and one of every set it replaces that way.
+    let damaged = store.kv_get(state::TRIGGERS_KEY).unwrap().unwrap();
+    for _ in 0..2 {
+        store.kv_set(state::TRIGGERS_KEY, &damaged).unwrap();
+        state::write_triggers(&store, &[]).expect("a save");
+    }
+    state::write_triggers(&store, &[]).expect("a save over one that can be read");
+    let other = rusqlite::Connection::open(&db.path).expect("a second connection");
+    let kept: Vec<String> = other
+        .prepare("SELECT value FROM kv WHERE key LIKE 'triggers.global.unreadable.%'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(kept, [damaged.clone(), damaged]);
+}
+
+#[test]
+fn a_read_of_the_saved_set_that_fails_is_not_an_empty_set() {
+    // #473. An empty set is what the panel would draw, and its next save would put that
+    // in place of the triggers the read could not reach.
+    let db = Db::new();
+    let store = db.open();
+    state::write_triggers(&store, &[named("t_1", "Build failed", "^error:")]).expect("a write");
+    // A value of a type the read does not take, which SQLite refuses as it would a page
+    // it could not read.
+    let other = rusqlite::Connection::open(&db.path).expect("a second connection");
+    other
+        .execute(
+            "UPDATE kv SET value = x'ff' WHERE key = ?1",
+            [state::TRIGGERS_KEY],
+        )
+        .expect("an update");
+
+    let read = state::read_triggers(&store);
+    assert!(read.is_err(), "a failed read came back as {read:?}");
 }
 
 #[test]
@@ -207,7 +246,7 @@ fn a_bad_pattern_saved_beside_a_good_one_is_named_and_leaves_the_good_one_runnin
 
     // And the text of the broken trigger is kept, because the user is in the middle of
     // fixing it. A save that dropped it would delete what they were typing.
-    let (stored, unreadable) = state::read_triggers(&state.store);
+    let (stored, unreadable) = state::read_triggers(&state.store).unwrap();
     assert!(unreadable.is_none(), "{unreadable:?}");
     assert_eq!(stored, vec![good, bad]);
 }
@@ -244,6 +283,74 @@ fn a_stored_pattern_that_no_longer_compiles_is_a_notice_at_startup() {
         "a trigger that stopped compiling was not reported: {notices:?}"
     );
     drop(home);
+}
+
+#[test]
+fn a_trigger_deleted_while_the_project_reloads_stays_deleted() {
+    // #474. A set that takes a while to compile, which is the time between the reload
+    // reading it and putting it in force.
+    let _lock = one_at_a_time();
+    let (state, _home) = app_state();
+    let many: Vec<Trigger> = (0..block_engine::trigger::MAX_TRIGGERS)
+        .map(|i| named(&format!("t{i}"), &format!("Trigger {i}"), r"\w[0-9]{200}x"))
+        .collect();
+
+    for wait in 0..20 {
+        let active = state.save_triggers(&many).expect("a set saves");
+        assert!(active.problems.is_empty(), "{:?}", active.problems);
+        std::thread::scope(|scope| {
+            scope.spawn(|| state.reload_project_triggers());
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            state.save_triggers(&[]).expect("an empty set saves");
+        });
+        assert_eq!(
+            state.triggers().compiled.len(),
+            0,
+            "triggers deleted {wait} ms into a reload are running"
+        );
+    }
+}
+
+#[test]
+fn a_pane_opened_during_a_save_matches_the_set_that_was_saved() {
+    // #475. The pane is built before the save and recorded after it, so the save's own
+    // walk of the open panes cannot reach it.
+    let _lock = one_at_a_time();
+    let (state, _home) = app_state();
+    let pane_id = tervin_core::PaneId::new();
+    let mut builder = block_engine::BlockBuilder::new(
+        pane_id.clone(),
+        tervin_core::SessionId::new(),
+        "/",
+        state.spill_dir.clone(),
+    );
+    builder.set_triggers(Arc::clone(&state.triggers().compiled));
+    state
+        .save_triggers(&[named("t_1", "Build failed", "^error:")])
+        .expect("a set saves");
+    state.open_pane(
+        pane_id.clone(),
+        state::PaneState {
+            builder,
+            thread_id: None,
+            title: None,
+            exited: false,
+            supervisor_lost: None,
+            window: "main".to_string(),
+        },
+    );
+
+    let mut output = terminal_core::ChunkAssembler::new();
+    output.push(b"error: no\r\n");
+    let chunk = output.take(pane_id.clone(), false, false);
+    let mut panes = state.panes.write();
+    let events = panes.get_mut(&pane_id).unwrap().builder.consume(&chunk);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, block_engine::BlockEvent::TriggerFired { .. })),
+        "the pane kept the set from before the save: {events:?}"
+    );
 }
 
 #[test]
@@ -408,6 +515,25 @@ fn a_set_that_cannot_be_reported_per_trigger_is_refused_whole_and_by_name() {
     assert_eq!(refused.code, "not_a_global_trigger");
     assert!(
         refused.message.contains("From the repository"),
+        "{}",
+        refused.message
+    );
+
+    // A trigger of the user's own wearing the id of a project's. It is marked as the
+    // user's, so the refusal above does not see it, and the project's consent would not
+    // be asked about it (#472).
+    let refused = commands::trigger_set_refusal(&[named(
+        &format!(
+            "{}0",
+            block_engine::workspace_dir::PROJECT_TRIGGER_ID_PREFIX
+        ),
+        "Under its id",
+        "^error:",
+    )])
+    .expect("a project trigger's id is not stored here");
+    assert_eq!(refused.code, "project_trigger_id");
+    assert!(
+        refused.message.contains("Under its id"),
         "{}",
         refused.message
     );

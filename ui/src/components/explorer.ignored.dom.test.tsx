@@ -102,13 +102,9 @@ describe("what the explorer does with entries git ignores", () => {
     // is the answer to what was asked, and the ink carries the "git forgets this"
     // without a louder mark. A tracked file keeps the ink it always had.
     const target = await screen.findByText("target");
-    expect(target.getAttribute("style")).toContain("var(--tervin-muted)");
-    expect(screen.getByText("secret.env").getAttribute("style")).toContain(
-      "var(--tervin-muted)",
-    );
-    expect(screen.getByText("README.md").getAttribute("style")).toContain(
-      "var(--tervin-ink-2)",
-    );
+    expect(target.className).toContain("text-muted-foreground");
+    expect(screen.getByText("secret.env").className).toContain("text-muted-foreground");
+    expect(screen.getByText("README.md").className).not.toContain("text-muted-foreground");
 
     // A toggle, not a one-shot: the same control, now reading the other way, puts the
     // listing back the way it opened.
@@ -126,13 +122,13 @@ describe("what the explorer does with entries git ignores", () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    const copyPath = (name: string) =>
-      fireEvent.click(
-        screen
-          .getByText(name)
-          .closest(".tree-row")!
-          .querySelector('[data-testid="explorer-type-path"]')!,
-      );
+    // Through the row menu, which is where the two labelled controls went: they spent
+    // about 130px of a column that floors at 180, and the filename was truncated to make
+    // room for them.
+    const copyPath = (name: string) => {
+      fireEvent.contextMenu(screen.getByText(name).closest('[role="treeitem"]')!);
+      fireEvent.click(screen.getByTestId("explorer-menu-copy"));
+    };
 
     // The raw path, not `quoteForShell`'s. A clipboard that hands back `'my notes.txt'`
     // with quotes on it surprises anybody pasting somewhere that is not a shell.

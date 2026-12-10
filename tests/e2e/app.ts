@@ -61,6 +61,18 @@ export const appBinaryPath =
  */
 export const PARENT_AGENT_SESSION = "tervin-e2e-parent-session";
 
+/** A port nothing is using, from the kernel rather than from a guess. */
+export async function freePort(): Promise<number> {
+  const probe = net.createServer();
+  const port = await new Promise<number>((resolve) => {
+    probe.listen({ host: "127.0.0.1", port: 0 }, () => {
+      resolve((probe.address() as net.AddressInfo).port);
+    });
+  });
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+
 /** The throwaway profile this run drives, as `wdio.conf.ts` fixed it. */
 export function profileHome(): string {
   const home = process.env.TERVIN_E2E_HOME;

@@ -15,8 +15,8 @@
 //!
 //! ## Reading and acting are two different questions
 //!
-//! Five more verbs answer and never act: `list-threads`, `read-thread`, `read-plan`,
-//! `list-runs` and `disclosure`. They are ungated for the reason [`read_block`] is —
+//! Six more verbs answer and never act: `list-threads`, `read-thread`, `read-plan`,
+//! `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
 //! nothing reaches a pane, and a process that can connect to a 0600 socket in a 0700
 //! directory can read the database file itself — so the thing that bounds them is not
 //! the gate but [`crate::disclosure`], which is the one place deciding what a reader
@@ -48,6 +48,23 @@
 //! survived it, and in that state a box drawn from the socket denies a capability the
 //! Apple event route still has.
 //!
+//! ## Refusing a held request, and only refusing it
+//!
+//! `answer` is the one verb that decides a permission (spec 030), and it takes `deny` and
+//! nothing else: a grant over the socket waits on a confirmation an agent cannot give, the
+//! owner's decision of 2026-11-07. Any other outcome is refused before a request is read.
+//! The denial runs [`crate::commands::resolve_request`], the decision every surface in the
+//! window runs, through [`CtlDeps::deny`], a closure that takes an id and an actor and no
+//! outcome, so a grant cannot be expressed on this path at all. Its reason names the tool
+//! rather than leaving the engine's "Denied by the user.", so the audit row says who refused.
+//! Whether the agent reads that sentence is its host's: Claude Code is handed it as written
+//! by its permission prompt, and after "Denied by Tervin Rules:" by its hook; an ACP agent
+//! reads it on a refused `terminal/create` or file write, and an ACP permission reply
+//! carries only the option chosen.
+//!
+//! Any process the socket admits can refuse any Thread's held request, and the `tool` it
+//! names is its own claim, stored as sent: a label, not an identity.
+//!
 //! ## What connecting proves, and what it does not
 //!
 //! The socket directory is 0700 and the socket itself 0600, so a connection proves
@@ -57,8 +74,8 @@
 //!
 //! ## The picker rule, one layer down
 //!
-//! `send-text` fills the prompt and never runs: a payload carrying `\r` or `\n` is
-//! refused whole, never trimmed, because a silently shortened send is the
+//! The fill form of `send-text` types at the prompt and sends no Return of its own (`--submit` sends 0x15, the text, then 0x0D): a payload carrying
+//! `\r` or `\n` is refused whole, never trimmed, because a silently shortened send is the
 //! paste-truncation defect one layer up. That refusal holds for `submit: true` as
 //! well — the gate evaluates one command, so one command is what may be sent, and the
 //! trailing return is appended here after the rules have answered, the way
@@ -156,8 +173,7 @@ const CLEAR_LINE: u8 = 0x15;
 /// still waiting for. So a hold is a refusal here, said in full — including what to do
 /// instead — rather than a request left dangling.
 const APPROVAL_REFUSAL: &str = "This command requires an approval given in Tervin, and the \
-     control socket has no way to ask for one. Run it in Tervin, or add a rule that \
-     allows it.";
+     control socket has no way to ask for one. Nothing was sent; run it in Tervin.";
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
 ///
@@ -204,6 +220,8 @@ pub struct PaneRow {
     /// Why nothing is claimed, when `alive` is `null`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supervisor_lost: Option<String>,
+    /// The window holding the pane: `main`, or `quick` for the quick terminal.
+    pub window: String,
 }
 
 /// The single door for pane input — the same one `pty_write` uses.
@@ -212,6 +230,16 @@ pub type PaneDoor = Arc<dyn Fn(&str, &[u8]) -> anyhow::Result<()> + Send + Sync>
 /// Hand a validated `open-tab` to whoever draws tabs. The path has already passed
 /// the containment rule; `None` is "the project root, your choice".
 pub type OpenTab = Arc<dyn Fn(Option<&Path>) + Send + Sync>;
+
+/// Refuse one held request as `actor`, answering what `resolve_request` answers.
+///
+/// An id and an actor and no outcome: the closure's body is the only place an outcome is
+/// built, and the one it builds is a denial, so no request on the wire can become a grant.
+pub type Deny = Arc<dyn Fn(&str, &str) -> Value + Send + Sync>;
+
+/// Tell the window a request was refused over the socket: the request id, and the tool
+/// the refusal is shown as coming from.
+pub type Resolved = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 /// Everything the server needs, as the narrowest thing that answers each question.
 ///
@@ -238,19 +266,26 @@ pub struct CtlDeps {
     /// user's. The same queue [`crate::ledger::record_block`] spends — see
     /// [`crate::origin`], which is why it is shared rather than owned here.
     pub origins: Arc<crate::origin::PendingOrigins>,
+    /// `answer`'s one way to a request. See [`Deny`].
+    pub deny: Deny,
+    /// Called for a `denied` result and for nothing else: an `unknown` answer decided
+    /// nothing, and a refused outcome reached no request, so neither has news for the
+    /// window.
+    pub resolved: Resolved,
 }
 
 impl CtlDeps {
     /// The production wiring: every closure closes over the one real `AppState`.
     ///
-    /// `open_tab` stays a parameter because it is the one dependency that needs a
-    /// window — [`open_tab_emitter`] wraps an `AppHandle`, and a test passes a
-    /// recorder instead.
-    pub fn for_state(state: &Arc<AppState>, open_tab: OpenTab) -> Self {
+    /// `open_tab` and `resolved` stay parameters because they are the dependencies that
+    /// need a window — [`open_tab_emitter`] and [`approval_resolved_emitter`] wrap an
+    /// `AppHandle`, and a test passes recorders instead.
+    pub fn for_state(state: &Arc<AppState>, open_tab: OpenTab, resolved: Resolved) -> Self {
         let panes = Arc::clone(state);
         let writer = Arc::clone(state);
         let secure = Arc::clone(state);
         let root = Arc::clone(state);
+        let resolver = Arc::clone(state);
         Self {
             store: state.store.clone(),
             rules: state.rules.clone(),
@@ -265,8 +300,38 @@ impl CtlDeps {
             project_root: Arc::new(move || root.project_root()),
             open_tab,
             origins: Arc::clone(&state.origins),
+            deny: Arc::new(move |request_id, actor| {
+                let reason = socket_denial_reason(actor);
+                crate::commands::resolve_request(
+                    &resolver,
+                    request_id,
+                    ApprovalOutcome::Deny {
+                        reason: Some(reason),
+                    },
+                    actor,
+                )
+            }),
+            resolved,
         }
     }
+}
+
+/// The `resolved` closure production uses: emit `commands::APPROVAL_RESOLVED_EVENT` with
+/// `via` set, the one producer of that event that sets it.
+pub fn approval_resolved_emitter(app: tauri::AppHandle) -> Resolved {
+    use tauri::Emitter;
+    Arc::new(move |request_id, via| {
+        let _ = app.emit(
+            crate::commands::APPROVAL_RESOLVED_EVENT,
+            json!({
+                "requestId": request_id,
+                "result": "denied",
+                "command": Value::Null,
+                "notice": Value::Null,
+                "via": via,
+            }),
+        );
+    })
 }
 
 /// The `open_tab` closure production uses: emit [`OPEN_TAB_EVENT`] at the window.
@@ -317,6 +382,16 @@ enum Request {
         thread_id: Option<String>,
     },
     Disclosure,
+    ListApprovals,
+    Answer {
+        request_id: String,
+        /// Taken as a word so a grant can be refused in a sentence rather than as a
+        /// parse error: `deny` is the only one that reaches a request.
+        #[serde(default)]
+        outcome: Option<String>,
+        #[serde(default)]
+        tool: Option<String>,
+    },
 }
 
 /// What is served: how the socket is reported, and the running listener's handles.
@@ -619,7 +694,68 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             reply["ok"] = json!(true);
             reply
         }
+        Request::ListApprovals => {
+            let rows: Vec<Value> = deps
+                .rules
+                .pending_requests()
+                .iter()
+                .map(crate::disclosure::approval_row)
+                .collect();
+            json!({ "ok": true, "approvals": rows })
+        }
+        Request::Answer {
+            request_id,
+            outcome,
+            tool,
+        } => answer(
+            deps,
+            &request_id,
+            outcome.as_deref(),
+            tool.as_deref().unwrap_or(""),
+        ),
     }
+}
+
+/// Refuse one held request, or say why nothing was read.
+///
+/// No audit row of this verb's own: `resolve_request` writes the `decided` row for a denial,
+/// and a refused outcome or an `unknown` id decided nothing.
+fn answer(deps: &CtlDeps, request_id: &str, outcome: Option<&str>, tool: &str) -> Value {
+    if let Some(refusal) = answer_refusal(outcome) {
+        return error(refusal);
+    }
+    let ctx = ActionContext::external(tool, (deps.project_root)().display().to_string());
+    let mut reply = (deps.deny)(request_id, &ctx.actor);
+    if reply["result"] == "denied" {
+        let tool = tool.trim();
+        (deps.resolved)(request_id, if tool.is_empty() { &ctx.actor } else { tool });
+    }
+    reply["ok"] = json!(true);
+    reply
+}
+
+/// Why an `answer` outcome is not taken, or `None` for `deny`, the one that is.
+///
+/// Checked before any request is read, so a grant asked for over the socket leaves the
+/// request exactly as it was.
+fn answer_refusal(outcome: Option<&str>) -> Option<&'static str> {
+    match outcome {
+        Some("deny") => None,
+        Some("allow_once") => Some(
+            "Tervin takes only `deny` over the control socket: a grant needs a confirmation \
+             an agent cannot give, and that is not built (the owner's decision of \
+             2026-11-07). Approve it in Tervin.",
+        ),
+        _ => Some("`answer` takes an outcome of `deny`, and nothing else."),
+    }
+}
+
+/// The sentence a socket denial leaves in the audit row and hands the waiting agent.
+///
+/// Built here rather than left to the engine, whose default is "Denied by the user.": a
+/// refusal from outside names the tool it came from, never a person.
+fn socket_denial_reason(actor: &str) -> String {
+    format!("Refused by {actor} over Tervin's control socket.")
 }
 
 // ------------------------------------------------------------------- the read surface
@@ -732,10 +868,13 @@ fn read_plan(deps: &CtlDeps, thread_id: &str) -> Value {
         Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
         Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
     }
-    let events = match deps
-        .store
-        .thread_events(&id, crate::disclosure::MOST_EVENTS)
-    {
+    // From the newest plan on, so a Thread longer than the read still answers with it and
+    // with the approval after it (#211).
+    let events = match deps.store.thread_events_from_newest(
+        &id,
+        "plan.proposed",
+        crate::disclosure::MOST_EVENTS,
+    ) {
         Ok(events) => events,
         Err(e) => {
             return error(format!(
@@ -879,8 +1018,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // return is not the only one that runs the line. `0x0F` is the one that made this
     // a defect rather than a tidiness — `bind -q operate-and-get-next` in bash and
     // `bindkey ^O` in zsh both answer it, and a real zsh on a pty was observed running
-    // a filled command on it. That is precisely what "fills the prompt and does not
-    // run" says cannot happen, and the audit row for it read "nothing ran".
+    // a filled command on it, while the audit row for it read "nothing ran".
     //
     // The whole class rather than the byte that is known to execute: a list of named
     // bytes is a list the next keymap falsifies, and nothing legitimate is lost — a
@@ -980,11 +1118,13 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     }
 }
 
-/// The fill half of `send-text`: bytes at the prompt, nothing run.
+/// The fill half of `send-text`: the text at the prompt, and no Return.
 ///
-/// Ungated by the rules on purpose — the picker rule is that a fill cannot execute,
-/// and the returns that would falsify that were refused above — but still audited,
-/// because words appearing at a prompt with nobody typing is worth a record. The rule's
+/// Ungated by the rules on purpose — the picker rule is that a fill sends the text
+/// alone, and the returns and other control characters that would add a key to it were
+/// refused above; what the shell's own bindings do with typed text is the person's
+/// configuration — but still audited, because words appearing at a prompt with nobody
+/// typing is worth a record. The rule's
 /// other half is that the words appear somewhere they can be read, which is why the
 /// unechoed prompt is refused above as well and is not a case reaching here.
 fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value {
@@ -995,7 +1135,7 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
                 &ctx.actor,
                 text,
                 "allowed",
-                "Filled the prompt without submitting; nothing ran.",
+                "Typed at the prompt with no Return.",
             );
             json!({ "ok": true, "submitted": false })
         }
@@ -1223,6 +1363,30 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
+        Some(crate::cli::VERB_LIST_APPROVALS) if rest.len() == 1 => {
+            json!({ "verb": crate::cli::VERB_LIST_APPROVALS })
+        }
+        Some(crate::cli::VERB_LIST_APPROVALS) => {
+            return Some(refused(&format!(
+                "`{}` takes nothing after it",
+                crate::cli::VERB_LIST_APPROVALS
+            )));
+        }
+        // The outcome is forwarded as typed, so a grant is refused by the server in the
+        // sentence that names why, not by a client that might drift from it.
+        Some(crate::cli::VERB_ANSWER) if rest.len() == 3 => json!({
+            "verb": crate::cli::VERB_ANSWER,
+            "request_id": rest[1],
+            "outcome": rest[2],
+            "tool": CLI_TOOL,
+        }),
+        Some(crate::cli::VERB_ANSWER) => {
+            return Some(refused(&format!(
+                "`{}` takes a request id and an outcome, deny; the ids come from `{}`",
+                crate::cli::VERB_ANSWER,
+                crate::cli::VERB_LIST_APPROVALS
+            )));
+        }
         _ => {
             eprintln!("{}", crate::cli::ctl_usage());
             return Some(crate::cli::EXIT_USAGE);
@@ -1401,5 +1565,104 @@ fn call(request: &Value) -> i32 {
                 crate::cli::EXIT_FAILED
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    type Calls = Arc<Mutex<Vec<(String, String)>>>;
+
+    /// Deps whose `deny` records each `(request id, actor)` it is handed, so a refusal can be
+    /// shown to have reached no request at all.
+    fn recording() -> (CtlDeps, Calls) {
+        let calls: Calls = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let deps = CtlDeps {
+            store: Arc::new(Store::open_in_memory().expect("could not open a database")),
+            rules: Arc::new(RulesEngine::new()),
+            aliases: Arc::new(ShellAliases::default),
+            panes: Arc::new(Vec::new),
+            pane_write: Arc::new(|_, _| panic!("an answer wrote to a pane")),
+            secure_input: Arc::new(|_| false),
+            project_root: Arc::new(std::env::temp_dir),
+            open_tab: Arc::new(|_| panic!("an answer opened a tab")),
+            origins: Arc::new(crate::origin::PendingOrigins::default()),
+            deny: Arc::new(move |id, actor| {
+                seen.lock()
+                    .unwrap()
+                    .push((id.to_string(), actor.to_string()));
+                json!({ "result": "unknown", "command": null })
+            }),
+            resolved: Arc::new(|_, _| {}),
+        };
+        (deps, calls)
+    }
+
+    fn answer(outcome: Option<&str>) -> Request {
+        Request::Answer {
+            request_id: "req_1".to_string(),
+            outcome: outcome.map(str::to_string),
+            tool: Some("telegram-bridge".to_string()),
+        }
+    }
+
+    #[test]
+    fn an_allow_once_from_the_socket_is_refused_naming_the_owners_decision() {
+        let refusal = answer_refusal(Some("allow_once")).expect("allow_once was taken");
+        assert!(refusal.contains("only `deny`"), "{refusal}");
+        assert!(refusal.contains("2026-11-07"), "{refusal}");
+        let (deps, calls) = recording();
+        let reply = handle(answer(Some("allow_once")), &deps);
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert_eq!(reply["error"], json!(refusal), "{reply}");
+        assert!(calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_outcome_that_is_not_deny_is_refused_before_the_request_is_read() {
+        let (deps, calls) = recording();
+        for outcome in [
+            Some("approve"),
+            Some("allow_always"),
+            Some("Deny"),
+            Some(""),
+            None,
+        ] {
+            let reply = handle(answer(outcome), &deps);
+            assert_eq!(reply["ok"], json!(false), "{outcome:?}: {reply}");
+            assert!(
+                reply["error"].as_str().unwrap_or_default().contains("deny"),
+                "{outcome:?}: {reply}"
+            );
+        }
+        assert!(
+            calls.lock().unwrap().is_empty(),
+            "a refused outcome reached a request"
+        );
+        assert_eq!(answer_refusal(Some("deny")), None);
+    }
+
+    #[test]
+    fn a_socket_denial_gives_a_reason_that_names_the_tool_and_no_person() {
+        let actor = ActionContext::external("telegram-bridge", "/").actor;
+        let reason = socket_denial_reason(&actor);
+        assert_eq!(
+            reason,
+            "Refused by external tool \u{201c}telegram-bridge\u{201d} over Tervin's control socket."
+        );
+        assert!(!reason.contains("user"), "{reason}");
+        // A blank name is still a tool and never a person.
+        assert_eq!(
+            socket_denial_reason(&ActionContext::external("  ", "/").actor),
+            "Refused by an unnamed external tool over Tervin's control socket."
+        );
+        // And the verb hands `deny` that framed actor, never the caller's bare word.
+        let (deps, calls) = recording();
+        let reply = handle(answer(Some("deny")), &deps);
+        assert_eq!(reply["ok"], json!(true), "{reply}");
+        assert_eq!(*calls.lock().unwrap(), vec![("req_1".to_string(), actor)]);
     }
 }

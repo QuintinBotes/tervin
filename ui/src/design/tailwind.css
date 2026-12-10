@@ -1,0 +1,162 @@
+/*
+ * Tailwind v4, and the layer order the page's sheets share.
+ *
+ * `app` holds the page's element rules (`body`, `button`, `input`, `kbd`) and the class names
+ * the terminal's own files write (`tervin/app.css`), plus xterm.js's sheet; `app.css` puts
+ * them there. Inside a layer they lose to a utility and to `components`, and win over `base`,
+ * whose `.tv` reset would otherwise beat the element rules on specificity.
+ *
+ * Tailwind's preflight is not imported: it resets margins, list styles, heading sizes and
+ * `svg { display: block }` on every element, and the terminal's markup relies on the user
+ * agent's defaults for those. `base` holds the reset the redrawn components need and no
+ * more, scoped to `.tv`; it is at the foot of this file and says what it sets.
+ *
+ * `source(none)` and a `@source` per redrawn folder or file, and this is load-bearing.
+ * Tailwind otherwise reads every file in the repository and emits a utility for any word
+ * that is one: `fixed`, `shadow`, `invisible`. The terminal's markup and xterm.js use some
+ * of those words as class names of their own (`.grow`, `.truncate`, xterm's `.shadow` and
+ * `.invisible` on its scrollbar), and a utility outranks `app`, so those elements would be
+ * restyled by classes nobody wrote for them. `tailwind-usage.test.ts` holds this list equal
+ * to `redrawn.ts` and fails on a class in those files that `tervin/app.css` already means
+ * something by.
+ */
+@layer theme, base, app, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../components/ui/**/*.{ts,tsx}";
+@source "./tervin/**/*.{ts,tsx}";
+@source "../shell/**/*.{ts,tsx}";
+@source "../surfaces/graph/**/*.{ts,tsx}";
+@source "../surfaces/runs/RunsSurface.tsx";
+@source "../surfaces/ledger/LedgerSurface.tsx";
+@source "../surfaces/history/PromptsAbout.tsx";
+@source "../surfaces/history/HistorySurface.tsx";
+@source "../surfaces/diagnostics/DebugSurface.tsx";
+@source "../surfaces/usage/UsageSurface.tsx";
+@source "../surfaces/board/BoardSurface.tsx";
+@source "../surfaces/agents/AgentsSurface.tsx";
+@source "../main.tsx";
+@source "../surfaces/terminal/ThreadsColumn.tsx";
+@source "../surfaces/terminal/Dock.tsx";
+@source "../surfaces/terminal/Composer.tsx";
+@source "../surfaces/terminal/DefaultAgentChip.tsx";
+@source "../surfaces/terminal/Readouts.tsx";
+@source "../surfaces/terminal/TerminalSurface.tsx";
+@source "../surfaces/terminal/useComposer.ts";
+@source "../surfaces/terminal/useThreads.ts";
+@source "../components/TokenSparkline.tsx";
+@source "../quick.tsx";
+@source "../components/Mark.tsx";
+@source "../components/PaneTree.tsx";
+@source "../components/ContextInspector.tsx";
+@source "../components/ThreadPanel.tsx";
+@source "../components/BlocksPanel.tsx";
+@source "../components/ApprovalSheet.tsx";
+@source "../components/LaunchModal.tsx";
+@source "../surfaces/review/VerdictBar.tsx";
+@source "../surfaces/review/ReviewSurface.tsx";
+@source "../surfaces/review/useChanges.ts";
+@source "../surfaces/review/useVerdict.ts";
+@source "../components/UniversalSearch.tsx";
+@source "../components/WorkspaceDirectory.tsx";
+@source "../components/ProjectInstructions.tsx";
+@source "../components/MarkdownView.tsx";
+@source "../components/ConnectionsPanel.tsx";
+@source "../surfaces/settings/controls.tsx";
+@source "../surfaces/settings/about.tsx";
+@source "../surfaces/settings/ledger.tsx";
+@source "../surfaces/settings/rules.tsx";
+@source "../surfaces/settings/macos.tsx";
+@source "../surfaces/settings/roles.tsx";
+@source "../surfaces/settings/appearance.tsx";
+@source "../surfaces/settings/bodyparts.tsx";
+@source "../surfaces/settings/agents.tsx";
+@source "../surfaces/settings/keyboard.tsx";
+@source "../surfaces/settings/terminal.tsx";
+@source "../surfaces/settings/providers.tsx";
+@source "../surfaces/settings/isolation.tsx";
+@source "../components/Workflows.tsx";
+@source "../components/Notebook.tsx";
+@source "../components/Triggers.tsx";
+@source "../surfaces/specs/SpecsSurface.tsx";
+@source "../surfaces/specs/SpecFiles.tsx";
+@source "../components/FileExplorer.tsx";
+@source "../components/FileView.tsx";
+@source "../components/FileCompare.tsx";
+@source "../components/CodeEditor.tsx";
+@source "../components/GitPanel.tsx";
+@source "../components/ThemeEditor.tsx";
+@source "../lib/pathlabel.tsx";
+@source "../components/CommandHistory.tsx";
+@source "../components/DirectoryJump.tsx";
+@source "../components/PasteHistory.tsx";
+@source "../components/PromptHistory.tsx";
+@source "../components/PathComplete.tsx";
+@source "../components/CompletionMenu.tsx";
+@source "../components/SearchOverlay.tsx";
+@source "../components/KeyReference.tsx";
+@source "../components/SavedCommands.tsx";
+@source not "../**/*.test.{ts,tsx}";
+/*
+ * Words a redrawn file says in prose ("grow", "visible") that are also class names
+ * `tervin/app.css` or xterm.js define. Tailwind takes any bare word for a utility, and a
+ * utility outranks `app`, so these are never emitted: xterm's scrollbar toggles `visible`
+ * and `invisible` and draws a `shadow`, and the terminal's markup writes `grow` and
+ * `truncate` meaning what `tervin/app.css` says.
+ */
+@source not inline("{grow,invisible,visible,shadow,truncate}");
+@import "tw-animate-css";
+@import "./theme.css";
+@import "./tervin/terminal.css";
+@import "./tervin/cards.css";
+
+/*
+ * The variants shadcn's components are written in, copied from `shadcn/tailwind.css` at
+ * 4.23.0 so the CLI's 224 packages are not a dependency for nine selectors. Base UI marks
+ * state with a bare attribute (`data-open`), Radix with `data-state`; both are matched.
+ */
+@custom-variant dark (&:is(.dark, .dark *));
+@custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));
+@custom-variant data-closed (&:where([data-state="closed"], [data-closed]:not([data-closed="false"])));
+@custom-variant data-checked (&:where([data-state="checked"], [data-checked]:not([data-checked="false"])));
+@custom-variant data-unchecked (&:where([data-state="unchecked"], [data-unchecked]:not([data-unchecked="false"])));
+@custom-variant data-selected (&:where([data-selected="true"]));
+@custom-variant data-disabled (&:where([data-disabled="true"], [data-disabled]:not([data-disabled="false"])));
+@custom-variant data-active (&:where([data-state="active"], [data-active]:not([data-active="false"])));
+@custom-variant data-horizontal (&:where([data-orientation="horizontal"]));
+@custom-variant data-vertical (&:where([data-orientation="vertical"]));
+
+/*
+ * The reset, scoped to what the redesign draws.
+ *
+ * `.tv` is on the root of every redrawn region: the sidebar, and each popup a stock
+ * component portals out of it (menu, dialog, tooltip). The terminal's own markup is not
+ * inside one and is not touched.
+ *
+ * In `base`, below `app`, on purpose. `tervin/app.css` already resets `button` and sets
+ * `box-sizing` for the whole page, and those rules are right for the components too; a
+ * reset above `app` would also strip the terminal's markup mounted inside a redrawn region.
+ * What is set here is only what `app` leaves to the user agent: the face, the size, the ink
+ * and the colour a bare `border` draws in.
+ */
+@layer base {
+  .tv {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--foreground);
+  }
+  .tv,
+  .tv * {
+    border-color: var(--border);
+  }
+  .tv :where(ul, ol) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tv :where(p) {
+    margin: 0;
+  }
+}

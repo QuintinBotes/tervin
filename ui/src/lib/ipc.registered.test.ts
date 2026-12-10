@@ -39,8 +39,16 @@ const HOST_LIB_RS = join(LIB, "..", "..", "..", "crates", "tervin-app", "src", "
  */
 const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]/g;
 
-/** `commands::name` inside `generate_handler![ ... ]`. */
-const REGISTRATION = /commands::([a-z_0-9]+)/g;
+/**
+ * `commands::name` or `work::name` inside `generate_handler![ ... ]`.
+ *
+ * Two module names and not a general `<mod>::<name>`, because the alternation is the
+ * question worth asking out loud: a third module of commands is a decision somebody
+ * makes, and a pattern that matched any path would let one arrive unnoticed.
+ * `crates/tervin-app/src/work.rs` is the second, and it holds the work model's own
+ * commands for the reason its header gives.
+ */
+const REGISTRATION = /(?:commands|work)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {
@@ -135,9 +143,13 @@ describe("the IPC surface", () => {
       // it, which is what the command's own note ("a rebuild started from Settings
       // appears in the rail exactly as the startup walk does") had been describing for a
       // control that did not exist.
-      "path_index_status",
-      "rules_add",
-      "rules_remove",
+      //
+      // `path_index_status` left for the same kind of reason: the explorer's search reads
+      // it to say how many files it searched and whether the walk was capped. A count the
+      // command could always answer was the difference between "no matches" and "no
+      // matches in what was reached", and only the second is true of a bounded walk.
+      // `rules_add` and `rules_remove` left with spec 006: Settings adds a deny rule and
+      // removes one you added, which is what their bodies now validate and record.
       "threads_list",
     ];
 

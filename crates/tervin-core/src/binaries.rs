@@ -17,11 +17,11 @@
 //! It was written in `agent-runtime`, which fixed it for `claude`, `codex` and the
 //! ACP agents and for nothing else. `session-manager` kept its own `which` over
 //! `std::env::var_os("PATH")` alone, so on the same Finder-launched bundle a
-//! Homebrew `tmux` or `zellij` was invisible and the multiplexer list was silently
-//! empty, and `picocom` fell back to `screen` for the same reason. Shell discovery
-//! escaped that migration by carrying a hardcoded list of directories, which is the
-//! workaround this module exists to replace; it reads [`search_dirs`] now, because a
-//! caller that enumerates needs the same two search paths a caller that resolves gets.
+//! Homebrew `tmux` was invisible and the multiplexer list was silently empty.
+//! Shell discovery escaped that migration by carrying a hardcoded list of
+//! directories, which is the workaround this module exists to replace; it reads
+//! [`search_dirs`] now, because a caller that enumerates needs the same two search
+//! paths a caller that resolves gets.
 //!
 //! `tervin-core` is the crate every other one already depends on, so putting it here
 //! is what makes "one resolution" true rather than aspirational. It is also why this
@@ -31,6 +31,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -82,7 +83,8 @@ const NUSHELL_PATH_PROBE: &str =
 ///
 /// The three failure shapes are separate because they need different things from
 /// the reader: install it, nothing, or "Tervin could not check".
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Located {
     /// Found on the PATH this process inherited — the ordinary case.
     OnPath(PathBuf),
@@ -100,11 +102,14 @@ pub enum Located {
 ///
 /// Named rather than typed out because it has to be recognised somewhere else. A
 /// discovery result carries "available: false" and a note, and that bool covers two
-/// different claims — "it is not installed" and "the search could not tell" — so a
-/// surface reading one has only the note to separate them. The onboarding survey
-/// matches on this constant; a second copy of the sentence drifting from this one
-/// would turn "Tervin could not check" back into "you have not installed this", which
-/// is the claim this module exists to stop making.
+/// different claims: "it is not installed" and "the search could not tell", so a surface
+/// reading one has only the note to separate them. The distinction itself travels in
+/// `Located`'s arms: `tmux_control::capability_for` matches on those arms and takes its
+/// sentence from `Located::note`, not from this string, so no surface matches on the
+/// sentence itself. What holds the sentence to this constant is two tests:
+/// `a_login_shell_that_did_not_answer_is_never_reported_as_a_tmux_that_is_not_there` in
+/// `session-manager`, and
+/// `the_connections_payload_carries_the_control_mode_note_never_a_bare_level` in `tervin-app`.
 pub const ABSENCE_NOT_ESTABLISHED: &str = "cannot tell whether it is installed";
 
 impl Located {
@@ -261,6 +266,66 @@ pub fn locate_with(
     }
 }
 
+/// How long [`locate_without_probe`] waits for the login-PATH cache's lock.
+///
+/// The lock is held across a login-shell probe of up to [`LOGIN_PATH_TIMEOUT`], and the
+/// one caller is a person's press (the code map's cargo row), which answers "could not
+/// check" rather than wait ten seconds behind a probe somebody else started. An
+/// uncontended lock is taken in microseconds, so a quarter of a second only ever costs
+/// the case where the answer is not there to read.
+pub const LOOKUP_DEADLINE: Duration = Duration::from_millis(250);
+
+/// How often [`locate_without_probe`] tries the lock within [`LOOKUP_DEADLINE`]: ten tries.
+const LOOKUP_POLL: Duration = Duration::from_millis(25);
+
+/// [`locate`] for a caller that must never start the login shell.
+///
+/// The inherited PATH first, then the login PATH only if the probe has already answered.
+/// It never runs the probe and never waits behind one in flight past [`LOOKUP_DEADLINE`],
+/// because the probe sources the person's rc files, which can reach the network, and the
+/// code map promises to start nothing but cargo. No answer is `Unproven`, never
+/// `NotInstalled`: absence was not checked.
+pub fn locate_without_probe(binary: &str) -> Located {
+    locate_without_probe_over(binary, std::env::var_os("PATH").as_deref(), &LOGIN_PATH)
+}
+
+/// [`locate_without_probe`] over a cache given rather than the process's own, for the reason
+/// [`forget_a_failure`] is split out.
+fn locate_without_probe_over(
+    binary: &str,
+    inherited: Option<&OsStr>,
+    cache: &Mutex<Option<Result<OsString, String>>>,
+) -> Located {
+    if let Some(found) = inherited.and_then(|path| resolve_in(binary, path)) {
+        return Located::OnPath(found);
+    }
+    // What the probe left, or a reason; never a probe of its own.
+    let read = |cached: &Option<Result<OsString, String>>| {
+        cached.clone().unwrap_or_else(|| {
+            Err("your login shell has not been asked yet in this session".to_string())
+        })
+    };
+    let started = std::time::Instant::now();
+    let login = loop {
+        match cache.try_lock() {
+            Ok(cached) => break read(&cached),
+            // The same tolerance `login_search_path` has: a panicked probe left an answer
+            // or nothing, and either is still readable.
+            Err(std::sync::TryLockError::Poisoned(e)) => break read(&e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) if started.elapsed() < LOOKUP_DEADLINE => {
+                std::thread::sleep(LOOKUP_POLL);
+            }
+            Err(std::sync::TryLockError::WouldBlock) => {
+                break Err(format!(
+                    "your login shell was still being asked after {} ms",
+                    LOOKUP_DEADLINE.as_millis()
+                ))
+            }
+        }
+    };
+    locate_with(binary, inherited, login.as_deref().map_err(String::as_str))
+}
+
 /// Resolve a binary to an absolute path, on either PATH Tervin can see.
 ///
 /// The only `which` in this crate. Discovery, profiles and every adapter answer
@@ -293,13 +358,37 @@ pub fn spawn_name(binary: &str) -> String {
 /// back to Tervin's would reintroduce the bug in the case that matters most: a profile
 /// pinning an install precisely because the ambient one is wrong.
 pub fn spawn_name_for(binary: &str, env: &[(String, String)]) -> String {
+    locate_for(binary, env)
+        .path()
+        .map(|p| p.display().to_string())
+        // Unresolvable still has to reach the spawn, so the failure stays `NotFound` and is
+        // reported as not installed rather than as something else.
+        .unwrap_or_else(|| binary.to_string())
+}
+
+/// [`locate`] for a child that will be given `env`, by the rule [`spawn_name_for`] spawns by:
+/// under a profile's own `PATH`, that list alone, and Tervin's own and the login shell's
+/// otherwise. A Task's preview that read Tervin's PATH for a profile pinning another named one
+/// install while a Thread on the same profile started the other (#221).
+///
+/// Found under a pinned `PATH`, the answer is `OnPath`: the PATH the child is given, which is the
+/// one that decides.
+pub fn locate_for(binary: &str, env: &[(String, String)]) -> Located {
     match path_override(env) {
-        Some(path) => resolve_in(binary, &path)
-            .map(|p| p.display().to_string())
-            // Unresolvable still has to reach the spawn, so the failure stays
-            // `NotFound` and is reported as not installed rather than as something else.
-            .unwrap_or_else(|| binary.to_string()),
-        None => spawn_name(binary),
+        Some(path) => resolve_in(binary, &path).map_or(Located::NotInstalled, Located::OnPath),
+        None => locate(binary),
+    }
+}
+
+/// [`Located::note`] for an answer from [`locate_for`]: an absence under a profile's own `PATH`
+/// is an absence there, and says nothing about Tervin's PATH or the login shell's.
+pub fn note_for(located: &Located, binary: &str, env: &[(String, String)]) -> Option<String> {
+    match path_override(env) {
+        Some(path) if located.path().is_none() && !binary.contains('/') => Some(format!(
+            "`{binary}` is not on the PATH this profile sets ({}).",
+            path.to_string_lossy()
+        )),
+        _ => located.note(binary),
     }
 }
 
@@ -411,6 +500,130 @@ pub fn prime_login_search_path() {
     let _ = login_search_path();
 }
 
+/// What a lookup that did not answer by its caller's deadline says.
+///
+/// It claims no cause, because the caller cannot tell which it was: a login-shell probe
+/// holding the cache's lock (up to twenty seconds) or a filesystem that does not answer.
+pub const COULD_NOT_CHECK_IN_TIME: &str = "could not check in time";
+
+/// How many lookup workers may be alive at once, process-wide.
+///
+/// One status call looks up at most four CLIs (the provider table's four) and a sandbox
+/// probe one, so eight lets those overlap while an earlier lookup is still held. A stalled
+/// mount holds every worker that touches it until it answers, and a ninth waiting on the
+/// same mount would learn nothing the first eight will not.
+pub const LOOKUP_WORKERS: usize = 8;
+
+static LOOKUP_WORKERS_ALIVE: AtomicUsize = AtomicUsize::new(0);
+
+/// How many lookup workers are alive now. For the tests that hold the bound.
+#[doc(hidden)]
+pub fn lookup_workers_alive() -> usize {
+    LOOKUP_WORKERS_ALIVE.load(Ordering::SeqCst)
+}
+
+/// [`locate`] without ever starting a login shell, answered by `deadline`.
+///
+/// `None`: no login-shell answer is cached yet, so Tervin did not look. Otherwise the answer
+/// over the inherited PATH and the cached one, a cached failure included (which is
+/// `Unproven`), or `Unproven` with [`COULD_NOT_CHECK_IN_TIME`] when the lookup did not
+/// finish by `deadline`.
+///
+/// The whole lookup runs on a worker, the lock and the filesystem calls both, and the
+/// caller stops waiting at the deadline. A late answer is sent into a closed channel and
+/// discarded, so nothing a caller does can follow from it.
+pub fn locate_cached(binary: &str, deadline: std::time::Instant) -> Option<Located> {
+    locate_cached_over(binary, deadline, locate_with)
+}
+
+/// [`locate_cached`] with the resolution its worker runs given, which production passes as
+/// [`locate_with`]. A seam for the deadline tests, which stand a resolver that does not
+/// answer in for a mount that does not.
+#[doc(hidden)]
+pub fn locate_cached_over<R>(
+    binary: &str,
+    deadline: std::time::Instant,
+    resolve: R,
+) -> Option<Located>
+where
+    R: FnOnce(&str, Option<&OsStr>, Result<&OsStr, &str>) -> Located + Send + 'static,
+{
+    locate_cached_in(&LOGIN_PATH, binary, deadline, resolve)
+}
+
+/// [`locate_cached_over`] over a cache given rather than the process's own.
+fn locate_cached_in<R>(
+    cache: &'static Mutex<Option<Result<OsString, String>>>,
+    binary: &str,
+    deadline: std::time::Instant,
+    resolve: R,
+) -> Option<Located>
+where
+    R: FnOnce(&str, Option<&OsStr>, Result<&OsStr, &str>) -> Located + Send + 'static,
+{
+    let in_time = || {
+        Some(Located::Unproven {
+            reason: COULD_NOT_CHECK_IN_TIME.to_string(),
+        })
+    };
+    if std::time::Instant::now() >= deadline {
+        return in_time();
+    }
+    // A slot is taken before the spawn and given back when the worker ends, so the count
+    // is of workers alive rather than of callers still waiting. A compare-exchange loop
+    // rather than `fetch_update`, which 1.97 deprecates for a name the 1.89 MSRV lacks.
+    let mut alive = LOOKUP_WORKERS_ALIVE.load(Ordering::SeqCst);
+    loop {
+        if alive >= LOOKUP_WORKERS {
+            return in_time();
+        }
+        match LOOKUP_WORKERS_ALIVE.compare_exchange_weak(
+            alive,
+            alive + 1,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => break,
+            Err(now) => alive = now,
+        }
+    }
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            LOOKUP_WORKERS_ALIVE.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    let (answer, received) = std::sync::mpsc::channel();
+    let binary_owned = binary.to_string();
+    let spawned = std::thread::Builder::new()
+        .name("tervin-locate-cached".into())
+        .spawn(move || {
+            let _slot = Slot;
+            // One acquisition: the clone is the cache as it was at one instant, and the
+            // filesystem is read outside the lock, as `locate` already reads it.
+            let cached = cache.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let found = cached.map(|login| {
+                resolve(
+                    &binary_owned,
+                    std::env::var_os("PATH").as_deref(),
+                    login.as_deref().map_err(String::as_str),
+                )
+            });
+            let _ = answer.send(found);
+        });
+    if let Err(error) = spawned {
+        LOOKUP_WORKERS_ALIVE.fetch_sub(1, Ordering::SeqCst);
+        return Some(Located::Unproven {
+            reason: format!("could not check: {error}"),
+        });
+    }
+    match received.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+        Ok(found) => found,
+        Err(_) => in_time(),
+    }
+}
+
 /// Ask a shell for the PATH an interactive login session would have.
 ///
 /// `-lic`, not the `-ic` alias enumeration uses. Homebrew's `eval "$(brew
@@ -506,41 +719,378 @@ pub fn run_briefly(
     command: &mut std::process::Command,
     limit: std::time::Duration,
 ) -> Option<Vec<u8>> {
+    run_briefly_for_status(command, limit).map(|(_, stdout)| stdout)
+}
+
+/// [`run_briefly`], for a caller that has to know whether the command *succeeded*.
+///
+/// The two shapes are one implementation because the timeout is the hard part and a
+/// second copy of it is a second place for the pipe-drain deadlock in [`run_bounded`] to come back.
+///
+/// The distinction exists because [`run_briefly`]'s own callers genuinely do not need
+/// it — a login shell that printed a PATH has answered the question whatever it exited
+/// with, and so has an alias enumeration — and a caller reading a *version* does. A
+/// program that failed and printed something version-shaped to standard output is
+/// otherwise indistinguishable from one that answered, and `toolchain.rs` would draw a
+/// version no working program reported. Shape is not a substitute for the status: `20.11.0`
+/// is a well-formed version whether the program meant it as an answer or as the thing it
+/// was looking for and could not find.
+pub fn run_briefly_for_status(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> Option<(std::process::ExitStatus, Vec<u8>)> {
+    run_bounded(command, limit, u64::MAX).ok()
+}
+
+/// Why [`run_bounded`] has no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunFailure {
+    /// The program could not be started, with the system's reason.
+    NotStarted(String),
+    /// It ran past its time and was killed.
+    TimedOut,
+    /// It printed more than `limit` bytes; the read stopped there and it was killed.
+    Overflow { limit: u64 },
+}
+
+/// Run a command with a bound on its time and on the standard output Tervin holds.
+///
+/// The output bound is enforced by the read, not checked after it: `drain` stops one byte
+/// past the bound, which kills the child and answers `Overflow`. A check after collecting
+/// bounds nothing, because the collecting is the allocation, and a child that never stops
+/// printing (`yes`, or a manifest's `[package.metadata]` repeated by `cargo metadata`) would
+/// otherwise be held whole until the deadline. `u64::MAX` is no bound, which is
+/// [`run_briefly_for_status`].
+///
+/// A child that has exited is answered with what was read, even where something else holds
+/// its pipe open: that costs a second `limit` and is not a timeout.
+///
+/// Standard error is discarded; a caller that needs to know whether the command
+/// succeeded reads the status.
+pub fn run_bounded(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+    max_bytes: u64,
+) -> Result<(std::process::ExitStatus, Vec<u8>), RunFailure> {
     let mut child = command
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .ok()?;
+        .map_err(|e| RunFailure::NotStarted(e.to_string()))?;
+    let stop = |child: &mut std::process::Child, failure: RunFailure| {
+        let _ = child.kill();
+        let _ = child.wait();
+        Err(failure)
+    };
 
     // Drain the pipe on another thread. A child that fills the pipe buffer blocks
     // until someone reads it, so waiting for exit without draining would be waiting
     // for a child that is itself waiting for us.
-    let mut pipe = child.stdout.take()?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
-        let _ = tx.send(buf);
-    });
+    let Some(pipe) = child.stdout.take() else {
+        return stop(
+            &mut child,
+            RunFailure::NotStarted("no standard output".to_string()),
+        );
+    };
+    let (read, ended) = drain(pipe, max_bytes);
+    let past = || lock(&read).len() as u64 > max_bytes;
 
     let deadline = std::time::Instant::now() + limit;
-    loop {
+    let status = loop {
+        // Read while it runs, so a child still printing past the bound is stopped now
+        // rather than at the deadline.
+        if past() {
+            return stop(&mut child, RunFailure::Overflow { limit: max_bytes });
+        }
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             // Out of time, or a child that cannot be waited on at all. Kill it either
-            // way: whatever the rc files are still doing, nobody is waiting for it now.
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
+            // way: whatever it is still doing, nobody is waiting for it now.
+            _ => return stop(&mut child, RunFailure::TimedOut),
+        }
+    };
+
+    // A second `limit`, so the worst case here is twice it. The exit is not the end of the
+    // output: a grandchild that inherited the pipe holds it open past its parent, which is
+    // exactly what a version-manager shim that backgrounds work does. So can a child another
+    // thread started while the pipe was being made, because macOS marks it close-on-exec in
+    // a second step (#423). Neither is this child running late, so what was read by then is
+    // the answer.
+    let _ = ended.recv_timeout(limit);
+    if past() {
+        return Err(RunFailure::Overflow { limit: max_bytes });
+    }
+    let stdout = std::mem::take(&mut *lock(&read));
+    Ok((status, stdout))
+}
+
+/// Read `pipe` on a thread of its own until it ends or is one byte past `max_bytes`.
+///
+/// What was read so far is shared rather than handed over at the end, so it is there for a
+/// caller that stops waiting for a pipe something else still holds open. The channel hears
+/// the read end.
+fn drain(
+    mut pipe: std::process::ChildStdout,
+    max_bytes: u64,
+) -> (
+    std::sync::Arc<Mutex<Vec<u8>>>,
+    std::sync::mpsc::Receiver<()>,
+) {
+    let read = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let (finished, ended) = std::sync::mpsc::channel();
+    let into = read.clone();
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 8192];
+        loop {
+            match std::io::Read::read(&mut pipe, &mut chunk) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let mut buf = lock(&into);
+                    let room = max_bytes.saturating_add(1) - buf.len() as u64;
+                    buf.extend_from_slice(&chunk[..(n as u64).min(room) as usize]);
+                    if buf.len() as u64 > max_bytes {
+                        break;
+                    }
+                }
             }
         }
-    }
+        let _ = finished.send(());
+    });
+    (read, ended)
+}
 
-    rx.recv_timeout(limit).ok()
+fn lock(read: &Mutex<Vec<u8>>) -> std::sync::MutexGuard<'_, Vec<u8>> {
+    read.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// How much a login shell asked for one variable may print before Tervin stops reading.
+///
+/// The probe's own record is at most a 4096-byte value and two 32-character markers; the
+/// rest is whatever the user's login files print, and a banner is a few lines. Argued, not
+/// measured: past this the output is not one Tervin needs, and a login file that prints
+/// without end is stopped here rather than read into memory.
+pub const SHELL_OUTPUT_LIMIT: usize = 64 * 1024;
+
+/// The longest value Tervin will send as a key. Far past any provider's key, and short
+/// enough that a value this long is more likely something else than a credential.
+const KEY_LIMIT: usize = 4096;
+
+/// What the login shell said about one variable.
+///
+/// No `Debug`, `Clone` or `Serialize`: `Set` holds a key, and a derive is how a value ends up
+/// in a log line or a test failure message.
+pub enum LoginVar {
+    /// The shell answered, and the variable is not in its environment.
+    Unset,
+    /// The shell answered with this value, complete and on one line.
+    Set(String),
+    /// The shell answered, and the value cannot be a key: why, never the value.
+    Unusable(String),
+}
+
+/// Read one variable through the user's login shell, for one request.
+///
+/// `Err(reason)`: the shell did not answer, or its answer could not be read; nothing was
+/// established, so this is never reported as unset. Nothing is cached: the login files run on
+/// every call, which is the cost of reading a variable only the login shell has.
+///
+/// `name` is checked as an identifier before any shell runs; it and a fresh marker are the
+/// only text put into the probe. The marker guards against accidental output (a banner, a
+/// logout file printing after the probe, a `set -x` trace), not against a hostile login file,
+/// which controls its own shell's output entirely.
+pub fn login_env_var(name: &str) -> Result<LoginVar, String> {
+    if !is_identifier(name) {
+        return Err(format!("{name:?} is not a variable name"));
+    }
+    match std::env::var("SHELL") {
+        Ok(shell) if !shell.is_empty() => login_env_var_from(&shell, None, name),
+        _ => Err("$SHELL is not set".to_string()),
+    }
+}
+
+fn is_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// [`login_env_var`] with the shell named and, for a test, `HOME` given.
+fn login_env_var_from(shell: &str, home: Option<&Path>, name: &str) -> Result<LoginVar, String> {
+    if !is_identifier(name) {
+        return Err(format!("{name:?} is not a variable name"));
+    }
+    let marker = uuid::Uuid::new_v4().simple().to_string();
+    let probe = match Path::new(shell).file_stem().and_then(|s| s.to_str()) {
+        // `$env.NAME?` is null for an absent variable rather than an error.
+        Some("nu") => format!(
+            "if $env.{name}? == null {{ print $\"(char nl){marker}:unset::{marker}\" }} \
+             else {{ print $\"(char nl){marker}:set:($env.{name} | into string):{marker}\" }}"
+        ),
+        // `set -q` succeeds for a variable set to anything, the empty string included.
+        Some("fish") => format!(
+            "if set -q {name}; printf '\\n%s:set:%s:%s\\n' {marker} \"${name}\" {marker}; \
+             else; printf '\\n%s:unset::%s\\n' {marker} {marker}; end"
+        ),
+        // `${NAME+set}` is `set` for a variable that is set, to the empty string included.
+        _ => format!(
+            "if [ \"${{{name}+set}}\" = set ]; then printf '\\n%s:set:%s:%s\\n' \"{marker}\" \
+             \"${name}\" \"{marker}\"; else printf '\\n%s:unset::%s\\n' \"{marker}\" \"{marker}\"; fi"
+        ),
+    };
+    let mut command = std::process::Command::new(shell);
+    command
+        .args(["-lic", &probe])
+        .stdin(std::process::Stdio::null());
+    if let Some(home) = home {
+        command.env("HOME", home);
+    }
+    let deadline = std::time::Instant::now() + LOGIN_PATH_TIMEOUT;
+    let (_, stdout) =
+        run_briefly_bounded(&mut command, deadline, SHELL_OUTPUT_LIMIT).map_err(|reason| {
+            match reason.as_str() {
+                COULD_NOT_CHECK_IN_TIME => format!(
+                    "`{shell}` did not answer within {}s",
+                    LOGIN_PATH_TIMEOUT.as_secs()
+                ),
+                _ => format!("`{shell}` {reason}"),
+            }
+        })?;
+    read_record(&stdout, marker.as_bytes()).map_err(|reason| format!("`{shell}` {reason}"))
+}
+
+/// The record between exactly two markers: `\nM:set:<value>:M\n` or `\nM:unset::M\n`.
+///
+/// Read whole or not at all. The value is every byte between `set:` and `:M`, so a value
+/// holding a newline is never cut into a shorter, different key.
+fn read_record(stdout: &[u8], marker: &[u8]) -> Result<LoginVar, String> {
+    let at: Vec<usize> = (0..stdout.len().saturating_sub(marker.len() - 1))
+        .filter(|&i| stdout[i..].starts_with(marker))
+        .collect();
+    let (open, close) = match at.as_slice() {
+        [open, close] => (*open, *close),
+        [] | [_] => return Err("printed no answer".to_string()),
+        _ => {
+            return Err("repeated the probe's marker, so its answer could not be read".to_string())
+        }
+    };
+    let framed = open > 0
+        && stdout[open - 1] == b'\n'
+        && stdout.get(open + marker.len()) == Some(&b':')
+        && close > open + marker.len()
+        && stdout[close - 1] == b':'
+        && stdout.get(close + marker.len()) == Some(&b'\n');
+    if !framed {
+        return Err("printed an answer that is not the probe's".to_string());
+    }
+    let record = &stdout[open + marker.len() + 1..close - 1];
+    if record == b"unset:" {
+        return Ok(LoginVar::Unset);
+    }
+    let Some(value) = record.strip_prefix(b"set:") else {
+        return Err("printed an answer that is not the probe's".to_string());
+    };
+    Ok(match usable_key(value) {
+        Ok(key) => LoginVar::Set(key),
+        Err(why) => LoginVar::Unusable(why.to_string()),
+    })
+}
+
+/// Whether a value can be sent as a key: what an HTTP header value carries without folding.
+/// The reason never quotes the value.
+pub fn usable_key(value: &[u8]) -> Result<String, &'static str> {
+    if value.is_empty() {
+        return Err("is set to an empty value");
+    }
+    let Ok(text) = std::str::from_utf8(value) else {
+        return Err("is not valid UTF-8");
+    };
+    if text.len() > KEY_LIMIT {
+        return Err("is longer than 4096 bytes");
+    }
+    if text.contains(['\n', '\r']) {
+        return Err("holds more than one line");
+    }
+    if text.chars().any(|c| c.is_ascii_control()) {
+        return Err("holds a control character");
+    }
+    Ok(text.to_string())
+}
+
+/// Run a command under one deadline for its exit and its output together, reading at most
+/// `max_bytes` of standard output.
+///
+/// [`run_briefly_for_status`] reads without a bound and waits a second `limit` for the pipe
+/// after the child exits; this one spends one `Instant` on both, so a caller that resolved
+/// something first runs under what is left. Nothing is started once the deadline has passed.
+/// A child past the byte cap is killed. A grandchild that holds the pipe after the child exits
+/// does not extend the deadline: what was read by then is the answer.
+///
+/// `Err` holds a reason: [`COULD_NOT_CHECK_IN_TIME`], "printed more than N KiB", or "could not
+/// be started: ...". Standard error is discarded.
+pub fn run_briefly_bounded(
+    command: &mut std::process::Command,
+    deadline: std::time::Instant,
+    max_bytes: usize,
+) -> Result<(std::process::ExitStatus, Vec<u8>), String> {
+    use std::time::Instant;
+    if Instant::now() >= deadline {
+        return Err(COULD_NOT_CHECK_IN_TIME.to_string());
+    }
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("could not be started: {e}"))?;
+    let Some(pipe) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("could not be started: no output pipe".to_string());
+    };
+
+    let (read, ended) = drain(pipe, max_bytes as u64);
+    let taken = || std::mem::take(&mut *lock(&read));
+
+    let mut exited = None;
+    loop {
+        if lock(&read).len() > max_bytes {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("printed more than {} KiB", max_bytes / 1024));
+        }
+        if exited.is_none() {
+            match child.try_wait() {
+                Ok(Some(status)) => exited = Some(status),
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("could not be waited on: {e}"));
+                }
+            }
+        }
+        if let Some(status) = exited {
+            if ended.try_recv().is_ok() {
+                return Ok((status, taken()));
+            }
+        }
+        if Instant::now() >= deadline {
+            return match exited {
+                Some(status) => Ok((status, taken())),
+                None => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    Err(COULD_NOT_CHECK_IN_TIME.to_string())
+                }
+            };
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 #[cfg(test)]
@@ -699,9 +1249,10 @@ mod tests {
             "Tervin cannot claim absence it did not check: {note}"
         );
         assert!(note.contains("$SHELL is not set"), "{note}");
-        // Through the constant rather than the words: another crate reads this sentence
-        // back out of a discovery note to tell "could not check" from "not installed",
-        // and the two spellings drifting apart is the failure that would not be seen.
+        // The distinction travels in `Located`'s arms, not in this sentence's wording:
+        // what holds it to the constant is two tests, this one and
+        // `the_connections_payload_carries_the_control_mode_note_never_a_bare_level` in
+        // `tmux_control_mode.rs`.
         assert!(note.contains(ABSENCE_NOT_ESTABLISHED), "{note}");
     }
 
@@ -891,6 +1442,20 @@ mod tests {
             "removing PATH is not the same as pinning one"
         );
 
+        // What a Task's preview reads is the same answer (#221), and an absence under the
+        // pin is said as one there.
+        assert_eq!(
+            locate_for("tervin-two-installs", &env).path(),
+            Some(pinned.bin().join("tervin-two-installs").as_path())
+        );
+        let pin = vec![("PATH".to_string(), "/usr/bin".to_string())];
+        let absent = locate_for("tervin-two-installs", &pin);
+        assert_eq!(absent, Located::NotInstalled);
+        assert_eq!(
+            note_for(&absent, "tervin-two-installs", &pin).as_deref(),
+            Some("`tervin-two-installs` is not on the PATH this profile sets (/usr/bin).")
+        );
+
         // A profile that pins a PATH the binary is not on must fail as not installed,
         // not quietly fall back to a different install.
         assert_eq!(
@@ -900,6 +1465,37 @@ mod tests {
             ),
             "tervin-two-installs",
             "an unresolvable pin reaches the spawn unchanged, so it fails as NotFound"
+        );
+    }
+
+    #[test]
+    fn a_command_that_failed_is_told_apart_from_one_that_answered() {
+        // The distinction `run_briefly` deliberately does not make and `toolchain.rs`
+        // cannot do without: a program that prints something plausible and exits non-zero.
+        // Real `/bin/sh`, because the claim is about a real `ExitStatus` rather than about
+        // this function's own arithmetic.
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let limit = Duration::from_secs(10);
+
+        let mut failing = std::process::Command::new("/bin/sh");
+        failing.args(["-c", "printf '20.11.0\n'; exit 1"]);
+        let (status, stdout) =
+            run_bounded(&mut failing, limit, u64::MAX).expect("the command should have run");
+        assert!(!status.success(), "a non-zero exit was reported as success");
+        assert_eq!(
+            String::from_utf8_lossy(&stdout).trim(),
+            "20.11.0",
+            "the output is still delivered; it is the status that says not to trust it"
+        );
+
+        // And the shorthand still answers for the two callers that do not care.
+        let mut ok = std::process::Command::new("/bin/sh");
+        ok.args(["-c", "printf 'fine\n'"]);
+        assert_eq!(
+            run_briefly(&mut ok, limit).map(|out| String::from_utf8_lossy(&out).trim().to_string()),
+            Some("fine".to_string())
         );
     }
 
@@ -976,6 +1572,237 @@ mod tests {
         assert_eq!(fresh, None);
     }
 
+    #[test]
+    fn a_cached_lookup_finds_a_binary_on_the_inherited_path_without_the_cache() {
+        // The cache's lock is held across the whole call, as a probe in flight holds it:
+        // an answer that arrives at all came from the inherited PATH without waiting.
+        let cache = Mutex::new(None);
+        let _held = cache.lock().expect("lock");
+        let started = std::time::Instant::now();
+        let located = locate_without_probe_over("sh", Some(&bare_path()), &cache);
+        assert!(matches!(located, Located::OnPath(_)), "{located:?}");
+        assert!(
+            started.elapsed() < LOOKUP_DEADLINE,
+            "the inherited PATH answered, so nothing should have waited on the lock"
+        );
+    }
+
+    #[test]
+    fn a_cached_lookup_before_the_probe_is_unproven_and_never_not_installed() {
+        let cold = Mutex::new(None);
+        let located = locate_without_probe_over("tervin-absent-agent", Some(&bare_path()), &cold);
+        assert!(matches!(located, Located::Unproven { .. }), "{located:?}");
+        let note = located.note("tervin-absent-agent").expect("a note");
+        assert!(note.contains(ABSENCE_NOT_ESTABLISHED), "{note}");
+        assert!(
+            !note.contains("not installed"),
+            "a login PATH nobody has read yet is no evidence of absence: {note}"
+        );
+        assert!(
+            cold.lock().expect("lock").is_none(),
+            "a cached lookup stores nothing"
+        );
+
+        // Once the probe has answered, its answer is used, found and absent alike.
+        let install = Install::with("tervin-fake-agent");
+        let warm = Mutex::new(Some(Ok(install.bin().into_os_string())));
+        assert_eq!(
+            locate_without_probe_over("tervin-fake-agent", Some(&bare_path()), &warm),
+            Located::OnLoginPath(install.bin().join("tervin-fake-agent"))
+        );
+        assert_eq!(
+            locate_without_probe_over("tervin-absent-agent", Some(&bare_path()), &warm),
+            Located::NotInstalled
+        );
+        // And a probe that failed is still "could not check", with its own reason.
+        let failed = Mutex::new(Some(Err("`zsh` did not answer within 10s".to_string())));
+        let located = locate_without_probe_over("tervin-absent-agent", Some(&bare_path()), &failed);
+        let note = located.note("tervin-absent-agent").expect("a note");
+        assert!(note.contains("did not answer within 10s"), "{note}");
+        assert!(!note.contains("not installed"), "{note}");
+    }
+
+    /// The child half of [`a_cached_lookup_never_starts_the_login_shell`]: the real
+    /// `locate_without_probe` over the real cache, in a process whose `$SHELL` writes a mark.
+    /// Ignored in an ordinary run, because it proves nothing without that `$SHELL`.
+    #[test]
+    #[ignore = "run in a process of its own by a_cached_lookup_never_starts_the_login_shell"]
+    fn locate_cached_in_a_process_of_its_own() {
+        let located = locate_without_probe("tervin-absent-agent");
+        println!("located={located:?}");
+        println!("resolved={}", login_path_is_resolved());
+    }
+
+    #[test]
+    fn a_cached_lookup_never_starts_the_login_shell() {
+        // A process of its own, because `$SHELL` and the cache are the process's: setting
+        // either here would reach every other test in this binary that resolves a name.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mark = dir.path().join("mark");
+        let shell = dir.path().join("marking-shell");
+        std::fs::write(
+            &shell,
+            format!(
+                "#!/bin/sh\necho ran > '{}'\nprintf '\\n{PATH_MARKER}/usr/bin\\n'\n",
+                mark.display()
+            ),
+        )
+        .expect("write shell");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod");
+        }
+
+        let exe = std::env::current_exe().expect("this test binary");
+        let out = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "binaries::tests::locate_cached_in_a_process_of_its_own",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("SHELL", &shell)
+            .env("PATH", bare_path())
+            .output()
+            .expect("the child should run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{stdout}");
+        // Without this the assertions below pass for a child that ran no test at all.
+        assert!(
+            stdout.contains("located="),
+            "the child ran nothing: {stdout}"
+        );
+
+        assert!(
+            !mark.exists(),
+            "a cached lookup started the login shell: {stdout}"
+        );
+        assert!(
+            stdout.contains("resolved=false"),
+            "a cached lookup filled the cache: {stdout}"
+        );
+        assert!(stdout.contains("Unproven"), "{stdout}");
+    }
+
+    #[test]
+    fn a_cached_lookup_does_not_wait_on_a_probe_in_flight_past_its_deadline() {
+        let cache = std::sync::Arc::new(Mutex::new(None));
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        // A probe in flight, as `login_search_path` holds the lock across one: three
+        // seconds, ten times the deadline, so a lookup that waited for it cannot pass.
+        let holder = std::thread::spawn({
+            let cache = cache.clone();
+            move || {
+                let _guard = cache.lock().expect("lock");
+                held_tx.send(()).expect("send");
+                let _ = release_rx.recv_timeout(Duration::from_secs(3));
+            }
+        });
+        held_rx.recv().expect("the lock is held");
+
+        let started = std::time::Instant::now();
+        let located = locate_without_probe_over("tervin-absent-agent", Some(&bare_path()), &cache);
+        let waited = started.elapsed();
+        let _ = release_tx.send(());
+        holder.join().expect("holder");
+
+        assert!(matches!(located, Located::Unproven { .. }), "{located:?}");
+        // One poll past the deadline is the design; the rest is a loaded machine's
+        // scheduling, which on 2026-09-03 ran at a load average of 70 here.
+        let slack = Duration::from_millis(500);
+        assert!(
+            waited < LOOKUP_DEADLINE + LOOKUP_POLL + slack,
+            "waited {waited:?} behind a probe in flight"
+        );
+    }
+
+    #[test]
+    fn a_child_that_prints_past_the_bound_is_stopped_while_it_is_still_printing() {
+        // `yes` never exits, so the only way to an answer before the deadline is a read
+        // that stopped at the bound: collecting to the end and checking afterwards would
+        // run the whole thirty seconds and come back timed out.
+        let Some(yes) = ["/usr/bin/yes", "/bin/yes"]
+            .into_iter()
+            .find(|p| Path::new(p).exists())
+        else {
+            return;
+        };
+        let limit = Duration::from_secs(30);
+        let started = std::time::Instant::now();
+        let answer = run_bounded(&mut std::process::Command::new(yes), limit, 64 * 1024);
+        assert_eq!(answer, Err(RunFailure::Overflow { limit: 64 * 1024 }));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "took {:?}: the read did not stop at the bound",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_child_within_the_bound_is_answered_with_its_status_and_output() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "printf 'within'; exit 3"]);
+        let (status, stdout) =
+            run_bounded(&mut command, Duration::from_secs(10), 6).expect("an answer");
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(stdout, b"within", "exactly the bound is within it");
+    }
+
+    /// Something else holding the pipe open says nothing about the child (#423). The holder
+    /// here is a grandchild. Another thread's child is one as well where macOS starts it
+    /// between a pipe being made and being marked close-on-exec.
+    #[test]
+    fn a_child_that_exited_is_answered_though_something_still_holds_its_pipe() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "sleep 30 & printf '20.11.0\n'; exit 1"]);
+        let (status, stdout) =
+            run_bounded(&mut command, Duration::from_secs(3), 1024).expect("it exited and printed");
+        assert_eq!(status.code(), Some(1));
+        assert_eq!(stdout, b"20.11.0\n");
+    }
+
+    /// What a pipe's holder prints is still under the bound (#423).
+    #[test]
+    fn a_holder_that_prints_past_the_bound_after_the_child_exits_is_still_an_overflow() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "(sleep 0.3; printf 'past the bound'; sleep 30) & exit 0",
+        ]);
+        let answer = run_bounded(&mut command, Duration::from_secs(5), 4);
+        assert_eq!(answer, Err(RunFailure::Overflow { limit: 4 }));
+    }
+
+    #[test]
+    fn a_child_that_outlives_the_deadline_is_killed_and_reported_as_timed_out() {
+        if !Path::new("/bin/sleep").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sleep");
+        command.arg("30");
+        let started = std::time::Instant::now();
+        let answer = run_bounded(&mut command, Duration::from_millis(200), 1024);
+        assert_eq!(answer, Err(RunFailure::TimedOut));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "took {:?}: the child was waited for rather than killed",
+            started.elapsed()
+        );
+    }
+
     /// The budget is the whole difference between finding a user's agents and telling
     /// them they have none, so it is asserted rather than left to a comment. Ten
     /// seconds is not a measurement of any one shell; it is the floor a heavy
@@ -986,5 +1813,375 @@ mod tests {
             LOGIN_PATH_TIMEOUT >= Duration::from_secs(10),
             "a budget this tight is how a working install reads as a missing one"
         );
+    }
+
+    /// A cache of its own, so the answer does not depend on which other test in this
+    /// binary reached the process's `LOGIN_PATH` first.
+    type Cache = Mutex<Option<Result<OsString, String>>>;
+
+    #[test]
+    fn locate_cached_never_starts_a_shell_and_says_none_before_the_first_answer() {
+        static EMPTY: Cache = Mutex::new(None);
+        let resolved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = resolved.clone();
+        let answer = locate_cached_in(
+            &EMPTY,
+            "sh",
+            std::time::Instant::now() + Duration::from_secs(1),
+            move |binary, inherited, login| {
+                seen.store(true, std::sync::atomic::Ordering::SeqCst);
+                locate_with(binary, inherited, login)
+            },
+        );
+        // `None` is "Tervin has not read your login shell's PATH yet": not an absence,
+        // and not a reason to go and read it. The cache is untouched, so nothing ran.
+        assert_eq!(answer, None);
+        assert!(!resolved.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(EMPTY.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn locate_cached_uses_a_cached_failure_and_reports_unproven() {
+        static FAILED: Cache = Mutex::new(None);
+        *FAILED.lock().unwrap() = Some(Err("`/bin/zsh` did not answer within 10s".into()));
+        let answer = locate_cached_in(
+            &FAILED,
+            "tervin-009-no-such-binary",
+            std::time::Instant::now() + Duration::from_secs(5),
+            locate_with,
+        );
+        assert_eq!(
+            answer,
+            Some(Located::Unproven {
+                reason: "`/bin/zsh` did not answer within 10s".into()
+            })
+        );
+        // And a cached success is used too.
+        static ANSWERED: Cache = Mutex::new(None);
+        *ANSWERED.lock().unwrap() = Some(Ok(bare_path()));
+        let answer = locate_cached_in(
+            &ANSWERED,
+            "tervin-009-no-such-binary",
+            std::time::Instant::now() + Duration::from_secs(5),
+            locate_with,
+        );
+        assert_eq!(answer, Some(Located::NotInstalled));
+    }
+
+    // ------------------------------------------------ one variable, read through the login shell
+
+    /// What a `login_env_var` answer says, for an assertion. Test-only: `LoginVar` derives no
+    /// `Debug`, because `Set` holds a key.
+    fn said(answer: &Result<LoginVar, String>) -> String {
+        match answer {
+            Ok(LoginVar::Unset) => "unset".into(),
+            Ok(LoginVar::Set(value)) => format!("set:{value}"),
+            Ok(LoginVar::Unusable(why)) => format!("unusable:{why}"),
+            Err(reason) => format!("err:{reason}"),
+        }
+    }
+
+    /// The POSIX shells macOS ships, each with the login file it reads under `-lic`.
+    const POSIX_SHELLS: [(&str, &str); 3] = [
+        ("/bin/sh", ".profile"),
+        ("/bin/zsh", ".zshrc"),
+        ("/bin/bash", ".bash_profile"),
+    ];
+
+    /// A shell installed at one of the usual places, or `None` after saying it is absent.
+    fn installed(name: &str) -> Option<&'static str> {
+        let found = match name {
+            "fish" => [
+                "/opt/homebrew/bin/fish",
+                "/usr/local/bin/fish",
+                "/usr/bin/fish",
+            ],
+            _ => ["/opt/homebrew/bin/nu", "/usr/local/bin/nu", "/usr/bin/nu"],
+        }
+        .into_iter()
+        .find(|p| Path::new(p).exists());
+        if found.is_none() {
+            eprintln!("skipped for {name}: it is not installed on this machine");
+        }
+        found
+    }
+
+    /// A temporary `HOME` whose login file for `shell` holds `lines`.
+    fn home_for(shell: &str, lines: &str) -> tempfile::TempDir {
+        let home = tempfile::tempdir().expect("temp dir");
+        let file = match Path::new(shell).file_name().and_then(|n| n.to_str()) {
+            Some("fish") => home.path().join(".config/fish/config.fish"),
+            Some("nu") => home
+                .path()
+                .join("Library/Application Support/nushell/config.nu"),
+            Some("zsh") => home.path().join(".zshrc"),
+            Some("bash") => home.path().join(".bash_profile"),
+            _ => home.path().join(".profile"),
+        };
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, lines).unwrap();
+        if Path::new(shell).file_name().and_then(|n| n.to_str()) == Some("nu") {
+            let linux = home.path().join(".config/nushell/config.nu");
+            std::fs::create_dir_all(linux.parent().unwrap()).unwrap();
+            std::fs::write(linux, lines).unwrap();
+        }
+        home
+    }
+
+    fn read(shell: &str, home: &tempfile::TempDir, name: &str) -> Result<LoginVar, String> {
+        login_env_var_from(shell, Some(home.path()), name)
+    }
+
+    #[test]
+    fn a_variable_exported_in_the_login_profile_is_read_through_the_login_shell() {
+        for (shell, _) in POSIX_SHELLS {
+            let home = home_for(shell, "export TERVIN_009_READ='value-from-login'\n");
+            assert_eq!(
+                said(&read(shell, &home, "TERVIN_009_READ")),
+                "set:value-from-login",
+                "{shell}"
+            );
+        }
+        if let Some(fish) = installed("fish") {
+            let home = home_for(fish, "set -gx TERVIN_009_READ value-from-login\n");
+            assert_eq!(
+                said(&read(fish, &home, "TERVIN_009_READ")),
+                "set:value-from-login"
+            );
+        }
+        if let Some(nu) = installed("nu") {
+            let home = home_for(nu, "$env.TERVIN_009_READ = \"value-from-login\"\n");
+            assert_eq!(
+                said(&read(nu, &home, "TERVIN_009_READ")),
+                "set:value-from-login"
+            );
+        }
+    }
+
+    #[test]
+    fn a_variable_the_login_shell_does_not_have_is_unset_and_that_is_an_observation() {
+        let mut shells: Vec<&str> = POSIX_SHELLS.iter().map(|(s, _)| *s).collect();
+        shells.extend(installed("fish"));
+        shells.extend(installed("nu"));
+        for shell in shells {
+            let home = home_for(shell, "\n");
+            assert_eq!(
+                said(&read(shell, &home, "TERVIN_009_NEVER_SET")),
+                "unset",
+                "{shell}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_login_shell_that_does_not_answer_could_not_be_checked_and_is_not_unset() {
+        // The login file ends the shell before the probe runs: no record, so no answer.
+        let mut shells: Vec<&str> = POSIX_SHELLS.iter().map(|(s, _)| *s).collect();
+        shells.extend(installed("fish"));
+        for shell in shells {
+            let home = home_for(shell, "exit 0\n");
+            let answer = read(shell, &home, "TERVIN_009_NEVER_SET");
+            assert!(answer.is_err(), "{shell}: {}", said(&answer));
+        }
+        let missing = login_env_var_from("/nonexistent/tervin-009-shell", None, "HOME");
+        assert!(missing.is_err());
+    }
+
+    #[test]
+    fn rc_file_chatter_around_the_marker_is_not_mistaken_for_the_value() {
+        for (shell, _) in POSIX_SHELLS {
+            let home = home_for(
+                shell,
+                "printf 'a banner with no newline'\n\
+                 echo ':set:forged-value:'\n\
+                 export TERVIN_009_CHATTER='real-value'\n\
+                 echo 'set:forged-again'\n",
+            );
+            assert_eq!(
+                said(&read(shell, &home, "TERVIN_009_CHATTER")),
+                "set:real-value",
+                "{shell}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_that_is_not_an_identifier_is_refused_before_any_shell_runs() {
+        let home = tempfile::tempdir().unwrap();
+        let ran = home.path().join("ran");
+        std::fs::write(
+            home.path().join(".profile"),
+            format!("touch '{}'\n", ran.display()),
+        )
+        .unwrap();
+        for name in ["A;B", "$(x)", "A\nB", "", "1ABC", "A B"] {
+            let answer = login_env_var_from("/bin/sh", Some(home.path()), name);
+            assert!(answer.is_err(), "{name:?}: {}", said(&answer));
+        }
+        assert!(
+            !ran.exists(),
+            "a shell ran for a name that is not an identifier"
+        );
+    }
+
+    #[test]
+    fn the_login_shell_is_handed_the_name_and_never_a_value() {
+        // A stand-in for `$SHELL` that writes the arguments it was given, then becomes /bin/sh.
+        let home = home_for("/bin/sh", "export TERVIN_009_ARGV='the-value-SENTINEL'\n");
+        let argv = home.path().join("argv");
+        let shell = home.path().join("logging-sh");
+        std::fs::write(
+            &shell,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexec /bin/sh \"$@\"\n",
+                argv.display()
+            ),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let answer = read(shell.to_str().unwrap(), &home, "TERVIN_009_ARGV");
+        assert_eq!(said(&answer), "set:the-value-SENTINEL");
+        let handed = std::fs::read_to_string(&argv).unwrap();
+        assert!(handed.contains("TERVIN_009_ARGV"), "{handed}");
+        assert!(!handed.contains("SENTINEL"), "{handed}");
+    }
+
+    #[test]
+    fn a_variable_set_to_the_empty_string_is_set_and_unusable_and_not_unset() {
+        for (shell, _) in POSIX_SHELLS {
+            let home = home_for(shell, "export TERVIN_009_EMPTY=''\n");
+            assert_eq!(
+                said(&read(shell, &home, "TERVIN_009_EMPTY")),
+                "unusable:is set to an empty value",
+                "{shell}"
+            );
+        }
+        if let Some(fish) = installed("fish") {
+            let home = home_for(fish, "set -gx TERVIN_009_EMPTY ''\n");
+            assert_eq!(
+                said(&read(fish, &home, "TERVIN_009_EMPTY")),
+                "unusable:is set to an empty value"
+            );
+        }
+    }
+
+    #[test]
+    fn a_value_holding_a_newline_or_a_carriage_return_is_unusable_and_never_shortened() {
+        for (shell, _) in POSIX_SHELLS {
+            for printed in ["abc\\nDEF", "abc\\rDEF"] {
+                let home = home_for(
+                    shell,
+                    &format!("export TERVIN_009_LINES=\"$(printf '{printed}')\"\n"),
+                );
+                let answer = said(&read(shell, &home, "TERVIN_009_LINES"));
+                assert_eq!(
+                    answer, "unusable:holds more than one line",
+                    "{shell} {printed}"
+                );
+                assert!(!answer.contains("abc") && !answer.contains("DEF"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_multiline_value_in_fish_is_read_whole_and_unusable() {
+        let Some(fish) = installed("fish") else {
+            return;
+        };
+        let home = home_for(fish, "set -gx TERVIN_009_LINES abc\\nDEF\n");
+        let answer = said(&read(fish, &home, "TERVIN_009_LINES"));
+        assert_eq!(answer, "unusable:holds more than one line");
+        assert!(!answer.contains("abc") && !answer.contains("DEF"));
+    }
+
+    #[test]
+    fn a_logout_file_printing_a_forged_record_after_the_probe_does_not_win() {
+        // zsh reads `.zlogout` when a login shell exits, which is after the probe printed.
+        let home = home_for("/bin/zsh", "export TERVIN_009_LOGOUT='real-key'\n");
+        std::fs::write(
+            home.path().join(".zlogout"),
+            "printf '\\n%s:set:%s:%s\\n' __tervin_path__ forged-key __tervin_path__\n\
+             printf '\\n__tervin_var__:set:forged-key:__tervin_var__\\n'\n",
+        )
+        .unwrap();
+        assert_eq!(
+            said(&read("/bin/zsh", &home, "TERVIN_009_LOGOUT")),
+            "set:real-key"
+        );
+    }
+
+    #[test]
+    fn output_that_repeats_the_marker_could_not_be_read() {
+        // An rc file that echoes the command it was given, which carries the marker.
+        let home = home_for("/bin/zsh", "print -r -- \"$ZSH_EXECUTION_STRING\"\n");
+        let answer = read("/bin/zsh", &home, "TERVIN_009_ECHO");
+        assert!(
+            matches!(&answer, Err(reason) if reason.contains("repeated the probe's marker")),
+            "{}",
+            said(&answer)
+        );
+    }
+
+    #[test]
+    fn the_login_files_run_on_every_read_and_that_is_observable() {
+        let home = tempfile::tempdir().unwrap();
+        let ran = home.path().join("ran");
+        std::fs::write(
+            home.path().join(".profile"),
+            format!("touch '{}'\n", ran.display()),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let _ = std::fs::remove_file(&ran);
+            let answer = login_env_var_from("/bin/sh", Some(home.path()), "TERVIN_009_NEVER_SET");
+            assert_eq!(said(&answer), "unset");
+            assert!(ran.exists(), "the login file did not run on this read");
+        }
+    }
+
+    #[test]
+    fn a_shell_that_prints_without_end_could_not_be_checked_and_is_stopped() {
+        let home = home_for("/bin/sh", "yes 'endless output from a login file'\n");
+        let started = std::time::Instant::now();
+        let answer = read("/bin/sh", &home, "TERVIN_009_NEVER_SET");
+        assert!(
+            matches!(&answer, Err(reason) if reason.contains("printed more than 64 KiB")),
+            "{}",
+            said(&answer)
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_grandchild_holding_the_pipe_does_not_extend_the_deadline() {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "sleep 30 & echo answered"]);
+        let started = std::time::Instant::now();
+        let answer = run_briefly_bounded(&mut command, started + Duration::from_secs(1), 1024);
+        let took = started.elapsed();
+        assert!(took < Duration::from_millis(1500), "{took:?}");
+        let (status, stdout) = answer.expect("the child exited and printed");
+        assert!(status.success());
+        assert_eq!(String::from_utf8_lossy(&stdout).trim(), "answered");
+    }
+
+    #[test]
+    fn a_runner_whose_deadline_has_passed_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("started");
+        let mut command = std::process::Command::new("/usr/bin/touch");
+        command.arg(&marker);
+        let past = std::time::Instant::now() - Duration::from_millis(1);
+        let answer = run_briefly_bounded(&mut command, past, 1024);
+        assert_eq!(answer.err().as_deref(), Some(COULD_NOT_CHECK_IN_TIME));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!marker.exists(), "a command started after its deadline");
     }
 }

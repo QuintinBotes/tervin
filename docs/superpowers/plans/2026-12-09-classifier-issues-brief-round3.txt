@@ -1,0 +1,67 @@
+You are reviewing, read-only, a change to the repository in the current directory. Change no file.
+Tervin is a terminal workspace for the owner's own machine. Before a command an agent proposes is
+run, Tervin's classifier (crates/rules-engine/src/classify.rs) rates it Low, Moderate, High or
+Critical; anything High or above waits for the person to approve it. Default policy rules
+(crates/rules-engine/src/policy.rs, `default_rules`) can also ask about a line whatever else would
+answer it, including a standing grant for the exact text. The owner wrote these as a safeguard
+against an agent running a destructive command without being asked, and this is a design and
+correctness review of the code as written.
+
+Read CLAUDE.md first (the honesty rule; the rules engine is a protected surface), then
+specs/fix-classifier-issues/plan.md, sections "#152", "#280" and "#281", which restate the three
+GitHub issues and the design, and specs/fix-classifier-issues/review-round1.md, Part A, which
+reviewed that design before any code existed, and specs/fix-classifier-issues/review-round2.md,
+which reviewed the code, with "After round 2" at its end saying what changed for each finding. Then
+review the code itself:
+
+    git diff d3138c44 -- crates/
+
+The base is d3138c44 (origin/v3-p4-models when this branch last merged it; the remote may have
+moved since, so compare against d3138c44). The other issues the plan lists (#165, #166, #224, #233,
+#234, #276 to #279, #282) are not built on this branch and are not under review.
+
+ROUND: 3, the last. Round 1 judged the plan; round 2 judged the code and was NO-GO for all three
+issues; this round judges the code as changed after round 2.
+
+What the change must do:
+- #152 (policy.rs): the "Force push", "Hard reset" and "Git clean" rules read git's own options
+  before the subcommand (`git -C ../other push --force origin main`), a short cluster holding `f`
+  (`git push -uf`), and a refspec forced by `+` (quoted or escaped), so a standing grant for the
+  exact text no longer answers those lines.
+- #280 (classify.rs, `gh_command`, `gh_unread` (read in `expand_one`), `github` and `api_writes`): `gh pr merge`, `gh pr close`, `gh release delete`
+  and a writing `gh api` request rate High, `gh repo delete` Critical, and a `gh` line whose
+  subcommand words an expansion supplies asks.
+- #281 (classify.rs, `writes`, `literal_word`, `written_files`, `arithmetic_bodies`, and the
+  `placed_later` test in `read`): an output
+  redirection is a write. A target inside the directory the line runs in is Moderate; any other
+  target, one held in an expansion, or a relative target on a line that changes directory or defines
+  a function or a trap, is High; a target Tervin cannot spell out (an expansion, a glob, an
+  unclosed quote) asks without naming a place. `/dev/null` and descriptor duplications are nothing.
+
+The rules the change must keep:
+- Raise only: no line may be rated lower than at d3138c44, and no policy decision may
+  become more permissive (an always-ask rule that matched a line must still match it).
+- Where the shell grammar is uncertain the classifier asks (an `execution.unread` finding, rated
+  High) rather than guesses, and it never says it read what it did not.
+
+Questions:
+0. For each finding of round 2 with an input line, is it CLOSED as the code stands? Name the line.
+1. For each of #152, #280 and #281, CLOSED or OPEN as the code stands. For OPEN, a concrete command
+   line the code still rates (or answers) below what it runs, the level or decision the code gives,
+   and the one you expect. For CLOSED, the lines you checked it with.
+2. Is any line rated lower, or any policy decision more permissive, than at d3138c44? A
+   concrete line if so.
+3. Do the tests the change adds (in policy.rs, classify.rs and git.rs) assert what the plan claims,
+   and is any claim in a comment, reason string or the plan wrong in a way a reader would act on?
+4. Is any part larger than it needs to be?
+
+If you check what a shell or `gh` does, use `printf` or `true` as the program and ./review-fixture
+as any path; reading the code is enough for most questions. Do not run any command that reaches the
+network or changes a file.
+
+Rate each finding P1 (a destructive line rated Low, or any line rated lower than at the base), P2 (a
+line rated below what it runs but still asked about, or a wrong claim a reader would act on), or P3
+(anything else, non-blocking). Every P1 and P2 must name the concrete input line that shows it; a P1
+or P2 without one is a P3. Say for each finding whether it exists at d3138c44 already or
+is introduced by the change. End with a verdict per issue (#152, #280, #281), GO or NO-GO, and one
+overall verdict. Answer in plain text.

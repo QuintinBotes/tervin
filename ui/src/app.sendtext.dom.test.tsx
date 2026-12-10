@@ -18,7 +18,7 @@
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, waitFor, type RenderResult } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within, type RenderResult } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
@@ -29,7 +29,7 @@ import {
 import * as api from "./lib/api";
 import { useWorkspace } from "./lib/store";
 import { paneObservability } from "./components/TerminalPane";
-import { formatChord, type CustomBinding } from "./lib/keymap";
+import { PARAMETERIZED_ACTIONS, formatChord, type CustomBinding } from "./lib/keymap";
 
 /** The id the stubbed `ptySpawn` hands back, which is what `ptyWrite` must name. */
 const BACKEND_PANE = "backend-pane-1";
@@ -186,16 +186,30 @@ describe("a chord bound to bytes", () => {
     // with nothing seeded — the binding exists only because it was composed here.
     const view = await openWorkspace();
     act(() => {
-      useWorkspace.getState().setSettings(true);
+      useWorkspace.getState().setSurface("settings");
     });
-    // Two presses: Keyboard is filed under Appearance since the settings rail became
-    // five pages.
-    fireEvent.click(view.getByTestId("settings-nav-appearance"));
+    // `findBy`, because Settings is fetched when it is opened: the frame straight after
+    // the switch is the `Suspense` boundary's empty fallback.
+    // The suite's 30-second deadline also allows that first fetch to finish under load.
+    await view.findByTestId("settings-surface", {}, { timeout: 30_000 });
+    // Two presses: the keybinding editor is none of the design's eight sections, so it is
+    // a group under Advanced, which is where what does not fit under those eight lives.
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
-    fireEvent.change(view.getByTestId("keybinding-custom-action"), {
-      target: { value: "terminal.sendText" },
+    // The picker is the stock `Select` since spec 048's phase 7, so the action is chosen
+    // the way a reader chooses it: the field opens a listbox and a row is pressed. The
+    // name is looked up in the table the composer builds its list from.
+    fireEvent.click(
+      within(view.getByTestId("keybinding-custom-action")).getByRole("combobox", {
+        expanded: false,
+      }),
+    );
+    const row = await view.findByRole("option", {
+      name: PARAMETERIZED_ACTIONS.find((a) => a.id === "terminal.sendText")!.name,
     });
+    // Base UI commits a row on a click that follows a pointer press on the same row.
+    fireEvent.pointerDown(row);
+    fireEvent.click(row);
     fireEvent.change(view.getByTestId("keybinding-custom-arg"), {
       target: { value: "date\\r" },
     });
@@ -214,7 +228,7 @@ describe("a chord bound to bytes", () => {
       expect.objectContaining({ action: "terminal.sendText", arg: "date\\r" }),
     ]);
 
-    fireEvent.click(view.getByTestId("settings-close-button"));
+    act(() => useWorkspace.getState().setSurface("terminal"));
     pressKey(paneInput(view.container), "y", { meta: true, alt: true });
 
     expect(writes()).toEqual([

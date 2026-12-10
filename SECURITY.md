@@ -1,14 +1,14 @@
 # Security
 
-> **Tervin v2.2.0 is released, and nothing here has been used in anger.** This threat model
-> has been tested against the suite and against nothing else. Three specifics:
+> **Tervin v2.2.0 was the last published release, and nothing here has been used in anger.**
+> The repository is private and built from source, this tree builds v2.2.0, and the `curl`
+> installer, Homebrew and the `.dmg` were removed on 2026-09-01. This threat model has been
+> tested against the suite and against nothing else. Three specifics:
 >
-> - **Every release build so far is unsigned and unnotarised**, so **the checksum is the only
-> thing vouching for a binary**: verifying against `SHA256SUMS.txt` is the actual security
-> boundary. The installer script verifies it and refuses to install without it; a manual
-> download is on you. The release workflow gained a signing path on 2026-08-27 and it stays
-> inert until the secrets exist, which they do not. See
-> [Why unsigned](#why-unsigned-was-a-decision-and-what-changed).
+> - **Every build so far is unsigned and unnotarised**, so nothing but the checkout it was
+> built from vouches for a binary. The release workflow that gained a signing path on
+> 2026-08-27 went with the release pipeline on 2026-09-01, and the secrets it waited on never
+> existed. See [Why unsigned](#why-unsigned-was-a-decision-and-what-changed).
 > - **Two Dependabot alerts are open and neither reaches a shipped macOS build.** Checked on
 > 2026-08-31 rather than assumed. `extract-zip`, high, unvalidated symlink path traversal,
 > arrives only through `@wdio/*`, which are `devDependencies` for the end-to-end harness, so
@@ -84,20 +84,32 @@ does not get it back: the entry is removed from the set the UI reads, the remova
 diagnostic rather than made silently, and a stale window still asking for it by id is refused at
 the wire (`a_bypass_mode_the_agent_advertises_is_never_offered_and_never_set`).
 
-**An approval can be answered from a notification banner, and it is the same gate.** Approve and
-Deny on the macOS banner run `commands::resolve_request`, the body of the call the in-app sheet
-makes, so there is one Rules classification, one audit row and one reading of `enforceable`.
-`crates/tervin-app/tests/approval_decision_path.rs` holds three properties: the banner approves
-**only for that one execution**, having no room to describe a standing grant; **dismissing a
-banner decides nothing**, and neither does an unrecognised action identifier; and a request Tervin
-could only observe is posted as "Action observed" with "Acknowledge" rather than "Approve". The
-Approve button carries macOS's `AuthenticationRequired`, so it is not offered on a locked screen.
+**A notification banner and the menu bar extra can deny a request, and neither approves one.**
+Deny on either runs `commands::resolve_request`, the body of the call the in-app sheet makes, so
+there is one Rules classification, one audit row and one reading of `enforceable`. Neither offers
+Approve (#260): each shows one line of the action, Notification Center can hide a banner's whole
+body, and a tool request's action is itself a summary, so an approval is given in the window. An
+Approve pressed on a banner an earlier build posted is refused before `resolve_request`.
+`crates/tervin-app/tests/approval_decision_path.rs` holds that, and that **dismissing a banner
+decides nothing**, and neither does an unrecognised action identifier.
+
+**A program in a pane can raise a macOS banner only if you turned that on, and it cannot pass for
+Tervin's.** OSC 9, 99 and 777 always reach the notice rail, prefixed "A program in a pane:". With
+the switch on (Settings › Notifications, off by default and off for a profile stored before it
+existed), `macos::notify::program` may also post a banner, decided in Rust with no command the
+webview can call. The title is always "A program in Tervin asked to notify you"; the program's
+title and body go in the body under a line Tervin wrote, with control characters, bidi overrides and
+isolates, and line separators removed and each field cut to 80 characters; the banner has no
+category, so no buttons, so a program can never draw an Approve; and one pane raises at most one
+every 10 seconds. A click focuses the pane, through the emitted event `pane://focus-request`. The
+banner does not name the tab or the SSH profile, because the host is not told either.
+`crates/tervin-app/tests/notification_policy.rs` holds the rule and the text; nobody has watched one
+arrive from the built app.
 
 **Touch ID can stand in front of a High or Critical approval, and it is off until asked for.**
 With `security.touch_id_high_risk` set (Settings › About › macOS), Tervin asks `LAContext` for a
 biometric confirmation before putting such a decision through. The check is inside
-`commands::resolve_request` rather than in the sheet, so the banner and the menu bar extra are not
-ways around it. Four properties are deliberate: it is **off by default**, because a biometric
+`commands::resolve_request` rather than in the sheet, so no other caller is a way around it. Four properties are deliberate: it is **off by default**, because a biometric
 prompt nobody asked for is hostile; **denying is never gated**, since requiring a fingerprint to
 refuse would make the safe answer the one that can fail; **a prompt that is not confirmed decides
 nothing**, writing no audit row and leaving the request pending; and **a machine that cannot ask
@@ -124,24 +136,35 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Seven, as of this writing, and the test above fails when an eighth appears.
+Thirteen, as of this writing, and the test above fails when a fourteenth appears. Nine reach
+something. One starts a program on this machine that is not asked to reach anything, and the last
+three rows are files that hold one of git's network verbs as a word to recognise, listed because the
+scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
 | `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint you configured. Every address Tervin probes unasked is `127.0.0.1`, so on an unmodified install this leaves nothing; a remote address is one you typed. The list is not counted here because it grows: `known_local_endpoints` in that file is where it is written down. | On `POST /v1/chat/completions`, your prompt and the text of your attachments. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. A probed port may be held by something that is not a model server (on a stock Mac, AirPlay answers `:5000`), and such a program receives that one bodiless `GET` and nothing further. |
+| `agent-runtime/src/models.rs` | One of three hosts named in the provider table, `api.anthropic.com`, `api.openai.com` and `generativelanguage.googleapis.com`, on its model-list route, when you press Test on that provider's row under Settings, Model providers. The button names the host and the variable before anything is sent; nothing is sent at startup, at discovery or when the panel opens. The client follows no redirect and uses no proxy, so the connection goes to the host the button named. | One header holding the value of the variable the button named (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), read from Tervin's environment or, where that lacks it, your login shell, for that one request. No body and no query. The value is not written to a file, logged, sent to the window or kept between presses. |
 | `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
-| `tervin-app/src/update.rs` | GitHub's releases API, `api.github.com`, when you press Check now in Settings → About, and only once you have turned the check on there. The switch ships off and the stored consent is read before any connection opens. This is the one destination Tervin chose rather than you, which is why it is the one behind a consent. A redirect is followed only while it stays on the same host and scheme. | A bare `GET` for this repository's latest release, with no body. The one header beyond the defaults is a User-Agent naming Tervin and its version, which GitHub requires of any API caller. Nothing is ever downloaded for you: an unsigned app replacing itself is a security decision nobody has made. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
+| `tervin-app/src/proofmesh.rs` | Nowhere. Your own `proofmesh`, if you have installed it, started as a local stdio child when something in Tervin asks it about a project. It opens no connection, by its documentation, and reads the code graph it built when you indexed that project. Tervin calls five of its read tools and refuses every other before anything is sent (`a_tool_off_the_allowlist_is_refused_before_anything_is_started`). | Over a pipe: paths, lines and symbol names in that project. Its environment is cleared down to `PATH` and `PROOFMESH_DATA_DIR` (`the_child_is_given_a_path_and_the_data_directory_and_nothing_else`). |
+| `tervin-app/src/pull_request.rs` | github.com, through your own `gh` and the sign-in it already has, about the one repository your `origin` names. It reads when you choose a Task in Review whose `origin` is on github.com, when the window regains focus with one chosen, on Refresh, and when you tick a failed check. Create and Merge each run once, on their own press, after Tervin Rules has read the command. Nothing at startup, nothing on a timer, and Create and Merge are reached only from the window (`tervins_own_create_and_merge_are_reached_only_from_the_window`). That is about these two buttons: a `gh` run in a shell, yours or an agent's, is a command Tervin Rules decides. | On a read: the repository's name, the Task's branch name, and a pull request or job number. On Create: the title, body, base and branch on screen when you pressed, and nothing else (`the_recording_gh_sees_no_argument_and_no_stdin_the_draft_did_not_hold`). On Merge: the number, and the commit you approved, which GitHub is told to refuse any other than. `gh` adds the token you signed in with, which Tervin never reads; a `GH_TOKEN` or `GITHUB_TOKEN` in Tervin's own environment is kept from it. Tervin pushes nothing. `gh`'s usage reports and update check are switched off. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
+| `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
+| `rules-engine/src/classify.rs` | Nowhere. The classifier reads a command somebody else is about to run and matches `fetch` and `push` in it (`gem push`, `docker push`, the `fetch` downloader) to rate the risk; git's own verbs are the next row's since spec 054. It spawns nothing. | Nothing. |
+| `rules-engine/src/git.rs` | Nowhere. The reader of git commands reads a command somebody else is about to run against git's own option tables, which name `clone`, `fetch`, `ls-remote`, `pull` and `push` as subcommands, to rate the risk. It spawns nothing. | Nothing. |
+| `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
 Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own
 connection to its own provider. No test here can speak for what it sends; what Tervin controls is
 that it is handed your prompt and your attachments and nothing else. And **the destination is
 subject to your proxy settings**, since reqwest consults `ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY`
-and, on macOS, the system network configuration, exactly as `curl` does.
+and, on macOS, the system network configuration, exactly as `curl` does, except the provider test
+in `agent-runtime/src/models.rs`, which uses no proxy: its button names one destination, and a
+network that requires a proxy for it answers "could not establish" with the error's kind.
 
 The scan finds the shapes it names. A call assembled at runtime, or an outbound path spelled in a
 way nobody listed, is invisible to it: it is a tripwire on the plausible edit rather than a proof
@@ -153,8 +176,8 @@ name is on the command line every saved connection previews, the value is the li
 nothing of yours is read to produce it. It exists because `TERM_PROGRAM` does not cross an `ssh`
 hop, so a hook you installed there has no other way to know it is inside Tervin, and a host that
 does not accept `LC_*` learns nothing, loads nothing, and the pane then says Blocks are not
-forming. It goes to every host rather than only the ones you installed through Tervin, because a
-hook you put there by hand has no record here and would otherwise sit loaded and inert. Nothing
+forming. It goes to every host rather than only the ones a hook is on, because nothing here knows
+which hosts have one and a hook you put there by hand would otherwise sit loaded and inert. Nothing
 else in a pane's environment is ever forwarded, and `docker exec`, `kubectl exec` and a hand-typed
 `ssh` are given nothing at all.
 
@@ -163,11 +186,30 @@ your data directory. Raw payloads are stored unredacted so an audit is faithful 
 runtime said; redaction happens at export, and an export states that it redacted rather than
 implying the original was clean.
 
+**A pane's recent output is stored unencrypted on this Mac.** While *Reopen last session* is on
+in Settings, which is the default, Tervin saves each pane's newest output, up to 2,000 lines and 256
+KiB, to `workspace.sqlite3` in your data directory: **every 30 seconds for a pane that printed
+anything since the last save of that kind**, and whenever the tabs, the splits or a pane's directory
+change and when the window hides or closes. Whatever a command printed is in it, a token included.
+The one screen it leaves out is a pane's at a password prompt, as the passage on passwords below
+says. There is no key, in the Keychain or anywhere else: any process running as you, and any copy or
+backup of that file, can read it. A pane's copy is replaced by its next save, the
+copy it was restored from stays until the next launch, and a later save deletes both once the pane
+is gone. At launch Tervin tries to delete copies older than your history retention, and restores none that
+old whether or not it could; switching the setting off deletes them all, after any copy already
+being written, and says whether that worked, and while it stays off every save tries again. Each of
+those deletes rows: the bytes can stay in the file and in its write-ahead log until
+SQLite reuses the space.
+
 **Secrets are named, never read.** Tervin identifies credential files to *refuse* them. Under
 ACP, `fs/read_text_file` and `fs/write_text_file` are confined to the session's project root,
-enforced after symlink resolution, and files matching credential shapes (`.env*`, `id_rsa`,
-`id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
+enforced after symlink resolution (and on macOS no file is opened through a link put in the path after that), a regular file that has a second name (a hard link) when Tervin
+looks is refused because that name may be outside it, and files matching credential shapes
+(`.env*`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
 refused even inside the root. If such a file is genuinely needed, the user attaches it explicitly.
+A session launched in a container is offered neither, and one it asks for anyway is refused
+before Tervin Rules with the reason: Tervin opens host paths, and a file in the mounted checkout
+swapped for a link while an approval is pending would send the write outside the mounts.
 **An error message never contains a credential**: only the *presence* of a credential variable is
 reported, and only a config directory's path. There is a test for this.
 
@@ -246,7 +288,9 @@ ended, because none was observed. `no_pane_looks_live_after_its_supervisor_goes`
 **Agent-hosted commands.** Under ACP, `terminal/create` runs commands on the agent's behalf,
 spawned directly rather than through a shell, since `sh -c` would reintroduce the word splitting
 and globbing the classifier just reasoned about. Every one goes through Tervin Rules first, and a
-session ending kills anything it started.
+session ending kills anything it started. A session launched in a container is offered no
+terminal, and one it asks for anyway is refused with the reason: Tervin would start it on the
+host, outside the container and its mounts.
 
 **No listening network port in any build you can download.** The gate uses a Unix socket
 specifically to avoid opening one. There is exactly one way to get a Tervin that listens and you
@@ -256,10 +300,9 @@ app that can click, type, read the DOM and evaluate script in the webview, bound
 no different. It exists only behind the `e2e` Cargo feature, not in `default` and not enabled by
 `tauri dev` or `tauri build`; three tests in
 `crates/tervin-app/tests/e2e_feature_off_by_default.rs` hold that line, two asking `cargo tree`
-what a build resolves to and one reading the manifest so the failure names the edit, and the
-release workflow re-checks it before building either bundle. All of those read the source;
-**nothing yet inspects a published `.app` and confirms the plugin is not in it**, which is the
-stronger claim and is not being made here.
+what a build resolves to and one reading the manifest so the failure names the edit. All of
+those read the source; **nothing yet inspects a published `.app` and confirms the plugin is not
+in it**, which is the stronger claim and is not being made here.
 
 **The desktop lane runs in CI, and that is observed rather than hoped.** On 2026-08-24 the first run
 opened a window on `macos-14` and executed 49 scenarios, including the permission gate against the
@@ -290,21 +333,50 @@ anything.
 writing only inside its own directory. **It never modifies a file you own**, asserted by test. Set
 `TERVIN_SHELL_INTEGRATION=0` to disable, or turn injection off in Settings.
 
-**Installing that hook on the machine at the other end of a pane.** When a pane running
-`ssh build-server` or `docker exec -it api bash` prints bytes with no prompt marks, Tervin offers
-to install its hook over there, arranged around one rule: **the script is shown in full before
-anything is sent, and Tervin never connects to run it.** `remote_integration_plan` is a
-synchronous command that reads no file and contacts no host, which is what lets the sheet print
-the whole install before any of it is agreed to, and the button sends that same string rather than
-a second rendering (`the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown`). It goes
-over the connection you already opened, in the pane you are looking at, and Tervin opens no second
-connection and asks for no password. On the far side it writes one fenced region in one startup
-file, taking a copy first, and the uninstall names only that region. Nothing of this machine
-travels with it (`no_generated_script_carries_a_path_from_this_machine`).
+**A Block's exit status is the shell's report, read from the pane's own output.** The hooks write
+each prompt mark and each finished command's status as OSC 133 sequences into the same stream the
+command writes to, and that stream is the only place Tervin learns that a command ended and how.
+So any program running in the pane, or any file a command prints, can write the same bytes, and
+Tervin will close a Block with whatever status they name. Tervin has no second source to check a
+status against, and nothing in it claims one. Two routes needed no program at all, and both are
+closed for the zsh, bash, fish and PowerShell hooks (issue #161; spec 037 User Story 8). The hooks
+wrote the working directory into OSC 7 as it was, so `cd` into a directory whose name holds a BEL
+followed by a prompt mark, a name a repository can commit, wrote that mark; they now percent-encode
+every byte of the directory outside `A-Za-z0-9/._~-`. And the host they wrote, `$HOST` in zsh and
+`$HOSTNAME` in bash, is an ordinary variable a script can set to the same bytes; a host is now
+written only when every byte is in `A-Za-z0-9._-`, and as `localhost` otherwise. zsh 5.9 and bash
+3.2.57 were observed doing this on a real PTY
+(`a_directory_named_with_a_bel_and_a_prompt_mark_forges_no_signal`,
+`a_host_name_holding_a_bel_and_a_prompt_mark_forges_no_signal`,
+`a_directory_with_a_space_a_percent_triplet_and_non_ascii_names_round_trips_through_the_hook`).
+**The fish and PowerShell hooks are checked by reading only**: no machine that has run those tests
+has had either shell, and what holds all four is
+`no_hook_writes_the_working_directory_or_the_host_without_encoding_or_checking_it`, which reads the
+scripts.
 
-: `LC_TERVIN=1` is sent to every host an SSH pane opens, installed or not, for the reason given
-under
-[Data handling](#data-handling).
+What stays open, by name. A program or a prompt theme that writes the directory raw into the stream,
+in a window title or a prompt that prints the directory's name, is the same as any program writing
+the bytes, above, and the commonest such prompt is not a theme: macOS's own bash, 3.2.57, with the
+prompt `/etc/bashrc` gives it (`\h:\W \u\$ `), writes the directory's base name byte for byte,
+where zsh 5.9's `%~` writes a control byte as `^G`. The prompt is drawn after the hook's `133;D`,
+so a mark in it closes no command that was running; but a name holding a command line, a `133;C`
+and a `133;D;0` opens and closes a Block of its own at every prompt drawn in that directory, with
+the command and the status the name chose, and that Block reaches the Ledger as a Run
+(`bashs_default_prompt_writes_a_directory_name_as_it_is_so_a_mark_in_the_name_reaches_the_scanner`).
+No mark in the stream carries proof of where it came from, the hooks' own included, and closing that
+needs the hooks to sign their marks and the window's own reading of them to agree with the host's,
+which is a design of its own (#161). A path byte that is not part of valid UTF-8 is written as its `%XX` and recorded
+as U+FFFD (`a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character`); before the
+encoding, such a byte went out raw and the parser recorded no directory at all. A remote shell whose
+host name falls outside that set reports its directory as local, as one with the variable unset
+already did. PowerShell's status field is `$LASTEXITCODE` as the hook finds it: it is not checked to
+be a number, and it can be stale, since a native command that exits 7 followed by `Write-Output ok`
+reports 7 for the second. nushell writes its own OSC 7, and Tervin neither encodes it nor takes it
+over. Round 1 of spec 037's review read nushell 0.114.1's source as encoding control bytes and
+non-ASCII but not a literal `%`, so a directory named `%41` is recorded as `A`, and as writing the
+directory raw into its OSC 2 title, which writes the mark its OSC 7 does not. That is read, not
+observed: `nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it` prints
+what an installed nushell writes, and the machine this was written on had none.
 
 **Alias enumeration** runs `$SHELL -ic alias`, which sources your rc files. The output is treated
 as untrusted input and only ever parsed, never executed, which is why discovered profiles are
@@ -360,15 +432,17 @@ that can connect to the socket can open the workspace's SQLite file itself.
 control character is refused, not only `\r` and `\n`, with nothing sent and nothing trimmed:
 `0x0F` runs the line at a zsh prompt, observed on a real pty, with `bind -q operate-and-get-next`
 saying the same of bash (`a_control_character_that_would_run_the_line_is_refused_like_a_return`).
-`submit: true` is the one way a command runs from here, classified, gated and audited exactly as a
-trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
+A fill sends the text and nothing else; what your line editor then does with typed text, your key
+bindings included, is your configuration, as it would be had you typed it.
+`submit: true` is the one way Tervin sends a Return from here, classified, gated and audited
+exactly as a trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
 refused on the spot and said in full, because the caller is a script that will not be there when
 somebody answers a sheet. What reaches the pty for an allowed command is a kill-line byte, then
 the command, then the return Tervin appends after the rules have answered, so what runs is the
 line that was judged (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`).
 
-**Both forms are refused at a pane whose pty has stopped echoing.** A fill is safe because the text
-lands where you can read it, and at a password prompt the bytes are invisible while the process
+**Both forms are refused at a pane whose pty has stopped echoing.** A fill is typed where you can
+read it, and at a password prompt the bytes are invisible while the process
 waiting on them decides with the answer. So the fill is refused there as much as the submit, and
 the submit is refused *before* the rules are consulted, since the trailing return an allowed
 command earns is itself the answer at a `read`.
@@ -384,6 +458,29 @@ every external verb leaves whether it was allowed or refused
 (`open_tab_outside_the_project_and_home_is_refused_and_never_reaches_the_window`). There is no
 rules evaluation, because the classifier reads command lines and this one has a directory. That is
 a weaker claim than a submitted command earns, and it is written down rather than smoothed over.
+
+**`list-approvals` and `answer` put a held request where a bridge can read it, and take back a
+refusal and nothing else** (spec 030). `list-approvals` is read like the other read verbs, ungated
+and without an audit row, and serves each request Tervin is holding projected onto ten fields by
+`disclosure::approval_row`: the id, the Thread holding it, the action as the approval sheet shows
+it, its kind, risk level, reason, deadline, when it was asked, whether Tervin can stop it, and the
+action's SHA-256. Tervin reads no file and no environment to build it, but the action is a command
+line kept verbatim or a tool's summarised input, so a path, an inline secret or a file's lines can
+already be in it; the `requested` audit row on disk holds the same text, while the id, the deadline
+and the Thread are live state the socket serves to any process it admits. Nothing of it leaves the
+machine through Tervin; a bridge you run may forward it. `answer` takes `deny` and refuses any
+other outcome before a request is read, the owner's decision of 2026-11-07: a grant over the socket
+waits on a confirmation an agent cannot give. A refusal runs the same `resolve_request` every
+surface in the window runs, and the `decided` audit row names `external tool “<tool>”` and the
+reason "Refused by external tool “<tool>” over Tervin's control socket.", never a person. Whether
+the waiting agent reads that sentence is its host's: Claude Code is handed it as written by its
+permission prompt, and after "Denied by Tervin Rules:" by its hook; an ACP agent reads it on a
+refused `terminal/create` or file write, and an ACP permission reply carries only the option chosen. Two limits are stated rather than closed: **any
+process the socket admits can refuse any Thread's held request**, one after another, which stops
+work and can never start it; and **the `tool` name is the caller's own claim**, stored as sent with
+any control or bidirectional characters in it, so it is a label and not an identity
+(`a_denial_over_the_socket_stops_the_command_and_the_audit_and_the_agent_name_the_tool`,
+`an_allow_from_the_socket_is_refused_and_nothing_runs`).
 
 **The dictionary declares two verbs and three read-only properties, and deliberately no
 `do script`.** `new tab`, `run workflow`, `pane count`, `project root` and `version` are the whole
@@ -409,27 +506,7 @@ whether a script may address Tervin at all and says nothing about what it may th
 is not consulted and cannot read the answer, and no test here observes any of it. The switch, the
 containment rule and the audit rows are Tervin's.
 
-### The update check, saved endpoints, and tmux control mode
-
-**The update check is one `GET` behind a consent, and its reply is bounded.** It is the
-`tervin-app/src/update.rs` row of [the network
-table](#every-place-tervins-own-process-reaches-the-network) above. What that row does not carry
-is the bound on the *answer*: the body is read in chunks against 256 KiB and refused at the first
-chunk that crosses it, and a reply whose declared length is already over is refused before any of
-it is read. Over-length is reported as a check that failed, never as up to date.
-`a_reply_too_large_to_be_a_release_is_refused_rather_than_read` drives three shapes at a real
-listener: a flood that declares its size, a flood that arrives chunked, and a peer that declares
-32 MiB and sends nothing, the case counting alone cannot refuse.
-
-**And the answer cannot move the request off that host.** reqwest's default policy would have followed
-up to ten redirects to anywhere, which would make the table's row true of the first hop and of
-nothing after it. A redirect is now followed only while it stays on the host and scheme that were
-asked, so a renamed repository, which `api.github.com` answers with a `301` to itself, still
-resolves, and one that leaves either is refused with the host it pointed at named.
-`a_redirect_to_another_host_is_refused_and_nothing_reaches_it` puts a good release on a second
-loopback server under a different host name and requires that server to see no connection at all,
-and `a_redirect_that_stays_on_the_host_is_followed_so_a_rename_still_answers` requires the rename
-to work.
+### Saved endpoints and tmux control mode
 
 **A saved model endpoint records a variable's name and never its value.** `agents.toml` keeps the
 address of an endpoint you added and, at most, the name of the environment variable its key is
@@ -485,8 +562,15 @@ also written by whoever wrote the repository, and every file in it is a command 
 `block-engine/src/workspace_dir.rs` takes a path, reads bytes and returns values: it starts no
 process, opens no pipe and alters no file, and `no_route_here_writes_or_runs_anything` checks that
 on every build, scanning the shipped half of `workspace_dir.rs`, `workflow.rs` and `notebook.rs`
-for a write route or a process route. Nothing writes *to* `.tervin/` either: a product that edited
-a committed file behind you would turn a reviewable artefact into one with two authors.
+for a write route or a process route. That scan is a tripwire, not a capability boundary: it
+matches spellings, and a writing call spelled a way it does not list would pass it. So since spec
+051 it has a positive half as well: every file `workspace_dir.rs` opens goes through one function
+whose flags are fixed read-only and non-blocking, and the test fails if an opening call or a flag
+set appears anywhere else in the shipped file. What neither half can see is a reviewer's to
+catch. Nothing writes *to* `.tervin/` on its own either: a product
+that edited a committed file behind you would turn a reviewable artefact into one with two authors.
+The two writes are a notebook you save and a Spec you save, both described under [the files
+Tervin writes for you](#the-files-tervin-writes-for-you).
 
 **Consent is recorded over a digest of the bytes you were shown, not as a flag on the
 directory.** `Workspace::digest` is a SHA-256 over each member's name and its own content, or for
@@ -503,7 +587,21 @@ over-cap without being read, and four levels of nesting. Hitting one sets `trunc
 presenting a partial listing as a complete one. Directory symlinks are not followed, since a
 cloned repository can link to `/`; a link to a *file* is followed and then confined to `.tervin/`
 itself, which is the change described under [what the final sweep
-found](#what-the-final-sweep-found) below.
+found](#what-the-final-sweep-found) below. A layout is stricter (spec 051): its text is the one
+member text a route hands back to the window to open panes with, so it is reached from `.tervin/`
+one component at a time with no link followed at any of them, read through a handle that is
+`fstat`ed and refused unless it is a regular file, and bounded while reading, so a file that grew
+after it was measured is refused rather than read to its end. Every member gets the handle, the
+regular-file check and the bound; only a layout loses the link admission. The directories a layout
+names are answered by a second route, `workspace_layout_dirs`, against the repository on disk: a
+directory is accepted only when it resolves inside the repository, and that is a statement about
+**the last check before the shell starts**, which is the window asking that route again when Open
+is pressed and not a check the spawn makes, and no more. A directory refused there is replaced by
+the repository root, which is a path too. The shell is then started by path, so a
+directory replaced by a link after that check is followed, and one removed after it starts the
+shell in your home directory without saying so. Closing that needs the spawn itself to take the
+checked directory, through the daemon too, and is a separate piece of work; the committed-layout
+review (spec 051, T041) says the same thing on its own screen, beside every directory it shows.
 
 **A hostile one is a fixture rather than a thought experiment.**
 `crates/block-engine/tests/fixtures/hostile-project/` commits every shape at once: a workflow
@@ -521,6 +619,63 @@ unmaintained `serde_yaml`, and its transitive `unsafe-libyaml-norway` is a machi
 libyaml, so the code reading a cloned repository's workflow files is C semantics wearing Rust
 syntax. That is written beside the dependency in `block-engine/Cargo.toml`, and it is in Known
 gaps below.
+
+### The files Tervin writes for you
+
+Four commands replace a file somebody is editing: a project file from the file panel, an agent's
+plan file, a notebook under `.tervin/notebooks/`, and a Spec under `.tervin/specs/`. Each resolves
+the destination before deciding, writes a new file beside it and renames that into place, and does
+both relative to a directory it holds open and has asked the kernel the location of, in
+`replace_beside` in `crates/tervin-app/src/commands.rs`. These are the saves of text somebody edited
+in Tervin, and not every write of project text: an agent's file write over ACP does not go through
+this. A plan is read and saved only inside the place its recorded path names, which is the open
+project, that Thread's own worktree or the plans directory of the agent that wrote it, so one
+agent's record cannot reach into another's plans directory: the one directory the path names is the
+one it must resolve inside, and no broader one is tried instead. A plan is read the way it is
+written, through its directory held open and asked where it is, and a file that has become a link is
+not followed. A Spec is written only into this project's own `.tervin/specs`, and may be written
+where no file is, which restores a Spec whose file was deleted; its approval is taken off before the
+write, and a write refused after that leaves the Spec unapproved rather than restoring the approval.
+A notebook's or a Spec's missing directories, `.tervin` itself included, are made one name at a time
+below the held project directory, never by path, by the same walk. Each one is recorded with its
+device and inode as soon as it is made, and is opened to go on only while it still has them; one
+whose device and inode cannot be read is not opened, and the walk is refused there. If the walk is
+refused at any point, the file's own name being a link included, or any directory it holds, not only
+the last, is found outside the project's `.tervin/` when its location is sampled at the end, the
+save is refused and the directories that walk made are removed, deepest first, by name while empty
+and only where the name still has the recorded identity.
+
+**A refused notebook or Spec save can still leave a directory behind, and says so.** One that cannot
+be removed, one whose identity could not be read, and one renamed away so that its name holds
+something else are each left in place and named in the refusal, at the name it was checked under,
+with the reason; a directory renamed away is not searched for. The identity check and the removal
+are two calls, because no call removes a directory by inode, so a process that swaps another empty
+directory in between them gets that one removed instead, and a swap between making a directory and
+recording its identity has the same effect. Only an empty directory can be removed that way, one for
+each removal attempted, and the directory Tervin made then survives wherever it was moved. So a
+removal is reported as the empty directory removed at a name, with the warning that the directory
+Tervin made there may still exist elsewhere, and never as proof that it is gone. A save whose
+directories were made inside `.tervin/` and whose file then fails to write keeps those directories,
+empty and inside `.tervin/`.
+
+**The boundary holds against what a repository can contain**: a symbolic link, a `..`, a link
+swapped in for a directory between the check and the write. It does not hold against a process
+running as you that renames the held directory itself out of the project while a save is in flight.
+Tervin samples the directory's location once more after the rename, and a directory moved out and
+back between the two samples is not detected: that save reports success. If the second sample finds
+it outside, Tervin attempts to unlink the destination name there and refuses, saying so, reporting
+any error from the unlink, and saying whether a file already had the name, since by then the rename
+has replaced it. The unlink is by name, so a process that renamed the new file first keeps it. That
+is detection after the fact, and such a process could already write to both places. The walk's check
+before a notebook's or a Spec's write has a gap of its own: the locations of the directories it
+holds are sampled separately, one after another, so an ancestor such as `.tervin` can be moved out
+of the project for good after its final sample, with no move back, while a directory below it is
+moved into a replacement before its own sample. Every sample then passes and the save reports
+success. So a successful notebook or Spec save does not establish that every directory it held was
+inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` included, can be left
+outside the project by a save that reports success and names nothing it left. The confined write is
+built for macOS and Linux; on any other platform the save is refused rather than made by path, and
+Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 
 ### Triggers, which act with nobody at the keyboard
 
@@ -564,6 +719,45 @@ through the real scanner on a 100 KB line and on a line that matches, and assert
 inside two seconds. That guarantee belongs to the engine and not to Tervin, which is why the one
 place in the product using a *different* engine is in [Known gaps](#known-gaps).
 
+### An agent in a container
+
+**A container limits what a process can reach; Tervin Rules decide what an agent may run; neither
+is drawn as the other.** A Board launch may run its agent under the docker client, Container, or
+gVisor where docker reports `runsc`, with the worktree mounted read-write at its own path and no
+other host path but the extra mounts saved for the project in Settings, each named in the preview
+and none reaching a Claude configuration location, every capability dropped, a read-only root and
+no new privileges. That bounds what
+the agent's process can touch. It answers nothing the agent asks: the permission gate is still the
+runtime's, and the container is never shown as an approval. Container is not offered for a Claude
+Code profile until a Claude in a container has been observed asking for permission through
+Tervin, because Claude's hook gate is a settings file, a socket and Tervin's own executable, all
+host paths that do not reach inside.
+
+**Docker is reached through one local socket, and where its daemon runs is not checked.** The
+socket is the endpoint docker itself reports, accepted only as `unix://`, and every docker call for
+a launch is pinned to it, with the daemon's `ID` compared before the launch and before each
+removal. A profile's variables cross by name, `-e NAME`, so no value is in argv, the preview or the
+Ledger; the values reach whatever daemon answers on that socket, and Tervin does not establish
+where that is. The docker client, not Tervin's process, opens the socket, so the enumeration of
+where Tervin's own process reaches the network is unchanged.
+
+**A file that arrives with `git clone` can raise the tier and never lower it.** A project's saved
+defaults live in `config_dir()/isolation.toml`, mode 0600, and hold host paths, which are
+sensitive metadata and are stored and shown as paths. A launch takes the tier chosen in its modal,
+or else the highest of the Task's, the saved default and Container proposed by a
+`.tervin/Dockerfile` whose bytes the person consented to; consent is the file's digest, read again
+at save and at every preview, and a changed file is not used. The image is pinned by the id docker
+printed when it was chosen, and a tag that names another image since refuses the launch. Tervin
+never builds or pulls an image. A defaults file that cannot be read is never read as no defaults.
+Neither it nor a container record under `config_dir()/containers` is followed when it is a
+symbolic link, and neither is that directory: the write is refused and the read says the file
+cannot be used, so a link cannot send Tervin's write into a file it did not create
+(`paths::write_private_within`, `paths::open_not_following`). A record is also read, listed and
+removed only inside the records directory opened by descriptor without following a link
+(`paths::CheckedDir`), so a linked records directory makes Stop and the verdicts refuse and say
+why rather than read or remove a file in the directory it names. The configuration directory
+itself is trusted, wherever the person keeps it.
+
 ### What the final sweep found
 
 A final pass re-read the code behind this document's claims rather than the claims themselves. Two
@@ -601,42 +795,26 @@ from the one actor with nobody at the keyboard.
 
 ## Why unsigned was a decision, and what changed
 
-**The decision was reversed on 2026-08-27, and no artefact has moved yet.** The developer program is being paid for, the release workflow gained a signing and
-notarisation path that is inert without its secrets, and the certificate does not exist yet.
-**Everything you can download today is unsigned.**
+**The decision was reversed on 2026-08-27, and no artefact ever moved.** The developer program is
+being paid for, the certificate does not exist yet, and the release workflow that gained a signing
+and notarisation path went with the release pipeline on 2026-09-01. **Every build is unsigned, and
+nothing is published to download.**
 
-**What signing would buy.** `com.apple.quarantine` is set by the **downloading application**, not
-by the kernel, verified with `xattr` on real downloads: a browser sets it, while `curl` sets only
-`com.apple.provenance`, which Gatekeeper does not act on. So the routes Tervin recommends already
-launch with no dialog, and a Developer ID would improve exactly one route, a `.dmg` dragged out of
-a browser, which the README names as the worst way to install this. **What it costs** is $99 a
+**What signing would have bought.** `com.apple.quarantine` is set by the **downloading
+application**, not by the kernel, verified with `xattr` on real downloads: a browser sets it, while
+`curl` sets only `com.apple.provenance`, which Gatekeeper does not act on. So the routes Tervin
+recommended launched with no dialog, and a Developer ID would have improved exactly one route, a
+`.dmg` dragged out of a browser, which the README named as the worst way to install this. **What it
+costs** is $99 a
 year, forever, tied to one person's Apple ID: a recurring bill and a single point of failure for
 an open-source project. **What tipped it** is that "verify the checksum instead" is a boundary
 made of somebody choosing to run one more command, and the people who skip it are exactly the
 people a signature protects.
 
-A second reason was given here and it was wrong, which is worth leaving on the record. It read:
-Homebrew stops shipping unsigned casks on **1 September 2026**, so that route was going to stop
-existing. The date is real and the conclusion does not follow: Homebrew disables
-Gatekeeper-failing casks in its **own** repository, Tervin's cask is in this repository's tap, and
-Homebrew's maintainers say plainly that they do not check signing status on third-party taps, so
-the cask route survives the date. What it cannot avoid is the dialog, since `--no-quarantine` was
-removed in Homebrew 6, and that was always the stronger half of the argument.
-
-**What replaces it until a signed release exists.** The checksum, and it is stronger than people
-assume: every release publishes `SHA256SUMS.txt`, the installer verifies against it and **refuses
-to install without it** rather than warning and continuing, and the checksums are produced in the
-same CI run as the artefacts, in the public log.
-
-```sh
-shasum -a 256 -c SHA256SUMS.txt
-```
-
-**What that genuinely does not give you.** A signature attests to a stable identity Apple has
-verified, and a checksum does not: if this repository or its releases were compromised, an
-attacker could publish a matching checksum, exactly as they could obtain a Developer ID. What the
-checksum defends is the wire and the mirror, a corrupted or substituted download between GitHub
-and your disk, which is the realistic threat for a project this size.
+**What replaces it.** Nothing has to, since 2026-09-01: nothing is published, so there is no
+download for a checksum to defend and no wire between GitHub and a disk for one to be substituted
+on. A build from source is vouched for by the checkout it came from, and a signature would attest
+to an identity the only person building it already has.
 
 **What it decides elsewhere: there is no Keychain.** Keychain item ACLs bind to the application's
 code signature, so unsigned, with an ad-hoc signature that changes on every rebuild, a stored item
@@ -644,10 +822,17 @@ either re-prompts on every launch or becomes unreadable. Tervin holds no secret 
 writes nothing to the Keychain: each agent authenticates through its own CLI, and a profile that
 needs a credential records the **variable's name** and reads its value from the environment at
 launch. A value you put into a profile's `env` yourself is kept as you left it, which is an entry
-in [Known gaps](#known-gaps) below. SSH passphrases stay refused for a different reason:
+in [Known gaps](#known-gaps) below. Settings, Model providers is the one place Tervin reads a key
+for itself: when you press a provider's Test, the variable the button names is read from Tervin's
+environment and, where that lacks it, from your login shell, which runs your login files to answer,
+for that one request. The value is not written to a file, logged, sent to the window or kept between
+presses; it does pass through ordinary memory (the shell's, a pipe, the HTTP client's buffers),
+which is not scrubbed afterwards, and nothing here says it is. SSH passphrases stay refused for a different reason:
 `ssh-agent` with `--apple-use-keychain` already owns them, and a second copy would only be a
 second thing worth stealing. A signed release removes the first objection and nothing else, and
-this document will not describe a Keychain Tervin does not write to.
+this document will not describe a Keychain Tervin does not write to. Sealing the saved pane output
+with a key held there was designed (spec 055) and, by the owner's decision of 2026-12-10, is not
+built: that output is unencrypted, as [Data handling](#data-handling) says.
 
 **Never do this**, and nothing Tervin ships will ever tell you to:
 
@@ -677,10 +862,9 @@ code is written for Unix generally and some of it would very likely run, which i
 sentence this entry exists to refuse: nobody has exercised it, so nothing here may be read as
 permission to promote it. *Closed by* nothing planned.
 - **Nothing inspects a published `.app` for the WebDriver plugin.** The three tests in
-`crates/tervin-app/tests/e2e_feature_off_by_default.rs` and the release workflow's re-check read
-the *source* and the resolved dependency graph, so "the bundle you downloaded contains no HTTP
-server" is an inference from the build inputs. *Closed by* a check that opens the released bundle
-and looks for the plugin in it.
+`crates/tervin-app/tests/e2e_feature_off_by_default.rs` read the *source* and the resolved
+dependency graph, so "the bundle you built contains no HTTP server" is an inference from the build
+inputs. *Closed by* a check that opens the built bundle and looks for the plugin in it.
 - **Two windows against one daemon-held pane is undecided.** The socket fans out and takes no
 view, so two windows in two processes would each record the same command into one database.
 Nothing drives two, so this is read out of the code rather than watched happening. *Closed by* an
@@ -696,23 +880,26 @@ transitive `unsafe-libyaml-norway` is a machine translation of libyaml, reached 
 `.tervin/workflows/*.yaml` in a project you open. The bounds above limit how much is fed in, not
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
-- **Five known advisories sit in dependencies the green audit step does not read.** `cargo audit`
-runs over the 610 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
-`pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Four of the five are
-in the WebdriverIO harness that drives the desktop suite and the fifth is under `vite`, so none is
-in `dependencies` and none is in what a user installs: the lane narrows its *subject* rather than
-lowering its threshold, and names which five. What that leaves uncovered is a developer or a CI
-runner executing `pnpm e2e`, where `extract-zip` unpacking a hostile archive would run with that
-person's privileges.
+- **The npm dev tree carries known advisories the green audit step does not read.** `cargo audit`
+runs over the 602 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
+`pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Advisories are filed
+without a commit here, so the count is dated rather than kept: on 2026-12-10 the command printed 14
+(4 high, 10 moderate, none critical), in the six packages below. Every one is in the WebdriverIO
+harness that drives the desktop suite, so none is in `dependencies` and none is in what a user
+installs: the lane narrows its *subject* rather than lowering its threshold. What that leaves
+uncovered is a developer or a CI runner executing `pnpm e2e`, where `extract-zip` unpacking a
+hostile archive would run with that person's privileges.
 
- | Severity | Package | Advisory | Reached through |
- | --- | --- | --- | --- |
- | high | `serialize-javascript` | `GHSA-5c6j-r48x-rmvq` (RCE via `RegExp.flags`) | `@wdio/mocha-framework` → `mocha` |
- | moderate | `serialize-javascript` | `GHSA-qj8w-gfj5-8c6v` (CPU exhaustion) | `@wdio/mocha-framework` → `mocha` |
- | high | `extract-zip` | `GHSA-jmr9-qjv8-65gv` (symlink path traversal) | `@wdio/cli` → `@puppeteer/browsers` |
- | high | `deepmerge-ts` | `GHSA-ggr8-5vv4-36mx` (stack exhaustion) | `@wdio/cli` → `@wdio/config` |
- | high | `nanoid` | `GHSA-2v37-7h3g-55p8` (infinite loop at size zero) | `vite` → `postcss` |
+ | Severity | Package | Advisories | Fixed in | Reached through |
+ | --- | --- | --- | --- | --- |
+ | high | `extract-zip` 2.0.1 | `GHSA-jmr9-qjv8-65gv`, `GHSA-7pqw-9j4j-h8q3` | nothing published | `@wdio/utils` → `@puppeteer/browsers` |
+ | high | `deepmerge-ts` 7.1.6 | `GHSA-ggr8-5vv4-36mx` | 8.0.0 | `@wdio/config` |
+ | high | `basic-ftp` 5.3.1 | `GHSA-c475-qrg2-pj4r`, `GHSA-5pm8-86m8-9m6r`, `GHSA-r4jh-29pc-gfqr` | 6.2.4 | `@puppeteer/browsers` → `proxy-agent` → `get-uri` |
+ | moderate | `css-what` 6.2.2 | `GHSA-2xp8-p559-r942`, `GHSA-4x64-245j-54h4`, `GHSA-9j36-46c5-8qff` | 8.1.0 | `webdriverio` → `cheerio` |
+ | moderate | `glob` 8.1.0 and 10.5.0 | `GHSA-3g3m-2fjr-6pw4`, `GHSA-c6wh-w8c3-cv3g` | 14.0.6 | `@wdio/mocha-framework` → `mocha`; `@wdio/config` |
+ | moderate | `minimatch` 9.0.9 | `GHSA-c859-jr93-m5j4`, `GHSA-g3hv-75wg-m249` | 11.0.8 | `@wdio/config` → `glob` |
 
+ Each fix there is is a major version its parent does not allow, so no lockfile bump reaches one.
  *Closed by* a WebdriverIO release that no longer reaches them, or by dropping the harness.
 - **One regular expression in this product is not run by the engine the rest relies on.** Triggers
 and rule patterns go through Rust's `regex`, which cannot backtrack.

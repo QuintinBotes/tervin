@@ -1,0 +1,609 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The handoff window (spec 028 stage 4).
+ *
+ * Hand off opens a window holding the whole packet, the record beside it, the estimate and the
+ * destination, and its one press calls `threadHandoffSend` with the box's text and nothing else.
+ * Driven through the real app on the Agents surface, with `api` spied at the IPC wrappers: the
+ * host's answers are what `thread_handoff` and `thread_handoff_send` return, written here.
+ * `threadStart` and `threadSend` are spied too, so "nothing else is called" is a measurement.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import * as api from "../lib/api";
+import { useWorkspace, type ThreadView } from "../lib/store";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
+
+const FROM = "thr_from";
+const OTHER = "thr_other";
+const PACKET = "You are picking up work in progress.\n\n## The task\n\nfix the parser\n";
+
+function bundle(over: Partial<api.ContextBundle> = {}): api.ContextBundle {
+  return {
+    task: "fix the parser",
+    origin: "codex",
+    outcome: "idle",
+    plan: [],
+    files_touched: [],
+    commands: [],
+    tests: [],
+    problems: [],
+    refusals: [],
+    last_message: null,
+    carried_from: null,
+    carried_briefing: null,
+    omissions: [],
+    cut: [],
+    tokens_estimate: 0,
+    over_ceiling_by: null,
+    received_from_tervin: null,
+    ...over,
+  };
+}
+
+function prepared(over: Partial<api.HandoffResponse> = {}): api.HandoffResponse {
+  return {
+    prompt: PACKET,
+    summary: "carries 0 files, 0 commands",
+    bundle: bundle(),
+    snapshot_id: "a".repeat(32),
+    cut: [],
+    tokens_estimate: Math.ceil(PACKET.length / 4),
+    over_ceiling_by: null,
+    ...over,
+  };
+}
+
+function thread(id: string, title: string, accepts: boolean): ThreadView {
+  return {
+    id,
+    profileId: "p1",
+    runtimeId: "codex",
+    title,
+    state: "idle",
+    events: [],
+    capabilities: null,
+    permissions: null,
+    info: accepts
+      ? ({ accepts_input: true, turn_active: false, running: true } as unknown as ThreadView["info"])
+      : null,
+    paneId: null,
+    placement: null,
+  } as ThreadView;
+}
+
+let send: ReturnType<typeof vi.spyOn>;
+
+beforeAll(() => {
+  installBrowserGaps();
+  Element.prototype.scrollIntoView = function scrollIntoView(): void {};
+  Element.prototype.scrollTo = function scrollTo(): void {};
+});
+
+beforeEach(() => {
+  setWindowWidth(1400);
+  resetWorkspace();
+  useWorkspace.setState({ handoffWindow: null });
+  vi.spyOn(api, "ptySpawn").mockResolvedValue({
+    pane_id: "pty-1",
+    shell: "zsh",
+    integration_installed: true,
+    integration_note: null,
+  });
+  vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+  vi.spyOn(api, "threadSend").mockResolvedValue(undefined as never);
+  vi.spyOn(api, "threadStart").mockResolvedValue(undefined as never);
+  vi.spyOn(api, "threadHandoff").mockResolvedValue(prepared());
+  send = vi.spyOn(api, "threadHandoffSend").mockResolvedValue({
+    thread_id: "thr_new",
+    prompt_event_id: "evt_1",
+    handed_over: true,
+    edited: false,
+    tokens_estimate: 1,
+    receipt_problem: null,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** Open the Agents surface on the source Thread and press Hand off. */
+async function openWindow(threads: ThreadView[] = [], withProfile = true): Promise<void> {
+  await mountApp();
+  await act(async () => {
+    const all: Record<string, ThreadView> = { [FROM]: thread(FROM, "fix the parser", false) };
+    for (const t of threads) all[t.id] = t;
+    useWorkspace.setState({
+      threads: all,
+      activeThreadId: FROM,
+      agents: {
+        profiles: (withProfile ? [
+          {
+            id: "p_claude",
+            name: "Claude Code",
+            runtime_id: "claude-code",
+            binary: "claude",
+            args: [],
+            env: {},
+            model: null,
+            permission_mode: null,
+            badge: null,
+            sensitive: false,
+          },
+        ] : []),
+        default_profile: "p_claude",
+        launch_options: { "claude-code": { models: [], efforts: [], modes: [] } },
+        tiers: {},
+        profiles_path: "~/.config/tervin/agents.toml",
+        mcp_path: "~/.config/tervin/mcp.json",
+      } as unknown as api.AgentsOverview,
+    });
+    useWorkspace.getState().setSurface("agents");
+  });
+  const press = await waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find((b) => b.textContent === "Hand off");
+    if (!found) throw new Error("no Hand off button");
+    return found;
+  });
+  await act(async () => {
+    fireEvent.click(press);
+  });
+  await waitFor(() => {
+    if (!box()) throw new Error("the handoff window did not open");
+  });
+}
+
+const box = () => document.querySelector<HTMLTextAreaElement>('[data-testid="handoff-text"]');
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const text = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.textContent ?? "";
+const primary = () =>
+  [...(dialog()?.querySelectorAll("button") ?? [])].find(
+    (b) => b.textContent === "Launch" || b.textContent === "Send",
+  );
+
+async function press(button: HTMLElement | undefined): Promise<void> {
+  if (!button) throw new Error("no such button");
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  await act(async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 1));
+  });
+}
+
+async function type(value: string): Promise<void> {
+  await act(async () => {
+    fireEvent.change(box()!, { target: { value } });
+  });
+}
+
+describe("the handoff window", () => {
+  it("hand_off_opens_a_window_holding_the_whole_packet_and_the_record_beside_it", async () => {
+    await openWindow();
+    expect(box()!.value).toBe(PACKET);
+    expect(dialog()?.querySelector('[data-testid="prepared-briefing"]')).not.toBeNull();
+    // Not the composer: the packet is no longer dropped into it.
+    expect(useWorkspace.getState().pendingHandoff).toBeNull();
+  });
+
+  it("the_estimate_is_recounted_from_the_box_and_names_the_cuts", async () => {
+    vi.spyOn(api, "threadHandoff").mockResolvedValue(
+      prepared({ cut: ["28 earlier commands", "excerpts of 6 commands"] }),
+    );
+    await openWindow();
+    expect(text("handoff-estimate")).toBe(
+      `about ${Math.ceil(PACKET.length / 4)} tokens of 2,000; cut: 28 earlier commands, excerpts of 6 commands`,
+    );
+    await type("x".repeat(400));
+    expect(text("handoff-estimate")).toContain("about 100 tokens of 2,000");
+  });
+
+  it("an_over_ceiling_packet_says_by_how_much_and_what_is_never_cut", async () => {
+    const long = "y".repeat(8_400);
+    vi.spyOn(api, "threadHandoff").mockResolvedValue(prepared({ prompt: long, over_ceiling_by: 100 }));
+    await openWindow();
+    expect(text("handoff-over")).toBe(
+      "over the ceiling by about 100 tokens; refusals, tests, the carried history and what was left out are never cut",
+    );
+  });
+
+  it("the_record_says_how_many_test_runs_tervin_observed_and_how_many_were_reported", async () => {
+    const line = (by: api.Observer): api.TestLine => ({
+      suite: "cargo test",
+      passed: 5,
+      failed: 0,
+      skipped: 0,
+      exit_code: 0,
+      by,
+    });
+    vi.spyOn(api, "threadHandoff").mockResolvedValue(
+      prepared({
+        bundle: bundle({
+          tests: [
+            line({ kind: "tervin", block_id: "blk_1" }),
+            line({ kind: "runtime", name: "Claude Code" }),
+            line({ kind: "runtime", name: "Codex" }),
+          ],
+        }),
+      }),
+    );
+    await openWindow();
+    expect(text("briefing-tests")).toBe(
+      "Test runs: 1 observed by Tervin, 2 as the agent reported them.",
+    );
+  });
+
+  it("another_tools_test_run_is_counted_as_its_own_and_never_as_the_agents_report", async () => {
+    const line = (by: api.Observer): api.TestLine => ({
+      suite: "bun run test",
+      passed: 30,
+      failed: 0,
+      skipped: 0,
+      exit_code: 0,
+      by,
+    });
+    vi.spyOn(api, "threadHandoff").mockResolvedValue(
+      prepared({
+        bundle: bundle({
+          tests: [
+            line({ kind: "foreign", tool: "Stint's daemon" }),
+            line({ kind: "runtime", name: "Codex" }),
+          ],
+        }),
+      }),
+    );
+    await openWindow();
+    expect(text("briefing-tests")).toBe(
+      "Test runs: 0 observed by Tervin, 1 as the agent reported them, 1 run by another tool and carried in its packet.",
+    );
+  });
+
+  it("a_packet_with_no_test_result_draws_no_test_line", async () => {
+    await openWindow();
+    expect(document.querySelector('[data-testid="briefing-tests"]')).toBeNull();
+  });
+
+  it("editing_the_packet_says_edited_and_moves_no_count", async () => {
+    await openWindow();
+    expect(document.querySelector('[data-testid="briefing-edited"]')).toBeNull();
+    const summary = text("briefing-summary");
+    await type(`${PACKET}\nAlso check the lexer.`);
+    expect(document.querySelector('[data-testid="briefing-edited"]')).not.toBeNull();
+    // The record is the host's, so an edit changes the word and no count.
+    expect(text("briefing-summary")).toBe(summary);
+  });
+
+  it("the_button_reads_launch_for_a_profile_and_send_for_a_running_thread", async () => {
+    await openWindow();
+    expect(primary()?.textContent).toBe("Launch");
+    cleanup();
+    resetWorkspace();
+    useWorkspace.setState({ handoffWindow: null });
+
+    // No profile, one running Thread that takes prompts: it is the destination, the button
+    // says Send, and the press addresses that Thread and not the one the packet came from.
+    await openWindow([thread(OTHER, "the lexer work", true)], false);
+    expect(primary()?.textContent).toBe("Send");
+    await press(primary());
+    expect(send).toHaveBeenCalledWith("a".repeat(32), PACKET, { kind: "thread", thread_id: OTHER });
+  });
+
+  it("offers_a_running_thread_read_back_after_a_reload_that_nobody_has_opened", async () => {
+    // #454: the host holds it and says it takes prompts. One it does not hold has no `info`.
+    const remembered = { ...thread("thr_gone", "an old run", false), storedOnly: true };
+    await openWindow([{ ...thread(OTHER, "the lexer work", true), storedOnly: true }, remembered], false);
+    expect(primary()?.textContent).toBe("Send");
+    await press(primary());
+    expect(send).toHaveBeenCalledWith("a".repeat(32), PACKET, { kind: "thread", thread_id: OTHER });
+    expect(document.body.textContent).not.toContain("an old run");
+  });
+
+  it("a_chosen_destination_that_stops_taking_prompts_is_cleared_not_swapped", async () => {
+    // A profile is on offer too, so a silent fallback would have somewhere to go.
+    await openWindow([thread(OTHER, "the lexer work", true)]);
+    await act(async () => {
+      const win = useWorkspace.getState().handoffWindow!;
+      useWorkspace.getState().setHandoffWindow({ ...win, target: `thread:${OTHER}` });
+    });
+    expect(primary()?.textContent).toBe("Send");
+    await act(async () => {
+      const other = useWorkspace.getState().threads[OTHER]!;
+      useWorkspace.setState({
+        threads: {
+          ...useWorkspace.getState().threads,
+          [OTHER]: { ...other, info: { accepts_input: true, turn_active: true, running: true } as never },
+        },
+      });
+    });
+    await press(primary());
+    expect(send).not.toHaveBeenCalled();
+    expect(dialog()?.textContent).toContain("The Thread you chose has stopped taking prompts");
+  });
+
+  it("a_stored_window_stays_on_screen_when_another_thread_is_selected", async () => {
+    await openWindow([thread(OTHER, "the lexer work", true)]);
+    await type(`${PACKET}edited`);
+    await act(async () => useWorkspace.setState({ activeThreadId: OTHER }));
+    // Past the closing animation, so a window that had closed and was merely still leaving
+    // cannot pass for one that stayed open.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(dialog(), "the window is not on screen").not.toBeNull();
+    expect(dialog()?.hasAttribute("data-closed")).toBe(false);
+    expect(box()?.value).toBe(`${PACKET}edited`);
+  });
+
+  it("an_edited_packet_survives_looking_at_another_surface_and_coming_back", async () => {
+    await openWindow();
+    await type(`${PACKET}\nAlso check the lexer.`);
+    await act(async () => useWorkspace.getState().setSurface("review"));
+    await waitFor(() => expect(box()).toBeNull());
+    await act(async () => useWorkspace.getState().setSurface("agents"));
+    await waitFor(() => expect(box()?.value).toBe(`${PACKET}\nAlso check the lexer.`));
+  });
+
+  it("closing_during_a_send_is_allowed_and_its_answer_arrives_as_a_notice", async () => {
+    // A write to an agent has no deadline, so a window that refused to close while one
+    // returned could be held open for good.
+    let fail: (reason: unknown) => void = () => {};
+    send.mockReturnValueOnce(new Promise<api.HandoffSent>((_, reject) => (fail = reject)));
+    await openWindow();
+    await press(primary());
+    expect(text("handoff-sending")).toContain("does not stop the send");
+    const close = [...(dialog()?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent === "Close",
+    );
+    await press(close);
+    await waitFor(() => expect(box()).toBeNull());
+    await act(async () => {
+      fail({
+        code: "handoff_possibly_sent",
+        message: "The send failed partway (broken pipe); Tervin cannot say whether the agent received the packet.",
+      });
+    });
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.join(" ")).toContain("cannot say whether"),
+    );
+  });
+
+  it("a_window_being_dismissed_sends_nothing_even_while_it_animates_out", async () => {
+    await openWindow();
+    const launch = primary()!;
+    const cancel = [...(dialog()?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent === "Cancel",
+    )!;
+    // Both in one turn: the dialog is still drawn, leaving, when Launch is pressed.
+    await act(async () => {
+      fireEvent.click(cancel);
+      fireEvent.click(launch);
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("the_sending_line_keeps_naming_a_thread_that_stops_taking_prompts_mid_send", async () => {
+    send.mockReturnValueOnce(new Promise<api.HandoffSent>(() => {}));
+    await openWindow([thread(OTHER, "the lexer work", true)], false);
+    await press(primary());
+    expect(text("handoff-target")).toBe("Sending to the lexer work");
+    await act(async () => {
+      const other = useWorkspace.getState().threads[OTHER]!;
+      useWorkspace.setState({
+        threads: {
+          ...useWorkspace.getState().threads,
+          [OTHER]: { ...other, info: { accepts_input: true, turn_active: true, running: true } as never },
+        },
+      });
+    });
+    expect(text("handoff-target")).toBe("Sending to the lexer work");
+  });
+
+  it("clearing_thread_history_closes_the_window", async () => {
+    vi.spyOn(api, "threadsForgetAll").mockResolvedValue(0 as never);
+    await openWindow();
+    await act(async () => {
+      await useWorkspace.getState().forgetAllThreads();
+    });
+    expect(useWorkspace.getState().handoffWindow).toBeNull();
+  });
+
+  it("forgetting_the_source_thread_closes_its_window", async () => {
+    vi.spyOn(api, "threadForget").mockResolvedValue(0 as never);
+    await openWindow();
+    await act(async () => {
+      await useWorkspace.getState().forgetThread(FROM);
+    });
+    expect(useWorkspace.getState().handoffWindow).toBeNull();
+  });
+
+  it("closing_returns_the_keyboard_to_hand_off", async () => {
+    await openWindow();
+    const cancel = [...(dialog()?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent === "Cancel",
+    );
+    await press(cancel);
+    await waitFor(
+      () => expect((document.activeElement as HTMLElement | null)?.textContent).toBe("Hand off"),
+      { timeout: 2000 },
+    );
+  });
+
+  it("the_press_calls_thread_handoff_send_with_the_box_and_the_target_and_nothing_else", async () => {
+    // The host measured the edit and says so; the notice repeats the host's word.
+    send.mockResolvedValueOnce({
+      thread_id: "thr_new",
+      prompt_event_id: "evt_1",
+      handed_over: true,
+      edited: true,
+      tokens_estimate: 1,
+      receipt_problem: null,
+    });
+    await openWindow();
+    const edited = ` ${PACKET}See @src/lib.rs\n`;
+    await type(edited);
+    await press(primary());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("a".repeat(32), edited, {
+      kind: "launch",
+      profile_id: "p_claude",
+      cwd: null,
+      model: null,
+      effort: null,
+      permission_mode: null,
+      share_worktree: false,
+    });
+    expect(api.threadStart).not.toHaveBeenCalled();
+    expect(api.threadSend).not.toHaveBeenCalled();
+    // The dialog animates out rather than vanishing, so it is gone once that has run.
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(useWorkspace.getState().notices.join(" ")).toContain(
+      "Handed the packet to Claude Code, edited before it was sent.",
+    );
+  });
+
+  it("a_send_that_did_not_go_keeps_the_edited_text_and_says_the_packet_is_still_prepared", async () => {
+    send.mockRejectedValueOnce({
+      code: "handoff_not_sent",
+      message: "Nothing was sent: the agent could not start. The packet is still prepared.",
+    });
+    await openWindow();
+    await type(`${PACKET}edited`);
+    await press(primary());
+    expect(box()!.value).toBe(`${PACKET}edited`);
+    expect(text("handoff-problem")).toContain("still prepared");
+    expect(primary()?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("a_send_that_may_have_gone_keeps_the_text_and_says_the_packet_is_used_up", async () => {
+    send.mockRejectedValueOnce({
+      code: "handoff_possibly_sent",
+      message: "The send failed partway (broken pipe); Tervin cannot say whether the agent received the packet.",
+    });
+    await openWindow();
+    await type(`${PACKET}edited`);
+    await press(primary());
+    expect(box()!.value).toBe(`${PACKET}edited`);
+    expect(text("handoff-problem")).toContain("cannot say whether");
+    const button = primary()!;
+    expect(button.getAttribute("aria-disabled") ?? button.hasAttribute("disabled").toString()).toBe("true");
+    expect(dialog()?.textContent).toContain("This packet is used up");
+  });
+
+  it("a_queued_send_is_said_to_be_queued_not_delivered", async () => {
+    send.mockResolvedValueOnce({
+      thread_id: "thr_new",
+      prompt_event_id: "evt_1",
+      handed_over: false,
+      edited: false,
+      tokens_estimate: 1,
+      receipt_problem: null,
+    });
+    await openWindow();
+    await press(primary());
+    const said = useWorkspace.getState().notices.join(" ");
+    expect(said).toContain("Queued the packet for Claude Code. Tervin cannot confirm it arrived.");
+    expect(said).not.toContain("Handed");
+  });
+
+  it("an_unedited_send_says_unedited_and_a_receipt_problem_is_said_too", async () => {
+    send.mockResolvedValueOnce({
+      thread_id: "thr_new",
+      prompt_event_id: "evt_1",
+      handed_over: true,
+      edited: false,
+      tokens_estimate: 1,
+      receipt_problem: "The packet was handed over, but Tervin could not save the record of it.",
+    });
+    await openWindow();
+    await press(primary());
+    const said = useWorkspace.getState().notices.join(" ");
+    expect(said).toContain("Handed the packet to Claude Code, unedited.");
+    expect(said).toContain("could not save the record of it");
+  });
+
+  for (const code of ["handoff_expired", "handoff_forgotten"]) {
+    it(`a_${code}_answer_keeps_the_text_and_says_the_packet_is_used_up`, async () => {
+      send.mockRejectedValueOnce({ code, message: `the host's sentence for ${code}` });
+      await openWindow();
+      await type(`${PACKET}edited`);
+      await press(primary());
+      expect(box()!.value).toBe(`${PACKET}edited`);
+      expect(text("handoff-problem")).toBe(`the host's sentence for ${code}`);
+      expect(dialog()?.textContent).toContain("This packet is used up");
+    });
+  }
+
+  it("a_busy_answer_keeps_the_text_and_leaves_the_button_live", async () => {
+    send.mockRejectedValueOnce({
+      code: "handoff_busy",
+      message: "That Thread is busy or has ended; nothing was sent.",
+    });
+    await openWindow();
+    await press(primary());
+    expect(text("handoff-problem")).toContain("busy");
+    expect(primary()?.hasAttribute("disabled")).toBe(false);
+    expect(dialog()?.textContent).not.toContain("This packet is used up");
+  });
+
+  it("the_box_and_destination_are_locked_while_a_send_returns", async () => {
+    send.mockReturnValueOnce(new Promise<api.HandoffSent>(() => {}));
+    await openWindow();
+    await press(primary());
+    expect(box()!.readOnly).toBe(true);
+    expect(text("handoff-target")).toBe("Sending to Claude Code");
+  });
+
+  it("a_late_prepare_never_replaces_a_newer_window", async () => {
+    // Hand off on this Thread is slow; a window from another Thread opens and is edited in
+    // the meantime. The late packet must not land over it.
+    let late: (value: api.HandoffResponse) => void = () => {};
+    vi.spyOn(api, "threadHandoff").mockReturnValueOnce(
+      new Promise<api.HandoffResponse>((resolve) => (late = resolve)),
+    );
+    await mountApp();
+    await act(async () => {
+      useWorkspace.setState({
+        threads: { [FROM]: thread(FROM, "fix the parser", false) },
+        activeThreadId: FROM,
+      });
+      useWorkspace.getState().setSurface("agents");
+    });
+    const handOff = await waitFor(() => {
+      const found = [...document.querySelectorAll("button")].find((b) => b.textContent === "Hand off");
+      if (!found) throw new Error("no Hand off button");
+      return found;
+    });
+    await act(async () => {
+      fireEvent.click(handOff);
+    });
+    const newer = {
+      handoff: prepared({ snapshot_id: "b".repeat(32) }),
+      from: { id: OTHER, title: "the lexer work" },
+      text: "my edits to the other packet",
+      target: null,
+      sending: false,
+      problem: null,
+    };
+    await act(async () => useWorkspace.getState().setHandoffWindow(newer));
+    await act(async () => {
+      late(prepared());
+    });
+    expect(useWorkspace.getState().handoffWindow?.text).toBe("my edits to the other packet");
+    expect(useWorkspace.getState().notices.join(" ")).toContain("Press Hand off on fix the parser again");
+  });
+
+  it("closing_the_window_sends_nothing", async () => {
+    await openWindow();
+    const cancel = [...(dialog()?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent === "Cancel",
+    );
+    await press(cancel);
+    expect(send).not.toHaveBeenCalled();
+    expect(api.threadStart).not.toHaveBeenCalled();
+    expect(api.threadSend).not.toHaveBeenCalled();
+  });
+});

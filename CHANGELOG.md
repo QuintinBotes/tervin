@@ -4,6 +4,97 @@ Notable changes, newest first. Kept by hand rather than generated from commits: 
 log says what changed, and this is for what it means to someone using it. Releases before
 1.0.0 are in [CHANGELOG-0.x.md](CHANGELOG-0.x.md).
 
+## Unreleased
+
+Nothing here has been published. Tervin is becoming a personal agentic development
+environment, and the first phase of that is subtraction. Eight features are gone: most
+were doors onto other people's file formats or other people's machines, and one was the
+way this program used to reach anybody else. The document that planned Tervin v2 is
+marked superseded. Each entry below says what a person who used one of them does instead.
+
+### Downloads are gone; Tervin is built from source
+
+- **The Homebrew cask and formula, the `curl` installer, the release and pages workflows
+  and the project site were all removed on 2026-09-01**, so there is nothing to install
+  and no channel to install it from. Clone the repository and run `pnpm app:build`, which
+  builds the frontend and then the `.app`; the README's *Build from source* section has
+  the toolchain versions and the reason `cargo build` on its own is not a way to run this.
+
+### First-run setup is gone; a launch is an ordinary launch
+
+- **The four-row dialog that opened over your first workspace has been removed**, so a
+  launch is the terminal and nothing in front of it; the shell hook, the appearance, the
+  disclosure level and the agent list are all in Settings under ⌘, and can be set at any
+  time rather than once at the start.
+
+### Importing a theme from another terminal or from a picture is gone
+
+- **Reading a `.terminal`, iTerm2, Ghostty or Alacritty profile, and generating sixteen
+  colours from an image, have both been removed**; Tervin's own theme file is unchanged,
+  so a palette from elsewhere is now written by hand as one of those and loaded with
+  *Import from a file…*, which offers the one format the host actually parses.
+
+### Installing the shell hook on a remote host is gone
+
+- **Tervin no longer offers to write its shell integration on the far side of an SSH
+  pane**, and a hook installed there by hand still works exactly as before: `LC_TERVIN`
+  still crosses to every host, the pane still says when Blocks are not forming, and the
+  local install in Settings is untouched.
+
+### Update checking is gone
+
+- **The switch, the button and the release comparison in Settings and the app menu have
+  been removed**, because after the entry above there is no release channel left for them
+  to read and nothing they could hand over. The *Release notes* link in the app menu still
+  opens the releases page, which is a document rather than a channel.
+
+### The Unicode picker is gone
+
+- **⇧⌘U no longer opens a character table.** Tervin's own list of Unicode blocks and its
+  search box are removed and nothing in the app claims that chord; the character viewer
+  macOS itself provides is untouched by this, and is the reason Tervin had no business
+  carrying a second one.
+
+### Serial ports are gone from Connections
+
+- **A `/dev/tty.*` device is no longer listed, launched or savable as a connection**, and
+  a serial console is now reached by running `screen` or `picocom` at a prompt like any
+  other command. A connection of this kind already saved is reported as unreadable and
+  left on disk rather than dropped.
+
+### zellij is gone from the multiplexer list
+
+- **zellij sessions, its layout import and its four palette actions have been removed**;
+  tmux is unchanged, control mode included, so attaching a multiplexer session as tabs
+  still works for the one this product speaks the protocol of.
+
+### ROADMAP.md is marked superseded
+
+- **The document that planned Tervin v2 now carries a notice naming what replaced it**,
+  because it described work that is no longer being built; it is kept uncorrected as a
+  record rather than deleted, and the live plan is `docs/superpowers/TODO.md`.
+
+### The terminal is on a new xterm.js, and the renderer ladder has two rungs
+
+- **The canvas renderer is gone, and Settings offers WebGL, DOM and Automatic.** It went
+  because upstream removed it: `@xterm/addon-canvas` published nothing from the 6.0.0
+  tag, and its last release declares xterm.js 5 as a peer. A crash on WebGL now steps
+  straight to the DOM renderer, which is one step instead of two and is the same
+  protection. A machine that had pinned Canvas is back on Automatic, and one carrying a
+  crash record that names it still steps down rather than being sent back to WebGL.
+- **The pane's scrollbar is drawn by xterm now, in the same two colours.** 6.0 replaced
+  the viewport's native overflow with a scrollable element that paints its own slider, so
+  the four stylesheet rules that used to colour it are gone and the colours moved to the
+  terminal theme. Nothing about the well changed on screen.
+- **A trackpad scroll no longer moves the view in silence.** Under 5.5 a wheel asked the
+  buffer to move with the scroll event suppressed, so "N lines below" stayed absent
+  through a trackpad scroll into the scrollback and the pane needed a second listener to
+  notice. 6.0 sends every gesture down one route with nothing suppressed; the workaround
+  is gone and the strip is now held by a test that drives a real wheel event.
+- **The well is one pixel wider.** The fit addon reserves a fixed 14px for the scrollbar
+  instead of measuring a viewport that no longer exists, so the width at which the
+  context inspector force-closes moved from 1048 to 1047.
+
 ## 2.2.0
 
 Shipped on 2026-09-01. A file dragged into the window used to replace the workspace with
@@ -316,9 +407,10 @@ not true.
   With no package, a release carries the universal tarball, the `.dmg`, `SHA256SUMS.txt` and
   `install.sh`.
 - **`CONTRIBUTING.md`'s digest table keeps a guard.** It was held to
-  `packaging/npm/manifest.json`; it is now held to `Casks/tervin.rb`, by
-  `the_digest_the_cask_carries_is_the_one_recorded_against_that_artefacts_name`. A number
-  nobody wrote down observing is still configuration.
+  `packaging/npm/manifest.json`; it was then held to `Casks/tervin.rb` by a test in
+  `docs-consistency.test.ts`. A number nobody wrote down observing is still configuration.
+  (That test, the cask and the digest table were all removed on 2026-09-01 with the
+  distribution surface; nothing observes a digest now because nothing is published.)
 
 ## 1.1.2
 

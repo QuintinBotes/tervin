@@ -1,0 +1,129 @@
+# Tasks: Circuit Breaker composed with Tervin Rules
+
+**Input**: [plan.md](plan.md), [spec.md](spec.md)
+
+**Tests**: required (Principle II). Each test task comes before the implementation it proves, is
+named as a claim, and must be watched failing first. Tests that need `cb` run the real one in a
+temporary git repository and return early naming `cb` when `locate("cb")` does not find it.
+
+**Gate**: T003 writes `review-gate.md` and runs the adversarial review (read-only Codex, `codex exec
+--sandbox read-only`, allowed by the owner on 2026-11-14) before every `[REVIEW]` task: the arbiter's
+consult and its fail-closed answers, the audit attribution, the rules-engine policy for cb's state
+directory, three new IPC commands and the `AgentsDiscovery` reshape, and the verbs' `append_run`
+call site.
+
+**Tool**: circuit-breaker could not be reached on this machine on 2026-11-15 (plan, Summary). Every
+task that depends on one of its flags, exit codes, JSON fields, file paths or its evals figure is
+`[BLOCKED: circuit-breaker not available to check]` until T004 has read the tool as it is.
+
+**IPC rule**: a reshaped or new command lands in the same commit as its first `invoke()` caller, as
+`ipc.registered.test.ts` and `exports.reachable.test.ts` require, so a `[REVIEW]` host task whose
+caller is a `[UI: after 048 phase N]` task commits with it.
+
+## Format: `[ID] [P?] [Story] Description`
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 [DEFERRED: wave 6 of `docs/superpowers/plans/2026-11-14-road-to-standard.md`, not started on 2026-11-19; the coordinating session starts it] Fixtures, no behaviour: a new `crates/tervin-app/tests/circuit_breaker_contract.rs` with a helper that makes a temporary git repository with one commit and resolves `cb` through `tervin_core::binaries::locate`, returning `None` (and printing that `cb` was not found) when it is absent; in `crates/tervin-app/src/state.rs`'s test module, a helper building a `TervinArbiter` whose ground closure points at that repository. Each compiles with zero tests.
+
+## Phase 2: Foundational
+
+- [x] T002 **Decided 2026-12-10 by the owner: ~/projects/circuit-breaker at `97f63ab`, version 0.2.0.** [was BLOCKED: owner] Where does circuit-breaker live now, and at which version? `~/Projects/circuit-breaker` (the spec's `97f63ab`) is absent, `cb` is not on `PATH`, and neither the Claude plugin cache nor `~/.codex/plugins/cache/` holds it. Default: nothing that names cb's contract is built until the owner points at a checkout or an install.
+- [ ] T003 [DEFERRED: wave 6 of `docs/superpowers/plans/2026-11-14-road-to-standard.md`, not started on 2026-11-19; the coordinating session starts it] Write `specs/022-circuit-breaker/review-gate.md` and run the adversarial review before every `[REVIEW]` task. The brief covers: (a) `TervinArbiter::decide` consulting `cb check` before `evaluate_with`, only when a session file is reachable from the Thread's cwd, with exit 2 an `ArbiterDecision::Deny` returned before Rules evaluate (no `RequireApproval`, no hold, no banner) and every other outcome (another exit, the 2 s bound, `cb` unresolvable while a session file exists) a deny that names the cause; (b) the bound against `HOLD_BUDGET` (3.5 s) and `HELD_HOOK_TIMEOUT_SECS`, and whether the consult's time comes out of `wait`; (c) the spawn's cwd being the Thread's cwd and `CLAUDE_PROJECT_DIR` removed from its environment, so the worktree's session is the one found; (d) the audit `decided denied` row with actor and authority `circuit-breaker` and the Ledger refusal through `record_refusal(.., Gate::EnforcedDeny)`, and `permission.denied` keeping `DecisionAuthority::Tervin`; (e) cb's argv derived from the arbiter's `ActionKind`, so no host name reaches cb unmapped; (f) FR-007: an agent `FileWrite` under cb's state directory is at least `RequireApproval` in `crates/rules-engine/src/policy.rs`, as a built-in that a user rule cannot lift; (g) `circuit_breaker_status`, `circuit_breaker_check_stop` and `circuit_breaker_verb` as new commands, and `AgentsDiscovery.cb`; (h) the verbs' Ledger row (`Actor::Human`, `Gate::Ungated`, the exact command line as intent, the observed exit) as a new `append_run` call site, and `ledger.rs`'s module doc rewritten to list every moment; (i) that no `ctl` verb or MCP tool reaches the verbs; (j) that no outbound network call is added. Record findings and resolutions in the same file. Written now against the spec's quotes; revised after T004.
+- [ ] T004 [BLOCKED: circuit-breaker not available to check] Read circuit-breaker as it is: record its version and commit in `plan.md`; check against the source and a real run every contract the spec quotes (`cb check --tool --command --path` and exits 0 and 2; `cb check-stop [--message]` and exits 0, 3, 2 with their first lines; `cb status --json` and `treeNow`, `state`, `since`, `verification.diffHash`, `hypotheses`, `experiments`, `log`, gates' `result` and `evidence`; the state file's path and version; the refusal of a foreign version with exit 1; `acknowledge`, `interrupt`, `end` and their arguments; that `cb check` does no git work; the evals figure in `evals/README.md`). Correct `spec.md` where it moved.
+- [ ] T005 [BLOCKED: circuit-breaker not available to check] Failing test `the_cb_contract_tervin_depends_on_still_holds` in `crates/tervin-app/tests/circuit_breaker_contract.rs` (SC-005): `check` exits 2 after `init`; `check-stop` exits 2 with no verification; a session whose only outstanding gate is `unknown` with evidence exits 3 without `--message` and 0 with `unverified, and the report says so` when the message says "not verified". Passes against the version T004 recorded; a cb release that moves the contract fails here first.
+
+**Checkpoint**: the contract is read and pinned by a test; nothing in Tervin calls `cb`.
+
+---
+
+## Phase 3: User Story 2 - Tool names reach cb as Bash or Edit (Priority: P1)
+
+Before US1 because US1's consult is built from this argv.
+
+- [ ] T006 [REVIEW] [US2] [BLOCKED: circuit-breaker not available to check] Failing unit test `host_tool_names_reach_cb_as_bash_or_edit` in a new `crates/tervin-app/src/circuit_breaker.rs` (after T003, T004): a table over `Bash`, `execute`, `shell`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `mcp__github__create_issue`, `WebFetch`, asserting the argv handed to the spawn (`Command` gives `--tool Bash --command <action>`, `FileWrite` gives `--tool Edit --path <path>`, the rest `--tool <name>` as given), and `no_shell_or_file_write_name_reaches_cb_unmapped` over every name the arbiter's `ActionKind` match lists.
+- [ ] T007 [REVIEW] [US2] [BLOCKED: circuit-breaker not available to check] Implement `cb_argv(kind: ActionKind, tool_name, action, input) -> Vec<String>` in `crates/tervin-app/src/circuit_breaker.rs`, taking the `ActionKind` the arbiter already picked rather than a second name table. `pub mod circuit_breaker` in `crates/tervin-app/src/lib.rs`; named in `docs/ARCHITECTURE.md` in the same commit (bound by `ui/src/lib/docs.cratemap.test.ts`). T006 passes.
+- [ ] T008 [US2] [BLOCKED: spec 027] `apply_patch` in the arbiter's `FileWrite` arm. Today `declined_unread` in `crates/agent-runtime/src/codex/app_server.rs` declines every `item/fileChange/requestApproval` before the arbiter is asked, so no file change reaches Rules or cb; the arm is added, with its row in T006's table, in the change that routes file changes through the arbiter.
+- [ ] T009 [US2] [BLOCKED: spec 003] Muse's `fileAccess` mapped by its `access` (a write is `FileWrite`, a read is `--tool Read`) and an argv-array `command` joined into one line before `SHELL_TOOLS` reads it. No Muse adapter exists.
+
+---
+
+## Phase 4: User Story 1 - One arbiter, two vetoes (Priority: P1) MVP
+
+- [ ] T010 [REVIEW] [US1] [BLOCKED: circuit-breaker not available to check] Failing tests in `crates/tervin-app/src/state.rs`'s test module (after T003, T007): `an_edit_in_observe_is_denied_by_circuit_breaker_before_any_sheet_opens` (deny reason begins `circuit-breaker:`, `rules.pending` empty, the audit `decided` row's actor `circuit-breaker`, one `Refused` Ledger row with `enforced_deny`); `a_command_in_observe_is_denied_and_rules_are_never_consulted`; `a_command_in_patch_is_left_to_rules_and_opens_the_sheet_as_today` (`rm -rf ui-dist` held as High); `a_foreign_state_version_denies_naming_the_exit_and_the_file`; `no_session_file_spawns_nothing_and_changes_nothing`; `a_session_file_with_cb_unresolvable_denies_and_says_cb_was_not_found`; `cb_is_found_in_the_threads_cwd_and_never_through_claude_project_dir` (the variable set to another repository with its own session).
+- [ ] T011 [DEFERRED: wave 6 of the road, not started on 2026-11-19, and after T003; the coordinating session] [REVIEW] [US1] Failing test `a_cb_that_does_not_answer_within_the_bound_denies_and_says_so` in the same module: a script on a temporary `PATH` named `cb` that sleeps past the bound stands in for the tool. Said in the test's header: this checks Tervin's bound, not cb, which is the one place a stand-in is the thing under test's input rather than the thing itself. Not blocked on the tool: it names no cb flag or field.
+- [ ] T012 [REVIEW] [US1] [BLOCKED: circuit-breaker not available to check] Implement in `crates/tervin-app/src/circuit_breaker.rs`: `CB_CHECK_BOUND = 2 s` with its reason (inside `HOLD_BUDGET`, with Rules and the Ledger write still to come, as T003 settles); `consult(cwd, argv) -> CbAnswer { Permit, Refuse(String), Fail(String) }` spawning `spawn_name("cb")` with cwd set and `CLAUDE_PROJECT_DIR` removed; the session-file lookup T004 confirmed. In `TervinArbiter::decide` in `crates/tervin-app/src/state.rs`, consult before `evaluate_with`; on `Refuse` or `Fail` write the `requested` and `decided denied` audit rows with actor and authority `circuit-breaker`, call `record_refusal(.., Gate::EnforcedDeny)` and return `ArbiterDecision::Deny`. T010 and T011 pass.
+- [ ] T013 [BLOCKED: T012 (circuit-breaker not available to check)] [US1] Update `docs/AGENTS.md` and `docs/ARCHITECTURE.md` in T012's commit: the composition rule (deny wins on both sides, neither allows; a host's own refusal stays the host's) and that `cb` is a process Tervin asks, never a gate Tervin claims beyond the hosts that ask it.
+
+---
+
+## Phase 5: FR-007 - The session cannot be rewritten by the agent it governs
+
+- [ ] T014 [REVIEW] [BLOCKED: circuit-breaker not available to check] Failing tests in `crates/rules-engine/src/policy.rs` (after T003, T004 for the directory's path): `an_agent_write_under_the_circuit_breaker_state_directory_requires_approval`, `a_user_allow_rule_does_not_lift_it`, `a_write_elsewhere_is_classified_as_before`.
+- [ ] T015 [REVIEW] [BLOCKED: circuit-breaker not available to check] Implement the built-in in `RulesEngine::evaluate_with` for `ActionKind::FileWrite` whose path is under the directory T004 confirmed, and say so in `docs/ARCHITECTURE.md`'s rules section. T014 passes.
+
+---
+
+## Phase 6: User Story 4 - Claude Threads with the plugin installed (Priority: P3)
+
+- [ ] T016 [US4] [BLOCKED: circuit-breaker not available to check] Failing live test `a_claude_thread_in_observe_cannot_edit_and_the_ledger_says_circuit_breaker_once` in a new `crates/tervin-app/tests/circuit_breaker_live.rs`, gated on `TERVIN_LIVE_CLAUDE=1`: a real Thread in a temporary repository after `cb init`, asked to edit a file; the file is unchanged; exactly one `Refused` row, actor `circuit-breaker`. Passes once T012 lands.
+- [ ] T017 [US4] [BLOCKED: spec 029] A deny only the plugin's own `PreToolUse` hook issued is credited to Claude Code as `ProviderNative` when the stream shows it. Tervin installs no copy of the plugin's hooks.
+
+---
+
+## Phase 7: User Story 3 - The phase, the record and the staleness, visible (Priority: P2)
+
+- [ ] T018 [REVIEW] [US3] [BLOCKED: circuit-breaker not available to check] Failing tests in `crates/tervin-app/tests/circuit_breaker_contract.rs` (after T003): `status_is_cb_status_json_as_cb_printed_it`; `no_session_answers_none_and_spawns_nothing`; `cb_missing_with_a_session_file_answers_not_found`; `check_stop_returns_the_exit_and_the_first_line_and_nothing_numeric`; `check_stop_passes_the_threads_last_assistant_message_and_omits_message_when_there_is_none`.
+- [ ] T019 [REVIEW] [US3] [BLOCKED: circuit-breaker not available to check] Implement `circuit_breaker_status(cwd)` and `circuit_breaker_check_stop(cwd, thread_id)` in `crates/tervin-app/src/commands.rs`, registered in `lib.rs`, with `api.ts` callers; cb's JSON is passed through as a `serde_json::Value` and never parsed into a Tervin struct, so cb's version refusal stays the one reader's. Refresh: re-read after every arbiter consult and when the session file's mtime changes, polled on `config_watch.rs`'s own argument (no kernel watch). Commits with T022. T018 passes.
+- [ ] T020 [REVIEW] [US3] [BLOCKED: circuit-breaker not available to check] Failing tests in `crates/tervin-app/tests/circuit_breaker_contract.rs` (after T003): `a_click_on_end_runs_cb_end_in_the_worktree_and_appends_one_human_ledger_row` (`Actor::Human`, `Gate::Ungated`, intent the exact command line, the observed exit); `a_verb_outside_the_three_is_refused_before_anything_spawns`.
+- [ ] T021 [REVIEW] [US3] [BLOCKED: circuit-breaker not available to check] Implement `circuit_breaker_verb(worktree, verb: Acknowledge | Interrupt | End)` in `commands.rs` with its `append_run` in `crates/tervin-app/src/ledger.rs`; rewrite `ledger.rs`'s "Two moments, and no others" module doc to name every moment a row is written (a Block finishing, a gate refusing, a Task launch, a `tervin mcp` call, a cb verb). Commits with T022. T020 passes.
+- [ ] T022 [US3] [UI: after 048 phase 5] [BLOCKED: circuit-breaker not available to check] Review's Verdict note and the composed "Circuit breaker" panel in `ui/src/surfaces/review/` (header, hypotheses, experiments, the eight gates, three buttons, the absence sentence), strings in `ui/src/lib/strings.ts`. Failing tests first in a new `ui/src/surfaces/review/review.circuitbreaker.dom.test.tsx`: `a_cb_gate_is_reported_unless_a_block_with_its_command_and_exit_sits_inside_the_session` (the join through `blocksQuery` with `thread_id`, `command_contains`, `since`, then exact command and exit compared), `a_verification_whose_diff_hash_is_not_tree_now_reads_stale`, `check_stop_draws_three_words_and_never_a_percentage`, `an_exit_zero_that_says_unverified_is_never_drawn_verified`, `an_unknown_gate_is_a_row_and_never_a_blank`, `no_session_says_so_in_one_sentence`.
+- [ ] T023 [US3] [UI: after 048 phase 4] [BLOCKED: circuit-breaker not available to check] The phase clause on the Agents rows and the Thread inspector's `Doing` text (`ui/src/surfaces/agents/useAgents.ts`, as 048 T063 redraws the surface): `<STATE> since <t>, circuit-breaker · <doing>`, ` · observed` where the runtime's `native_permission_bridge` is not usable, `circuit-breaker session open; cb not found` when `cb` is missing. Tests in `ui/src/surfaces/agents/agents.dom.test.tsx`: `the_phase_is_the_first_clause_of_the_doing_text`, `no_session_adds_no_clause`, `a_host_that_never_asks_reads_observed`, `the_clause_never_names_a_phase_the_status_did_not_return`.
+- [ ] T024 [DEFERRED: wave 6 of the road, not started on 2026-11-19; the coordinating session] [US3] Failing-first guard test `the_person_only_verbs_are_absent_from_ctl_and_the_mcp_server` in `crates/tervin-app/tests/circuit_breaker_contract.rs`: a source scan over `crates/tervin-app/src/ctl.rs` and `crates/tervin-app/src/mcp_server.rs` for `circuit_breaker_verb`, `acknowledge`, `interrupt` and ` end` as a cb verb (FR-006). Not blocked: it holds Tervin's side and passes today; it is written first so T021 cannot add a caller there.
+- [ ] T025 [US3] [UI: after 048 phase 6] [BLOCKED: circuit-breaker not available to check] cb's `log` entries as rows under a `circuit-breaker session` sub-heading in a Run's trace (History, Runs; `ui/src/surfaces/runs/RunTrace.tsx` as 048 T080 redraws it), each with cb's own event name and the sub `recorded by circuit-breaker`, never `observed` and never appended to the Ledger. Test `cb_log_rows_say_recorded_by_circuit_breaker_and_never_observed` in `ui/src/surfaces/runs/`.
+- [ ] T026 [BLOCKED: T012 (circuit-breaker not available to check)] [US3] [UI: after 048 phase 6] A cb deny's `Refused` row in History, Decisions reads `circuit-breaker in <STATE>: <reason>. <Runtime> on <host>`, the state from the audit detail T012 wrote. Test `a_cb_refusal_row_names_circuit_breaker_and_its_state` in `ui/src/surfaces/ledger/`. Depends on T012, which is blocked on the tool.
+
+---
+
+## Phase 8: Settings, the merge queue, and owner questions
+
+- [x] T027 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] The phase as the first clause of the `Doing` text (D:1117, D:180, D:1280), or a row of its own drawn in Claude Design? Default: the clause (T023).
+- [x] T028 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] The Review "Circuit breaker" panel is composed from `Rows` with no design behind it. Default: composed, and listed in 048's `seen.md`.
+- [ ] T029 [REVIEW] [BLOCKED: circuit-breaker not available to check] `AgentsDiscovery.cb: Located` from `locate("cb")` in `crates/tervin-app/src/commands.rs` and `api.ts` (after T003); test `discovery_reports_cb_with_the_located_arm_and_never_collapses_unproven_into_not_installed`. Commits with T030.
+- [ ] T030 [UI: after 048 phase 6] [BLOCKED: circuit-breaker not available to check] One row `circuit-breaker (cb)` under "Discovered runtimes" in Settings, Advanced (048 T091), with `Located`'s note and the evals sentence re-read by T004 (the spec's `-0.147` is unchecked). Test `the_cb_row_carries_its_own_evals_sentence_and_nothing_else_describes_its_effect` in `ui/src/surfaces/settings/settings.agentprofiles.dom.test.tsx` (FR-008).
+- [ ] T031 [BLOCKED: spec 013] The merge queue's `cb check-stop` row: the words from T022's note, and only `unsupported` sets the queue `stopped`. 013 has a plan and no queue in the tree.
+
+---
+
+## Phase 9: Gates
+
+- [ ] T032 [BLOCKED: nothing of 022 is built to gate; it follows the tasks above, most of which wait on T002 (owner)] `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files; `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals, which tests returned early for a missing `cb`, and the consistency tests bound (`docs.cratemap.test.ts` for T007, `ipc.registered.test.ts` for T019, T021, T029).
+- [ ] T033 [BLOCKED: T012 (circuit-breaker not available to check), then the real window, which needs someone at the unlocked Mac] Real window, after 048 phase 5: a Claude Thread in a worktree after `cb init`, asked to edit, is refused with no sheet and one Refused row; the phase clause on its Agents row; Review's panel with one gate observed in a Block and one reported; End clicked and its Ledger row. Write what was and was not seen.
+
+---
+
+## Dependencies and execution order
+
+- T001 first. T002 before T004; T004 before every task blocked on the tool. T003 before every `[REVIEW]` task.
+- US2: T006, T007 after T003 and T004. T008 after spec 027 routes file changes; T009 after spec 003.
+- US1: T010 after T007; T011 after T003 only; T012 after T010 and T011; T013 with T012.
+- FR-007: T014, T015 after T003 and T004.
+- US4: T016 after T012; T017 after spec 029.
+- US3: T018, T019 after T004; T020, T021 after T018; T022 after 048 phase 5; T023 after 048 phase 4; T024 any time before T021; T025, T026, T029, T030 after 048 phase 6.
+
+## Parallel opportunities
+
+- T001 beside T003. T011 and T024 need no tool and can run beside the review.
+- T014 (rules-engine) beside T010 (tervin-app) once both are unblocked.
+- T018 beside T010.
+
+## Implementation strategy
+
+1. Now: T001, T003, T011, T024. The review is on record, Tervin's bound is tested, and the verbs cannot gain a `ctl` or MCP caller.
+2. When the owner answers T002: T004, T005, and correct the spec.
+3. MVP: T006, T007, T010, T012. A Thread in an open session cannot act against its phase.
+4. FR-007 (T014, T015), so the session cannot be rewritten by the agent it governs.
+5. Status, check-stop and the verbs (T018 to T021) with Review after 048 phase 5; the rest with 048 phases 4 and 6.
+6. Gates.

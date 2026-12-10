@@ -50,26 +50,93 @@
 //! Adding a field to what leaves here has to be a deliberate act, because the next field
 //! somebody adds to a ledger row will not be chosen with an agent's context in mind.
 //!
+//! ## Two revisions, one process
+//!
+//! MCP 2026-07-28 dropped the `initialize` handshake: a modern client names its version
+//! in every request's `_meta`. Claude Code and Codex still handshake at 2025-06-18. This
+//! server answers both from one stdio process, per request, which the revision permits
+//! for a dual-era server; [`handle`] says how it tells them apart.
+//!
 //! ## Off by default, and by its own switch
 //!
 //! Not `ctl`'s switch. Turning on external *control* — a socket that can type at a prompt
 //! — and turning on the handing of history to an agent are two different decisions, and a
 //! user who made the first should not discover they had made the second.
+//!
+//! Read for every request rather than once at start, so a client already connected when
+//! the person switches it off is refused from its next request, and a refusal writes
+//! nothing: not a Ledger row, and not the client's version.
 
 use serde_json::{json, Value};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use block_engine::Store;
 
-/// The protocol version this server speaks.
+/// The modern revision this server speaks: no handshake, the version on every request.
+pub const PROTOCOL_VERSION: &str = "2026-07-28";
+
+/// The legacy revision, answered to `initialize`.
 ///
 /// Answered verbatim to a client that asks for it and answered *anyway* to a client that
 /// asks for something else — the specification's own rule is that a server replies with
 /// the version it supports and the client decides whether to continue. Guessing at the
 /// client's version to seem agreeable would be a compatibility claim nothing behind it
 /// supports.
-pub const PROTOCOL_VERSION: &str = "2025-06-18";
+pub const LEGACY_PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// Both, newest first, as `server/discover` and a version refusal list them.
+const SUPPORTED_VERSIONS: [&str; 2] = [PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION];
+
+/// The revision's `UnsupportedProtocolVersionError` code.
+const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+
+/// Where the last client's version is kept, for Settings to draw.
+pub const SEEN_KEY: &str = "protocol.seen.tervin-mcp";
+
+/// How long a modern client may cache the tool list and the discovery answer.
+///
+/// A minute. The list changes only with the binary or when the owner flips the switch.
+/// It does not bound how long a client keeps a list after the switch goes off: listing is
+/// refused then, so a refresh cannot renew it, but nothing can erase a list a client
+/// already holds, a client may keep serving one after a failed refresh, and a legacy
+/// list has no expiry at all. What withdraws access is the call being refused.
+pub const TOOLS_TTL_MS: u64 = 60_000;
+
+fn server_info() -> Value {
+    json!({ "name": "tervin", "version": env!("CARGO_PKG_VERSION") })
+}
+
+/// Keep what the last client asked for and what it was served, for Settings.
+///
+/// `requested` is the client's own string, so it is kept only when it has the shape of
+/// an MCP revision, a `YYYY-MM-DD` date: anything else is not a version and would put
+/// whatever a client chose to send into a row the owner reads.
+fn record_seen(store: &Store, requested: Option<&str>, served: &str) {
+    let revision = |v: &&str| {
+        v.len() == 10
+            && v.bytes().enumerate().all(|(i, b)| {
+                if i == 4 || i == 7 {
+                    b == b'-'
+                } else {
+                    b.is_ascii_digit()
+                }
+            })
+    };
+    let seen = agent_runtime::ProtocolSeen {
+        family: agent_runtime::ProtocolFamily::Mcp,
+        requested: requested.filter(revision).map(String::from),
+        negotiated: Some(served.to_string()),
+        first_answer_at: None,
+        last_session_at: chrono::Utc::now(),
+    };
+    let written = serde_json::to_string(&seen)
+        .map_err(|e| e.to_string())
+        .and_then(|json| store.kv_set(SEEN_KEY, &json).map_err(|e| e.to_string()));
+    if let Err(e) = written {
+        tracing::warn!("the MCP client's protocol version could not be recorded: {e}");
+    }
+}
 
 /// Where the switch lives. Off unless this says `"on"`, exactly.
 pub const ENABLED_KEY: &str = "mcp.server_enabled";
@@ -78,6 +145,24 @@ pub const ENABLED_KEY: &str = "mcp.server_enabled";
 pub const SWITCHED_OFF: &str =
     "Tervin's MCP server is switched off. Turn it on in Settings › Bridge; it is off by \
      default because it hands an agent a record of what has run on this machine.";
+
+/// The JSON-RPC error code a request admitted while the switch is off is answered with.
+///
+/// Outside every reserved range, on purpose. JSON-RPC reserves -32768 to -32000; MCP
+/// 2026-07-28 reserves -32020 to -32099 for itself, forbids emitting a code there that it
+/// has not defined, and allows no new allocation in -32000 to -32019. A code outside
+/// JSON-RPC's range is the application's own to define, so 1001 is Tervin's "switched
+/// off" and cannot collide with a meaning a client SDK gives a reserved one.
+pub const SWITCHED_OFF_CODE: i64 = 1001;
+
+/// Longest request line accepted, in bytes, counted with its newline.
+///
+/// A ceiling on what a client that never sends a newline can make this process buffer,
+/// not a payload requirement: a real request is hundreds of bytes, but the parser also
+/// accepts arbitrary whitespace, string ids and metadata, so no schema bounds the wire
+/// size and a mebibyte is orders of magnitude past anything a tool call needs. Its own
+/// constant rather than `ctl`'s, whose reason is a command line.
+pub const MAX_LINE_BYTES: usize = 1024 * 1024;
 
 /// Most rows one call may return, whatever it asks for.
 ///
@@ -124,10 +209,12 @@ pub fn tools() -> Value {
         {
             "name": "tervin_verify_ledger",
             "description":
-                "Check that the ledger's seals still agree. Tamper-evident, not signed: \
-                 anything that can write Tervin's database can also recompute the chain, \
-                 so an intact result means the file has not been edited by something that \
-                 did not know how. It is not proof against a determined local attacker.",
+                "Check that the ledger's seals still agree. It walks the rows present and \
+                 checks each against the one before it. Rows removed from the end are not \
+                 detected: a ledger cut at its tail verifies as a shorter, intact one. \
+                 Tamper-evident, not signed: anything that can write Tervin's database can \
+                 also recompute the chain. It is not proof against a determined local \
+                 attacker.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }
     ])
@@ -205,8 +292,9 @@ pub fn call_tool(store: &Store, name: &str, arguments: &Value) -> Answer {
             let said = match store.verify_ledger() {
                 Ok(block_engine::run::Verification::Intact { checked }) => format!(
                     "Intact. {checked} row(s) checked; every seal agrees with the row \
-                     before it. Tamper-evident, not signed: anything that can write \
-                     Tervin's database can also recompute the chain."
+                     before it. Rows removed from the end are not detected: a ledger cut at \
+                     its tail verifies as a shorter, intact one. Tamper-evident, not signed: \
+                     anything that can write Tervin's database can also recompute the chain."
                 ),
                 Ok(block_engine::run::Verification::Broken {
                     checked,
@@ -217,6 +305,21 @@ pub fn call_tool(store: &Store, name: &str, arguments: &Value) -> Answer {
                     "Broken at row {at_seq}: {detail} The {checked} row(s) before it \
                      verify. Only the first disagreement is reported, because every row \
                      after a break fails too."
+                ),
+                // Its own sentence, never folded into the one above. "Somebody changed
+                // this row" and "this row's seal cannot decide either way" are different
+                // facts, and the second is the weaker one: the row may never have been
+                // touched. An agent told the stronger fact would report a tampered
+                // history on evidence nobody has.
+                Ok(block_engine::run::Verification::Unsealable {
+                    checked,
+                    at_seq,
+                    detail,
+                    ..
+                }) => format!(
+                    "Undecidable at row {at_seq}: {detail} The {checked} row(s) before \
+                     it verify. This is not a broken seal: nothing here says the row was \
+                     changed, only that its seal cannot say it was not."
                 ),
                 Err(e) => return failure(format!("Tervin could not read its ledger: {e}")),
             };
@@ -286,6 +389,11 @@ fn record(store: &Store, intent: &str, cwd: &str) {
         thread_id: None,
         block_id: None,
         cost_json: None,
+        // A read over a pipe is nobody's card. An MCP client has no way to name a Task
+        // or a Spec, and would not be believed if it did, which is the same reason its
+        // actor is recorded as a self-report.
+        task_id: None,
+        spec_hash: None,
     };
     if let Err(e) = store.append_run(&run) {
         tracing::warn!("an MCP call could not be recorded in the ledger: {e}");
@@ -305,20 +413,100 @@ pub fn enabled(store: &Store) -> bool {
 /// Notifications — a request with no `id` — are answered with nothing, which the
 /// specification requires and which a server that replied anyway would violate on
 /// `notifications/initialized`, the very first thing every client sends after handshaking.
+///
+/// **Dual-era, decided per request.** A request whose `_meta` names
+/// `io.modelcontextprotocol/protocolVersion` is modern (2026-07-28) and is answered
+/// statelessly; anything else, `initialize` included, is legacy (2025-06-18) and gets
+/// exactly the answers this server gave before the modern revision existed. The revision
+/// allows one stdio process to serve both, and Claude Code and Codex still handshake.
 pub fn handle(store: &Store, cwd: &str, request: &Value) -> Option<Value> {
     let id = request.get("id").cloned();
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     let is_notification = id.is_none();
+    let asked = request
+        .pointer("/params/_meta/io.modelcontextprotocol~1protocolVersion")
+        .and_then(Value::as_str);
+
+    // A modern request at a version this server does not speak is refused before it is
+    // read, with both lists, so the client can retry at one it can use. Before the switch
+    // too: it is pure protocol and writes nothing.
+    let modern = match asked {
+        _ if method == "initialize" => false,
+        None => false,
+        Some(PROTOCOL_VERSION) => true,
+        Some(LEGACY_PROTOCOL_VERSION) => false,
+        Some(other) => {
+            return (!is_notification).then(|| {
+                json!({ "jsonrpc": "2.0", "id": id, "error": {
+                    "code": UNSUPPORTED_PROTOCOL_VERSION,
+                    "message": format!(
+                        "Tervin's MCP server speaks {PROTOCOL_VERSION} and \
+                         {LEGACY_PROTOCOL_VERSION}, not {other}."
+                    ),
+                    "data": { "supported": SUPPORTED_VERSIONS, "requested": other },
+                }})
+            });
+        }
+    };
+
+    // Admission. The switch is read for every request and before anything that writes,
+    // so a request admitted after the person switched it off records nothing, not even
+    // the client's version, and reaches no tool. A read that fails is off.
+    if !enabled(store) {
+        if is_notification {
+            return None;
+        }
+        // The methods the match below answers. Anything else keeps its -32601, so being
+        // off does not blur which revision defines what.
+        let supported = matches!(
+            (method, modern),
+            ("initialize" | "tools/list" | "tools/call", _)
+                | ("ping", false)
+                | ("server/discover", true)
+        );
+        let error = if supported {
+            json!({
+                "code": SWITCHED_OFF_CODE,
+                "message": SWITCHED_OFF,
+                "data": { "switchedOff": true },
+            })
+        } else {
+            unimplemented(method)
+        };
+        return Some(json!({ "jsonrpc": "2.0", "id": id, "error": error }));
+    }
+
+    if method == "initialize" {
+        let requested = request
+            .pointer("/params/protocolVersion")
+            .and_then(Value::as_str);
+        record_seen(store, requested, LEGACY_PROTOCOL_VERSION);
+    } else if modern {
+        record_seen(store, asked, PROTOCOL_VERSION);
+    }
 
     let result = match method {
         "initialize" => Ok(json!({
-            "protocolVersion": PROTOCOL_VERSION,
+            "protocolVersion": LEGACY_PROTOCOL_VERSION,
             // Tools and nothing else. Declaring resources or prompts a server does not
             // serve is the fake feature parity the design brief rejects, in a handshake.
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "tervin", "version": env!("CARGO_PKG_VERSION") },
+            "serverInfo": server_info(),
         })),
-        "ping" => Ok(json!({})),
+        // Removed by the modern revision, so a modern `ping` falls through to -32601.
+        "ping" if !modern => Ok(json!({})),
+        "server/discover" if modern => Ok(json!({
+            "supportedVersions": SUPPORTED_VERSIONS,
+            "capabilities": { "tools": {} },
+            "ttlMs": TOOLS_TTL_MS,
+            "cacheScope": "private",
+        })),
+        "tools/list" if modern => Ok(json!({
+            "tools": tools(),
+            "ttlMs": TOOLS_TTL_MS,
+            // One person's ledger: no shared cache may serve it to anybody else.
+            "cacheScope": "private",
+        })),
         "tools/list" => Ok(json!({ "tools": tools() })),
         "tools/call" => {
             let params = request.get("params").cloned().unwrap_or(Value::Null);
@@ -333,20 +521,32 @@ pub fn handle(store: &Store, cwd: &str, request: &Value) -> Option<Value> {
             }
             Ok(answer.result)
         }
-        // Everything else, by name. A server that quietly returned an empty result for an
-        // unimplemented method would make a client believe it had been understood.
-        other => Err(json!({
-            "code": -32601,
-            "message": format!("Tervin's MCP server does not implement {other}."),
-        })),
+        other => Err(unimplemented(other)),
     };
 
     if is_notification {
         return None;
     }
     Some(match result {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Ok(mut result) => {
+            // Every modern result says what kind it is and who answered; a legacy client
+            // was never told about either field and is not sent them.
+            if modern {
+                result["resultType"] = json!("complete");
+                result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+            }
+            json!({ "jsonrpc": "2.0", "id": id, "result": result })
+        }
         Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+    })
+}
+
+/// A method refused by name. A server that quietly returned an empty result for an
+/// unimplemented method would make a client believe it had been understood.
+fn unimplemented(method: &str) -> Value {
+    json!({
+        "code": -32601,
+        "message": format!("Tervin's MCP server does not implement {method}."),
     })
 }
 
@@ -356,27 +556,61 @@ pub fn handle(store: &Store, cwd: &str, request: &Value) -> Option<Value> {
 /// protocol over real pipes rather than asserting about a function that would have
 /// written to a terminal.
 ///
-/// A line that is not JSON is answered with a parse error and the loop continues: one
-/// malformed message is not a reason to drop a session, and a client that sent it is
-/// better told than left waiting.
+/// A line that is not UTF-8 or not JSON is answered with a parse error and the loop
+/// continues: one malformed message is not a reason to drop a session, and a client that
+/// sent it is better told than left waiting. A line longer than [`MAX_LINE_BYTES`] is
+/// answered once and ends the session with `InvalidData`, because its tail was never read
+/// and could only be misread as a next request.
 pub fn serve(
     store: &Store,
     cwd: &str,
-    input: impl BufRead,
+    mut input: impl BufRead,
     mut output: impl Write,
 ) -> std::io::Result<()> {
-    for line in input.lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
+    let parse_error = |message: String| {
+        json!({
+            "jsonrpc": "2.0",
+            "id": Value::Null,
+            "error": { "code": -32700, "message": message },
+        })
+    };
+    loop {
+        let mut line: Vec<u8> = Vec::new();
+        // Bounded per line, as `ctl` is: the +1 is how "exactly at the bound" is told
+        // from "past it", and a client that never sends a newline stops there.
+        if (&mut input)
+            .take(MAX_LINE_BYTES as u64 + 1)
+            .read_until(b'\n', &mut line)?
+            == 0
+        {
+            return Ok(());
         }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => handle(store, cwd, &request),
-            Err(e) => Some(json!({
+        if line.len() > MAX_LINE_BYTES {
+            let refused = format!(
+                "Tervin's MCP server refused a line over {MAX_LINE_BYTES} bytes and ended \
+                 the session."
+            );
+            let reply = json!({
                 "jsonrpc": "2.0",
                 "id": Value::Null,
-                "error": { "code": -32700, "message": format!("not JSON: {e}") },
-            })),
+                "error": { "code": -32600, "message": refused },
+            });
+            writeln!(output, "{reply}")?;
+            output.flush()?;
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                refused,
+            ));
+        }
+        // Strict, never lossy: a malformed byte inside a JSON string must not turn into
+        // an accepted request. The line kept its newline, so the next one is still framed.
+        let reply = match std::str::from_utf8(&line) {
+            Err(e) => Some(parse_error(format!("not UTF-8: {e}"))),
+            Ok(text) if text.trim().is_empty() => continue,
+            Ok(text) => match serde_json::from_str::<Value>(text) {
+                Ok(request) => handle(store, cwd, &request),
+                Err(e) => Some(parse_error(format!("not JSON: {e}"))),
+            },
         };
         if let Some(reply) = reply {
             writeln!(output, "{reply}")?;
@@ -385,7 +619,6 @@ pub fn serve(
             output.flush()?;
         }
     }
-    Ok(())
 }
 
 /// `tervin mcp`, the whole of the subcommand.
@@ -477,12 +710,16 @@ mod tests {
                 thread_id: None,
                 block_id: None,
                 cost_json: None,
+                task_id: None,
+                spec_hash: None,
             })
             .unwrap();
     }
 
-    /// Drive the real protocol over real pipes, the way a client does.
+    /// Drive the real protocol over real pipes, the way a client does, with the server
+    /// switched on: it is read for every request, and off refuses them all.
     fn converse(store: &Store, requests: &[Value]) -> Vec<Value> {
+        store.kv_set(ENABLED_KEY, "on").unwrap();
         let input: String = requests
             .iter()
             .map(|r| format!("{r}\n"))
@@ -520,7 +757,10 @@ mod tests {
         // which the specification requires and which is the first thing every client
         // sends after handshaking.
         assert_eq!(replies.len(), 2, "{replies:?}");
-        assert_eq!(replies[0]["result"]["protocolVersion"], PROTOCOL_VERSION);
+        assert_eq!(
+            replies[0]["result"]["protocolVersion"],
+            LEGACY_PROTOCOL_VERSION
+        );
         assert_eq!(replies[0]["result"]["serverInfo"]["name"], "tervin");
         // Tools and nothing else. Declaring a capability that is not served is fake
         // feature parity in a handshake.
@@ -712,6 +952,38 @@ mod tests {
     }
 
     #[test]
+    fn verifying_the_ledger_over_the_protocol_says_rows_removed_from_the_end_are_not_detected() {
+        // An agent repeats "Intact." as "complete". Verification walks the rows present, so
+        // a ledger cut at its tail answers intact too, and both the answer and the tool's
+        // own description have to say so rather than imply the opposite.
+        let (store, _dir) = store();
+        ran(&store, "ls", Outcome::Ok, Gate::Ungated);
+        let answer = call_tool(&store, "tervin_verify_ledger", &json!({}));
+        let body = answer.result["content"][0]["text"].as_str().unwrap();
+        assert!(
+            body.contains("Rows removed from the end are not detected"),
+            "{body}"
+        );
+
+        let listed = tools();
+        let described = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "tervin_verify_ledger")
+            .and_then(|tool| tool["description"].as_str())
+            .unwrap();
+        assert!(
+            described.contains("Rows removed from the end are not detected"),
+            "{described}"
+        );
+        assert!(
+            !described.contains("did not know how"),
+            "the description still says an intact result rules out an edit: {described}"
+        );
+    }
+
+    #[test]
     fn an_unimplemented_method_is_refused_by_name_rather_than_answered_emptily() {
         let (store, _dir) = store();
         let replies = converse(
@@ -730,6 +1002,7 @@ mod tests {
         // A client that sent a bad line is better told than left waiting, and dropping
         // the session over it would lose every message after it.
         let (store, _dir) = store();
+        store.kv_set(ENABLED_KEY, "on").unwrap();
         let input = "{not json\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
         let mut output: Vec<u8> = Vec::new();
         serve(&store, "/tmp", std::io::Cursor::new(input), &mut output).unwrap();
@@ -747,6 +1020,339 @@ mod tests {
         );
     }
 
+    /// A store with one run in its Ledger and the server switched on, and the path a
+    /// second connection opens it by.
+    fn switched_on() -> (Store, tempfile::TempDir, std::path::PathBuf) {
+        let (store, dir) = store();
+        ran(&store, "ls", Outcome::Ok, Gate::Ungated);
+        store.kv_set(ENABLED_KEY, "on").unwrap();
+        let path = dir.path().join("workspace.sqlite3");
+        (store, dir, path)
+    }
+
+    /// What a refused request must leave as it was: the Ledger's length and head, and the
+    /// last client version Settings draws.
+    fn written(store: &Store) -> (usize, Option<String>, Option<String>) {
+        let runs = store.recent_runs(10_000).unwrap();
+        let head = runs.first().map(|r| r.hash.clone());
+        (runs.len(), head, store.kv_get(SEEN_KEY).unwrap())
+    }
+
+    /// `serve` on its own thread over a real socket pair, with its own connection to the
+    /// database file, the way `tervin mcp` serves a client.
+    struct Session {
+        client: std::os::unix::net::UnixStream,
+        replies: std::io::BufReader<std::os::unix::net::UnixStream>,
+        server: std::thread::JoinHandle<std::io::Result<()>>,
+    }
+
+    impl Session {
+        fn start(db: &std::path::Path) -> Session {
+            let (client, end) = std::os::unix::net::UnixStream::pair().unwrap();
+            // A failing test fails rather than waiting on a reply that never comes.
+            client
+                .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+                .unwrap();
+            let db = db.to_path_buf();
+            let server = std::thread::spawn(move || {
+                let store = Store::open(&db).unwrap();
+                let input = std::io::BufReader::new(end.try_clone().unwrap());
+                serve(&store, "/tmp/project", input, end)
+            });
+            let replies = std::io::BufReader::new(client.try_clone().unwrap());
+            Session {
+                client,
+                replies,
+                server,
+            }
+        }
+
+        fn send(&mut self, request: &Value) {
+            writeln!(self.client, "{request}").unwrap();
+        }
+
+        fn send_bytes(&mut self, bytes: &[u8]) {
+            self.client.write_all(bytes).unwrap();
+        }
+
+        fn reply(&mut self) -> Value {
+            let mut line = String::new();
+            let read = self
+                .replies
+                .read_line(&mut line)
+                .expect("no reply arrived in time");
+            assert!(read > 0, "the session ended without a reply");
+            serde_json::from_str(&line).expect("every reply is JSON")
+        }
+
+        /// The session's end, as `serve` returned it, after checking nothing more was
+        /// written. The client's write side is still open, so this cannot be end-of-file.
+        fn ended(mut self) -> std::io::Result<()> {
+            let mut rest = String::new();
+            let read = self
+                .replies
+                .read_line(&mut rest)
+                .expect("the server neither replied nor ended");
+            assert_eq!(
+                read, 0,
+                "a reply after the session should have ended: {rest}"
+            );
+            let ended = self.server.join().unwrap();
+            drop(self.client);
+            ended
+        }
+    }
+
+    fn modern_meta() -> Value {
+        json!({ "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION })
+    }
+
+    /// The switched-off error, and nothing a tool would have said.
+    fn assert_switched_off(reply: &Value, id: Value) {
+        assert_eq!(reply["id"], id, "{reply}");
+        assert_eq!(reply["error"]["code"], json!(SWITCHED_OFF_CODE), "{reply}");
+        assert_eq!(reply["error"]["message"], json!(SWITCHED_OFF), "{reply}");
+        assert_eq!(
+            reply["error"]["data"]["switchedOff"],
+            json!(true),
+            "{reply}"
+        );
+        assert!(reply.get("result").is_none(), "tool data was sent: {reply}");
+    }
+
+    /// A legacy `ping` padded with spaces to exactly `len` bytes, newline included.
+    fn ping_of_length(id: u64, len: usize) -> Vec<u8> {
+        let mut line = json!({"jsonrpc":"2.0","id":id,"method":"ping"})
+            .to_string()
+            .into_bytes();
+        line.resize(len - 1, b' ');
+        line.push(b'\n');
+        line
+    }
+
+    #[test]
+    fn a_call_made_after_the_switch_goes_off_is_refused_and_says_the_server_is_off() {
+        let (store, _dir, db) = switched_on();
+        let mut session = Session::start(&db);
+        session.send(&json!({"jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"protocolVersion":LEGACY_PROTOCOL_VERSION}}));
+        assert!(session.reply()["result"].is_object());
+        session.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+
+        // Through a second connection to the same file, as Settings writes it.
+        store.kv_set(ENABLED_KEY, "off").unwrap();
+        let before = written(&store);
+        session.send(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"tervin_recent_runs","arguments":{}}}));
+        assert_switched_off(&session.reply(), json!(2));
+        assert_eq!(
+            written(&store),
+            before,
+            "a refused call wrote to the database"
+        );
+    }
+
+    #[test]
+    fn a_modern_call_after_the_switch_goes_off_writes_nothing() {
+        // Round 1's sequence exactly: a check inside the `tools/call` arm alone would
+        // refuse the tool and still record the client's version, which is a write.
+        let (store, _dir, db) = switched_on();
+        let mut session = Session::start(&db);
+        session.send(&json!({"jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"protocolVersion":"2025-06-18"}}));
+        assert!(session.reply()["result"].is_object());
+        session.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+
+        store.kv_set(ENABLED_KEY, "off").unwrap();
+        let before = written(&store);
+        session.send(
+            &json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+            "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},
+            "name":"tervin_recent_runs","arguments":{"limit":1,"failed_only":true}}}),
+        );
+        assert_switched_off(&session.reply(), json!(2));
+        assert_eq!(
+            written(&store),
+            before,
+            "a refused modern call wrote to the database"
+        );
+    }
+
+    #[test]
+    fn every_supported_method_refuses_while_off_and_a_modern_ping_is_still_unimplemented() {
+        let (store, _dir, db) = switched_on();
+        store.kv_set(ENABLED_KEY, "off").unwrap();
+        let before = written(&store);
+        let mut session = Session::start(&db);
+
+        let call = json!({"name":"tervin_verify_ledger","arguments":{}});
+        let mut modern_call = call.clone();
+        modern_call["_meta"] = modern_meta();
+        let refused = [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"ping"}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}),
+            json!({"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":modern_meta()}}),
+            json!({"jsonrpc":"2.0","id":5,"method":"server/discover","params":{"_meta":modern_meta()}}),
+            json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":call}),
+            json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":modern_call}),
+        ];
+        for request in &refused {
+            session.send(request);
+            assert_switched_off(&session.reply(), request["id"].clone());
+        }
+
+        // The revision removed `ping`, and being off does not put it back.
+        session.send(
+            &json!({"jsonrpc":"2.0","id":8,"method":"ping","params":{"_meta":modern_meta()}}),
+        );
+        let ping = session.reply();
+        assert_eq!(ping["id"], json!(8), "{ping}");
+        assert_eq!(ping["error"]["code"], json!(-32601), "{ping}");
+
+        assert_eq!(written(&store), before, "a refusal wrote to the database");
+    }
+
+    #[test]
+    fn a_notification_while_off_gets_no_reply_and_writes_nothing() {
+        let (store, _dir, db) = switched_on();
+        store.kv_set(ENABLED_KEY, "off").unwrap();
+        let before = written(&store);
+        let mut session = Session::start(&db);
+
+        // A notification naming a tool, from a modern client: no reply, no version
+        // recorded, no tool run and no Ledger row.
+        session.send(&json!({"jsonrpc":"2.0","method":"tools/call","params":{
+            "_meta":modern_meta(),"name":"tervin_recent_runs","arguments":{}}}));
+        // The next reply is the next request's, so nothing was written in between.
+        session.send(&json!({"jsonrpc":"2.0","id":2,"method":"ping"}));
+        assert_switched_off(&session.reply(), json!(2));
+        assert_eq!(
+            written(&store),
+            before,
+            "a notification wrote to the database"
+        );
+    }
+
+    #[test]
+    fn a_switch_that_cannot_be_read_is_off() {
+        // A real second connection, the system's own `sqlite3`, because this crate has no
+        // SQLite handle of its own to break the table with.
+        let sqlite3 = |sql: &str, db: &std::path::Path| {
+            std::process::Command::new("sqlite3")
+                .arg(db)
+                .arg(sql)
+                .output()
+        };
+        let (store, _dir, db) = switched_on();
+        if sqlite3("SELECT 1", &db).is_err() {
+            eprintln!("skipped: no `sqlite3` on PATH to break the switch's table with");
+            return;
+        }
+        let mut session = Session::start(&db);
+        session.send(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}));
+        assert!(session.reply()["result"].is_object());
+        let before = written(&store);
+
+        let renamed = sqlite3("ALTER TABLE kv RENAME TO kv_unreadable", &db).unwrap();
+        assert!(renamed.status.success(), "{renamed:?}");
+        session.send(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"tervin_recent_runs","arguments":{}}}));
+        assert_switched_off(&session.reply(), json!(2));
+
+        let restored = sqlite3("ALTER TABLE kv_unreadable RENAME TO kv", &db).unwrap();
+        assert!(restored.status.success(), "{restored:?}");
+        assert_eq!(
+            written(&store),
+            before,
+            "an unreadable switch let a call through"
+        );
+    }
+
+    #[test]
+    fn a_call_made_while_it_is_on_is_still_answered() {
+        let (store, _dir, db) = switched_on();
+        let (rows, _, _) = written(&store);
+        let mut session = Session::start(&db);
+        session.send(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"tervin_verify_ledger","arguments":{}}}));
+        let reply = session.reply();
+        assert_eq!(reply["result"]["isError"], json!(false), "{reply}");
+        assert_eq!(
+            written(&store).0,
+            rows + 1,
+            "an answered call was not recorded"
+        );
+    }
+
+    #[test]
+    fn a_line_of_exactly_the_bound_is_answered() {
+        let (_store, _dir, db) = switched_on();
+        let mut session = Session::start(&db);
+        session.send_bytes(&ping_of_length(1, MAX_LINE_BYTES));
+        let reply = session.reply();
+        assert_eq!(reply["id"], json!(1), "{reply}");
+        assert_eq!(reply["result"], json!({}), "{reply}");
+    }
+
+    #[test]
+    fn a_line_one_byte_over_the_bound_is_refused_once_and_ends_the_session() {
+        let (_store, _dir, db) = switched_on();
+        let mut session = Session::start(&db);
+        session.send_bytes(&ping_of_length(1, MAX_LINE_BYTES + 1));
+        // Never read: the framing is gone, so nothing after the long line is answered.
+        // The server may already have closed its end, and a broken pipe here is that.
+        let _ = writeln!(
+            session.client,
+            "{}",
+            json!({"jsonrpc":"2.0","id":2,"method":"ping"})
+        );
+        let reply = session.reply();
+        assert_eq!(reply["id"], Value::Null, "{reply}");
+        assert_eq!(reply["error"]["code"], json!(-32600), "{reply}");
+        assert!(
+            reply["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(&MAX_LINE_BYTES.to_string()),
+            "{reply}"
+        );
+        let ended = session.ended().expect_err("the session carried on");
+        assert_eq!(ended.kind(), std::io::ErrorKind::InvalidData, "{ended}");
+    }
+
+    #[test]
+    fn a_client_that_never_sends_a_newline_is_cut_off_at_the_bound() {
+        let (_store, _dir, db) = switched_on();
+        let mut session = Session::start(&db);
+        // Two bytes past the bound and no newline, with the write side left open, so
+        // only the bound and never end-of-file can be what ends this.
+        session.send_bytes(&vec![b'x'; MAX_LINE_BYTES + 2]);
+        let reply = session.reply();
+        assert_eq!(reply["id"], Value::Null, "{reply}");
+        assert_eq!(reply["error"]["code"], json!(-32600), "{reply}");
+        let ended = session.ended().expect_err("the session carried on");
+        assert_eq!(ended.kind(), std::io::ErrorKind::InvalidData, "{ended}");
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_is_answered_as_a_parse_error_and_the_session_carries_on() {
+        let (_store, _dir, db) = switched_on();
+        let mut session = Session::start(&db);
+        session.send_bytes(&[0xFF, b'\n']);
+        session.send(&json!({"jsonrpc":"2.0","id":2,"method":"ping"}));
+        let parse = session.reply();
+        assert_eq!(parse["id"], Value::Null, "{parse}");
+        assert_eq!(parse["error"]["code"], json!(-32700), "{parse}");
+        let ping = session.reply();
+        assert_eq!(ping["id"], json!(2), "{ping}");
+        assert_eq!(
+            ping["result"],
+            json!({}),
+            "the session did not carry on: {ping}"
+        );
+    }
+
     #[test]
     fn the_server_is_off_until_the_user_switches_it_on_and_by_its_own_switch() {
         // Turning on external *control* and turning on the handing of history to an agent
@@ -761,5 +1367,28 @@ mod tests {
         );
         store.kv_set(ENABLED_KEY, "on").unwrap();
         assert!(enabled(&store));
+    }
+
+    #[test]
+    fn tools_list_names_no_acting_tool_that_extensibility_md_does_not_record() {
+        // Spec 040 FR-010: an MCP tool that acts exists only after `docs/EXTENSIBILITY.md`
+        // records its verb's argument. The two tools that only read are named here, and
+        // `what_it_hands_over_carries_no_output_no_files_and_no_environment` holds what they
+        // serve; any other name has to be on the page's record line.
+        const READS: [&str; 2] = ["tervin_recent_runs", "tervin_verify_ledger"];
+        const RECORD: &str = "**Acting MCP tools recorded here:";
+        let page = include_str!("../../../docs/EXTENSIBILITY.md");
+        let line = page
+            .lines()
+            .find(|l| l.starts_with(RECORD))
+            .expect("docs/EXTENSIBILITY.md has no acting-tools record line");
+        let recorded: Vec<&str> = line.split('`').skip(1).step_by(2).collect();
+        for tool in tools().as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            assert!(
+                READS.contains(&name) || recorded.contains(&name),
+                "{name} is served and EXTENSIBILITY.md records no argument for it"
+            );
+        }
     }
 }

@@ -1,0 +1,10 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--relative-paths --no-relative-paths
+## usage
+usage: git worktree repair [<path>...]
+
+    --[no-]relative-paths use relative paths for worktrees
+
+## dry-run
+(none)

@@ -31,11 +31,12 @@
  * just seen a visual failure needs to be sent to them rather than told they do not exist.
  *
  * A fourth time, and it is only a count: spec 23.7.6 took those six to twelve by adding
- * the collapsed shell at 720, so a note saying "six … at 1440" would send a reader
- * looking for half of what is there. It also names, in one clause, that one of those
- * pictures is a picture of a known defect — because the person reading this is looking at
- * frames, and "the committed picture is the reference" is exactly the thing that is not
- * true of `top-bar@720`.
+ * the collapsed shell at 720. Both counts are now wrong in the other direction. The v3
+ * shell replaced the bands those pictures were of and the window minimum went to 1280, so
+ * every one of the twelve was a picture of something the product no longer draws, and they
+ * were deleted rather than left failing. The note says there are none and where the empty
+ * directory explains itself, because "there are baselines" and "there are none" are both
+ * things a reader looking at frames has to be told correctly.
  *
  * A fifth time, and this one is the reverse of the other four. Those corrected an absence
  * that had stopped being true; this corrects a *presence* stated without its boundary. The
@@ -45,9 +46,45 @@
  * halves — what is compared, and what is only photographed — and says what a committed
  * picture is worth off the machine it was taken on, because "there are baselines" reads as
  * "this is checked everywhere, on any machine" and neither clause of that is true.
+ *
+ * A sixth time, and it is the count swinging back. Twelve pictures were recorded against the
+ * v3 shell on 2026-09-13, so "there are none in it", "It is empty" and "until the pictures
+ * are recorded again it goes red saying there is nothing to compare against" are all false
+ * together, and the last of them is the one that would mislead worst: a reader holding a red
+ * visual run would be told by that run's own artefacts that the failure cannot be a picture
+ * having stopped matching. The count is in the note rather than the reason, because this
+ * sentence has now been wrong in both directions and a number is the part that moves.
  */
 import fs from "node:fs";
 import path from "node:path";
+
+/**
+ * Filesystem-safe name for a test title, so a screenshot can be found by eye.
+ *
+ * This lived in `wdio.conf.ts`, beside the one call that used it, until a second reader
+ * arrived: `warden-reporter.ts` has to name the frame `afterTest` already saved for a
+ * scenario, and it cannot photograph anything itself. A slug derived in two places is two
+ * rules that agree right up until one of them is edited, and the failure would be silent
+ * in both directions, a reporter naming a file nobody wrote and a frame nobody cites.
+ *
+ * `slice(0, 80)` because a scenario title here runs to a sentence and a path component
+ * has a limit; 80 is long enough that no two titles in this suite collide on it.
+ */
+export function frameSlug(title: string): string {
+  return title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 80);
+}
+
+/**
+ * What a scenario's frame is called, without the `.png`.
+ *
+ * The outcome is in the name rather than in a directory, so a red run's evidence is one
+ * `ls` away. `hook-failed` is a third value beside `passed` and `failed`, and it belongs
+ * to a hook rather than to a scenario, which is why this takes the word rather than a
+ * boolean.
+ */
+export function scenarioFrameName(suite: string, title: string, outcome: string): string {
+  return `${frameSlug(suite)}--${frameSlug(title)}--${outcome}`;
+}
 
 /**
  * `README.txt` rather than a dotfile: this exists to be seen. It also sorts above every
@@ -68,36 +105,55 @@ fails, and the only record of what the window held at a commit. Most of what a d
 change moves — spacing, a label's wording, a border — turns no run red, and no file in
 this directory will tell you about it unless you open it and look.
 
-There are baselines, and they are somewhere else. tests/e2e/baselines/ holds twelve
-committed pictures: the top bar, the status rail and one overlay card, under both chromes,
-at 720 and 1440 CSS pixels — the two widths on either side of the threshold the shell
-collapses at. tests/e2e/visual.e2e.ts photographs those three surfaces at both and requires
-each to match the picture beside it, so a run does go red for what a window looked like.
-A failure there writes its diff to artifacts/e2e/visual/ — not to this directory — and
-names the surface, the chrome and the width in the filename. pnpm e2e:baseline is what
-accepts one: it prints every diff it found, with how many pixels are marked in each, and
-refuses to touch a picture nobody named. tests/e2e/baselines/README.md is why it works
-that way, and it also says which of those pictures is a picture of a known defect.
+There is a place for baselines and there are twelve in it. tests/e2e/baselines/ stores the
+sidebar, the first pane's header and one overlay card, under both themes, at 900 and 1440 CSS
+pixels, the window minimum and the width the window opens at. It was empty until 2026-09-13:
+the v3 shell replaced both bands and moved the minimum, so the twelve pictures stored before
+that were pictures of something the product no longer draws, and they were deleted rather
+than left failing. Spec 048 did the same to the twelve recorded then, removing the top bar,
+the status bar and the three chromes they were taken under, and the twelve in it now were
+recorded against that interface on 2026-11-16.
+tests/e2e/visual.e2e.ts photographs those three surfaces at both widths and requires each to
+match the picture beside it, so a run does go red for what a window looked like.
+A failure writes its diff to artifacts/e2e/visual/, not to this directory, and names the
+surface, the theme and the width in the filename. pnpm e2e:baseline is what accepts one: it
+prints every diff it found, with how many pixels are marked in each, and refuses to touch a
+picture nobody named. tests/e2e/baselines/README.md is why it works that way, and it says
+what each picture was taken on.
 
 Three surfaces are compared. Everything else in these frames is only photographed.
 
-  Compared, against a committed picture: the top bar, the status rail, and the keyboard
-  reference's card together with the shadow it casts.
+  Compared, against a committed picture: the sidebar, the header of the first pane, and the
+  keyboard reference's card together with the ring that sets it off from the page.
 
   Only photographed, with nothing deciding whether any of it is right: the terminal well
-  and the pane drawn in it, the bodies of all seven surfaces (Terminal, Agents, Ledger,
-  Review, Plan, Debug, History), the file explorer, the tab strip, the keyboard hint
-  bar, the notice rail, the inspector, the permission sheet, and eighteen of the nineteen
-  dialogs in the product. For those, a frame in this directory is the whole of the evidence, and reading
-  it is the whole of the check.
+  and the pane drawn in it below its header, the bodies of the nine surfaces this tree has
+  built (Terminal, Board, Agents, Review, History, Graph, Usage, Diagnostics, Settings), the file
+  explorer, the tab strip, the keyboard hint bar, the notice rail, the inspector, the
+  permission sheet, and eighteen of the nineteen dialogs in the product. For those, a frame
+  in this directory is the whole of the evidence, and reading it is the whole of the check.
 
-  That list named Tasks and omitted Ledger until 2026-08-31, which is the defect
-  CLAUDE.md's one-list rule exists to prevent, turning up in the notice that describes the
-  list rather than in the list itself. SURFACES in ui/src/App.tsx is the seven, and Tasks
-  is out of the dock with its chord unbound.
+  SURFACES in ui/src/App.tsx was eight after spec 048 and is nine since spec 010 added
+  Graph on 2026-11-16. Usage was hidden and drawn nowhere until spec 011 built it the same
+  day, which is when it joined this list. This paragraph said eight until 2026-12-09.
+
+  This paragraph named twelve surfaces until 2026-11-16, months after spec 048 made them
+  eight, which is the third time it has fallen behind.
+
+  This paragraph has now fallen behind twice, which is worth saying plainly. It named
+  Tasks and omitted Ledger until 2026-08-31; it named seven surfaces and called Specs
+  "Plan" until 2026-09-14, by which time the v3 shell had been drawing twelve for a week.
+  Board joined the built list on 2026-09-14 with phase 3's task 8, in the same commit that
+  built it; Runs joined in task 14 and loads when opened; Overview joined on 2026-11-14. A launch opened on Board until
+  2026-11-14 and opens on the Terminal since.
+  Updating the notice beside the implementation is the only way this paragraph stays true.
+  Both times the defect was the same one CLAUDE.md's one-list rule exists to prevent, and
+  both times it turned up in the notice that describes the list rather than in the list
+  itself, where a test would have caught it. Nothing asserts this text against SURFACES.
+  Read it as prose that was true when somebody last checked, and check it.
 
 A committed picture holds for one display and one operating system, which is another
-reason none of them is kept here. Each carries the chrome, the CSS viewport, the scale
+reason none of them is kept here. Each carries the theme, the CSS viewport, the scale
 factor and the macOS version it was taken under, and a run on a machine that differs
 refuses to compare rather than reporting a difference that is about the machine: a 1x
 display photographs the same window at half the size, and text rasterisation moves with a
@@ -106,9 +162,9 @@ nothing compares them under any.
 
 Three further claims go red for what the window looked like, and they are measured off
 the live window rather than off anything stored. tests/e2e/appearance.e2e.ts asserts,
-under both chromes, that every overlay draws the corner --radius-lg specifies, that the
-well is a surface of its own and nothing the window paints reaches the floor, and that no
-text outside the terminal renders below 10.5px. They read the running document and the frame it produced and compare
+under both themes, that every overlay draws the corner --radius specifies, that the
+well is a surface of its own and under the dark theme nothing the window paints is as dark
+as it, and that no text outside the terminal renders below 10.5px. They read the running document and the frame it produced and compare
 them against the design system's own tokens, never against a stored picture.
 
 One scenario also compares two frames, and it is not a baseline.

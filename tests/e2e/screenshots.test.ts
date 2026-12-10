@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   CAPTURE_NOTICE_FILE,
   MISSING_FRAME_SUFFIX,
@@ -23,9 +23,17 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-/** A directory that goes away with the machine rather than with this file. */
+const scratch: string[] = [];
+
+afterEach(() => {
+  while (scratch.length > 0) fs.rmSync(scratch.pop()!, { recursive: true, force: true });
+});
+
+/** Removed after the case that asked for it, so runs do not pile up in `$TMPDIR` (#400). */
 function tempDir(name: string): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `tervin-shots-${name}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tervin-shots-${name}-`));
+  scratch.push(dir);
+  return dir;
 }
 
 /**
@@ -55,15 +63,20 @@ describe("The screenshot directory", () => {
     expect(text).toContain("no frame in this directory decides whether a run is green");
   });
 
-  it("sends_a_reader_to_the_baselines_rather_than_telling_them_there_are_none", () => {
-    // The correction spec 23.7.4 forced, and the one this note was always going to have
-    // to survive. It said "There are no baselines" as its second sentence; six committed
-    // pictures later that is false, and a reader who has just watched
-    // `every_baselined_surface_matches_the_picture_committed_beside_it` go red would be
-    // holding an artefact of that run denying the run happened.
+  it("sends_a_reader_to_the_baselines_rather_than_leaving_them_looking_here", () => {
+    // The correction spec 23.7.4 forced, and the one this note was always going to have to
+    // survive. It said "There are no baselines" as its second sentence; six committed
+    // pictures later that was false, and a reader who had just watched
+    // `every_baselined_surface_matches_the_picture_committed_beside_it` go red would have
+    // been holding an artefact of that run denying the run happened.
+    //
+    // The pictures went again when the v3 shell replaced the bands they were of, and came
+    // back on 2026-09-13 recorded against that shell. What a reader needs is the *place* and
+    // how much is in it, and the count is the half that has now moved in both directions, so
+    // it lives in the sentence rather than in the reason beside it.
     const text = flowed(tempDir("elsewhere"));
 
-    expect(text).toContain("There are baselines, and they are somewhere else");
+    expect(text).toContain("There is a place for baselines and there are twelve in it");
     expect(text).toContain("tests/e2e/baselines/");
     // Where the diff for a visual failure actually lands, which is the thing a reader in
     // this directory after a red run is looking for and will not find here.
@@ -76,18 +89,20 @@ describe("The screenshot directory", () => {
     expect(text).toContain("refuses to touch a picture nobody named");
   });
 
-  it("counts_the_committed_pictures_and_says_one_of_them_is_of_a_defect", () => {
-    // Two things a reader in this directory acts on. The count and the widths, because
-    // "six … at 1440" would send somebody looking for half of what is there once spec
-    // 23.7.6 added the collapsed shell. And the clause about a known defect, because the
-    // sentence a baseline directory implies — "the committed picture is what it should
-    // look like" — is not true of `top-bar@720`, where the nav is drawn under the agent
-    // profile button.
+  it("says_how_many_pictures_are_stored_and_at_which_widths", () => {
+    // Two things a reader in this directory acts on: whether there is anything to compare
+    // against, and the widths a picture is stored at. The count was "six", then "twelve",
+    // then none when the v3 shell replaced both bands the pictures were of and the window
+    // minimum moved past the narrow one, and it is twelve again since 2026-09-13. A note
+    // saying "twelve committed pictures" beside an empty directory is the same species of
+    // wrong as one saying the directory is empty beside twelve, which is why this asserts
+    // the number and the date it stopped being none rather than either sentence's reason.
     const text = flowed(tempDir("counts"));
 
-    expect(text).toContain("twelve committed pictures");
-    expect(text).toContain("720 and 1440 CSS pixels");
-    expect(text).toContain("which of those pictures is a picture of a known defect");
+    expect(text).toContain("there are twelve in it");
+    expect(text).toContain("It was empty until 2026-09-13");
+    expect(text).toContain("900 and 1440 CSS pixels");
+    expect(text).toContain("what each picture was taken on");
   });
 
   it("names_what_is_compared_and_what_beside_it_is_only_photographed", () => {
@@ -128,8 +143,10 @@ describe("The screenshot directory", () => {
     // false by the artefacts of the very run that disproved it.
     const text = flowed(tempDir("claims"));
 
-    expect(text).toContain("--radius-lg");
-    expect(text).toContain("the well is a surface of its own and nothing the window paints reaches the floor");
+    expect(text).toContain("draws the corner --radius specifies");
+    expect(text).toContain(
+      "the well is a surface of its own and under the dark theme nothing the window paints is as dark as it",
+    );
     expect(text).toContain("no text outside the terminal renders below 10.5px");
     // And the boundary that keeps them from reading as a baseline suite: they are measured
     // against the design system's tokens, not against a stored picture.
@@ -216,8 +233,22 @@ describe("The screenshot directory", () => {
   it("is_written_by_the_harness_and_not_only_by_this_test", () => {
     const conf = fs.readFileSync(path.join(here, "wdio.conf.ts"), "utf8");
 
-    expect(conf).toContain('import { writeCaptureNotice, writeMissingFrameNote } from "./screenshots"');
+    expect(conf).toContain(
+      'import { scenarioFrameName, writeCaptureNotice, writeMissingFrameNote } from "./screenshots"',
+    );
     expect(conf).toContain("writeCaptureNotice(screenshotDir)");
+  });
+
+  it("names_every_frame_through_this_module_rather_than_through_a_second_slug", () => {
+    // The slug was a local function in `wdio.conf.ts` until the Warden reporter had to
+    // cite the file that config writes. A rule derived in two places agrees until one of
+    // them is edited, and the failure is silent both ways round: a reporter naming a file
+    // nobody wrote, and a frame nobody cites.
+    const conf = fs.readFileSync(path.join(here, "wdio.conf.ts"), "utf8");
+
+    expect(conf).toContain("scenarioFrameName(test.parent, test.title, outcome)");
+    expect(conf).toContain('scenarioFrameName(test.parent, test.title, "hook-failed")');
+    expect(conf).not.toContain("function slug(");
   });
 });
 

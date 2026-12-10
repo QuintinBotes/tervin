@@ -10,8 +10,9 @@
 
 use crate::osc::TerminalQuery;
 use crate::osc::{ModeChange, OscScanner, PendingMarker, PrivateMode};
+use crate::process::ChildProcess;
 use crate::signals::{self, ShellSignal};
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,6 +122,18 @@ const INPUT_GATE_POLL: Duration = Duration::from_millis(5);
 /// would delay real keystrokes for no benefit.
 const INPUT_GATE_MAX: Duration = Duration::from_millis(1500);
 
+/// Most input that may wait behind input the terminal has not taken yet.
+///
+/// A terminal whose program is not reading accepts about a kilobyte and then blocks
+/// the writer, so what a person types after that waits here. The bound is what one
+/// stuck pane may cost in memory, and it is four of the daemon's largest input frames
+/// because a paste is the largest honest input and the client cuts a paste into frames
+/// of [`MAX_FRAME_BYTES`](crate::daemon::protocol::MAX_FRAME_BYTES): a pane that is
+/// reading, only slowly, has to be able to take a large one whole. Past it a write is
+/// refused and says so, because input that is neither written nor refused is the one
+/// thing a person cannot see for themselves.
+const MAX_QUEUED_INPUT: usize = 4 * crate::daemon::protocol::MAX_FRAME_BYTES;
+
 /// How often the pane's line discipline is read once its input gate is open.
 ///
 /// The window this has to close is between a program printing `Password:` and a
@@ -199,6 +212,40 @@ fn reading_unechoed_line(fd: std::os::unix::io::RawFd) -> Option<bool> {
 /// released regardless, trading a possible tear for a responsive terminal.
 const MAX_SYNC_HOLD: Duration = Duration::from_millis(120);
 
+/// Most a synchronized-output hold may accumulate before it is released anyway.
+///
+/// 120 ms of `cat` is megabytes, and the daemon refuses a frame past
+/// [`MAX_FRAME_BYTES`](crate::daemon::protocol::MAX_FRAME_BYTES) and closes the
+/// pane's subscribers. A quarter of that limit, so a held chunk can always be
+/// framed; a frame that large is not one a program was repainting atomically.
+const MAX_SYNC_BYTES: usize = crate::daemon::protocol::MAX_FRAME_BYTES / 4;
+
+/// Whether the pump is holding its batch for a synchronized-output frame.
+#[derive(Default)]
+struct SyncHold {
+    since: Option<Instant>,
+}
+
+impl SyncHold {
+    fn set(&mut self, enabled: bool, now: Instant) {
+        if !enabled {
+            self.since = None;
+        } else if self.since.is_none() {
+            // Only the first `?2026h` starts the clock. A program that repeats it
+            // without ever clearing it would otherwise restart the hold each time,
+            // and the pane would never be drawn again.
+            self.since = Some(now);
+        }
+    }
+
+    fn holding(&self, now: Instant, held: usize) -> bool {
+        held < MAX_SYNC_BYTES
+            && self
+                .since
+                .is_some_and(|since| now.duration_since(since) < MAX_SYNC_HOLD)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PtyError {
     #[error("failed to open pty: {0}")]
@@ -212,6 +259,11 @@ pub enum PtyError {
     Io(#[from] std::io::Error),
     #[error("session {0} is not running")]
     NotRunning(PaneId),
+    #[error(
+        "session {pane} is not reading its input: {waiting} bytes are already waiting to be \
+         written to it"
+    )]
+    NotReading { pane: PaneId, waiting: usize },
 }
 
 /// A tiny error wrapper so this crate does not take an `anyhow` dependency just
@@ -429,6 +481,9 @@ pub struct ChunkAssembler {
     /// has already been emitted, because a consumer treats those the same way:
     /// in neither is there anything in *these* bytes to hold back.
     marker_head: Option<usize>,
+    /// Kept across [`Self::take`]: an OSC 99 notification may be split across
+    /// sequences that land in different chunks.
+    osc99: signals::Osc99Accumulator,
 }
 
 impl Default for ChunkAssembler {
@@ -447,6 +502,7 @@ impl ChunkAssembler {
             queries: Vec::new(),
             pending: PendingMarker::None,
             marker_head: None,
+            osc99: signals::Osc99Accumulator::default(),
         }
     }
 
@@ -466,7 +522,11 @@ impl ChunkAssembler {
                 Some(offset) => Some(base + offset),
                 None => self.marker_head.take(),
             };
-            if let Some(signal) = signals::parse(&hit.payload) {
+            let signal = match hit.payload.strip_prefix(b"99;") {
+                Some(rest) => self.osc99.feed(rest),
+                None => signals::parse(&hit.payload),
+            };
+            if let Some(signal) = signal {
                 self.signals.push(PositionedSignal {
                     start,
                     end: base + hit.end_offset,
@@ -560,6 +620,55 @@ impl ChunkAssembler {
     }
 }
 
+/// Input on its way to the terminal, and the one thread that writes it.
+///
+/// A write to a pty master blocks once the terminal's own queue is full, which is
+/// whenever the program is not reading. Every caller of [`PtySession::write`] is a
+/// thread that serves more than this pane: the daemon reads all of a connection's
+/// panes on one thread, and the app writes from a command handler. So nothing but the
+/// session's own writer thread ever touches the master, and a pane that stopped
+/// reading stops only itself.
+struct InputQueue {
+    bytes: Vec<u8>,
+    /// Shut while the child is still taking over the terminal; see
+    /// [`PtySession::write`]. The writer leaves the queue alone until it opens, so
+    /// held input and later input leave in the order they arrived with no second path.
+    gated: bool,
+    /// Nothing more will be written: the session was dropped, or a write failed.
+    closed: bool,
+}
+
+type Input = Arc<(Mutex<InputQueue>, Condvar)>;
+
+/// Write the queue to the terminal until the session closes it or a write fails.
+fn write_input(input: Input, mut writer: Box<dyn Write + Send>) {
+    let (queue, wake) = &*input;
+    loop {
+        let bytes = {
+            let mut queue = queue.lock();
+            while !queue.closed && (queue.gated || queue.bytes.is_empty()) {
+                wake.wait(&mut queue);
+            }
+            if queue.closed {
+                return;
+            }
+            std::mem::take(&mut queue.bytes)
+        };
+        // Outside the lock: this is the call that blocks, and `write` must be able to
+        // queue, or refuse, while it does.
+        if writer
+            .write_all(&bytes)
+            .and_then(|()| writer.flush())
+            .is_err()
+        {
+            // The terminal is gone. Closed so a later write is told the pane is not
+            // running rather than queued for a writer that has left.
+            queue.lock().closed = true;
+            return;
+        }
+    }
+}
+
 /// A live pseudo-terminal and its child process.
 pub struct PtySession {
     pane_id: PaneId,
@@ -568,24 +677,25 @@ pub struct PtySession {
     /// `MasterPty` is `Send` but not `Sync`, and the session is shared across
     /// threads by the pane registry and every IPC command that touches it.
     master: Mutex<Box<dyn MasterPty + Send>>,
-    /// Shared with the readiness watcher, which flushes any gated input.
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    /// Shared with the writer thread, and with the readiness watcher, which opens
+    /// its gate.
+    input: Input,
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
+    /// The child as the kernel described it just after the spawn, read once, so a later
+    /// reader can tell it from a process that reused its id (spec 040, Part B).
+    child_process: Option<ChildProcess>,
     alive: Arc<AtomicBool>,
     size: Mutex<(u16, u16)>,
-    /// Input written before the child could receive it.
-    ///
-    /// `Some` while the child is still taking over the terminal, `None` once
-    /// anything written goes straight through. See [`PtySession::write`].
-    pending_input: Arc<Mutex<Option<Vec<u8>>>>,
 }
 
 impl PtySession {
     /// Open a PTY, spawn the program, and start pumping output to `sink`.
     ///
-    /// Two threads are started: a reader that does blocking PTY reads, and a
-    /// pump that coalesces those reads into batches. Splitting them is what lets
-    /// coalescing be time-bounded without ever interrupting a read.
+    /// Four threads are started. A reader does blocking PTY reads and a pump
+    /// coalesces those reads into batches; splitting them is what lets coalescing be
+    /// time-bounded without ever interrupting a read. A writer does the blocking PTY
+    /// writes, for the reason [`InputQueue`] gives, and a watcher reads the line
+    /// discipline.
     pub fn spawn(config: PtyConfig, sink: EventSink) -> Result<Self, PtyError> {
         let pty_system = portable_pty::native_pty_system();
         let pair = pty_system
@@ -674,6 +784,7 @@ impl PtySession {
             .take_writer()
             .map_err(|e| PtyError::Open(e.to_string()))?;
 
+        let child_process = child.process_id().and_then(crate::process::read);
         let alive = Arc::new(AtomicBool::new(true));
         let child = Arc::new(Mutex::new(child));
 
@@ -721,8 +832,7 @@ impl PtySession {
                     let mut alternate_screen = false;
                     // Whether this pane asked to be told about colour-scheme changes.
                     let mut color_scheme_updates = false;
-                    let mut synchronized = false;
-                    let mut sync_started_at: Option<Instant> = None;
+                    let mut sync = SyncHold::default();
 
                     // Emit whatever has accumulated, if anything.
                     macro_rules! flush {
@@ -761,8 +871,7 @@ impl PtySession {
                                             alternate_screen = change.enabled
                                         }
                                         PrivateMode::SynchronizedOutput => {
-                                            synchronized = change.enabled;
-                                            sync_started_at = change.enabled.then(Instant::now);
+                                            sync.set(change.enabled, Instant::now());
                                         }
                                         PrivateMode::ColorSchemeUpdates => {
                                             color_scheme_updates = change.enabled
@@ -780,21 +889,14 @@ impl PtySession {
                                 // the pump already batches — but the hold is
                                 // bounded, because a program that sets 2026 and
                                 // then blocks must not freeze the pane.
-                                let holding = synchronized
-                                    && sync_started_at
-                                        .map(|t| t.elapsed() < MAX_SYNC_HOLD)
-                                        .unwrap_or(false);
-
-                                if !holding && batch.len() >= FLUSH_BYTES {
+                                if !sync.holding(Instant::now(), batch.len())
+                                    && batch.len() >= FLUSH_BYTES
+                                {
                                     flush!();
                                 }
                             }
                             Err(RecvTimeoutError::Timeout) => {
-                                let holding = synchronized
-                                    && sync_started_at
-                                        .map(|t| t.elapsed() < MAX_SYNC_HOLD)
-                                        .unwrap_or(false);
-                                if !holding {
+                                if !sync.holding(Instant::now(), batch.len()) {
                                     flush!();
                                 }
                             }
@@ -829,9 +931,23 @@ impl PtySession {
                 .map_err(PtyError::Io)?;
         }
 
-        let pending_input = Arc::new(Mutex::new(Some(Vec::new())));
         let master = Mutex::new(pair.master);
-        let writer = Arc::new(Mutex::new(writer));
+        let input: Input = Arc::new((
+            Mutex::new(InputQueue {
+                bytes: Vec::new(),
+                // Nothing opens the gate where nothing watches the line discipline.
+                gated: cfg!(unix),
+                closed: false,
+            }),
+            Condvar::new(),
+        ));
+        {
+            let input = input.clone();
+            std::thread::Builder::new()
+                .name(format!("tervin-pty-write-{}", config.pane_id))
+                .spawn(move || write_input(input, writer))
+                .map_err(PtyError::Io)?;
+        }
 
         // Release input as soon as the child can actually receive it, then keep
         // watching the same line discipline for the pane's whole life.
@@ -846,8 +962,7 @@ impl PtySession {
         #[cfg(unix)]
         {
             let fd = master.lock().as_raw_fd();
-            let pending = pending_input.clone();
-            let writer = writer.clone();
+            let input = input.clone();
             let alive = alive.clone();
             let pane = config.pane_id.clone();
             let sink = watch_sink;
@@ -878,17 +993,11 @@ impl PtySession {
                         std::thread::sleep(INPUT_GATE_POLL);
                     }
 
-                    // Open the gate either way, and under the same lock `write`
-                    // takes, so nothing written afterwards can overtake what was
-                    // held. A child that never leaves canonical mode — `cat`, a
-                    // pager reading lines — discards nothing and must not be gated.
-                    {
-                        let mut pending = pending.lock();
-                        if let Some(queued) = pending.take().filter(|q| !q.is_empty()) {
-                            let mut w = writer.lock();
-                            let _ = w.write_all(&queued).and_then(|()| w.flush());
-                        }
-                    }
+                    // Open the gate either way. A child that never leaves canonical
+                    // mode — `cat`, a pager reading lines — discards nothing and must
+                    // not be gated.
+                    input.0.lock().gated = false;
+                    input.1.notify_one();
 
                     while alive.load(Ordering::SeqCst) {
                         report(fd.and_then(reading_unechoed_line));
@@ -909,18 +1018,23 @@ impl PtySession {
             // console pty on Windows, whose termios does not exist — and macOS is the
             // only platform Tervin claims.
             let _ = watch_sink;
-            *pending_input.lock() = None;
         }
 
         Ok(Self {
             pane_id: config.pane_id,
             master,
-            writer,
+            input,
             child,
+            child_process,
             alive,
             size: Mutex::new((config.cols, config.rows)),
-            pending_input,
         })
+    }
+
+    /// The process this session started, with its start time, or `None` when it could not be
+    /// read. Still the value read at the spawn after the child exits: it names that process.
+    pub fn child_process(&self) -> Option<ChildProcess> {
+        self.child_process
     }
 
     pub fn pane_id(&self) -> &PaneId {
@@ -945,23 +1059,34 @@ impl PtySession {
     /// agent-issued command lands squarely in that window: the symptom is a command
     /// that runs with its first character missing.
     ///
-    /// The gate is held under the same lock the watcher releases it with, so a write
-    /// arriving after the gate opens can never overtake one that was held. It costs
-    /// one uncontended lock once the pane is running.
+    /// Held input and later input are one queue with one writer, so a write arriving
+    /// after the gate opens can never overtake one that was held.
+    ///
+    /// **This never blocks, and `Ok` means queued rather than written.** The terminal
+    /// takes the bytes when its program reads, which for a program that is not reading
+    /// is never; see [`InputQueue`] for who would otherwise wait with it. What cannot
+    /// be queued is refused with [`PtyError::NotReading`]. A single write larger than
+    /// the bound is still taken when nothing is waiting, because the caller is already
+    /// holding those bytes and refusing them would make the largest paste impossible
+    /// rather than slow.
     pub fn write(&self, data: &[u8]) -> Result<(), PtyError> {
         if !self.is_alive() {
             return Err(PtyError::NotRunning(self.pane_id.clone()));
         }
-        {
-            let mut pending = self.pending_input.lock();
-            if let Some(queue) = pending.as_mut() {
-                queue.extend_from_slice(data);
-                return Ok(());
-            }
+        let (queue, wake) = &*self.input;
+        let mut queue = queue.lock();
+        if queue.closed {
+            return Err(PtyError::NotRunning(self.pane_id.clone()));
         }
-        let mut w = self.writer.lock();
-        w.write_all(data)?;
-        w.flush()?;
+        let waiting = queue.bytes.len();
+        if waiting > 0 && waiting + data.len() > MAX_QUEUED_INPUT {
+            return Err(PtyError::NotReading {
+                pane: self.pane_id.clone(),
+                waiting,
+            });
+        }
+        queue.bytes.extend_from_slice(data);
+        wake.notify_one();
         Ok(())
     }
 
@@ -1037,6 +1162,10 @@ impl tervin_core::platform::Pty for PtySession {
 
 impl Drop for PtySession {
     fn drop(&mut self) {
+        // The writer is parked on this unless it is inside a write, and a write ends
+        // when the child below does.
+        self.input.0.lock().closed = true;
+        self.input.1.notify_one();
         // A dropped session must not leave an orphaned process holding the PTY.
         let _ = self.child.lock().kill();
     }
@@ -1045,6 +1174,29 @@ impl Drop for PtySession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_synchronized_hold_is_measured_from_the_first_request_and_bounded_in_bytes() {
+        let start = Instant::now();
+        let half = MAX_SYNC_HOLD / 2;
+        let mut sync = SyncHold::default();
+        assert!(!sync.holding(start, 0), "nothing asked for a hold");
+
+        sync.set(true, start);
+        assert!(sync.holding(start + half, 0));
+        // Asked again before the bound ran out: the clock does not restart.
+        sync.set(true, start + half);
+        assert!(!sync.holding(start + MAX_SYNC_HOLD, 0));
+
+        // Cleared and asked again is a new frame, with a new clock.
+        sync.set(false, start + MAX_SYNC_HOLD);
+        sync.set(true, start + MAX_SYNC_HOLD);
+        assert!(sync.holding(start + MAX_SYNC_HOLD + half, 0));
+
+        // Inside the time bound, a held batch at the byte bound is released.
+        assert!(sync.holding(start + MAX_SYNC_HOLD + half, MAX_SYNC_BYTES - 1));
+        assert!(!sync.holding(start + MAX_SYNC_HOLD + half, MAX_SYNC_BYTES));
+    }
 
     #[test]
     fn the_flush_deadline_follows_the_batch_rather_than_a_mode() {
@@ -1115,6 +1267,28 @@ mod tests {
             chunk.signals[0].signal,
             ShellSignal::Progress {
                 progress: crate::signals::ProgressState::Percent { percent: 42 }
+            }
+        );
+    }
+
+    #[test]
+    fn a_status_report_split_between_two_reads_is_one_signal_over_its_whole_span() {
+        // OSC 7501 is one sequence per report, so it needs no accumulator: the
+        // scanner already carries a payload across reads, and this pins that the
+        // state that comes out is the one the two halves spell together.
+        let chunk = coalesce(&[
+            b"deploying\x1b]7501;state=blo",
+            b"cked:kind=permission\x1b\\ok",
+        ]);
+
+        assert_eq!(chunk.signals.len(), 1);
+        let (start, end) = first_signal(&chunk);
+        assert_eq!(start, Some(9));
+        assert_eq!(&chunk.bytes[end..], b"ok");
+        assert_eq!(
+            chunk.signals[0].signal,
+            ShellSignal::ProgramStatus {
+                status: Some(crate::signals::ProgramStatus::Blocked)
             }
         );
     }

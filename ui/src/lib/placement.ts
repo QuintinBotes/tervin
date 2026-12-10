@@ -20,7 +20,7 @@
  * statements, and only the first is Tervin's to make on its own.
  */
 
-import type { ThreadPlacement, ThreadWorktree } from "./api";
+import type { Isolation, ThreadPlacement } from "./api";
 
 /** What one surface needs to say where a Thread is working, in the space it has. */
 export interface PlacementNote {
@@ -36,10 +36,17 @@ export interface PlacementNote {
    * which a fourth fixed column would take out of the summary beside it.
    */
   marker: string;
+  /**
+   * The placement's own tier, read from its field and never from the directory's shape:
+   * `null` for the shared arm, which Tervin did not isolate.
+   */
+  tier: Isolation | null;
+  /** The runtime says it works outside the directory Tervin put it in. */
+  disagrees: boolean;
 }
 
 /**
- * Whether the runtime's own directory is inside the checkout Tervin cut for it.
+ * Whether the runtime's own directory is inside the one Tervin put it in.
  *
  * A runtime that reported nothing counts as agreement: Tervin launched the agent in the
  * worktree and nothing has contradicted that, which is not the same as a contradiction.
@@ -47,9 +54,9 @@ export interface PlacementNote {
  * merely starts with the worktree's — `thr_abc` and `thr_abcdef` under the same root —
  * is outside it rather than inside.
  */
-function insideWorktree(worktree: ThreadWorktree, reported: string | null): boolean {
+function inside(directory: string, reported: string | null): boolean {
   if (!reported) return true;
-  const root = worktree.path.replace(/\/+$/, "");
+  const root = directory.replace(/\/+$/, "");
   const cwd = reported.replace(/\/+$/, "");
   return cwd === root || cwd.startsWith(`${root}/`);
 }
@@ -72,6 +79,15 @@ export function placementNote(
   if (!placement) return null;
 
   if (placement.kind === "shared") {
+    if (!inside(placement.path, reportedCwd ?? null)) {
+      return {
+        claim: `Tervin started this Thread in ${placement.path}, and the runtime reports working in ${reportedCwd} instead.`,
+        detail: "Those disagree, so Tervin does not say which files its edits land in.",
+        marker: "not where it started",
+        tier: null,
+        disagrees: true,
+      };
+    }
     return {
       claim:
         "Editing the project directory directly. Another Thread editing the same files will conflict.",
@@ -80,16 +96,20 @@ export function placementNote(
       // commits, or because git refused — and those want four different sentences.
       detail: placement.reason,
       marker: "shared tree",
+      tier: null,
+      disagrees: false,
     };
   }
 
   const { worktree } = placement;
-  if (!insideWorktree(worktree, reportedCwd ?? null)) {
+  if (!inside(worktree.path, reportedCwd ?? null)) {
     return {
       claim: `Tervin cut this Thread a worktree on ${worktree.branch}, and the runtime reports working in ${reportedCwd} instead.`,
       detail:
         "Those disagree, so Tervin does not claim this Thread's edits are isolated from your own tree.",
       marker: "not in its worktree",
+      tier: placement.tier,
+      disagrees: true,
     };
   }
 
@@ -100,5 +120,7 @@ export function placementNote(
     // they are looking at is not in the tree the agent is reading.
     detail: "It was checked out at HEAD, so work you have not committed is not in it.",
     marker: worktree.branch,
+    tier: placement.tier,
+    disagrees: false,
   };
 }

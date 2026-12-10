@@ -1,0 +1,18 @@
+This is a design and correctness review of one change to Tervin, a terminal workspace the owner builds and uses on their own machine. Tervin's CLAUDE.md asks for a written plan and a review before any change to the IPC command surface in crates/tervin-app. Treat this brief as the plan.
+
+The change is commit 39158989 on branch fix-thread-issues, which fixes issue #130 ("Forgetting a running Thread does not stop its recording, so it partly comes back"). `gh issue view 130` gives the issue; `git show 39158989` gives the change.
+
+What changed:
+- `thread_forget` and `threads_forget_all` (Tauri commands, registered in lib.rs's generate_handler!) now refuse while the window still holds the Thread's agent session. The refusal is a CommandError with the new code `thread_running` and the sentence "Stop the Thread before forgetting it."
+- Their names, arguments and success replies are unchanged.
+- Their bodies moved into `forget_thread` and `forget_all_threads`, so a test can call them.
+- The test is crates/tervin-app/tests/forget_a_held_thread.rs.
+
+Please read the change and the code around it (the session registry these commands consult, the UI callers of threadForget and threadsForgetAll under ui/src, and how a CommandError code reaches the window), then answer:
+1. Does the refusal hold for every way a Thread can still be recording: a held session, one mid-launch, one stopping, and one whose pump still has queued events? Name any input where forgetting still lets the record partly come back. Say whether that state is pre-existing or introduced here.
+2. Can the refusal strand a Thread the person can no longer forget or stop? For example, a session the registry still holds after its process died, or a Thread whose Stop is unavailable (interrupt is Partial on some runtimes).
+3. Does every UI caller handle the new error code by showing its sentence, rather than failing silently or claiming the Thread was forgotten?
+4. Does `threads_forget_all` refuse as a whole or skip the held ones, and is what the window says true in each case?
+5. Anything else in the change that is incorrect.
+
+Rate each finding P1, P2 or P3. A P1 or P2 needs a concrete input or sequence that shows it; everything else is P3. Say which findings are pre-existing. End with GO or NO-GO for merging this commit.

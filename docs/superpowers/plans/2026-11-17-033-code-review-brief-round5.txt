@@ -1,0 +1,20 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Read CLAUDE.md first.
+
+Round 5 of a design and correctness review of specification 033's ACP 1 fixes. Round 4
+(specs/033-protocol-currency/code-review-round4.md) closed round 3's three findings and found one P2: a
+whitespace-only binary on a built-in ACP id, which the Thread assembly and ACP start read as absent,
+was refused by `refuse_another_program_on_a_built_in` (crates/tervin-app/src/commands.rs) because the
+check took only an exactly empty string as absent. The change since is `git diff 3a960681..HEAD`: the
+fallback branch now trims, the program comparison stays untrimmed, and
+`a_blank_binary_on_a_built_in_id_falls_back_to_the_built_ins_own_program` in
+crates/tervin-app/tests/added_acp_agents.rs covers round 4's input.
+
+1. Round 4's P2: CLOSED or OPEN.
+2. Do the check's two branches now agree, for every binary string, with what the Thread, handoff and
+   Task launches start: blank means the built-in's own program; anything else is compared exactly?
+
+Severity: a new P1 or P2 needs a concrete input (a saved agents.toml and a launch) and what Tervin
+would then start or say. Anything without one is P3.
+
+Report: CLOSED or OPEN; each new finding with severity, file:line and input; GO or NO-GO for merging.

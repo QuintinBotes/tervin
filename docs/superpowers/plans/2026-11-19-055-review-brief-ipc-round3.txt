@@ -1,0 +1,100 @@
+This review is a safeguard the owner of this repository wrote for their own project. CLAUDE.md
+requires a written plan and a review before the IPC command surface in tervin-app changes, so
+that a route between the window and the host, and what it may start, is checked before any code
+exists. The feature under review is the owner's own: spec 055, restore after a restart. You are
+reviewing, read-only, a design in the repository in the current directory. Change no file. This
+is a design and correctness review before code is written.
+
+This is round 3, the last under the owner's cap of three. Round 1's record is
+specs/055-restore-after-restart/reviews/ipc-round1.md. Round 2 ran on 2026-11-19 at 16ba679f with
+docs/superpowers/plans/2026-11-19-055-review-brief-ipc-round2.txt; its record is
+specs/055-restore-after-restart/reviews/ipc-round2.md. It said NO-GO for section 7 and that
+section 8 could proceed independently, and named as its smallest path to GO: ship section 8 and
+defer section 7's automatic-launch route, keeping D2 as the requirement for its replacement. This
+revision takes that path. A finding still open after this round is deferred out of spec 055 with
+its finding.
+
+What is under review, and what is not. Section 7 (threads_resume_after_restart, the launch record,
+eligibility, the session-id and permission-mode writes, the Deck's registration of a resumed
+Thread) left spec 055 and is not to be reviewed; it is in the file only as a deferral note. The
+owner's decision D2 is not under review. What is under review is what 055 still does on the IPC
+surface: section 8's scrollback_load response, the changed behaviour of scrollback_save and
+scrollback_retain, and the check that nothing of section 7 is left in the design.
+
+Read the head of branch spec-055-restore-after-restart; every line cited here is its line. Read
+CLAUDE.md first (the honesty rule; the consent rule for anything sent to a pane or an agent).
+Then:
+- specs/055-restore-after-restart/plan.md lines 74-89 (round 2's IPC findings and their answers),
+  105-120 (what 055 no longer does), 216 (the off branch keeping the result of scrollback_retain),
+  273-277 (section 7, now a deferral note) and 279-283 (section 8, and what else 055 changes on the
+  IPC surface).
+- specs/055-restore-after-restart/spec.md lines 15-19 (D2, why it is deferred, and what a restart
+  does for a Thread after 055 as before it), 94-106 (US4, and US5 marked DEFERRED), 149-154
+  (FR-008 to FR-013), 162 (Thread unchanged), 169 (SC-004 deferred) and 190 (Not claimed: no Thread
+  is relaunched).
+- specs/055-restore-after-restart/tasks.md lines 50 (T021, which reads the retain result and the
+  save refusal in the window), 58 (T014, section 8) and 59-63 (the section 7 tasks, DEFERRED).
+- crates/tervin-app/src/commands.rs lines 8082-8136 (scrollback_save and save_scrollback, with the
+  password-prompt refusal), 8141-8153 (scrollback_load) and 8160-8173 (scrollback_retain, which
+  answers a count); ui/src/lib/api.ts lines 3080-3091 (the wrappers);
+  ui/src/components/TerminalPane.tsx lines 3973-3990 (the reader); tests/e2e/persistence.e2e.ts
+  lines 167 and 441 (two direct calls); ui/src/lib/store.ts lines 5436-5443 (the off branch) and
+  5470-5479 (the discarded save error); ui/src/lib/ipc.registered.test.ts.
+- For spec.md line 19's account of a Thread after a restart: docs/ARCHITECTURE.md lines 562-564;
+  crates/tervin-app/src/commands.rs lines 4809-4816 (threads_recent); ui/src/lib/store.ts lines
+  4851-4854 (storedDeckState), 5586-5650 (loadRecentThreads) and 8203- (openStoredThread);
+  ui/src/lib/strings.ts line 804; ui/src/surfaces/terminal/useComposer.ts lines 518-528;
+  ui/src/components/ThreadPanel.tsx lines 2630-2637; ui/src/surfaces/agents/useAgents.ts lines
+  590-597 and 670-673; ui/src/screens.tsx line 573.
+
+THE REVISED DESIGN, IN SHORT (plan.md sections 7 and 8 are the authority):
+1. No IPC command is added and no command's arguments change. Section 7's command is not
+   registered, and no Thread type, Thread row, Thread command or adapter changes.
+2. scrollback_load(pane_key, program) answers { body, saved_at, unreadable }: a row for another
+   program is absent, as today; saved_at is the matching row's whether or not it opened;
+   unreadable is set only when a row exists and was not opened, and says why (the key is
+   unavailable this run, or the row did not authenticate). The Rust result, the wrapper, the
+   reader, the fixtures and both e2e calls change together.
+3. scrollback_save is given the output key as pane_key, seals in the host, and refuses with the
+   key-unavailable sentence while the key cannot be read; its password-prompt refusal is
+   unchanged. The window's save keeps that refusal for Settings instead of discarding it.
+4. scrollback_retain acts on the sealed table and answers the count it deleted, as today; the
+   window's off branch keeps that answer or its error for Settings, which reports only the result
+   it got.
+
+ROUND 2 FINDINGS. For each, answer CLOSED or OPEN against the revised documents. Every one but the
+last was about section 7, and the answer to each is that section 7 left 055 (plan.md lines 80-88).
+Answer OPEN only with a concrete input that reaches the behaviour through what 055 still designs:
+a stored Thread row, a launch, a quit and relaunch, a window call, and what in spec.md, plan.md or
+a task not marked DEFERRED then starts an agent, sends it anything, or says something untrue.
+- I3 (P2): the recorded permission mode. Taken out; plan.md line 80.
+- I4 (P2): the profile between check and launch. Taken out; line 81.
+- I5 (P2): a replaced checkout or an enrollment through a symlink. Taken out; line 82.
+- I6 (P2): a record that outlives its session. Taken out; line 83.
+- I7 (P2): the Deck's Idle and Working and the refusal past row 60. Taken out; line 84.
+- I9 (P1): a turn started before anyone types. Taken out; line 85.
+- I10: the persisted state lagging the session. Taken out; line 86.
+- I11: the lock held across slow starts. Taken out; line 87.
+- I12 (P2): Ok from resume, refusal copy, the history race. Taken out; line 88.
+- Section 8 "can proceed independently". Kept; line 89.
+I1, I2 and I8 were CLOSED at round 2. Reopen one only with a concrete input against the documents
+as they now stand.
+
+QUESTIONS:
+1. Is anything of section 7 left in 055's design: a sentence in spec.md or plan.md, or a task not
+   marked DEFERRED, that starts an agent, writes a Thread row or field, or adds or changes a Thread
+   command?
+2. Is spec.md line 19's account of what a restart does for a Thread true of the tree, sentence by
+   sentence?
+3. Section 8: is the response right in each case (no row; a row for another program; a row that
+   opens; a row while the key is unavailable this run; a row that fails authentication)? Does
+   saved_at for a row that did not open say anything untrue in the pane?
+4. Do scrollback_save's new refusal and scrollback_retain's answer, as the window now keeps them,
+   leave the window saying something untrue?
+5. Are all callers of scrollback_load named, so the shape changes in one commit?
+
+This is the last round. A P1 or a P2 must name a concrete input and what follows from it in the
+design as written. Only an OPEN round 2 finding, or a new P1 or P2, with a concrete input blocks
+GO. Anything without one is a P3, which is recorded and does not block. End with GO or NO-GO for
+starting code on this design and, for NO-GO, name each blocking finding and the smallest
+narrowing that would remove it.
