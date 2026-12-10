@@ -1,11 +1,12 @@
 //! `tervin preview open <address>`: a page on this machine, in a process of its own.
 //!
 //! Spec 034. The preview is a second process and not a second window of the workspace,
-//! and that is the whole design. A page in any webview of Tervin's own process can ask
-//! Tauri's Channel transport for replies meant for the main window, which is how
-//! terminal bytes arrive, and no capability file stands in the way of that request. A
-//! process that never starts Tauri has no such transport: this one registers no IPC
-//! handler and no custom protocol, so the page has nothing of Tervin's to call.
+//! and that is the whole design. Up to Tauri 2.11.5, a page in any webview of Tervin's own
+//! process could ask the Channel transport for replies meant for the main window, which is
+//! how terminal bytes arrive, and no capability file stood in the way of that request;
+//! 2.11.6 scopes them to their webview. A process that never starts Tauri has no such
+//! transport on any version: this one registers no IPC handler and no custom protocol, so
+//! the page has nothing of Tervin's to call.
 //!
 //! What it holds, and what it does not. Navigation is to this machine only, in every
 //! frame. Nothing is kept: the data store is non-persistent and there is no import.

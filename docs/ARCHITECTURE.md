@@ -840,6 +840,18 @@ a 100 ms wait after which the answer is "not confirmed". Only `classify_in` and 
 and only for a caller that observed both the directory and the absence of `GIT_DIR` and its kin;
 `classify` and `inspect` still read nothing.
 
+### Starting an agent asks
+
+A command that uses an agent CLI `agent-runtime`'s registry names, or `tervin route run`, is High
+(`AGENT_CLIS` in `rules-engine/src/classify.rs`): the agent it starts runs under its own permissions,
+so otherwise one agent could start another with nobody asked. With a prompt or without, because each
+CLI's own grammar decides what a prompt is. `--version` or `--help` alone (but not of
+the ACP bridge, which serves whatever it is given) and `tervin route preview` are left to the other
+rules; any other form asks. The crate knows no runtime, so
+the list is its own, and `starting_any_agent_named_here_is_asked_about` in `agent-runtime` fails when a
+generic or built-in ACP agent is added that it does not name. An ACP agent added in `agents.toml` is
+not in it, and an agent reached in a way the classifier does not look through is not seen.
+
 ### A level cannot say where a command is pointed
 
 `rules-engine/src/blast.rs` answers a different question about the same string, because the risk
@@ -1997,6 +2009,27 @@ Codex still handshake. A modern request at another version is refused with both 
 the last client asked for is kept under `protocol.seen.tervin-mcp`, which is a write the read-only
 surface makes about itself, as the Ledger row is, and never about the machine.
 
+## Tervin as an MCP client, of one server
+
+`tervin-app/src/proofmesh.rs` asks the person's own `proofmesh` about a project's code. It is the
+other direction from the section above and it is not general: the owner said yes to one named, local,
+stdio server and its read tools (#341), so the program's name and the five tools are constants and
+there is no configuration to add a second of either. A tool off the list is refused before a process
+is started, and three arguments are Tervin's to set whatever a caller passes: which repository, the
+envelope, and `freshness`, because `strict` would have Proofmesh index the project.
+
+**Which repository a project is comes from `proofmesh repo list`, for every question.** With one
+repository registered, a question that names none is answered about that one, so the answer to "what
+calls this" could be about another project entirely and say nothing to show it. The id is looked up
+by the project's path first, a project with no id is never asked about, and an answer that names
+another repository is dropped.
+
+There is one child per project, started by a question and by nothing else. A question that times out
+kills its child, because an answer that arrives late on a shared pipe is read as the next question's;
+a project whose child failed is left alone for a second, doubling to a minute. What comes back is
+another program's text about files it read, so `Answer` carries the commit it was read at and is drawn
+as Proofmesh's, and it changes nothing Rules decides.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds
@@ -2528,9 +2561,10 @@ the operating system's own refusal would not say that the holder is Tervin.
 Spec 034. `tervin preview open <address>` is answered by `tervin-app/src/preview.rs` before the
 app starts, and the process it runs in never holds a Tauri context: a `tao` window and a `wry`
 web view, with no IPC handler and no custom protocol registered. That is the answer to the finding
-that stopped the in-process design twice. Tauri's Channel transport hands a reply to any webview
-of the process that asks for it by number, with no capability check, and terminal bytes travel on
-it; a page in a process with no Tauri has no such transport to ask.
+that stopped the in-process design twice. Up to 2.11.5, Tauri's Channel transport handed a reply to
+any webview of the process that asked for it by number, with no capability check, and terminal bytes
+travel on it; a page in a process with no Tauri has no such transport to ask. Tauri 2.11.6 keeps each
+reply to the webview it was made for, and the design has not been revisited since.
 
 What the process holds: navigation to `localhost`, `127.0.0.1` and `[::1]` only, asked for every
 frame (`may_navigate`); a non-persistent data store; `window.open` and downloads refused; a title

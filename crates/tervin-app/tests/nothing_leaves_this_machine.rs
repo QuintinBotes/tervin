@@ -130,6 +130,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          spawn itself does not have.",
     ),
     (
+        "locate(\"proofmesh\")",
+        "resolving proofmesh in order to spawn it as a local child. Not a network client, \
+         and scanned for so that a second place that starts it has to say what for.",
+    ),
+    (
         "\"fetch\"",
         "git's verb for reading from a remote, as the argv literal a `git` spawn is built \
          from. `GitService::run` takes its program from one place and its verb from the \
@@ -163,7 +168,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Eleven rows, eight of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Twelve rows, eight of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -189,6 +194,9 @@ struct Site {
 ///
 /// The eleventh is spec 009's provider test: one `GET` to a provider's own list route, sent
 /// only when a person presses the button that names the host and the variable first.
+///
+/// The twelfth is #341's Proofmesh client, which reaches nothing either: a program on this
+/// machine, asked over a pipe. Its row is the owner's condition for starting it at all.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
@@ -274,6 +282,19 @@ const OUTBOUND: &[Site] = &[
                   the spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What \
                   moves through the connection afterwards is the traffic the user's own \
                   programs put through the forwarded ports.",
+    },
+    Site {
+        path: "crates/tervin-app/src/proofmesh.rs",
+        constructs: &["locate(\"proofmesh\")"],
+        reaches: "nowhere: local stdio child; opens no connection; reads the code graph \
+                  Proofmesh built. It is the person's own `proofmesh`, started as `mcp` \
+                  (and, to learn which repository a project is, as `repo list`) when \
+                  something in Tervin asks it a question. That it opens no connection is \
+                  its documentation's word and what `lsof` showed of one running, not \
+                  something this sweep can see.",
+        carries: "over a pipe: the name of one of five read tools, and paths, lines and \
+                  symbol names in the project. Its environment is cleared down to `PATH` \
+                  and `PROOFMESH_DATA_DIR`.",
     },
     Site {
         path: "crates/session-manager/src/sshd_fixture.rs",
@@ -720,9 +741,9 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 12] = [
+    const NUMERAL: [&str; 13] = [
         "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-        "Eleven",
+        "Eleven", "Twelve",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

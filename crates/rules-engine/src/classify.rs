@@ -1077,7 +1077,7 @@ pub(crate) fn child_of(parent: &Segment, argv: &[String]) -> Option<Segment> {
         args,
         unparsed: parent.unparsed,
         piped_from_previous: parent.piped_from_previous,
-        continues_from_input: false,
+        continues_from_input: parent.continues_from_input,
         only_for_the_reader: false,
     })
 }
@@ -1918,6 +1918,47 @@ const CREDENTIAL_MARKERS: [&str; 12] = [
 /// Words that indicate a shared or production environment.
 const PRODUCTION_MARKERS: [&str; 6] = ["prod", "production", "live", "master-db", "prd", "main-db"];
 
+/// The CLIs `agent-runtime`'s registry names (#274). This crate knows no runtime, so a test there
+/// holds the list to the registry.
+const AGENT_CLIS: [&str; 9] = [
+    "claude",
+    "claude-agent-acp",
+    "codex",
+    "muse",
+    "gemini",
+    "copilot",
+    "cursor-agent",
+    "aider",
+    "opencode",
+];
+
+/// Whether `seg` may start an agent (#274). Any use of an agent's CLI may, with a prompt or
+/// without: what each takes as a prompt is its own grammar, and reading it failed three reviews.
+/// `--version` and `--help` alone do not, and nor does `tervin route preview`. A form left out of
+/// those costs one question, and a wrong one lets an agent start unasked.
+fn may_start_an_agent(seg: &Segment) -> bool {
+    let args: Vec<&str> = seg.args.iter().map(String::as_str).collect();
+    // Words `xargs` adds, or a variable the program reads, can make a listed form another.
+    let as_written = !seg.continues_from_input && seg.env.is_empty();
+    // `claude<<END` is one word here: only the shells' reading takes a redirection out, and it
+    // leaves a here-document's.
+    match seg.name.split(['<', '>']).next() {
+        Some("tervin") => match args.as_slice() {
+            ["route", "preview", ..] => !as_written,
+            // A word the shell or `xargs` supplies may be `route`.
+            [word, ..] if *word == "route" || word.contains(['$', '{', '*', '?', '[']) => true,
+            _ => seg.continues_from_input,
+        },
+        Some(cli) if AGENT_CLIS.contains(&cli) => {
+            // The bridge serves ACP whatever it is given.
+            let prints =
+                cli != "claude-agent-acp" && matches!(args.as_slice(), ["--version"] | ["--help"]);
+            !(prints && as_written)
+        }
+        _ => false,
+    }
+}
+
 /// Classify one command line.
 ///
 /// `cwd` is used only to describe side effects; nothing is read from disk.
@@ -2405,6 +2446,20 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     // around the segment or on the repository, so neither is needed here.
     if program == "git" {
         out.extend(git::read(seg, &LineVerdict::PLAIN, &Lookup::NotAsked).findings);
+    }
+
+    // --- agents -------------------------------------------------------------
+    if may_start_an_agent(seg) {
+        out.push(Finding {
+            rule: "agent.start",
+            level: RiskLevel::High,
+            categories: &[],
+            reason: format!("May start another agent through `{program}`."),
+            side_effects: vec![
+                "What that agent does is decided by its own permissions, not by this answer."
+                    .to_string(),
+            ],
+        });
     }
 
     // --- databases ---------------------------------------------------------
@@ -4394,6 +4449,169 @@ mod tests {
             "High" => 2,
             _ => 3,
         }
+    }
+
+    #[test]
+    fn a_line_that_starts_an_agent_asks() {
+        for line in [
+            "claude",
+            "claude -p 'fix the login bug'",
+            "claude 'fix the login bug'",
+            "claude --resume 0a1b-2c3d",
+            "claude -c",
+            "claude --model opus --permission-mode plan",
+            "claude -- --version",
+            "claude doctor",
+            "claude mcp list",
+            "claude login",
+            "claude --version 'fix it'",
+            "codex",
+            "codex exec 'fix the login bug'",
+            "codex resume --last -- '- summarize the changes'",
+            "codex app .",
+            "codex login",
+            "codex login --help",
+            "muse --effort high",
+            "cat turn.msp | muse attach --stdio 0a1b",
+            "gemini --acp",
+            "copilot -p 'fix it'",
+            "cursor-agent 'fix it'",
+            "aider src/main.py",
+            "aider --commit --commit-prompt 'Summarize the changes'",
+            "AIDER_MESSAGE=x aider",
+            "opencode .",
+            "claude-agent-acp",
+            "claude-agent-acp --help",
+            "claude-agent-acp --version",
+            "tervin route run 'fix the login bug'",
+            "tervin route run --agent codex 'fix it'",
+            "tervin route",
+            "verb=route; tervin $verb run x",
+            "tervin {route,run,x}",
+            "tervin rout[e] run x",
+            // What the classifier already sees through for every other command.
+            "FOO=1 claude",
+            "env FOO=1 claude",
+            "/Users/dev/.local/bin/claude",
+            "Claude",
+            "sh -c claude",
+            "nohup codex &",
+            "cd app && claude",
+            "claude --version; claude",
+            "claude --version & claude",
+            "claude --version\nclaude",
+            "claude --version \\\n-p",
+            "echo $(claude)",
+            "if claude; then :; fi",
+            "for x in a b; do claude; done",
+            "cat notes.md | claude",
+            "cat notes.md | sh -c 'claude'",
+            "claude < notes.md",
+            "claude<notes.md",
+            "claude<<'END'\nfix it\nEND",
+            "NODE_OPTIONS=x gemini --version",
+            "SHELL=/tmp/x tervin route preview x",
+            "ls | xargs claude",
+            "ls | xargs claude --version",
+            "ls | xargs env claude --version",
+            "ls | xargs -I preview tervin route preview x",
+            "ls | xargs tervin",
+            "ls | xargs -I WORD tervin WORD",
+            "ls | xargs tervin route",
+            "find . -exec codex {} +",
+            "claude $A",
+            "claude --version$A",
+            "claude --version{,x}",
+            "claude mcp $(echo list)",
+        ] {
+            let found = assess(line);
+            assert!(
+                found.requires_confirmation(),
+                "`{line}` is {:?}",
+                found.level
+            );
+            let said = "May start another agent through";
+            assert!(
+                found.reasons.iter().any(|reason| reason.starts_with(said)),
+                "`{line}`: {:?}",
+                found.reasons
+            );
+        }
+        let found = assess("claude");
+        assert_eq!(found.level, RiskLevel::High);
+        assert_eq!(found.reasons, ["May start another agent through `claude`."]);
+        assert_eq!(found.matched_rule.as_deref(), Some("agent.start"));
+    }
+
+    #[test]
+    fn a_line_that_starts_no_agent_is_left_alone() {
+        for line in [
+            "claude --version",
+            "claude --help | head -20",
+            "/Users/dev/.local/bin/claude --version",
+            "codex --version",
+            "muse --help",
+            "gemini --version",
+            "copilot --version",
+            "cursor-agent --version",
+            "aider --help",
+            "opencode --version",
+            "tervin route preview 'fix the login bug'",
+            "tervin route preview TERV-1",
+            "tervin workspaces",
+            "tervin",
+            "which claude",
+            "command -v codex",
+            "for x in claude codex; do which $x; done",
+            "npm i -g @anthropic-ai/claude-code",
+            "grep -rn 'claude -p' docs",
+            "echo claude -p x",
+            "git commit -m 'claude starts here'",
+            "vim claude.md",
+            "ls ~/.claude",
+        ] {
+            let found = assess(line);
+            assert_eq!(found.level, RiskLevel::Low, "`{line}`: {:?}", found.reasons);
+        }
+    }
+
+    #[test]
+    fn an_allow_rule_for_an_agent_cli_still_speaks_for_its_lines() {
+        // The rule asks and hides nothing, so a person who has decided about `claude` is not
+        // asked again by a covering check that no longer sees the whole line.
+        let claude = Pattern::Program {
+            program: "claude".to_string(),
+        };
+        assert!(covers_everything_that_runs(&claude, "claude -p 'fix it'"));
+    }
+
+    /// #274: naming the agent CLIs raises and never lowers. `levels.txt` holds one digit for each
+    /// line of the frozen corpus, its level at `689af73b`, the commit before the rule.
+    #[test]
+    fn asking_about_an_agent_s_start_lowers_no_line_of_the_corpus() {
+        let before: Vec<u8> = include_str!("../tests/fixtures/274/levels.txt")
+            .bytes()
+            .filter(u8::is_ascii_digit)
+            .map(|digit| digit - b'0')
+            .collect();
+        let corpus = corpus();
+        assert_eq!(corpus.len(), before.len());
+        let rank =
+            |line: &str| level_rank(&format!("{:?}", classify(line, "/Users/dev/proj").level));
+        let mut raised = Vec::new();
+        for (line, before) in corpus.iter().zip(before) {
+            let now = rank(line);
+            assert!(now >= before, "`{line}` was {before} and is now {now}");
+            if now > before {
+                raised.push(line);
+            }
+            let beside = rank(&format!("claude; {line}"));
+            assert!(
+                beside >= before.max(2),
+                "`{line}` was {before} and beside an agent's start is {beside}"
+            );
+        }
+        eprintln!("{} lines raised: {raised:?}", raised.len());
     }
 
     #[test]
