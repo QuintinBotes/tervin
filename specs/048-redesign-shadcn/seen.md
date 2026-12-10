@@ -1493,3 +1493,10 @@ this spec's plan, and nothing else draws `deadline_kind`.
   were not opened in a running Tervin; jsdom holds them.
 - `pnpm e2e` was not run, `program-status.e2e.ts` included.
 - No container launch was made, so a pane header reading "Container" has not been seen.
+
+## Spec 043 US3, the pull request group (2026-12-10)
+
+Review's verdict bar gained a Pull request group: its read line, checks, review threads, Send, Draft,
+Create and Merge. The design draws no verdict bar, so it is composed from the bar's own Button, text
+and `pre` styles, inside `VerdictBar.tsx`. Not seen in the real window; jsdom holds it
+(`pullrequest.dom.test.tsx`).

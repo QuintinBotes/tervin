@@ -166,6 +166,22 @@ fn a_stored_set_that_cannot_be_read_says_so_rather_than_reading_as_no_triggers()
         sentence.contains("replaces the stored set"),
         "the sentence does not say what happens next: {sentence}"
     );
+    // #494: which keeps a copy, and one of every set it replaces that way.
+    let damaged = store.kv_get(state::TRIGGERS_KEY).unwrap().unwrap();
+    for _ in 0..2 {
+        store.kv_set(state::TRIGGERS_KEY, &damaged).unwrap();
+        state::write_triggers(&store, &[]).expect("a save");
+    }
+    state::write_triggers(&store, &[]).expect("a save over one that can be read");
+    let other = rusqlite::Connection::open(&db.path).expect("a second connection");
+    let kept: Vec<String> = other
+        .prepare("SELECT value FROM kv WHERE key LIKE 'triggers.global.unreadable.%'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(kept, [damaged.clone(), damaged]);
 }
 
 #[test]

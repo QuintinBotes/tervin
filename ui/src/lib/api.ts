@@ -520,13 +520,48 @@ export type Decision =
   | { decision: "require_approval"; request: ApprovalRequest }
   | { decision: "deny"; reason: string; matched_rule?: string };
 
+/** How a rule a person writes matches a line, tagged as `rules_engine::Pattern` serialises. */
+export type DraftPattern =
+  | { match: "exact"; command: string }
+  | { match: "prefix"; prefix: string }
+  | { match: "program"; program: string }
+  | { match: "regex"; pattern: string };
+
+/** A built-in rule may instead be the classifier's own checks, with no pattern to show. */
+export type RulePattern = DraftPattern | { match: "classified" };
+
+/** What a built-in rule is about, one Settings switch each (`rules_engine::RuleCategory`). */
+export type RuleCategory =
+  | "deleting_files"
+  | "git_history"
+  | "installing_packages"
+  | "publishing_packages"
+  | "sudo"
+  | "ssh_keys"
+  | "network";
+
 export interface PolicyRule {
   id: string;
   name: string;
-  pattern: Record<string, unknown>;
+  pattern: RulePattern;
   effect: "allow" | "require_approval" | "deny";
   reason: string;
   enabled: boolean;
+  /** Who may take it away: the person's own, or shipped with Tervin. */
+  source: "user" | "built_in";
+  /** Absent on a person's own rule. */
+  category?: RuleCategory;
+}
+
+/**
+ * What the window sends to add a rule: never an id or a source, which the host assigns and
+ * refuses to be sent. Deny is the only effect this build adds (spec 006).
+ */
+export interface RuleDraft {
+  name: string;
+  pattern: DraftPattern;
+  effect: "deny";
+  reason: string | null;
 }
 
 export interface AuditRecord {
@@ -1547,8 +1582,9 @@ export interface PaneProgramStatusEvent {
   change: ProgramStatusChange;
 }
 
-export const ptyWrite = (paneId: string, data: Uint8Array) =>
-  invoke<void>("pty_write", { paneId, data: Array.from(data) });
+/** `origin` is the dispatch these bytes are, from {@link EvaluationResult.origin}. */
+export const ptyWrite = (paneId: string, data: Uint8Array, origin: number | null = null) =>
+  invoke<void>("pty_write", { paneId, data: Array.from(data), origin });
 
 export const ptyResize = (paneId: string, cols: number, rows: number) =>
   invoke<void>("pty_resize", { paneId, cols, rows });
@@ -2340,6 +2376,12 @@ export const codeMapRead = (source: CodeMapSource) => invoke<CodeMap>("code_map_
 // ------------------------------------------------------------------ rules
 
 export const rulesList = () => invoke<PolicyRule[]>("rules_list");
+/** Add a deny rule; refused with the field's reason, and recorded before it is in force. */
+export const rulesAdd = (draft: RuleDraft) => invoke<PolicyRule>("rules_add", { draft });
+/** Remove a rule you added: false when this Tervin does not hold it. */
+export const rulesRemove = (id: string) => invoke<boolean>("rules_remove", { id });
+/** Switch built-in rules that ask off or on, all of them or none. */
+export const rulesSwitch = (ids: string[], on: boolean) => invoke<void>("rules_switch", { ids, on });
 export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
 
 /**
@@ -2353,6 +2395,8 @@ export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
 export interface EvaluationResult {
   decision: Decision;
   expansion: Expansion | null;
+  /** Names the dispatch an allow recorded, for the write that carries it out. */
+  origin?: number | null;
 }
 
 /**
@@ -5132,12 +5176,80 @@ export interface PrDraft {
   destination: PrDestination;
 }
 
-/** A pull-request draft for a Task, composed on this machine. Nothing sends it. */
+/** A pull-request draft for a Task, composed on this machine and sent nowhere. */
 export const prCompose = (taskId: string) => invoke<PrDraft>("pr_compose", { taskId });
-export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note });
-export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note });
+
+export type PullRequestState = "open" | "closed" | "merged";
+
+/** Mirrors `Check` in `crates/tervin-app/src/pull_request.rs`, in GitHub's words. */
+export interface PullRequestCheck {
+  name: string;
+  workflow: string;
+  state: string;
+  bucket: string;
+  link: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface PullRequestThread {
+  id: string;
+  path: string;
+  line: number | null;
+  resolved: boolean;
+  outdated: boolean;
+  hunk: string;
+  comments: { author: string | null; body: string; url: string }[];
+  comments_unread: number;
+}
+
+/** Mirrors `PullRequestView`: a Task's pull request as `gh` reported it at `read_at`. */
+export interface PullRequestView {
+  read_at: string;
+  repo: string | null;
+  branch: string | null;
+  local_head: string | null;
+  pushed_head: string | null;
+  /** What the board holds, which decides which Approve this is. */
+  recorded: { number: number; url: string; state: PullRequestState } | null;
+  absent: string | null;
+  problem: string | null;
+  create: { base: string; command: string } | null;
+  pull_request: {
+    number: number;
+    url: string;
+    title: string;
+    state: PullRequestState;
+    draft: boolean;
+    head: string;
+    base: string;
+    checks: PullRequestCheck[];
+    checks_problem: string | null;
+    threads: PullRequestThread[];
+    threads_unread: number;
+    threads_problem: string | null;
+    merge: { kind: "offered"; command: string } | { kind: "absent"; reason: string };
+  } | null;
+  /** Whether this read found it merged at the approved commit and finished the Task. */
+  finished: boolean;
+}
+
+/** Read a Task's pull request through `gh`. */
+export const prStatus = (taskId: string) => invoke<PullRequestView>("pr_status", { taskId });
+/** Open the pull request the person read. One press, one `gh pr create`. */
+export const prCreate = (taskId: string, draft: { title: string; body: string; repo: string; branch: string; base: string }) =>
+  invoke<{ url: string; problem: string | null }>("pr_create", { taskId, draft });
+/** The end of a failed check's log. */
+export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_check_log", { taskId, link });
+/** Merge the pull request shown, at the commit shown, and finish the Task. */
+export const prMerge = (taskId: string, shown: { repo: string; number: number; head: string; base: string }) =>
+  invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
+
+/** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head });
 
 // -------------------------------------------------------------- insights (spec 011)
 

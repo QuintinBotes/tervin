@@ -2747,6 +2747,8 @@ interface WorkspaceState {
    * {@link ApprovalAnswer}.
    */
   lastApprovalAnswer: ApprovalAnswer | null;
+  /** Goes up with each rule an approval adds, for Settings to read its list again. */
+  rulesAdded: number;
   /**
    * The multi-step sequence being run in a pane, or the last one that ran.
    *
@@ -4152,6 +4154,8 @@ interface WorkspaceActions {
     requestId: string,
     outcome: Record<string, unknown>,
   ) => Promise<boolean>;
+  /** Refuse a request, and add a rule that refuses exactly its line from now on. */
+  alwaysDeny: (request: api.ApprovalRequest) => Promise<boolean>;
   /**
    * Take in a decision this window did not make.
    *
@@ -5403,6 +5407,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   pendingApprovals: [],
   deferredApprovalId: null,
   lastApprovalAnswer: null,
+  rulesAdded: 0,
   stepRun: null,
   workflowRuns: {},
   pendingHandoff: null,
@@ -8075,6 +8080,36 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           `not on screen. Nothing was decided and no action was let through. ${describeError(e)}`,
       );
     }
+  },
+
+  alwaysDeny: async (request) => {
+    try {
+      // A press whose answer failed left its rule behind, and a second press needs no second.
+      const denied = (await api.rulesList()).some(
+        (r) =>
+          r.source === "user" &&
+          r.effect === "deny" &&
+          r.pattern.match === "exact" &&
+          r.pattern.command === request.action,
+      );
+      if (!denied) {
+        await api.rulesAdd({
+          name: t("approval.alwaysDeny.name"),
+          pattern: { match: "exact", command: request.action },
+          effect: "deny",
+          reason: t("approval.alwaysDeny.reason"),
+        });
+        set((s) => ({ rulesAdded: s.rulesAdded + 1 }));
+      }
+    } catch (e) {
+      // No rule, so no answer either: the request stays, and the person sees why.
+      get().pushNotice(describeError(e));
+      return false;
+    }
+    return get().resolveApproval(request.id, {
+      outcome: "deny",
+      reason: t("approval.alwaysDeny.reason"),
+    });
   },
 
   resolveApproval: async (requestId, outcome) => {

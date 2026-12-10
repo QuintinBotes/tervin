@@ -531,6 +531,15 @@ function Decision({
   // Said in the stale banner too, because a `triggers.toml` under a stale answer is not
   // dormant — it is matching, which is a different thing from being enabled.
   const patterns = dir.entries.reduce((n, entry) => n + entry.triggers.length, 0);
+  const withdraw = (
+    <Button
+      variant="outline"
+      data-testid="workspace-dir-withdraw"
+      onClick={() => onAnswer(false)}
+    >
+      {t("workspace.decision.withdraw")}
+    </Button>
+  );
   return (
     <div
       className="flex min-w-0 flex-none flex-col gap-2 border-t px-6 py-3"
@@ -557,17 +566,14 @@ function Decision({
             <span className="min-w-0 flex-1 text-xs text-muted-foreground">
               {t("workspace.decision.given", { when: formatWhen(consent.at), lines })}
             </span>
-            <Button
-              variant="outline"
-              data-testid="workspace-dir-withdraw"
-              onClick={() => onAnswer(false)}
-            >
-              {t("workspace.decision.withdraw")}
-            </Button>
+            {withdraw}
           </>
         ) : (
           <>
             <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("workspace.decision.pending", { lines })}</span>
+            {/* An answer that does not cover these files is still an answer, and takes
+                effect again if they change back. */}
+            {consent.state === "stale" && withdraw}
             <Button data-testid="workspace-dir-enable" onClick={() => onAnswer(true)}>
               {t("workspace.decision.enable")}
             </Button>

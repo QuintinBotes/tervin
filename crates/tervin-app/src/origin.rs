@@ -103,12 +103,12 @@
 //!    dispatch only after the write returns `Ok`.
 //!
 //! [`PendingOrigins::written_to_a_pane`] is the promotion, called from
-//! [`crate::commands::pty_write`] — the single door every renderer-side write goes
-//! through, and the one `lib/steprunner.ts` submits a step through. What lets it tell that
-//! write apart from a person typing is stated in CLAUDE.md as an invariant of the product:
-//! *"`steprunner` appends the carriage return; nothing else in `ui/src` does."* A person's
-//! Return is one byte with no command attached to it; a submitted step is the whole line
-//! and the return in a single write. See [`command_submitted`].
+//! [`crate::commands::pty_write`], the single door every renderer-side write goes
+//! through. What tells it which dispatch a write is, is an id: the gate's answer carries
+//! the id of the origin it recorded, `lib/steprunner.ts` hands that back with the bytes it
+//! submits, and a write without one, which is every keystroke and every paste, promotes
+//! nothing. It used to go by the bytes, and two triggers proposing one line could then take
+//! each other's write (#496).
 //!
 //! ## What a claim requires
 //!
@@ -130,33 +130,17 @@
 //!  - **The Block started after the dispatch and inside [`CLAIMABLE_FOR_MS`].**
 //!  - **Nothing has claimed it already.** One dispatch attributes at most one Block, ever.
 //!
-//! **What that leaves, stated rather than left to be found.** Three things, all of them
-//! bounded by the window, by the pane and by consumption, and none of them zero. Nothing
-//! here may be described as attribution that cannot be wrong.
-//!
-//!  1. **A person typing the byte-identical line at that same prompt inside the window.**
-//!     That means typing it into the gap between the write and the shell announcing the
-//!     write, where the type-ahead lands behind the dispatch rather than in front of it.
-//!  2. **Another single write of exactly that line, arriving before the dispatch's own.**
-//!     A paste whose text is the command with a trailing newline, or a `.tervin/` step
-//!     that happens to be the same line. [`PendingOrigins::written_to_a_pane`] promotes
-//!     the *oldest* unwritten origin with that text, and at the moment of a gate no origin
-//!     has a pane yet to be told apart by — so a trigger's allow that was never submitted
-//!     can be promoted by somebody else's write and file their Block under the trigger.
-//!     The step route existing does not widen that, and in one direction it narrows it: a
-//!     step's origin names [`Actor::Human`], so a trigger's write that crosses onto one
-//!     loses a name rather than inventing one, which is this module's failing direction.
-//!     The reverse — a step's write taking a trigger's origin — is the one that invents,
-//!     and it is unchanged.
-//!  3. **Two triggers proposing one line in one directory, whose writes arrive in the
-//!     opposite order to their gates.** Each takes the other's pane, and the two rows name
-//!     each other's trigger. Both still say a trigger ran it, which is the half the *Who*
-//!     column is read for, and no person and no agent is named by either.
+//! **What that leaves, stated rather than left to be found.** One thing, bounded by the
+//! window, by the pane and by consumption, and not zero: a person typing the byte-identical
+//! line at that same prompt, into the gap between the write and the shell announcing it,
+//! where the type-ahead lands behind the dispatch rather than in front of it. Nothing here
+//! may be described as attribution that cannot be wrong.
 
 use block_engine::run::Actor;
 use block_engine::Block;
 use parking_lot::Mutex;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tervin_core::Timestamp;
 
 /// How long after a dispatch a Block may still be that dispatch's, in milliseconds.
@@ -196,14 +180,10 @@ const CLAIMABLE_FOR_MS: i64 = 5_000;
 /// the queue, which loses a name and never invents one.
 const MAX_PENDING_ORIGINS: usize = 32;
 
-/// The framing xterm puts a paste inside, which `lib/steprunner.ts` also puts a step of
-/// several lines inside — without it every newline in the step is a second Return.
-/// Stripped in [`command_submitted`] so such a step is recognised as the command it is.
-const PASTE_BEGIN: &[u8] = b"\x1b[200~";
-const PASTE_END: &[u8] = b"\x1b[201~";
-
 /// One unattended dispatch, waiting for the Block it becomes.
 struct Origin {
+    /// What the gate's answer carries, and the write it allowed hands back.
+    id: u64,
     /// Who asked, in the ledger's own vocabulary.
     ///
     /// Only ever [`Actor::Trigger`], [`Actor::External`] or [`Actor::Human`]: the three
@@ -259,6 +239,7 @@ pub struct Claimed {
 /// Unattended dispatches waiting to be recognised as ledger rows.
 #[derive(Default)]
 pub struct PendingOrigins {
+    next: AtomicU64,
     /// In arrival order, so the oldest is the one evicted and the oldest is the one
     /// matched. A `VecDeque` and a linear scan rather than a map: the scan is over at most
     /// [`MAX_PENDING_ORIGINS`] entries, and both readers want the front of it.
@@ -289,7 +270,7 @@ impl PendingOrigins {
         cwd: &str,
         decision: Option<&str>,
         at: Timestamp,
-    ) {
+    ) -> u64 {
         self.record(
             Actor::Trigger {
                 name: named(name, "an unnamed trigger"),
@@ -299,7 +280,7 @@ impl PendingOrigins {
             None,
             decision,
             at,
-        );
+        )
     }
 
     /// Tervin Rules allowed a `.tervin/` workflow or notebook step. **Nothing has been
@@ -326,8 +307,8 @@ impl PendingOrigins {
         cwd: &str,
         decision: Option<&str>,
         at: Timestamp,
-    ) {
-        self.record(Actor::Human, command, cwd, None, decision, at);
+    ) -> u64 {
+        self.record(Actor::Human, command, cwd, None, decision, at)
     }
 
     /// A process outside Tervin submitted a command over the control socket, and the write
@@ -366,7 +347,8 @@ impl PendingOrigins {
         pane_id: Option<String>,
         decision: Option<&str>,
         at: Timestamp,
-    ) {
+    ) -> u64 {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mut origins = self.origins.lock();
         if origins.len() >= MAX_PENDING_ORIGINS {
             if let Some(dropped) = origins.pop_front() {
@@ -379,6 +361,7 @@ impl PendingOrigins {
             }
         }
         origins.push_back(Origin {
+            id,
             actor,
             command: command.trim().to_string(),
             cwd: cwd.to_string(),
@@ -386,33 +369,21 @@ impl PendingOrigins {
             decision: decision.map(str::to_string),
             at,
         });
+        id
     }
 
-    /// Bytes reached a pane. Promote the dispatch they are, if they are one.
+    /// The bytes a gate allowed reached a pane. `id` is the one its answer carried.
     ///
-    /// On the keystroke path — see [`crate::commands::pty_write`] — so the first thing it
-    /// does is the test that costs nothing and rejects every ordinary keypress:
-    /// [`command_submitted`] returns `None` for anything that is not a whole command line
-    /// carrying its own Return, which a person typing cannot produce and the one submitter
-    /// in `ui/src` always does. The lock is taken only after that.
-    ///
-    /// The **oldest** gated match, and unlike [`Self::claim`] that is not symmetry for its
-    /// own sake: a gate is followed immediately by its write, so the first unwritten
-    /// dispatch of a line is the one these bytes are. Taking the newest would cross two
-    /// triggers that proposed the same command, putting each one's name on the other's
-    /// pane.
-    pub fn written_to_a_pane(&self, pane_id: &str, data: &[u8]) {
-        let Some(command) = command_submitted(data) else {
-            return;
-        };
+    /// By id and not by text: the same line can be allowed for two triggers at once, and an
+    /// allow nobody submitted is left behind under it (#496).
+    pub fn written_to_a_pane(&self, pane_id: &str, id: u64) {
         let mut origins = self.origins.lock();
-        let Some(at) = origins
-            .iter()
-            .position(|origin| origin.pane_id.is_none() && origin.command.as_bytes() == command)
-        else {
-            return;
-        };
-        origins[at].pane_id = Some(pane_id.to_string());
+        if let Some(origin) = origins
+            .iter_mut()
+            .find(|origin| origin.id == id && origin.pane_id.is_none())
+        {
+            origin.pane_id = Some(pane_id.to_string());
+        }
     }
 
     /// What gated this Block, if one of the three routes here did and nothing has claimed
@@ -458,40 +429,6 @@ impl PendingOrigins {
     fn waiting(&self) -> usize {
         self.origins.lock().len()
     }
-}
-
-/// The command line one write to a pane submitted, or `None` if it did not submit one.
-///
-/// This is the whole of how a dispatch is told apart from somebody typing, so it is worth
-/// being exact about which half of that it can be wrong in. A person at a prompt sends one
-/// keystroke per write and their Return is a bare `\r` — one byte, no command attached to
-/// it, rejected on the first line here. The one thing in `ui/src` that puts a command *and*
-/// a return in a single write is `lib/steprunner.ts`, which CLAUDE.md names as an invariant
-/// of the product: *"`steprunner` appends the carriage return; nothing else in `ui/src`
-/// does."* Every picker fills the prompt and stops.
-///
-/// What it cannot rule out is a paste whose text is the byte-identical command line with a
-/// trailing newline, which xterm delivers as one write ending in `\r`. That is strictly
-/// narrower than what it replaces — before this, a person merely *typing* the command could
-/// take a trigger's name — and what it acts on is an observed write of exactly that line,
-/// which is as much as anything on this path ever has.
-///
-/// **That invariant is a document and not a test**, and it is worth being clear about what
-/// a second submitter appearing in `ui/src` would and would not cost. It would widen this
-/// the same way a paste does — one more thing whose write of that exact line could be taken
-/// for the dispatch's — and it would not reopen the case this exists to close, because the
-/// origin still has to have been gated for a trigger, in that directory, inside the window,
-/// and is still spent once.
-fn command_submitted(data: &[u8]) -> Option<&[u8]> {
-    // A bare Return is a person pressing Return. Rejected before the lock is taken, which
-    // is also what keeps this off the cost of a keystroke.
-    let line = data.strip_suffix(b"\r").filter(|line| !line.is_empty())?;
-    let line = line
-        .strip_prefix(PASTE_BEGIN)
-        .and_then(|inner| inner.strip_suffix(PASTE_END))
-        .unwrap_or(line);
-    let line = line.trim_ascii();
-    (!line.is_empty()).then_some(line)
 }
 
 /// A name as a ledger row may carry it: trimmed, and never empty.
@@ -563,12 +500,6 @@ mod tests {
         block
     }
 
-    /// The bytes `lib/steprunner.ts` submits a one-line step as, spelled out rather than
-    /// built from a constant, because the exact form is the thing under test.
-    fn submitted(command: &str) -> Vec<u8> {
-        format!("{command}\r").into_bytes()
-    }
-
     /// A trigger's whole dispatch: the gate allowed it and then the bytes went to a pane.
     ///
     /// The decision is left unrecorded here, and every case below that names an actor is
@@ -584,8 +515,8 @@ mod tests {
         pane: &tervin_core::PaneId,
         at: Timestamp,
     ) {
-        origins.gated_for_trigger(name, command, cwd, None, at);
-        origins.written_to_a_pane(pane.as_str(), &submitted(command));
+        let id = origins.gated_for_trigger(name, command, cwd, None, at);
+        origins.written_to_a_pane(pane.as_str(), id);
     }
 
     /// The name a claim carries, for the cases whose question is who ran the command.
@@ -627,14 +558,14 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let (trigger_pane, tool_pane) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
-        origins.gated_for_trigger(
+        let id = origins.gated_for_trigger(
             "Rust error",
             "cargo fmt",
             "/tmp/project",
             Some("audit-1"),
             at,
         );
-        origins.written_to_a_pane(trigger_pane.as_str(), &submitted("cargo fmt"));
+        origins.written_to_a_pane(trigger_pane.as_str(), id);
         origins.dispatched_by_external(
             "deploy.sh",
             "make release",
@@ -670,8 +601,8 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.gated_for_a_step("cargo fmt", "/tmp/project", Some("audit-1"), at);
-        origins.written_to_a_pane(pane.as_str(), &submitted("cargo fmt"));
+        let id = origins.gated_for_a_step("cargo fmt", "/tmp/project", Some("audit-1"), at);
+        origins.written_to_a_pane(pane.as_str(), id);
 
         assert_eq!(
             origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 40)),
@@ -740,26 +671,6 @@ mod tests {
     }
 
     #[test]
-    fn a_step_of_several_lines_is_recognised_inside_the_framing_a_paste_gets() {
-        // `lib/steprunner.ts` wraps a step of more than one line in bracketed paste, or
-        // every newline in it is a second Return. Unwrapped here, because otherwise a
-        // multi-line trigger step would be gated, written, and then filed as the user's.
-        let origins = PendingOrigins::default();
-        let at = tervin_core::now();
-        let pane = tervin_core::PaneId::new();
-        let command = "cd build\nmake";
-        origins.gated_for_trigger("Rust error", command, "/tmp/project", None, at);
-        origins.written_to_a_pane(
-            pane.as_str(),
-            format!("\x1b[200~{command}\x1b[201~\r").as_bytes(),
-        );
-
-        assert!(origins
-            .claim(&block(&pane, command, "/tmp/project", at, 40))
-            .is_some());
-    }
-
-    #[test]
     fn a_command_the_rules_allowed_and_nothing_sent_attributes_nothing_at_all() {
         // **The claim this module's design rests on.** `lib/steprunner.ts` gates a step
         // and then re-checks three things before it writes — the line is still one
@@ -802,31 +713,6 @@ mod tests {
                 "a gated origin was claimable {after_ms}ms in"
             );
         }
-    }
-
-    #[test]
-    fn a_person_typing_the_command_and_pressing_return_dispatches_nothing() {
-        // What makes a write tellable from typing at all: a person's Return is one byte
-        // and carries no command with it. If a bare `\r` promoted a gated origin, every
-        // command the rules had allowed for a trigger would attach itself to whatever ran
-        // next at whichever prompt the user pressed Return at.
-        let origins = PendingOrigins::default();
-        let at = tervin_core::now();
-        let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", None, at);
-
-        // Every byte the pane sees as somebody types the same command and runs it,
-        // including ⇧Enter, which is the one keystroke that sends a return with something
-        // in front of it.
-        for keystroke in [&b"c"[..], b"a", b"cargo fmt", b"\x1b\r", b"\r"] {
-            origins.written_to_a_pane(pane.as_str(), keystroke);
-        }
-
-        assert_eq!(
-            origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 40)),
-            None,
-            "typing a command and pressing Return promoted a gated dispatch"
-        );
     }
 
     #[test]
@@ -1137,43 +1023,36 @@ mod tests {
     }
 
     #[test]
-    fn a_write_promotes_one_gated_dispatch_and_not_every_matching_one() {
-        // Two triggers proposed the same line and only one of them was submitted. If a
-        // single write promoted both, the abandoned one would be left claimable and would
-        // name whatever ran at that prompt next.
+    fn a_write_is_the_dispatch_that_was_gated_for_it_whichever_order_they_land_in() {
+        // #496. Two triggers propose one line in one directory, and the second one's write
+        // reaches its pane first. Told apart by the line alone, each took the other's name.
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
-        let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", None, at);
-        origins.gated_for_trigger("Build failed", "cargo fmt", "/tmp/project", None, at);
-        origins.written_to_a_pane(pane.as_str(), &submitted("cargo fmt"));
+        let (a, b) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
+        // An allow the same trigger never submitted, which must not be taken either.
+        origins.gated_for_trigger("B", "echo ready", "/tmp/project", None, at);
+        let for_a = origins.gated_for_trigger("A", "echo ready", "/tmp/project", Some("a"), at);
+        let for_b = origins.gated_for_trigger("B", "echo ready", "/tmp/project", Some("b"), at);
+        origins.written_to_a_pane(b.as_str(), for_b);
+        origins.written_to_a_pane(a.as_str(), for_a);
 
-        assert!(origins
-            .claim(&block(&pane, "cargo fmt", "/tmp/project", at, 40))
-            .is_some());
-        assert_eq!(
-            origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 60)),
-            None,
-            "one write promoted two dispatches"
-        );
-    }
-
-    #[test]
-    fn a_write_of_a_different_command_promotes_nothing() {
-        // The pane is written to constantly and almost none of it is this dispatch. A
-        // write that submits some other line — the next step of a `.tervin/` workflow,
-        // which leaves an origin of its own under a different command — must not promote
-        // the trigger's.
-        let origins = PendingOrigins::default();
-        let at = tervin_core::now();
-        let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/project", None, at);
-        origins.written_to_a_pane(pane.as_str(), &submitted("cargo clippy"));
-
-        assert_eq!(
-            origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, 40)),
-            None
-        );
+        for (pane, name, decision) in [(&b, "B", "b"), (&a, "A", "a")] {
+            let ran = block(pane, "echo ready", "/tmp/project", at, 40);
+            assert_eq!(
+                origins.claim(&ran),
+                Some(Claimed {
+                    actor: Actor::Trigger {
+                        name: name.to_string()
+                    },
+                    decision: Some(decision.to_string()),
+                })
+            );
+            assert_eq!(
+                origins.claim(&ran),
+                None,
+                "one write promoted two dispatches"
+            );
+        }
     }
 
     #[test]
@@ -1230,8 +1109,14 @@ mod tests {
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
         let pane = tervin_core::PaneId::new();
-        origins.gated_for_trigger("Rust error", " cargo fmt ", "/tmp/project", None, at);
-        origins.written_to_a_pane(pane.as_str(), b" cargo fmt \r");
+        dispatched_by_trigger(
+            &origins,
+            "Rust error",
+            " cargo fmt ",
+            "/tmp/project",
+            &pane,
+            at,
+        );
 
         assert!(origins
             .claim(&block(&pane, "cargo fmt", "/tmp/project", at, 40))
