@@ -6,6 +6,28 @@ copy and ordering in the window only and is not reviewed.
 
 No command is added, and the schema, hooks, rules and ledger are not touched.
 
+## After round 3
+
+Every surface but D and F reached its third round, and each was a NO-GO. Under the cap rule:
+
+- **#489 is out** (`review-a-round3-489.md`): five of its P1s are its own. Running a held command
+  later, on its own, needs everything the hold was taken for to be unchanged, and the snapshot does
+  not say so. Built in e067e77b, reverted.
+- **#484 keeps one part**: an agent whose own program is called `ssh` is held, and a blank name in
+  the catalog is no answer. Out: reading `env -S` with a backslash (its own P2: the same words in
+  another program's arguments were held and could not be offered), and holding everything where
+  `agents.toml` cannot be read, which without #489 would be for good, as fix-restore-left decided.
+- **#487 stays.** Its one finding, that the profile's environment reaches the plain shell, is what
+  #487 asks for: "as a restored pane does", and a restored held pane keeps its environment.
+- **#486 stays, without marking a refused first spawn ended** (two of its findings were that). Left:
+  a refused first spawn has the badge and no Reconnect, as a saved connection's has today; and a
+  held remote pane does not move the project, which is what a saved connection's does today.
+- **#427 stays, without working `..` out** (one of its findings was that). What is left of it is a
+  sentence a window that saw the launch says already, now said of a row it read back, which is what
+  #427 asks for.
+
+What follows is the plan as it was built and reviewed, with what is named above taken out.
+
 ## Surface A: what a launch of Tervin starts on its own (#484, #489, #487)
 
 Round 1 was a NO-GO on this plan's first draft (`review-a-round1.md`); its findings are named.
