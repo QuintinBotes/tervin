@@ -56,8 +56,10 @@ it. It starts Claude Code and Codex only, in the form each one's `--help` docume
 hand on 2026-11-19 against Claude Code 2.1.328 (`claude [options] [command] [prompt]`) and
 codex-cli 0.169.0 (`codex [OPTIONS] [PROMPT]`); no prompt was sent to either. A task beginning
 with `-` is refused, because the agent would read it as an option. Started in a Tervin pane, the
-agent is a bare process there: observed, not gated. A profile's `permission_mode` is not passed,
-so the agent runs under its own settings.
+agent is a bare process there: observed, not gated. Because of that, Tervin Rules rate any start of
+a known agent CLI (`claude`, `codex exec`, `tervin route run`) High, so wherever Tervin holds the gate
+it asks, unless a rule or grant of yours already answers; `preview` does not ask. A profile's
+`permission_mode` is not passed, so the agent runs under its own settings.
 
 What is not built, after three rounds of design review that did not converge
 (`specs/002-agent-routing/plan.md`, "After round 3"):

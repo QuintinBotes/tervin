@@ -840,6 +840,17 @@ a 100 ms wait after which the answer is "not confirmed". Only `classify_in` and 
 and only for a caller that observed both the directory and the absence of `GIT_DIR` and its kin;
 `classify` and `inspect` still read nothing.
 
+### Starting an agent asks
+
+Any start of an agent CLI `agent-runtime`'s registry names, and `tervin route run`, is High
+(`AGENT_CLIS` in `rules-engine/src/classify.rs`): the agent it starts runs under its own permissions,
+so otherwise one agent could start another with nobody asked. With a prompt or without, because each
+CLI's own grammar decides what a prompt is. Left alone are a few exact forms that start no agent
+(`--version`, `--help`, `claude mcp list`, `codex login`) and `tervin route preview`; a form not listed
+asks. The crate knows no runtime, so the list is its own, and `starting_any_agent_named_here_is_asked_about`
+in `agent-runtime` fails when a generic or built-in ACP agent is added that it does not name. An ACP
+agent added in `agents.toml` is not in it.
+
 ### A level cannot say where a command is pointed
 
 `rules-engine/src/blast.rs` answers a different question about the same string, because the risk
