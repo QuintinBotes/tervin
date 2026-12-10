@@ -4021,7 +4021,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // consumed as they stream and are not part of the buffer.)
     let sayStarted: (() => void) | null = null;
     const restoreScrollback = async () => {
-      if (!restoreKey || handles.disposed) return;
+      if (handles.disposed) return;
+      // The first pane of a window with nothing to restore can hold a command too (#487).
+      if (!restoreKey) return offerKeptBack();
       try {
         // The backend refuses to return output saved against a different program, so a
         // local shell's history cannot reappear inside an SSH session.
@@ -4044,6 +4046,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (handles.disposed) return;
       // Whether or not anything was saved: this path is only reached when no supervisor
       // handed the pane back, so what starts below is new, and the pane says so.
+      offerKeptBack();
+      // Said when the start is seen, not here: the spawn can still fail (#488).
+      sayStarted = () => term.write(newShellBanner(new Date().toISOString(), program));
+    };
+
+    /** Say and offer what this pane was opened with, where a launch of Tervin did not run it. */
+    function offerKeptBack() {
       const restored = useWorkspace.getState().panes[paneId];
       const restoredAgent = restored?.restoredAgent;
       // Only for a pane that was on this machine: a session seen over ssh is on the other one,
@@ -4059,7 +4068,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const held = keptBack ? heldCommandLine(keptBack) : null;
       if (keptBack) {
         term.write(
-          paneNote("what this pane was opened with may start an agent, so it was not started again"),
+          paneNote("what this pane was opened with may start an agent, so Tervin did not start it"),
         );
       }
       const offer = resume ?? held;
@@ -4075,9 +4084,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       } else if (restoredAgent) {
         useWorkspace.getState().clearPendingCommand(paneId);
       }
-      // Said when the start is seen, not here: the spawn can still fail (#488).
-      sayStarted = () => term.write(newShellBanner(new Date().toISOString(), program));
-    };
+    }
 
     /**
      * Mark this pane as having unsaved output, once the output is in the buffer a save reads.

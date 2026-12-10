@@ -4818,6 +4818,33 @@ export function defaultPaneFields(
 }
 
 /**
+ * Whether a program Tervin is about to start on its own can start an agent, as a function of
+ * it. It answers null where the host cannot say, and then any might, so none is run (#434).
+ */
+async function askWhichMayStart(): Promise<(command: HeldCommand) => boolean | null> {
+  const agents = await api
+    .agentsOverview()
+    .then(({ agent_programs: names }) =>
+      // The host always names the ones Tervin ships, so an empty list is no answer.
+      names?.length && names.every((name) => typeof name === "string" && name.trim()) ? names : null,
+    )
+    .catch(() => null);
+  return (command) => agents && startsAgent(command, agents);
+}
+
+/**
+ * The pane a window opens for itself, which nobody pressed for: its program, from the default
+ * terminal profile, is held as a restored pane's is (#487).
+ */
+export async function heldIfAgent(pane: Pane): Promise<Pane> {
+  const { program, args = [], ...plain } = pane;
+  if (!program) return pane;
+  const may = (await askWhichMayStart())({ program, args });
+  if (may === false) return pane;
+  return { ...plain, heldCommand: { program, args }, offerHeld: true };
+}
+
+/**
  * Where a new pane's shell starts when its caller named no directory (spec 051, US1).
  *
  * The one rule for every route that opens a terminal beside or instead of the focused one.
@@ -5865,17 +5892,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
     if (!snapshot) return false;
 
-    // Which saved programs can start an agent. Where the host cannot say, any might, so none
-    // of them is run (#434).
-    const agents = snapshot.panes.some((pane) => pane.program || pane.heldCommand)
-      ? await api
-          .agentsOverview()
-          .then(({ agent_programs: names }) =>
-            // The host always names the ones Tervin ships, so an empty list is no answer.
-            names?.length && names.every((name) => name && typeof name === "string") ? names : null,
-          )
-          .catch(() => null)
-      : [];
+    const mayStart = snapshot.panes.some((pane) => pane.program || pane.heldCommand)
+      ? await askWhichMayStart()
+      : undefined;
     const created: Pane[] = [];
     const plan = planRestore(
       snapshot,
@@ -5884,7 +5903,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         created.push(pane);
         return pane.id;
       },
-      (command) => !agents || startsAgent(command, agents),
+      mayStart && ((command) => mayStart(command) !== false),
     );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
     if (plan.tabs.length === 0) return false;

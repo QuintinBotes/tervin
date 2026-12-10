@@ -763,7 +763,7 @@ describe("A saved program that can start an agent", () => {
     const { config, host, id } = await restoreOne({ program: "claude", args: ["--resume", "s1", "carry on"] });
     expect(config.program ?? null).toBeNull();
     expect(config.args ?? []).toEqual([]);
-    await waitFor(() => expect(screenOf(host)).toContain("was not started again"));
+    await waitFor(() => expect(screenOf(host)).toContain("so Tervin did not start it"));
     // Its own saved output still comes back: the row is under the program that wrote it.
     expect(api.scrollbackLoad).toHaveBeenCalledWith("saved-one", "claude");
 
@@ -786,7 +786,7 @@ describe("A saved program that can start an agent", () => {
   it("is_not_offered_where_no_one_line_is_the_same_words_in_every_shell", async () => {
     const { config, host } = await restoreOne({ program: "claude", args: ["-p", "don't deploy"] });
     expect(config.program ?? null).toBeNull();
-    await waitFor(() => expect(screenOf(host)).toContain("was not started again"));
+    await waitFor(() => expect(screenOf(host)).toContain("so Tervin did not start it"));
     prompt();
     await new Promise((r) => setTimeout(r, 20));
     expect(offers()).toEqual([]);
