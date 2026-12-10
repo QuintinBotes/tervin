@@ -16,6 +16,8 @@
 //! profiles are byte-identical to what they were, not merely that something was
 //! reported.
 
+mod throwaway_home;
+
 use agent_runtime::{McpConfig, ProfileConfig};
 use session_manager::TerminalProfileConfig;
 use std::path::PathBuf;
@@ -57,7 +59,7 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 /// A running application with its three config files watched.
 struct Running {
     /// Held for the test's lifetime: dropping it removes the config directory.
-    _home: tempfile::TempDir,
+    _home: crate::throwaway_home::ThrowawayHome,
     state: Arc<AppState>,
     events: Receiver<ConfigReloaded>,
     config_dir: PathBuf,
@@ -137,7 +139,7 @@ impl Running {
 
 /// Start Tervin's state on a config directory of this test's own, then watch it.
 fn start(agents_toml: &str, terminals_toml: &str, mcp_json: &str) -> Running {
-    let home = tempfile::tempdir().expect("could not make a temporary home");
+    let home = crate::throwaway_home::ThrowawayHome::new();
     std::env::set_var("HOME", home.path());
 
     let config_dir = tervin_core::paths::config_dir();

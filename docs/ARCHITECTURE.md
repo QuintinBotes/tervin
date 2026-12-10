@@ -616,6 +616,16 @@ app on a version 4 daemon would read every refusal as about the connection.
 `an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
 holds the refusal at the handshake.
 
+**A pane's answer names its child.** `PaneStatus.child` is the pane's process id with the start time
+`terminal-core/src/process.rs` read from the kernel (`proc_pidinfo`, `PROC_PIDTBSDINFO`) once, at the
+spawn, so a reader can tell that process from a later one holding the same id: it compares two
+copies of one stored kernel value, which no clock change alters. `None` for a pane the daemon holds
+only the exit of, or whose child it could not read. Version 6 was taken for it (spec 040, Part B): a
+version 6 app on a version 5 daemon would see no child in any pane, which is about the daemon's
+build and not the panes. Nothing in the window reads it yet; its consumer is spec 040's access mode
+(Part A), which is held. `an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood`
+holds the refusal at the handshake.
+
 ### A lost connection is not an exit
 
 When a daemon goes while panes are live, the window knows it can no longer reach them and does not

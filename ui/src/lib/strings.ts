@@ -172,7 +172,7 @@ export const STRINGS = {
   "app.notice.storedCommandNoShell":
     "The pane this command was restored into has no shell this window can reach, so it was not typed.",
   "app.toast.storedCommand":
-    "The command saved with “{title}”: {command}. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply.",
+    "“{title}” was saved with a command. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. The command: {command}",
   "app.toast.storedCommand.type": "Type it",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",

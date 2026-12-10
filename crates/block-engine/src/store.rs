@@ -113,8 +113,8 @@ pub enum StoreError {
         /// What the person who opened it is shown.
         message: String,
     },
-    /// The write lock [`Store::migrate`] takes was still held when the busy timeout ran
-    /// out, so nothing was run.
+    /// A lock [`Store::open`] needs was still held when the busy timeout ran out, so nothing
+    /// was run, or what was run was rolled back.
     ///
     /// The sentence says a connection rather than a Tervin process or a migration,
     /// because SQLite's single-writer lock says neither who holds it nor why: an older
@@ -139,8 +139,9 @@ impl Store {
     ///
     /// Fails with [`StoreError::FutureSchema`] when the file was written by a newer
     /// Tervin, and with [`StoreError::Busy`] when another connection held its write lock
-    /// past the busy timeout. Either way the migration wrote nothing: no step, no table,
-    /// index or column, no stamp. That is the migration's guarantee and not the whole
+    /// past the busy timeout, or a reader held its commit past it where SQLite declined
+    /// WAL. Either way the migration wrote nothing: no step, no table, index or column, no
+    /// stamp. That is the migration's guarantee and not the whole
     /// open's: `configure` runs before the lock is taken and can switch the file to WAL,
     /// which persists, so a `Busy`, or a newer stamp found after `configure`, can follow a
     /// journal-mode change. Only a newer stamp seen before `configure` leaves the file
@@ -258,8 +259,18 @@ impl Store {
         // the switch waits for every reader, and SQLite refuses one of two openers
         // switching at once without waiting at all, to avoid a deadlock; either way the
         // header was not changed.
-        conn.pragma_update(None, "journal_mode", "WAL")
+        let mode: String = conn
+            .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))
             .map_err(|err| Self::named_if_busy(err, path))?;
+        // SQLite declines by answering with the mode it kept, not with an error. The store
+        // works in that mode, so it is said rather than refused (#371).
+        if let Some(path) = path.filter(|_| mode != "wal") {
+            tracing::warn!(
+                path = %path.display(),
+                mode,
+                "SQLite declined WAL, so reads and writes of this database wait for each other"
+            );
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         // Also how long `migrate` waits for its write lock when another connection holds
@@ -638,7 +649,8 @@ impl Store {
             // that will never be offered that step again.
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-        tx.commit()?;
+        // Where WAL was declined, a commit waits for every reader as well (#371).
+        tx.commit().map_err(|err| Self::named_if_busy(err, path))?;
         Ok(())
     }
 
@@ -6181,6 +6193,31 @@ mod migration_tests {
             .pragma_query_value(None, "journal_mode", |row| row.get(0))
             .unwrap();
         assert_ne!(mode.to_lowercase(), "wal", "the header changed");
+    }
+
+    /// Where SQLite declines WAL, a reader lets the migration take its lock and run, and
+    /// blocks only its commit. That busy is named too, and the rollback changes nothing (#371).
+    #[test]
+    fn a_migration_whose_commit_is_outlasted_in_rollback_mode_fails_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+        let before = shape(&path);
+        let reader = Connection::open(&path).unwrap();
+        reader
+            .execute_batch("PRAGMA journal_mode = DELETE; BEGIN; SELECT count(*) FROM blocks;")
+            .unwrap();
+
+        // Not `configure`d, so it stays in the mode a volume that declines WAL leaves it in.
+        let mut conn = Connection::open(&path).unwrap();
+        conn.busy_timeout(std::time::Duration::from_millis(20))
+            .unwrap();
+        let err = Store::migrate(&mut conn, Some(&path)).expect_err("a commit got past a reader");
+        assert!(
+            matches!(err, StoreError::Busy { .. }),
+            "a held read came back as something other than the named error: {err}"
+        );
+        drop(reader);
+        assert_eq!(before, shape(&path), "the file's schema changed");
     }
 
     /// A writer that outlasts the wait before the first read is named too (#311).

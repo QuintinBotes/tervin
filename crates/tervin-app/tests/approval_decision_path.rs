@@ -32,6 +32,8 @@
 //! and nobody has pressed one by hand. What is asserted is everything from the
 //! action identifier inwards, which is where a decision is made.
 
+mod throwaway_home;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -64,7 +66,7 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 struct Workspace {
     /// Held for the test's lifetime: dropping it removes the temporary data directory,
     /// and `HOME` still names it until then.
-    _home: tempfile::TempDir,
+    _home: crate::throwaway_home::ThrowawayHome,
     state: Arc<AppState>,
     /// The directory commands are classified as running in.
     ///
@@ -77,7 +79,7 @@ struct Workspace {
 
 impl Workspace {
     fn open() -> Self {
-        let home = tempfile::tempdir().expect("could not make a temporary home");
+        let home = crate::throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         let state = AppState::new().expect("could not build application state");
         let cwd = home.path().display().to_string();

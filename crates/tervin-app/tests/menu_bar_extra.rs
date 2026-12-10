@@ -38,6 +38,8 @@
 //! than file names: without the module, `cargo test -p tervin-app -- menu_bar_extra`
 //! reports a cheerful green run of zero tests.
 
+mod throwaway_home;
+
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use agent_runtime::runtime::RuntimeDiagnostic;
@@ -130,7 +132,7 @@ type Result = std::result::Result<(), RuntimeError>;
 struct Workspace {
     /// Held for the test's lifetime: dropping it removes the temporary data directory,
     /// and `HOME` still names it until then.
-    _home: tempfile::TempDir,
+    _home: crate::throwaway_home::ThrowawayHome,
     state: Arc<AppState>,
     /// The directory commands are classified as running in.
     ///
@@ -142,7 +144,7 @@ struct Workspace {
 
 impl Workspace {
     fn open() -> Self {
-        let home = tempfile::tempdir().expect("could not make a temporary home");
+        let home = crate::throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         let state = AppState::new().expect("could not build application state");
         let cwd = home.path().display().to_string();
