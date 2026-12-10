@@ -270,6 +270,32 @@ fn a_stored_pattern_that_no_longer_compiles_is_a_notice_at_startup() {
 }
 
 #[test]
+fn a_trigger_deleted_while_the_project_reloads_stays_deleted() {
+    // #474. A set that takes a while to compile, which is the time between the reload
+    // reading it and putting it in force.
+    let _lock = one_at_a_time();
+    let (state, _home) = app_state();
+    let many: Vec<Trigger> = (0..block_engine::trigger::MAX_TRIGGERS)
+        .map(|i| named(&format!("t{i}"), &format!("Trigger {i}"), r"\w[0-9]{200}x"))
+        .collect();
+
+    for wait in 0..20 {
+        let active = state.save_triggers(&many).expect("a set saves");
+        assert!(active.problems.is_empty(), "{:?}", active.problems);
+        std::thread::scope(|scope| {
+            scope.spawn(|| state.reload_project_triggers());
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            state.save_triggers(&[]).expect("an empty set saves");
+        });
+        assert_eq!(
+            state.triggers().compiled.len(),
+            0,
+            "triggers deleted {wait} ms into a reload are running"
+        );
+    }
+}
+
+#[test]
 fn testing_a_pattern_reports_the_positions_the_scanner_would_produce() {
     // The panel's whole question is "what would this trigger do", so the answer has to
     // come from the engine a pane runs rather than from a second matcher that agrees

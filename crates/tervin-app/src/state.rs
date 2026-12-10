@@ -1111,6 +1111,10 @@ pub struct AppState {
     /// edit changes the directory's fingerprint and [`AppState::project_consent`] reads
     /// that fresh.
     project_triggers: RwLock<Arc<Vec<Trigger>>>,
+    /// Held from the read to the swap by whatever puts a set in force, so a save and a
+    /// project reload take turns: one that published what it read before the other's
+    /// write would bring back a trigger just deleted (#474).
+    trigger_change: Mutex<()>,
     /// The last answer [`AppState::project_consent`] read, and when.
     ///
     /// See that method for why an answer that costs a directory walk is reused at all.
@@ -1344,6 +1348,7 @@ impl AppState {
             quick_hotkey: crate::hotkey::Hotkey::default(),
             triggers: RwLock::new(Arc::new(triggers)),
             project_triggers: RwLock::new(Arc::new(project_triggers)),
+            trigger_change: Mutex::new(()),
             project_consent: Mutex::new(None),
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
@@ -1806,6 +1811,7 @@ impl AppState {
     /// with one bad pattern in it is what a set looks like while someone is typing one,
     /// and the right outcome is the rest of it running and the bad one named.
     pub fn save_triggers(&self, triggers: &[Trigger]) -> Result<Arc<ActiveTriggers>, StoreError> {
+        let _turn = self.trigger_change.lock();
         write_triggers(&self.store, triggers)?;
         // Composed with the project's, which this call did not touch and must not drop:
         // the user editing their own triggers is not an answer about the directory, and
@@ -1854,6 +1860,7 @@ impl AppState {
     /// a trigger arriving in the compiled set is not a trigger that may run a command;
     /// see [`AppState::project_consent`].
     pub fn reload_project_triggers(&self) -> Arc<ActiveTriggers> {
+        let _turn = self.trigger_change.lock();
         let project = block_engine::workspace_dir::discover(&self.project_root()).triggers();
         // The answer belongs to the directory, and the directory has just been read
         // again; keeping the previous one would answer for bytes nobody looked at.
@@ -1864,6 +1871,8 @@ impl AppState {
     }
 
     /// Compile both sets together, swap them in, and hand them to every open pane.
+    ///
+    /// Called with [`trigger_change`](Self::trigger_change) held.
     fn put_in_force(&self, global: &[Trigger], project: &[Trigger]) -> Arc<ActiveTriggers> {
         let (compiled, problems) = compile_composed(global, project);
         let active = Arc::new(ActiveTriggers {
