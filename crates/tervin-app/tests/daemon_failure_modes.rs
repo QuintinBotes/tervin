@@ -450,8 +450,9 @@ fn no_pane_looks_live_after_its_supervisor_goes() {
     state
         .terminals
         .watch_disconnect(Arc::new(move |lost: Disconnect| {
+            // First, because the wait below ends on the record the next line writes.
+            *recording.lock().unwrap_or_else(|e| e.into_inner()) = Some(lost.clone());
             noted.note_supervisor_lost(&lost);
-            *recording.lock().unwrap_or_else(|e| e.into_inner()) = Some(lost);
         }));
 
     daemon.kill();
