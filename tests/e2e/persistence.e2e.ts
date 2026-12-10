@@ -12,12 +12,13 @@
  * profile, and points the same WebDriver session at it. That is why it runs last —
  * see `specsInOrder` in wdio.conf.ts.
  *
- * There are two restarts here, and they are two different claims. The first describe is
+ * There are restarts of three kinds here, and they are different claims. The first describe is
  * a window that owns its own pseudo-terminals: nothing it was running survives, every
  * restored pane says so, and that is the whole of what Tervin could promise before
- * `09-daemon.md`. The second is a window whose panes are in a daemon, where one pane
+ * `09-daemon.md`. The middle one is spec 055's: a pane an agent was seen in comes back and runs
+ * nothing, and a `SIGKILL` loses at most half a minute. The last is a window whose panes are in a daemon, where one pane
  * comes back running and another cannot — the mixed restore 09.4 requires be told
- * apart. Neither describe may borrow the other's line, which is why both are here
+ * apart. Neither may borrow the other's line, which is why both are here
  * rather than in separate files: the same sentence has to be present in one and absent
  * in the other, in the same run, against the same build.
  *
@@ -33,10 +34,10 @@
  *
  * ## Why a `cd` is what makes the save happen
  *
- * The store writes a snapshot when the layout changes, debounced, and never on
- * ordinary output — otherwise a build log would be a database write per frame. A
- * pane's directory is part of that layout, so `cd` is both the gesture §4.3 describes
- * and the thing that makes a pane's visible history reach disk.
+ * The store writes a snapshot when the layout changes, debounced, and otherwise only every
+ * thirty seconds — a write for each chunk of a build log would be a database write per frame.
+ * A pane's directory is part of that layout, so `cd` is both the gesture §4.3 describes
+ * and the thing that makes a pane's visible history reach disk at once.
  *
  * ## Why a keybinding override is asserted here and nowhere else
  *
@@ -51,6 +52,7 @@
  * throwaway HOME wdio.conf.ts creates.
  */
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Key } from "webdriverio";
@@ -115,6 +117,8 @@ interface SavedPane {
    * supervisor for. See `SavedPane` in ui/src/lib/session.ts.
    */
   backendId?: string;
+  /** The agent session seen in the pane, when one was (spec 055). */
+  agentSession?: { runtimeId: string; sessionId: string };
 }
 
 /** The panes the last save recorded. */
@@ -329,6 +333,154 @@ describe("A restart", () => {
     // overlay open leaves a final frame that says nothing about the workspace.
     await browser.keys([Key.Escape]);
     await input.waitForDisplayed({ reverse: true, timeoutMsg: "the palette stayed open" });
+  });
+});
+
+/**
+ * Spec 055 in the real window: T006, T009 and what T040 promises.
+ *
+ * No agent runs here. The notification is the one Claude Code prints, printed by `cat`, which
+ * is all Tervin ever sees of a session in a pane. The resume command is typed by the offer's
+ * button and never submitted: the last thing that happens to that prompt is the window closing.
+ */
+describe("A restart of a pane an agent was seen in", () => {
+  const SESSION = randomUUID();
+  const RESUME = `claude --resume ${SESSION}`;
+  /** Written by a saved program if a restore ever runs it. */
+  const RAN = path.join(profileHome(), `restore-ran-${RUN}`);
+
+  /** The only saved pane, once `accept` is true of it and of the output saved for it. */
+  async function onlySavedPane(
+    what: string,
+    accept: (pane: SavedPane, body: string) => boolean,
+  ): Promise<{ pane: SavedPane; body: string }> {
+    let found: { pane: SavedPane; body: string } | undefined;
+    await browser.waitUntil(
+      async () => {
+        const panes = await savedPanes();
+        const pane = panes[0];
+        if (panes.length !== 1 || !pane) return false;
+        const saved = await ipc<string | null>("scrollback_load", { paneKey: pane.id, program: null });
+        const body = flatten(saved ?? "");
+        if (!accept(pane, body)) return false;
+        found = { pane, body };
+        return true;
+      },
+      { timeout: 60_000, interval: 1_000, timeoutMsg: `the saved session never held ${what}` },
+    );
+    return found!;
+  }
+
+  const times = (body: string, phrase: string) => body.split(flatten(phrase)).length - 1;
+
+  let seenIn = "";
+
+  before(async () => {
+    await openTerminalSurface();
+    await keepOnlyOnePane();
+    await runInPane(`cd ${REPO}`);
+
+    const notification = path.join(profileHome(), `agent-${RUN}`);
+    const payload = {
+      v: 1,
+      agent: "claude",
+      event: "session_start",
+      session_id: SESSION,
+      cwd: REPO,
+      project: "fixture",
+      plugin_version: "2.1.0",
+    };
+    fs.writeFileSync(notification, `\x1b]777;notify;warp://cli-agent;${JSON.stringify(payload)}\x07`);
+    await runInPane(`cat ${notification}`);
+    // Nothing about the layout changes here, so it is the checkpoint that saves this.
+    const { pane } = await onlySavedPane(
+      "the agent session seen in the pane",
+      (saved) => saved.agentSession?.sessionId === SESSION,
+    );
+    seenIn = pane.id;
+  });
+
+  it("brings_the_pane_back_saying_what_was_seen_and_that_it_is_a_new_shell", async () => {
+    await relaunchApp();
+    await waitForWorkspace();
+    await openTerminalSurface();
+
+    const { pane, body } = await onlySavedPane(
+      "the restored pane",
+      (saved, output) => saved.id !== seenIn && output.includes(flatten(`${RESUME} continues it`)),
+    );
+    expect(samePath(pane.cwd, REPO)).toBe(true);
+    expect(body).toContain(
+      flatten("a Claude Code session was seen in this pane before Tervin restarted; it was not continued"),
+    );
+    expect(body).toMatch(/anewshell,started\d\d:\d\dafterTervinrestarted/);
+    expect(body).toContain(flatten(RESTORE_BANNER));
+  });
+
+  it("offers_a_button_that_types_the_resume_command_and_does_not_send_it", async () => {
+    const button = $("button=Type it");
+    await button.waitForDisplayed({ timeout: 20_000, timeoutMsg: "nothing offered the resume" });
+    // Nothing was typed before the press: the only mention is the line the pane drew.
+    const before = await onlySavedPane("the restored pane", (saved) => saved.id !== seenIn);
+    expect(times(before.body, RESUME)).toBe(1);
+
+    await button.click();
+    const { body } = await onlySavedPane(
+      "the typed resume command",
+      (_pane, output) => times(output, RESUME) === 2,
+    );
+    // At the prompt, last on the screen, and no Block: a Block is what a submitted line makes.
+    expect(body.endsWith(flatten(RESUME))).toBe(true);
+    expect(await blocksMatching(RESUME)).toEqual([]);
+  });
+
+  it("loses_nothing_the_checkpoint_saved_when_the_application_is_killed", async () => {
+    // A fresh window, so the line standing at the prompt above goes unsent.
+    await relaunchApp();
+    await waitForWorkspace();
+    await openTerminalSurface();
+
+    const late = `late-${RUN}`;
+    // Printed long after the command that asked for it, so no directory, title or layout
+    // change is anywhere near: only the thirty-second checkpoint can have saved it.
+    await runInPane(`(sleep 6; echo ${late.replace("late-", "late''-")}) &`);
+    const { pane: killed } = await onlySavedPane("output that came with no layout change", (_p, body) =>
+      body.includes(flatten(late)),
+    );
+
+    await relaunchApp("SIGKILL");
+    await waitForWorkspace();
+    await openTerminalSurface();
+    const { body } = await onlySavedPane(
+      "the output from before the kill",
+      (saved, output) => saved.id !== killed.id && output.includes(flatten(late)),
+    );
+    // The last of them: the output restored here carries the banners of the restarts before it.
+    expect(body.indexOf(flatten(late))).toBeLessThan(body.lastIndexOf(flatten(RESTORE_BANNER)));
+    // The agent was seen two restarts ago, so nothing is said or offered about it again.
+    expect(await $("button=Type it").isExisting()).toBe(false);
+  });
+
+  it("runs_nothing_for_a_saved_pane_that_names_both_a_program_and_an_agent", async () => {
+    const json = await ipc<string | null>("workspace_load", { id: SESSION_ID });
+    const snapshot = JSON.parse(json!) as { panes: Record<string, unknown>[] };
+    const saved = snapshot.panes[0]!;
+    Object.assign(saved, {
+      program: "/usr/bin/touch",
+      args: [RAN],
+      agentSession: { runtimeId: "claude-code", sessionId: SESSION },
+    });
+    delete saved.backendId;
+    await ipc("workspace_save", { id: SESSION_ID, name: "Last session", json: JSON.stringify(snapshot) });
+    await relaunchApp("SIGKILL");
+    await waitForWorkspace();
+    await openTerminalSurface();
+
+    await onlySavedPane(
+      "the pane restored as a shell",
+      (pane, body) => pane.id !== saved.id && body.includes(flatten("a new shell, started")),
+    );
+    expect(fs.existsSync(RAN)).toBe(false);
   });
 });
 

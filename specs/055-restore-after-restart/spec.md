@@ -22,7 +22,7 @@ Recorded as the owner's, not this spec's.
 
 Recorded on #347 and #334.
 
-- **The built half merges without the seal.** D1 is deferred with FR-006 to FR-008, not withdrawn: saved output stays unencrypted in the local database, as it was before 055, and is now also saved every 30 seconds. SECURITY.md says both in the branch that merges it.
+- **The built half merges without the seal.** D1 waits with FR-006 to FR-008: saved output stays unencrypted in the local database, as it was before 055, and is now also saved every 30 seconds. SECURITY.md says both in the branch that merges it.
 - **Q1 falls with the seal.** It comes back if the seal does.
 - **Q2 is option (b)**: the pane offers a button that types the resume command and waits for Return.
 - **Q3 to Q5 keep their defaults.**
