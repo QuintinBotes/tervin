@@ -518,6 +518,8 @@ pub struct SpeckitImported {
     pub created: Vec<Task>,
     /// Lines the board already held a Task for.
     pub already: usize,
+    /// How many of those are no longer the line that was imported.
+    pub changed: usize,
     /// Lines ticked in the file, which are done and became no Task.
     pub done_in_file: usize,
 }
@@ -1118,6 +1120,8 @@ impl Store {
                 t_id         TEXT NOT NULL,
                 -- The T-ids it waits on, as a JSON list.
                 depends_on   TEXT NOT NULL,
+                -- The T-ids its file had ticked when it was last imported, as another.
+                ticked       TEXT NOT NULL,
                 -- The line as it was imported, which is what a later read is compared with.
                 line         TEXT NOT NULL,
                 UNIQUE (project_root, feature, t_id)
@@ -1736,6 +1740,7 @@ impl Store {
             for criterion in &card.criteria {
                 insert_criterion(
                     &tx,
+                    &task.id,
                     &Criterion {
                         id: mint_id("crit"),
                         task_id: task.id.clone(),
@@ -2015,6 +2020,8 @@ impl Store {
             "UPDATE tasks SET thread_id = ?2, updated_at = ?3 WHERE id = ?1",
             params![expected.id.as_str(), thread.as_str(), rfc3339(&Utc::now())],
         )?;
+        // They are about another Thread's work.
+        forget_task_gates(&tx, &expected.id)?;
         tx.commit()?;
         Ok(())
     }
@@ -2415,21 +2422,24 @@ impl Store {
     /// of them in one transaction.
     ///
     /// A line already imported is left as it is, its recorded text included, so a line edited
-    /// since can be shown as a difference rather than merged. What it waits on is read again,
-    /// because a person who ticks a line and imports again is saying it is done.
+    /// since can be shown as a difference rather than merged. One that is still the same line
+    /// has what it waits on read again, and an edited one keeps what it waited on, or an edit
+    /// of the file would start a Task nobody had cleared. Which lines are ticked is read again
+    /// for all of them, because ticking a line and importing again is saying it is done.
     pub fn import_speckit(&self, import: &SpeckitImport<'_>) -> Result<SpeckitImported> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         let mut held = speckit_rows(&tx, import.project_root)?
             .into_iter()
             .filter(|row| row.feature == import.feature)
-            .map(|row| (row.t_id, row.task_id))
+            .map(|row| (row.t_id, (row.task_id, row.line)))
             .collect::<std::collections::HashMap<_, _>>();
         let mut out = SpeckitImported::default();
         let mut next = next_number(&tx, import.project_root, import.key_prefix)?;
         for line in import.lines {
-            if held.contains_key(&line.t_id) {
+            if let Some((_, imported)) = held.get(&line.t_id) {
                 out.already += 1;
+                out.changed += usize::from(unticked(imported) != unticked(&line.line));
                 continue;
             }
             if line.ticked {
@@ -2457,8 +2467,9 @@ impl Store {
             };
             insert_task(&tx, &task, None, &MoveActor::Person)?;
             tx.execute(
-                "INSERT INTO speckit_tasks (task_id, project_root, feature, t_id, depends_on, line)
-                 VALUES (?1, ?2, ?3, ?4, '[]', ?5)",
+                "INSERT INTO speckit_tasks
+                    (task_id, project_root, feature, t_id, depends_on, ticked, line)
+                 VALUES (?1, ?2, ?3, ?4, '[]', '[]', ?5)",
                 params![
                     task.id.as_str(),
                     import.project_root,
@@ -2467,33 +2478,34 @@ impl Store {
                     line.line
                 ],
             )?;
-            held.insert(line.t_id.clone(), task.id.clone());
+            held.insert(line.t_id.clone(), (task.id.clone(), line.line.clone()));
             out.created.push(task);
             next += 1;
         }
-        let ticked: std::collections::HashSet<&str> = import
+        let ticked: Vec<&str> = import
             .lines
             .iter()
             .filter(|line| line.ticked)
             .map(|line| line.t_id.as_str())
             .collect();
+        tx.execute(
+            "UPDATE speckit_tasks SET ticked = ?3 WHERE project_root = ?1 AND feature = ?2",
+            params![
+                import.project_root,
+                import.feature,
+                serde_json::to_string(&ticked)?
+            ],
+        )?;
         for line in import.lines {
-            let Some(task_id) = held.get(&line.t_id) else {
-                continue;
-            };
-            // A tick settles a dependency only where the board holds no Task for it. One it
-            // does hold is settled by that Task, or an agent ticking its own line would
-            // release the next Task before anybody looked.
-            let waits: Vec<&str> = line
-                .depends_on
-                .iter()
-                .map(String::as_str)
-                .filter(|t_id| held.contains_key(*t_id) || !ticked.contains(t_id))
-                .collect();
-            tx.execute(
-                "UPDATE speckit_tasks SET depends_on = ?2 WHERE task_id = ?1",
-                params![task_id.as_str(), serde_json::to_string(&waits)?],
-            )?;
+            match held.get(&line.t_id) {
+                Some((task_id, imported)) if unticked(imported) == unticked(&line.line) => {
+                    tx.execute(
+                        "UPDATE speckit_tasks SET depends_on = ?2 WHERE task_id = ?1",
+                        params![task_id.as_str(), serde_json::to_string(&line.depends_on)?],
+                    )?;
+                }
+                _ => {}
+            }
         }
         tx.commit()?;
         Ok(out)
@@ -2525,7 +2537,7 @@ impl Store {
             params![task_id.as_str()],
         )?;
         for criterion in criteria {
-            insert_criterion(&tx, criterion)?;
+            insert_criterion(&tx, task_id, criterion)?;
         }
         tx.commit()?;
         Ok(())
@@ -3439,6 +3451,12 @@ fn plan_gate_open(conn: &Connection, spec: &SpecId, task: Option<&TaskId>) -> Re
     )?)
 }
 
+/// A task line without its tick, so a ticked line is the same line.
+pub fn unticked(line: &str) -> String {
+    line.replacen("- [x] ", "- [ ] ", 1)
+        .replacen("- [X] ", "- [ ] ", 1)
+}
+
 fn speckit_rows(conn: &Connection, project_root: &str) -> Result<Vec<SpeckitTask>> {
     let mut stmt = conn.prepare(
         "SELECT s.task_id, s.feature, s.t_id, s.line, t.key, t.status
@@ -3476,19 +3494,30 @@ fn speckit_rows(conn: &Connection, project_root: &str) -> Result<Vec<SpeckitTask
 
 /// What a Task waits on, as "T014 waits on T012, T013." (spec 001, FR-004).
 ///
-/// Only a Task that is done settles a dependency. One the board does not hold is named as
-/// missing rather than skipped: nothing here knows whether it was ever done.
+/// A Task the board holds settles a dependency only by being done there, whatever its line
+/// says: an agent ticking its own line would release the next Task before anybody looked. One
+/// the board does not hold is settled by a ticked line, and is otherwise named as missing.
 fn waits_on(conn: &Connection, id: &TaskId) -> Result<Option<String>> {
-    let row: Option<(String, String, String, String)> = conn
+    let row: Option<[String; 5]> = conn
         .query_row(
-            "SELECT project_root, feature, t_id, depends_on FROM speckit_tasks WHERE task_id = ?1",
+            "SELECT project_root, feature, t_id, depends_on, ticked FROM speckit_tasks
+              WHERE task_id = ?1",
             [id.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                Ok([
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ])
+            },
         )
         .optional()?;
-    let Some((project, feature, t_id, depends_on)) = row else {
+    let Some([project, feature, t_id, depends_on, ticked]) = row else {
         return Ok(None);
     };
+    let ticked: Vec<String> = serde_json::from_str(&ticked)?;
     let mut waiting = Vec::new();
     let mut missing = Vec::new();
     let mut status_of = conn.prepare(
@@ -3503,6 +3532,9 @@ fn waits_on(conn: &Connection, id: &TaskId) -> Result<Option<String>> {
             continue;
         }
         if status.is_none() {
+            if ticked.contains(&needed) {
+                continue;
+            }
             missing.push(needed.clone());
         }
         waiting.push(needed);
@@ -3636,13 +3668,13 @@ fn digest_of(cards: &[NewCard]) -> String {
     )
 }
 
-fn insert_criterion(conn: &Connection, criterion: &Criterion) -> Result<()> {
+fn insert_criterion(conn: &Connection, task_id: &TaskId, criterion: &Criterion) -> Result<()> {
     conn.execute(
         "INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
          VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             criterion.id,
-            criterion.task_id.as_str(),
+            task_id.as_str(),
             criterion.text,
             criterion.test_name,
             criterion.met_at.as_ref().map(rfc3339),
@@ -3815,8 +3847,7 @@ fn move_in(
         ));
     }
     refuse_pending_verdict_departure(conn, current, to)?;
-    // A verdict's Send back is the one way into progress that is not a start.
-    if to == TaskStatus::InProgress && current.status != TaskStatus::InReview {
+    if to == TaskStatus::InProgress {
         refuse_waiting(conn, &current.id)?;
     }
     if !can_transition(current.status, to) {
@@ -5996,7 +6027,7 @@ mod tests {
                 t_id: t_id.to_string(),
                 title: t_id.to_string(),
                 body: String::new(),
-                line: format!("- [ ] {t_id} Do it"),
+                line: format!("- [{}] {t_id} Do it", if *ticked { "x" } else { " " }),
                 ticked: *ticked,
                 depends_on: waits.iter().map(|w| w.to_string()).collect(),
             })
@@ -6102,14 +6133,79 @@ mod tests {
 
         // Ticked and not on the board is a person saying it is done.
         store.delete_task(&first[0].id).unwrap();
-        let said = store.waits_on(&first[1].id).unwrap().unwrap();
+        assert_eq!(store.waits_on(&first[1].id).unwrap(), None);
+    }
+
+    #[test]
+    fn a_dependency_the_file_ticked_is_waited_on_again_once_the_board_holds_it() {
+        let store = Store::open_in_memory().unwrap();
+        let lines = |ticked| {
+            [
+                ("T001", ticked, &[] as &[&str]),
+                ("T002", false, &["T001"] as &[&str]),
+            ]
+        };
+        let waiting = &import(&store, "001-a", &lines(true)).created[0];
+        assert_eq!(store.waits_on(&waiting.id).unwrap(), None);
+        // Unticked since, which files it, and it is not done.
+        let filed = import(&store, "001-a", &lines(false)).created;
+        let said = store.waits_on(&waiting.id).unwrap();
+        assert_eq!(said.as_deref(), Some("T002 waits on T001."));
+        store.delete_task(&filed[0].id).unwrap();
+        let said = store.waits_on(&waiting.id).unwrap().unwrap();
         assert!(said.contains("Not on the Board: T001."), "{said}");
-        import(
-            &store,
-            "001-a",
-            &[("T001", true, &[]), ("T002", false, &["T001"])],
-        );
-        start(&store, &first[1].id).unwrap();
+    }
+
+    #[test]
+    fn an_edited_line_keeps_what_it_waited_on_and_is_counted() {
+        let store = Store::open_in_memory().unwrap();
+        let line = |t_id: &str, text: &str, waits: &[&str]| SpeckitLine {
+            t_id: t_id.into(),
+            title: t_id.into(),
+            body: String::new(),
+            line: format!("- [ ] {t_id} {text}"),
+            ticked: false,
+            depends_on: waits.iter().map(|w| w.to_string()).collect(),
+        };
+        let read = |lines: &[SpeckitLine]| {
+            store
+                .import_speckit(&SpeckitImport {
+                    project_root: "/p",
+                    feature: "001-a",
+                    key_prefix: "P",
+                    at: tervin_core::now(),
+                    lines,
+                })
+                .unwrap()
+        };
+        let first = read(&[
+            line("T001", "One", &[]),
+            line("T002", "Two (depends on T001)", &["T001"]),
+        ]);
+        let again = read(&[line("T001", "One", &[]), line("T002", "Two", &[])]);
+        assert_eq!((again.already, again.changed), (2, 1));
+        assert!(start(&store, &first.created[1].id).is_err());
+    }
+
+    #[test]
+    fn criteria_are_written_to_the_task_named_and_to_no_other() {
+        let store = Store::open_in_memory().unwrap();
+        let [mine, other] = ["P-1", "P-2"].map(|key| {
+            let task = a_task(key, TaskStatus::Backlog);
+            store.create_task(&task, &MoveActor::Person).unwrap();
+            task.id
+        });
+        let mut criterion = Criterion {
+            id: "crit_1".into(),
+            task_id: other.clone(),
+            text: "It retries".into(),
+            test_name: None,
+            met_at: None,
+        };
+        store.set_criteria(&mine, &[criterion.clone()]).unwrap();
+        criterion.task_id = mine.clone();
+        assert_eq!(store.criteria(&mine).unwrap(), [criterion]);
+        assert!(store.criteria(&other).unwrap().is_empty());
     }
 
     #[test]
@@ -6138,6 +6234,8 @@ mod tests {
             &[("T001", false, &[]), ("T002", false, &["T001"])],
         );
         assert!(store.waits_on(&made[1].id).unwrap().is_some());
+        // Dragged back, nobody decided anything, so that is a start like any other.
+        assert!(start(&store, &made[1].id).is_err());
         let reviewed = store.task(&made[1].id).unwrap().unwrap();
         let back = store
             .decide_verdict(
@@ -6218,6 +6316,15 @@ mod tests {
                 tervin_core::now(),
                 |_| Ok(()),
             )
+            .unwrap();
+        assert!(store.task_gates(&task.id).unwrap().is_empty());
+
+        // A launch that was let go and claimed again is other work too.
+        assert!(store.record_task_gate(&task.id, &on, &gate).unwrap());
+        store.release_task_launch(&task.id, &on, None).unwrap();
+        let free = store.task(&task.id).unwrap().unwrap();
+        store
+            .claim_task_launch(&free, &[], None, &ThreadId::new())
             .unwrap();
         assert!(store.task_gates(&task.id).unwrap().is_empty());
     }

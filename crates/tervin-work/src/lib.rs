@@ -65,8 +65,8 @@ pub use status::{
     REFUSED_DROPS, TASK_STATUS_TRANSITIONS,
 };
 pub use store::{
-    Filed, Filing, NewCard, NewCriterion, RoleUsage, SpeckitImport, SpeckitImported, SpeckitLine,
-    SpeckitTask, Store, TaskEdit, TaskFilter, WorkError,
+    unticked, Filed, Filing, NewCard, NewCriterion, RoleUsage, SpeckitImport, SpeckitImported,
+    SpeckitLine, SpeckitTask, Store, TaskEdit, TaskFilter, WorkError,
 };
 
 // Re-exported rather than re-declared: a caller of this crate needs the whole

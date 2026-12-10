@@ -329,7 +329,7 @@ function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
         <Button
           disabled={specs.busy}
           onClick={() => specs.importTasks()}
-          title="Files a Task for each line the Board holds none for. A ticked line is done and files nothing. Nothing is started."
+          title="Files a Task for each line the Board holds none for. A ticked line files nothing, and nothing is started."
         >
           Import tasks.md
         </Button>
@@ -339,7 +339,7 @@ function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
             onClick={() => specs.saveTicks()}
             title="Writes [x] on the lines of tasks.md whose Tasks are done on the Board, and changes nothing else in it."
           >
-            {`Save ${file.to_tick === 1 ? "1 tick" : `${file.to_tick} ticks`} to tasks.md`}
+            Tick what is done in tasks.md
           </Button>
         )}
       </div>

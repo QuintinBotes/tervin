@@ -497,10 +497,14 @@ export function useSpecs(): SpecsView {
   const withTasksMd = useCallback(
     (act: (project: string, id: string) => Promise<string>) => {
       if (!currentProject() || !detail) return;
-      const { id, project_root } = detail.summary;
+      const { id } = detail.summary;
+      // The project of the list it was chosen from, which a detail read after the host moved
+      // on would not name.
+      const listed = specs.find((row) => row.id === id);
+      if (!listed) return;
       const mine = reading.current;
       setBusy(true);
-      void act(project_root, id)
+      void act(listed.project_root, id)
         .then(async (said) => {
           if (!currentProject()) return;
           pushNotice(said);
@@ -509,7 +513,7 @@ export function useSpecs(): SpecsView {
         .catch(failed)
         .finally(finished);
     },
-    [adopt, currentProject, detail, failed, finished, pushNotice],
+    [adopt, currentProject, detail, failed, finished, pushNotice, specs],
   );
 
   const importTasks = useCallback(
@@ -519,6 +523,8 @@ export function useSpecs(): SpecsView {
         return [
           did.created === 1 ? "Filed 1 Task." : `Filed ${did.created} Tasks.`,
           did.already > 0 && `${did.already} already on the Board.`,
+          did.changed > 0 &&
+            `${did.changed} of them changed in the file since, and left as imported.`,
           did.done_in_file > 0 && `${did.done_in_file} already ticked in the file.`,
           did.not_imported > 0 &&
             `${did.not_imported === 1 ? "1 line" : `${did.not_imported} lines`} not imported.`,

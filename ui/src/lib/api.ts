@@ -5012,6 +5012,8 @@ export interface TasksMd {
 export interface SpeckitImported {
   created: number;
   already: number;
+  /** How many of those are no longer the line that was imported. */
+  changed: number;
   done_in_file: number;
   not_imported: number;
   /** Whether the board already held everything, so nothing was filed. */

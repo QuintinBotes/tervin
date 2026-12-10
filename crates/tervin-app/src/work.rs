@@ -6176,8 +6176,8 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            31,
-            "the command scan found {commands:?}, which is not the six Spec commands, the \
+            33,
+            "the command scan found {commands:?}, which is not the six Spec commands, two spec-kit commands, the \
              seven board Task commands, the plan gate, two launch commands, two isolation \
              commands, three verdict commands, three Role commands, two board rule commands, \
              three Run read commands, insights_series and pr_compose"

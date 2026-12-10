@@ -211,6 +211,7 @@ describe("a spec-kit feature in the list", () => {
     const run = vi.spyOn(api, "speckitImport").mockResolvedValue({
       created: 2,
       already: 1,
+      changed: 1,
       done_in_file: 1,
       not_imported: 1,
       replayed: false,
@@ -230,7 +231,7 @@ describe("a spec-kit feature in the list", () => {
     });
     expect(run).toHaveBeenCalledWith("/proj", "speckit:002-payments");
     expect(notices).toEqual([
-      "Filed 2 Tasks. 1 already on the Board. 1 already ticked in the file. 1 line not imported.",
+      "Filed 2 Tasks. 1 already on the Board. 1 of them changed in the file since, and left as imported. 1 already ticked in the file. 1 line not imported.",
     ]);
     expect(read).toHaveBeenCalledTimes(2);
 
@@ -240,6 +241,24 @@ describe("a spec-kit feature in the list", () => {
     });
     expect(save).toHaveBeenCalledWith("/proj", "speckit:002-payments");
     expect(notices.at(-1)).toBe("Ticked 1 line in tasks.md.");
+  });
+
+  it("imports_for_the_project_of_the_list_it_was_chosen_from", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({
+        summary: { ...FEATURE, project_root: "/moved" },
+        tasks_md: { lines: 1, unreadable: 0, imported: 0, differences: [], to_tick: 0 },
+      }),
+    );
+    const run = vi.spyOn(api, "speckitImport").mockRejectedValue(new Error("This was drawn for /proj."));
+    const { container } = await mount([FEATURE]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="feature-tasks"] button')!);
+    });
+    expect(run).toHaveBeenCalledWith("/proj", "speckit:002-payments");
   });
 });
 

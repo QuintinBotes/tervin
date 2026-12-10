@@ -426,8 +426,16 @@ pub fn parse_tasks(text: &str) -> TasksFile {
     let mut file = TasksFile::default();
     let mut phase: Option<String> = None;
     let mut phase_number = 0;
+    let mut in_fence = false;
     for (index, line) in text.lines().enumerate() {
         let trimmed = line.trim();
+        // An example of a task line is not a task.
+        let fence = trimmed.starts_with("```");
+        if fence || in_fence {
+            in_fence ^= fence;
+            file.raw.push(line.to_string());
+            continue;
+        }
         if trimmed.is_empty() {
             continue;
         }
@@ -743,6 +751,9 @@ mod tests {
         assert_eq!(twice.tasks.len(), 1);
         assert_eq!(twice.unreadable, ["- [ ] T001 Again"]);
         // A suffixed id (`T012a`) is not spec-kit's grammar, and is counted, not guessed.
+        let fenced = parse_tasks("```text\n- [ ] T001 An example\n```\n- [ ] T002 Real\n");
+        let ids: Vec<_> = fenced.tasks.iter().map(|t| t.t_id.as_str()).collect();
+        assert_eq!(ids, ["T002"]);
         let suffixed = parse_tasks("- [x] T012a [US1] Split from T012\n");
         assert!(suffixed.tasks.is_empty());
         assert_eq!(suffixed.unreadable.len(), 1);

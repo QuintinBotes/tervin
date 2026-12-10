@@ -98,7 +98,15 @@ describe("New task", () => {
 
   it("a_project_switch_closes_the_sheet", async () => {
     await openSheet();
+    type("Title", "Half typed");
+    // Asked about and refused, as a `cd` inside the project is.
     act(() => useWorkspace.getState().beginProjectSwitch());
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Half typed");
+    act(() =>
+      useWorkspace.setState({
+        environment: { project_root: "/other", project_key: "/other" } as api.ShellEnvironment,
+      }),
+    );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 

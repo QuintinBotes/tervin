@@ -57,9 +57,10 @@ export function BoardSurface() {
   const heading = useRef<HTMLHeadingElement>(null);
   /**
    * The project New task was pressed in, or null. Compared rather than cleared: a switch
-   * closes the sheet in the render that sees it, as it clears the cards (`useBoard`).
+   * closes the sheet in the render that sees it. The root and not `projectSwitches`, which
+   * also counts a `cd` that moved nothing and would throw away what was typed.
    */
-  const here = useWorkspace((s) => `${s.projectSwitches}\u0000${s.environment?.project_root ?? ""}`);
+  const here = useWorkspace((s) => s.environment?.project_root ?? "");
   const [newTaskAt, setNewTaskAt] = useState<string | null>(null);
   return (
     <SurfaceFrame
@@ -219,8 +220,8 @@ function BoardTasks({
             <p className="m-0 text-xs text-muted-foreground">
               A Task is one piece of delegated work: a spec somebody wrote, a Role, and a
               branch it runs on. Specs are the files under .tervin/specs/ in this project,
-              and Tervin reads them rather than writing them. Approving a plan under Specs
-              files its Tasks here, and New task above files one.
+              and spec-kit's under specs/. Approving a plan or importing a tasks.md under
+              Specs files its Tasks here, and New task above files one.
             </p>
           </Empty>
         </div>

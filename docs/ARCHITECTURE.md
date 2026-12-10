@@ -1706,7 +1706,8 @@ columns on `tasks`, so it needs no entry in `UPGRADES`; the step's other two tab
 write lock, in the launch's claim and in every move into In progress that is not a verdict's Send
 back, and it says "T014 waits on T012, T013." Only a Task that is done settles a wait. A tick in
 the file settles one only where the board holds no Task for that line, because an agent ticks its
-own lines and would otherwise release the next Task before a person had looked. Where the file and
+own lines and would otherwise release the next Task before a person had looked. A line edited since
+it was imported keeps what its Task waited on, for the same reason. Where the file and
 the board differ the panel says both and merges neither. The one write is a person's press, which
 ticks a line only while it is still the line that was imported, and is refused if the file changed
 under it.

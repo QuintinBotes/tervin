@@ -149,32 +149,35 @@ export function NewTask({ onClose, onFiled }: { onClose: () => void; onFiled: ()
               approved it waits in the backlog until somebody does.
             </DialogDescription>
           </DialogHeader>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <label htmlFor={`${ids}title`} className={CAPTION}>
-              Title
-            </label>
-            <Input
-              id={`${ids}title`}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            {choice("Spec", "No Spec", specs, specId, setSpecId)}
-            {choice("Role", "No Role", roles, roleId, setRoleId)}
-          </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <label htmlFor={`${ids}criteria`} className={CAPTION}>
-              Acceptance criteria, one on each line
-            </label>
-            <textarea
-              id={`${ids}criteria`}
-              className={FIELD}
-              rows={4}
-              value={criteria}
-              onChange={(event) => setCriteria(event.target.value)}
-            />
-          </div>
+          {/* What is drawn is what is being filed. */}
+          <fieldset disabled={filing} className="contents">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor={`${ids}title`} className={CAPTION}>
+                Title
+              </label>
+              <Input
+                id={`${ids}title`}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              {choice("Spec", "No Spec", specs, specId, setSpecId)}
+              {choice("Role", "No Role", roles, roleId, setRoleId)}
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor={`${ids}criteria`} className={CAPTION}>
+                Acceptance criteria, one on each line
+              </label>
+              <textarea
+                id={`${ids}criteria`}
+                className={FIELD}
+                rows={4}
+                value={criteria}
+                onChange={(event) => setCriteria(event.target.value)}
+              />
+            </div>
+          </fieldset>
           {problem !== null && (
             <p className="m-0 text-sm text-destructive [overflow-wrap:anywhere]" role="alert">
               {problem}

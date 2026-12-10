@@ -19,8 +19,8 @@ use block_engine::workspace_dir::MAX_MEMBERS;
 use serde::Serialize;
 use tervin_core::paths::CheckedDir;
 use tervin_work::{
-    ExecutionMode, SpecId, SpecStatus, SpeckitImport, SpeckitLine, SpeckitTask, Store as Board,
-    TaskStatus,
+    unticked, ExecutionMode, SpecId, SpecStatus, SpeckitImport, SpeckitLine, SpeckitTask,
+    Store as Board, TaskStatus,
 };
 
 use crate::commands::{CommandError, Result};
@@ -64,6 +64,8 @@ pub struct Imported {
     pub created: usize,
     /// Lines the board already held a Task for.
     pub already: usize,
+    /// How many of those are no longer the line that was imported.
+    pub changed: usize,
     /// Lines ticked in the file, which became no Task.
     pub done_in_file: usize,
     /// Lines that could not be read.
@@ -194,6 +196,7 @@ pub fn import(board: &Board, root: &Path, expected: &str, feature: &str) -> Resu
     Ok(Imported {
         created: imported.created.len(),
         already: imported.already,
+        changed: imported.changed,
         done_in_file: imported.done_in_file,
         not_imported: file.unreadable.len(),
         replayed: imported.created.is_empty() && imported.already > 0,
@@ -295,13 +298,6 @@ pub fn save_ticks(board: &Board, root: &Path, expected: &str, feature: &str) -> 
         },
     )?;
     Ok(ticks.len())
-}
-
-/// A task line without its tick, so a ticked line is the same line.
-fn unticked(line: &str) -> String {
-    line.trim_end()
-        .replacen("- [x] ", "- [ ] ", 1)
-        .replacen("- [X] ", "- [ ] ", 1)
 }
 
 /// One feature's directory and its `spec.md`, read once.
