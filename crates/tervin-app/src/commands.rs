@@ -2376,6 +2376,17 @@ pub async fn review_attribution(
     .await
 }
 
+/// Which files more than one live checkout of this project changed (spec 013 US1). It takes
+/// no path: the host's project and the worktrees it holds are all it reads.
+#[tauri::command]
+pub async fn overlap_report(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::review_git::OverlapReport> {
+    let seen = crate::review_git::Seen::of(&state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    blocking(move || crate::review_git::overlap(&git, &board, &project, &seen)).await
+}
+
 /// Each claim's Task key and that Task's current Role, through the Task whose Thread made
 /// the claim (spec 013 FR-003). A Thread no Task launched keeps all three absent.
 pub fn name_claims_by_task(

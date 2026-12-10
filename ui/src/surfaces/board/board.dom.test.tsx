@@ -1157,23 +1157,19 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
   const live = (id: string, over: Partial<api.Task> = {}) =>
     card(id, "in_progress", { thread_id: `thr_${id}`, worktree: `/wt/${id}`, ...over });
 
-  /** The one file each worktree's Thread recorded changing, by runtime name. */
-  function attributed(byRoot: Record<string, { path: string; thread: string; runtime: string }[]>) {
-    vi.spyOn(api, "reviewAttribution").mockImplementation(async (root) =>
-      (byRoot[root ?? ""] ?? []).map(({ path, thread, runtime }) => ({
+  /** The paths git found changed in more than one checkout, by the Tasks they belong to. */
+  function overlapping(rows: { path: string; by: { task: string; role?: string; runtime?: string }[] }[]) {
+    vi.spyOn(api, "overlapReport").mockResolvedValue({
+      observed_at: "2026-12-10T10:42:00Z",
+      unread: [],
+      rows: rows.map(({ path, by }) => ({
         path,
-        author: {
-          thread_id: thread,
-          runtime_id: runtime,
-          runtime_name: runtime,
-          ts: "2026-11-19T09:00:00Z",
-          task_key: null,
-          role_name: null,
-          role_colour: null,
-        },
-        also: [],
+        changed_in: by.map(({ task, role, runtime }) => ({
+          root: `/wt/${task}`, task_id: task, task_key: `TERV-${task}`, thread_id: `thr_${task}`,
+          role_name: role ?? null, runtime_name: runtime ?? null, live: false,
+        })),
       })),
-    );
+    });
   }
 
   /** The Blocks each Thread ran, with the ports their output mentioned. */
@@ -1187,7 +1183,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     container.querySelector(`[data-testid="board-card-${id}"] [data-testid="board-card-shared"]`)?.textContent ?? null;
 
   it("the_card_draws_its_recorded_port_on_its_own_line", async () => {
-    attributed({});
+    overlapping([]);
     blocks({});
     const measured = card("a", "in_progress", { port: 4001 });
     measured.criteria = [{ id: "c1", task_id: "a", text: "x", test_name: null, met_at: null }];
@@ -1197,19 +1193,18 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     expect(body.querySelector('[data-testid="board-card-facts"]')?.textContent).toBe("0 of 1 criteria met");
   });
 
-  it("two_live_tasks_whose_threads_changed_one_file_each_draw_the_overlap_with_the_others_key", async () => {
-    attributed({
-      "/wt/a": [{ path: "src/chain.rs", thread: "thr_a", runtime: "Claude Code" }],
-      "/wt/b": [{ path: "src/chain.rs", thread: "thr_b", runtime: "Codex" }],
-    });
+  it("a_card_draws_n_files_also_changed_by_role_on_key_from_the_same_overlap_report", async () => {
+    overlapping(["src/chain.rs", "src/seal.rs"].map((path) => ({
+      path, by: [{ task: "a", runtime: "Claude Code" }, { task: "b", role: "Builder", runtime: "Codex" }],
+    })));
     blocks({});
     const view = await open([live("a"), live("b")]);
-    await waitFor(() => expect(shared(view.container, "a")).toContain("1 file also changed by Codex on TERV-b"));
-    expect(shared(view.container, "b")).toContain("1 file also changed by Claude Code on TERV-a");
+    await waitFor(() => expect(shared(view.container, "a")).toContain("2 files also changed by Builder on TERV-b"));
+    expect(shared(view.container, "b")).toContain("2 files also changed by Claude Code on TERV-a");
   });
 
   it("two_tasks_recorded_on_one_port_each_say_recorded_and_never_in_use", async () => {
-    attributed({});
+    overlapping([]);
     blocks({});
     const view = await open([live("a", { port: 3001 }), card("b", "ready", { port: 3001 })]);
     await waitFor(() => expect(shared(view.container, "a")).toContain("Port 3001 is also recorded on TERV-b"));
@@ -1218,7 +1213,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
   });
 
   it("a_port_mentioned_in_another_tasks_block_says_mentioned_and_names_the_block", async () => {
-    attributed({});
+    overlapping([]);
     blocks({ thr_b: [{ id: "b17", ports: [3001] }] });
     const view = await open([card("a", "ready", { port: 3001 }), live("b")]);
     await waitFor(() =>
@@ -1229,7 +1224,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
 
   it("a_task_alone_draws_neither_warning", async () => {
     // Its own file and its own port in its own Block are not shared with anybody.
-    attributed({ "/wt/a": [{ path: "src/chain.rs", thread: "thr_a", runtime: "Claude Code" }] });
+    overlapping([]);
     blocks({ thr_a: [{ id: "a1", ports: [3001] }] });
     const view = await open([live("a", { port: 3001 }), card("b", "backlog")]);
     await waitFor(() => expect(api.blocksQuery).toHaveBeenCalled());

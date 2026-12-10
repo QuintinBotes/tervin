@@ -35,6 +35,7 @@ import {
   type TaskStatus,
 } from "../../lib/board";
 import type { BoardDragTarget } from "../../lib/boarddrag";
+import { overlapLines } from "../../lib/overlap";
 import { threadStatus } from "../../lib/threadstate";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
@@ -94,8 +95,8 @@ export interface BoardCardView {
   /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
   port: string | null;
   /**
-   * What this card shares with another, one sentence each: files two live Tasks' Threads
-   * each recorded changing, a port two Tasks are recorded on, a port another live Task's
+   * What this card shares with another, one sentence each: files another live checkout also
+   * changed per git, a port two Tasks are recorded on, a port another live Task's
    * Block mentioned listening on (spec 012, US7). "Recorded" and "mentioned", never "in
    * use": no socket is probed.
    */
@@ -267,42 +268,29 @@ const isLive = (task: api.Task): boolean =>
 /**
  * What each card shares with another, by Task id (spec 012, US7).
  *
- * Files: each live Task's worktree is read on its own (`review_attribution`), and only the
- * paths its own Thread recorded changing count. A claim recorded in one worktree is never
- * about another's copy of a file, so two Tasks' Threads never meet in one answer's `also`;
- * the overlap is the repository-relative paths both worktrees' Threads recorded. Ports: a
- * number two Tasks are recorded on, and a number a live Task's Block mentioned listening on.
- * Only recorded or mentioned facts, and the words say which. A read that fails draws no
- * line, which says nothing either way.
+ * Files: the same overlap report Review and the Thread panel draw (spec 013 FR-005). Ports:
+ * a number two Tasks are recorded on, and a number a live Task's Block mentioned listening
+ * on. Only observed, recorded or mentioned facts, and the words say which. A read that
+ * fails draws no line, which says nothing either way.
  */
 async function sharedOn(cards: api.TaskCard[]): Promise<Record<string, string[]>> {
   const live = cards.map((entry) => entry.task).filter(isLive);
-  const read = await Promise.all(
-    live.map(async (task) => {
-      const [attributed, ran] = await Promise.all([
-        api.reviewAttribution(task.worktree!).catch(() => [] as api.PathAttribution[]),
-        api
+  const [report, read] = await Promise.all([
+    live.length > 0 ? api.overlapReport().catch(() => null) : null,
+    Promise.all(
+      live.map(async (task) => ({
+        task,
+        ran: await api
           .blocksQuery({ thread_id: task.thread_id, sort: "newest_first", limit: PORT_BLOCKS_PER_THREAD })
           .catch(() => [] as api.BlockSummary[]),
-      ]);
-      const own = attributed.flatMap((file) =>
-        [file.author, ...file.also]
-          .filter((claim) => claim.thread_id === task.thread_id)
-          .map((claim) => ({ path: file.path, by: claim.runtime_name })),
-      );
-      return { task, paths: new Set(own.map((o) => o.path)), by: own[0]?.by ?? "", ran };
-    }),
-  );
+      })),
+    ),
+  ]);
   const out: Record<string, string[]> = {};
   const say = (id: string, line: string) => (out[id] ??= []).push(line);
-  for (const mine of read) {
-    for (const theirs of read) {
-      if (theirs.task.id === mine.task.id) continue;
-      const both = [...mine.paths].filter((path) => theirs.paths.has(path)).length;
-      if (both > 0) {
-        say(mine.task.id, `${both} ${both === 1 ? "file" : "files"} also changed by ${theirs.by} on ${theirs.task.key}`);
-      }
-    }
+  for (const { task } of cards) {
+    if (!report) break;
+    for (const line of overlapLines(report, (checkout) => checkout.task_id === task.id)) say(task.id, line);
   }
   for (const { task } of cards) {
     if (task.port === null) continue;

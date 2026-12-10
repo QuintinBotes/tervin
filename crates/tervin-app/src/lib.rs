@@ -45,6 +45,7 @@ pub mod preview;
 pub mod proofmesh;
 pub mod providers;
 pub mod quick;
+pub mod review_git;
 pub mod route_cli;
 pub mod state;
 pub mod system_load;
@@ -1193,6 +1194,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_unstage,
             commands::git_apply_hunks,
             commands::review_attribution,
+            commands::overlap_report,
             commands::code_map_read,
             // universal search
             commands::search_all,

@@ -1286,14 +1286,18 @@ worktree's files per Block that writes nothing the person owns, runs none of the
 programs and leaves with the worktree (`specs/017-checkpoints/review-round3.md`). Nothing in this
 tree writes a checkpoint.
 
-### Review's conflicts, history, rebase and stashes were built and taken out (spec 013)
+### Review's git sections, and which checkouts they touch (spec 013)
 
-The git half of them (`git-service/src/conflict.rs` and about fifteen functions in `lib.rs`) was
-written and tested in `6b69a0e3` and removed in the commit after it. Three rounds of design review
-of the commands that would call them did not converge (`specs/013-review-in-full/reviews/ipc-round3.md`):
-what stays open is binding a write to exactly what the person was shown when git or another process
-can change the file, the index, a ref or a replacement object between the read and the write.
-Nothing in this tree resolves a conflict, rebases, or applies a stash.
+`tervin-app/src/review_git.rs` decides which working trees Review's git commands may read or write:
+the project's own checkout, and the worktrees Tervin cut and still holds. Each is checked by git's
+answer (`GitService::is_checkout_of`), so a `.git` file an agent rewrote is not a checkout of this
+project, and a command that takes a root takes exactly one of those and never a directory inside
+one. **Overlap** (`overlap_report`, which takes no argument) is the paths more than one of them
+changed: a worktree's since it forked, committed or not, and the project's uncommitted ones. It is
+read from git rather than from recorded events, so an edit an agent made through a shell counts,
+and a checkout git could not read is named rather than dropped. The Board card, Review and the
+Thread panel draw that one report. Conflicts, history, rebase and stashes were built in `6b69a0e3`
+and taken out in `81f3594c`; nothing in this tree resolves a conflict, rebases or applies a stash.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 

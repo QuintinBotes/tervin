@@ -2267,6 +2267,34 @@ export interface PathAttribution {
 export const reviewAttribution = (root?: string) =>
   invoke<PathAttribution[]>("review_attribution", { root: root ?? null });
 
+// ------------------------------------------------------------------ Review's git views
+
+/** One checkout of this project, and whose it is. Mirrors `Checkout` in `review_git.rs`. */
+export interface Checkout {
+  /** The path that names it to the host; null is the project's own checkout. */
+  root: string | null;
+  task_key: string | null;
+  task_id: string | null;
+  role_name: string | null;
+  thread_id: string | null;
+  /** Null where this window does not hold the Thread. */
+  runtime_name: string | null;
+  /** Whether its session can take another prompt, as observed in this window. */
+  live: boolean;
+}
+
+/** Mirrors `OverlapReport`. */
+export interface OverlapReport {
+  /** RFC3339, when git was asked. */
+  observed_at: string;
+  rows: { path: string; changed_in: Checkout[] }[];
+  /** Checkouts git could not be asked about, in git's words. */
+  unread: { checkout: Checkout; why: string }[];
+}
+
+/** Which files more than one live checkout of this project changed, per git. */
+export const overlapReport = () => invoke<OverlapReport>("overlap_report");
+
 // ------------------------------------------------------------------ code map
 
 /** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */

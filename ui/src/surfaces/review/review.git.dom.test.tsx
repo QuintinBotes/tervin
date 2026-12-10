@@ -1,0 +1,85 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Review's git sections: overlap between live checkouts (spec 013).
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, waitFor } from "@testing-library/react";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { ReviewSurface } from "./ReviewSurface";
+
+beforeEach(() => {
+  vi.spyOn(api, "gitDiff").mockResolvedValue([]);
+  vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
+  vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
+  vi.spyOn(api, "gateList").mockResolvedValue([]);
+  vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+  vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: "2026-12-10T10:42:00Z", rows: [], unread: [] });
+  useWorkspace.setState({ reviewFile: null, notices: [], dismissedNotices: [], threads: {} });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+function checkout(key: string | null, over: Partial<api.Checkout> = {}): api.Checkout {
+  return key === null
+    ? { root: null, thread_id: null, task_id: null, task_key: null, role_name: null, runtime_name: null, live: false }
+    : {
+        root: `/wt/${key}`, thread_id: `thr_${key}`, task_id: key, task_key: key,
+        role_name: null, runtime_name: null, live: false, ...over,
+      };
+}
+
+describe("Overlap", () => {
+  it("overlap_is_one_row_per_path_naming_both_tasks_and_its_observer", async () => {
+    vi.spyOn(api, "overlapReport").mockResolvedValue({
+      observed_at: "2026-12-10T10:42:00Z",
+      unread: [],
+      rows: [{
+        path: "src/chain.rs",
+        changed_in: [
+          checkout("TERV-1", { role_name: "Builder", live: true }),
+          checkout("TERV-2", { runtime_name: "Codex" }),
+        ],
+      }],
+    });
+    const view = render(<ReviewSurface />);
+    const rows = await view.findAllByTestId("review-overlap-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain("src/chain.rs");
+    expect(rows[0]!.textContent).toContain(
+      "Changed by Builder on TERV-1, whose session can continue; and by Codex on TERV-2, not observed running in this window.");
+    expect(view.getByTestId("review-overlap").textContent).toContain("per git at");
+  });
+
+  it("with_no_overlap_the_section_says_no_file_is_changed_in_more_than_one_live_checkout", async () => {
+    const view = render(<ReviewSurface />);
+    await waitFor(() => expect(view.getByTestId("review-overlap").textContent)
+      .toContain("No file is changed in more than one live checkout."));
+  });
+
+  it("a_checkout_git_could_not_read_is_named_and_the_empty_sentence_is_not_drawn", async () => {
+    vi.spyOn(api, "overlapReport").mockResolvedValue({
+      observed_at: "2026-12-10T10:42:00Z", rows: [],
+      unread: [{ checkout: checkout("TERV-2", { runtime_name: "Codex" }), why: "path is not valid UTF-8: a\\xff" }],
+    });
+    const view = render(<ReviewSurface />);
+    const section = await view.findByTestId("review-overlap");
+    await waitFor(() => expect(section.textContent).toContain("Not read: the copy changed by Codex on TERV-2."));
+    expect(section.textContent).not.toContain("No file is changed in more than one live checkout.");
+  });
+
+  it("a_read_that_failed_says_so_and_refresh_reads_again", async () => {
+    const read = vi.spyOn(api, "overlapReport").mockRejectedValueOnce({ code: "x", message: "git is gone" });
+    const view = render(<ReviewSurface />);
+    const section = await view.findByTestId("review-overlap");
+    await waitFor(() => expect(section.textContent).toContain("git is gone"));
+    view.getByRole("button", { name: /^Refresh/ }).click();
+    await waitFor(() => expect(section.textContent).toContain("No file is changed"));
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});

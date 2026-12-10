@@ -737,6 +737,60 @@ impl GitService {
             .collect()
     }
 
+    /// Every path changed in `root`: since it forked from the commit `base` where one is
+    /// named (committed and uncommitted), else since HEAD. Untracked files are in both.
+    ///
+    /// A rename is both of its names, because another checkout editing the old one
+    /// overlaps it. A name that is not UTF-8 is an error rather than a lossy spelling, so
+    /// two files never read as one.
+    pub fn changed_paths(&self, root: &Path, base: Option<&str>) -> Result<Vec<String>> {
+        let since = match base {
+            Some(base) => self
+                .run(root, &["merge-base", "--end-of-options", "HEAD", base])?
+                .trim()
+                .to_string(),
+            None => "HEAD".to_string(),
+        };
+        let mut args = DIFF.to_vec();
+        args.extend(["--name-only", "--no-renames", "-z", &since, "--"]);
+        let mut raw = self.run_bytes(root, &args, &[root])?;
+        raw.extend(self.run_bytes(
+            root,
+            &[
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--full-name",
+            ],
+            &[root],
+        )?);
+        Ok(utf8_records(&raw)?
+            .into_iter()
+            .filter(|path| !path.is_empty())
+            .map(str::to_string)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect())
+    }
+
+    /// Whether `checkout` is the root of a working tree of the repository `root` is in, by
+    /// git's own answer, so a `.git` file or a `core.worktree` written into it cannot point
+    /// a command somewhere else.
+    pub fn is_checkout_of(&self, checkout: &Path, root: &Path) -> bool {
+        let common = |dir: &Path| {
+            let answer = self.run(dir, &["rev-parse", "--git-common-dir"]).ok()?;
+            dir.join(answer.trim_end_matches('\n')).canonicalize().ok()
+        };
+        let top = self
+            .repo_root(checkout)
+            .and_then(|top| top.canonicalize().ok());
+        top.is_some()
+            && top == checkout.canonicalize().ok()
+            && common(checkout).is_some()
+            && common(checkout) == common(root)
+    }
+
     /// The full upstream ref, so a tag or local branch with the same short name
     /// cannot redirect a launch. The caller has already selected a listed branch.
     pub fn upstream_ref(&self, root: &Path, branch: &str) -> Result<Option<String>> {
@@ -3517,6 +3571,64 @@ mod tests {
 
         let staged = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
         assert_eq!(String::from_utf8_lossy(&staged), "new \n");
+    }
+
+    /// A worktree of `repo` on a new branch, with an identity to commit under.
+    fn agent_worktree(repo: &TempRepo) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = dir.path().join("wt");
+        repo.git(&[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "agent",
+            tree.to_str().unwrap(),
+        ]);
+        (dir, tree.canonicalize().unwrap())
+    }
+
+    #[test]
+    fn changed_paths_since_a_fork_are_committed_and_uncommitted_work_and_both_names_of_a_rename() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "base\n", "base");
+        repo.commit_file("old.txt", "renamed whole\n", "old");
+        let (_dir, tree) = agent_worktree(&repo);
+        std::fs::write(tree.join("a.txt"), "agent\n").unwrap();
+        git_in(&tree, &["commit", "-qam", "agent work"]);
+        git_in(&tree, &["mv", "old.txt", "new.txt"]);
+        std::fs::write(tree.join("untracked.txt"), "x\n").unwrap();
+        repo.commit_file("b.txt", "main moved on\n", "main");
+        assert_eq!(
+            svc().changed_paths(&tree, Some("main")).unwrap(),
+            ["a.txt", "new.txt", "old.txt", "untracked.txt"]
+        );
+        repo.write("c.txt", "uncommitted\n");
+        assert_eq!(svc().changed_paths(repo.path(), None).unwrap(), ["c.txt"]);
+    }
+
+    #[test]
+    fn a_checkout_whose_git_file_points_at_another_repository_is_not_this_ones() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "base\n", "base");
+        let (_dir, tree) = agent_worktree(&repo);
+        assert!(svc().is_checkout_of(&tree, repo.path()));
+        assert!(svc().is_checkout_of(repo.path(), repo.path()));
+        std::fs::create_dir(tree.join("sub")).unwrap();
+        assert!(!svc().is_checkout_of(&tree.join("sub"), repo.path()));
+        let other = TempRepo::new();
+        std::fs::write(
+            tree.join(".git"),
+            format!("gitdir: {}\n", other.path().join(".git").display()),
+        )
+        .unwrap();
+        assert!(!svc().is_checkout_of(&tree, repo.path()));
     }
 
     #[test]

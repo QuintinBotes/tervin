@@ -11,17 +11,20 @@ import { Button } from "../../components/ui/button";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
+import { OverlapSection } from "../../design/tervin/ReviewGit";
 import { useChanges } from "./useChanges";
+import { useOverlap } from "./useOverlap";
 import { VerdictBar } from "./VerdictBar";
 
 export function ReviewSurface() {
   const review = useChanges();
+  const overlap = useOverlap();
   return (
     <ReviewFrame
       header={
         <PageHeader title="Review" note={review.count}>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
-          <Button variant="ghost" onClick={review.onRefresh}>
+          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); }}>
             {review.refreshLabel}
           </Button>
         </PageHeader>
@@ -29,6 +32,7 @@ export function ReviewSurface() {
       top={
         <>
           <VerdictBar verdict={review.verdict} />
+          <OverlapSection overlap={overlap} />
           {review.leftovers && (
             <div
               className="flex flex-none flex-col gap-1 border-b px-3 py-1 text-xs text-muted-foreground select-text"
