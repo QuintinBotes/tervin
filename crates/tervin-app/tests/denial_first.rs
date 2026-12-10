@@ -324,4 +324,40 @@ mod denial_first {
         assert!(matches!(answer, Some(ArbiterDecision::Allow)), "{answer:?}");
         assert_eq!(ws.recorded(), ["requested", "allowed"]);
     }
+
+    #[test]
+    fn an_approval_that_lost_to_the_end_of_its_hold_is_not_the_last_word() {
+        // #439: the agent was told nobody answered, so that is what the log ends on.
+        let ws = Workspace::open();
+        let mut asked = ws.ask(ASKED, Some(Duration::from_secs(1)));
+        let request = ws.held();
+        assert!(ws.state.recorder.settle(Duration::from_secs(10)));
+        let held = ws.hold_the_database();
+        let pressed = ws.press(&request, approve());
+
+        let answer = ws.answer(&mut asked, AT_ONCE);
+        assert!(
+            matches!(answer, Some(ArbiterDecision::Unanswered { .. })),
+            "{answer:?}"
+        );
+        drop(held);
+        pressed.join().unwrap();
+        let recorded = ws.recorded();
+        assert_eq!(recorded[..3], ["requested", "held", "approved"]);
+        assert_eq!(recorded.last().unwrap(), "unanswered", "{recorded:?}");
+    }
+
+    #[test]
+    fn an_approval_given_after_its_agent_was_let_go_is_recorded_as_unheard() {
+        let ws = Workspace::open();
+        let mut asked = ws.ask(ASKED, Some(Duration::from_millis(50)));
+        ws.answer(&mut asked, Duration::from_secs(10)).unwrap();
+
+        ws.press(&ws.held(), approve()).join().unwrap();
+
+        assert_eq!(
+            ws.recorded(),
+            ["requested", "held", "unanswered", "approved", "unanswered"]
+        );
+    }
 }

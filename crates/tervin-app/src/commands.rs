@@ -3103,10 +3103,25 @@ pub fn resolve_request(
             // Wake the agent, if one is blocked on this, and in the job that writes the
             // row: an approval waits for its row to be attempted (the owner's rule of
             // 2026-12-10), so nothing may run on one Tervin has not tried to record.
+            //
+            // And when there was an agent to tell and it had stopped waiting, a row that
+            // says so: the newest row for a request is what its agent was told (#439).
+            let held_an_agent = request.thread_id.is_some() && request.interceptable;
+            let unheard = held_an_agent.then(|| AuditRecord {
+                actor: "tervin".to_string(),
+                decision: Some("unanswered".to_string()),
+                scope: None,
+                detail: Some(
+                    "The agent had stopped waiting, so the approval did not reach it.".to_string(),
+                ),
+                ..row.clone()
+            });
             let holds = Arc::clone(&state.holds);
             state.recorder.queue(move |rows| {
                 rows.audit(row);
-                holds.release(&id, crate::state::HeldAnswer::Approved);
+                if !holds.release(&id, crate::state::HeldAnswer::Approved) {
+                    unheard.into_iter().for_each(|row| rows.audit(row));
+                }
             });
             state.recorder.settle(std::time::Duration::MAX);
             ("approved", Some(command.clone()))
