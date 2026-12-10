@@ -16,8 +16,8 @@ use crate::status::TaskStatus;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use tervin_core::{
-    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
-    ToolKind, Verdict,
+    ExecutionMode, GateKind, Isolation, PermissionLevel, RoleId, SpecId, SpecStatus, TaskId,
+    ThreadId, Timestamp, ToolKind, Verdict,
 };
 // In `tervin-core` since spec 005, so a Thread's record can name it; kept reachable here.
 pub use tervin_core::RoleGlyph;
@@ -379,6 +379,8 @@ pub struct Role {
     /// outside this set was deferred at spec 012's review cap (plan.md D17), so nothing in
     /// this build reads it to decide anything, and every surface that draws it says so.
     pub tools: BTreeSet<ToolKind>,
+    /// How much stricter than the rules a Thread launched with this Role is held.
+    pub permission: PermissionLevel,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

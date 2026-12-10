@@ -1003,6 +1003,8 @@ pub struct AppState {
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
     /// The agents blocked on a person right now. See [`Holds`].
     pub holds: Arc<Holds>,
+    /// The Threads launched under a Role stricter than the rules. See [`RoleLevels`].
+    role_levels: RoleLevels,
     /// The agent profiles in force.
     ///
     /// Loaded from `agents.toml` at startup, rewritten by Settings, and replaced by
@@ -1310,6 +1312,7 @@ impl AppState {
         crate::containers::start(containers.clone());
         let state = Arc::new(Self {
             holds: Arc::default(),
+            role_levels: Arc::default(),
             terminals,
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
@@ -1405,6 +1408,7 @@ impl AppState {
             rules,
             store: state.store.clone(),
             holds: Arc::clone(&state.holds),
+            levels: Arc::clone(&state.role_levels),
             ground: Arc::new(move |thread_id, cwd| match for_ground.upgrade() {
                 Some(state) => state.ground_for(thread_id, cwd),
                 // The application is going away. Nothing is known about the ground, and
@@ -1503,6 +1507,13 @@ impl AppState {
 
     pub fn project_root(&self) -> PathBuf {
         self.project_root.lock().clone()
+    }
+
+    /// Hold every action of this Thread to its Role's level from now on.
+    pub fn hold_to_level(&self, thread_id: &ThreadId, level: tervin_core::PermissionLevel) {
+        if level != tervin_core::PermissionLevel::AsRules {
+            self.role_levels.write().insert(thread_id.clone(), level);
+        }
     }
 
     /// Where an action is standing, so the paths it names can be placed.
@@ -2469,6 +2480,29 @@ fn default_project_root() -> PathBuf {
 /// sheet shows and the classifier reads the command rather than a summary of its JSON.
 const SHELL_TOOLS: [&str; 3] = ["Bash", "execute", "shell"];
 
+/// Claude Code's own tools that change nothing outside its conversation, for a Role's
+/// permission level. Claude Code's alone: an ACP agent names its tools as it likes, so its
+/// word that one reads is not evidence. A name missing here is held, never let through.
+const CLAUDE_TOOLS_THAT_READ: [&str; 17] = [
+    "Read",
+    "Grep",
+    "Glob",
+    "LS",
+    "NotebookRead",
+    "BashOutput",
+    "ToolSearch",
+    "AskUserQuestion",
+    "EnterPlanMode",
+    "ExitPlanMode",
+    "TodoRead",
+    "TodoWrite",
+    "TaskCreate",
+    "TaskGet",
+    "TaskList",
+    "TaskOutput",
+    "TaskUpdate",
+];
+
 fn is_shell_tool(tool_name: &str) -> bool {
     SHELL_TOOLS.contains(&tool_name)
 }
@@ -2636,6 +2670,12 @@ impl Holds {
     }
 }
 
+/// The permission level of each Thread launched under a Role that asks or only plans.
+///
+/// In memory only, because a Thread's session does not outlive the application either; and
+/// nothing removes an entry, so a request arriving as its Thread ends is still held.
+type RoleLevels = Arc<RwLock<HashMap<ThreadId, tervin_core::PermissionLevel>>>;
+
 /// Tervin Rules acting as an agent runtime's permission arbiter.
 ///
 /// Reached only when a runtime asks Tervin before acting. Every decision is
@@ -2647,6 +2687,9 @@ struct TervinArbiter {
     /// Shared with the application, because the thing that wakes a hold is
     /// `commands::resolve_request` and that runs nowhere near here.
     holds: Arc<Holds>,
+    /// What each Thread's Role holds it to, looked up here rather than carried by each
+    /// request, so an adapter cannot leave it out.
+    levels: RoleLevels,
     /// Where the action is standing, asked for at the moment of the decision.
     ///
     /// A closure rather than a reference to [`AppState`], for the reason
@@ -2749,11 +2792,29 @@ impl PermissionArbiter for TervinArbiter {
         // Gemini session asking to `rm -rf` a directory must not be presented to the
         // user as Claude Code asking.
         let ground = (self.ground)(Some(thread_id), cwd);
-        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true).standing_in(
-            ground.worktree_root,
-            ground.project_root,
-            ground.home,
-        );
+        let terms = rules_engine::Terms {
+            level: self
+                .levels
+                .read()
+                .get(thread_id)
+                .copied()
+                .unwrap_or_default(),
+            reads: match &subject {
+                Some(subject) => matches!(
+                    subject,
+                    Subject::File {
+                        access: Some("read"),
+                        ..
+                    }
+                ),
+                None => {
+                    runtime_id == agent_runtime::claude::RUNTIME_ID
+                        && CLAUDE_TOOLS_THAT_READ.contains(&tool_name)
+                }
+            },
+        };
+        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true, terms)
+            .standing_in(ground.worktree_root, ground.project_root, ground.home);
         let decision = match &subject {
             Some(subject) => self
                 .rules
@@ -2955,6 +3016,7 @@ mod tests {
                 rules: Arc::new(rules),
                 store: Arc::new(store),
                 holds: Arc::default(),
+                levels: Arc::default(),
                 // A fixed project with no worktree, which is what a Thread that was not
                 // given one of its own actually has. Written out rather than defaulted so
                 // the blast radius in these tests is placed against something real.
@@ -2998,6 +3060,169 @@ mod tests {
             wait: Some(A_MOMENT),
             answering: tervin_core::Answering::Policy,
         }
+    }
+
+    /// What the arbiter said of one request, from each runtime's own name for a tool.
+    async fn answered(arbiter: &TervinArbiter, request: ArbiterRequest<'_>) -> &'static str {
+        match arbiter.decide(request).await {
+            ArbiterDecision::Allow => "ran",
+            ArbiterDecision::Deny { .. } => "denied",
+            ArbiterDecision::Unanswered { .. } => "held",
+        }
+    }
+
+    #[tokio::test]
+    async fn a_thread_is_held_to_the_level_its_role_was_launched_with_whatever_agent_asks() {
+        use tervin_core::PermissionLevel::{AsRules, Ask, Plan};
+        let (arbiter, _dir) = arbiter();
+        let asked = [
+            // Runtime, tool, input, then what each level makes of it.
+            (
+                "claude-code",
+                "Read",
+                serde_json::json!({"file_path": "/tmp/a"}),
+                ["ran", "ran", "ran"],
+            ),
+            (
+                "claude-code",
+                "Bash",
+                serde_json::json!({"command": "ls -la"}),
+                ["ran", "ran", "ran"],
+            ),
+            (
+                "claude-code",
+                "Bash",
+                serde_json::json!({"command": "mkdir a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                "claude-code",
+                "Edit",
+                serde_json::json!({"file_path": "/tmp/a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                "claude-code",
+                "mcp__x__y",
+                serde_json::json!({}),
+                ["ran", "held", "denied"],
+            ),
+            // Another agent's word that a tool reads is not evidence that it does.
+            (
+                "gemini-acp",
+                "Read",
+                serde_json::json!({"file_path": "/tmp/a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                "gemini-acp",
+                "execute",
+                serde_json::json!({"command": "mkdir a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                "codex",
+                "shell",
+                serde_json::json!({"command": "mkdir a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                agent_runtime::muse::RUNTIME_ID,
+                "file",
+                serde_json::json!({"kind": "file", "access": "write", "path": "/tmp/a"}),
+                ["ran", "held", "denied"],
+            ),
+        ];
+        for (at, level) in [AsRules, Ask, Plan].into_iter().enumerate() {
+            let thread = ThreadId::new();
+            if level != AsRules {
+                arbiter.levels.write().insert(thread.clone(), level);
+            }
+            for (runtime_id, tool, input, expected) in &asked {
+                let request = ArbiterRequest {
+                    runtime_id,
+                    ..ask(&thread, tool, input)
+                };
+                let said = answered(&arbiter, request).await;
+                assert_eq!(
+                    said, expected[at],
+                    "{runtime_id} {tool} {input} under {level:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn one_threads_role_holds_no_other_thread() {
+        let (arbiter, _dir) = arbiter();
+        let held = ThreadId::new();
+        arbiter
+            .levels
+            .write()
+            .insert(held, tervin_core::PermissionLevel::Plan);
+        let input = serde_json::json!({"command": "mkdir a"});
+        let other = ThreadId::new();
+        assert_eq!(
+            answered(&arbiter, ask(&other, "execute", &input)).await,
+            "ran"
+        );
+    }
+
+    #[test]
+    fn every_answer_to_an_agent_comes_from_the_one_place_that_holds_a_role_to_its_level() {
+        // A second arbiter, a second way out of the engine, or an agent's action judged
+        // anywhere else would each be an action its Role's level never saw (#100).
+        fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let shipped = text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+                    out.push((path.display().to_string(), shipped.to_string()));
+                }
+            }
+        }
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut all = Vec::new();
+        for krate in std::fs::read_dir(crates).unwrap() {
+            let src = krate.unwrap().path().join("src");
+            if src.is_dir() {
+                sources(&src, &mut all);
+            }
+        }
+        let naming = |what: &str| -> Vec<&str> {
+            all.iter()
+                .filter(|(_, text)| {
+                    text.lines()
+                        .any(|l| !l.trim_start().starts_with("//") && l.contains(what))
+                })
+                .map(|(path, _)| path.rsplit("/crates/").next().unwrap())
+                .collect()
+        };
+        assert_eq!(
+            naming("PermissionArbiter for "),
+            ["tervin-app/src/state.rs"]
+        );
+        assert_eq!(naming("ActionContext::agent("), ["tervin-app/src/state.rs"]);
+        assert_eq!(naming("Decision::Allow {"), ["rules-engine/src/policy.rs"]);
+
+        let policy = &all
+            .iter()
+            .find(|(path, _)| path.ends_with("rules-engine/src/policy.rs"))
+            .unwrap()
+            .1;
+        // The engine answers from one body, and that body applies the level before it allows.
+        let body = policy.find("    fn decide(").expect("the one body");
+        let level = policy
+            .find("ctx.terms.level")
+            .expect("the level is applied");
+        let allows = policy.find("return Decision::Allow {").expect("an allow");
+        assert!(
+            body < level && level < allows,
+            "something is allowed before the level"
+        );
     }
 
     /// A project on disk with a `.tervin/` in it, and a database beside it.

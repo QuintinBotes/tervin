@@ -30,6 +30,7 @@ import { deckGroup, inFlight, threadStatus, turnInFlight, type DeckGroup } from 
 // that this copy switches to it in 2c's retirement task, which is where that happened.
 import { deadlineFor } from "../../lib/deadline";
 import { placementNote } from "../../lib/placement";
+import { roleLabel } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
 import { formatElapsed } from "../../lib/time";
 import { abbreviatePath, describeOutcome } from "./useComposer";
@@ -516,7 +517,7 @@ export function useThreads() {
         // The host's record of the Role a board launch used (spec 005); null draws nothing.
         // that had a `LaunchRole` in hand; every other way of starting a Thread leaves it
         // null, and null draws a neutral glyph and no word.
-        role: { icon: thread.role?.glyph ?? null, name: thread.role?.name ?? null },
+        role: { icon: thread.role?.glyph ?? null, name: thread.role ? roleLabel(thread.role) : null },
         stateColour: STATE_COLOUR[group],
         who: profile?.name ?? thread.runtimeId,
         where: cwd

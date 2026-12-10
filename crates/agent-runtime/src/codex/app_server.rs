@@ -32,7 +32,9 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tervin_core::events::{DecisionAuthority, Severity};
-use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, EventPayload, TervinEvent, Tier};
+use tervin_core::{
+    AgentIdentity, Capabilities, CapabilityLevel, EventPayload, PermissionLevel, TervinEvent, Tier,
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
@@ -156,6 +158,7 @@ struct Shared {
     /// The sandbox in force: the one the thread started in, until a turn carrying
     /// another has started.
     sandbox: Mutex<SandboxMode>,
+    permission_level: PermissionLevel,
     /// A sandbox asked for mid-session, which the next `turn/start` carries.
     pending_mode: Mutex<Option<SandboxMode>>,
     /// The one a `turn/start` now in flight carries; in force once that turn starts.
@@ -454,7 +457,13 @@ pub async fn open(
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     resume: Option<&str>,
 ) -> Result<Opened> {
-    let sandbox = SandboxMode::from_mode(config.permission_mode.as_deref())?;
+    let chosen = SandboxMode::from_mode(config.permission_mode.as_deref())?;
+    // Inside `workspace-write` Codex edits files without asking, so a Role that asks or only
+    // plans is launched where a change has to be asked for, and stays there.
+    let sandbox = match config.permission_level {
+        PermissionLevel::AsRules => chosen,
+        PermissionLevel::Ask | PermissionLevel::Plan => SandboxMode::ReadOnly,
+    };
 
     let mut command = tokio::process::Command::new(program);
     crate::runtime::apply_env(&mut command, &config.env);
@@ -494,6 +503,7 @@ pub async fn open(
         tervin_thread: config.thread_id.clone(),
         cwd: config.cwd.clone(),
         sandbox: Mutex::new(sandbox),
+        permission_level: config.permission_level,
         pending_mode: Mutex::new(None),
         applying_mode: Mutex::new(None),
         events: events_tx,
@@ -1554,6 +1564,15 @@ impl AgentSession for AppServerSession {
             });
         }
         let mode = SandboxMode::from_mode(Some(mode))?;
+        if mode != SandboxMode::ReadOnly && self.shared.permission_level != PermissionLevel::AsRules
+        {
+            return Err(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "a wider sandbox on this Thread: its Role asks or only plans, which \
+                          was fixed when it was launched"
+                    .into(),
+            });
+        }
         let in_force = *self.shared.sandbox.lock();
         *self.shared.pending_mode.lock() = Some(mode).filter(|m| *m != in_force);
         Ok(())

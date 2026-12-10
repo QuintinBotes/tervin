@@ -76,6 +76,7 @@ import { isOnAltScreen, publishAltScreen, subscribeAltScreen } from "../lib/alts
 import { nextMarkLine } from "../lib/blocknav";
 import { writeClipboard } from "../lib/clipboard";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
+import { roleLabel } from "../lib/rolelevel";
 import { programStatusLabel, t } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
@@ -4770,7 +4771,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const role = useWorkspace.getState().threads[threadId]?.role ?? null;
       if (role === null) return null;
       // The record's own glyph, never one read off the id; none draws the word alone.
-      return { icon: role.glyph, label: role.name };
+      return { icon: role.glyph, label: roleLabel(role) };
     }
 
     /**

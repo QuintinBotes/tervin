@@ -122,8 +122,8 @@ The editor moves to Settings, Advanced, in 048 T091. The four defects are claims
 
 ## Phase 9: Owner questions and the slots another spec owns
 
-- [ ] T027 [BLOCKED: owner] A per-Role permission posture (`plan`, `auto`, `ask`, D:477-481)? Default: none; the mode word is `default_mode` and no posture column is added. If yes, it is a Rules-engine change with its own plan and review (spec 006's territory), not a task here.
-  - BLOCKED: owner (spec Decision 3).
+- [x] T027 A per-Role permission posture (`plan`, `auto`, `ask`, D:477-481)? Default: none; the mode word is `default_mode` and no posture column is added. If yes, it is a Rules-engine change with its own plan and review (spec 006's territory), not a task here.
+  - **Done.** The owner, 2026-12-09: "build a permission level per Role; stricter than the rules only, never looser." `roles.permission` is `as_rules`, `ask` or `plan`; `RulesEngine::decide` applies it after the rules, the launch fixes it on the Thread, and the Thread says it.
 - [ ] T028 [US4] [UI: after 048 phase 6] Runs row: a row in History's Runs tab reads `run_<id>  <Role name>` from `SealedRun.role_name` (T011) and `run_<id>` alone where none was recorded. Test in `ui/src/surfaces/runs/runs.dom.test.tsx`: `a_run_row_names_the_role_it_was_launched_under`. This replaces the spec's "grouped by Thread (spec 016 E10)", which 048 does not draw.
   - DEFERRED: part C was NO-GO at the review cap on the same finding (`reviews/ipc-round3.md`, R2); plan.md D2. Unblocked by issue #254, then a re-plan from round 3. The row would read `role` from the sealed intent, which part C records.
 - [ ] T029 [BLOCKED: spec 010] Graph node fill and inspector row in the Role's colour (D:1083, D:1154, D:1052). The dock is 048 T098's and the node is spec 010's; this spec only supplies `Thread.role`.

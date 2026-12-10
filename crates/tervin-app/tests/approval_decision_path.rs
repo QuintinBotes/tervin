@@ -122,6 +122,7 @@ impl Workspace {
             self.cwd.clone(),
             tervin_core::ThreadId::from_external("thr_observed"),
             false,
+            rules_engine::Terms::default(),
         );
         match self
             .state
@@ -541,6 +542,7 @@ mod approval_decision_path {
             ws.cwd.clone(),
             tervin_core::ThreadId::from_external("thr_edit"),
             true,
+            rules_engine::Terms::default(),
         );
         let request = match ws
             .state

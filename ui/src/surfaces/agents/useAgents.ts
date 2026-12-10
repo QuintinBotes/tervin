@@ -35,6 +35,7 @@ import {
 import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
 import { placementNote } from "../../lib/placement";
+import { levelWord, roleLabel } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
 import { formatDuration, formatElapsed, formatWaited } from "../../lib/time";
 import type { EmptyRoute } from "../../design/tervin/Empty";
@@ -613,8 +614,12 @@ export function useAgents() {
         titleWhy: [view.title, cwd, placement?.claim].filter(Boolean).join("\n"),
         // The host's record of the board launch's Role (spec 005). The profile stays in
         // `agent`: it names a configuration, and a runtime id a program, not a job.
-        roleWord: view.role?.name ?? t("agents.role.none"),
-        roleWhy: view.role ? t("agents.role.why") : t("agents.role.none.why"),
+        roleWord: view.role ? roleLabel(view.role) : t("agents.role.none"),
+        roleWhy: !view.role
+          ? t("agents.role.none.why")
+          : levelWord(view.role.permission)
+            ? t("agents.role.level.why")
+            : t("agents.role.why"),
         spec: t("agents.spec.none"),
         specWhy: t("agents.spec.none.why"),
         pill: {

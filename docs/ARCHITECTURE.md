@@ -832,6 +832,12 @@ gate (`tmux`, `nc`, `tervin ctl send-text`, the daemon's socket). What is not re
 and the shell as it stood before the line among them, is written down in `SECURITY.md`; the floor at
 `c1a352a` still holds every line.
 
+`rules-engine/src/reads.rs` answers one narrower question, for a Role's permission level: whether a
+command line only reads. It is a list of commands and nothing else, so a line it does not recognise
+is a change. `RulesEngine::decide` applies the level after the deny rules and before anything that
+allows, and an agent's `ActionContext` cannot be built without one, so the level can only make an
+answer stricter.
+
 `rules-engine/src/repository.rs` is the one place the crate reads the disk. For `git checkout
 <name>`, the one line no table can settle, it answers whether `name` is a local branch with no path of
 that name, by reading git's ref files the way git's files backend does: no process, since running git

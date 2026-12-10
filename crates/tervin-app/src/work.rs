@@ -298,7 +298,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
-use tervin_core::{ThreadId, Timestamp, ToolKind, Verdict};
+use tervin_core::{PermissionLevel, ThreadId, Timestamp, ToolKind, Verdict};
 use tervin_work::{
     Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
     MoveActor, NewCard, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion, SpecStatus,
@@ -765,6 +765,9 @@ pub struct RoleDraft {
     /// than as a payload that did not parse. Stored and shown, and not enforced: the check
     /// that would hold them was deferred (spec 012, plan.md D17).
     pub tools: Vec<String>,
+    /// How much stricter than the rules this Role's Threads are held. Required, so a caller
+    /// that forgot it is refused rather than loosening the Role.
+    pub permission: PermissionLevel,
 }
 
 /// One Task a plan proposed.
@@ -3676,6 +3679,7 @@ pub fn save_role(
         handoff_rules: draft.handoff_rules.clone(),
         subagent_policy: draft.subagent_policy.clone(),
         tools,
+        permission: draft.permission,
         created_at: existing.as_ref().map_or(now, |role| role.created_at),
         updated_at: now,
     };
@@ -4257,6 +4261,7 @@ pub struct LaunchRole {
     /// `None` for a Role written before glyphs were kept: the picker draws its name alone.
     pub glyph: Option<RoleGlyph>,
     pub default_mode: ExecutionMode,
+    pub permission: PermissionLevel,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct IsolationOption {
@@ -4392,6 +4397,9 @@ pub struct LaunchPreview {
     pub isolation_options: Vec<IsolationOption>,
     pub prompt: String,
     pub launch_unmet: Option<String>,
+    /// What the Role's permission level does not cover on this runtime, in the adapter's own
+    /// words. `None` where the Role is held as the rules say, or the level covers everything.
+    pub permission_note: Option<String>,
     pub approval_note: String,
     /// The pattern this launch runs under, as the coordinator reads the launched Role's
     /// rules (spec 012, IPC B2). A sentence to draw; nothing is chosen from it.
@@ -4698,6 +4706,7 @@ pub fn preview_launch(
             colour: role.colour,
             glyph: role.glyph,
             default_mode: role.default_mode,
+            permission: role.permission,
         })
         .collect();
     let thread_id = ThreadId::new();
@@ -4721,6 +4730,11 @@ pub fn preview_launch(
         }
         _ => false,
     };
+    let strict = launched.is_some_and(|role| role.permission != PermissionLevel::AsRules);
+    let permission_note = options
+        .get(&profile.runtime_id)
+        .filter(|_| strict)
+        .and_then(|o| o.permission_level.note().map(str::to_string));
     let mut unmet = None;
     if task.archived_at.is_some() {
         unmet = Some("Restore this archived Task before launching.".into());
@@ -4743,6 +4757,15 @@ pub fn preview_launch(
         .and_then(|plan| container_env_refusal(&profile).or_else(|| plan.as_ref().err().cloned()))
     {
         unmet = Some(why);
+    } else if strict
+        && isolation != Isolation::Worktree
+        && profile.runtime_id == agent_runtime::claude::RUNTIME_ID
+    {
+        unmet = Some(
+            "This Role asks or only plans, and Tervin has no gate on Claude Code inside a \
+             container to hold it there. Launch it in a worktree, or choose another Role."
+                .into(),
+        );
     } else if !options.contains_key(&profile.runtime_id) {
         unmet = Some(
             "This profile has no structured adapter. Run it in a managed pane instead.".into(),
@@ -4871,7 +4894,7 @@ pub fn preview_launch(
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
         pattern,
-        prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
+        prompt, launch_unmet:unmet, permission_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
@@ -5183,6 +5206,11 @@ pub fn attempt_launch<T>(
         config.model = view.model.clone();
         config.effort = view.effort.clone();
         config.permission_mode = prepared.profile.permission_mode.clone();
+        config.permission_level = prepared
+            .role
+            .as_ref()
+            .map(|role| role.permission)
+            .unwrap_or_default();
         config.env = prepared.env.clone();
         config.binary = view
             .profiles
@@ -5276,6 +5304,7 @@ pub fn attempt_launch<T>(
                 name: role.name.clone(),
                 glyph: role.glyph,
                 colour: role.colour.clone(),
+                permission: role.permission,
             });
             Ok(LaunchAttempt {task, role, worktree, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
         }
@@ -5689,6 +5718,8 @@ pub async fn task_launch(
             &current,
             &docker,
             |config| {
+                // Before the agent exists, so there is no action it can ask about unheld.
+                host.hold_to_level(&config.thread_id, config.permission_level);
                 bridge
                     .block_on(runtime.launch(config))
                     .map_err(launch_error)

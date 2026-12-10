@@ -845,6 +845,8 @@ export const STRINGS = {
 
   "agents.role.none": "no role",
   "agents.role.why": "The Role the Task that launched this Thread was given, as it was at launch.",
+  "agents.role.level.why":
+    "The Role this Thread was launched under, and its permission level, which was fixed at launch. The level is stricter than your rules, never looser, and covers the actions this agent asks Tervin about.",
   "agents.role.none.why":
     "This Thread was not launched from a Task with a Role, so none is named. A profile names a configuration and a runtime id a program, and neither is a Role.",
   "agents.spec.none": "no spec",
@@ -2059,6 +2061,8 @@ export const STRINGS = {
   "settings.label.boardRules": "Board rules",
   "settings.boardRules.hint":
     "At most 10 moves per rule after one change. A rule that trips it turns itself off and says so here.",
+  "roles.level.ask": "asks before changes",
+  "roles.level.plan": "plan only",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":

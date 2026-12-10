@@ -181,6 +181,19 @@ describe("the Role a row names (spec 005, US4)", () => {
     expect(role.querySelector('[data-role="tester"]')).toBeTruthy();
   });
 
+  it("a_thread_launched_plan_only_says_so_and_what_that_covers", () => {
+    useWorkspace.setState({
+      threads: {
+        thr_deck: thread({
+          role: { id: "r", name: "Reviewer", glyph: null, colour: "#4ADE80", permission: "plan" },
+        }),
+      },
+    });
+    const role = render(<AgentsSurface />).getByTestId("agents-role");
+    expect(role.textContent).toBe("Reviewer · plan only");
+    expect(role.title).toContain("asks Tervin about");
+  });
+
   it("a_thread_without_one_draws_no_tile_and_the_words_no_role", () => {
     useWorkspace.setState({ threads: { thr_deck: thread() } });
     const view = render(<AgentsSurface />);

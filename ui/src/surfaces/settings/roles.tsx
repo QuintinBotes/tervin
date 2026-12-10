@@ -40,6 +40,7 @@
 import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError } from "../../lib/store";
+import { levelWord } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
 import { CircleAlert } from "lucide-react";
 import { Empty } from "@/design/tervin/Empty";
@@ -47,6 +48,7 @@ import { RoleTile } from "@/design/tervin/roles";
 import { ChoiceRow, Group, NAME_COLUMN, SettingsButton, SwitchRow, TextField } from "./controls";
 import {
   EMPTY_ROLE_FORM,
+  ROLE_LEVELS,
   ROLE_READ_HELD,
   ROLE_SUBAGENT_NOTE,
   ROLE_TOOL_KINDS,
@@ -259,7 +261,7 @@ export function RolesSection() {
                     {view.role.name}
                   </span>
                   <span className="min-h-0 min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
-                    {roleHeldLine(view.usage)}
+                    {[levelWord(view.role.permission), roleHeldLine(view.usage)].filter(Boolean).join(" · ")}
                   </span>
                   <SettingsButton
                     variant="ghost"
@@ -445,6 +447,17 @@ export function RolesSection() {
                 value={form.defaultMode}
                 onChange={(defaultMode) => setForm({ ...form, defaultMode })}
                 why="What this Role suggests. A launch uses the Task's own mode, and supervised multi-agent has a plan gate in front of it."
+              />
+            </div>
+
+            <div className="flex flex-col gap-1" data-testid="role-level">
+              <span className="text-xs font-medium text-muted-foreground">Permission level</span>
+              <ChoiceRow
+                label="Permission level"
+                options={ROLE_LEVELS}
+                value={form.permission}
+                onChange={(permission) => setForm({ ...form, permission })}
+                why={`${ROLE_LEVELS.find((level) => level.id === form.permission)?.why} Fixed for a Thread when it is launched.`}
               />
             </div>
 

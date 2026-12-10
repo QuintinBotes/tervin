@@ -69,6 +69,6 @@ pub use store::{Filed, Filing, NewCard, RoleUsage, Store, TaskEdit, TaskFilter, 
 // vocabulary, and a second `SpecStatus` defined here would be the drift the one-list
 // rule exists to prevent.
 pub use tervin_core::{
-    ExecutionMode, GateKind, Isolation, RoleGlyph, RoleId, SpecId, SpecStatus, TaskId, ToolKind,
-    Verdict,
+    ExecutionMode, GateKind, Isolation, PermissionLevel, RoleGlyph, RoleId, SpecId, SpecStatus,
+    TaskId, ToolKind, Verdict,
 };

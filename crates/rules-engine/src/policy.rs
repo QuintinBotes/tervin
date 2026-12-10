@@ -36,7 +36,7 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use tervin_core::{RequestId, RiskAssessment, ThreadId, Timestamp};
+use tervin_core::{PermissionLevel, RequestId, RiskAssessment, ThreadId, Timestamp};
 
 /// How far an approval extends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,6 +276,18 @@ pub struct ActionContext {
     /// not know simply does not call it.
     #[serde(default, skip_serializing_if = "is_nowhere")]
     pub ground: crate::blast::Ground,
+    /// What the Thread's Role holds it to, beyond the rules.
+    #[serde(default)]
+    pub terms: Terms,
+}
+
+/// What an action is held to after the rules, which can only make the answer stricter (#100).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Terms {
+    pub level: PermissionLevel,
+    /// Whether the caller knows this action only reads. A command line is read here instead,
+    /// and anything nobody vouched for counts as a change.
+    pub reads: bool,
 }
 
 /// Whether a ground says nothing at all, so it can be left out of a serialised context.
@@ -292,14 +304,18 @@ impl ActionContext {
             actor: "user".to_string(),
             enforceable: true,
             ground: crate::blast::Ground::default(),
+            terms: Terms::default(),
         }
     }
 
+    /// The one actor a Role holds, so its terms are asked for here rather than added after: a
+    /// caller that has none to give does not compile.
     pub fn agent(
         runtime_id: impl Into<String>,
         cwd: impl Into<String>,
         thread_id: ThreadId,
         enforceable: bool,
+        terms: Terms,
     ) -> Self {
         Self {
             cwd: cwd.into(),
@@ -308,6 +324,7 @@ impl ActionContext {
             actor: runtime_id.into(),
             enforceable,
             ground: crate::blast::Ground::default(),
+            terms,
         }
     }
 
@@ -342,6 +359,7 @@ impl ActionContext {
             },
             enforceable: true,
             ground: crate::blast::Ground::default(),
+            terms: Terms::default(),
         }
     }
 
@@ -395,6 +413,7 @@ impl ActionContext {
             },
             enforceable: true,
             ground: crate::blast::Ground::default(),
+            terms: Terms::default(),
         }
     }
 }
@@ -671,6 +690,24 @@ impl RulesEngine {
             };
         }
 
+        // The Role's level, after every rule that refuses and before anything that allows, so
+        // it can only make the answer stricter.
+        let changes = ctx.terms.level != PermissionLevel::AsRules
+            && !(ctx.terms.reads
+                || kind == ActionKind::Command && crate::reads::only_reads(action));
+        // Fetching a page changes nothing here, so a plan-only Thread may ask a person.
+        if changes && ctx.terms.level == PermissionLevel::Plan && kind != ActionKind::NetworkRequest
+        {
+            return Decision::Deny {
+                reason: "This Thread's Role is plan only, and Tervin could not tell that this \
+                         only reads."
+                    .to_string(),
+                matched_rule: None,
+            };
+        }
+        // One answer each time: a standing yes would be the level switched off.
+        let human_once = human_once || changes;
+
         // 2. A rule that always asks overrides both grants and classification.
         let forced_prompt = rules
             .iter()
@@ -743,6 +780,9 @@ impl RulesEngine {
 
         let reason = match &forced_prompt {
             Some(rule) => rule.reason.clone(),
+            None if changes && !risk.requires_confirmation() => {
+                "This Thread's Role asks before anything that is not a read.".to_string()
+            }
             None => risk
                 .reasons
                 .first()
@@ -1204,7 +1244,13 @@ mod tests {
         // request is still there for an answer it does take.
         let e = engine();
         let thread = ThreadId::new();
-        let agent = ActionContext::agent("gemini-acp", "/Users/dev/proj", thread, true);
+        let agent = ActionContext::agent(
+            "gemini-acp",
+            "/Users/dev/proj",
+            thread,
+            true,
+            Terms::default(),
+        );
         let request = require(e.evaluate("rm -rf build", ActionKind::Command, &agent));
         assert!(!request.once_only);
 
@@ -1373,7 +1419,7 @@ mod tests {
 
     /// `runtime` in a fresh Thread, standing in `cwd`, in a window that names `project`.
     fn agent_in(runtime: &str, cwd: &str, project: &str) -> ActionContext {
-        ActionContext::agent(runtime, cwd, ThreadId::new(), true).standing_in(
+        ActionContext::agent(runtime, cwd, ThreadId::new(), true, Terms::default()).standing_in(
             None,
             Some(project.to_string()),
             None,
@@ -1578,11 +1624,8 @@ mod tests {
         let (root, worktree) = (dir(x.path()), dir(&x.path().join("wt")));
         let thread = ThreadId::new();
         let standing_in = |cwd: &str| {
-            ActionContext::agent("claude-code", cwd, thread.clone(), true).standing_in(
-                Some(worktree.clone()),
-                Some(root.clone()),
-                None,
-            )
+            ActionContext::agent("claude-code", cwd, thread.clone(), true, Terms::default())
+                .standing_in(Some(worktree.clone()), Some(root.clone()), None)
         };
         let e = engine();
         approve_for_the_workspace(&e, "rm -rf build", &standing_in(&worktree));
@@ -1601,8 +1644,14 @@ mod tests {
         let e = engine();
         let thread_a = ThreadId::new();
         let thread_b = ThreadId::new();
-        let ctx_a = ActionContext::agent("claude-code", "/p", thread_a.clone(), true);
-        let ctx_b = ActionContext::agent("claude-code", "/p", thread_b, true);
+        let ctx_a = ActionContext::agent(
+            "claude-code",
+            "/p",
+            thread_a.clone(),
+            true,
+            Terms::default(),
+        );
+        let ctx_b = ActionContext::agent("claude-code", "/p", thread_b, true, Terms::default());
 
         let req = require(e.evaluate("rm -rf dist", ActionKind::Command, &ctx_a));
         e.resolve(
@@ -2110,10 +2159,174 @@ mod tests {
     fn unenforceable_requests_are_marked_as_such() {
         // For a runtime Tervin cannot pre-empt, the prompt must not imply a gate.
         let e = engine();
-        let ctx = ActionContext::agent("some-agent", "/p", ThreadId::new(), false);
+        let ctx =
+            ActionContext::agent("some-agent", "/p", ThreadId::new(), false, Terms::default());
         let req = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx));
         assert!(!req.interceptable);
         assert!(!req.risk.enforceable);
+    }
+
+    /// Every way into the engine, over what an agent can ask for, so a level that missed one
+    /// would show here.
+    fn decisions(e: &RulesEngine, level: PermissionLevel) -> Vec<(String, bool, Decision)> {
+        use crate::classify::Subject;
+        let at = |reads| {
+            let terms = Terms { level, reads };
+            ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms)
+        };
+        let policy = tervin_core::Answering::Policy;
+        let file = |access| Subject::File {
+            kind: "file",
+            access,
+            path: Some("/p/a"),
+        };
+        let mut out = Vec::new();
+        for (line, reads) in [
+            ("ls -la", true),
+            ("cat a | head -3", true),
+            ("cargo test", false),
+            ("rm -rf build", false),
+            ("mkfs.ext4 /dev/disk2", false),
+        ] {
+            out.push((
+                line,
+                reads,
+                e.evaluate(line, ActionKind::Command, &at(false)),
+            ));
+            let with = e.evaluate_with(line, ActionKind::Command, &at(false), policy);
+            out.push((line, reads, with));
+        }
+        for kind in [
+            ActionKind::FileWrite,
+            ActionKind::FileDelete,
+            ActionKind::ToolCall,
+        ] {
+            out.push(("Edit a", false, e.evaluate("Edit a", kind, &at(false))));
+        }
+        out.push((
+            "Read a",
+            true,
+            e.evaluate("Read a", ActionKind::ToolCall, &at(true)),
+        ));
+        let subject = |access, kind, reads| {
+            e.evaluate_subject("file a", kind, &file(access), &at(reads), policy)
+        };
+        out.push((
+            "file a",
+            true,
+            subject(Some("read"), ActionKind::ToolCall, true),
+        ));
+        out.push((
+            "file a",
+            false,
+            subject(Some("write"), ActionKind::FileWrite, false),
+        ));
+        out.into_iter()
+            .map(|(a, r, d)| (a.to_string(), r, d))
+            .collect()
+    }
+
+    fn strictness(decision: &Decision) -> u8 {
+        match decision {
+            Decision::Allow { .. } => 0,
+            Decision::RequireApproval { .. } => 1,
+            Decision::Deny { .. } => 2,
+        }
+    }
+
+    /// The default rules, and a yes for the one line a person would most want to give once.
+    fn engine_with_a_lasting_yes() -> RulesEngine {
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "Tests",
+            Pattern::Exact {
+                command: "cargo test".into(),
+            },
+            Effect::Allow,
+        ));
+        e
+    }
+
+    #[test]
+    fn a_permission_level_is_never_looser_than_the_rules_at_any_way_into_the_engine() {
+        let e = engine_with_a_lasting_yes();
+        let rules = decisions(&e, PermissionLevel::AsRules);
+        for level in [PermissionLevel::Ask, PermissionLevel::Plan] {
+            for ((action, _, by_rules), (_, _, held)) in rules.iter().zip(decisions(&e, level)) {
+                assert!(
+                    strictness(&held) >= strictness(by_rules),
+                    "{action} went from {by_rules:?} to {held:?} under {level:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_role_that_asks_asks_a_person_once_for_everything_that_is_not_a_read() {
+        for (action, reads, decision) in
+            decisions(&engine_with_a_lasting_yes(), PermissionLevel::Ask)
+        {
+            match decision {
+                Decision::Allow { .. } => assert!(reads, "{action} ran with nobody asked"),
+                Decision::RequireApproval { request } => {
+                    assert!(
+                        request.once_only || reads,
+                        "{action} can be given a lasting yes"
+                    )
+                }
+                Decision::Deny { .. } => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_plan_only_role_denies_every_change_and_still_reads() {
+        for (action, reads, decision) in
+            decisions(&engine_with_a_lasting_yes(), PermissionLevel::Plan)
+        {
+            assert_eq!(
+                matches!(decision, Decision::Deny { .. }),
+                !reads,
+                "{action} was answered {decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_plan_only_role_asks_a_person_before_it_fetches_anything() {
+        let terms = Terms {
+            level: PermissionLevel::Plan,
+            reads: false,
+        };
+        let ctx = ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms);
+        let asked = engine().evaluate("WebFetch https://a.b", ActionKind::NetworkRequest, &ctx);
+        assert!(require(asked).once_only);
+    }
+
+    #[test]
+    fn a_deny_rule_still_says_why_under_a_level() {
+        let e = engine();
+        e.add_rule(PolicyRule {
+            reason: "not here".into(),
+            ..PolicyRule::new(
+                "No",
+                Pattern::Program {
+                    program: "rm".into(),
+                },
+                Effect::Deny,
+            )
+        });
+        for level in [PermissionLevel::Ask, PermissionLevel::Plan] {
+            let terms = Terms {
+                level,
+                reads: false,
+            };
+            let ctx = ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms);
+            match e.evaluate("rm a", ActionKind::Command, &ctx) {
+                Decision::Deny { reason, .. } => assert_eq!(reason, "not here"),
+                other => panic!("{other:?}"),
+            }
+        }
     }
 
     #[test]
@@ -2193,7 +2406,8 @@ mod tests {
             .iter()
             .any(|s| matches!(s, ApprovalScope::Task { .. })));
 
-        let agent_ctx = ActionContext::agent("claude-code", "/p", ThreadId::new(), true);
+        let agent_ctx =
+            ActionContext::agent("claude-code", "/p", ThreadId::new(), true, Terms::default());
         let agent_req = require(e.evaluate("sudo ls", ActionKind::Command, &agent_ctx));
         assert!(agent_req
             .available_scopes

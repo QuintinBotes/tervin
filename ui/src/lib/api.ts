@@ -5184,7 +5184,15 @@ export interface ThreadRole {
   name: string;
   glyph: RoleGlyph | null;
   colour: string;
+  /** Absent on a Thread stored before levels, which ran as the rules say. */
+  permission?: PermissionLevel;
 }
+
+/**
+ * What a Thread launched under a Role may do beyond what the rules decide, and only ever
+ * stricter: `ask` puts everything that is not a read to a person, `plan` denies every change.
+ */
+export type PermissionLevel = "as_rules" | "ask" | "plan";
 
 /** A kind of action a Role's tools name: `tervin_core::ToolKind`'s six words. */
 export type ToolKind = "read" | "edit" | "shell" | "web" | "mcp" | "subagent";
@@ -5230,6 +5238,8 @@ export interface Role {
    * these says they are not enforced yet, and none implies a gate.
    */
   tools: ToolKind[];
+  /** Enforced by the host: a launch fixes it on the Thread. */
+  permission: PermissionLevel;
   created_at: string;
   updated_at: string;
 }
@@ -5281,6 +5291,7 @@ export interface RoleDraft {
   subagentPolicy: string;
   /** The Role's tool kinds, `read` among them. Stored and not enforced yet (`Role.tools`). */
   tools: ToolKind[];
+  permission: PermissionLevel;
 }
 
 /**
@@ -5791,6 +5802,7 @@ export interface LaunchRole {
   /** Null for a Role written before glyphs were kept: the picker draws its name alone. */
   glyph: RoleGlyph | null;
   default_mode: ExecutionMode;
+  permission: PermissionLevel;
 }
 
 /** All observations and all unavailable-option wording come from the host. */
@@ -5838,6 +5850,8 @@ export interface LaunchPreview {
   isolation_options: { value: Isolation; label: string; unmet: string | null }[];
   prompt: string;
   launch_unmet: string | null;
+  /** What a strict Role's level does not cover on this runtime, in the adapter's words. */
+  permission_note: string | null;
   approval_note: string;
   /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
   pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };

@@ -385,6 +385,10 @@ pub struct LaunchConfig {
     /// reaper removes after the docker client is reaped (spec 008, A1 as decided).
     #[serde(default)]
     pub container: Option<crate::isolation::ContainerIdentity>,
+    /// The level of the Role this Thread is launched with. The arbiter holds it; an adapter
+    /// reads it to refuse a launch that has no arbiter in front of it (#100).
+    #[serde(default)]
+    pub permission_level: tervin_core::PermissionLevel,
 }
 
 /// Apply a launch environment to a command, honouring removals.
@@ -421,6 +425,7 @@ impl LaunchConfig {
             env: Vec::new(),
             isolation: tervin_core::Isolation::Worktree,
             container: None,
+            permission_level: tervin_core::PermissionLevel::AsRules,
         }
     }
 
@@ -835,6 +840,16 @@ pub struct LaunchOptions {
     /// profile configuration cannot grant it.
     #[serde(default = "unobserved_termination")]
     pub observed_termination: tervin_core::CapabilityLevel,
+    /// How much of what this runtime does a Role's permission level covers.
+    #[serde(default = "level_covers_what_it_asks")]
+    pub permission_level: tervin_core::CapabilityLevel,
+}
+
+fn level_covers_what_it_asks() -> tervin_core::CapabilityLevel {
+    tervin_core::CapabilityLevel::partial(
+        "This runtime decides for itself what to ask Tervin about, so the Role's permission \
+         level covers only those actions. Anything it does without asking is not held.",
+    )
 }
 
 fn unobserved_termination() -> tervin_core::CapabilityLevel {
@@ -851,6 +866,7 @@ impl Default for LaunchOptions {
             efforts: Vec::new(),
             modes: Vec::new(),
             observed_termination: unobserved_termination(),
+            permission_level: level_covers_what_it_asks(),
         }
     }
 }
@@ -975,6 +991,17 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
         reason = reason.chars().take(MAX_REASON).collect::<String>() + "…";
     }
     (!reason.is_empty()).then_some(reason)
+}
+
+/// A strict Role is never launched where nothing would hold the Thread to it.
+pub(crate) fn no_gate_for_the_role(runtime: &str, why: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: runtime.into(),
+        feature: format!(
+            "a Role that asks or only plans here: {why} Choose a Role held as the rules say, \
+             or launch it another way."
+        ),
+    }
 }
 
 fn no_questions(what: &str) -> RuntimeError {

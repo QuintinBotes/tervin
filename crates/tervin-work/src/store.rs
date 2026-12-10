@@ -53,7 +53,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 /// What one numbered step does.
 ///
@@ -237,7 +237,28 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     "#,
         ),
     ),
+    (6, Upgrade::Shaped(add_role_permission)),
 ];
+
+/// Give every Role its permission level (#100), which is what the rules say until somebody
+/// chooses a stricter one, so no Thread is held differently by the upgrade.
+///
+/// `tools` is added beside it because a file stamped 5 may have been created without it, and
+/// this is the first step such a file runs; `board_rules` arrives with the batch that follows.
+fn add_role_permission(conn: &Connection) -> Result<()> {
+    add_column_if_missing(
+        conn,
+        "roles",
+        "tools",
+        &format!("TEXT NOT NULL DEFAULT '{ROLE_TOOLS_DEFAULT}'"),
+    )?;
+    add_column_if_missing(
+        conn,
+        "roles",
+        "permission",
+        "TEXT NOT NULL DEFAULT 'as_rules'",
+    )
+}
 
 /// Bring either version-3 shape to version 4.
 ///
@@ -962,9 +983,10 @@ impl Store {
                 handoff_rules   TEXT NOT NULL,
                 subagent_policy TEXT NOT NULL,
                 -- Spec 012's tool kinds, a JSON array of `ROLE_TOOLS_DEFAULT`'s words.
-                -- Stored and not enforced (plan.md D17). In the batch with no step yet,
-                -- for `board_rules`' reason below; `save_role` carries the shortcut.
+                -- Stored and not enforced (plan.md D17).
                 tools           TEXT NOT NULL DEFAULT '["read","edit","shell","web","mcp","subagent"]',
+                -- `PermissionLevel`'s word. Enforced: the launch fixes it on the Thread.
+                permission      TEXT NOT NULL DEFAULT 'as_rules',
                 created_at      TEXT NOT NULL,
                 updated_at      TEXT NOT NULL
             );
@@ -1016,11 +1038,6 @@ impl Store {
             -- `move_to`. 012's own table and not shared with spec 030's routines, which
             -- launch: nothing that launches reads this one (plan.md D7). The status
             -- words are checked in Rust, as `roles.glyph` is, with no CHECK.
-            --
-            -- In the batch with no step and no new number yet: the number is fixed when
-            -- the first of specs 012, 030 and 031 lands, and until then a file an
-            -- earlier build stamped 5 has no such table, which `holds_board_rules` reads
-            -- as a board with no rules.
             CREATE TABLE IF NOT EXISTS board_rules (
                 id           TEXT PRIMARY KEY,
                 project_root TEXT NOT NULL,
@@ -2255,20 +2272,11 @@ impl Store {
     pub fn save_role(&self, role: &Role) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        // shortcut: a file an earlier build stamped 5 has no `tools` while this branch keeps
-        // the stamp at 5, so its first save adds the column with the six as its default, the
-        // shape the tools step gives it; remove once that step is numbered and the stamp rises.
-        add_column_if_missing(
-            &tx,
-            "roles",
-            "tools",
-            &format!("TEXT NOT NULL DEFAULT '{ROLE_TOOLS_DEFAULT}'"),
-        )?;
         tx.execute(
             "INSERT INTO roles
                 (id, project_root, name, colour, glyph, default_mode, instructions,
-                 handoff_rules, subagent_policy, tools, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?10, ?11)
+                 handoff_rules, subagent_policy, tools, permission, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?13, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
                 project_root = excluded.project_root,
                 name = excluded.name,
@@ -2279,6 +2287,7 @@ impl Store {
                 handoff_rules = excluded.handoff_rules,
                 subagent_policy = excluded.subagent_policy,
                 tools = excluded.tools,
+                permission = excluded.permission,
                 updated_at = excluded.updated_at",
             params![
                 role.id.as_str(),
@@ -2293,6 +2302,7 @@ impl Store {
                 rfc3339(&role.created_at),
                 rfc3339(&role.updated_at),
                 serde_json::to_string(&role.tools)?,
+                wire(role.permission)?,
             ],
         )
         .map_err(|error| {
@@ -2443,14 +2453,6 @@ impl Store {
         // A rule row is written by this build's meaning of its words, as the cascade reads
         // it, so a later build's stamp refuses it under the write lock (plan.md A2, item 4).
         refuse_a_later_stamp(&tx)?;
-        if !holds_board_rules(&tx)? {
-            // shortcut: goes with `holds_board_rules` once the board_rules step is numbered.
-            return Err(WorkError::Invalid(
-                "This board file was made before board rules existed, and this build adds \
-                 their table only to a board file it creates, so nothing was saved."
-                    .into(),
-            ));
-        }
         let rule = match &draft.id {
             None => BoardRule {
                 id: mint_id("rule"),
@@ -3522,25 +3524,8 @@ fn refuse_a_later_stamp(conn: &Connection) -> Result<()> {
 /// schema step of its own (plan.md A1, item 2).
 const ROLE_TOOLS_DEFAULT: &str = r#"["read","edit","shell","web","mcp","subagent"]"#;
 
-/// Whether this file holds the `board_rules` table.
-///
-/// shortcut: a file an earlier build stamped 5 never runs the batch while this branch
-/// keeps the stamp at 5, so it has no table and therefore no rules; remove this once the
-/// step number is fixed and `SCHEMA_VERSION` rises, which creates the table on every
-/// such file.
-fn holds_board_rules(conn: &Connection) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'board_rules')",
-        [],
-        |row| row.get(0),
-    )?)
-}
-
 /// A project's rules, every one or only the enabled ones, in the order they act.
 fn rules_of(conn: &Connection, project_root: &str, enabled_only: bool) -> Result<Vec<BoardRule>> {
-    if !holds_board_rules(conn)? {
-        return Ok(Vec::new());
-    }
     let mut stmt = conn
         .prepare("SELECT * FROM board_rules WHERE project_root = ?1 AND (enabled = 1 OR ?2 = 0)")?;
     let rows = stmt.query_map(params![project_root, enabled_only], |row| {
@@ -3870,17 +3855,18 @@ fn role_from_row(row: &Row<'_>) -> Result<Role> {
         subagent_policy: row.get("subagent_policy")?,
         // A word outside the six is reported, as a glyph is: dropping it would narrow the
         // set and reading it as another kind would widen it (plan.md A1, item 2).
-        tools: match row.get::<_, String>("tools") {
-            Ok(json) => serde_json::from_str::<Vec<String>>(&json)?
-                .iter()
-                .map(|word| unwire("roles", "tools", &id, word))
-                .collect::<Result<_>>()?,
-            // shortcut: a file an earlier build stamped 5 has no `tools` while this branch
-            // keeps the stamp at 5, and such a Role holds all six, the column's default;
-            // remove with `save_role`'s once the tools step is numbered.
-            Err(rusqlite::Error::InvalidColumnName(_)) => ToolKind::ALL.into_iter().collect(),
-            Err(other) => return Err(other.into()),
-        },
+        tools: serde_json::from_str::<Vec<String>>(&row.get::<_, String>("tools")?)?
+            .iter()
+            .map(|word| unwire("roles", "tools", &id, word))
+            .collect::<Result<_>>()?,
+        // A level this build does not know is reported: reading it as any other could
+        // launch a Thread looser than somebody asked for.
+        permission: unwire(
+            "roles",
+            "permission",
+            &id,
+            &row.get::<_, String>("permission")?,
+        )?,
         created_at: parse_ts(
             "roles",
             "created_at",
@@ -4012,7 +3998,7 @@ fn gate_from_row(row: &Row<'_>) -> Result<GateRequest> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
-    use tervin_core::{ExecutionMode, Isolation};
+    use tervin_core::{ExecutionMode, Isolation, PermissionLevel};
 
     /// A real database in a real directory.
     ///
@@ -4078,6 +4064,7 @@ mod tests {
             handoff_rules: Vec::new(),
             subagent_policy: "none".to_string(),
             tools: ToolKind::ALL.into_iter().collect(),
+            permission: PermissionLevel::AsRules,
             created_at: now,
             updated_at: now,
         }
@@ -7022,7 +7009,11 @@ mod tests {
         let path = dir.path().join("work.sqlite3");
         Connection::open(&path)
             .expect("the board")
-            .execute_batch("ALTER TABLE roles DROP COLUMN tools;")
+            .execute_batch(
+                "ALTER TABLE roles DROP COLUMN tools;
+                 ALTER TABLE roles DROP COLUMN permission;
+                 PRAGMA user_version = 5;",
+            )
             .expect("the shape an earlier build wrote");
         (dir, path)
     }
@@ -7045,8 +7036,7 @@ mod tests {
             );
         }
 
-        // The first save on such a file is where the column arrives, with the six as its
-        // default, so the Role nobody touched still holds all six beside the one narrowed.
+        // A Role nobody touched still holds all six beside the one narrowed.
         store
             .save_role(&Role {
                 tools: three_kinds(),
@@ -7060,7 +7050,44 @@ mod tests {
             .expect("the board")
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("the stamp");
-        assert_eq!(stamp, SCHEMA_VERSION, "the tools step moved the stamp");
+        assert_eq!(stamp, SCHEMA_VERSION, "the open left the old stamp");
+    }
+
+    #[test]
+    fn a_board_file_before_permission_levels_upgrades_and_every_role_is_held_as_the_rules_say() {
+        // No launch may be held differently because the app was updated (#100).
+        let coder = a_role("Coder");
+        let (_dir, path) = a_file_before_the_tools_step(std::slice::from_ref(&coder));
+        let store = Store::open(&path).expect("the file an earlier build stamped");
+        let read = || store.role("/proj", &coder.id).expect("a read").expect("it");
+        assert_eq!(read().permission, PermissionLevel::AsRules);
+
+        store
+            .save_role(&Role {
+                permission: PermissionLevel::Plan,
+                ..coder.clone()
+            })
+            .expect("a stricter save");
+        assert_eq!(read().permission, PermissionLevel::Plan);
+    }
+
+    #[test]
+    fn a_permission_word_this_build_does_not_know_is_reported_and_never_read_as_a_looser_level() {
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        Connection::open(dir.path().join("work.sqlite3"))
+            .expect("the board")
+            .execute("UPDATE roles SET permission = 'reads'", [])
+            .expect("a word no build writes");
+        assert!(matches!(
+            store.role("/proj", &role.id),
+            Err(WorkError::Unreadable {
+                table: "roles",
+                column: "permission",
+                ..
+            })
+        ));
     }
 
     #[test]

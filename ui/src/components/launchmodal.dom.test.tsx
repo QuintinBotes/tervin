@@ -8,13 +8,13 @@ import { LaunchModal } from "./LaunchModal";
 const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   preview_id: "preview-1", task_id: "task-a", task_title: "Implement parser", task_key: "TERV-1",
   profiles: [{ id: "claude", name: "Claude", runtime_id: "claude-code", models: [{ value: "model-a", label: "Model A" }, { value: "model-b", label: "Model B" }], efforts: [], models_absent: null, default_model: "model-a", located: { kind: "on_path", value: "/bin/claude" }, note: null, conversational: false, lifecycle_unmet: null }],
-  roles: [{ id: "implementer", name: "Implementer", colour: "#888888", glyph: "coder", default_mode: "single_agent" }],
+  roles: [{ id: "implementer", name: "Implementer", colour: "#888888", glyph: "coder", default_mode: "single_agent", permission: "as_rules" }],
   profile_id: "claude", model: "model-a", effort: null, role_id: "implementer", isolation: "worktree", branch: "task/parser", base_branch: "main", base_sha: "abc123", base_choices: ["main", "develop"], fetch_note: "Fetched origin.", worktree: "/repo/.worktrees/task-parser", mounts: ["/repo/.worktrees/task-parser"], cost_basis: "Prices are not available until phase 4.",
   isolation_options: [{ value: "worktree", label: "Worktree", unmet: null }, { value: "container", label: "Container", unmet: "Container isolation is phase 4." }, { value: "gvisor", label: "gVisor", unmet: "gVisor isolation is phase 4." }],
   isolation_detail: null,
   isolation_note: null,
   pattern: { kind: "single", sentence: "Single agent: Claude with no Role; a person gives the verdict.", warnings: [] },
-  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, approval_note: "Merge approval is required; changing this is not implemented.", ...over,
+  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, approval_note: "Merge approval is required; changing this is not implemented.", ...over,
 });
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
 const flush = async (ms = 150) => { await act(async()=>{vi.advanceTimersByTime(ms);}); };
@@ -211,7 +211,7 @@ it("each_role_row_draws_its_glyph_its_name_and_its_mode_word_and_one_with_no_gly
   // beside the name; a Role written before glyphs were kept is its name alone, never `custom`.
   vi.spyOn(api,"launchPreview").mockResolvedValue(preview({roles:[
     ...preview().roles,
-    {id:"legacy",name:"Legacy",colour:"#888888",glyph:null,default_mode:"supervised_multi_agent"},
+    {id:"legacy",name:"Legacy",colour:"#888888",glyph:null,default_mode:"supervised_multi_agent",permission:"plan"},
   ]}));
   mount(); await flush();
   fireEvent.click(screen.getByRole("button",{name:"Role"}));
@@ -220,7 +220,14 @@ it("each_role_row_draws_its_glyph_its_name_and_its_mode_word_and_one_with_no_gly
   expect(coder.textContent).toContain("single agent");
   const legacy=screen.getByRole("option",{name:"Legacy"});
   expect(legacy.querySelector("[data-role]")).toBeNull();
-  expect(legacy.textContent).toContain("supervised");
+  expect(legacy.textContent).toContain("supervised · plan only");
+  expect(coder.textContent).not.toContain("plan only");
+});
+
+it("says_what_a_strict_roles_level_does_not_cover_on_this_runtime",async()=>{
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({permission_note:"It covers only what it asks about."}));
+  mount(); await flush();
+  expect(screen.getByText("It covers only what it asks about.")).toBeTruthy();
 });
 
 it("a_repository_without_main_or_master_can_name_its_base_before_any_preview_succeeds",async()=>{

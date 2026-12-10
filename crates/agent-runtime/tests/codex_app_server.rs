@@ -2360,6 +2360,46 @@ async fn read_only_is_sent_as_the_sandbox() {
 }
 
 #[tokio::test]
+async fn a_role_that_asks_or_only_plans_keeps_codex_in_its_read_only_sandbox() {
+    use tervin_core::PermissionLevel::{Ask, Plan};
+    for level in [Ask, Plan] {
+        let Some(peer) = Peer::new() else { return };
+        let mut config = peer.config("basic");
+        config.permission_mode = Some("workspace-write".into());
+        config.permission_level = level;
+        let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+            .await
+            .expect("launch timed out")
+            .expect("launch failed");
+        drain(&mut launched).await;
+        let got = peer.received();
+        let start = got.iter().find(|m| m["method"] == "thread/start").unwrap();
+        assert_eq!(start["params"]["sandbox"], "read-only");
+        assert!(launched
+            .session
+            .set_permission_mode("workspace-write")
+            .await
+            .is_err());
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
+async fn a_role_that_asks_or_only_plans_never_runs_on_exec() {
+    let Some(peer) = Peer::new() else { return };
+    for (scenario, mode) in [("basic", Some("exec")), ("mute", None)] {
+        let mut config = peer.config(scenario);
+        config.permission_mode = mode.map(String::from);
+        config.permission_level = tervin_core::PermissionLevel::Plan;
+        let refused = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+            .await
+            .expect("launch timed out");
+        assert!(refused.is_err(), "{scenario} ran with nothing to ask");
+    }
+    assert!(!peer.log_lines().iter().any(|l| l.starts_with("EXEC")));
+}
+
+#[tokio::test]
 async fn a_mode_change_mid_session_takes_effect_on_the_next_turn_and_is_reported_after_it_starts() {
     let Some(peer) = Peer::new() else { return };
     let mut launched = launch(&peer, "basic").await.expect("launch failed");

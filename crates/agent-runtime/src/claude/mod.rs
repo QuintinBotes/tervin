@@ -57,7 +57,7 @@ use tokio::sync::{mpsc, oneshot};
 /// Named once rather than written out at each use because it reaches the user: it is
 /// the actor on an approval sheet and the agent column in an audit row, and a second
 /// copy that drifted would attribute a decision to a runtime that is not running.
-pub(crate) const RUNTIME_ID: &str = "claude-code";
+pub const RUNTIME_ID: &str = "claude-code";
 
 /// Upper bound on a single protocol line.
 ///
@@ -696,6 +696,14 @@ impl ClaudeCodeRuntime {
             )
             .await
         };
+        if gate.is_none() && config.permission_level != tervin_core::PermissionLevel::AsRules {
+            let why = match gate_notes.first() {
+                Some(note) => note,
+                None if contained => "Tervin has no gate inside a container.",
+                None => "no Tervin Rules gate is installed for this session.",
+            };
+            return Err(crate::runtime::no_gate_for_the_role("Claude Code", why));
+        }
         if gate.is_some() && !fails_closed {
             gate_notes.push(match &version {
                 Some(v) => format!(
@@ -974,6 +982,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
             // Observed: `claude_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes`
             // (tests/shutdown_wait.rs) returns only once a real child is reaped.
             observed_termination: CapabilityLevel::Supported,
+            permission_level: CapabilityLevel::Supported,
             models: model_choices(),
             models_absent: None,
             efforts: effort_choices(),
@@ -1703,6 +1712,30 @@ cat > /dev/null
         );
         assert!(!invocations.contains("--settings"), "{invocations}");
         let _ = launched.session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_role_that_asks_or_only_plans_is_refused_where_no_gate_would_hold_it() {
+        use tervin_core::PermissionLevel::{Ask, Plan};
+        let ungated = ClaudeCodeRuntime {
+            arbiter: None,
+            ..gating_runtime()
+        };
+        for (rt, isolation) in [
+            (gating_runtime(), tervin_core::Isolation::Container),
+            (ungated, tervin_core::Isolation::Worktree),
+        ] {
+            for level in [Ask, Plan] {
+                let dir = tempfile::tempdir().unwrap();
+                let (mut config, log) = wrapped_launch(dir.path(), false);
+                config.isolation = isolation;
+                config.permission_level = level;
+                let refused = rt.launch(config).await;
+                assert!(matches!(refused, Err(RuntimeError::Unsupported { .. })));
+                let ran = std::fs::read_to_string(&log).unwrap_or_default();
+                assert!(!ran.contains("stream-json"), "an agent was started: {ran}");
+            }
+        }
     }
 
     #[tokio::test]

@@ -748,6 +748,25 @@ outside the project the window names, or one reached through a link that lands o
 not offered "for this workspace" at all: it can be approved once, or, inside a Thread, for the
 task.
 
+### A Role's permission level
+
+A Role can hold the Threads launched under it more strictly than your rules do, and never less.
+Settings → Advanced → Roles offers three levels. **As the rules say** adds nothing. **Ask** puts
+every action that is not a read to you, each time: no allow rule or earlier yes answers it. **Plan
+only** denies every change, and asks you before anything is fetched. What your rules deny stays
+denied with its own reason. The level is fixed when the Thread is launched and shown beside its
+Role, so editing the Role changes the next Thread and not that one.
+
+A read is something Tervin recognised: one of Claude Code's own reading tools, a file Muse asks to
+read, or a command line made only of commands that read, such as `rg`, `cat` or `git diff`. What
+Tervin could not read counts as a change.
+
+The level covers what the agent asks Tervin about, so a launch says where that is not everything.
+**Claude Code** asks about every tool, and is refused under a strict Role in a container, where it
+has no gate. **Codex** is started in its read-only sandbox and stays there, so it asks before any
+change; it cannot use its own patch tool, its MCP servers' tools are outside the sandbox, and
+`codex exec` is refused. **ACP agents and Muse** choose for themselves what to ask about.
+
 ### What the hook gate cannot do
 
 On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes
