@@ -199,7 +199,7 @@ import {
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
-import { heldCommandLine, type AgentSession, type HeldCommand } from "../lib/session";
+import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -2050,7 +2050,7 @@ function hostCommand(pane: {
   const command = pane.program
     ? { program: pane.program, args: pane.args ?? [] }
     : pane.heldCommand;
-  return command && /(^|\/)ssh$/.test(command.program) ? command : null;
+  return command && runsSsh(command.program) ? command : null;
 }
 
 /**
@@ -4352,6 +4352,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // The request has been answered, badly. Left as "Connecting" the pane would
         // wait for something that is not coming.
         setPaneConnecting(paneId, false);
+        // A remote pane's Reconnect is drawn on one that ended.
+        if (useWorkspace.getState().panes[paneId]?.remote) markPaneExited(paneId, null);
         term.writeln(`\x1b[31mCould not start a shell: ${String(e)}\x1b[0m`);
       });
     };

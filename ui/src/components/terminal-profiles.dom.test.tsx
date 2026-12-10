@@ -22,7 +22,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
+import { DEFAULT_APPEARANCE, defaultPaneFields, useWorkspace } from "../lib/store";
 import { TerminalPane, paneObservability, paneRenderedColours } from "./TerminalPane";
 import { findPalette } from "../design/themes";
 import { installThemeSheet, terminalPainted } from "../design/themesheet.testkit";
@@ -155,6 +155,24 @@ describe("opening a terminal profile", () => {
     // Carried so a saved session can bring the pane back as what it is rather than
     // only as what it runs.
     expect(pane.profileId).toBe("work");
+  });
+
+  it.each([
+    ["/usr/bin/ssh", true],
+    ["/bin/bash", undefined],
+  ])("is_remote_from_the_start_where_it_runs_%s", async (program, remote) => {
+    // #486: so its strip offers Reconnect, and its launch directory never moves the project.
+    vi.mocked(api.terminalProfileLaunchSpec).mockResolvedValue({ ...RESOLVED, program });
+    await act(async () => {
+      await useWorkspace.getState().launchTerminalProfile("work");
+    });
+    expect(useWorkspace.getState().panes[onlyPaneId()]!.remote).toBe(remote);
+    expect(
+      defaultPaneFields({
+        terminalProfiles: { path: "", default_profile: "work", profiles: [WORK] },
+        defaultTerminalLaunch: { ...RESOLVED, program },
+      }).remote,
+    ).toBe(remote);
   });
 
   it("says_so_rather_than_opening_a_shell_when_the_profile_is_gone", async () => {

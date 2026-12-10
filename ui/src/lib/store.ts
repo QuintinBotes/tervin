@@ -62,6 +62,7 @@ import {
   parseSnapshot,
   planRestore,
   SESSION_ID,
+  runsSsh,
   startsAgent,
   type AgentSession,
   type HeldCommand,
@@ -4810,6 +4811,7 @@ export function defaultPaneFields(
     ...(launch.cwd ? { cwd: launch.cwd } : {}),
     ...(launch.program ? { program: launch.program, args: launch.args } : {}),
     ...(launch.env.length > 0 ? { env: launch.env } : {}),
+    ...(runsSsh(launch.program) ? { remote: true } : {}),
     profileId: profile.id,
     ...paneOverrides(profile),
   };
@@ -7753,6 +7755,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // session is built from.
       ...(launch.program ? { program: launch.program, args: launch.args } : {}),
       ...(launch.env.length > 0 ? { env: launch.env } : {}),
+      ...(runsSsh(launch.program) ? { remote: true } : {}),
       profileId: profile.id,
       ...paneOverrides(profile),
     });

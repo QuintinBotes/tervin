@@ -275,6 +275,16 @@ describe("parseSnapshot", () => {
     expect(plain.profileId).toBeUndefined();
   });
 
+  it("reads a pane saved with ssh as remote, and no other program", () => {
+    // #486: a pane from a terminal profile that runs ssh was saved with no mark.
+    for (const [program, remote] of [["ssh", true], ["/usr/bin/ssh", true], ["sshd", undefined], [7, undefined]]) {
+      const read = parseSnapshot(
+        JSON.stringify({ version: SESSION_VERSION, tabs: [{ tree: "{}" }], panes: [{ id: "p", program }] }),
+      )!;
+      expect(read.panes[0]!.remote).toBe(remote);
+    }
+  });
+
   it("drops an environment entry that is not a pair of strings", () => {
     // These go straight onto a child process's environment. A half-formed entry from a
     // truncated file or an older build must not reach `pty_spawn` as an `undefined`.
