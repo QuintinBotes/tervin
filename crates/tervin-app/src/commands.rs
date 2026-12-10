@@ -2620,23 +2620,30 @@ pub async fn rules_evaluate(
     // inside — the `InsideWorktree` reach simply does not arise here, which is honest
     // rather than incomplete.
     let ground = state.ground_for(None, &cwd);
-    // Absent reads as false, which is the arm that records nothing. A caller that forgot
-    // the flag under-claims its gate; one that could not be reached at all would be worse.
-    let asker = match (trigger.as_deref(), sequence.unwrap_or(false)) {
-        (Some(name), _) => Asker::Trigger(name),
-        (None, true) => Asker::Step,
-        (None, false) => Asker::Person,
-    };
-    Ok(evaluate_action(
-        &state.rules,
-        &state.store,
-        &state.origins,
-        &crate::aliases_snapshot(),
-        &command,
-        &cwd,
-        asker,
-        ground,
-    ))
+    let app = state.inner().clone();
+    // Its audit rows can wait seconds for another process's lock on the database, and a
+    // Tokio worker kept waiting is one that cannot carry a denial to an agent (#442).
+    blocking(move || {
+        // Absent reads as false, which is the arm that records nothing. A caller that
+        // forgot the flag under-claims its gate; one that could not be reached at all
+        // would be worse.
+        let asker = match (trigger.as_deref(), sequence.unwrap_or(false)) {
+            (Some(name), _) => Asker::Trigger(name),
+            (None, true) => Asker::Step,
+            (None, false) => Asker::Person,
+        };
+        Ok(evaluate_action(
+            &app.rules,
+            &app.store,
+            &app.origins,
+            &crate::aliases_snapshot(),
+            &command,
+            &cwd,
+            asker,
+            ground,
+        ))
+    })
+    .await
 }
 
 /// The body of [`rules_evaluate`], with the four things it reads passed in.
@@ -5462,7 +5469,11 @@ pub(crate) async fn register_launched_thread(
                 // history rather than only a row on this timeline.
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
                 if update.started.is_some() || update.finished.is_some() {
-                    crate::agent_blocks::apply(&store, &app, update);
+                    let (store, app) = (store.clone(), app.clone());
+                    let _ = tokio::task::spawn_blocking(move || {
+                        crate::agent_blocks::apply(&store, &app, update);
+                    })
+                    .await;
                 }
 
                 // `announces_state` rather than a match on `ThreadState`: the payload
@@ -5471,32 +5482,38 @@ pub(crate) async fn register_launched_thread(
                 // heard was the working state before it. The Deck then showed a finished
                 // agent as still running, and no completion ever reached a notification.
                 if let Some(state) = event.payload.announces_state() {
-                    // Also to disk. The row is written once by `thread_start` and was
-                    // never written again, so every Thread on disk said `starting`
-                    // however far it got — and the window that reads them back listed
-                    // nine finished agents as working. One answer, two destinations.
-                    if let Err(e) = store.set_thread_state(&thread_id, state) {
-                        tracing::warn!("could not persist thread state: {e}");
-                    }
-                    let state = &state;
-                    let _ = app.emit(
-                        "thread://state",
-                        serde_json::json!({
-                            "threadId": thread_id.as_str(),
-                            "state": state,
-                            "label": state.label(),
-                        }),
-                    );
-                    // The agent has stopped, and the person who started it may be in
-                    // another application. `notify_thread_end` returns immediately for
-                    // every state that is not terminal, so this is one comparison on the
-                    // path every state change takes.
-                    notify_thread_end(
-                        &thread_id,
-                        *state,
-                        Some(&task_title),
-                        app_state.notification_prefs(),
-                    );
+                    let (store, app, app_state) = (store.clone(), app.clone(), app_state.clone());
+                    let (thread_id, task_title) = (thread_id.clone(), task_title.clone());
+                    // Off the worker: a write that waits on another process's lock would
+                    // keep this one from carrying a denial to an agent (#442).
+                    let _ = tokio::task::spawn_blocking(move || {
+                        // Also to disk. The row is written once by `thread_start` and was
+                        // never written again, so every Thread on disk said `starting`
+                        // however far it got — and the window that reads them back listed
+                        // nine finished agents as working. One answer, two destinations.
+                        if let Err(e) = store.set_thread_state(&thread_id, state) {
+                            tracing::warn!("could not persist thread state: {e}");
+                        }
+                        let _ = app.emit(
+                            "thread://state",
+                            serde_json::json!({
+                                "threadId": thread_id.as_str(),
+                                "state": state,
+                                "label": state.label(),
+                            }),
+                        );
+                        // The agent has stopped, and the person who started it may be in
+                        // another application. `notify_thread_end` returns immediately for
+                        // every state that is not terminal, so this is one comparison on the
+                        // path every state change takes.
+                        notify_thread_end(
+                            &thread_id,
+                            state,
+                            Some(&task_title),
+                            app_state.notification_prefs(),
+                        );
+                    })
+                    .await;
                 }
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
