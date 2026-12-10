@@ -2559,6 +2559,34 @@ fn undrawn_answers(
         .collect())
 }
 
+/// Each question the file's own `resolution:` line answers otherwise than the answer drawn.
+///
+/// The board's answer is drawn over the file's, so a line written or edited after it would
+/// otherwise say nothing anywhere but in the document (#451).
+fn differing_answers(
+    parsed: &block_engine::ParsedSpec,
+    questions: &[SpecQuestionView],
+) -> Vec<Finding> {
+    parsed
+        .questions
+        .iter()
+        .zip(questions)
+        .filter_map(|(asked, drawn)| {
+            let file = asked.resolution.as_deref()?.trim();
+            let board = drawn.resolution.as_deref()?.trim();
+            (file != board).then(|| Finding {
+                kind: "question".to_string(),
+                message: format!(
+                    "Tervin reads the file's answer to “{}” as: {file}. It holds another, and \
+                     shows that one: {board}",
+                    asked.text
+                ),
+                blocks_approval: false,
+            })
+        })
+        .collect()
+}
+
 /// Each question the file holds more than once, by the text [`questions_for`] joins it to its
 /// row with, in the order the file repeats them.
 fn doubled_questions(parsed: &block_engine::ParsedSpec) -> Vec<&str> {
@@ -2688,6 +2716,7 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
     let clashing = clashing_slugs(board, &spec, &parsed)?;
     let mut findings = findings_for(&parsed, &snapshot, &questions, &clashing);
     findings.extend(undrawn_answers(board, &spec, &questions)?);
+    findings.extend(differing_answers(&parsed, &questions));
     Ok(SpecDetail {
         summary: summarise(&spec, &parsed, &snapshot, &path, &questions, false),
         // The snapshot's own text, never a second read: what the editor shows and what

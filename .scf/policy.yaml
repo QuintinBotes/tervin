@@ -1,0 +1,37 @@
+# What Swarm Code Factory may do in this repository, and what it checks before it hands work back.
+# Tervin's Rust only builds on macOS, so SCF's Linux sandbox runs the interface checks alone; the
+# Rust ones run on a Mac before anything merges.
+repo_id: github.com/QuintinBotes/tervin
+name: Tervin
+purpose: Agent-native terminal workspace (Tauri 2, a Rust workspace and a React interface).
+languages: [typescript]
+sandbox:
+  isolation: container
+setup:
+  command: pnpm install --frozen-lockfile
+  registries: [npm]
+commands:
+  vitest: pnpm exec vitest run --maxWorkers=4
+  lint: pnpm lint
+  typecheck: pnpm typecheck
+tests_command: pnpm exec vitest run --maxWorkers=4
+# The default, 12, ended two runs that were still making progress.
+max_iterations: 40
+write_rules:
+  allow:
+    - ui/src/**
+    - docs/**
+    - CHANGELOG.md
+  deny:
+    - .scf/**
+    - .github/**
+    - crates/**
+review_rules:
+  approval_required_for_merge: true
+  min_approvals: 1
+deploy_rules:
+  allow_agent_deploy: false
+subagent_rules:
+  allow_subagents: false
+allowed_actions: [read_repo, write_code, run_tests, read_knowledge]
+restricted_actions: [open_pr, push_to_main, merge, deploy_prod, modify_access_controls]

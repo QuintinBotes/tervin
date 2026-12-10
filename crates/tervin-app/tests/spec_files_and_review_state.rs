@@ -444,6 +444,36 @@ fn a_spec_stored_with_two_rows_for_one_question_opens_and_rewording_hides_no_ans
 }
 
 #[test]
+fn a_resolution_line_that_differs_from_the_answer_drawn_is_said() {
+    // #451. The answer given here is drawn over the file's line, written before or after it.
+    let f = Fixture::new();
+    let id = asking(&f, "- Q?\n");
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    work::resolve_spec_question(&f.board, f.root(), &id, &detail.questions[0].id, "SQLite")
+        .expect("the answer");
+    let said = "Tervin reads the file's answer to “Q?” as: Memory. It holds another, and shows \
+                that one: SQLite";
+
+    for (line, differs) in [
+        ("  resolution: Memory\n", true),
+        ("  resolution: SQLite\n", false),
+        ("", false),
+    ] {
+        asking(&f, &format!("- Q?\n{line}"));
+        let (detail, result) = read_and_approve(&f, &id);
+        assert_eq!(detail.questions[0].resolution.as_deref(), Some("SQLite"));
+        let told: Vec<_> = detail
+            .findings
+            .iter()
+            .map(|found| (found.message.as_str(), found.blocks_approval))
+            .filter(|(message, _)| message.contains("Q?"))
+            .collect();
+        assert_eq!(told, vec![(said, false); usize::from(differs)]);
+        assert!(result.approved, "{:?}", result.refused_because);
+    }
+}
+
+#[test]
 fn an_answer_a_bullet_draws_is_not_also_said_to_be_drawn_by_none() {
     // The read that mints the rows gives two bullets of one text a row each, and draws both.
     let f = Fixture::new();
