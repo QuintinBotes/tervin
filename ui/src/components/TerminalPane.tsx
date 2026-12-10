@@ -1688,11 +1688,15 @@ export function paneWriteRefusal(
  *
  * Answers whether the bytes were handed to a session.
  */
-export function submitToPane(paneId: string, text: string): boolean {
+export function submitToPane(
+  paneId: string,
+  text: string,
+  origin: number | null = null,
+): boolean {
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
   if (!target) return false;
-  void api.ptyWrite(target, new TextEncoder().encode(text));
+  void api.ptyWrite(target, new TextEncoder().encode(text), origin);
   return true;
 }
 

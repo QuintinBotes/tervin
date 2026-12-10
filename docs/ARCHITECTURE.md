@@ -837,6 +837,29 @@ directory, resolved through links; a task grant keys on the text, the actor and 
 approving `rm -rf build` never licenses `rm -rf /`, nor `rm -rf build` in another project or from
 another runtime.
 
+### A rule is changed in the window, and is recorded before it decides anything
+
+Spec 006 lets a person add rules from the window, and narrows that to the one direction that cannot
+let anything through: `rules_add` takes a `RuleDraft` (no id, no source; `deny_unknown_fields`
+refuses one that carries either) and refuses every effect but `deny`, because a deny rule decides
+before grants and holds nothing, while an ask rule can seed a standing grant that outlives it and an
+allow rule answers before the classifier. `rules_remove` takes only a rule whose `RuleSource` is
+`user`.
+
+`rules_switch` takes only a built-in rule that asks (`PolicyRule::can_be_switched`). The classifier
+asks about what the built-in rules match, on purpose, so a switch over the rule alone would change
+nothing: each rule names the classifier's `checks` it stands for, and with it off the line is
+classified again without them (`classify_without`). Everything else found still asks, the c1a352a
+floor included, unless each of its reasons was found again by a reading where the check has a name.
+The rating a person is shown stays the whole one.
+
+`RulesEngine::edit_rules` is the order of every change: the `kv` row and its audit row are one
+transaction (`Store::record_settings`), under a mutex of its own, and the set is swapped in only
+once that returned, so no evaluation sees a change without its row and none waits on the write. A
+rule is one row whose key is its id, `rules.user:<id>` or `rules.switch:<id>`; `stored_rules` puts
+back at launch only what Settings could have written, and says what it left out. `settings_set`
+refuses both prefixes, and `rules_remove` and `rules_switch` refuse any window but the main one.
+
 ### Git is read as an allowlist
 
 `rules-engine/src/git.rs` reads a git command against git 2.54.0's own option tables (spec 054),
@@ -2250,16 +2273,13 @@ re-checks the line, the pane and the cancellation flag *after* the answer, and a
 run with nothing written, so an origin filed on the allow would wait there with a trigger's name on
 it for the command the user then types. An origin is therefore born **gated**, not claimable at any
 age, and only a write to a pane promotes it to **dispatched**: `ctl::send_text` writes the pane
-itself, and a trigger is promoted by `pty_write`. What tells that write apart from somebody typing
-is CLAUDE.md's own invariant, *"`steprunner` appends the carriage return; nothing else in `ui/src`
-does"*.
+itself, and a trigger is promoted by `pty_write`. What tells that write apart from somebody typing,
+and from another trigger's write of the same line, is the id the gate's answer carried, which
+`steprunner` hands back with the bytes.
 
-Three residual cases remain, each bounded by the window, the pane and consumption, and none of them
-zero: a person typing the byte-identical line at that same prompt inside the gap between the write
-and the shell announcing it; another single write of that line arriving first, from a paste with a
-trailing newline or a workflow step in the same directory; and two triggers proposing one line whose
-writes land in the opposite order to their gates, which swaps their two names. Nothing on this path
-may be described as attribution that cannot be wrong.
+One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
+typing the byte-identical line at that same prompt inside the gap between the write and the shell
+announcing it. Nothing on this path may be described as attribution that cannot be wrong.
 
 ### The third unattended route is a person, and that is the answer
 

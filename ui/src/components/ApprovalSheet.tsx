@@ -188,10 +188,13 @@ export function ApprovalSheet() {
   // the edit in the textarea, and whether a decision is in flight. A refused decision
   // keeps the edit, because nothing was decided and it is still the answer the user
   // typed.
-  async function resolve(outcome: Record<string, unknown>) {
+  const asked = request;
+  async function resolve(outcome: Record<string, unknown> | "always deny") {
     setBusy(true);
     setNotConfirmed(null);
-    const answered = await s.resolveApproval(requestId, outcome);
+    const answered = await (outcome === "always deny"
+      ? s.alwaysDeny(asked)
+      : s.resolveApproval(requestId, outcome));
     // Read out of the store rather than out of `answered`, which only says whether the
     // call itself completed. A decision the host declined to put through is a *successful*
     // call carrying a word — the sheet is the one surface that has to react to that word
@@ -532,6 +535,21 @@ export function ApprovalSheet() {
           >
             {request.interceptable ? t("approval.dontRun") : t("approval.recordRefusal")}
           </Button>
+          {/* Only where a refusal refuses: a rule cannot stop what Tervin only watches. And
+              not over an edit, because the rule is for the line that was asked about. */}
+          {request.interceptable && command === request.action && (
+            <Button
+              size="lg"
+              variant="outline"
+              className="px-4"
+              data-testid="approval-always-deny"
+              title={t("approval.alwaysDeny.why")}
+              disabled={busy}
+              onClick={() => void resolve("always deny")}
+            >
+              {t("approval.alwaysDeny")}
+            </Button>
+          )}
 
           {/*
             Not a decision: the request stays pending, the action stays blocked, and the

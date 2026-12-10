@@ -407,8 +407,8 @@ mod tests {
         decision: Option<&str>,
         at: tervin_core::Timestamp,
     ) {
-        origins.gated_for_trigger(name, command, "/tmp/project", decision, at);
-        origins.written_to_a_pane(pane.as_str(), format!("{command}\r").as_bytes());
+        let id = origins.gated_for_trigger(name, command, "/tmp/project", decision, at);
+        origins.written_to_a_pane(pane.as_str(), id);
     }
 
     #[test]
@@ -677,8 +677,8 @@ mod tests {
         let pane = tervin_core::PaneId::new();
         let decision = gate_decided(&store, "user", "cargo fmt", "allowed");
         let at = tervin_core::now();
-        origins.gated_for_a_step("cargo fmt", "/tmp/project", Some(&decision), at);
-        origins.written_to_a_pane(pane.as_str(), b"cargo fmt\r");
+        let id = origins.gated_for_a_step("cargo fmt", "/tmp/project", Some(&decision), at);
+        origins.written_to_a_pane(pane.as_str(), id);
 
         record_block(&store, &origins, &finished_in(&pane, "cargo fmt"))
             .unwrap()
