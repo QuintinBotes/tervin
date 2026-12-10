@@ -50,6 +50,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CommandDialog } from "@/components/ui/command";
+import { Literal } from "@/design/tervin/Literal";
 import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace } from "../lib/store";
 import {
@@ -672,12 +673,10 @@ function PlanView({
                 {i + 1}
                 {step.name ? ` · ${step.name}` : ""}
               </span>
-              {/* Its own element, never assembled from parts: this is the string that
-                  goes to the prompt, and it is what a reader will select and copy. */}
               <pre
                 className="font-mono select-text m-0 p-1.5 whitespace-pre-wrap break-all rounded-md border bg-muted text-xs"
               >
-                {step.command}
+                <Literal text={step.command} preserveNewlines />
               </pre>
             </div>
           ))}
@@ -785,8 +784,8 @@ function RunView({
                           : "waiting its turn"}
                   </span>
                 </div>
-                <span className="font-mono select-text break-all">
-                  {step.command}
+                <span className="break-all">
+                  <Literal text={step.command} preserveNewlines />
                 </span>
               </div>
             );
