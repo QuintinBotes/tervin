@@ -1391,6 +1391,20 @@ fn env_given_an_option(args: &[String]) -> bool {
     words.next().is_some_and(|w| w.starts_with('-'))
 }
 
+/// The word of `env`'s own that gives it a string to split, where `-S` stands in a cluster
+/// (`-iS`, `-vS'ls -l'`) or `--split-string` is cut short (#277).
+fn split_in_a_cluster(args: &[String]) -> Option<usize> {
+    let own = args.len()
+        - wrapper("env")?
+            .commands(args, true, false)
+            .first()
+            .map_or(0, Vec::len);
+    args[..own].iter().position(|a| match a.strip_prefix("--") {
+        Some(long) => long.starts_with('s'),
+        None => a.starts_with('-') && a.contains('S'),
+    })
+}
+
 fn expand_one(
     seg: Segment,
     depth: usize,
@@ -1550,9 +1564,12 @@ fn expand_one(
             }
         }
         "env" => {
-            let split = args.iter().position(|a| {
-                a == "-S" || a == "--split-string" || a.starts_with("--split-string=")
-            });
+            let split = args
+                .iter()
+                .position(|a| {
+                    a == "-S" || a == "--split-string" || a.starts_with("--split-string=")
+                })
+                .or_else(|| split_in_a_cluster(&args).filter(|_| verdict.bash));
             if split.is_some() {
                 unread(out, ENV_SPLIT_REASON.to_string());
             }
@@ -1564,7 +1581,11 @@ fn expand_one(
             if let Some(i) = split {
                 // `env -S STRING ARG…` splits STRING and appends ARG…: the arguments are
                 // part of the command that runs.
-                let (string, rest) = match args[i].split_once('=') {
+                let attached = match args[i].strip_prefix("--") {
+                    Some(long) => long.split_once('='),
+                    None => args[i].split_once('S').filter(|(_, v)| !v.is_empty()),
+                };
+                let (string, rest) = match attached {
                     Some((_, v)) => (v.to_string(), &args[i + 1..]),
                     None => (
                         args.get(i + 1).cloned().unwrap_or_default(),
@@ -4905,6 +4926,24 @@ mod tests {
         }
         let many = "--a b ".repeat(20_000);
         at_least_high(&format!("nohup {many} ls"));
+    }
+
+    #[test]
+    fn the_string_env_splits_is_read_from_a_cluster() {
+        // #277: each asked, and none saw the deletion the string runs.
+        for line in [
+            "env -iS 'rm -rf ~'",
+            "env -vS 'rm -rf ~'",
+            "env '-Srm -rf ~'",
+            "env '-ivSrm -rf ~'",
+            "env -u SHELL -iS 'rm -rf ~'",
+            "env --split 'rm -rf ~'",
+            "env '--split=rm -rf ~'",
+        ] {
+            as_risky_as(line, "rm -rf ~");
+        }
+        // `-S` after the program is the program's.
+        assert_eq!(assess("env FOO=1 ls -lS 'rm -rf ~'").level, RiskLevel::Low);
     }
 
     #[test]
