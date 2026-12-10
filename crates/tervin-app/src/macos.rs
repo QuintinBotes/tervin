@@ -1236,13 +1236,13 @@ pub mod menu_bar {
 
         let mut threads: Vec<MenuThread> = held
             .into_iter()
-            .filter_map(|id| {
+            .map(|id| {
                 let known = state.store.get_thread(&id).ok().flatten();
                 match known {
                     // A finished Thread is listed too while its session is held (#358):
                     // Stop is what ends that session and retires its worktree, and its
                     // state line says it has finished.
-                    Some(thread) => Some(MenuThread {
+                    Some(thread) => MenuThread {
                         id: id.as_str().to_string(),
                         // A Thread launched a moment ago may have no title yet. The id
                         // is what the Deck lists it under until one arrives.
@@ -1253,16 +1253,16 @@ pub mod menu_bar {
                         },
                         agent: thread.agent.display_name.clone(),
                         state: thread.state,
-                    }),
+                    },
                     // Launched, and not yet written down. `Unknown` is a first-class
                     // state in this vocabulary and is the true one here: Tervin holds
                     // the session and has heard nothing from it.
-                    None => Some(MenuThread {
+                    None => MenuThread {
                         id: id.as_str().to_string(),
                         title: id.as_str().to_string(),
                         agent: String::new(),
                         state: ThreadState::Unknown,
-                    }),
+                    },
                 }
             })
             .collect();

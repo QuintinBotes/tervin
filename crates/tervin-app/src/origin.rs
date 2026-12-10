@@ -529,8 +529,10 @@ impl Origin {
         if self.command != block.command.trim() || self.cwd != block.cwd {
             return false;
         }
-        let since = (block.started_at - self.at).num_milliseconds();
-        (0..=CLAIMABLE_FOR_MS).contains(&since)
+        // At full precision: milliseconds would round a start 500 µs before the dispatch to 0.
+        let since = block.started_at - self.at;
+        (chrono::Duration::zero()..=chrono::Duration::milliseconds(CLAIMABLE_FOR_MS))
+            .contains(&since)
     }
 }
 
@@ -934,6 +936,13 @@ mod tests {
         assert_eq!(
             origins.claim(&block(&pane, "cargo fmt", "/tmp/project", at, -1)),
             None
+        );
+        let mut just_before = block(&pane, "cargo fmt", "/tmp/project", at, 0);
+        just_before.started_at = at - chrono::Duration::microseconds(500);
+        assert_eq!(
+            origins.claim(&just_before),
+            None,
+            "a Block that started 500 µs before the dispatch was taken for it"
         );
     }
 

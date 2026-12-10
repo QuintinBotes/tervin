@@ -2247,6 +2247,20 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         .await;
         return;
     }
+    // A write goes through every name the file has, and confinement checked only this one
+    // (#376). Checked last, beside the write, so a link made while the person decided counts.
+    if std::fs::metadata(&path).is_ok_and(|meta| std::os::unix::fs::MetadataExt::nlink(&meta) > 1) {
+        conn.respond_error(
+            id,
+            ERR_REFUSED,
+            format!(
+                "{display} has another name (a hard link), which may be outside the project, \
+                 so no file was written."
+            ),
+        )
+        .await;
+        return;
+    }
     let existed = path.exists();
     if let Some(parent) = path.parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
