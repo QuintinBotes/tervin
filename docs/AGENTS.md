@@ -1061,8 +1061,8 @@ the gate cover them:
   outside it, and on macOS one put in the path after Tervin looked is not followed. A regular file that has a second name (a hard link) when Tervin looks
   is neither read nor written, because that name may be outside. Nor is anything that is not
   a regular file when Tervin looks, or a path that ends in a slash. A write is refused when Tervin
-  sees that the file changed while the request waited for you, by its size, its modification time
-  or its being another file. A session launched in
+  sees that the file changed while the request waited for you, by its size, its modification time,
+  its being another file or, up to 4 MiB, what it holds, and when Tervin is already writing it. A session launched in
   a container is offered neither, and a request it sends is refused with the reason: Tervin opens the path on the host, where a file the
   agent swaps for a link while the approval is pending would lead outside the mounts. It
   reads and writes with its own tools inside the container.
