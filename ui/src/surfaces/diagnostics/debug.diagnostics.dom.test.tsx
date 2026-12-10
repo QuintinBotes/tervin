@@ -36,6 +36,8 @@ import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../../app.harness";
 import * as api from "../../lib/api";
 import { MAX_DIAGNOSTIC_BLOCKS, useWorkspace, type ThreadView } from "../../lib/store";
+// Loaded before any test starts its clock, as in `debug.log.dom.test.tsx`.
+import "./DebugSurface";
 
 /**
  * Exactly what `block_engine::parse::extract` returned for this output:
