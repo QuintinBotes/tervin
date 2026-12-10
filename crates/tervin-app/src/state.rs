@@ -83,8 +83,9 @@ pub struct ThreadRuntime {
     /// may not exist when saving it failed at launch; a record of what is running here
     /// answers from neither.
     pub identity: tervin_core::AgentIdentity,
-    /// The directory this Thread's edits land in — its worktree when it was given one,
-    /// and the directory it was started in when it shares.
+    /// Where this Thread's edits land: its worktree when it was given one, and the
+    /// directory it was started in, with the reason, when it shares. A window that reloaded
+    /// is told it again from here (#427).
     ///
     /// Held because it is the only record of where a *sharing* Thread works.
     /// [`AppState::worktrees`] answers the question for a Thread with a checkout of its
@@ -92,7 +93,7 @@ pub struct ThreadRuntime {
     /// registry alone could name the isolated Threads and had to guess about the rest.
     /// A guess about who edited somebody's file is the guess this codebase least wants
     /// to make. See [`AppState::thread_locations`].
-    pub cwd: PathBuf,
+    pub placement: crate::commands::ThreadPlacement,
 }
 
 /// A git worktree Tervin cut for one Thread, so two agents editing one repository
@@ -1693,7 +1694,7 @@ impl AppState {
                     thread_id: id.to_string(),
                     runtime_name: named(&runtime.runtime_id),
                     runtime_id: runtime.runtime_id.clone(),
-                    dir: runtime.cwd.clone(),
+                    dir: runtime.placement.cwd().to_path_buf(),
                     branch: None,
                     running: true,
                 }),

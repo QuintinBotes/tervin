@@ -1090,6 +1090,8 @@ export interface ThreadInfo {
   permissions: PermissionState;
   capabilities: Capabilities;
   diagnostics: { severity: Severity; message: string; at: string }[];
+  /** Where Tervin put this Thread, as `thread_start` answered it. */
+  placement: ThreadPlacement;
 }
 
 export interface Expansion {
@@ -2764,8 +2766,17 @@ export interface ThreadLaunched extends ThreadStartResponse {
   role?: ThreadRole | null;
 }
 
-export const threadStart = (request: ThreadStartRequest) =>
-  invoke<ThreadStartResponse>("thread_start", { request });
+let threadStarts = 0;
+
+/** Starts this window has asked for and not been answered: their Threads are heard from first. */
+export const threadStartsUnanswered = () => threadStarts;
+
+export const threadStart = (request: ThreadStartRequest) => {
+  threadStarts += 1;
+  return invoke<ThreadStartResponse>("thread_start", { request }).finally(() => {
+    threadStarts -= 1;
+  });
+};
 
 /**
  * Continue a Thread. Returns a notice per attachment that could not be rebased.
@@ -5015,10 +5026,14 @@ export const specApprove = (specId: string, reviewed: string) =>
  *
  * The answer is the board's and the file is not touched. A resolution written into
  * somebody's committed markdown would be an edit nobody asked for, and Save is the
- * control that edits the file.
+ * control that edits the file. `reviewed` is {@link specApprove}'s, for the same reason.
  */
-export const specResolveQuestion = (specId: string, questionId: string, resolution: string) =>
-  invoke<SpecDetail>("spec_resolve_question", { specId, questionId, resolution });
+export const specResolveQuestion = (
+  specId: string,
+  questionId: string,
+  reviewed: string,
+  resolution: string,
+) => invoke<SpecDetail>("spec_resolve_question", { specId, questionId, reviewed, resolution });
 
 /** What is missing from a Spec, and which of it stops an approval. */
 export const specValidate = (specId: string) => invoke<SpecFinding[]>("spec_validate", { specId });
