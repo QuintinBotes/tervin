@@ -67,6 +67,9 @@ export function ToastHost() {
           tone={toast.tone}
           text={toast.text}
           leaving={toast.leaving}
+          // A toast with a press names what the press does, and may be a whole command line:
+          // cut off at the host's edge, it would ask for a press nobody could read first.
+          wrap={Boolean(toast.action)}
           action={toast.action}
           onHold={() => s.holdToast(toast.id)}
           onRelease={() => s.releaseToast(toast.id)}
