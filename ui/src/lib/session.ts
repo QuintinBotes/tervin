@@ -69,8 +69,9 @@ export function restoreClaim(owner: PaneOwner | null): string {
   const shape =
     "Tabs, splits, each pane's directory and its recent output come back on launch.";
   const storage =
-    "Recent output is held in the same local database as Blocks, ages out on the same " +
-    "retention window, and is deleted as soon as this is switched off.";
+    "Recent output is saved unencrypted, every 30 seconds while a pane prints, in the same " +
+    "local database as Blocks, ages out on the same retention window, and is deleted as " +
+    "soon as this is switched off.";
   const processes =
     owner === "daemon"
       ? "A pane whose session the daemon still holds comes back running, under a line " +

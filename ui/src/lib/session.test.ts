@@ -577,6 +577,7 @@ describe("what Settings may promise about reopening the last session", () => {
     // where the deletion is not disclosed.
     for (const owner of ["window", "daemon", null] as const) {
       expect(restoreClaim(owner)).toContain("deleted as soon as this is switched off");
+      expect(restoreClaim(owner)).toContain("saved unencrypted, every 30 seconds");
     }
   });
 });

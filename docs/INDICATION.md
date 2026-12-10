@@ -165,7 +165,7 @@ so.
 
 | Action | While it runs | On failure | Verdict |
 |---|---|---|---|
-| `saveSession` | nothing — it is a debounced background write, never user-initiated | swallowed, with the reason at the call site: a failed save costs the next restore, not this session | present |
+| `saveSession` | nothing — it is a background write, debounced on a layout change and every 30 seconds while a pane prints, never user-initiated | swallowed, with the reason at the call site: a failed save costs the next restore, not this session | present |
 | `restoreSession` | the panes appear as they are built | returns `false`; the workspace opens empty, which is what a fresh start looks like | present |
 | `loadAppearance` | nothing — startup | a refused theme is named on the rail; a stored disclosure level that is not one of the three is named there too, with the value quoted back and the level actually in force said out loud; an unreadable system appearance is stored as `"unreadable"` and Settings says so rather than offering a switch that cannot move | present |
 | `setDisclosure` | nothing — the level is in force in the store before the write is attempted, and the picker and the status rail both redraw from it | swallowed, with the reason at the call site: the level on screen is the level in force, and a refused write costs the memory of it after a restart rather than the choice itself | present |

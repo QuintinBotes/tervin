@@ -147,9 +147,30 @@ What stays open, in the reviews' words where short:
   macOS uses as login), K8 (a run with a different `$HOME` can mint a second key), K9 (an allocator draw
   can give two panes one output key), and a one-byte key value that the lookup returns as success.
 
-**What the owner decides:** whether a fourth round runs, after the narrowings round 3 names are
+**The owner decided on 2026-12-10**: the built half merges without the seal. See the next section. The
+question was: whether a fourth round runs, after the narrowings round 3 names are
 applied (most are words; K9 and the invalid key value are small changes to the design), or whether the
 seal waits for a later spec, and with it this branch.
+
+## The standing findings, 2026-12-10
+
+Every P1 and P2 round 3 left standing, and whether it is about what merges. What merges is FR-001,
+FR-002, FR-003, FR-005 and T041. It changes no protected surface: no IPC command, schema, hook, rule
+or ledger code differs from `v3-p4-models`.
+
+| Finding | About what merges? | Where it stands |
+|---|---|---|
+| IPC I9, P1: a restored agent pane reran its program | **Yes** | Fixed by T040 (`a7a89119`), and its remainder by T042: T040 acted only where the snapshot could name the session, so a pane whose Thread had been forgotten, or whose id was refused, still kept its program, and 055 is what had started keeping such panes |
+| IPC P2, a third E2E caller of `scrollback_load` | No | FR-008 changes that answer; unchanged here |
+| IPC P2, the save refusal's copy | No | The seal's sentence |
+| IPC P2, Keychain K4, schema S6: re-enabling Restore does not cancel a clear already sent | No | The false sentences are the seal's. The behaviour is in `v3-p4-models`; the window's own "have been deleted" notice, said before any result, is too |
+| IPC P2, the banner can date output to the wrong session | No | Needs an inherited output key (FR-013). Here a pane saves under its own id, so the row it restores is from the last run |
+| Schema S9, Keychain K1 (P1): a refused key does not keep every row | No | No key |
+| Schema S10: a failed startup prune leaves expired output restorable | No | The false sentence is the seal's. The behaviour is in `v3-p4-models`; SECURITY.md promises no more than the attempt |
+| Schema S11: Settings can claim a deleted key exists | No | No key |
+| Keychain K7, K8, K9 and the invalid key value | No | No key, and no output key |
+
+Found while checking, introduced by what merges, and fixed with it: T042 to T045 (tasks.md).
 
 ## Technical Context
 
@@ -169,9 +190,9 @@ seal waits for a later spec, and with it this branch.
 
 - *Restored bytes never reach a `BlockBuilder`* (CLAUDE.md, "A pane may say its session is live…"). Everything restored is `term.write`, as today.
 - *A pane says it is live only when a supervisor handed it back.* The new lines are written only on the path where `attachPty` answered `false` (`TerminalPane.tsx:4237-4242`).
-- *Nothing is sent that the user did not attach; nothing is typed into a pane.* The agent line names a command and types nothing (Q2's default). No agent is started.
+- *Nothing is sent that the user did not attach; nothing is submitted to a pane.* The agent line names a command; the offer types it on a press, with no Return (Q2, option b). No agent is started.
 - *State that changes per frame does not live in React.* The checkpoint's "this pane wrote output" mark is a module-level `Set` beside `handlesByPane` in `TerminalPane.tsx`, written from the output callback and taken by a timer; the store never sees it.
-- *No plaintext restore copy is written more often before the seal exists.* The 30-second checkpoint (`859137b8`) merges with or after the seal ("Merge order", below).
+- *The 30-second checkpoint (`859137b8`) merges without the seal*, by the owner's decision of 2026-12-10, with SECURITY.md saying so. Until then it was held for the seal ("Merge order", below).
 
 ## Design
 
@@ -330,4 +351,4 @@ What else 055 changes on the IPC surface: no command is added, and no command's 
 
 Built on this branch (tasks.md has each test name): FR-001, FR-002 apart from the saved time, FR-003, FR-005. Not built: FR-006, FR-007, FR-008 and FR-013, behind their round 3 reviews. Deferred out of 055: FR-009 and FR-010 (§7). Not measured: how long serialising a 2,000-line pane takes on the window's thread (T010), which is what the checkpoint costs every 30 seconds per pane with new output.
 
-**Merge order.** The checkpoint makes the existing plaintext row fresher; it does not add a kind of data to disk, since a quit writes the same screen. It still does not reach `main` before the seal, so that the owner's decision is in force the first time a row is written every 30 seconds: this branch merges with or after the seal's tasks (T011 to T013).
+**Merge order** (superseded 2026-12-10: the owner merges the built half, checkpoint included, without the seal). The checkpoint makes the existing plaintext row fresher; it does not add a kind of data to disk, since a quit writes the same screen. It still does not reach `main` before the seal, so that the owner's decision is in force the first time a row is written every 30 seconds: this branch merges with or after the seal's tasks (T011 to T013).
