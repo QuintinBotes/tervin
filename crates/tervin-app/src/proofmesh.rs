@@ -444,7 +444,7 @@ impl Pipes {
 
 #[cfg(test)]
 #[cfg(unix)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
@@ -478,14 +478,14 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         )
     }
 
-    pub(crate) struct Scripted {
+    struct Scripted {
         dir: tempfile::TempDir,
-        pub(crate) project: tempfile::TempDir,
-        pub(crate) client: Proofmesh,
+        project: tempfile::TempDir,
+        client: Proofmesh,
     }
 
     impl Scripted {
-        pub(crate) fn answering(answer: &str) -> Self {
+        fn answering(answer: &str) -> Self {
             let dir = tempfile::tempdir().expect("temp dir");
             let path = dir.path().join("proofmesh");
             std::fs::write(&path, SCRIPT).expect("script");
@@ -507,7 +507,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
             scripted
         }
 
-        pub(crate) fn register(&self, repositories: &[(&str, &Path)]) {
+        fn register(&self, repositories: &[(&str, &Path)]) {
             let listed: String = repositories
                 .iter()
                 .map(|(id, root)| {
@@ -517,12 +517,12 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
             self.write("repos", &listed);
         }
 
-        pub(crate) fn write(&self, name: &str, text: &str) {
+        fn write(&self, name: &str, text: &str) {
             std::fs::write(self.dir.path().join(name), text).expect("write");
         }
 
         /// What the script left in a file; empty when it never ran that far.
-        pub(crate) fn left(&self, name: &str) -> String {
+        fn left(&self, name: &str) -> String {
             std::fs::read_to_string(self.dir.path().join(name)).unwrap_or_default()
         }
 

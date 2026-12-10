@@ -54,10 +54,6 @@ SESSION = "tervin-e2e-acp-1"
 # cannot accidentally ask for a command.
 RUN_PREFIX = "run "
 
-# The prefix that makes a prompt an edit to ask permission for, followed by the tool call's own
-# `rawInput` as JSON. Nothing is written either way: the question is what the person is shown.
-EDIT_PREFIX = "edit "
-
 # Client request ids. Above any plausible id from the client so the two streams
 # are told apart by eye in a protocol log.
 next_id = 1000
@@ -205,33 +201,8 @@ def run_command(line):
     return "end_turn"
 
 
-def ask_to_edit(raw_input):
-    """Ask for permission to make an edit, and report the answer."""
-    answered = call(
-        "session/request_permission",
-        {
-            "sessionId": SESSION,
-            "toolCall": {
-                "toolCallId": "edit-1",
-                "title": "Edit %s" % raw_input.get("path"),
-                "kind": "edit",
-                "rawInput": raw_input,
-            },
-            "options": [
-                {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
-                {"optionId": "no", "name": "Reject", "kind": "reject_once"},
-            ],
-        },
-    )
-    outcome = (answered or {}).get("result", {}).get("outcome", {})
-    say("EDIT=%s" % outcome.get("optionId", outcome.get("outcome")))
-    return "end_turn"
-
-
 def handle_prompt(params):
     text = prompt_text(params)
-    if text.lower().startswith(EDIT_PREFIX):
-        return ask_to_edit(json.loads(text[len(EDIT_PREFIX):]))
     if text.lower().startswith(RUN_PREFIX):
         return run_command(text[len(RUN_PREFIX):])
     say("This agent only runs commands. Prompt it with `run <command>`.")

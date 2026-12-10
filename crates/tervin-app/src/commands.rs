@@ -2538,36 +2538,6 @@ pub fn rules_pending(state: State<'_, Arc<AppState>>) -> Vec<ApprovalRequest> {
     state.rules.pending_requests()
 }
 
-/// What Proofmesh says the edit behind a waiting request reaches (#342).
-///
-/// Takes the request's id and no path: the file is the one the arbiter kept when it raised the
-/// request, and the project is where Tervin put its Thread. Nothing that decides the request
-/// reads the answer.
-#[tauri::command]
-pub async fn approval_impact(
-    state: State<'_, Arc<AppState>>,
-    request_id: tervin_core::RequestId,
-) -> Result<crate::impact::Impact> {
-    use crate::impact::{Impact, Where, WITHIN};
-    let mut pending = state.rules.pending_requests().into_iter();
-    let request = pending.find(|request| request.id == request_id);
-    let (Some(request), Some(edit)) = (request, state.holds.edit(&request_id)) else {
-        return Ok(Impact::Nothing);
-    };
-    let worktree = request.thread_id.and_then(|id| state.thread_worktree(&id));
-    let project = state.project_root();
-    let place = match worktree {
-        Some(ThreadWorktree {
-            path: root, repo, ..
-        }) => Where { root, repo },
-        None => Where {
-            root: project.clone(),
-            repo: project,
-        },
-    };
-    Ok(crate::impact::of(&state.proofmesh, edit, place, WITHIN).await)
-}
-
 /// What Tervin would do with a command, without running it.
 ///
 /// Aliases are expanded first: the risk of `deploy` depends entirely on what

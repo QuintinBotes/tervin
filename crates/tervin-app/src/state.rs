@@ -2530,9 +2530,6 @@ pub struct Holds {
     /// agent would wait out its whole budget — or, on the ACP path where the budget is
     /// `None` by design, for ever.
     early: Mutex<Vec<(RequestId, HeldAnswer, Instant)>>,
-    /// The file edit each waiting request asks for, so the window can ask Proofmesh what it
-    /// reaches (#342). Beside the waiters and read by none of them: no answer depends on it.
-    edits: Mutex<HashMap<RequestId, crate::impact::Edit>>,
 }
 
 /// How long an answer nobody was waiting for is kept.
@@ -2627,20 +2624,6 @@ impl Holds {
     /// that no longer exists.
     pub fn abandon(&self, id: &RequestId) {
         self.waiting.lock().remove(id);
-    }
-
-    /// Keep the edit `id` asks for, and drop every one whose request is no longer waiting.
-    pub fn note_edit(&self, id: RequestId, edit: crate::impact::Edit, rules: &RulesEngine) {
-        let mut edits = self.edits.lock();
-        // Read under the lock, or one noted meanwhile would be missing from it and dropped.
-        let pending = rules.pending_requests();
-        edits.retain(|id, _| pending.iter().any(|request| request.id == *id));
-        edits.insert(id, edit);
-    }
-
-    /// The edit a request asks for, if it asks for one.
-    pub fn edit(&self, id: &RequestId) -> Option<crate::impact::Edit> {
-        self.edits.lock().get(id).cloned()
     }
 
     /// How many agents are blocked on a person right now.
@@ -2777,12 +2760,6 @@ impl PermissionArbiter for TervinArbiter {
                 .evaluate_subject(&action, kind, subject, &ctx, answering),
             None => self.rules.evaluate_with(&action, kind, &ctx, answering),
         };
-        // Before anything slower, because the request is already there to be drawn.
-        if let Decision::RequireApproval { request } = &decision {
-            if let Some(edit) = crate::impact::Edit::of(tool_name, input, cwd) {
-                self.holds.note_edit(request.id.clone(), edit, &self.rules);
-            }
-        }
 
         let _ = self.store.append_audit(
             Some(thread_id),
@@ -3511,85 +3488,6 @@ mod tests {
             matches!(decision, ArbiterDecision::Deny { .. }),
             "{decision:?}"
         );
-    }
-
-    /// #342: what Proofmesh says about an edit is drawn beside the request and read by nothing
-    /// that decides it.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn an_edit_is_held_rated_and_answered_the_same_whatever_proofmesh_does() {
-        use crate::impact::tests::answering;
-        use crate::proofmesh::tests::Scripted;
-
-        let thread = ThreadId::new();
-        let none = serde_json::json!({ "totals": { "dependents": 0, "executing": 0 },
-            "dependents": [], "tests": [] });
-        let hung = "sleep 600".to_string();
-        let mut seen = Vec::new();
-        for answer in [
-            None,
-            Some(answering(&"0".repeat(40), &none, &none)),
-            Some(hung),
-        ] {
-            let scripted = Scripted::answering(answer.as_deref().unwrap_or_default());
-            let project = scripted.project.path().to_path_buf();
-            let made = std::process::Command::new("git")
-                .args(["init", "-q"])
-                .arg(&project)
-                .status();
-            assert!(made.expect("git").success());
-            let (arbiter, _dir) = arbiter();
-            let place = crate::impact::Where {
-                root: project.clone(),
-                repo: project.clone(),
-            };
-            let input = serde_json::json!({ "path": project.join("lib.rs") });
-            let (rules, holds) = (Arc::clone(&arbiter.rules), Arc::clone(&arbiter.holds));
-            let person = async {
-                let request = loop {
-                    if let Some(request) = rules.pending_requests().into_iter().next() {
-                        break request;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-                };
-                let edit = holds.edit(&request.id).expect("the edit is kept");
-                // Asked, and answered by the person while it is still out.
-                if answer.is_some() {
-                    let out = async {
-                        while !scripted.left("received").contains("tools/call") {
-                            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                        }
-                    };
-                    tokio::select! {
-                        _ = crate::impact::of(&scripted.client, edit, place, crate::impact::WITHIN) => {}
-                        () = out => {}
-                    }
-                    assert!(scripted.left("received").contains("tools/call"));
-                }
-                let approve = rules_engine::ApprovalOutcome::Approve {
-                    scope: rules_engine::ApprovalScope::Once,
-                };
-                answer_the_first_held_request(Arc::clone(&rules), Arc::clone(&holds), approve)
-                    .await;
-                request
-            };
-            let decide = arbiter.decide(ArbiterRequest {
-                wait: None,
-                answering: tervin_core::Answering::HumanOnce,
-                ..ask(&thread, "edit", &input)
-            });
-            let (decision, request) = tokio::join!(decide, person);
-            assert!(matches!(decision, ArbiterDecision::Allow), "{decision:?}");
-            seen.push((
-                request.kind,
-                request.risk,
-                request.reason,
-                request.once_only,
-            ));
-        }
-        assert!(seen
-            .windows(2)
-            .all(|two| format!("{:?}", two[0]) == format!("{:?}", two[1])));
     }
 
     #[tokio::test]

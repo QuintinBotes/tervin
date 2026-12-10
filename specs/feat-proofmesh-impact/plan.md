@@ -1,5 +1,10 @@
 # feat-proofmesh-impact: what an edit reaches, on the approval sheet (#342)
 
+**Taken out after round 3.** The review found a P1 and seven P2s this change introduced, and three
+rounds is the most one surface gets. What follows is the plan as it was reviewed; none of it is in
+the code. The patch is kept with the campaign's others (`342.patch`), and what stands against it is
+in review-round3.md and on the issue.
+
 Branch `feat-proofmesh-impact`, cut from `origin/v3-p4-models` at `1aac12b0`. Protected surface: one
 new IPC command, `approval_impact`. The rules engine is not touched.
 

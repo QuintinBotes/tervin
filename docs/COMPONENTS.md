@@ -118,11 +118,6 @@ decision is one audit row. The design's "Agent's stated reason" column is not dr
 draws the same card for a request no pane draws. `ui/src/app.approval.inline.dom.test.tsx` holds
 the card in its pane.
 
-**`EditImpact.tsx`: what a file edit reaches, in Proofmesh's words (#342).** Two lines on the
-approval card and the sheet, with what it found behind them. The buttons never wait for it, and
-its room is there from the first paint so that nothing arriving moves one.
-`design/tervin/editimpact.dom.test.tsx` holds both.
-
 **`CommandCard.tsx`: a finished command, drawn as a card (spec 049).** A header band with the
 command and how it ended, a padded body of its output, and a fold. The body is runs of styled text
 read off the grid by `terminal/wellc.ts`, one element per logical line. The output's colours are

@@ -2031,16 +2031,6 @@ a project whose child failed is left alone for a second, doubling to a minute. W
 another program's text about files it read, so `Answer` carries the commit it was read at and is drawn
 as Proofmesh's, and it changes nothing Rules decides.
 
-**The one thing that asks is an approval** (#342). `tervin-app/src/impact.rs` says what an agent's
-file edit reaches while the question about it is on screen. The arbiter keeps the edit's file and
-text beside the hold, after Rules has answered, and reads them no more; `approval_impact` takes the
-request's id, so no path crosses IPC. A worktree is not a project Proofmesh knows, so the question
-is about the main checkout it was cut from, and the lines asked about are only as good as the two
-files being the same. Proofmesh says which commit it read and not whether there were changes on top,
-so lines are asked about only where the agent's file is the main checkout's and nothing has written
-that one since the snapshot; anything less is a question about the whole file, and the sentence says
-so. Four seconds for all of it, and Allow and Deny wait for none of it.
-
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds

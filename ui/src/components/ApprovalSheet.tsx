@@ -25,7 +25,6 @@ import {
   REACH_LABEL,
   wideningSentence,
 } from "../lib/api";
-import { EditImpact } from "@/design/tervin/EditImpact";
 import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 
@@ -360,8 +359,6 @@ export function ApprovalSheet() {
               </dd>
             </div>
           </dl>
-
-          <EditImpact request={request} />
 
           {/*
             Where it will run, each with a word in front of it. A tooltip is not a label:

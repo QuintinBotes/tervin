@@ -510,31 +510,6 @@ impl GitService {
         }
     }
 
-    /// The checkout the worktree at `root` was cut from, or `root` when it is that one. `None`
-    /// for a bare repository and a submodule, whose git directory is not inside the checkout,
-    /// and for a `root` whose own repository does not have it: anything that can write a worktree
-    /// can point its `.git` at another repository.
-    pub fn main_checkout(&self, root: &Path) -> Option<PathBuf> {
-        let args = [
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-dir",
-            "--git-common-dir",
-        ];
-        let dirs = self.run(root, &args).ok()?;
-        let [own, common] = dirs.lines().map(Path::new).collect::<Vec<_>>()[..] else {
-            return None;
-        };
-        let main = common.parent().filter(|_| common.ends_with(".git"))?;
-        let git_file = match own == common {
-            true => common.to_path_buf(),
-            // Relative to this directory where git was told to write it so.
-            false => own.join(std::fs::read_to_string(own.join("gitdir")).ok()?.trim_end()),
-        };
-        let has_it = git_file.canonicalize().ok()?.parent()? == root.canonicalize().ok()?;
-        has_it.then(|| main.to_path_buf())
-    }
-
     /// Full repository status.
     pub fn status(&self, root: &Path) -> Result<RepoStatus> {
         let raw = self.run_bytes(
