@@ -426,6 +426,7 @@ impl AcpRuntime {
             terminals: Mutex::new(HashMap::new()),
             terminal_processes: Mutex::new(Vec::new()),
             stopping: tokio::sync::RwLock::new(false),
+            closing: tokio::sync::watch::Sender::new(false),
             next_terminal: AtomicU64::new(1),
             events: events_tx,
             project_root,
@@ -504,6 +505,7 @@ impl AcpRuntime {
                 let _ = reaped_tx.send(Some(published));
                 let events = shared.normalizer.lock().disconnected(&detail);
                 shared.emit(events);
+                shared.closing.send_replace(true);
                 // Nobody is left to wait on, read or release them, and their Blocks close
                 // only when their waiters report. The write lock first, as in `shutdown`:
                 // it waits out a `terminal/create` already past its check, which would
@@ -572,9 +574,7 @@ impl AcpRuntime {
             if let Some(reason) = refused {
                 // Stdin closed here, and the stop that follows from the failure below ends
                 // the process, so nothing the agent sends after this is read as anything.
-                *conn.shared.stopping.write().await = true;
-                conn.shared.running.store(false, Ordering::SeqCst);
-                drop(conn.stdin.lock().await.take());
+                conn.stop("the agent speaks another protocol version").await;
                 shared.note(Severity::Warning, reason.clone());
                 return Err(RuntimeError::Protocol(reason));
             }
@@ -938,6 +938,9 @@ struct Shared {
     /// Serialize shutdown with the final host-side write or spawn, after approval.
     /// A permission answer that arrives later must not restart a stopped session.
     stopping: tokio::sync::RwLock<bool>,
+    /// Set before anything that ends the session waits: an answer to an agent that has stopped
+    /// reading would otherwise hold up its own stop (#466).
+    closing: tokio::sync::watch::Sender<bool>,
     next_terminal: AtomicU64,
     events: mpsc::UnboundedSender<TervinEvent>,
     /// Resolved boundary for every filesystem request.
@@ -1105,9 +1108,29 @@ impl Conn {
         let Some(stdin) = guard.as_mut() else {
             return Err(RuntimeError::SessionEnded);
         };
-        stdin.write_all(line.as_bytes()).await?;
-        stdin.flush().await?;
-        Ok(())
+        let mut closing = self.shared.closing.subscribe();
+        tokio::select! {
+            biased;
+            _ = closing.wait_for(|closing| *closing) => Err(RuntimeError::SessionEnded),
+            sent = async {
+                stdin.write_all(line.as_bytes()).await?;
+                stdin.flush().await
+            } => Ok(sent?),
+        }
+    }
+
+    /// Let go of whatever is being written, start nothing more, end what was started and close
+    /// stdin. None of it waits for the agent.
+    async fn stop(&self, why: &str) {
+        self.shared.closing.send_replace(true);
+        *self.shared.stopping.write().await = true;
+        // A session ending must not leave orphaned commands running.
+        self.shared.terminate_terminals(why);
+        self.shared.running.store(false, Ordering::SeqCst);
+        // Dropping stdin closes the pipe, which is what asks the agent to finish.
+        // `AsyncWrite::shutdown` alone would not: it leaves the descriptor open, so
+        // an agent blocked on a read would never see EOF.
+        drop(self.stdin.lock().await.take());
     }
 
     // `Outgoing` is four fields — a `&'static str`, an `Option<u64>`, a `String`, and
@@ -1585,22 +1608,7 @@ impl AgentSession for AcpSession {
     }
 
     async fn shutdown(&self) -> Result<()> {
-        *self.conn.shared.stopping.write().await = true;
-        // Kill anything Tervin started on the agent's behalf: a session ending must
-        // not leave orphaned commands running.
-        self.conn.shared.terminate_terminals("the session ended");
-
-        self.conn.shared.running.store(false, Ordering::SeqCst);
-
-        // Dropping stdin closes the pipe, which is what asks the agent to finish.
-        // `AsyncWrite::shutdown` alone would not: it leaves the descriptor open, so
-        // an agent blocked on a read would never see EOF.
-        {
-            let mut guard = self.conn.stdin.lock().await;
-            if let Some(stdin) = guard.take() {
-                drop(stdin);
-            }
-        }
+        self.conn.stop("the session ended").await;
 
         // Then escalate: a well-behaved agent exits at EOF, and one that does not
         // gets killed rather than left holding a model connection.

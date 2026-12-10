@@ -375,6 +375,15 @@ def scenario_requests():
         say("REPLY %s\n" % json.dumps(msg, sort_keys=True))
     return "end_turn"
 
+def scenario_stuck():
+    """Ask for more than a pipe holds and never read it, nor whatever is answered after it."""
+    for rid, method, params in json.loads(os.environ["FAKE_REQUESTS"]):
+        send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+    # Long enough for the answers to back up.
+    time.sleep(1)
+    send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
+    time.sleep(120)
+
 def scenario_too_long():
     """Ask for something in a line over the limit, then end the turn in another."""
     long = "x" * (33 * 1024 * 1024)
@@ -436,6 +445,8 @@ def run(name):
         return scenario_swap_during_approval()
     if name == "requests":
         return scenario_requests()
+    if name == "stuck":
+        return scenario_stuck()
     if name == "too-long":
         return scenario_too_long()
     if name == "bypass-mode":
@@ -1395,6 +1406,32 @@ async fn a_line_too_long_to_read_is_answered_and_ends_the_turn_it_answered() {
             .any(|d| d.message.contains("session/prompt") && d.message.contains("32 MB")),
         "{told:?}"
     );
+}
+
+#[tokio::test]
+async fn an_agent_that_stops_reading_does_not_hold_up_its_own_stop() {
+    // #466: the stop waited for an answer the agent was not reading, in the pipe and then in
+    // the lock a command that could not be started held while it was answered.
+    let fixture = Fixture::new();
+    let big = fixture.root().join("big.txt");
+    std::fs::write(&big, "x".repeat(3 * 1024 * 1024)).unwrap();
+    let requests = json!([
+        [1, READ, { "path": big }],
+        [2, "terminal/create", { "command": "/nowhere/at-all" }],
+    ]);
+    let env = vec![("FAKE_REQUESTS".to_string(), requests.to_string())];
+    let Some((_, session)) = run_scenario(&fixture, "stuck", env, arbiter()).await else {
+        return;
+    };
+    tokio::time::timeout(Duration::from_secs(2), session.session.shutdown())
+        .await
+        .expect("the stop waited for the agent")
+        .unwrap();
+    // It does not leave when its stdin closes either, so it is killed after the grace.
+    tokio::time::timeout(TIMEOUT, session.session.shutdown_and_wait())
+        .await
+        .expect("the agent was never ended")
+        .unwrap();
 }
 
 #[tokio::test]
