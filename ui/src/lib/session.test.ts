@@ -14,6 +14,8 @@ import {
   parseSnapshot,
   planRestore,
   restoreClaim,
+  heldCommandLine,
+  startsAgent,
   SESSION_VERSION,
   type SavedPane,
   type SnapshotSource,
@@ -163,6 +165,29 @@ describe("buildSnapshot", () => {
       const p2 = buildSnapshot(state, WHEN).panes.find((p) => p.id === "p2")!;
       expect(p2).not.toHaveProperty("program");
       expect(p2).not.toHaveProperty("args");
+    }
+  });
+
+  it("keeps the command of a pane an agent was seen in where no restore runs it", () => {
+    const state = twoTabs();
+    state.panes.p2 = pane("p2", { threadId: "thr_1", program: "ssh", args: ["box"], remote: true });
+    state.threads = {};
+    const read = parseSnapshot(JSON.stringify(buildSnapshot(state, WHEN)))!;
+    expect(read.panes.find((p) => p.id === "p2")).toMatchObject({
+      heldCommand: { program: "ssh", args: ["box"] },
+      remote: true,
+    });
+    const p2 = planRestore(read, fresh).panes.find((p) => p.restoreKey === "p2")!;
+    expect(p2).not.toHaveProperty("program");
+    expect(p2.heldCommand).toEqual({ program: "ssh", args: ["box"] });
+  });
+
+  it("drops a held command that names nothing to run", () => {
+    for (const heldCommand of [null, "claude", { program: "" }, { program: 1 }, { args: ["x"] }]) {
+      const read = parseSnapshot(
+        JSON.stringify({ version: SESSION_VERSION, tabs: [{ tree: "{}" }], panes: [{ id: "p", heldCommand }] }),
+      )!;
+      expect(read.panes[0]).not.toHaveProperty("heldCommand");
     }
   });
 
@@ -576,8 +601,65 @@ describe("what Settings may promise about reopening the last session", () => {
     // if it ever appears in one wording and not the other, one of them is a surface
     // where the deletion is not disclosed.
     for (const owner of ["window", "daemon", null] as const) {
-      expect(restoreClaim(owner)).toContain("deleted as soon as this is switched off");
+      expect(restoreClaim(owner)).toContain("Switching this off deletes it and says whether that worked");
       expect(restoreClaim(owner)).toContain("saved unencrypted, every 30 seconds");
     }
+  });
+});
+
+describe("startsAgent", () => {
+  const names = ["claude", "codex", "gemini", "cursor-agent", "Review Assistant"];
+  const starts = (program: string, ...args: string[]) => startsAgent({ program, args }, names);
+
+  it.each([
+    ["claude"],
+    ["/opt/homebrew/bin/claude", "--resume", "s1", "go"],
+    ["Claude"],
+    ["claude-work"],
+    ["/opt/tools/Review Assistant", "go"],
+    ["env", "X=1", "claude"],
+    ["/usr/bin/env", "-Sclaude", "-p", "status"],
+    ["env", "-vSclaude -p status"],
+    ["npx", "-y", "@openai/codex@latest", "exec", "x"],
+    ["npx", "@google/gemini-cli"],
+    ["sudo", "-u", "me", "timeout", "5", "codex"],
+    ["/bin/zsh", "-lc", "cd ~/work && claude 'go'"],
+    ["zsh", "-c", 'x="cl""aude"; $x'],
+    ["bash", "-c", "(claude;true)"],
+    ["tmux", "new-session", "-s", "x", "claude"],
+    ["docker", "run", "-it", "img", "claude"],
+    ["ssh", "box", "claude", "-p", "go"],
+    ["ssh", "-t", "-p", "22", "box", "cd x && codex"],
+    ["ssh", "-o", "RemoteCommand=claude -p status", "box"],
+    ["/usr/bin/ssh", "-oRemoteCommand=claude", "box"],
+    ["ssh", "-to", "RemoteCommand claude", "box"],
+  ])("is true of %s %s %s %s %s %s", (...command) => {
+    expect(starts(...(command as [string, ...string[]]))).toBe(true);
+  });
+
+  it.each([
+    ["/bin/zsh"],
+    ["/bin/zsh", "-l"],
+    ["ssh", "-t", "build-box"],
+    // What Tervin's own Connections panel runs, for a host and a user named after an agent.
+    ["ssh", "-t", "-o", "SendEnv=LC_TERVIN", "claude"],
+    ["ssh", "-p", "22", "-l", "codex", "claude-box"],
+    ["ssh", "codex@box"],
+    ["ssh", "-i", "/Users/me/.ssh/claude", "box"],
+    ["vim", "/Users/me/.claude/settings.json"],
+    ["tail", "-f", "claudette.log"],
+    ["tmux", "new-session", "-A", "-s", "work"],
+  ])("is false of %s %s %s %s %s %s", (...command) => {
+    expect(starts(...(command as [string, ...string[]]))).toBe(false);
+  });
+});
+
+describe("heldCommandLine", () => {
+  it("is_a_command_and_not_a_string_where_the_program_needs_quoting", () => {
+    // PowerShell prints a quoted word in command position rather than running it.
+    expect(heldCommandLine({ program: "/opt/tools/Review Assistant", args: ["go on"] })).toBe(
+      "env '/opt/tools/Review Assistant' 'go on'",
+    );
+    expect(heldCommandLine({ program: "claude", args: [] })).toBe("claude");
   });
 });

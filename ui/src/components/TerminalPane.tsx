@@ -199,7 +199,7 @@ import {
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
-import type { AgentSession } from "../lib/session";
+import { heldCommandLine, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -655,6 +655,8 @@ interface Handles {
    * mount and always points at the terminal the pane is actually using.
    */
   respawn: (() => void) | null;
+  /** The toast offering this pane's stored command, which stays until answered or the pane goes. */
+  offer: string | null;
   /**
    * This pane's history has been written and its shell asked for.
    *
@@ -754,13 +756,16 @@ interface ScrollbackView {
 const handlesByPane = new Map<string, Handles>();
 
 /**
- * Panes that wrote output since the last checkpoint, by the store's pane id (spec 055, US2).
+ * Panes with output no checkpoint has saved, by the store's pane id, each with the number of
+ * the last of it (spec 055, US2).
  *
- * A set beside the handles rather than a field in the store: it changes on every chunk of
- * output, which is exactly the state CLAUDE.md keeps out of React. Taken and emptied by
- * {@link checkpointSerialiser}.
+ * A map beside the handles rather than a field in the store: it changes on every chunk of
+ * output, which is exactly the state CLAUDE.md keeps out of React. A pane leaves it only
+ * when a save of everything up to its number has worked ({@link checkpointSerialiser}), or
+ * when the pane goes.
  */
-const outputSinceCheckpoint = new Set<string>();
+const unsavedOutput = new Map<string, number>();
+let outputCount = 0;
 
 /**
  * Each pane's card column, by pane id rather than on the handles: the column mounts with the
@@ -1135,6 +1140,8 @@ export class ImageAddonGate {
    */
   private pending: Uint8Array | null = null;
   private disposed = false;
+  /** Called once bytes held for the addon have been written, which is after they arrived. */
+  onReleased: () => void = () => {};
 
   constructor(
     private readonly term: Terminal,
@@ -1222,6 +1229,7 @@ export class ImageAddonGate {
     this.held = [];
     if (!this.disposed) {
       for (const chunk of held) this.term.write(chunk);
+      this.onReleased();
     }
   }
 }
@@ -2029,6 +2037,22 @@ export function pasteIntoPane(
 }
 
 /**
+ * The command that reaches a remote pane's host again, or null where this window has none.
+ *
+ * A held command counts only when it is `ssh`, the one program a remote pane is opened with:
+ * the snapshot it came from is a file, and anything else in it would run on this machine.
+ */
+function hostCommand(pane: {
+  program?: string;
+  args?: string[];
+  heldCommand?: HeldCommand;
+}): HeldCommand | null {
+  if (pane.program) return { program: pane.program, args: pane.args ?? [] };
+  const held = pane.heldCommand;
+  return held && /(^|\/)ssh$/.test(held.program) ? held : null;
+}
+
+/**
  * Start a new session in a pane whose own has ended.
  *
  * **This is not a reconnection**, and no copy in this file says it is. Tervin cannot
@@ -2047,6 +2071,9 @@ export function pasteIntoPane(
  * to look for that session first, and says what starting a new one leaves behind — this
  * is the answer for someone who has read that and wants a prompt anyway.
  *
+ * Refused, too, for a pane that reached another host and has lost the command that did: the
+ * only shell left to start is on this machine.
+ *
  * Returns whether a spawn was sent, so a caller outside React can say why nothing
  * happened rather than appearing to do nothing.
  */
@@ -2055,6 +2082,8 @@ export function reconnectPane(paneId: string): boolean {
   if (!handles || handles.disposed || !handles.respawn) return false;
   const pane = useWorkspace.getState().panes[paneId];
   if (!pane?.exited && !pane?.supervisorLost) return false;
+  // Nothing here reaches the host any more, and a spawn without it is a local shell (#435).
+  if (pane.remote && !hostCommand(pane)) return false;
   // The session that ended. Cleared before the spawn so `startPty`'s own guard lets
   // it through, and so a late event naming the old session is ignored rather than
   // acted on as though it were about the new one.
@@ -2121,20 +2150,31 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
   }
 }
 
+/** A checkpoint's serialiser, and what to call for each pane whose output it saved. */
+export interface Checkpoint {
+  serialise: (paneId: string) => string | null;
+  saved: (paneId: string) => void;
+}
+
 /**
- * What a checkpoint saves: `serialisePane` for every pane that wrote output since the last
- * checkpoint, and nothing for any other, or null when no pane wrote anything.
+ * What a checkpoint saves: `serialisePane` for every pane with unsaved output, and nothing for
+ * any other, or null when there is none.
  *
- * Taking it empties the set, so the next one answers for output written after this call.
- * `saveSession` skips a pane its serialiser answers null for, so an idle pane's saved row is
- * not rewritten every interval; a pane at a password prompt is skipped by `saveSession` as on
+ * A pane's mark goes when `saved` is called for it and not before, so a save that failed is
+ * tried again by the next checkpoint (#436), and it stays if the pane wrote anything since this
+ * call. `saveSession` skips a pane its serialiser answers null for, so an idle pane's saved row
+ * is not rewritten every interval; a pane at a password prompt is skipped by `saveSession` as on
  * every other save.
  */
-export function checkpointSerialiser(): ((paneId: string) => string | null) | null {
-  if (outputSinceCheckpoint.size === 0) return null;
-  const wrote = new Set(outputSinceCheckpoint);
-  outputSinceCheckpoint.clear();
-  return (paneId) => (wrote.has(paneId) ? serialisePane(paneId) : null);
+export function checkpointSerialiser(): Checkpoint | null {
+  if (unsavedOutput.size === 0) return null;
+  const due = new Map(unsavedOutput);
+  return {
+    serialise: (paneId) => (due.has(paneId) ? serialisePane(paneId) : null),
+    saved: (paneId) => {
+      if (unsavedOutput.get(paneId) === due.get(paneId)) unsavedOutput.delete(paneId);
+    },
+  };
 }
 
 /**
@@ -3291,6 +3331,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const program = useWorkspace((s) => s.panes[paneId]?.program ?? null);
   const paneArgs = useWorkspace((s) => s.panes[paneId]?.args);
   const paneEnv = useWorkspace((s) => s.panes[paneId]?.env);
+  const heldCommand = useWorkspace((s) => s.panes[paneId]?.heldCommand);
   // The pane id this one is standing in for, set only by session restore. Read once at
   // mount rather than subscribed to: history is written before the shell starts and
   // must not be replayed if the value changes later.
@@ -3307,6 +3348,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // so the strip points at Connections instead of offering to look for a session
   // this window can name.
   const isTmuxCc = useWorkspace((s) => Boolean(s.panes[paneId]?.tmuxCc));
+  // What starting a session again on the other host would run, or null where it is gone.
+  const reaching = hostCommand({ program: program ?? undefined, args: paneArgs, heldCommand });
+  const reachesHost = reaching && [reaching.program, ...reaching.args].join(" ");
   // Whether a program has claimed the grid in this pane, from the terminal rather than
   // from the store: xterm's buffer type is the fact, and `publishAltScreen` is what
   // makes it something React can subscribe to.
@@ -3742,6 +3786,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         supervisorLost: null,
         reattach: null,
         respawn: null,
+        offer: null,
         started: false,
         disposed: false,
         scrollback: null,
@@ -3978,7 +4023,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       try {
         // The backend refuses to return output saved against a different program, so a
         // local shell's history cannot reappear inside an SSH session.
-        const saved = await api.scrollbackLoad(restoreKey, program ?? null);
+        // A command held back at this restore is what the saved output was filed under.
+        const wroteIt =
+          program ?? useWorkspace.getState().panes[paneId]?.heldCommand?.program ?? null;
+        const saved = await api.scrollbackLoad(restoreKey, wroteIt);
         if (saved && !handles.disposed) {
           // One card at the first prompt, named for where it came from (spec 049, Q2's default).
           handles.history.markSource("restore");
@@ -4003,11 +4051,21 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           ? `claude --resume ${restoredAgent.sessionId}`
           : null;
       if (restoredAgent) term.write(restoredAgentBanner(restoredAgent, resume));
+      // The session's own resume comes first: the pane has one prompt, and the saved command
+      // would start the same agent again from its beginning.
+      const keptBack = resume || !restored?.offerHeld ? undefined : restored.heldCommand;
+      const held = keptBack ? heldCommandLine(keptBack) : null;
+      if (keptBack) {
+        term.write(
+          paneNote("what this pane was opened with may start an agent, so it was not started again"),
+        );
+      }
+      const offer = resume ?? held;
       // Offered at the new shell's prompt and typed only on a press (#334): a resume starts a
       // process and can spend tokens. Only here, so a pane handed back, where the agent may
       // still be reading its input, is never offered it.
-      if (resume) {
-        useWorkspace.getState().setPendingCommand(paneId, resume);
+      if (offer) {
+        useWorkspace.getState().setPendingCommand(paneId, offer);
         promptWait ??= setTimeout(() => {
           promptWait = null;
           offerStoredCommand();
@@ -4017,6 +4075,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
       term.write(newShellBanner(new Date().toISOString(), program));
     };
+
+    /**
+     * Mark this pane as having unsaved output, once the output is in the buffer a save reads.
+     * Marked as it arrived, a checkpoint in between would save the pane without it and clear
+     * the mark.
+     */
+    const noteOutput = () =>
+      term.write("", () => {
+        if (!handles.disposed) unsavedOutput.set(paneId, ++outputCount);
+      });
 
     /**
      * Take back the session this pane was running, if a supervisor still has it.
@@ -4062,7 +4130,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           (bytes) => {
             if (handles.disposed) return;
             handles.images.write(bytes);
-            outputSinceCheckpoint.add(paneId);
+            noteOutput();
           },
           // The boundary, on the same channel as the bytes and therefore after all of
           // them. This is the only line the user gets that says which half of the
@@ -4183,6 +4251,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const startPty = (again = false) => {
       if (handles.disposed || handles.backendPaneId) return;
       const pane = useWorkspace.getState().panes[paneId];
+      // What a restore held back runs here only on a press, and only where it is how the pane
+      // reached its host (#435). `again` is that press; a first start never reads it.
+      const runs = pane?.program ?? program;
+      const held = again && !runs && pane?.remote ? hostCommand(pane) : null;
+      const launched = runs ?? held?.program ?? null;
 
       if (again) {
         setPaneConnecting(paneId, true);
@@ -4209,15 +4282,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           cols: term.cols,
           rows: term.rows,
           // Absent for a plain shell; set for SSH, tmux and agent panes.
-          program: pane?.program ?? program,
-          args: pane?.args ?? paneArgs ?? [],
+          program: launched,
+          args: held?.args ?? pane?.args ?? paneArgs ?? [],
           env: pane?.env ?? paneEnv ?? [],
           thread_id: threadId,
         },
         (bytes) => {
           if (handles.disposed) return;
           handles.images.write(bytes);
-          outputSinceCheckpoint.add(paneId);
+          noteOutput();
         },
       )
       .then((response) => {
@@ -4231,7 +4304,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
         // No program is the login shell on this machine, whatever the pane was saved as.
-        if (!(pane?.program ?? program)) useWorkspace.getState().markPaneLocal(paneId);
+        if (!launched) useWorkspace.getState().markPaneLocal(paneId);
         // Starting a new session is the other way a lost connection comes back:
         // `Terminals::spawn` reconnects before it spawns, so a daemon that answered
         // here is one this window can reach again. Same reason as the attach path.
@@ -4260,7 +4333,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // is not: Tervin declined to reconfigure something that is not its shell, the
           // rail says so, and the far side may load a hook of its own within one
           // command, at which point all of this is withdrawn.
-          if (!(pane?.program ?? program)) pushNotice(handles.noBlocksReason);
+          if (!launched) pushNotice(handles.noBlocksReason);
         }
       })
       .catch((e) => {
@@ -4273,7 +4346,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
     // Reassigned on every mount, so a pane that moved between tabs reconnects into
     // the terminal it is drawn in now.
-    handles.respawn = () => startPty(true);
+    handles.respawn = () => {
+      // Made to the shell this one replaces.
+      withdrawOffer();
+      startPty(true);
+    };
+    handles.images.onReleased = noteOutput;
     handles.reattach = () => {
       const sessionId = handles.backendPaneId;
       if (!sessionId) return;
@@ -5359,13 +5437,19 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const state = useWorkspace.getState();
       state.clearPendingCommand(paneId);
       const title = state.panes[paneId]?.title ?? paneId;
-      const resume = state.panes[paneId]?.restoredAgent;
-      state.pushToast({
-        text: resume
-          ? t("app.toast.resumeAgent", { title, command: stored })
-          : t("app.toast.storedCommand", { title, command: stored }),
+      const pane = state.panes[paneId];
+      const says = (vars?: { title: string; command: string }) =>
+        pane?.heldCommand && stored === heldCommandLine(pane.heldCommand)
+          ? t("app.toast.heldCommand", vars)
+          : pane?.restoredAgent
+            ? t("app.toast.resumeAgent", vars)
+            : t("app.toast.storedCommand", vars);
+      handles.offer = state.pushToast({
+        // The person is asked to judge a command, so it is not taken away unread (#429).
+        stays: true,
+        text: says({ title, command: stored }),
         // What the person consents to by pressing Type it, so it is drawn as it will be typed.
-        parts: (resume ? t("app.toast.resumeAgent") : t("app.toast.storedCommand"))
+        parts: says()
           .split(/\{(title|command)\}/)
           .map((part) =>
             part === "title"
@@ -5378,6 +5462,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         action: {
           label: t("app.toast.storedCommand.type"),
           onSelect: () => {
+            // Withdrawn, and drawn until it has faded.
+            if (!handles.offer) return;
             const wrote = writeToPane(paneId, stored);
             if (wrote !== "written") {
               useWorkspace
@@ -5387,6 +5473,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           },
         },
       });
+    }
+
+    function withdrawOffer() {
+      if (handles.offer) useWorkspace.getState().dismissToast(handles.offer);
+      handles.offer = null;
     }
 
     // A program in this pane asking to write the system clipboard, through OSC 52.
@@ -5439,6 +5530,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       (payload) => {
         if (payload.paneId !== handles.backendPaneId) return;
         markPaneExited(paneId, payload.exitCode);
+        withdrawOffer();
         // The supervisor's id goes with the session it named. A snapshot that kept it
         // would send the next launch to ask a daemon about a pane it has finished
         // with, and the answer would be a refusal in place of a restored shell.
@@ -5628,6 +5720,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
 
       handles.disposed = true;
+      unsavedOutput.delete(paneId);
+      withdrawOffer();
       // The cards and the path spans go with the pane and not with the mount. A pane that
       // is only moving keeps its terminal, its scrollback and its markers, so it keeps its
       // cards too; this is the branch where the terminal itself is about to be disposed.
@@ -6113,7 +6207,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           <ConnectionStrip
             connecting={connecting}
             exitCode={exitCode}
-            command={[program, ...(paneArgs ?? [])].filter(Boolean).join(" ")}
+            command={reachesHost}
             onReconnect={() => reconnectPane(paneId)}
           />
         )}
@@ -6129,6 +6223,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           <SupervisorLostStrip
             reason={supervisorLost}
             connecting={connecting}
+            {...(remote ? { hostCommand: reachesHost } : {})}
             onReattach={() => reattachPane(paneId)}
             onNewSession={() => reconnectPane(paneId)}
           />
@@ -6891,7 +6986,8 @@ function ConnectionStrip({
 }: {
   connecting: boolean;
   exitCode: number | null;
-  command: string;
+  /** What Reconnect would run, or null where this window no longer has it. */
+  command: string | null;
   onReconnect: () => void;
 }) {
   return (
@@ -6922,10 +7018,14 @@ function ConnectionStrip({
           {connecting ? "Connecting" : "Disconnected"}
         </span>
         <span className="meta" style={{ textWrap: "pretty" }}>
-          {connecting ? connectingDetail(command) : disconnectedDetail(command, exitCode)}
+          {command === null
+            ? COMMAND_GONE
+            : connecting
+              ? connectingDetail(command)
+              : disconnectedDetail(command, exitCode)}
         </span>
       </div>
-      {!connecting && (
+      {!connecting && command !== null && (
         <button className="btn" onClick={onReconnect}>
           Reconnect
         </button>
@@ -7001,11 +7101,17 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
 function SupervisorLostStrip({
   reason,
   connecting,
+  hostCommand,
   onReattach,
   onNewSession,
 }: {
   reason: string;
   connecting: boolean;
+  /**
+   * What New session would run on a pane that reached another host, null where this window no
+   * longer has it, and absent on a local pane, whose new session is a shell.
+   */
+  hostCommand?: string | null;
   onReattach: () => void;
   onNewSession: () => void;
 }) {
@@ -7039,8 +7145,12 @@ function SupervisorLostStrip({
               "this window cannot see it."
             : `${reason} Nothing above is updating. The session may still be running where ` +
               "this window cannot see it, so nothing is reported as exited. Reattach asks a " +
-              "supervisor for it; New session starts a fresh shell, leaving whatever was " +
-              "running where it is."}
+              "supervisor for it" +
+              (hostCommand === null
+                ? `. ${COMMAND_GONE}`
+                : `; New session ${
+                    hostCommand === undefined ? "starts a fresh shell" : `runs ${hostCommand}`
+                  }, leaving whatever was running where it is.`)}
         </span>
       </div>
       {/* Withdrawn rather than disabled while a spawn is in flight. A greyed button with
@@ -7051,14 +7161,21 @@ function SupervisorLostStrip({
           <button className="btn" onClick={onReattach}>
             Reattach
           </button>
-          <button className="btn" onClick={onNewSession}>
-            New session
-          </button>
+          {hostCommand !== null && (
+            <button className="btn" onClick={onNewSession}>
+              New session
+            </button>
+          )}
         </>
       )}
     </div>
   );
 }
+
+/** Said in place of Reconnect, on a remote pane with nothing left that reaches its host. */
+const COMMAND_GONE =
+  "Tervin no longer has the command that reached the host, so it cannot reconnect. Open the " +
+  "host again from Connections.";
 
 /**
  * What ended, and what Reconnect would actually do.

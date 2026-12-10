@@ -339,7 +339,8 @@ transition.
 
 **The toast's dwell is derived, not fixed.** `ui/src/lib/dwell.ts` derives the time from the
 sentence at 200 words per minute and puts a 5s floor under it, and `lib/toasts.ts` reads it.
-Hovering restarts the clock, and the clock does not run while the document is hidden.
+Hovering restarts the clock, and the clock does not run while the document is hidden. A toast that
+asks the person to judge a command has no clock: it stays until it is answered or dismissed.
 
 ## Interaction
 

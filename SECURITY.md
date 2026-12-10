@@ -194,9 +194,10 @@ The one screen it leaves out is a pane's at a password prompt, as the passage on
 says. There is no key, in the Keychain or anywhere else: any process running as you, and any copy or
 backup of that file, can read it. A pane's copy is replaced by its next save, the
 copy it was restored from stays until the next launch, and a later save deletes both once the pane
-is gone. At launch Tervin tries to delete copies older than your history retention; while the
-setting is off every save tries to delete them all, and a copy already being written can outlast one
-try. Each of those deletes rows: the bytes can stay in the file and in its write-ahead log until
+is gone. At launch Tervin tries to delete copies older than your history retention, and restores none that
+old whether or not it could; switching the setting off deletes them all, after any copy already
+being written, and says whether that worked, and while it stays off every save tries again. Each of
+those deletes rows: the bytes can stay in the file and in its write-ahead log until
 SQLite reuses the space.
 
 **Secrets are named, never read.** Tervin identifies credential files to *refuse* them. Under

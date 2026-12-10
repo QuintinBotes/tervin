@@ -176,6 +176,8 @@ export const STRINGS = {
   "app.toast.storedCommand.type": "Type it",
   "app.toast.resumeAgent":
     "A Claude Code session was seen in “{title}” before Tervin restarted. Type it puts the command that continues it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens. The command: {command}",
+  "app.toast.heldCommand":
+    "“{title}” was opened with a command that may start an agent, so Tervin did not start it again when it restarted. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens. The command: {command}",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
@@ -1656,7 +1658,9 @@ export const STRINGS = {
   "settings.notice.rendererAutomatic":
     "Renderer choice returned to automatic, and any record of an earlier step down has been cleared.",
   "settings.notice.sessionDeleted":
-    "Saved layout and terminal output have been deleted. New sessions will not be saved.",
+    "Saved layout and terminal output have been deleted.",
+  "settings.notice.sessionNotDeleted":
+    "Saved layout and terminal output were not all deleted, so some may still be on this Mac. Tervin tries again whenever it would have saved. The reason: {reason}",
   "settings.profile.loginShell": "your login shell",
   "settings.profile.needsName": "A terminal profile needs a name. It is what the picker shows.",
   "settings.profile.unreadable":
@@ -2974,12 +2978,13 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // name, and `settings.translucency.dom.test.tsx` reads it there.
   "settings.label.translucency",
   // Notices and states that carry a bound rather than a description: what turning a
-  // switch off has already deleted, what clearing the fallback record does and does not
+  // switch off has already deleted or failed to, what clearing the fallback record does and does not
   // change, the renderer that can take the window down, a read that failed and changed
   // nothing, and the two discovery answers that are easiest to overstate — a runtime found
   // but not ready, which is not proof it works, and one Tervin could not check, which is
   // not an absence it established.
   "settings.notice.sessionDeleted",
+  "settings.notice.sessionNotDeleted",
   "settings.notice.pasteHistoryEmptied",
   "settings.notice.fallbackCleared",
   "settings.renderer.webgl.why",

@@ -1011,13 +1011,13 @@ export default function App() {
 
   // The output itself, saved while it flows (spec 055, US2). A layout save and a close are
   // the only other writers, and a kernel panic or a power cut delivers neither, so without
-  // this a restart brings back the screen from the last split or `cd`. Only the panes that
-  // wrote something since the last checkpoint are saved; see `checkpointSerialiser`.
+  // this a restart brings back the screen from the last split or `cd`. Only the panes with
+  // output no checkpoint has saved are saved; see `checkpointSerialiser`.
   useEffect(() => {
     if (!restoreEnabled) return;
     const handle = setInterval(() => {
-      const serialise = checkpointSerialiser();
-      if (serialise) void useWorkspace.getState().saveSession(serialise);
+      const due = checkpointSerialiser();
+      if (due) void useWorkspace.getState().saveSession(due.serialise, due.saved);
     }, CHECKPOINT_MS);
     return () => clearInterval(handle);
   }, [restoreEnabled]);

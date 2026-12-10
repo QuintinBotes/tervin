@@ -12,7 +12,7 @@
  * refused the write" twice is one fact, and `dismissNotice` remembers the sentence so the
  * backend does not raise it again. `toasts` are *events*: two identical ones are two things
  * that happened, they carry a tone and at most one action, and `lib/toasts.ts` owns their
- * clock. Both are drawn in the design's toast, both are inside one live region, and neither
+ * clock; one that waits for an answer has none, and a Dismiss. Both are drawn in the design's toast, both are inside one live region, and neither
  * is converted into the other, because the conversion would have to throw away exactly the
  * property that makes it what it is.
  *
@@ -69,6 +69,7 @@ export function ToastHost() {
           parts={toast.parts}
           leaving={toast.leaving}
           action={toast.action}
+          onDismiss={toast.stays ? () => s.dismissToast(toast.id) : undefined}
           onHold={() => s.holdToast(toast.id)}
           onRelease={() => s.releaseToast(toast.id)}
         />

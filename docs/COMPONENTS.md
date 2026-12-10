@@ -152,7 +152,7 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `Empty.tsx` | an empty state: what is absent, and the way out | `components/empty.dom.test.tsx` |
 | `Picker.tsx` | a list of offers where a row that cannot be chosen says why on its own face | `app.profilepicker.dom.test.tsx` |
 | `RowMenu.tsx` | a row's overflow menu on the stock dropdown, with a disabled row's reason at its foot | `board.dom.test.tsx`, `agents.table.dom.test.tsx` |
-| `Toast.tsx` | one toast: a glyph for its tone, the sentence, at most one action | `shell/shell.dom.test.tsx` |
+| `Toast.tsx` | one toast: a glyph for its tone, the sentence, at most one action, and a Dismiss where no clock takes it away | `shell/shell.dom.test.tsx` |
 | `Literal.tsx` | text a file or a program supplied, every space kept and every invisible character named | `components/workspace-layouts.dom.test.tsx`, `app.notices.dom.test.tsx` |
 | `roles.tsx` | the five agent roles' glyphs; a role is told apart by glyph and name, never by colour | the surfaces that draw a role |
 

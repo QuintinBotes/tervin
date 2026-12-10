@@ -16,10 +16,10 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { PROMPT_WAIT_MS, TerminalPane, currentLine, paneObservability } from "./TerminalPane";
+import { PROMPT_WAIT_MS, TerminalPane, currentLine, paneObservability, reconnectPane } from "./TerminalPane";
 
 const PANE = "pane_stored";
 const BACKEND_PANE = "backend_stored";
@@ -143,6 +143,63 @@ describe("a command stored with a launch configuration", () => {
     expect(written()[0]).not.toMatch(/[\r\n]/);
     // Spent: the pane no longer carries it, so nothing can offer it a second time.
     expect(useWorkspace.getState().panes[PANE]?.pendingCommand).toBeUndefined();
+  });
+
+  it("is_offered_until_it_is_answered_however_long_that_takes", async () => {
+    // #429: a command with few spaces was given the five-second floor, and went unread.
+    paneWith("npm run dev");
+    await openPane();
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(offer()).toBeDefined());
+    expect(offer()!.stays).toBe(true);
+
+    // Typing it is not known to have reached the shell, so only Dismiss takes the toast away.
+    offer()!.action!.onSelect();
+    expect(written()).toEqual(["npm run dev"]);
+    expect(offer()!.leaving).toBe(false);
+  });
+
+  it("is_withdrawn_when_its_pane_is_closed", async () => {
+    paneWith("npm run dev");
+    await openPane();
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(offer()).toBeDefined());
+
+    cleanup();
+    expect(offer()?.leaving ?? true).toBe(true);
+  });
+
+  it("is_withdrawn_when_the_shell_it_was_offered_to_ends", async () => {
+    // Or Type it puts it into whatever is started in the pane next.
+    const heard = new Map<string, (payload: unknown) => void>();
+    vi.spyOn(api, "on").mockImplementation((event, handler) => {
+      heard.set(event, handler as (payload: unknown) => void);
+      return Promise.resolve(() => {});
+    });
+    paneWith("npm run dev");
+    await openPane();
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(offer()).toBeDefined());
+
+    const pressed = offer()!.action!.onSelect;
+    act(() => heard.get("pane://exited")!({ paneId: BACKEND_PANE, exitCode: 0 }));
+    expect(offer()?.leaving ?? true).toBe(true);
+    // Its button is drawn until the toast has faded.
+    pressed();
+    expect(written()).toEqual([]);
+  });
+
+  it("is_withdrawn_when_a_new_session_replaces_a_shell_this_window_lost", async () => {
+    paneWith("npm run dev");
+    await openPane();
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(offer()).toBeDefined());
+
+    act(() => {
+      useWorkspace.getState().markPaneSupervisorLost(PANE, "It went away.");
+      reconnectPane(PANE);
+    });
+    expect(offer()?.leaving ?? true).toBe(true);
   });
 
   it("a_prompt_mark_the_shell_did_not_write_types_nothing", async () => {

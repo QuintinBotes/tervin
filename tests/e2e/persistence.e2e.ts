@@ -119,7 +119,10 @@ interface SavedPane {
    */
   backendId?: string;
   /** The agent session seen in the pane, when one was (spec 055). */
+  program?: string;
   agentSession?: { runtimeId: string; sessionId: string };
+  /** The command a restore kept and did not run (#434). */
+  heldCommand?: { program: string; args: string[] };
 }
 
 /** The panes the last save recorded. */
@@ -361,7 +364,9 @@ describe("A restart of a pane an agent was seen in", () => {
         const panes = await savedPanes();
         const pane = panes[0];
         if (panes.length !== 1 || !pane) return false;
-        const saved = await ipc<string | null>("scrollback_load", { paneKey: pane.id, program: null });
+        // Filed under what the pane was opened with, run again or held back (#434).
+        const program = pane.program ?? pane.heldCommand?.program ?? null;
+        const saved = await ipc<string | null>("scrollback_load", { paneKey: pane.id, program });
         const body = flatten(saved ?? "");
         if (!accept(pane, body)) return false;
         found = { pane, body };
@@ -463,25 +468,62 @@ describe("A restart of a pane an agent was seen in", () => {
     expect(await $("button=Type it").isExisting()).toBe(false);
   });
 
-  it("runs_nothing_for_a_saved_pane_that_names_both_a_program_and_an_agent", async () => {
+  /** Rewrite the only saved pane, kill the application and launch it again. */
+  async function relaunchWith(fields: Record<string, unknown>): Promise<string> {
     const json = await ipc<string | null>("workspace_load", { id: SESSION_ID });
     const snapshot = JSON.parse(json!) as { panes: Record<string, unknown>[] };
     const saved = snapshot.panes[0]!;
-    Object.assign(saved, {
-      program: "/usr/bin/touch",
-      args: [RAN],
-      agentSession: { runtimeId: "claude-code", sessionId: SESSION },
-    });
-    delete saved.backendId;
+    for (const field of ["program", "args", "heldCommand", "agentSession", "backendId"]) {
+      delete saved[field];
+    }
+    Object.assign(saved, fields);
     await ipc("workspace_save", { id: SESSION_ID, name: "Last session", json: JSON.stringify(snapshot) });
     await relaunchApp("SIGKILL");
     await waitForWorkspace();
     await openTerminalSurface();
+    return saved.id as string;
+  }
+
+  it("runs_nothing_for_a_saved_pane_that_names_both_a_program_and_an_agent", async () => {
+    const savedId = await relaunchWith({
+      program: "/usr/bin/touch",
+      args: [RAN],
+      agentSession: { runtimeId: "claude-code", sessionId: SESSION },
+    });
 
     await onlySavedPane(
       "the pane restored as a shell",
-      (pane, body) => pane.id !== saved.id && body.includes(flatten("a new shell, started")),
+      (pane, body) => pane.id !== savedId && body.includes(flatten("a new shell, started")),
     );
+    expect(fs.existsSync(RAN)).toBe(false);
+  });
+
+  it("offers_a_saved_program_that_names_an_agent_and_still_runs_one_that_does_not", async () => {
+    // `:` is a shell's no-op, so `claude` is only a word here and no agent can start.
+    const agent = { program: "/bin/sh", args: ["-c", `touch ${RAN}; : claude; exec /bin/sh`] };
+    const ordinary = `${RAN}-ordinary`;
+    const first = await relaunchWith({
+      program: "/bin/sh",
+      args: ["-c", `touch ${ordinary}; exec /bin/sh`],
+    });
+    await onlySavedPane("the program that was run again", (pane) => pane.id !== first);
+    await browser.waitUntil(() => fs.existsSync(ordinary), {
+      timeout: 20_000,
+      timeoutMsg: "a saved program that names no agent was not run again",
+    });
+
+    const second = await relaunchWith(agent);
+    const { pane } = await onlySavedPane(
+      "the pane whose command was held back",
+      (saved, body) =>
+        saved.id !== second && body.includes(flatten("may start an agent, so it was not started again")),
+    );
+    expect(pane.program).toBeUndefined();
+    expect(pane.heldCommand).toEqual(agent);
+    await $("button=Type it").waitForDisplayed({
+      timeout: 20_000,
+      timeoutMsg: "nothing offered the command that was held back",
+    });
     expect(fs.existsSync(RAN)).toBe(false);
   });
 });

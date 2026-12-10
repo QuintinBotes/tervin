@@ -179,6 +179,9 @@ describe("a pane the last session brings back", () => {
     // An SSH pane, which `ConnectionsPanel` opens without a profile at all. It ran ssh
     // and it has to come back running ssh — but nothing about it ever asked for the
     // default profile's colours, and `makePane` supplies them to every pane it builds.
+    vi.spyOn(api, "agentsOverview").mockResolvedValue({
+      agent_programs: ["claude"],
+    } as unknown as api.AgentsOverview);
     vi.spyOn(api, "workspaceLoad").mockResolvedValue(
       snapshotOf([
         { id: "saved-ssh", title: "build-01", cwd: "/", program: "/usr/bin/ssh", args: ["build-01"] },

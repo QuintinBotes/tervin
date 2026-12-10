@@ -3472,6 +3472,9 @@ pub struct AgentsOverview {
     /// A configured Claude profile before any Thread reads `Supported` here because the
     /// adapter says it can take a model, not because a launch showed it.
     pub model_selection: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
+    /// start one (#434).
+    pub agent_programs: Vec<String>,
     /// Where the files the UI mentions actually are.
     ///
     /// Resolved rather than written into the interface, because the location differs by
@@ -3502,6 +3505,23 @@ pub fn model_selection_by_runtime(
         .collect()
 }
 
+/// Every agent program Tervin ships an integration for, and every one a profile names.
+///
+/// What the file says now as well as what was loaded, which can be older than it. A file that
+/// cannot be read adds nothing: an agent only it names is not told from another program.
+fn agent_programs_for_restore(profiles: &[AgentProfile], file: &Path) -> Vec<String> {
+    let on_disk = ProfileConfig::read(file).map_or_else(|_| Vec::new(), |config| config.profiles);
+    let own = profiles
+        .iter()
+        .chain(&on_disk)
+        .filter_map(|profile| Path::new(&profile.binary).file_name())
+        .map(|name| name.to_string_lossy().into_owned());
+    agent_runtime::agent_programs()
+        .into_iter()
+        .chain(own)
+        .collect()
+}
+
 /// The user's own configuration. Cheap, local, and cannot fail on a missing binary.
 #[tauri::command]
 pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOverview> {
@@ -3520,6 +3540,7 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
     let model_selection = model_selection_by_runtime(&adapters);
 
     Ok(AgentsOverview {
+        agent_programs: agent_programs_for_restore(&profiles.profiles, &ProfileConfig::path()),
         default_profile: profiles.default_profile,
         profiles: profiles.profiles,
         launch_options,
@@ -8413,17 +8434,20 @@ pub fn save_scrollback(
 /// Load a pane's saved output.
 ///
 /// Returns nothing when the pane is now running a different program, so a shell's history
-/// cannot be restored into an SSH session.
+/// cannot be restored into an SSH session, and nothing for output past the history retention
+/// window, which the startup prune may have failed to delete.
 #[tauri::command]
 pub async fn scrollback_load(
     state: State<'_, Arc<AppState>>,
     pane_key: String,
     program: Option<String>,
 ) -> Result<Option<String>> {
-    let store = state.store.clone();
+    let state = Arc::clone(&state);
     blocking(move || {
-        store
-            .load_scrollback(&pane_key, program.as_deref())
+        let days = state.read_retention_days().map_err(CommandError::from)?;
+        state
+            .store
+            .load_scrollback_within(&pane_key, program.as_deref(), days)
             .map_err(CommandError::from)
     })
     .await
@@ -12962,6 +12986,33 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
         path.to_path_buf()
+    }
+
+    #[test]
+    fn a_restore_is_told_the_agents_tervin_ships_and_those_a_profile_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("agents.toml");
+        let mut own = AgentProfile::default_claude();
+        own.binary = "/opt/tools/Review Assistant".into();
+        let has = |names: &[String], name: &str| names.iter().any(|n| n == name);
+
+        let loaded = agent_programs_for_restore(&[own.clone()], &file);
+        for name in ["claude", "codex", "gemini", "Review Assistant"] {
+            assert!(has(&loaded, name), "{name}: {loaded:?}");
+        }
+
+        // A file put right since it was loaded names its own agents, not only the loaded ones.
+        let written = toml::to_string(&ProfileConfig {
+            profiles: vec![own],
+            ..Default::default()
+        });
+        std::fs::write(&file, written.unwrap()).unwrap();
+        let on_disk = agent_programs_for_restore(&[], &file);
+        assert!(has(&on_disk, "Review Assistant"), "{on_disk:?}");
+
+        // One that cannot be read leaves what Tervin ships, so ssh and a shell still run.
+        std::fs::write(&file, "[[profile]\nid = ").unwrap();
+        assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
     }
 
     #[test]

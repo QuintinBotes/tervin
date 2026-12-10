@@ -2371,11 +2371,27 @@ impl Store {
     /// and restoring a shell's history into what is now an SSH session — or an agent's
     /// TUI — would show output that never belonged to it.
     pub fn load_scrollback(&self, pane_key: &str, program: Option<&str>) -> Result<Option<String>> {
+        self.load_scrollback_within(pane_key, program, 0)
+    }
+
+    /// [`Self::load_scrollback`], for output no older than `days`, where 0 is any age.
+    ///
+    /// The window [`Self::prune_scrollback`] deletes by, asked again here because that can
+    /// fail and only its caller's log says so: a row it left behind is not restored.
+    pub fn load_scrollback_within(
+        &self,
+        pane_key: &str,
+        program: Option<&str>,
+        days: u32,
+    ) -> Result<Option<String>> {
+        let oldest = (days > 0)
+            .then(|| rfc3339(&(tervin_core::now() - chrono::Duration::days(days as i64))));
         let conn = self.conn.lock();
         let row: Option<(Option<String>, String)> = conn
             .query_row(
-                "SELECT program, body FROM pane_scrollback WHERE pane_key = ?1",
-                params![pane_key],
+                "SELECT program, body FROM pane_scrollback
+                 WHERE pane_key = ?1 AND (?2 IS NULL OR saved_at >= ?2)",
+                params![pane_key, oldest],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -6698,6 +6714,30 @@ mod scrollback_tests {
         // destroy data.
         assert_eq!(store.prune_scrollback(0).unwrap(), 0);
         assert!(store.load_scrollback("recent", None).unwrap().is_some());
+    }
+
+    #[test]
+    fn output_older_than_the_window_is_not_loaded_though_nothing_pruned_it() {
+        // The startup prune can fail, and what it failed to delete is still past its window.
+        let store = Store::open_in_memory().unwrap();
+        store.save_scrollback("old", None, None, "x").unwrap();
+        store.save_scrollback("recent", None, None, "x").unwrap();
+        let past = tervin_core::now() - chrono::Duration::days(31);
+        store
+            .conn
+            .lock()
+            .execute(
+                "UPDATE pane_scrollback SET saved_at = ?1 WHERE pane_key = 'old'",
+                params![rfc3339(&past)],
+            )
+            .unwrap();
+
+        let within = |key: &str, days| store.load_scrollback_within(key, None, days).unwrap();
+        assert_eq!(within("old", 30), None);
+        assert!(within("recent", 30).is_some());
+        assert!(within("old", 60).is_some());
+        // 0 keeps indefinitely, as it does for the prune.
+        assert!(within("old", 0).is_some());
     }
 
     #[test]
