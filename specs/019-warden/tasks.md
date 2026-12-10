@@ -96,8 +96,8 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 9: Blocked on the tool and owner questions
 
-- [ ] T030 [BLOCKED: owner] Coverage and flake sections on Usage, composed with no design slot, or left to Warden's dashboard? Default: composed, listed in 048's `seen.md` as a gap (T023, T024).
-- [ ] T031 [BLOCKED: owner] May anything but a person at a pane run the pipeline's `agent` step, which sends page text and screenshots to a model provider? Default: no; Tervin adds no launcher, and a future routine running the pipeline drops `agent` from `--suite`. The spec's default was yes with the endpoint in the note.
+- [x] T030 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Coverage and flake sections on Usage, composed with no design slot, or left to Warden's dashboard? Default: composed, listed in 048's `seen.md` as a gap (T023, T024).
+- [x] T031 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] May anything but a person at a pane run the pipeline's `agent` step, which sends page text and screenshots to a model provider? Default: no; Tervin adds no launcher, and a future routine running the pipeline drops `agent` from `--suite`. The spec's default was yes with the endpoint in the note.
 - [ ] T032 [BLOCKED: owner] Push Warden's `tervin-reality` and `webdriver-engine` branches (SC-001), and place a checkout on this machine. Default: `../warden`, where `DEFAULT_WARDEN_CLI` looks. Unblocks T003.
 - [ ] T033 [BLOCKED: warden not available to check] FR-007: a full `node scripts/warden.mjs` run timed per step from `run.json`, a row in `docs/PERFORMANCE.md`, and the script's "twenty minutes" comment replaced by the measured figure.
 

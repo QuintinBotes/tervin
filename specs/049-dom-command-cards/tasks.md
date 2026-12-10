@@ -125,13 +125,13 @@ IPC command and the release inside the OSC 133 handler.
 
 ## Phase 12: Blocked on the owner or on data
 
-- [ ] T043 [BLOCKED: owner] Q1: fold size and head or tail. Default: the last 10 lines. **2026-11-15:** built with the design's 4, the last lines, on the owner's instruction for this build; the question stays the owner's.
-- [ ] T044 [BLOCKED: owner] Q2: after a relaunch, one restored card or per-command cards from the store. Default: one card.
-- [ ] T045 [BLOCKED: owner] Q3: vi-mode walks the grid only. Default: accept, and the mode's strip says history is reached by ⌘↑ and ⌘↓.
-- [ ] T046 [BLOCKED: owner] Q4: `clear` scrolls cards away, ⌘K removes them from the pane. Default as written.
-- [ ] T047 [BLOCKED: owner] Q5: a setting to keep form A everywhere. Default: none.
-- [ ] T048 [BLOCKED: owner] Q6: a running agent's commands are counted in the pane header and nested when it finishes. Default as written.
-- [ ] T049 [BLOCKED: owner] Q7: a selection never crosses between cards and grid. Default: accept.
+- [ ] T043 **Decided 2026-12-10 by the owner: the last 10 lines.** [was BLOCKED: owner] Q1: fold size and head or tail. Default: the last 10 lines. **2026-11-15:** built with the design's 4, the last lines, on the owner's instruction for this build; the question stays the owner's.
+- [x] T044 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q2: after a relaunch, one restored card or per-command cards from the store. Default: one card.
+- [x] T045 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q3: vi-mode walks the grid only. Default: accept, and the mode's strip says history is reached by ⌘↑ and ⌘↓.
+- [x] T046 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] Q4: `clear` scrolls cards away, ⌘K removes them from the pane. Default as written.
+- [x] T047 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q5: a setting to keep form A everywhere. Default: none.
+- [x] T048 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] Q6: a running agent's commands are counted in the pane header and nested when it finishes. Default as written.
+- [x] T049 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q7: a selection never crosses between cards and grid. Default: accept.
 - [ ] T050 [BLOCKED: data] [REVIEW] "allowed by your rule npm test*": needs `tool_use_id` on `command.*` events (`crates/tervin-core/src/events.rs`) and a link from the approval record to it, which touches the rules engine's audit. Out of this spec; a spec of its own.
 
 ---

@@ -153,7 +153,7 @@ plan and a reviewed spec of its own. It would also give T008 the spawn-error pat
 
 ## Phase 13: User Story 11 - `tervin ctl split` (Priority: P3)
 
-- [ ] T043 [BLOCKED: owner] [REVIEW] [US11] Only if Q7 says yes, after T057: failing tests beside `ctl.rs`' existing ones (`a_split_from_the_socket_is_refused_while_the_bridge_is_off`, `a_split_directory_outside_the_project_and_home_is_refused_as_open_tab_refuses_it`, `a_split_directory_in_home_outside_the_project_is_accepted_as_open_tab_accepts_it`, `a_split_types_nothing`, `a_split_request_with_text_or_submit_is_refused`, `a_split_is_written_to_the_audit`), then the verb, the event and its window listener, as `open-tab` is built (`ctl.rs:1017`, `App.tsx:762-768`), reusing `open_tab`'s directory check (canonicalised, a directory, `contained_by` the project or home, `commands.rs:10599`) and its audit pair; the event carries a direction and the validated directory and nothing else. Round 1 corrected two sentences of the old brief: containment is project **or home**, not project alone, and `send-text` does submit when asked with `submit: true` and allowed by Rules (`ctl.rs:925-928`).
+- [x] T043 **Decided 2026-12-10 by the owner: no.** [was BLOCKED: owner] [REVIEW] [US11] Only if Q7 says yes, after T057: failing tests beside `ctl.rs`' existing ones (`a_split_from_the_socket_is_refused_while_the_bridge_is_off`, `a_split_directory_outside_the_project_and_home_is_refused_as_open_tab_refuses_it`, `a_split_directory_in_home_outside_the_project_is_accepted_as_open_tab_accepts_it`, `a_split_types_nothing`, `a_split_request_with_text_or_submit_is_refused`, `a_split_is_written_to_the_audit`), then the verb, the event and its window listener, as `open-tab` is built (`ctl.rs:1017`, `App.tsx:762-768`), reusing `open_tab`'s directory check (canonicalised, a directory, `contained_by` the project or home, `commands.rs:10599`) and its audit pair; the event carries a direction and the validated directory and nothing else. Round 1 corrected two sentences of the old brief: containment is project **or home**, not project alone, and `send-text` does submit when asked with `submit: true` and allowed by Rules (`ctl.rs:925-928`).
 
 ---
 
@@ -167,13 +167,13 @@ plan and a reviewed spec of its own. It would also give T008 the spawn-error pat
 ## Phase 15: Blocked on the owner
 
 - [x] T046 Q1: the chord table. **Decided by the owner on 2026-11-15** (through the coordinating session's question): follow the convention, plan.md's table as written. ⌘T new tab, ⇧⌘[ / ⇧⌘] previous and next tab, ⌥⌘ arrows focus by direction, ⌃⌘ arrows resize, ⌃⌘= even out, ⇧⌥⌘ arrows move a pane by direction, ⇧⌃⌘←/→ move tab; New pane keeps ⌘D / ⇧⌘D and loses ⌘T; Swap pane loses ⇧⌘]. Chords a person set themselves are kept. Built by T013, T016 and T023.
-- [ ] T047 [BLOCKED: owner] Q2: a new tab's directory. Default: the focused pane's, built by T006.
-- [ ] T048 [BLOCKED: owner] Q3: the zoom badge's words and the tab's "· zoomed". Default as in US4.
+- [x] T047 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q2: a new tab's directory. Default: the focused pane's, built by T006.
+- [x] T048 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] Q3: the zoom badge's words and the tab's "· zoomed". Default as in US4.
 - [x] T049 Q4: opening a layout beside the tabs or into the current one. **Decided by the owner on 2026-11-15**: beside, with "Replace this tab" asking first (T031).
-- [ ] T050 [BLOCKED: owner] Q5: broadcast leaving agent and full-screen panes out. Default: left out, named, addable (T036).
-- [ ] T051 [BLOCKED: owner] Q6: non-terminal leaves in the pane tree. Default: not in this spec.
-- [ ] T052 [BLOCKED: owner] Q7: `tervin ctl split`. Default: not built (T043 stays blocked).
-- [ ] T053 [BLOCKED: owner] Q8: a zoom restored after a relaunch. Default: restored (T019).
+- [x] T050 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q5: broadcast leaving agent and full-screen panes out. Default: left out, named, addable (T036).
+- [x] T051 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q6: non-terminal leaves in the pane tree. Default: not in this spec.
+- [x] T052 **Decided 2026-12-10 by the owner: no.** [was BLOCKED: owner] Q7: `tervin ctl split`. Default: not built (T043 stays blocked).
+- [x] T053 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q8: a zoom restored after a relaunch. Default: restored (T019).
 
 ---
 

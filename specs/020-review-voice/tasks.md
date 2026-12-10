@@ -115,10 +115,10 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 ## Phase 11: Owner questions
 
 - [ ] T032 [BLOCKED: owner] (Q4, also T002) Which pull request the fixture is captured from, and may the capture spend the owner's Claude quota?
-- [ ] T033 [BLOCKED: owner] (Q1) Where the voice's policy rows sit under 048. Default, written and taken out with T024: Settings, Advanced, a Review Voice group.
-- [ ] T034 [BLOCKED: owner] (Q2) Which bundle runs. Default: the path in Settings until spec 004 lists a host's plugins; never the checkout.
+- [x] T033 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] (Q1) Where the voice's policy rows sit under 048. Default, written and taken out with T024: Settings, Advanced, a Review Voice group.
+- [x] T034 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] (Q2) Which bundle runs. Default: the path in Settings until spec 004 lists a host's plugins; never the checkout.
 - [x] T035 (Q3) Will review-voice gain `review --base`? Answered by review-voice 1.27.0: yes, without `--staged`.
-- [ ] T036 [BLOCKED: owner] (Q5) The group is composed, not drawn by 048's pack. Default: composed.
+- [x] T036 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] (Q5) The group is composed, not drawn by 048's pack. Default: composed.
 - [ ] T040 [DEFERRED: with T007] (Q6) Which base a change set is reviewed against. Default for when the branch review returns: a Field filled with `main`.
 
 ---
