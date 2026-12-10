@@ -38,7 +38,10 @@ redirection reads as a word in the first reading, so `claude > log` asks; tellin
 
 **Not covered, on purpose** (the brief: no new detection): an agent reached through a package runner
 (`npx @anthropic-ai/claude-code -p`), another name or an alias, `tmux`/`ssh`, or an ACP agent the
-person added in `agents.toml`, which this crate cannot know of. `claude plugin eval`, which runs
+person added in `agents.toml`, which this crate cannot know of. A prompt in a variable or a
+configuration file (`AIDER_MESSAGE=x aider`). A pipe into a shell whose script starts the agent with
+no prompt of its own (`cat x | sh -c claude`): the splitter reads a `-c` script as a line of its own
+and has never carried the pipe into it; `sh -c 'claude -p'` asks either way. `claude plugin eval`, which runs
 prompts from files, stays quiet with the rest of `claude plugin`. `claude<notes.md`, with no space,
 is Low: the first reading takes `notes.md` for the program and the second has the redirection taken
 out, #272's open shape (as `sh<./script.sh` is), while `claude < notes.md` asks.
@@ -57,22 +60,25 @@ the file is read, as a finding that blocks approval until one is reworded. No id
 **Same text** is what the code already compares to join a bullet to its row: the parsed
 `Question::text` values equal, as they are. Resolved or not: the identity is the text.
 
-**Change**, all in `crates/tervin-app/src/work.rs`:
+**Change** (revision 2), in `crates/tervin-app/src/work.rs`. How a bullet is joined to its row is
+not changed: revision 1 changed it, and review round 1 found each way it did so let an answer be
+read as given to a question it was not given to.
 
-1. `findings_for` adds one `question` finding per doubled text, `blocks_approval: true`:
-   "Two open questions have the same text, so an answer to one cannot be told from an answer to the
-   other. Reword one in the file: <text>". `spec_approve` already refuses on any blocking finding
-   and the Specs view already draws it as "stops approval" beside a disabled Approve.
-2. `questions_for` stops minting a second row for one text: the second bullet draws the first's row,
-   so an answer given from any read is drawn by every later one. The row for a doubled text is
-   minted without the bullet's own `resolution:` line, which each bullet goes on drawing from the
-   file, so one bullet's line is never drawn on the other.
-3. A board that already holds two rows for one text: each bullet takes a row of its own while there
-   are two bullets, so both stored answers are on the screen; a row answered in Tervin is taken
-   before one that is not, so when one bullet is reworded the bullet left shows the answer somebody
-   gave rather than the empty row beside it. No row is written or deleted.
+1. `findings_for` adds one `question` finding per doubled text, `blocks_approval: true`: "The
+   question “…” is in the file more than once, so an answer to one cannot be told from an answer to
+   the other. Reword one in the file." `spec_approve` already refuses on any blocking finding and
+   the Specs view already draws it as "stops approval" beside a disabled Approve.
+2. A board that already holds two rows for one text goes on opening. An answer on the row no bullet
+   draws is said in a finding that blocks nothing, "Tervin also holds this answer to “…”", so after
+   rewording it is still on the screen. It is not drawn as the answer of the bullet left: nobody
+   gave it to that one, and drawing it would let the Spec be approved on it.
 
-The Specs view keys its question rows by row id, which two bullets can now share, so the key gains
-the index.
+The Specs view keys its question rows by row id, which two bullets of one text share, so the key
+gains how many rows before it have that id: 0 for every question written once, so no draft is lost
+when a question is added above it.
+
+**Not changed, and older than this:** a window drawn before a bullet was reworded can still answer
+the row it drew, and the answer lands on the bullet that kept the text; a bullet's `resolution:`
+line goes on answering from the row it was minted into after the line is gone from the file.
 
 A Spec already approved stays approved until it is edited or answered, as with every finding.

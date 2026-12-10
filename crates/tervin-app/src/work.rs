@@ -2482,56 +2482,32 @@ fn questions_for(
     parsed: &block_engine::ParsedSpec,
     now: Timestamp,
 ) -> Result<Vec<SpecQuestionView>> {
-    let mut unclaimed = board
+    let stored = board
         .questions(&spec.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let mut claimed: Vec<SpecQuestion> = Vec::new();
-    let doubled = doubled_questions(parsed);
     let mut out = Vec::with_capacity(parsed.questions.len());
     for question in &parsed.questions {
-        // Two rows can hold one text, from builds that minted one for each of two bullets
-        // (#250). Each bullet takes its own, and one answered here goes first: when a bullet
-        // is reworded, what is left shows the answer somebody gave.
-        let held = unclaimed
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| row.text == question.text)
-            .min_by_key(|(_, row)| !answered_here(row))
-            .map(|(at, _)| at);
-        let row = match held {
-            Some(at) => unclaimed.remove(at),
-            // The second bullet of a doubled text draws the first's row: a row of its own is
-            // one no later read would draw, and the answer given to it with it.
-            None => match claimed.iter().find(|row| row.text == question.text) {
-                Some(row) => row.clone(),
-                None => {
-                    // A question the board has never seen gets a row now, so
-                    // `spec_resolve_question` has an id to name. Minted here for the same
-                    // reason the Spec's row is: the alternative is a question the surface
-                    // can draw and no command can act on.
-                    //
-                    // A doubled text's `resolution:` line stays the file's, because the row
-                    // is drawn on the other bullet too.
-                    let resolution = question
-                        .resolution
-                        .clone()
-                        .filter(|_| !doubled.contains(&question.text.as_str()));
-                    let row = SpecQuestion {
-                        id: tervin_work::mint_id("specq"),
-                        spec_id: spec.id.clone(),
-                        text: question.text.clone(),
-                        resolved_at: resolution.as_ref().map(|_| now),
-                        resolution,
-                        created_at: now,
-                    };
-                    board
-                        .save_question(&row)
-                        .map_err(|e| CommandError::new("board_unwritable", e))?;
-                    row
-                }
-            },
+        let row = match stored.iter().find(|row| row.text == question.text) {
+            Some(row) => row.clone(),
+            None => {
+                // A question the board has never seen gets a row now, so
+                // `spec_resolve_question` has an id to name. Minted here for the same
+                // reason the Spec's row is: the alternative is a question the surface
+                // can draw and no command can act on.
+                let row = SpecQuestion {
+                    id: tervin_work::mint_id("specq"),
+                    spec_id: spec.id.clone(),
+                    text: question.text.clone(),
+                    resolution: question.resolution.clone(),
+                    created_at: now,
+                    resolved_at: question.resolution.as_ref().map(|_| now),
+                };
+                board
+                    .save_question(&row)
+                    .map_err(|e| CommandError::new("board_unwritable", e))?;
+                row
+            }
         };
-        claimed.push(row.clone());
         out.push(SpecQuestionView {
             // The board's answer first, then the file's own `resolution:` line. A
             // question answered in the document is answered; a question answered here
@@ -2551,13 +2527,35 @@ fn questions_for(
     Ok(out)
 }
 
-/// Whether somebody answered this row in Tervin. A row minted from the file's `resolution:`
-/// line is resolved at the moment it was made, and the file still holds that answer.
-fn answered_here(row: &SpecQuestion) -> bool {
-    row.resolution
-        .as_deref()
-        .is_some_and(|answer| !answer.trim().is_empty())
-        && row.resolved_at != Some(row.created_at)
+/// The answers the board holds to a question in this file that no row drawn shows.
+///
+/// A file that held one text twice was minted a row for each, and every later read joins both
+/// to the first (#250), so an answer given to the second is stored and drawn nowhere. It is
+/// said rather than drawn as the question's answer: nobody gave it to the bullet that is left.
+fn undrawn_answers(
+    board: &Board,
+    spec: &Spec,
+    questions: &[SpecQuestionView],
+) -> Result<Vec<Finding>> {
+    let stored = board
+        .questions(&spec.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(stored
+        .into_iter()
+        .filter_map(|row| {
+            let answer = row.resolution.filter(|answer| !answer.trim().is_empty())?;
+            let drawn = questions.iter().find(|q| q.text == row.text)?;
+            (drawn.id != row.id && drawn.resolution.as_ref() != Some(&answer)).then(|| Finding {
+                kind: "question".to_string(),
+                message: format!(
+                    "Tervin also holds this answer to “{}”, given while the file held that \
+                     question more than once: {answer}",
+                    row.text
+                ),
+                blocks_approval: false,
+            })
+        })
+        .collect())
 }
 
 /// Each question the file holds more than once, by the text [`questions_for`] joins it to its
@@ -2687,7 +2685,8 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
         .len();
 
     let clashing = clashing_slugs(board, &spec, &parsed)?;
-    let findings = findings_for(&parsed, &snapshot, &questions, &clashing);
+    let mut findings = findings_for(&parsed, &snapshot, &questions, &clashing);
+    findings.extend(undrawn_answers(board, &spec, &questions)?);
     Ok(SpecDetail {
         summary: summarise(&spec, &parsed, &snapshot, &path, &questions, false),
         // The snapshot's own text, never a second read: what the editor shows and what
