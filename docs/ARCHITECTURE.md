@@ -1995,6 +1995,27 @@ Codex still handshake. A modern request at another version is refused with both 
 the last client asked for is kept under `protocol.seen.tervin-mcp`, which is a write the read-only
 surface makes about itself, as the Ledger row is, and never about the machine.
 
+## Tervin as an MCP client, of one server
+
+`tervin-app/src/proofmesh.rs` asks the person's own `proofmesh` about a project's code. It is the
+other direction from the section above and it is not general: the owner said yes to one named, local,
+stdio server and its read tools (#341), so the program's name and the five tools are constants and
+there is no configuration to add a second of either. A tool off the list is refused before a process
+is started, and three arguments are Tervin's to set whatever a caller passes: which repository, the
+envelope, and `freshness`, because `strict` would have Proofmesh index the project.
+
+**Which repository a project is comes from `proofmesh repo list`, for every question.** With one
+repository registered, a question that names none is answered about that one, so the answer to "what
+calls this" could be about another project entirely and say nothing to show it. The id is looked up
+by the project's path first, a project with no id is never asked about, and an answer that names
+another repository is dropped.
+
+There is one child per project, started by a question and by nothing else. A question that times out
+kills its child, because an answer that arrives late on a shared pipe is read as the next question's;
+a project whose child failed is left alone for a second, doubling to a minute. What comes back is
+another program's text about files it read, so `Answer` carries the commit it was read at and is drawn
+as Proofmesh's, and it changes nothing Rules decides.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds
