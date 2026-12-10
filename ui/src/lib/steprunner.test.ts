@@ -597,6 +597,30 @@ describe("running a sequence of steps in a pane", () => {
     expect(await handle.outcome).toEqual({ kind: "completed" });
   });
 
+  it("a_command_that_ended_before_the_step_was_written_does_not_end_its_wait", async () => {
+    // #495: `pwd`'s Block arrives once the step's listener is live, and before its line is
+    // written.
+    const before = ports();
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true"), step("true 2")] },
+      {
+        ...before,
+        watchBlocks: async (pane, handler) => {
+          const unwatch = await before.watchBlocks(pane, handler);
+          if (writes.length === 0) finishBlock("pwd");
+          return unwatch;
+        },
+      },
+    );
+    await settle();
+    expect(writes).toEqual(["true\r"]);
+    finishBlock("true");
+    await settle();
+    finishBlock("true 2");
+
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
   it("a_step_is_submitted_under_the_dispatch_the_gate_recorded_for_it", async () => {
     // #496: the host tells one trigger's write from another's by this, and not by the line.
     vi.mocked(api.rulesEvaluate).mockResolvedValue({

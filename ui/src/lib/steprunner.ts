@@ -861,6 +861,7 @@ async function drive(
       // submitted, and this is the last moment that promise can still be kept.
       if (control.cancelled) return finish({ kind: "cancelled", at });
       // The one carriage return in the product, after exactly the line that was listed.
+      wait.submitting();
       ports.submit(request.paneId, `${gate.command}\r`, gate.origin);
       const arrived = await wait.done;
 
@@ -1134,9 +1135,10 @@ type BlockWait =
  * Watch for the Block a submitted command produces.
  *
  * Started before the command is submitted, so the caller holds the promise across the
- * write. A Block for a command this run did not submit ends the wait too: it is evidence
- * that something else is using the pane, and submitting the next step into a prompt that
- * is busy with someone else's work is exactly what a sequence must not do.
+ * write, which `submitting` marks. A Block after it for a command this run did not submit
+ * ends the wait too: it is evidence that something else is using the pane, and submitting
+ * the next step into a prompt that is busy with someone else's work is exactly what a
+ * sequence must not do.
  */
 async function beginBlockWait(
   ports: StepPorts,
@@ -1144,7 +1146,7 @@ async function beginBlockWait(
   command: string,
   timeoutMs: number,
   control: RunControl,
-): Promise<{ done: Promise<BlockWait> }> {
+): Promise<{ done: Promise<BlockWait>; submitting(): void }> {
   let wait!: Wait<BlockWait>;
   // The executor runs before the constructor returns, so `wait` is assigned by the time
   // anything below can reach it. A `{ done }` wrapper rather than the promise itself,
@@ -1153,13 +1155,23 @@ async function beginBlockWait(
   const done = new Promise<BlockWait>((settle) => {
     wait = beginWait<BlockWait>(settle);
   });
+  let submitted = false;
+  const handle = {
+    done,
+    submitting: () => {
+      submitted = true;
+    },
+  };
   if (control.cancelled) {
     wait.done({ kind: "cancelled" });
-    return { done };
+    return handle;
   }
 
   wait.whenDone(
     await ports.watchBlocks(paneId, (block) => {
+      // Over before the step was written, so it is not the step, and not something using
+      // the prompt the step is written at either (#495).
+      if (!submitted) return;
       wait.done(
         isThisStep(block.command, command)
           ? { kind: "block", block }
@@ -1180,5 +1192,5 @@ async function beginBlockWait(
   wait.whenDone(() => clearInterval(check));
 
   wait.whenDone(control.onCancel(() => wait.done({ kind: "cancelled" })));
-  return { done };
+  return handle;
 }
