@@ -45,16 +45,6 @@ export interface PlacementNote {
   disagrees: boolean;
 }
 
-/** A path with its `.`, `..` and empty parts worked out. */
-function resolved(path: string): string {
-  const parts: string[] = [];
-  for (const part of path.split("/")) {
-    if (part === "..") parts.pop();
-    else if (part && part !== ".") parts.push(part);
-  }
-  return `/${parts.join("/")}`;
-}
-
 /**
  * Whether the runtime's own directory is inside the one Tervin put it in.
  *
@@ -66,9 +56,9 @@ function resolved(path: string): string {
  */
 function inside(directory: string, reported: string | null): boolean {
   if (!reported) return true;
-  const root = resolved(directory);
-  const cwd = resolved(reported);
-  return cwd === root || cwd.startsWith(root === "/" ? root : `${root}/`);
+  const root = directory.replace(/\/+$/, "");
+  const cwd = reported.replace(/\/+$/, "");
+  return cwd === root || cwd.startsWith(`${root}/`);
 }
 
 /**
@@ -93,7 +83,7 @@ export function placementNote(
       return {
         claim: `Tervin started this Thread in ${placement.path}, and the runtime reports working in ${reportedCwd} instead.`,
         detail: "Those disagree, so Tervin does not say which files its edits land in.",
-        marker: "shared tree",
+        marker: "not where it started",
         tier: null,
         disagrees: true,
       };

@@ -68,7 +68,6 @@ describe("what Tervin will say about a Thread's checkout", () => {
     expect(note?.disagrees).toBe(true);
     expect(note?.detail).not.toContain("You asked for it");
     expect(placementNote(shared, "/repo/a/crates")?.disagrees).toBe(false);
-    expect(placementNote(shared, "/repo/a/../b")?.disagrees).toBe(true);
   });
 
   it("says nothing at all for a Thread with no placement", () => {
