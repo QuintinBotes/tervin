@@ -451,12 +451,10 @@ pub async fn pty_spawn(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    // The trigger set in force at the moment this pane opened. Later edits reach it
-    // through `AppState::save_triggers`, which pushes the new set into every open pane
-    // rather than leaving each one with whatever was compiled when it started.
-    builder.set_triggers(Arc::clone(&state.triggers().compiled));
-
-    state.panes.write().insert(
+    // Later edits of the trigger set reach this pane through `AppState::save_triggers`,
+    // which pushes the new set into every open one rather than leaving each with whatever
+    // was compiled when it started.
+    state.open_pane(
         pane_id.clone(),
         PaneState {
             builder,
@@ -702,8 +700,7 @@ pub async fn pty_attach(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    builder.set_triggers(Arc::clone(&state.triggers().compiled));
-    state.panes.write().insert(
+    state.open_pane(
         id.clone(),
         PaneState {
             builder,
@@ -9358,7 +9355,7 @@ pub async fn triggers_list(state: State<'_, Arc<AppState>>) -> Result<TriggerSet
     let reading = Arc::clone(&state);
     // A database read, and for the answer a walk of `.tervin/`, so off the UI thread.
     let (stored, unreadable, consent) = blocking(move || {
-        let (stored, unreadable) = crate::state::read_triggers(&reading.store);
+        let (stored, unreadable) = crate::state::read_triggers(&reading.store)?;
         Ok((stored, unreadable, reading.project_consent()))
     })
     .await?;
@@ -9411,6 +9408,21 @@ pub fn trigger_set_refusal(triggers: &[block_engine::Trigger]) -> Option<Command
                 "Two triggers share the id `{}`, so editing one would edit both. Nothing \
                  was saved.",
                 duplicate.id
+            ),
+        ));
+    }
+    // The ids a project's own triggers are given by their place in its file. One set
+    // answers for both, so a trigger stored under one of those would be told apart from
+    // the project's by nothing that goes by id (#472).
+    if let Some(taken) = triggers.iter().find(|t| {
+        t.id.starts_with(block_engine::workspace_dir::PROJECT_TRIGGER_ID_PREFIX)
+    }) {
+        return Some(CommandError::new(
+            "project_trigger_id",
+            format!(
+                "`{}` has the id of one of the project's own triggers, which Tervin reads \
+                 from its .tervin/. Nothing was saved.",
+                taken.name
             ),
         ));
     }
@@ -9793,6 +9805,8 @@ pub async fn workspace_dir(state: State<'_, Arc<AppState>>) -> Result<WorkspaceD
 /// through a narrower window.
 ///
 /// Withdrawing takes no such check: taking an answer back is safe whatever the files say.
+/// A grant in place of an earlier answer is refused if that is gone by the time it is
+/// written, which is a withdrawal in another window (#290).
 ///
 /// What consent enables is [`workflow_plan`], the only route by which a line out of a
 /// committed workflow or notebook becomes a line the UI will submit, and the `run` and
@@ -9809,7 +9823,10 @@ pub async fn workspace_dir_consent(
     let store = state.store.clone();
     let answered = Arc::clone(&state);
     blocking(move || {
+        let mut overtaken = false;
         if granted {
+            // Read before the files are, so a withdrawal made since is seen.
+            let earlier = crate::state::recorded_consent(&store, &root);
             let found = block_engine::workspace_dir::discover(&root);
             if found.digest != digest {
                 return Err(CommandError::new(
@@ -9818,7 +9835,9 @@ pub async fn workspace_dir_consent(
                      the listing has been re-read so you can look at what is there now.",
                 ));
             }
-            crate::state::record_consent(&store, &root, &found.digest)?;
+            overtaken =
+                crate::state::renew_consent(&store, &root, &found.digest, earlier.as_deref())?
+                    .is_none();
         } else {
             crate::state::forget_consent(&store, &root)?;
         }
@@ -9827,6 +9846,13 @@ pub async fn workspace_dir_consent(
         // Withdrawing reloads for the same reason granting does: a listing is what the
         // panel then shows, and it has to describe the set that is actually matching.
         let active = answered.reload_project_triggers();
+        if overtaken {
+            return Err(CommandError::new(
+                "consent_withdrawn",
+                "The answer for .tervin/ was withdrawn in another window while you were \
+                 enabling it here. Nothing was enabled.",
+            ));
+        }
         Ok(workspace_view(&store, &root, &active))
     })
     .await

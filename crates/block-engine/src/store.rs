@@ -2644,6 +2644,18 @@ impl Store {
         Ok(())
     }
 
+    /// Set a key only if it is there, and say whether it was.
+    ///
+    /// One statement, so no other connection can remove the key in between.
+    pub fn kv_replace(&self, key: &str, value: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        let set = conn.execute(
+            "UPDATE kv SET value = ?2 WHERE key = ?1",
+            params![key, value],
+        )?;
+        Ok(set == 1)
+    }
+
     pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
         let conn = self.conn.lock();
         conn.query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| {
