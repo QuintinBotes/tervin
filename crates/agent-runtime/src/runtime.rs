@@ -843,6 +843,15 @@ pub struct LaunchOptions {
     /// How much of what this runtime does a Role's permission level covers.
     #[serde(default = "level_covers_what_it_asks")]
     pub permission_level: tervin_core::CapabilityLevel,
+    /// How far a Task's token limit holds this runtime.
+    #[serde(default = "no_tokens_reported")]
+    pub token_limit: tervin_core::CapabilityLevel,
+}
+
+fn no_tokens_reported() -> tervin_core::CapabilityLevel {
+    tervin_core::CapabilityLevel::unsupported(
+        "This runtime reports no token count to Tervin, so a token limit never stops it.",
+    )
 }
 
 fn level_covers_what_it_asks() -> tervin_core::CapabilityLevel {
@@ -867,6 +876,7 @@ impl Default for LaunchOptions {
             modes: Vec::new(),
             observed_termination: unobserved_termination(),
             permission_level: level_covers_what_it_asks(),
+            token_limit: no_tokens_reported(),
         }
     }
 }
@@ -1117,6 +1127,12 @@ pub trait AgentSession: Send + Sync {
 
     /// Capabilities as now known, after any live probing.
     fn capabilities(&self) -> Capabilities;
+
+    /// The tokens this session has used by the runtime's own count, cached ones included, or
+    /// `None` while it has reported none (#111).
+    fn tokens_used(&self) -> Option<u64> {
+        None
+    }
 
     /// True while the underlying process is alive.
     fn is_running(&self) -> bool;

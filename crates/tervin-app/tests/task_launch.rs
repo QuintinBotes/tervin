@@ -3230,6 +3230,21 @@ fn a_launch_fixes_the_roles_permission_level_on_the_agent_and_on_the_thread() {
 }
 
 #[test]
+fn the_preview_of_a_task_with_a_token_limit_says_where_its_runtime_reports_none() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = held_launch(&f, tervin_core::PermissionLevel::AsRules);
+    assert_eq!(f.preview(&draft).view.limit_note, None, "no limit was set");
+    f.board
+        .set_token_limit(&draft.task_id.clone().into(), Some(50_000))
+        .unwrap();
+    let said = f.preview(&draft).view.limit_note.expect("a sentence");
+    assert!(said.contains("reports no token count"), "{said}");
+}
+
+#[test]
 fn the_preview_says_what_a_strict_role_does_not_cover_and_nothing_for_one_held_as_the_rules_say() {
     if !git_service::GitService::new().is_available() {
         return;

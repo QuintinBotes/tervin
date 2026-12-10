@@ -5503,6 +5503,38 @@ pub(crate) async fn register_launched_thread(
                     })
                     .await;
                 }
+                let past_limit = match &event.payload {
+                    tervin_core::EventPayload::CostUpdated { .. } => {
+                        let (counting, thread) = (app_state.clone(), thread_id.clone());
+                        tokio::task::spawn_blocking(move || counting.stop_past_limit(&thread))
+                            .await
+                            .unwrap_or_default()
+                    }
+                    _ => None,
+                };
+                if let Some(reason) = past_limit {
+                    let said = tervin_core::TervinEvent::new(
+                        event.agent.clone(),
+                        format!("{reason} Tervin stopped its turn."),
+                        tervin_core::EventPayload::DiagnosticDetected {
+                            diagnostic_id: tervin_core::DiagnosticId::new(),
+                            severity: tervin_core::events::Severity::Warning,
+                            message: format!(
+                                "{reason} Tervin stopped its turn. Raise the limit on the \
+                                 Task's card, then tell it to go on."
+                            ),
+                            path: None,
+                            line: None,
+                            source: Some("tervin/token-limit".to_string()),
+                        },
+                    )
+                    .with_thread(thread_id.clone());
+                    let _ = app.emit("thread://event", &said);
+                    let store = store.clone();
+                    let _ =
+                        tokio::task::spawn_blocking(move || store.append_event(&said, None)).await;
+                }
+
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
                 // question asked of a surprising event — what did the runtime

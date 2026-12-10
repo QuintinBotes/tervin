@@ -60,6 +60,9 @@ pub struct Normalizer {
     /// The plugins `init` names, which Claude Code lists in every session (research R13).
     pub plugins: Vec<String>,
     pub cost: CostSnapshot,
+    /// Tokens of each message since the last `result`, by message id: the running total is
+    /// only stated when a turn ends, and a turn can be long (#111).
+    unsettled: HashMap<String, u64>,
     pub denials: Vec<String>,
     /// Raw payloads to persist, keyed by the pointer referenced from events.
     pub raw_sink: Vec<(String, String)>,
@@ -191,6 +194,7 @@ impl Normalizer {
             slash_commands: Vec::new(),
             plugins: Vec::new(),
             cost: CostSnapshot::default(),
+            unsettled: HashMap::new(),
             denials: Vec::new(),
             raw_sink: Vec::new(),
             account_hint: None,
@@ -1033,6 +1037,22 @@ impl Normalizer {
             .and_then(Value::as_str)
             .map(String::from);
 
+        if let (Some(id), Some(usage)) = (
+            message.and_then(|m| m.get("id")).and_then(Value::as_str),
+            message.and_then(|m| m.get("usage")),
+        ) {
+            let tokens = [
+                "input_tokens",
+                "output_tokens",
+                "cache_read_input_tokens",
+                "cache_creation_input_tokens",
+            ]
+            .iter()
+            .filter_map(|key| usage.get(key).and_then(Value::as_u64))
+            .sum();
+            self.unsettled.insert(id.to_string(), tokens);
+        }
+
         // One API call's usage, repeated on each content block of its message. The prompt
         // that call sent is how full the context is; a subagent's calls fill its own.
         if parent.is_none() {
@@ -1649,7 +1669,26 @@ impl Normalizer {
         }
     }
 
+    /// Every token this session has reported, or `None` before it has reported any.
+    pub fn tokens(&self) -> Option<u64> {
+        let settled = [
+            self.cost.input_tokens,
+            self.cost.output_tokens,
+            self.cost.cache_read_tokens,
+            self.cost.cache_write_tokens,
+        ];
+        settled
+            .into_iter()
+            .flatten()
+            .chain(self.unsettled.values().copied())
+            .reduce(|a, b| a + b)
+    }
+
     fn ingest_result(&mut self, value: &Value, out: &mut Vec<TervinEvent>) {
+        // Only where this result states the total: one that does not would lose the turn.
+        if value.get("modelUsage").is_some() || value.get("usage").is_some() {
+            self.unsettled.clear();
+        }
         // A snapshot is the session's running total, which the window's last-turn figure is
         // the difference of. `modelUsage` is that total, subagents included; `usage` is this
         // turn's main thread alone. In the recorded two-turn session the second `usage` is
@@ -2233,6 +2272,18 @@ mod tests {
             32041,
             "the second turn's tokens are not the difference of the two reports"
         );
+        // What a Task's limit counts is that same total, once per call, and nothing of a
+        // turn already in it (#111).
+        assert_eq!(n.tokens(), Some(total(&snapshots[1])));
+        let call = |id: &str, out: u64| {
+            serde_json::json!({"type": "assistant", "message": {"id": id, "content": [],
+                "usage": {"input_tokens": 2, "cache_read_input_tokens": 100, "output_tokens": out}}})
+        };
+        for line in [call("a", 1), call("a", 1), call("b", 3)] {
+            n.ingest(&line);
+        }
+        assert_eq!(n.tokens(), Some(total(&snapshots[1]) + 103 + 105));
+        assert_eq!(normalizer().tokens(), None, "nothing reported is not zero");
         // The prompt of the newest main-thread call, not a total: 4 + 19180 + 1249.
         assert_eq!(snapshots[1].context_used, Some(20433));
     }

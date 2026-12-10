@@ -439,6 +439,10 @@ impl AgentRuntime for CodexRuntime {
                  tool. Tools from your own MCP servers run outside that sandbox and are not \
                  held.",
             ),
+            token_limit: tervin_core::CapabilityLevel::partial(
+                "Codex does most of its work without asking Tervin, so past the limit its turn is \
+                 stopped at its next token report. `codex exec` reports no count that can be held.",
+            ),
             models,
             models_absent,
             // Empty is the true statement here rather than a missing control: Codex's

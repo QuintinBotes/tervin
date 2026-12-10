@@ -1645,6 +1645,10 @@ impl AgentSession for AppServerSession {
         self.raws.lock().take()
     }
 
+    fn tokens_used(&self) -> Option<u64> {
+        self.shared.normalizer.lock().tokens
+    }
+
     fn is_running(&self) -> bool {
         self.shared.running.load(Ordering::SeqCst)
     }

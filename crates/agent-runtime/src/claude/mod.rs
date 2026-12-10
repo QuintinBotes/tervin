@@ -983,6 +983,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
             // (tests/shutdown_wait.rs) returns only once a real child is reaped.
             observed_termination: CapabilityLevel::Supported,
             permission_level: CapabilityLevel::Supported,
+            token_limit: CapabilityLevel::Supported,
             models: model_choices(),
             models_absent: None,
             efforts: effort_choices(),
@@ -1255,6 +1256,10 @@ impl AgentSession for ClaudeSession {
             caps.native_permission_bridge = CapabilityLevel::partial(CONTAINER_GATE_NOTE);
         }
         caps
+    }
+
+    fn tokens_used(&self) -> Option<u64> {
+        self.shared.normalizer.lock().tokens()
     }
 
     fn is_running(&self) -> bool {

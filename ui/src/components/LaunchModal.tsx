@@ -286,6 +286,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
                 onChange={(roleId) => change({ roleId })} />
             )}
             {preview.permission_note && <p className="text-xs text-muted-foreground">{preview.permission_note}</p>}
+            {preview.limit_note && <p className="text-xs text-muted-foreground">{preview.limit_note}</p>}
           </Choice>
           <Choice caption="Base branch">
             <Picker label="Base branch" placeholder="Select a base branch" value={draft.baseBranch ?? preview.base_branch}

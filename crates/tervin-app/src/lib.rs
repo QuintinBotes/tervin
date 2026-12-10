@@ -1268,6 +1268,7 @@ pub fn run() -> anyhow::Result<()> {
             work::isolation_defaults_save,
             work::task_create,
             work::task_update,
+            work::task_token_limit,
             work::task_move,
             work::task_archive,
             work::task_delete,

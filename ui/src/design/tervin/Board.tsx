@@ -160,6 +160,11 @@ function BoardCard({
             {card.criteria}
           </span>
         )}
+        {card.tokens && (
+          <span className="text-xs text-muted-foreground" data-testid="board-card-tokens">
+            {card.tokens}
+          </span>
+        )}
         {card.port && (
           <span className="font-mono text-xs text-muted-foreground" data-testid="board-card-port">
             {card.port}

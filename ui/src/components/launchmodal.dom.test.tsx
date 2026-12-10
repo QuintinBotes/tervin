@@ -14,7 +14,7 @@ const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   isolation_detail: null,
   isolation_note: null,
   pattern: { kind: "single", sentence: "Single agent: Claude with no Role; a person gives the verdict.", warnings: [] },
-  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, approval_note: "Merge approval is required; changing this is not implemented.", ...over,
+  prompt: "Implement the parser from the approved Spec.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval is required; changing this is not implemented.", ...over,
 });
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
 const flush = async (ms = 150) => { await act(async()=>{vi.advanceTimersByTime(ms);}); };
@@ -224,10 +224,11 @@ it("each_role_row_draws_its_glyph_its_name_and_its_mode_word_and_one_with_no_gly
   expect(coder.textContent).not.toContain("plan only");
 });
 
-it("says_what_a_strict_roles_level_does_not_cover_on_this_runtime",async()=>{
-  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({permission_note:"It covers only what it asks about."}));
+it("says_what_a_strict_roles_level_and_a_token_limit_do_not_cover_on_this_runtime",async()=>{
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({permission_note:"It covers only what it asks about.",limit_note:"It reports no token count."}));
   mount(); await flush();
   expect(screen.getByText("It covers only what it asks about.")).toBeTruthy();
+  expect(screen.getByText("It reports no token count.")).toBeTruthy();
 });
 
 it("a_repository_without_main_or_master_can_name_its_base_before_any_preview_succeeds",async()=>{

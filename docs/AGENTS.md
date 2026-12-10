@@ -767,6 +767,20 @@ has no gate. **Codex** is started in its read-only sandbox and stays there, so i
 change; it cannot use its own patch tool, its MCP servers' tools are outside the sandbox, and
 `codex exec` is refused. **ACP agents and Muse** choose for themselves what to ask about.
 
+### A Task's token limit
+
+A Task has no token limit until you set one, from the menu on its card on the Board. At that many
+tokens its agent's next action waits for you, with how much was used: raise the limit and it goes
+on, or stop it. Raising answers nothing else; an action your rules ask about is then asked as usual.
+
+Counted is every token the runtime reports for the Task's agents, cached ones included, since the
+Task was filed. **Claude Code** reports as it works and asks about every tool, so its next action
+waits; if you have not answered when the hook has to let go, Tervin ends the turn and the request
+stays. **Codex** and **Muse** do much of their work without asking, so Tervin also ends their turn
+at the next token report past the limit. **ACP agents**, local models and `codex exec` report no
+count Tervin can hold them to, and **Claude Code in a container** has no gate: a launch of a Task
+with a limit says so. A handoff to another agent is a new Thread outside the Task and is not counted.
+
 ### What the hook gate cannot do
 
 On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes

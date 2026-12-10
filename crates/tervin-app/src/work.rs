@@ -577,6 +577,8 @@ pub struct TaskCard {
     pub task: Task,
     /// Every criterion, in the order they were written.
     pub criteria: Vec<Criterion>,
+    /// Its token limit and what its agents have reported using.
+    pub tokens: tervin_work::TokenUse,
 }
 
 /// Which cards a listing is asking for.
@@ -1235,6 +1237,20 @@ pub async fn task_update(
     let project = project_key(&state.project_root());
     let id = TaskId::from_external(task_id);
     blocking(move || update_task(&board, &project, &id, &patch)).await
+}
+
+/// Set a Task's token limit, or take it off with no number (#111).
+///
+/// Every request the old limit held is decided again, so a raise lets its agent go on.
+#[tauri::command]
+pub async fn task_token_limit(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    limit: Option<u64>,
+) -> Result<TaskCard> {
+    let id = TaskId::from_external(task_id);
+    let app = state.inner().clone();
+    blocking(move || set_token_limit(&app, &id, limit)).await
 }
 
 /// Move a card, or refuse the move.
@@ -3137,7 +3153,15 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
     let criteria = board
         .criteria(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    Ok(TaskCard { task, criteria })
+    let tokens = board
+        .token_use(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .unwrap_or_default();
+    Ok(TaskCard {
+        task,
+        criteria,
+        tokens,
+    })
 }
 
 /// The prefix this project's Task keys carry.
@@ -3301,6 +3325,34 @@ pub fn update_task(
         )
         .map_err(|e| CommandError::new("board_unwritable", e))?;
     card(board, edited)
+}
+
+/// Set a card's token limit, and put what its old one held to the rules again.
+pub fn set_token_limit(state: &AppState, id: &TaskId, limit: Option<u64>) -> Result<TaskCard> {
+    if limit == Some(0) {
+        return Err(CommandError::new(
+            "token_limit",
+            "A token limit is a number above zero. Leave it empty to take the limit off.",
+        ));
+    }
+    // A request waiting in this window is answered whichever project is open, so its Task's
+    // limit can be raised from there too.
+    let waiting = state.rules.pending_requests().iter().any(|request| {
+        request
+            .limit
+            .as_ref()
+            .is_some_and(|l| l.task_id == id.as_str())
+    });
+    let task = match state.work.task(id) {
+        Ok(Some(task)) if waiting => task,
+        _ => task_row(&state.work, &project_key(&state.project_root()), id)?,
+    };
+    state
+        .work
+        .set_token_limit(id, limit)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    state.ask_again(id);
+    card(&state.work, task)
 }
 
 /// Move a card, or refuse the move.
@@ -4400,6 +4452,9 @@ pub struct LaunchPreview {
     /// What the Role's permission level does not cover on this runtime, in the adapter's own
     /// words. `None` where the Role is held as the rules say, or the level covers everything.
     pub permission_note: Option<String>,
+    /// How far the Task's token limit holds this launch, where it has one and it is not all
+    /// of it.
+    pub limit_note: Option<String>,
     pub approval_note: String,
     /// The pattern this launch runs under, as the coordinator reads the launched Role's
     /// rules (spec 012, IPC B2). A sentence to draw; nothing is chosen from it.
@@ -4735,6 +4790,24 @@ pub fn preview_launch(
         .get(&profile.runtime_id)
         .filter(|_| strict)
         .and_then(|o| o.permission_level.note().map(str::to_string));
+    let ungated_claude =
+        isolation != Isolation::Worktree && profile.runtime_id == agent_runtime::claude::RUNTIME_ID;
+    let limited = board
+        .token_use(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .is_some_and(|tokens| tokens.limit.is_some());
+    let limit_note = match options.get(&profile.runtime_id) {
+        Some(_) if limited && ungated_claude => Some(
+            "This Task has a token limit, and Tervin has no gate on Claude Code inside a \
+             container to stop it there."
+                .to_string(),
+        ),
+        Some(o) if limited => o
+            .token_limit
+            .note()
+            .map(|note| format!("This Task has a token limit. {note}")),
+        _ => None,
+    };
     let mut unmet = None;
     if task.archived_at.is_some() {
         unmet = Some("Restore this archived Task before launching.".into());
@@ -4757,10 +4830,7 @@ pub fn preview_launch(
         .and_then(|plan| container_env_refusal(&profile).or_else(|| plan.as_ref().err().cloned()))
     {
         unmet = Some(why);
-    } else if strict
-        && isolation != Isolation::Worktree
-        && profile.runtime_id == agent_runtime::claude::RUNTIME_ID
-    {
+    } else if strict && ungated_claude {
         unmet = Some(
             "This Role asks or only plans, and Tervin has no gate on Claude Code inside a \
              container to hold it there. Launch it in a worktree, or choose another Role."
@@ -4894,7 +4964,7 @@ pub fn preview_launch(
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
         pattern,
-        prompt, launch_unmet:unmet, permission_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
+        prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
@@ -5709,6 +5779,7 @@ pub async fn task_launch(
     let thread_id = prepared.thread_id.clone();
     let title = prepared.task.title.clone();
     let handed = thread_id.clone();
+    let task_id = prepared.task.id.clone();
     let attempt = blocking(move || {
         attempt_launch(
             &host.work,
@@ -5719,7 +5790,7 @@ pub async fn task_launch(
             &docker,
             |config| {
                 // Before the agent exists, so there is no action it can ask about unheld.
-                host.hold_to_level(&config.thread_id, config.permission_level);
+                host.hold_to(&config.thread_id, config.permission_level, task_id.clone());
                 bridge
                     .block_on(runtime.launch(config))
                     .map_err(launch_error)

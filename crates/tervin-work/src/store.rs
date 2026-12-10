@@ -53,7 +53,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 /// What one numbered step does.
 ///
@@ -238,6 +238,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
         ),
     ),
     (6, Upgrade::Shaped(add_role_permission)),
+    (7, Upgrade::Shaped(add_token_limit)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -258,6 +259,14 @@ fn add_role_permission(conn: &Connection) -> Result<()> {
         "permission",
         "TEXT NOT NULL DEFAULT 'as_rules'",
     )
+}
+
+/// Give every Task a token limit nobody has set, and a count nothing has been added to (#111).
+///
+/// Both are nullable, because off and "nothing was reported" are answers a zero would misstate.
+fn add_token_limit(conn: &Connection) -> Result<()> {
+    add_column_if_missing(conn, "tasks", "token_limit", "INTEGER")?;
+    add_column_if_missing(conn, "tasks", "tokens_used", "INTEGER")
 }
 
 /// Bring either version-3 shape to version 4.
@@ -552,6 +561,15 @@ impl TaskEdit {
     fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// A Task's token limit, and how much of it its agents have reported using (#111).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+pub struct TokenUse {
+    /// `None` until somebody sets a number.
+    pub limit: Option<u64>,
+    /// `None` until a runtime reports any.
+    pub used: Option<u64>,
 }
 
 /// How many Tasks hold one Role, split by whether they are still on the board.
@@ -894,6 +912,9 @@ impl Store {
                 branch         TEXT,
                 worktree       TEXT,
                 port           INTEGER,
+                -- NULL is off, and NULL is nothing reported (#111).
+                token_limit    INTEGER,
+                tokens_used    INTEGER,
                 thread_id      TEXT,
                 created_at     TEXT NOT NULL,
                 updated_at     TEXT NOT NULL,
@@ -2044,6 +2065,47 @@ impl Store {
             return Err(WorkError::TaskNotFound(task.id.clone()));
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// A Task's token limit and what has been used of it. `None` where the Task is gone.
+    pub fn token_use(&self, id: &TaskId) -> Result<Option<TokenUse>> {
+        let count = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
+        Ok(self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT token_limit, tokens_used FROM tasks WHERE id = ?1",
+                params![id.as_str()],
+                |row| {
+                    Ok(TokenUse {
+                        limit: count(row.get(0)?),
+                        used: count(row.get(1)?),
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Set a Task's token limit, or take it off.
+    pub fn set_token_limit(&self, id: &TaskId, limit: Option<u64>) -> Result<()> {
+        let changed = self.conn.lock().execute(
+            "UPDATE tasks SET token_limit = ?2 WHERE id = ?1",
+            params![id.as_str(), limit.map(stored_count)],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::TaskNotFound(id.clone()));
+        }
+        Ok(())
+    }
+
+    /// Add tokens an agent on this Task reported since the last time. No row is no error: the
+    /// Task was deleted while its agent ran.
+    pub fn add_tokens(&self, id: &TaskId, tokens: u64) -> Result<()> {
+        self.conn.lock().execute(
+            "UPDATE tasks SET tokens_used = COALESCE(tokens_used, 0) + ?2 WHERE id = ?1",
+            params![id.as_str(), stored_count(tokens)],
+        )?;
         Ok(())
     }
 
@@ -3701,6 +3763,11 @@ fn question_from_row(row: &Row<'_>) -> Result<SpecQuestion> {
         )?,
         id,
     })
+}
+
+/// A count as SQLite holds one, which stops at the largest signed integer.
+fn stored_count(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
 }
 
 fn task_from_row(row: &Row<'_>) -> Result<Task> {
@@ -7069,6 +7136,53 @@ mod tests {
             })
             .expect("a stricter save");
         assert_eq!(read().permission, PermissionLevel::Plan);
+    }
+
+    #[test]
+    fn a_board_file_before_token_limits_upgrades_with_every_limit_off() {
+        let (dir, store) = store();
+        let task = a_task("TERV-1", TaskStatus::Ready);
+        store
+            .create_task(&task, &MoveActor::Person)
+            .expect("a task");
+        let filed = task.id;
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        Connection::open(&path)
+            .expect("the board")
+            .execute_batch(
+                "ALTER TABLE tasks DROP COLUMN token_limit;
+                 ALTER TABLE tasks DROP COLUMN tokens_used;
+                 PRAGMA user_version = 6;",
+            )
+            .expect("the shape the step before wrote");
+
+        let store = Store::open(&path).expect("the upgrade");
+        let used = || store.token_use(&filed).expect("a read");
+        assert_eq!(used(), Some(TokenUse::default()));
+
+        store.set_token_limit(&filed, Some(100)).expect("a limit");
+        store.add_tokens(&filed, 30).expect("a report");
+        store.add_tokens(&filed, 12).expect("another");
+        let held = TokenUse {
+            limit: Some(100),
+            used: Some(42),
+        };
+        assert_eq!(used(), Some(held));
+        store.set_token_limit(&filed, None).expect("off");
+        assert_eq!(used().and_then(|u| u.limit), None);
+    }
+
+    #[test]
+    fn a_token_limit_on_a_task_that_is_gone_is_refused_and_its_tokens_are_not() {
+        let (_dir, store) = store();
+        let gone = TaskId::from_external("task_gone");
+        assert!(matches!(
+            store.set_token_limit(&gone, Some(1)),
+            Err(WorkError::TaskNotFound(_))
+        ));
+        store.add_tokens(&gone, 1).expect("an agent outliving it");
+        assert_eq!(store.token_use(&gone).expect("a read"), None);
     }
 
     #[test]

@@ -282,12 +282,30 @@ pub struct ActionContext {
 }
 
 /// What an action is held to after the rules, which can only make the answer stricter (#100).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Terms {
     pub level: PermissionLevel,
     /// Whether the caller knows this action only reads. A command line is read here instead,
     /// and anything nobody vouched for counts as a change.
     pub reads: bool,
+    /// Why the next action waits for a person whatever it is, or `None` (#111).
+    pub limit: Option<LimitHold>,
+}
+
+/// A Task whose token limit stops its agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitHold {
+    pub reason: String,
+    /// The limit that was reached, or `None` where it could not be read.
+    pub reached: Option<LimitReached>,
+}
+
+/// How much of which Task's limit was used, for the surface that offers to raise it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitReached {
+    pub task_id: String,
+    pub used: u64,
+    pub limit: u64,
 }
 
 /// Whether a ground says nothing at all, so it can be left out of a serialised context.
@@ -501,6 +519,9 @@ pub struct ApprovalRequest {
     /// by an earlier build reads as an ordinary one.
     #[serde(default)]
     pub once_only: bool,
+    /// The token limit that stopped this, where one did, so a surface can offer to raise it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<LimitReached>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -705,8 +726,9 @@ impl RulesEngine {
                 matched_rule: None,
             };
         }
-        // One answer each time: a standing yes would be the level switched off.
-        let human_once = human_once || changes;
+        // One answer each time: a standing yes would be the level, or the limit, switched off.
+        let at_limit = ctx.terms.limit.as_ref();
+        let human_once = human_once || changes || at_limit.is_some();
 
         // 2. A rule that always asks overrides both grants and classification.
         let forced_prompt = rules
@@ -778,12 +800,14 @@ impl RulesEngine {
             available_scopes.truncate(1);
         }
 
-        let reason = match &forced_prompt {
-            Some(rule) => rule.reason.clone(),
-            None if changes && !risk.requires_confirmation() => {
+        let reason = match (&forced_prompt, at_limit) {
+            // First, because it is what the person can change; the risk is drawn beside it.
+            (_, Some(hold)) => hold.reason.clone(),
+            (Some(rule), _) => rule.reason.clone(),
+            _ if changes && !risk.requires_confirmation() => {
                 "This Thread's Role asks before anything that is not a read.".to_string()
             }
-            None => risk
+            _ => risk
                 .reasons
                 .first()
                 .cloned()
@@ -818,6 +842,7 @@ impl RulesEngine {
             created_at: tervin_core::now(),
             available_scopes,
             once_only: human_once,
+            limit: at_limit.and_then(|hold| hold.reached.clone()),
         };
 
         self.pending.write().insert(
@@ -895,6 +920,12 @@ impl RulesEngine {
         if let Some(held) = self.pending.write().get_mut(request_id) {
             held.request.holds_until = until;
         }
+    }
+
+    /// Take a request back unanswered, because what it was asked about has changed. `false` if
+    /// somebody answered it first.
+    pub fn withdraw(&self, request_id: &RequestId) -> bool {
+        self.pending.write().remove(request_id).is_some()
     }
 
     pub fn pending_requests(&self) -> Vec<ApprovalRequest> {
@@ -2171,7 +2202,11 @@ mod tests {
     fn decisions(e: &RulesEngine, level: PermissionLevel) -> Vec<(String, bool, Decision)> {
         use crate::classify::Subject;
         let at = |reads| {
-            let terms = Terms { level, reads };
+            let terms = Terms {
+                level,
+                reads,
+                ..Terms::default()
+            };
             ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms)
         };
         let policy = tervin_core::Answering::Policy;
@@ -2296,7 +2331,7 @@ mod tests {
     fn a_plan_only_role_asks_a_person_before_it_fetches_anything() {
         let terms = Terms {
             level: PermissionLevel::Plan,
-            reads: false,
+            ..Terms::default()
         };
         let ctx = ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms);
         let asked = engine().evaluate("WebFetch https://a.b", ActionKind::NetworkRequest, &ctx);
@@ -2319,7 +2354,7 @@ mod tests {
         for level in [PermissionLevel::Ask, PermissionLevel::Plan] {
             let terms = Terms {
                 level,
-                reads: false,
+                ..Terms::default()
             };
             let ctx = ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms);
             match e.evaluate("rm a", ActionKind::Command, &ctx) {
@@ -2327,6 +2362,81 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
+    }
+
+    /// An agent whose Task has used all its tokens, under `level`.
+    fn at_its_limit(level: PermissionLevel, reads: bool) -> ActionContext {
+        let limit = Some(LimitHold {
+            reason: "TERV-1 has used 12 of its 10 tokens.".into(),
+            reached: Some(LimitReached {
+                task_id: "task_1".into(),
+                used: 12,
+                limit: 10,
+            }),
+        });
+        let terms = Terms {
+            level,
+            reads,
+            limit,
+        };
+        ActionContext::agent("claude-code", "/p", ThreadId::new(), true, terms)
+    }
+
+    #[test]
+    fn a_task_at_its_limit_waits_for_a_person_before_anything_even_a_read_and_says_what_was_used() {
+        // The lines that would run unasked: a read, and one an allow rule covers.
+        let e = engine_with_a_lasting_yes();
+        for (line, kind) in [
+            ("ls", ActionKind::Command),
+            ("cargo test", ActionKind::Command),
+            ("Read a", ActionKind::ToolCall),
+        ] {
+            let request =
+                require(e.evaluate(line, kind, &at_its_limit(PermissionLevel::AsRules, true)));
+            assert_eq!(request.reason, "TERV-1 has used 12 of its 10 tokens.");
+            assert_eq!(request.limit.map(|l| (l.used, l.limit)), Some((12, 10)));
+            assert!(request.once_only, "{line} can be given a lasting yes");
+        }
+    }
+
+    #[test]
+    fn a_token_limit_never_turns_a_refusal_into_a_question() {
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "No",
+            Pattern::Program {
+                program: "rm".into(),
+            },
+            Effect::Deny,
+        ));
+        let ctx = at_its_limit(PermissionLevel::AsRules, false);
+        assert!(matches!(
+            e.evaluate("rm a", ActionKind::Command, &ctx),
+            Decision::Deny { .. }
+        ));
+        let ctx = at_its_limit(PermissionLevel::Plan, false);
+        assert!(matches!(
+            e.evaluate("touch a", ActionKind::Command, &ctx),
+            Decision::Deny { .. }
+        ));
+    }
+
+    #[test]
+    fn a_request_taken_back_is_no_longer_there_to_answer() {
+        let e = engine();
+        let ctx = at_its_limit(PermissionLevel::AsRules, false);
+        let request = require(e.evaluate("ls", ActionKind::Command, &ctx));
+        assert!(e.withdraw(&request.id));
+        assert!(!e.withdraw(&request.id));
+        assert!(matches!(
+            e.resolve(
+                &request.id,
+                ApprovalOutcome::Approve {
+                    scope: ApprovalScope::Once
+                }
+            ),
+            ResolveResult::Unknown
+        ));
     }
 
     #[test]

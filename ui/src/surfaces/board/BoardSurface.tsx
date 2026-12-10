@@ -24,6 +24,7 @@ import {
 } from "../../components/ui/dialog";
 import { Empty } from "../../design/tervin/Empty";
 import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
+import { TokenLimitDialog } from "../../design/tervin/TokenLimit";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { useBoard } from "./useBoard";
 
@@ -142,7 +143,7 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
     if (!wanted) return;
     // The dialog has the keyboard and is going to give it back to `cameFrom`. Leaving the
     // request standing is the point: it is applied, and re-resolved, once the dialog goes.
-    if (board.pendingDelete !== null || board.pendingLaunch !== null) return;
+    if (board.pendingDelete !== null || board.pendingLaunch !== null || board.pendingLimit !== null) return;
     const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
     const target =
       (wanted.kind === "card"
@@ -157,7 +158,7 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
     setCameFrom(null);
     setLaunchFrom(null);
     board.focusDone();
-  }, [board.focus, board.pendingDelete, board.focusDone, board, heading]);
+  }, [board.focus, board.pendingDelete, board.pendingLimit, board.focusDone, board, heading]);
 
   return (
     // `display: contents`: the frame lays the board out, and this node is only the root the
@@ -214,6 +215,8 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
           a local surface dialog, so overlayOpen does not gain a workspace flag. */}
       <LaunchModal taskId={board.pendingLaunch?.id ?? null} returnFocusTo={launchFrom}
         onClose={board.cancelLaunch} onLaunched={board.launched} onFailure={board.reload} />
+
+      <TokenLimitDialog task={board.pendingLimit} onSave={board.setLimit} onClose={board.cancelLimit} />
 
       {/* The delete confirmation. A delete cascades to the
           criteria, the transitions, the verdicts and the gate requests, there is no undo,

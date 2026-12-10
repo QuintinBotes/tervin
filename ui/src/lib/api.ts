@@ -486,6 +486,8 @@ export interface ApprovalRequest {
    * request from a build that predates it, which reads as an ordinary request.
    */
   once_only?: boolean;
+  /** The token limit that stopped this, where one did (#111). */
+  limit?: { task_id: string; used: number; limit: number } | null;
 }
 
 /** The sentence a widening shows. One per variant, never assembled from parts. */
@@ -5389,6 +5391,8 @@ export interface Criterion {
 export interface TaskCard {
   task: Task;
   criteria: Criterion[];
+  /** Its token limit and what its agents have reported using; null where off, or unreported. */
+  tokens?: { limit: number | null; used: number | null };
 }
 
 /**
@@ -5499,6 +5503,10 @@ export const taskCreate = (draft: TaskDraft) => invoke<TaskCard>("task_create", 
 /** Edit a card, without moving it. */
 export const taskUpdate = (taskId: string, patch: TaskPatch) =>
   invoke<TaskCard>("task_update", { taskId, patch });
+
+/** Set a Task's token limit, or take it off with null. What the old one held is asked again. */
+export const taskTokenLimit = (taskId: string, limit: number | null) =>
+  invoke<TaskCard>("task_token_limit", { taskId, limit });
 
 /**
  * Move a card, or be refused.
@@ -5852,6 +5860,8 @@ export interface LaunchPreview {
   launch_unmet: string | null;
   /** What a strict Role's level does not cover on this runtime, in the adapter's words. */
   permission_note: string | null;
+  /** How far the Task's token limit holds this launch, where it has one and it is not all. */
+  limit_note: string | null;
   approval_note: string;
   /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
   pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
