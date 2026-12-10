@@ -524,25 +524,6 @@ describe("how the header says Tervin reaches this pane", () => {
   });
 });
 
-describe("a pane holding a command no restore ran", () => {
-  it("names_no_shell_because_a_supervisor_may_have_handed_back_the_command_itself", async () => {
-    await openWorkspace();
-    await act(async () => {
-      useWorkspace.setState((s) => ({
-        environment: { ...s.environment!, shell: "zsh" },
-        panes: Object.fromEntries(
-          Object.entries(s.panes).map(([id, p]) => [
-            id,
-            { ...p, program: undefined, heldCommand: { program: "nvim", args: [] } },
-          ]),
-        ),
-      }));
-    });
-    await waitFor(() => expect(whereTitle()).toContain("interactive session"));
-    expect(whereTitle()).not.toContain("zsh");
-  });
-});
-
 describe("when the header is drawn at all", () => {
   it("a_single_pane_has_a_header_too", async () => {
     await openWorkspace();

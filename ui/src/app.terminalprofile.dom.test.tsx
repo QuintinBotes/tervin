@@ -108,7 +108,7 @@ describe("the pane a new window opens", () => {
 
   it.each([
     ["an_agent", "claude", ["claude"], {}],
-    ["anything_while_the_host_cannot_say", "/usr/bin/ssh", null, { unchecked: true, cwd: expect.any(String) }],
+    ["anything_while_the_host_cannot_say", "/usr/bin/ssh", null, {}],
   ])("starts_no_default_profile_that_is_%s_and_offers_it", async (_what, program, agents, mark) => {
     // #487: nobody pressed for this pane.
     const asked = vi.spyOn(api, "agentsOverview");

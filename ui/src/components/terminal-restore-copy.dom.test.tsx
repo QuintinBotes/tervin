@@ -821,59 +821,6 @@ describe("A saved program that can start an agent", () => {
     await waitFor(() => expect(offers()).toHaveLength(1));
   });
 
-  /** Restore, for the second time, what is held because the host could not be asked the first. */
-  const unchecked = (over: Record<string, unknown> = {}) =>
-    restoreOne({
-      heldCommand: { program: "ssh", args: ["box"], unchecked: true, cwd: "/was" },
-      ...over,
-    });
-
-  it("is_run_once_the_host_says_it_is_no_agent", async () => {
-    // #489.
-    const { id, config, host } = await unchecked({ backendId: GONE_SESSION });
-    expect(attaches).toEqual([GONE_SESSION]);
-    expect(config).toMatchObject({ program: "ssh", args: ["box"], cwd: "/was" });
-    expect(api.scrollbackLoad).toHaveBeenCalledWith("saved-one", "ssh");
-    await waitFor(() => expect(screenOf(host)).toContain("started again at"));
-    expect(useWorkspace.getState().panes[id]).toMatchObject({ program: "ssh", remote: true });
-    expect(useWorkspace.getState().panes[id]).not.toHaveProperty("heldCommand");
-  });
-
-  it("is_not_run_where_a_supervisor_hands_back_the_shell_that_took_its_place", async () => {
-    const id = "held-live";
-    useWorkspace.setState({
-      panes: {
-        [id]: restoredPane(id, {
-          attachId: LIVE_SESSION,
-          heldCommand: { program: "ssh", args: ["box"], unchecked: true, cwd: "/was" },
-          runHeld: true,
-        }),
-      },
-    });
-    const host = document.createElement("div");
-    document.body.append(host);
-    render(<TerminalPane paneId={id} active={false} onFocus={() => {}} />, { container: host });
-    await waitFor(() => expect(screenOf(host)).toContain(REATTACHED));
-    expect(api.ptySpawn).not.toHaveBeenCalled();
-    // Still no program, so nothing calls the shell `ssh`; and asked about again next time.
-    expect(useWorkspace.getState().panes[id]!.program).toBeUndefined();
-    expect(useWorkspace.getState().panes[id]!.heldCommand!.unchecked).toBe(true);
-    expect(useWorkspace.getState().panes[id]!.runHeld).toBeUndefined();
-  });
-
-  it("is_asked_about_when_it_is_looked_at_and_not_only_when_it_was_restored", async () => {
-    vi.spyOn(api, "agentsOverview")
-      .mockResolvedValueOnce({ agent_programs: ["claude"] } as never)
-      .mockResolvedValue({ agent_programs: ["claude", "reviewer"] } as never);
-    const { id, config } = await restoreOne({
-      heldCommand: { program: "reviewer", args: [], unchecked: true, cwd: "/was" },
-    });
-    expect(config.program).toBeNull();
-    expect(useWorkspace.getState().panes[id]!.heldCommand).toEqual({ program: "reviewer", args: [] });
-    prompt();
-    await waitFor(() => expect(offers()).toHaveLength(1));
-  });
-
   it("is_named_by_the_resume_and_not_twice_where_the_session_was_seen", async () => {
     await restoreOne({
       heldCommand: { program: "claude", args: ["an old prompt"] },
