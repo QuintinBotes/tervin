@@ -57,9 +57,9 @@ use async_trait::async_trait;
 use normalize::{Ending, Normalizer};
 use parking_lot::Mutex;
 use protocol::{
-    agent_method, classify, client_method, parse_permission_request, parse_session_update,
-    ClientCapabilities, FsCapabilities, Incoming, InitializeResult, Outgoing, StopReason,
-    PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
+    agent_method, classify, classify_cut, client_method, parse_permission_request,
+    parse_session_update, ClientCapabilities, Cut, FsCapabilities, Incoming, InitializeResult,
+    Outgoing, StopReason, PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -131,6 +131,7 @@ const CONTAINED_FILES: &str = "This session runs in a container. Tervin reads an
      the container.";
 
 /// JSON-RPC error codes Tervin returns.
+const ERR_INVALID_REQUEST: i64 = -32600;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL: i64 = -32603;
 /// Application-level refusal: the request was well-formed but Tervin declined.
@@ -1639,6 +1640,7 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     MAX_LINE_BYTES / (1024 * 1024)
                 ),
             );
+            discarded(&conn, &buf);
             continue;
         }
 
@@ -1711,6 +1713,40 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 });
             }
         }
+    }
+}
+
+/// Let whoever waits on a message too long to read know that it will not be (#465). `start` is
+/// the part of it that was kept.
+fn discarded(conn: &Arc<Conn>, start: &[u8]) {
+    let said = format!(
+        "That message is above Tervin's {} MB limit, so it was not read.",
+        MAX_LINE_BYTES / (1024 * 1024)
+    );
+    match classify_cut(start) {
+        Cut::Request { id } => {
+            // Off the reader, as any other answer: the agent may not be reading yet.
+            let conn = conn.clone();
+            tokio::spawn(async move {
+                conn.respond_error(id, ERR_INVALID_REQUEST, said).await;
+            });
+        }
+        Cut::Answer { id } => {
+            let mut pending = conn.shared.pending.lock();
+            let waiting: Vec<u64> = match id {
+                Some(id) => vec![id],
+                // One of these was answered, and which is in the part that was thrown away.
+                None => pending.keys().copied().collect(),
+            };
+            for tx in waiting.iter().filter_map(|id| pending.remove(id)) {
+                let _ = tx.send(Err(RpcError {
+                    code: ERR_INVALID_REQUEST,
+                    message: said.clone(),
+                    data: Value::Null,
+                }));
+            }
+        }
+        Cut::Other => {}
     }
 }
 

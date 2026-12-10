@@ -139,6 +139,65 @@ pub fn classify(value: &Value) -> Option<Incoming> {
     }
 }
 
+/// What can be told of a message from the start of it, when the rest was too long to keep.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// A request, which has to be answered for the agent to go on.
+    Request { id: u64 },
+    /// An answer to something Tervin asked. No id when it was not in the part that was kept.
+    Answer { id: Option<u64> },
+    /// A notification, or nothing Tervin can tell.
+    Other,
+}
+
+/// [`classify`], for a message cut short (#465).
+pub fn classify_cut(start: &[u8]) -> Cut {
+    let mut seen = Seen::default();
+    // It ends in the middle of something, so this fails. What was read by then is what counts.
+    let mut json = serde_json::Deserializer::from_slice(start);
+    let _ = serde::Deserializer::deserialize_map(&mut json, &mut seen);
+    match (seen.asks, seen.id) {
+        (true, Some(id)) => Cut::Request { id },
+        (false, id) if seen.answers => Cut::Answer { id },
+        _ => Cut::Other,
+    }
+}
+
+#[derive(Default)]
+struct Seen {
+    id: Option<u64>,
+    asks: bool,
+    answers: bool,
+}
+
+impl<'de> serde::de::Visitor<'de> for &mut Seen {
+    type Value = ();
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a JSON-RPC envelope")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(
+        self,
+        mut map: A,
+    ) -> std::result::Result<(), A::Error> {
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                // As a number, so that an id of some other kind is not built to be thrown away.
+                "id" => {
+                    self.id = map.next_value::<serde_json::Number>()?.as_u64();
+                    continue;
+                }
+                "method" | "params" => self.asks = true,
+                "result" | "error" => self.answers = true,
+                _ => {}
+            }
+            map.next_value::<serde::de::IgnoredAny>()?;
+        }
+        Ok(())
+    }
+}
+
 // ------------------------------------------------------------------ methods
 
 /// Methods Tervin calls on the agent.
@@ -531,6 +590,32 @@ impl StopReason {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_cut_short_is_known_by_what_came_first() {
+        let cut = |start: &str| classify_cut(start.as_bytes());
+        let request = Cut::Request { id: 7 };
+        assert_eq!(
+            cut(r#"{"jsonrpc":"2.0","id":7,"method":"m","params":{"a":"x"#),
+            request
+        );
+        assert_eq!(cut(r#"{"method":"m","id":7,"params":[1,2"#), request);
+        assert_eq!(cut(r#"{"id":7,"params":{"result":"x"#), request);
+        let answer = |id| Cut::Answer { id };
+        assert_eq!(cut(r#"{"id":7,"result":{"method":"x"#), answer(Some(7)));
+        assert_eq!(cut(r#"{"error":{},"id":7,"x":"y"#), answer(Some(7)));
+        assert_eq!(cut(r#"{"result":{"id":8,"a":"x"#), answer(None));
+        for other in [
+            r#"{"jsonrpc":"2.0","method":"m","params":{"a":"x"#,
+            r#"{"id":[1,1,1,1,1"#,
+            r#"{"id":null,"method":"m","params":"x"#,
+            r#"{"x":"id\":7,\"result"#,
+            "[7, 7, 7",
+            "a banner",
+        ] {
+            assert_eq!(cut(other), Cut::Other, "{other}");
+        }
+    }
     use serde_json::json;
 
     #[test]

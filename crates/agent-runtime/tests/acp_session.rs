@@ -375,6 +375,18 @@ def scenario_requests():
         say("REPLY %s\n" % json.dumps(msg, sort_keys=True))
     return "end_turn"
 
+def scenario_too_long():
+    """Ask for something in a line over the limit, then end the turn in another."""
+    long = "x" * (33 * 1024 * 1024)
+    asked = call("fs/write_text_file", {"sessionId": SESSION, "path": os.environ["WRITE_FILE"],
+                                        "content": long})
+    say("ASKED=%s\n" % json.dumps((asked or {}).get("error")))
+    send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn", "x": long}})
+    # The answer above is the only one, so nothing else may end the turn.
+    while read() is not None:
+        pass
+    os._exit(0)
+
 def scenario_report_mode():
     say("MODE=%s" % mode)
     return "end_turn"
@@ -424,6 +436,8 @@ def run(name):
         return scenario_swap_during_approval()
     if name == "requests":
         return scenario_requests()
+    if name == "too-long":
+        return scenario_too_long()
     if name == "bypass-mode":
         return scenario_report_mode()
     if name == "refusal":
@@ -1358,6 +1372,29 @@ async fn a_fifo_is_neither_read_nor_written() {
         let message = reply["error"]["message"].as_str().unwrap();
         assert!(message.contains("not a regular file"), "{message}");
     }
+}
+
+#[tokio::test]
+async fn a_line_too_long_to_read_is_answered_and_ends_the_turn_it_answered() {
+    // #465: the agent waited for good on the one, and the turn on the other.
+    let fixture = Fixture::new();
+    let target = fixture.root().join("made.md");
+    let env = vec![("WRITE_FILE".to_string(), target.display().to_string())];
+    let Some((events, session)) = run_scenario(&fixture, "too-long", env, arbiter()).await else {
+        return;
+    };
+    assert!(!session.session.turn_active());
+    let told = session.session.diagnostics();
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    assert!(said.contains("-32600") && said.contains("32 MB"), "{said}");
+    assert!(!target.exists());
+    assert_eq!(kinds(&events).last(), Some(&"thread.failed"));
+    assert!(
+        told.iter()
+            .any(|d| d.message.contains("session/prompt") && d.message.contains("32 MB")),
+        "{told:?}"
+    );
 }
 
 #[tokio::test]
