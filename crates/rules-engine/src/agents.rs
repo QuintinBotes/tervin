@@ -29,7 +29,17 @@ enum Prompt {
     Only(&'static [&'static str]),
 }
 
-/// First words every one of them answers by printing and exiting.
+/// `claude`'s options that take every word up to the next option.
+const CLAUDE_TAKES_MANY: [&str; 6] = [
+    "--add-dir",
+    "--allowed-tools",
+    "--allowedTools",
+    "--disallowed-tools",
+    "--disallowedTools",
+    "--mcp-config",
+];
+
+/// Words every one of them but the ACP server answers by printing and exiting.
 const PRINTS: [&str; 4] = ["--version", "-V", "--help", "-h"];
 
 /// The CLIs `agent-runtime`'s registry names; a test there holds this to it. `claude`, `codex`
@@ -44,7 +54,6 @@ const AGENT_CLIS: [AgentCli; 9] = [
             "attach",
             "auth",
             "auto-mode",
-            "config",
             "doctor",
             "import",
             "install",
@@ -213,7 +222,7 @@ const AGENT_CLIS: [AgentCli; 9] = [
     // An ACP server: its prompts arrive on standard input.
     AgentCli {
         program: "claude-agent-acp",
-        quiet: &[],
+        quiet: &["--version", "-v"],
         values: &[],
         prompt: Prompt::AnyWord(&[]),
     },
@@ -221,8 +230,9 @@ const AGENT_CLIS: [AgentCli; 9] = [
         program: "aider",
         quiet: &[],
         values: &[],
-        // `--message`, `--msg`, `--message-file`, and the abbreviations argparse takes for them.
-        prompt: Prompt::Only(&["-m", "-f", "--me", "--ms"]),
+        // `--message`, `--msg`, `--message-file`, the abbreviations argparse takes for them, and
+        // the short forms after `-v`, the one letter that can stand before them.
+        prompt: Prompt::Only(&["-m", "-f", "-vm", "-vf", "-vv", "--me", "--ms"]),
     },
     AgentCli {
         program: "opencode",
@@ -245,29 +255,35 @@ fn plain(word: &str) -> bool {
 /// (`claude < notes.md`), so `claude > log` asks too: a quoted `'> x'` looks the same here.
 pub(crate) fn starts_with_a_prompt(seg: &Segment) -> bool {
     let args: Vec<&str> = seg.args.iter().map(String::as_str).collect();
-    // `codex exec --help` prints and exits, whatever the first word is.
-    if matches!(args.as_slice(), [first, "--help" | "-h", ..] if !first.starts_with('-')) {
-        return false;
-    }
     if seg.name == "tervin" {
         return args.starts_with(&["route", "run"]);
     }
     let Some(cli) = AGENT_CLIS.iter().find(|cli| cli.program == seg.name) else {
         return false;
     };
-    if let Some(first) = args.first() {
-        if PRINTS.contains(first) || cli.quiet.contains(first) {
-            return false;
-        }
+    if args.first().is_some_and(|first| cli.quiet.contains(first)) {
+        return false;
+    }
+    // `codex exec --help`: with no option before it, it is neither an option's value nor, after
+    // `--`, a prompt.
+    if cli.program != "claude-agent-acp"
+        && args
+            .iter()
+            .find(|word| !plain(word))
+            .is_some_and(|word| PRINTS.contains(word))
+    {
+        return false;
     }
     if seg.piped_from_previous || seg.continues_from_input {
         return true;
     }
-    // `codex resume [session] [PROMPT]`: with one word after it at most, there is no prompt.
+    // `codex resume [session] [PROMPT]`: with a session alone, or options alone, no prompt.
     if cli.program == "codex" {
         match args.as_slice() {
-            ["resume" | "fork"] => return false,
-            ["resume" | "fork", one] if one.starts_with('-') || plain(one) => return false,
+            ["resume" | "fork", one] if plain(one) => return false,
+            ["resume" | "fork", options @ ..] if options.iter().all(|o| o.starts_with('-')) => {
+                return false
+            }
             _ => {}
         }
     }
@@ -289,7 +305,8 @@ pub(crate) fn starts_with_a_prompt(seg: &Segment) -> bool {
             return true;
         }
         if cli.values.contains(word) {
-            words.next_if(|value| plain(value));
+            let many = cli.program == "claude" && CLAUDE_TAKES_MANY.contains(word);
+            while words.next_if(|value| plain(value)).is_some() && many {}
         }
     }
     false

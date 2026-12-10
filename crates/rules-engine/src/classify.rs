@@ -4425,6 +4425,12 @@ mod tests {
             "codex exec resume --last 'carry on'",
             "codex -C /tmp 'fix it'",
             "codex review",
+            "claude config",
+            "aider -vm 'fix it'",
+            "echo '{}' | claude-agent-acp --help",
+            "codex resume --last -- 'carry on'",
+            "claude --add-dir src -- 'fix it'",
+            "claude --add-dir src 'fix it'",
             "claude --cloud='fix it'",
             "codex resume 0a1b 'carry on'",
             "codex resume --last 'carry on'",
@@ -4468,6 +4474,12 @@ mod tests {
                 "`{line}` is {:?}",
                 found.level
             );
+            let said = "Starts another agent with a prompt";
+            assert!(
+                found.reasons.iter().any(|reason| reason.starts_with(said)),
+                "`{line}`: {:?}",
+                found.reasons
+            );
         }
         assert_eq!(
             assess("claude -p x").reasons,
@@ -4506,6 +4518,9 @@ mod tests {
             "codex resume",
             "codex resume --last",
             "codex resume --all",
+            "codex resume --last --all",
+            "codex exec resume --help",
+            "claude --add-dir src docs",
             "codex resume 0a1b-2c3d",
             "codex exec --help",
             "muse --effort high",
