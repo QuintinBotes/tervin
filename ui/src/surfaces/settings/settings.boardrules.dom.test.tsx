@@ -10,7 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsSurface } from "./SettingsSurface";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
@@ -100,5 +100,26 @@ describe("a board rule's row", () => {
     expect(rendered.getByTestId("board-rules-problem").textContent).toContain(
       "The board does not allow a move from ready_for_agent to backlog.",
     );
+  });
+});
+
+describe("a project switch", () => {
+  it("drops_the_rows_of_the_project_the_window_left_and_reads_the_new_ones", async () => {
+    // #402's sibling: the rows were read once, and a switch toggled from one of them would
+    // save another project's rule against the one the window is in now.
+    const inProject = (root: string) =>
+      useWorkspace.setState((s) => ({
+        environment: { ...(s.environment ?? {}), project_root: root } as api.ShellEnvironment,
+      }));
+    inProject("/projects/x");
+    vi.spyOn(api, "boardRuleList").mockResolvedValue([rule()]);
+    const rendered = await boardRulesSection();
+    await rendered.findByTestId("board-rule-rule_1");
+
+    vi.mocked(api.boardRuleList).mockResolvedValue([]);
+    await act(async () => inProject("/projects/y"));
+
+    await waitFor(() => expect(rendered.queryByTestId("board-rule-rule_1")).toBeNull());
+    expect(api.boardRuleList).toHaveBeenCalledTimes(2);
   });
 });

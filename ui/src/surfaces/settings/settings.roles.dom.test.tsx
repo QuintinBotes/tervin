@@ -193,6 +193,28 @@ describe("creating and editing a Role", () => {
     expect(sent.handoffRules).toEqual(["hand to Reviewer"]);
   });
 
+  it("a_form_opened_in_one_project_closes_when_the_window_switches_to_another", async () => {
+    // #402: the host binds a save to the window's project at the moment Save is pressed,
+    // so a draft of X's unbound Role left open across a switch would be bound to Y.
+    const inProject = (root: string) =>
+      useWorkspace.setState((s) => ({
+        environment: { ...(s.environment ?? {}), project_root: root } as api.ShellEnvironment,
+      }));
+    inProject("/projects/x");
+    vi.mocked(api.roleList).mockResolvedValue([view({ project_root: "" })]);
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+    expect(rendered.getByTestId("role-save")).toBeTruthy();
+
+    vi.mocked(api.roleList).mockResolvedValue([]);
+    await act(async () => inProject("/projects/y"));
+
+    expect(rendered.queryByTestId("role-save")).toBeNull();
+    // And the list is Y's, read again, rather than X's left on screen.
+    expect(await rendered.findByTestId("roles-empty")).toBeTruthy();
+    expect(api.roleSave).not.toHaveBeenCalled();
+  });
+
   it("refuses_a_new_role_with_no_tile_before_the_host_is_asked", async () => {
     // The form can see this one, so it says so without a round trip. The host refuses it
     // too, and that is the rule — this is the control agreeing with it, which is why the
