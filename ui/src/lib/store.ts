@@ -8372,7 +8372,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // A cut read is the oldest events, so its last state is not the Thread's (#357);
             // the row's own state is what the Graph-preloaded open keeps too. Nor is it on a
             // row a restart cut off: only the registry's answer takes that back (#413).
-            state: (eventsCut || now?.interruptedByRestart ? now?.state : lastThreadState(events)) ?? "completed",
+            // And a record with no state in it says nothing about the row's (#426).
+            state:
+              (eventsCut || now?.interruptedByRestart ? null : lastThreadState(events)) ??
+              now?.state ??
+              "completed",
             events,
             eventsCut,
             capabilities: now?.capabilities ?? null,

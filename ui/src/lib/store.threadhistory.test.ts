@@ -230,6 +230,22 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
   });
 });
 
+describe("opening a running Thread that has recorded no state yet (#426)", () => {
+  it("keeps_the_state_the_row_has", async () => {
+    const started = { id: "e1", payload: { type: "thread.started" }, links: [], agent: { runtime_id: "codex" } };
+    vi.spyOn(api, "threadEvents").mockResolvedValue([started] as unknown as api.TervinEvent[]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(useWorkspace.getState().threads.t1!.state).toBe("executing");
+  });
+});
+
 describe("opening a row a restart cut off (#413)", () => {
   it("keeps_its_deck_state_when_the_registry_does_not_hold_the_session", async () => {
     // Its last stored state says `executing`, and nothing is executing.
