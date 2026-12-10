@@ -55,10 +55,11 @@ checks: `fix-cap-recover` tried that twice and each broke a read that used to wo
 - **#449.** Anything that is not a regular file is refused, on a read before it is opened and on a write
   beside the hard-link check, after the approval. A file swapped for a FIFO between the check and the
   open still blocks, as before.
-- **#448.** A request's id is kept as the JSON value the agent sent, a whole number or a string, and
+- **#448.** A request's id is kept as the JSON value the agent sent, an integer or a string, and
   answered with it. A null id stays a notification, because some serialisers write one on every message
-  and a `session/update` must not become a request; so does a number too wide for JSON to give back as
-  it came. **Not done:** a request over 32 MiB is still dropped unanswered. Revision 1 answered it, and
+  and a `session/update` must not become a request; so does a number written any other way or too wide, which would not be given back
+  as it came. The answer to a request sent before the version is agreed leaves the task that reads the
+  agent, as every other answer does: its id can now be as long as the agent likes (round 2). **Not done:** a request over 32 MiB is still dropped unanswered. Revision 1 answered it, and
   round 1 found the answer, sent by the task that reads the agent, could stall the session.
 - **#446.** The file's device, inode, size and modification time are taken when the request arrives and
   compared after the approval, beside the write; a difference, a file made or a file deleted refuses the
@@ -69,4 +70,4 @@ checks: `fix-cap-recover` tried that twice and each broke a read that used to wo
   space still leaves the file short. Writing beside it and renaming loses the file's ACL and extended
   attributes and needs a writable directory, which is a change of its own.
 
-A refused write lets go of the lock shutdown waits for before it answers.
+A write refused by one of these checks lets go of the lock shutdown waits for before it answers.

@@ -1694,21 +1694,23 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 handle_notification(&conn, &method, &params);
             }
             Incoming::Request { id, method, params } => {
-                if !conn.shared.negotiated.load(Ordering::SeqCst) {
-                    conn.respond_error(
-                        id,
-                        ERR_REFUSED,
-                        "No request is answered before the protocol version is agreed.",
-                    )
-                    .await;
-                    continue;
-                }
+                let negotiated = conn.shared.negotiated.load(Ordering::SeqCst);
                 // Handled off the reader: a permission decision or a
-                // `terminal/wait_for_exit` can take arbitrarily long, and blocking
-                // here would stall the whole session.
+                // `terminal/wait_for_exit` can take arbitrarily long, and so can any
+                // answer to an agent that is not reading; blocking here would stall
+                // the whole session.
                 let conn = conn.clone();
                 tokio::spawn(async move {
-                    handle_request(conn, id, method, params).await;
+                    if negotiated {
+                        handle_request(conn, id, method, params).await;
+                    } else {
+                        conn.respond_error(
+                            id,
+                            ERR_REFUSED,
+                            "No request is answered before the protocol version is agreed.",
+                        )
+                        .await;
+                    }
                 });
             }
         }
