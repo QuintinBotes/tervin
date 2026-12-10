@@ -1058,7 +1058,7 @@ the gate cover them:
 
 - `fs/read_text_file` and `fs/write_text_file` are confined to the session's project
   root, enforced **after** symlink resolution: a link inside the project cannot reach
-  outside it. A regular file that has a second name (a hard link) when Tervin looks
+  outside it, and on macOS one put in the path after Tervin looked is not followed. A regular file that has a second name (a hard link) when Tervin looks
   is neither read nor written, because that name may be outside. Nor is anything that is not
   a regular file when Tervin looks, or a path that ends in a slash. A write is refused when Tervin
   sees that the file changed while the request waited for you, by its size, its modification time

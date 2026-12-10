@@ -1439,6 +1439,56 @@ async fn a_write_allowed_after_the_file_changed_is_refused_and_the_change_is_kep
     }
 }
 
+/// Tervin Rules holding a write while the directory it is in becomes a link out of the project,
+/// and then allowing it.
+struct MovedWhileAsked {
+    dir: PathBuf,
+    outside: PathBuf,
+}
+
+#[async_trait]
+impl PermissionArbiter for MovedWhileAsked {
+    async fn decide(&self, _request: ArbiterRequest<'_>) -> ArbiterDecision {
+        if !self.dir.is_symlink() {
+            std::fs::rename(&self.dir, self.dir.with_extension("old")).unwrap();
+            std::os::unix::fs::symlink(&self.outside, &self.dir).unwrap();
+        }
+        ArbiterDecision::Allow
+    }
+}
+
+#[tokio::test]
+async fn a_directory_swapped_for_a_link_while_a_write_is_approved_writes_nothing_outside() {
+    // #214. A new file and one in a new directory: neither is there to have changed.
+    for name in ["new.md", "new/deep/new.md"] {
+        let fixture = Fixture::new();
+        let dir = fixture.root().join("src");
+        std::fs::create_dir(&dir).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let requests = json!([[1, WRITE, { "path": dir.join(name), "content": "the agent's\n" }]]);
+        let moved = MovedWhileAsked {
+            dir: dir.clone(),
+            outside: outside.path().to_path_buf(),
+        };
+        let Some((replies, session)) = answers(&fixture, requests, Arc::new(moved)).await else {
+            return;
+        };
+        let told = session.session.diagnostics();
+        let _ = session.session.shutdown().await;
+        assert_eq!(
+            std::fs::read_dir(outside.path()).unwrap().count(),
+            0,
+            "an approved write made {name} outside the project"
+        );
+        assert_eq!(replies[0]["error"]["code"], json!(-32000), "{replies:?}");
+        assert!(
+            told.iter()
+                .any(|d| d.message.contains("leads through a link")),
+            "the person is told: {told:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_approved_write_through_a_dangling_link_into_the_project_is_made_there() {
     // The other side of #365: a link to a file the project has not made yet still writes,

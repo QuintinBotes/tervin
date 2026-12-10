@@ -2110,25 +2110,166 @@ fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRe
     Ok(resolved)
 }
 
-fn not_regular(path: &Path, done: &str) -> String {
-    format!(
-        "{} is not a regular file, so it was not {done}.",
-        path.display()
-    )
+/// Refuses a path with a link in any part of it. A resolved path holds none, so one met there was
+/// made after the path was checked (#214, #464).
+#[cfg(target_os = "macos")]
+const NO_LINKS: i32 = libc::O_NOFOLLOW_ANY;
+// shortcut: a link above the last part is followed here, until Linux is claimed (`openat2`).
+#[cfg(not(target_os = "macos"))]
+const NO_LINKS: i32 = libc::O_NOFOLLOW;
+
+/// Opens a directory to make something in it, which needs no leave to list it.
+#[cfg(target_os = "macos")]
+const SEARCH: i32 = libc::O_SEARCH;
+#[cfg(not(target_os = "macos"))]
+const SEARCH: i32 = libc::O_DIRECTORY;
+
+/// Open a file [`resolve_file`] allowed, without waiting for a FIFO's other end.
+fn open_resolved(
+    path: &Path,
+    options: &mut std::fs::OpenOptions,
+) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.custom_flags(NO_LINKS | libc::O_NONBLOCK).open(path)
 }
 
-/// What is at `path` now, to tell whether it has changed later. Not the change time, which
-/// opening a file in an editor can move.
-fn revision(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
+/// Make `dir` and whatever above it is missing, each inside the directory opened above it.
+fn make_resolved(dir: &Path) -> std::io::Result<()> {
+    use rustix::fs::{mkdirat, Mode};
+    use std::os::unix::fs::OpenOptionsExt;
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let (Some(above), Some(name)) = (dir.parent(), dir.file_name()) else {
+        return Err(std::io::ErrorKind::NotFound.into());
+    };
+    make_resolved(above)?;
+    let above = std::fs::File::options()
+        .read(true)
+        .custom_flags(NO_LINKS | SEARCH)
+        .open(above)?;
+    match rustix::io::retry_on_intr(|| mkdirat(&above, name, Mode::from_raw_mode(0o777))) {
+        Ok(()) | Err(rustix::io::Errno::EXIST) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Why a file Tervin looked at, or has open, is not `done` ("read", "written"), if it is not.
+fn unfit(path: &Path, meta: &std::fs::Metadata, done: &str) -> Option<String> {
+    let path = path.display();
+    if !meta.is_file() {
+        return Some(format!(
+            "{path} is not a regular file, so it was not {done}."
+        ));
+    }
+    // A second name may be outside the project, and confinement checked only this one
+    // (#376, #405).
+    (std::os::unix::fs::MetadataExt::nlink(meta) > 1).then(|| {
+        format!(
+            "{path} has another name (a hard link), which may be outside the project, so it was \
+             not {done}."
+        )
+    })
+}
+
+/// The answer to a file request that failed, as an error code and a message.
+fn failed(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, String) {
+    let path = path.display();
+    if e.raw_os_error() == Some(libc::ELOOP) {
+        let message =
+            format!("{path} leads through a link made since Tervin looked, so it was not {done}.");
+        return (ERR_REFUSED, message);
+    }
+    (code, format!("{path}: {e}"))
+}
+
+/// Which file this is and what it looks like, to tell whether it has changed later. Not the
+/// change time, which opening a file in an editor can move.
+fn revision(meta: &std::fs::Metadata) -> (u64, u64, u64, i64, i64) {
     use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(path).ok()?;
-    Some((
+    (
         meta.dev(),
         meta.ino(),
         meta.len(),
         meta.mtime(),
         meta.mtime_nsec(),
-    ))
+    )
+}
+
+/// The text of a file [`resolve_file`] allowed.
+fn read_resolved(path: &Path) -> std::result::Result<String, (i64, String)> {
+    let failed = |e: std::io::Error| failed(path, &e, ERR_INVALID_PARAMS, "read");
+    let check = |meta: std::fs::Metadata| match unfit(path, &meta, "read") {
+        Some(message) => Err((ERR_REFUSED, message)),
+        None if meta.len() > MAX_READ_BYTES => Err((
+            ERR_REFUSED,
+            format!(
+                "{} is {} MB, above Tervin's {} MB limit for a single read. Read a range, or \
+                 search it instead.",
+                path.display(),
+                meta.len() / (1024 * 1024),
+                MAX_READ_BYTES / (1024 * 1024)
+            ),
+        )),
+        None => Ok(()),
+    };
+    // Before it is opened, because only opening a FIFO already lets its other end go on (#449),
+    // and again on what was opened, which can be another file by then (#464).
+    check(std::fs::metadata(path).map_err(failed)?)?;
+    let mut file = open_resolved(path, std::fs::File::options().read(true)).map_err(failed)?;
+    check(file.metadata().map_err(failed)?)?;
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut file, &mut text).map_err(failed)?;
+    Ok(text)
+}
+
+/// Put `content` in a file [`resolve_file`] allowed, if what is there is still `asked_about`.
+fn write_resolved(
+    path: &Path,
+    content: &str,
+    asked_about: Option<(u64, u64, u64, i64, i64)>,
+) -> std::result::Result<(), (i64, String)> {
+    let failed = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
+    // The person's own edit, made while they were being asked (#446).
+    let changed = || {
+        let message = format!(
+            "{} changed after this write was asked for, so it was not written. Read it again \
+             before writing it.",
+            path.display()
+        );
+        (ERR_REFUSED, message)
+    };
+    let check = |meta: &std::fs::Metadata| match unfit(path, meta, "written") {
+        Some(message) => Err((ERR_REFUSED, message)),
+        None if Some(revision(meta)) != asked_about => Err(changed()),
+        None => Ok(()),
+    };
+    // Before it is opened and again on what was opened, as in `read_resolved`.
+    match std::fs::metadata(path) {
+        Ok(meta) => check(&meta)?,
+        Err(_) if asked_about.is_some() => return Err(changed()),
+        Err(_) => {}
+    }
+    let mut options = std::fs::File::options();
+    options.write(true);
+    let opened = if asked_about.is_some() {
+        open_resolved(path, &mut options)
+    } else {
+        if let Some(parent) = path.parent() {
+            make_resolved(parent).map_err(failed)?;
+        }
+        open_resolved(path, options.create_new(true))
+    };
+    let mut file = opened.map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => changed(),
+        std::io::ErrorKind::NotFound if asked_about.is_some() => changed(),
+        _ => failed(e),
+    })?;
+    if asked_about.is_some() {
+        check(&file.metadata().map_err(failed)?)?;
+    }
+    file.set_len(0).map_err(failed)?;
+    std::io::Write::write_all(&mut file, content.as_bytes()).map_err(failed)
 }
 
 async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
@@ -2147,56 +2288,10 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
 
-    match std::fs::metadata(&path) {
-        // Opening a FIFO waits for whoever has its other end (#449).
-        Ok(meta) if !meta.is_file() => {
-            conn.respond_error(id, ERR_REFUSED, not_regular(&path, "read"))
-                .await;
-            return;
-        }
-        // A second name may be outside the project, and confinement checked only this one
-        // (#405).
-        Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => {
-            conn.respond_error(
-                id,
-                ERR_REFUSED,
-                format!(
-                    "{} has another name (a hard link), which may be outside the project, so it \
-                     was not read.",
-                    path.display()
-                ),
-            )
-            .await;
-            return;
-        }
-        Ok(meta) if meta.len() > MAX_READ_BYTES => {
-            conn.respond_error(
-                id,
-                ERR_REFUSED,
-                format!(
-                    "{} is {} MB, above Tervin's {} MB limit for a single read. Read a \
-                     range, or search it instead.",
-                    path.display(),
-                    meta.len() / (1024 * 1024),
-                    MAX_READ_BYTES / (1024 * 1024)
-                ),
-            )
-            .await;
-            return;
-        }
-        Ok(_) => {}
-        Err(e) => {
-            conn.respond_error(id, ERR_INVALID_PARAMS, format!("{}: {e}", path.display()))
-                .await;
-            return;
-        }
-    }
-
-    let content = match std::fs::read_to_string(&path) {
+    let content = match read_resolved(&path) {
         Ok(text) => text,
-        Err(e) => {
-            conn.respond_error(id, ERR_INVALID_PARAMS, format!("{}: {e}", path.display()))
-                .await;
+        Err((code, message)) => {
+            conn.respond_error(id, code, message).await;
             return;
         }
     };
@@ -2253,7 +2348,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
 
-    let asked_about = revision(&path);
+    let asked_about = std::fs::metadata(&path).ok().as_ref().map(revision);
 
     // A write is a mutation, so it goes through Tervin Rules like any other.
     let display = path.display().to_string();
@@ -2302,49 +2397,22 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         .await;
         return;
     }
-    // Checked last, beside the write, so what happened while the person decided counts.
-    let refused = match std::fs::metadata(&path) {
-        // Opening a FIFO waits for whoever has its other end, and shutdown behind it (#449).
-        Ok(meta) if !meta.is_file() => Some(not_regular(&path, "written")),
-        // A write goes through every name the file has, and confinement checked only this one
-        // (#376).
-        Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => Some(format!(
-            "{display} has another name (a hard link), which may be outside the project, \
-             so no file was written."
-        )),
-        // The person's own edit, made while they were being asked (#446).
-        _ if revision(&path) != asked_about => Some(format!(
-            "{display} changed after this write was asked for, so it was not written. Read \
-             it again before writing it."
-        )),
-        _ => None,
-    };
-    if let Some(message) = refused {
+    // Checked beside the write, so what happened while the person decided counts.
+    if let Err((code, message)) = write_resolved(&path, content, asked_about) {
         // Shutdown waits for this, and the answer can wait on an agent that is not reading.
         drop(stopping);
-        // The person allowed it, so they are told it did not happen.
-        conn.shared.note(Severity::Warning, message.clone());
-        conn.respond_error(id, ERR_REFUSED, message).await;
-        return;
-    }
-    let existed = path.exists();
-    if let Some(parent) = path.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            conn.respond_error(id, ERR_INTERNAL, format!("{}: {e}", parent.display()))
-                .await;
-            return;
+        if code == ERR_REFUSED {
+            // The person allowed it, so they are told it did not happen.
+            conn.shared.note(Severity::Warning, message.clone());
         }
-    }
-    if let Err(e) = std::fs::write(&path, content) {
-        conn.respond_error(id, ERR_INTERNAL, format!("{display}: {e}"))
-            .await;
+        conn.respond_error(id, code, message).await;
         return;
     }
 
     let events = {
         let mut n = conn.shared.normalizer.lock();
         let mut events = n.decided(&format!("write {display}"), true, "Allowed by Tervin Rules");
-        events.extend(n.file_written(&display, existed));
+        events.extend(n.file_written(&display, asked_about.is_some()));
         events
     };
     conn.shared.emit(events);
@@ -3037,6 +3105,62 @@ mod tests {
             resolve_in_project(&root, through.to_str().unwrap()),
             Err(PathRefusal::OutsideProject)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_swapped_after_its_path_was_checked_is_neither_read_nor_written() {
+        // #464. Each is what the check would have refused, there by the time it is opened.
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let elsewhere = outside.path().join("f.md");
+        std::fs::write(&elsewhere, "outside\n").unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("dir")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, root.join("link.md")).unwrap();
+        std::fs::hard_link(&elsewhere, root.join("second.md")).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(root.join("pipe"))
+            .status();
+        assert!(made.unwrap().success());
+
+        for name in ["dir/f.md", "link.md", "second.md", "pipe"] {
+            let path = root.join(name);
+            // As if it was this very file that was asked about, so that cannot refuse it.
+            let asked_about = std::fs::metadata(&path).ok().as_ref().map(revision);
+            let read = read_resolved(&path);
+            assert_eq!(read.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
+            let wrote = write_resolved(&path, "the agent's\n", asked_about);
+            assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
+        }
+        // The same, opened: what the checks on the descriptor are for.
+        let open =
+            |name: &str| open_resolved(&root.join(name), std::fs::File::options().read(true));
+        for name in ["dir/f.md", "link.md"] {
+            assert_eq!(
+                open(name).unwrap_err().raw_os_error(),
+                Some(libc::ELOOP),
+                "{name}"
+            );
+        }
+        for name in ["second.md", "pipe"] {
+            let meta = open(name).unwrap().metadata().unwrap();
+            assert!(unfit(&root.join(name), &meta, "read").is_some(), "{name}");
+        }
+        assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "outside\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_is_made_where_a_person_may_write_and_not_list() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let unlisted = std::fs::canonicalize(dir.path()).unwrap().join("unlisted");
+        std::fs::create_dir(&unlisted).unwrap();
+        std::fs::set_permissions(&unlisted, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let made = unlisted.join("new/deep/f.md");
+        assert_eq!(write_resolved(&made, "text", None), Ok(()));
+        assert_eq!(std::fs::read_to_string(&made).unwrap(), "text");
     }
 
     #[test]
