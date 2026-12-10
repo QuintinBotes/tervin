@@ -1,0 +1,17 @@
+NO-GO
+
+- **P1 — Scalar command reporting now requires writable temporary storage on Bash 3.2.** With temporary-file creation denied and `PROMPT_COMMAND=true`, `__tervin_is_prompt_entry true` returned 0 on the old hook. The revision printed `cannot create temp file for here document` and returned 1. `|| builtin :` masks the redirection failure as ordinary EOF. Interactively, the revision reported the hook-sourcing line before typing and reported the typed command one prompt late. An unwritable `TMPDIR` alone misses this because Bash can fall back to another directory. [Here-string](/Users/quintinbotes/projects/tervin-fix-bash-hook-glob/crates/shell-integration/assets/tervin.bash:139)
+
+- **P2 — Forcing the C locale changes both scalar and array answers.** Under `LC_ALL=en_US.UTF-8`, a scalar containing `true` surrounded by U+2003 EM SPACE matched `true` before and missed after. With `shopt -s nocasematch` and `PROMPT_COMMAND=(É)`, classifying `é` likewise changed from 0 to 1. Neither input contains a glob. I reproduced the array case directly and the scalar case with identical bytes supplied through a pipe. [Locale change](/Users/quintinbotes/projects/tervin-fix-bash-hook-glob/crates/shell-integration/assets/tervin.bash:124)
+
+- **P2 — Long commands combined with many short entries still cost quadratic time.** I repeated `:;` *n* times and classified a nonmatching *n*-byte command. At 4k, 8k and 16k, the revised lookup used 0.056, 0.189 and 0.674 CPU seconds with pipe-fed input. Doubling total input should roughly double the cost. The loop expands the entire candidate for each short field. [Comparison](/Users/quintinbotes/projects/tervin-fix-bash-hook-glob/crates/shell-integration/assets/tervin.bash:142)
+
+- **P2 — Readonly standard variables break lookup.** With `readonly LC_ALL=C`, `PROMPT_COMMAND=(true)` and `set -e`, a direct lookup of `true` exited the shell with status 1. The old lookup succeeded. With readonly default `IFS` and scalar `PROMPT_COMMAND='first;second'`, the pipe-fed revision missed `second`. Both versions have the `IFS` limitation, but `IFS` is caller-owned and the stated requirements cover it. Reserving `__tervin_*` is reasonable, although the plan understates the consequence: readonly `__tervin_entries=('echo typed')` made `echo typed` falsely match `PROMPT_COMMAND=true`.
+
+- **P2 — A `local` wrapper leaks state.** With `local() { builtin local "$@"; }`, `PROMPT_COMMAND=(true)` and initially unset `__tervin_entry`, classifying `true` left a global `__tervin_entry=true`. The wrapper receives the local declaration. The loop then writes globally.
+
+- **P2 — An empty array still aborts under nounset.** `PROMPT_COMMAND=(); set -u; __tervin_is_prompt_entry echo` aborted with `PROMPT_COMMAND[@]: unbound variable` on both hooks. The expected result is an ordinary miss.
+
+- **P3 — The fixture can still pass the old hook.** With startup `readonly GLOBIGNORE='true x'`, its `unset` fails and the decoy stays excluded. I reproduced zero phantoms, correct typed-command reporting, glob expansion and exit 0 on the old hook.
+
+I ran **macOS Bash 3.2.57** and reviewed the supplied **5.2.37** results. The Rust test requires writable scratch space, so I exercised the interactive behavior separately. Under ordinary writable startup, the evidence supports the intended test distinction. The prior `noglob` leak, ordinary `entry`/`rest` collisions, trailing-whitespace slowdown and history/chunk-order findings are addressed.
