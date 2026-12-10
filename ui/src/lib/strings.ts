@@ -1657,6 +1657,8 @@ export const STRINGS = {
     "Renderer choice returned to automatic, and any record of an earlier step down has been cleared.",
   "settings.notice.sessionDeleted":
     "Saved layout and terminal output have been deleted. New sessions will not be saved.",
+  "settings.notice.sessionNotDeleted":
+    "Saved layout and terminal output were not all deleted, so some may still be on this Mac. Tervin tries again whenever it would have saved. The reason: {reason}",
   "settings.profile.loginShell": "your login shell",
   "settings.profile.needsName": "A terminal profile needs a name. It is what the picker shows.",
   "settings.profile.unreadable":
@@ -2974,12 +2976,13 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // name, and `settings.translucency.dom.test.tsx` reads it there.
   "settings.label.translucency",
   // Notices and states that carry a bound rather than a description: what turning a
-  // switch off has already deleted, what clearing the fallback record does and does not
+  // switch off has already deleted or failed to, what clearing the fallback record does and does not
   // change, the renderer that can take the window down, a read that failed and changed
   // nothing, and the two discovery answers that are easiest to overstate — a runtime found
   // but not ready, which is not proof it works, and one Tervin could not check, which is
   // not an absence it established.
   "settings.notice.sessionDeleted",
+  "settings.notice.sessionNotDeleted",
   "settings.notice.pasteHistoryEmptied",
   "settings.notice.fallbackCleared",
   "settings.renderer.webgl.why",

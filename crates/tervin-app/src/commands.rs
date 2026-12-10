@@ -8413,17 +8413,20 @@ pub fn save_scrollback(
 /// Load a pane's saved output.
 ///
 /// Returns nothing when the pane is now running a different program, so a shell's history
-/// cannot be restored into an SSH session.
+/// cannot be restored into an SSH session, and nothing for output past the history retention
+/// window, which the startup prune may have failed to delete.
 #[tauri::command]
 pub async fn scrollback_load(
     state: State<'_, Arc<AppState>>,
     pane_key: String,
     program: Option<String>,
 ) -> Result<Option<String>> {
-    let store = state.store.clone();
+    let state = Arc::clone(&state);
     blocking(move || {
-        store
-            .load_scrollback(&pane_key, program.as_deref())
+        let days = state.read_retention_days().map_err(CommandError::from)?;
+        state
+            .store
+            .load_scrollback_within(&pane_key, program.as_deref(), days)
             .map_err(CommandError::from)
     })
     .await

@@ -1438,12 +1438,17 @@ impl AppState {
 
     /// How long agent history is kept, in days. Zero disables pruning.
     pub fn retention_days(&self) -> u32 {
-        self.store
-            .kv_get(RETENTION_KEY)
-            .ok()
-            .flatten()
+        self.read_retention_days().unwrap_or(DEFAULT_RETENTION_DAYS)
+    }
+
+    /// [`Self::retention_days`], for a caller that must not act on the default when the
+    /// setting could not be read.
+    pub fn read_retention_days(&self) -> Result<u32, StoreError> {
+        Ok(self
+            .store
+            .kv_get(RETENTION_KEY)?
             .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_RETENTION_DAYS)
+            .unwrap_or(DEFAULT_RETENTION_DAYS))
     }
 
     /// Record that a pane started, or stopped, reading input it does not echo.

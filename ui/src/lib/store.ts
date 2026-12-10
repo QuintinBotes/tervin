@@ -721,6 +721,35 @@ export function describeBroadcast(
   return `Broadcast · ${reachable} of ${total} panes; ${why.join(", ")}`;
 }
 
+/** The last write of the appearance that was asked for, until it has answered. */
+let appearanceWrite: Promise<void> | null = null;
+
+/** The last save or delete of the session that was asked for. See {@link afterSessionWrites}. */
+let sessionWrites: Promise<unknown> = Promise.resolve();
+
+/**
+ * Save or delete the session after every save and delete already asked for has finished.
+ *
+ * One at a time because they undo each other's rows: a delete that lands late takes a fresh
+ * save with it, and a save that lands late leaves output behind a delete that was said to
+ * have removed it all (#437).
+ */
+function afterSessionWrites<T>(write: () => Promise<T>): Promise<T> {
+  const next = sessionWrites.then(write);
+  sessionWrites = next.catch(() => {});
+  return next;
+}
+
+/** Delete the saved layout and every pane's saved output. Rejects if either was refused. */
+async function deleteSavedSession(): Promise<void> {
+  const answers = await Promise.allSettled([
+    api.workspaceSave(SESSION_ID, "Last session", ""),
+    api.scrollbackRetain([]),
+  ]);
+  const refused = answers.find((answer) => answer.status === "rejected");
+  if (refused) throw refused.reason;
+}
+
 /**
  * What is said on the rail the moment broadcast is switched on.
  *
@@ -3322,6 +3351,13 @@ interface WorkspaceActions {
     onSaved?: (paneId: string) => void,
   ) => Promise<void>;
   /**
+   * Delete the saved layout and every pane's saved output, and say what the host answered.
+   *
+   * For the moment *Reopen last session* is switched off. Does nothing if it is back on by
+   * the time the saves already on their way have finished.
+   */
+  forgetSession: () => Promise<void>;
+  /**
    * Whether startup has got as far as deciding what panes this window holds.
    *
    * False from the moment the module loads until `restoreSession` has answered and, if it
@@ -5518,7 +5554,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   // ------------------------------------------------------------------ panes
 
-  saveSession: async (serialisePane, onSaved) => {
+  forgetSession: () =>
+    afterSessionWrites(async () => {
+      if (get().appearance.restoreSession) return;
+      try {
+        await deleteSavedSession();
+        get().pushNotice(t("settings.notice.sessionDeleted"));
+      } catch (e) {
+        get().pushNotice(t("settings.notice.sessionNotDeleted", { reason: describeError(e) }));
+      }
+    }),
+
+  saveSession: (serialisePane, onSaved) => afterSessionWrites(async () => {
     const state = get();
     // Nothing is written until startup has said what this window holds, and this is the
     // only guard that covers both writers: the debounced effect in `App.tsx` and the
@@ -5540,11 +5587,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (!state.bootstrapped) return;
     if (!state.appearance.restoreSession) {
       // Switched off: forget what was already saved rather than leaving a stale layout
-      // and old terminal output on disk indefinitely.
-      await Promise.all([
-        api.workspaceSave(SESSION_ID, "Last session", "").catch(() => {}),
-        api.scrollbackRetain([]).catch(() => {}),
-      ]);
+      // and old terminal output on disk indefinitely. Not said: `forgetSession` is the
+      // delete somebody asked for, and this is each later try.
+      await deleteSavedSession().catch(() => {});
       return;
     }
 
@@ -5600,7 +5645,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     await api
       .scrollbackRetain([...new Set([...snapshot.panes.map((p) => p.id), ...live])])
       .catch(() => {});
-  },
+  }),
 
   renameThread: async (threadId, title) => {
     // The host trims and bounds, and answers with what it stored — so the row is set from
@@ -6792,7 +6837,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (patch.pasteHistory === false) clearPasteHistory();
     // Persisted best-effort: a settings write must never block the UI, and a
     // failure to save a font size is not worth an error dialog.
-    void api.settingsSet(APPEARANCE_KEY, JSON.stringify(appearance)).catch(() => {});
+    // In the order chosen: two answers to one switch, saved the other way round, are the
+    // wrong one at the next launch (#437).
+    const json = JSON.stringify(appearance);
+    const save = () => api.settingsSet(APPEARANCE_KEY, json).catch(() => {});
+    const write = appearanceWrite ? appearanceWrite.then(save) : save();
+    appearanceWrite = write;
+    void write.then(() => {
+      if (appearanceWrite === write) appearanceWrite = null;
+    });
     // The theme in force, which under "system" is the observed one rather than a stored
     // choice: a program's DEC 2031 query is answered with what the person can see.
     reportColorScheme(appearance, get().systemAppearance);
