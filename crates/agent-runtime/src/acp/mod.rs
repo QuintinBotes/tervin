@@ -1704,11 +1704,10 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
             }
             Incoming::Request { id, method, params } => {
                 let negotiated = conn.shared.negotiated.load(Ordering::SeqCst);
-                // An update needs no answer. Before the version is agreed the agent may not be
-                // reading one, so only a number is an id then, as it was before #448.
-                let update = method == client_method::SESSION_UPDATE;
-                let id = if negotiated {
-                    Some(id).filter(|id| id.is_u64() || !update)
+                // An update needs no answer, and before the version is agreed the agent may not be
+                // reading one. Only a number is an id there, as it was before #448.
+                let id = if negotiated && method != client_method::SESSION_UPDATE {
+                    Some(id)
                 } else {
                     let number = id.as_u64().or_else(|| id.as_str()?.parse().ok());
                     number.map(Value::from)

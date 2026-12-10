@@ -57,7 +57,7 @@ a second before the first has its turn.
    snapshots, so a write that works today would be refused. Writing the old text back afterwards can
    fail for the same want of space. Writing beside and renaming was refused above.
 
-## Part 2: the rest (#465, #466, #448), revision 3
+## Part 2: the rest (#465, #466, #448), revision 4
 
 - **#465.1.** A read of up to 4 MiB of lines, from a file of up to 256 MiB, which finding them may
   read through. A file of up to 4 MiB is read whole as before, whichever lines are asked for, and
@@ -80,6 +80,6 @@ a second before the first has its turn.
   let go of with the rest. The refusal of another protocol version stops the same way. What a command
   left running behind itself is not looked for, as before.
 - **#448.** A text id is answered as it was sent, once the version is agreed and if it is at most 256
-  bytes; otherwise it is the number it spells or no id, as before. An update's is no id. The two findings that
+  bytes; otherwise, and for an update, it is the number it spells or no id, as before. The two findings that
   took this out last time both needed an id of about 1 MiB sent before that. An answer waits in
   memory until the agent reads it, as one under a number does.
