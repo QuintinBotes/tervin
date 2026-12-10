@@ -77,20 +77,26 @@ export function PromptHistory() {
     return () => clearTimeout(handle);
   }, [query, search]);
 
-  useEffect(() => {
-    void api
-      .historyRetention()
-      .then((info) => {
-        setRetention(info);
-        setRetentionUnread(null);
-      })
-      .catch((e) => setRetentionUnread(describeError(e)));
-  }, []);
+  const readRetention = useCallback(
+    () =>
+      api
+        .historyRetention()
+        .then((info) => {
+          setRetention(info);
+          setRetentionUnread(null);
+        })
+        .catch((e) => {
+          setRetention(null);
+          setRetentionUnread(describeError(e));
+        }),
+    [],
+  );
+  useEffect(() => void readRetention(), [readRetention]);
 
   async function changeRetention(days: number) {
     try {
       const removed = await api.historySetRetention(days);
-      setRetention(await api.historyRetention());
+      await readRetention();
       // Says what was deleted. Silently discarding history on a settings change is the
       // kind of thing people discover much later and cannot undo.
       s.pushNotice(
@@ -268,29 +274,27 @@ export function PromptHistory() {
 
       {retentionUnread && (
         <div data-testid="history-retention-unread" className="flex flex-none flex-col border-t px-3 py-2">
-          {/* The setting itself is unaffected: it lives in the database and the
-              retention sweep reads it there. What failed is this panel's reading of
-              it, and saying which of the two is the whole of the difference between a
-              worried user and an informed one. */}
+          {/* Nothing prunes by a setting it could not read (#482), and saying so is the
+              whole of the difference between a worried user and an informed one. */}
           <span className="flex items-start gap-1.5 text-xs text-foreground text-pretty">
             <TriangleAlert aria-hidden className="mt-0.5 size-3 flex-none" />
-            Tervin could not read how long agent history is kept, so the setting is not
-            shown here. Whatever it is set to is still in force. {retentionUnread}
+            Tervin could not read how long agent history is kept, so no period is marked
+            below. Nothing is deleted by a setting it cannot read. {retentionUnread}
           </span>
         </div>
       )}
 
-      {retention && (
+      {(retention || retentionUnread) && (
         <div className="flex flex-none flex-col gap-1 border-t px-3 py-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex-none text-xs text-muted-foreground">Keep agent history for</span>
             {[7, 30, 90, 365, 0].map((days) => (
               <Button
                 key={days}
-                variant={retention.days === days ? "secondary" : "outline"}
+                variant={retention?.days === days ? "secondary" : "outline"}
                 size="xs"
                 onClick={() => void changeRetention(days)}
-                aria-pressed={retention.days === days}
+                aria-pressed={retention?.days === days}
                 title={
                   days === 0
                     ? "Never delete agent history"

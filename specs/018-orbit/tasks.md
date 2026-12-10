@@ -86,12 +86,12 @@ automation path to `run`, `resume`, `verify` or `init`.
 
 ## Phase 7: Owner questions
 
-- [ ] T031 [BLOCKED: owner] Decision 4: what Approve and merge does when the report's `revision.branch` is `null` (every `supervised` and `autonomous` run). Default: cut `task/<key>` at `revision.candidate` on the person's press, named on the verdict sheet; that ref write is `[REVIEW]` under T003 when built.
-- [ ] T032 [BLOCKED: owner] Decision 5: does `orbit verify` FAIL or INCOMPLETE refuse Approve and merge? Default: refuses, with the reasons as the refusal; a refusal on `task_verdict` is `[REVIEW]` when built.
-- [ ] T033 [BLOCKED: owner] Decision 1: offer `autonomous-delivery` and `release`? Default: no; `supervised` and `autonomous` only (T014's `a_delivery_mode_is_refused`).
-- [ ] T034 [BLOCKED: owner] Decision 2: the menu rows, the consent sheet, Verify with Orbit, Assumed, the "orbit:" column and the waiting row are not drawn by 048's pack. Default: composed from 048's components and listed in 048's `seen.md`.
-- [ ] T035 [BLOCKED: owner] Decision 3: does Orbit's Codex review count as the review gate, or does 020 run on the branch regardless? Default: 013's queue decides per queue; both drawn as reported.
-- [ ] T036 [BLOCKED: owner] Where an Assumed item lives, since 032's `decisions` table has no `overturned_at`. Default: no storage; re-read from the Grill Thread's last message, and Overturn files the item as an open question through 032.
+- [x] T031 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Decision 4: what Approve and merge does when the report's `revision.branch` is `null` (every `supervised` and `autonomous` run). Default: cut `task/<key>` at `revision.candidate` on the person's press, named on the verdict sheet; that ref write is `[REVIEW]` under T003 when built.
+- [ ] T032 **Decided 2026-12-10 by the owner: refuses, with an override that records the reason.** [was BLOCKED: owner] Decision 5: does `orbit verify` FAIL or INCOMPLETE refuse Approve and merge? Default: refuses, with the reasons as the refusal; a refusal on `task_verdict` is `[REVIEW]` when built.
+- [x] T033 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Decision 1: offer `autonomous-delivery` and `release`? Default: no; `supervised` and `autonomous` only (T014's `a_delivery_mode_is_refused`).
+- [x] T034 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Decision 2: the menu rows, the consent sheet, Verify with Orbit, Assumed, the "orbit:" column and the waiting row are not drawn by 048's pack. Default: composed from 048's components and listed in 048's `seen.md`.
+- [x] T035 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Decision 3: does Orbit's Codex review count as the review gate, or does 020 run on the branch regardless? Default: 013's queue decides per queue; both drawn as reported.
+- [x] T036 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Where an Assumed item lives, since 032's `decisions` table has no `overturned_at`. Default: no storage; re-read from the Grill Thread's last message, and Overturn files the item as an open question through 032.
 
 ---
 

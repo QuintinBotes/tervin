@@ -91,12 +91,12 @@ US2 comes before US1 because the rows are built from what this grammar reads.
 ## Phase 8: Owner questions
 
 - [ ] T030 [BLOCKED: owner] Decision 2: may SCF's code be relicensed from Apache-2.0 into this MIT tree? Default: the question stays unanswered and nothing is copied (FR-001); every port here is a reimplementation, so no task waits on it.
-- [ ] T031 [BLOCKED: owner] Decision 3, FR-007: is a person's recorded tick the tag `Met`, or only a sub under 019's five words? Default: `Met` with the sub "met {date}, recorded through `task_criteria_set`", and 019 FR-004 names `Met` beside its five words.
-- [ ] T032 [BLOCKED: owner] Decision 1: MCP gateway rules, replay cassettes and `unpriced` cost have no owner spec. Default: left recorded in this spec's table; no task here.
-- [ ] T033 [BLOCKED: owner] Decision 4: port SCF's designs, or consume them from SCF when connected? Default: (a), keep the ports; this spec is the absent half and 042 the connected half.
-- [ ] T034 [BLOCKED: owner] Decision 5: specs 012 to 014 when SCF is connected? Default: (a), SCF is a read-only view beside Tervin's board, since no write seam is merged on SCF's `main` at `363b6b8`.
-- [ ] T035 [BLOCKED: owner] Decision 8: answering SCF's approvals and running as its runner (seams 4 and 5)? Default: no Tervin spec builds against either until it is merged on SCF's `main`; an answer posted to SCF is then a network write with its own consent and egress row.
-- [ ] T036 [BLOCKED: owner] The statement action has no design slot (ruling 4). Default: composed from the component sheet beside "Copy as Markdown", listed in 048's `seen.md`.
+- [x] T031 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Decision 3, FR-007: is a person's recorded tick the tag `Met`, or only a sub under 019's five words? Default: `Met` with the sub "met {date}, recorded through `task_criteria_set`", and 019 FR-004 names `Met` beside its five words.
+- [x] T032 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Decision 1: MCP gateway rules, replay cassettes and `unpriced` cost have no owner spec. Default: left recorded in this spec's table; no task here.
+- [x] T033 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Decision 4: port SCF's designs, or consume them from SCF when connected? Default: (a), keep the ports; this spec is the absent half and 042 the connected half.
+- [x] T034 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Decision 5: specs 012 to 014 when SCF is connected? Default: (a), SCF is a read-only view beside Tervin's board, since no write seam is merged on SCF's `main` at `363b6b8`.
+- [x] T035 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Decision 8: answering SCF's approvals and running as its runner (seams 4 and 5)? Default: no Tervin spec builds against either until it is merged on SCF's `main`; an answer posted to SCF is then a network write with its own consent and egress row.
+- [x] T036 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] The statement action has no design slot (ruling 4). Default: composed from the component sheet beside "Copy as Markdown", listed in 048's `seen.md`.
 
 ---
 

@@ -754,14 +754,14 @@ describe("the header names who is working and where its edits land", () => {
     // The third fact is the consequence rather than the mechanism: `git worktree add -b
     // <branch> <path>` with no start point branches from HEAD, so the agent's tree holds
     // the last commit and none of the working tree beside it. What the line owes a reader
-    // is what that costs them, and "it cannot see your uncommitted work" is that.
+    // is what that costs them, and "your uncommitted work is not in it" is that.
     show(withRefusals());
     const { container } = render(<SpecsSurface />);
     const line = container.querySelector('[data-testid="specs-line"]')!;
 
     expect(line.textContent).toBe(
-      "Claude Code · tervin/pty-reflow · its own copy of the repo; it cannot " +
-        "see your uncommitted work",
+      "Claude Code · tervin/pty-reflow · its own copy of the repo; your " +
+        "uncommitted work is not in it",
     );
   });
 
@@ -790,7 +790,7 @@ describe("the header names who is working and where its edits land", () => {
 
     expect(line.textContent).toContain("where its edits land was not recorded");
     expect(line.textContent).not.toContain("its own copy of the repo");
-    expect(line.textContent).not.toContain("your project directory");
+    expect(line.textContent).not.toContain("edits the files");
   });
 
   it("keeps_the_one_line_one_line", () => {

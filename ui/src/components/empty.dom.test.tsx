@@ -1316,6 +1316,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/boardrules.tsx": { sites: true },
+  "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
     sites: false,
@@ -1354,6 +1355,11 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   // every other word on the surface, and these two stay literal in the markup because that
   // is what the scan above reads.
   "surfaces/board/BoardSurface.tsx": { sites: true },
+  "surfaces/board/SendBack.tsx": { sites: false, because: "A form over one check that did not pass." },
+  "surfaces/board/NewTask.tsx": {
+    sites: false,
+    because: "A form. Its two pickers always hold a No Spec or No Role row, so neither list is ever empty.",
+  },
   "surfaces/terminal/TerminalSurface.tsx": { sites: true },
   "surfaces/terminal/ThreadsColumn.tsx": { sites: true },
   "components/KeyReference.tsx": { sites: true },
@@ -1374,6 +1380,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/ProjectInstructions.tsx": { sites: true },
   "components/PromptHistory.tsx": { sites: true },
   "surfaces/review/ReviewSurface.tsx": { sites: true },
+  "surfaces/review/GitViews.tsx": {
+    sites: false,
+    because: "Each view's list says in its first line what it holds or why it holds nothing, in a sentence from useGitHistory.ts or useRewrite.ts; a view opened on purpose needs no route to itself.",
+  },
   "surfaces/review/VerdictBar.tsx": {
     sites: false,
     because: "The verdict band keeps its refresh control and names the Board route when no Task awaits a verdict; it is not a replacement for the Review surface.",

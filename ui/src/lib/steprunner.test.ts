@@ -62,8 +62,8 @@ const ports = (): StepPorts =>
     // `writeToPane` in the product, which is this call with the pane's session id
     // looked up in a mounted terminal's registry. The boundary is the same one, which
     // is what makes "nothing was written" assertable here.
-    submit: (_paneId, text) => {
-      void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text));
+    submit: (_paneId, text, origin) => {
+      void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin);
     },
     backendId: () => BACKEND_PANE,
   });
@@ -595,6 +595,43 @@ describe("running a sequence of steps in a pane", () => {
 
     expect(writes).toEqual(["true\r", "true 2\r"]);
     expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
+  it("a_command_that_ended_before_the_step_was_written_does_not_end_its_wait", async () => {
+    // #495: `pwd`'s Block arrives once the step's listener is live, and before its line is
+    // written.
+    const before = ports();
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true"), step("true 2")] },
+      {
+        ...before,
+        watchBlocks: async (pane, handler) => {
+          const unwatch = await before.watchBlocks(pane, handler);
+          if (writes.length === 0) finishBlock("pwd");
+          return unwatch;
+        },
+      },
+    );
+    await settle();
+    expect(writes).toEqual(["true\r"]);
+    finishBlock("true");
+    await settle();
+    finishBlock("true 2");
+
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
+  it("a_step_is_submitted_under_the_dispatch_the_gate_recorded_for_it", async () => {
+    // #496: the host tells one trigger's write from another's by this, and not by the line.
+    vi.mocked(api.rulesEvaluate).mockResolvedValue({
+      decision: { decision: "allow", reason: "No rule matched." },
+      expansion: null,
+      origin: 0,
+    });
+    startStepRun({ name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true")] }, ports());
+    await settle();
+
+    expect(api.ptyWrite).toHaveBeenCalledWith(BACKEND_PANE, expect.anything(), 0);
   });
 
   it("a_step_is_not_submitted_until_the_one_before_it_has_finished", async () => {

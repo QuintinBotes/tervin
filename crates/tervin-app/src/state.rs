@@ -5,10 +5,13 @@
 //! does not know what a pane is. This module is the only place they meet, which
 //! is what keeps the dependency graph a tree rather than a web.
 
+use crate::recorder::{audit_row, Recorder};
 use agent_runtime::runtime::{AgentSession, ArbiterDecision, ArbiterRequest, PermissionArbiter};
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
 use block_engine::run::Gate;
-use block_engine::{BlockBuilder, CompiledTriggers, Store, StoreError, Trigger, TriggerProblem};
+use block_engine::{
+    AuditRecord, BlockBuilder, CompiledTriggers, Store, StoreError, Trigger, TriggerProblem,
+};
 use file_index::FileIndex;
 use git_service::GitService;
 use parking_lot::{Mutex, RwLock};
@@ -80,8 +83,9 @@ pub struct ThreadRuntime {
     /// may not exist when saving it failed at launch; a record of what is running here
     /// answers from neither.
     pub identity: tervin_core::AgentIdentity,
-    /// The directory this Thread's edits land in — its worktree when it was given one,
-    /// and the directory it was started in when it shares.
+    /// Where this Thread's edits land: its worktree when it was given one, and the
+    /// directory it was started in, with the reason, when it shares. A window that reloaded
+    /// is told it again from here (#427).
     ///
     /// Held because it is the only record of where a *sharing* Thread works.
     /// [`AppState::worktrees`] answers the question for a Thread with a checkout of its
@@ -89,7 +93,7 @@ pub struct ThreadRuntime {
     /// registry alone could name the isolated Threads and had to guess about the rest.
     /// A guess about who edited somebody's file is the guess this codebase least wants
     /// to make. See [`AppState::thread_locations`].
-    pub cwd: PathBuf,
+    pub placement: crate::commands::ThreadPlacement,
 }
 
 /// A git worktree Tervin cut for one Thread, so two agents editing one repository
@@ -1003,6 +1007,8 @@ pub struct AppState {
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
     /// The agents blocked on a person right now. See [`Holds`].
     pub holds: Arc<Holds>,
+    /// Where a permission decision's rows are written. See [`crate::recorder`].
+    pub recorder: Arc<Recorder>,
     /// The agent profiles in force.
     ///
     /// Loaded from `agents.toml` at startup, rewritten by Settings, and replaced by
@@ -1170,8 +1176,9 @@ impl AppState {
         // migration is what `open` does and a migration that ran on a keystroke would
         // happen while somebody was waiting for a list.
         let work = Arc::new(tervin_work::Store::open(&tervin_core::paths::board_db())?);
+        let mut notices = Vec::new();
         let rules = Arc::new(RulesEngine::new());
-        for rule in rules_engine::default_rules() {
+        for rule in stored_rules(&store, &mut notices) {
             rules.add_rule(rule);
         }
 
@@ -1184,7 +1191,6 @@ impl AppState {
         //
         // Blocks are deliberately exempt: a command and its output are small and stay
         // useful for years, while a transcript is large and stops being useful quickly.
-        let mut notices = Vec::new();
         // A window that cannot be read may be "for ever", so nothing is deleted on a guess (#482).
         let retention = store
             .kv_get(RETENTION_KEY)
@@ -1310,6 +1316,7 @@ impl AppState {
         crate::containers::start(containers.clone());
         let state = Arc::new(Self {
             holds: Arc::default(),
+            recorder: Arc::new(Recorder::new(Arc::clone(&store))?),
             terminals,
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
@@ -1403,7 +1410,7 @@ impl AppState {
         let for_ground = Arc::downgrade(&state);
         let arbiter: Arc<dyn PermissionArbiter> = Arc::new(TervinArbiter {
             rules,
-            store: state.store.clone(),
+            recorder: Arc::clone(&state.recorder),
             holds: Arc::clone(&state.holds),
             ground: Arc::new(move |thread_id, cwd| match for_ground.upgrade() {
                 Some(state) => state.ground_for(thread_id, cwd),
@@ -1452,13 +1459,8 @@ impl AppState {
         Ok(state)
     }
 
-    /// How long agent history is kept, in days. Zero disables pruning.
-    pub fn retention_days(&self) -> u32 {
-        self.read_retention_days().unwrap_or(DEFAULT_RETENTION_DAYS)
-    }
-
-    /// [`Self::retention_days`], for a caller that must not act on the default when the
-    /// setting could not be read.
+    /// How long agent history is kept, in days. Zero disables pruning. An error where the
+    /// setting could not be read, because the default is not what it says.
     pub fn read_retention_days(&self) -> Result<u32, StoreError> {
         stored_retention(self.store.kv_get(RETENTION_KEY)?)
     }
@@ -1687,7 +1689,7 @@ impl AppState {
                     thread_id: id.to_string(),
                     runtime_name: named(&runtime.runtime_id),
                     runtime_id: runtime.runtime_id.clone(),
-                    dir: runtime.cwd.clone(),
+                    dir: runtime.placement.cwd().to_path_buf(),
                     branch: None,
                     running: true,
                 }),
@@ -2065,10 +2067,11 @@ pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), St
         Err(e) => (
             Vec::new(),
             // Says what will happen to the unreadable value, because the next save
-            // overwrites it and a user who wanted it recovered has until then.
+            // overwrites it.
             Some(format!(
                 "Your saved triggers could not be read, so none are running: {e}. \
-                 Saving in Settings replaces the stored set."
+                 Saving in Settings replaces the stored set, and keeps a copy of it in \
+                 Tervin's database."
             )),
         ),
     })
@@ -2079,8 +2082,16 @@ pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), St
 /// The whole set at once rather than a row per trigger: it is read as a whole, ordered
 /// as the user ordered it, and small enough that rewriting it costs less than keeping
 /// two representations in step would.
+///
+/// A set that is there and cannot be decoded is copied to a key of its own first: it may be
+/// the only one, and written by a later version (#494).
 pub fn write_triggers(store: &Store, triggers: &[Trigger]) -> Result<(), StoreError> {
     let json = serde_json::to_string(triggers)?;
+    let stored = store.kv_get(TRIGGERS_KEY).ok().flatten();
+    if let Some(raw) = stored.filter(|raw| serde_json::from_str::<Vec<Trigger>>(raw).is_err()) {
+        let at = chrono::Utc::now().to_rfc3339();
+        store.kv_set(&format!("{TRIGGERS_KEY}.unreadable.{at}"), &raw)?;
+    }
     store.kv_set(TRIGGERS_KEY, &json)
 }
 
@@ -2111,6 +2122,68 @@ fn compile_composed(
 /// about the next one, and a single "yes, use committed workflows" setting would turn
 /// one decision into a standing grant over every repository the user ever opens.
 pub const WORKSPACE_CONSENT_PREFIX: &str = "workspace_dir.consent:";
+
+/// The `kv` key a rule a person added is stored under, before its id, and the one a built-in
+/// rule's switch is stored under, before the built-in rule's id (spec 006). One row a rule, so
+/// two Tervins never overwrite each other's, and the id is all of the key after the prefix, so
+/// removing a rule can only ever remove the row it was loaded from.
+pub const USER_RULE_PREFIX: &str = "rules.user:";
+pub const RULE_SWITCH_PREFIX: &str = "rules.switch:";
+
+/// The rules in force at launch: the built-in ones, switched as the person left them, and the
+/// deny rules they added. A row that is not one Settings could have written is said in
+/// `notices` and left out, with the rest still read.
+fn stored_rules(store: &Store, notices: &mut Vec<String>) -> Vec<rules_engine::PolicyRule> {
+    let mut rules = rules_engine::default_rules();
+    let mut read = |prefix: &str| {
+        store.kv_under(prefix).unwrap_or_else(|e| {
+            notices.push(format!("Could not read the rules saved in Settings: {e}."));
+            Vec::new()
+        })
+    };
+    let switches = read(RULE_SWITCH_PREFIX);
+    let added = read(USER_RULE_PREFIX);
+
+    for row in switches {
+        let set = row.as_ref().ok().and_then(|(key, value)| {
+            let id = key.strip_prefix(RULE_SWITCH_PREFIX)?;
+            let rule = rules
+                .iter_mut()
+                .find(|r| r.id == id && r.can_be_switched())?;
+            rule.enabled = match value.as_str() {
+                "on" => true,
+                "off" => false,
+                _ => return None,
+            };
+            Some(())
+        });
+        if set.is_none() {
+            notices.push(format!(
+                "A saved rule switch could not be read, so that rule is as Tervin ships it: {}.",
+                row.map_or_else(|key| key, |(key, _)| key)
+            ));
+        }
+    }
+    for row in added {
+        let rule = row.as_ref().ok().and_then(|(key, value)| {
+            let id = key.strip_prefix(USER_RULE_PREFIX)?;
+            let rule: rules_engine::PolicyRule = serde_json::from_str(value).ok()?;
+            (rule.id == id
+                && rule.enabled
+                && rule.source == rules_engine::RuleSource::User
+                && crate::commands::rule_refusal(&rule).is_none())
+            .then_some(rule)
+        });
+        match rule {
+            Some(rule) => rules.push(rule),
+            None => notices.push(format!(
+                "A saved rule could not be read, so it denies nothing: {}.",
+                row.map_or_else(|key| key, |(key, _)| key)
+            )),
+        }
+    }
+    rules
+}
 
 /// What the user has said about this project's `.tervin/`, if anything.
 ///
@@ -2517,54 +2590,25 @@ pub enum HeldAnswer {
 /// window, and nothing is blocked on them.
 #[derive(Default)]
 pub struct Holds {
-    waiting: Mutex<HashMap<RequestId, tokio::sync::oneshot::Sender<HeldAnswer>>>,
-    /// Answers that arrived before anything was waiting for them.
-    ///
-    /// **This closes a real gap rather than guarding a theoretical one.**
-    /// `RulesEngine::evaluate` puts a request into the pending set and *then* returns,
-    /// and only then does the arbiter register its waiter — so for the length of an
-    /// audit write and a notification post, the request is visible to every surface that
-    /// can answer it while nothing is listening. A person with the approval sheet
-    /// already open, or a banner answered on another thread the instant it is posted,
-    /// lands in exactly that window. Without this the answer would go nowhere and the
-    /// agent would wait out its whole budget — or, on the ACP path where the budget is
-    /// `None` by design, for ever.
-    early: Mutex<Vec<(RequestId, HeldAnswer, Instant)>>,
+    waiting: Mutex<HashMap<RequestId, Waiter>>,
 }
 
-/// How long an answer nobody was waiting for is kept.
-///
-/// The gap it covers is microseconds wide — two statements inside one function — so this
-/// is three orders of magnitude more than it needs. It is generous because the cost of
-/// being generous is a handful of entries in a map, and the cost of being tight is an
-/// agent that hangs; and it is bounded at all because the ordinary approval, the one for
-/// a command the user typed, has nothing blocked on it and would otherwise accumulate
-/// here for the life of the process.
-const EARLY_ANSWER_TTL: Duration = Duration::from_secs(10);
-
-/// How many such answers are kept at once, whatever their age.
-///
-/// A second bound because the first one is a clock, and a clock moved backwards — an NTP
-/// correction, a laptop that woke somewhere else — would stop expiring anything.
-const MOST_EARLY_ANSWERS: usize = 64;
+struct Waiter {
+    tx: tokio::sync::oneshot::Sender<HeldAnswer>,
+    /// When it stops waiting, if it does.
+    until: Option<tokio::time::Instant>,
+}
 
 impl Holds {
     /// Register interest in `id` and hand back the end that will be woken.
     ///
-    /// Replaces any earlier waiter for the same id rather than refusing. Two agents
-    /// cannot be blocked on one request — the id is minted per request — so a second
-    /// waiter can only be a retry of an attempt whose first waiter has already given up,
-    /// and the live one is the one that should be told.
-    ///
-    /// An answer that arrived in the gap described on [`Holds::early`] is delivered here,
-    /// on a receiver that is already ready, so the caller's `await` returns immediately
-    /// rather than waiting for something that has already happened.
-    pub fn hold(&self, id: RequestId) -> tokio::sync::oneshot::Receiver<HeldAnswer> {
+    /// Called from the engine's `before_held`, so before anything can answer `id`.
+    pub fn hold(
+        &self,
+        id: RequestId,
+        until: Option<tokio::time::Instant>,
+    ) -> tokio::sync::oneshot::Receiver<HeldAnswer> {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        if let Some(answer) = self.take_early(&id) {
-            let _ = tx.send(answer);
-            return rx;
-        }
         let mut waiting = self.waiting.lock();
         // Drop the waiters whose agent has gone. Not housekeeping: stopping a Thread
         // while one of its actions is held drops the future that was waiting, and
@@ -2574,46 +2618,33 @@ impl Holds {
         //
         // Done here rather than on a timer because this is the only place that grows the
         // map, so the sweep runs exactly as often as it needs to and never otherwise.
-        waiting.retain(|_, tx| !tx.is_closed());
-        waiting.insert(id, tx);
+        waiting.retain(|_, waiter| !waiter.tx.is_closed());
+        waiting.insert(id, Waiter { tx, until });
         rx
     }
 
-    /// Wake whatever is blocked on `id`, or keep the answer briefly in case something is
-    /// about to be.
+    /// Wake whatever is blocked on `id`.
     ///
-    /// The send's failure is dropped, and it has exactly one cause: the waiter gave up
-    /// first. That is not a lost answer — the answer is still recorded, the audit row is
-    /// still written, and what has been lost is only the chance to make it matter to an
-    /// attempt the runtime has already stopped waiting for.
+    /// Not with an approval once its time is up, whether or not its own task has been run
+    /// to notice: a busy worker can be late to look, and would take the answer for one
+    /// that came in time.
     pub fn release(&self, id: &RequestId, answer: HeldAnswer) {
-        if let Some(tx) = self.waiting.lock().remove(id) {
-            let _ = tx.send(answer);
+        let Some(waiter) = self.waiting.lock().remove(id) else {
+            return;
+        };
+        let late = waiter
+            .until
+            .is_some_and(|until| tokio::time::Instant::now() >= until);
+        if late && matches!(answer, HeldAnswer::Approved) {
             return;
         }
-        self.remember_early(id.clone(), answer);
+        let _ = waiter.tx.send(answer);
     }
 
-    /// Keep an answer nobody was waiting for, within both bounds.
-    fn remember_early(&self, id: RequestId, answer: HeldAnswer) {
-        let now = Instant::now();
-        let mut early = self.early.lock();
-        early.retain(|(_, _, at)| now.duration_since(*at) < EARLY_ANSWER_TTL);
-        early.push((id, answer, now));
-        // Oldest first, so what is dropped is what is least likely to still be wanted.
-        // Counted after the push rather than before, so the answer just given is never
-        // the one evicted to make room for itself.
-        let over = early.len().saturating_sub(MOST_EARLY_ANSWERS);
-        if over > 0 {
-            early.drain(0..over);
-        }
-    }
-
-    /// Take back an answer that arrived before its waiter, if one did.
-    fn take_early(&self, id: &RequestId) -> Option<HeldAnswer> {
-        let mut early = self.early.lock();
-        let at = early.iter().position(|(candidate, _, _)| candidate == id)?;
-        Some(early.remove(at).1)
+    /// Whether an agent is still blocked on `id`.
+    pub fn is_waiting(&self, id: &RequestId) -> bool {
+        let waiting = self.waiting.lock();
+        waiting.get(id).is_some_and(|waiter| !waiter.tx.is_closed())
     }
 
     /// Stop waiting on `id` without answering it.
@@ -2643,7 +2674,7 @@ impl Holds {
 /// requested as well as what ran.
 struct TervinArbiter {
     rules: Arc<RulesEngine>,
-    store: Arc<Store>,
+    recorder: Arc<Recorder>,
     /// Shared with the application, because the thing that wakes a hold is
     /// `commands::resolve_request` and that runs nowhere near here.
     holds: Arc<Holds>,
@@ -2670,34 +2701,30 @@ struct TervinArbiter {
 /// nothing from it that this name does not say.
 type GroundReader = Arc<dyn Fn(Option<&ThreadId>, &str) -> rules_engine::Ground + Send + Sync>;
 
-impl TervinArbiter {
-    /// Put a refusal in the ledger, and say so in the log if it could not go in.
-    ///
-    /// Swallowed rather than propagated, because the caller is answering an agent that is
-    /// blocked on the reply: a database that will not accept a row must not also stop the
-    /// gate from refusing the action. Logged at `warn` rather than `debug` for the reason
-    /// the Block recorder is — a ledger that quietly stopped recording is the one failure
-    /// this feature cannot tolerate.
-    fn record_refusal(
-        &self,
-        thread_id: &ThreadId,
-        runtime_id: &str,
-        action: &str,
-        cwd: &str,
-        gate: Gate,
+/// Put a refusal in the ledger, and say so in the log if it could not go in.
+///
+/// Swallowed rather than propagated, because the agent has already been refused: a
+/// database that will not accept a row must not also stop the gate from refusing the
+/// action. Logged at `warn` rather than `debug` for the reason the Block recorder is — a
+/// ledger that quietly stopped recording is the one failure this feature cannot tolerate.
+fn record_refusal(
+    store: &Store,
+    thread_id: &ThreadId,
+    runtime_id: &str,
+    action: &str,
+    ground: &rules_engine::Ground,
+    gate: Gate,
+) {
+    if let Err(e) = crate::ledger::record_refusal(
+        store,
+        thread_id,
+        runtime_id,
+        action,
+        &ground.cwd,
+        ground,
+        gate,
     ) {
-        let ground = (self.ground)(Some(thread_id), cwd);
-        if let Err(e) = crate::ledger::record_refusal(
-            &self.store,
-            thread_id,
-            runtime_id,
-            action,
-            cwd,
-            &ground,
-            gate,
-        ) {
-            tracing::warn!("a refusal could not be recorded in the ledger: {e}");
-        }
+        tracing::warn!("a refusal could not be recorded in the ledger: {e}");
     }
 }
 
@@ -2750,60 +2777,77 @@ impl PermissionArbiter for TervinArbiter {
         // user as Claude Code asking.
         let ground = (self.ground)(Some(thread_id), cwd);
         let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true).standing_in(
-            ground.worktree_root,
-            ground.project_root,
-            ground.home,
+            ground.worktree_root.clone(),
+            ground.project_root.clone(),
+            ground.home.clone(),
         );
-        let decision = match &subject {
-            Some(subject) => self
-                .rules
-                .evaluate_subject(&action, kind, subject, &ctx, answering),
-            None => self.rules.evaluate_with(&action, kind, &ctx, answering),
+
+        // Every row below is queued and none is written here. The recorder keeps the order,
+        // so this one goes ahead of the evaluation: the request can be answered from inside
+        // it, and the answer's row must come after.
+        let requested = audit_row(Some(thread_id), runtime_id, &action, "requested", None);
+        self.recorder.queue(move |rows| rows.audit(requested));
+
+        // An answer as `tervin` records one, for each of the ways this can end.
+        let decided =
+            |verdict| audit_row(Some(thread_id), "tervin", &action, "decided", Some(verdict));
+        // The ledger's half of a refusal. A record only of what executed would be a record
+        // with the refusals edited out, and "an agent asked to do this and was told no" is
+        // exactly what somebody opens the ledger to find.
+        let refuse = |row: AuditRecord, gate| {
+            let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
+            let ground = ground.clone();
+            self.recorder.queue(move |rows| {
+                let action = row.action.clone();
+                rows.audit(row);
+                record_refusal(&rows.store, &thread_id, &runtime_id, &action, &ground, gate);
+            });
         };
 
-        let _ = self.store.append_audit(
-            Some(thread_id),
-            runtime_id,
-            &action,
-            "requested",
-            None,
-            Some("tervin"),
-            None,
-            None,
-            None,
-        );
+        let mut woken = None;
+        // One moment, so what an answer is measured against is what this stops waiting at.
+        let mut until = None;
+        // Before anything can answer it. macOS can deliver a banner's answer on another
+        // thread the instant it is posted, and a person with the approval sheet already open
+        // can press sooner than that: either would reach `resolve_request`, find nothing
+        // waiting, and leave the agent to wait out its hold for an answer already given.
+        let held = |request: &mut rules_engine::ApprovalRequest| {
+            until = wait.and_then(|budget| tokio::time::Instant::now().checked_add(budget));
+            woken = Some(self.holds.hold(request.id.clone(), until));
+            // So the surfaces that list the request can tell a person whether an answer
+            // will still reach the agent. An inbox row that offered Approve on a hook
+            // request whose five seconds had passed would be the untruth `Unanswered` was
+            // added to end, arriving one layer up.
+            request.holds_until = wait.and_then(|budget| {
+                let budget = chrono::Duration::from_std(budget).ok()?;
+                Some(tervin_core::now() + budget)
+            });
+            let row = AuditRecord {
+                risk: serde_json::to_string(&request.risk).ok(),
+                detail: Some(format!("Held for a person: {}", request.reason)),
+                ..decided("held")
+            };
+            self.recorder.queue(move |rows| rows.audit(row));
+        };
+        let decision =
+            self.rules
+                .evaluate_waiting(&action, kind, subject.as_ref(), &ctx, answering, held);
 
         match decision {
             Decision::Allow { reason, .. } => {
-                let _ = self.store.append_audit(
-                    Some(thread_id),
-                    "tervin",
-                    &action,
-                    "decided",
-                    Some("allowed"),
-                    Some("tervin"),
-                    None,
-                    None,
-                    Some(&reason),
-                );
+                let row = AuditRecord {
+                    detail: Some(reason),
+                    ..decided("allowed")
+                };
+                self.recorder.attempted(move |rows| rows.audit(row)).await;
                 ArbiterDecision::Allow
             }
             Decision::Deny { reason, .. } => {
-                let _ = self.store.append_audit(
-                    Some(thread_id),
-                    "tervin",
-                    &action,
-                    "decided",
-                    Some("denied"),
-                    Some("tervin"),
-                    None,
-                    None,
-                    Some(&reason),
-                );
-                // The ledger's other half. A record only of what executed would be a
-                // record with the refusals edited out, and "an agent asked to do this and
-                // was told no" is exactly what somebody opens the ledger to find.
-                self.record_refusal(thread_id, runtime_id, &action, cwd, Gate::EnforcedDeny);
+                let row = AuditRecord {
+                    detail: Some(reason.clone()),
+                    ..decided("denied")
+                };
+                refuse(row, Gate::EnforcedDeny);
                 ArbiterDecision::Deny { reason }
             }
             // The action needs a human, and the agent waits for one.
@@ -2813,44 +2857,7 @@ impl PermissionArbiter for TervinArbiter {
             // answerable while the agent it belonged to had already been told no. Now
             // the attempt is held open for as long as the caller said it could be, and
             // an answer that arrives inside that window is the answer the runtime gets.
-            //
-            // The waiter is registered *before* the banner is posted and before the
-            // await. macOS can deliver a banner's answer on another thread the instant
-            // it is posted, and a person with the approval sheet already open can press
-            // Approve sooner than that — either would reach `resolve_request` and find
-            // nothing waiting, and the hold would then run its full budget out over an
-            // answer that had already been given.
             Decision::RequireApproval { request } => {
-                let request_id = request.id.clone();
-                let risk_json = serde_json::to_string(&request.risk).ok();
-                let held_because = request.reason.clone();
-                // Registered first. See the comment above the arm.
-                let woken = self.holds.hold(request_id.clone());
-                // And the deadline recorded on the request itself, so the surfaces that
-                // list it can tell a person whether an answer will still reach the agent.
-                // An inbox row that offered Approve on a hook request whose five seconds
-                // had passed would be the untruth `Unanswered` was added to end, arriving
-                // one layer up.
-                self.rules.note_hold(
-                    &request_id,
-                    wait.and_then(|budget| {
-                        chrono::Duration::from_std(budget)
-                            .ok()
-                            .map(|d| tervin_core::now() + d)
-                    }),
-                );
-
-                let _ = self.store.append_audit(
-                    Some(thread_id),
-                    "tervin",
-                    &action,
-                    "decided",
-                    Some("held"),
-                    Some("tervin"),
-                    None,
-                    risk_json.as_deref(),
-                    Some(&format!("Held for a person: {held_because}")),
-                );
                 // The one notification that is a question. An agent stopped waiting on
                 // a person is the product's central object, and until slice 18.1c it
                 // was visible only while Tervin was on screen — the case a permission
@@ -2862,67 +2869,63 @@ impl PermissionArbiter for TervinArbiter {
                 // other routes into the pending set on purpose, and the capability row
                 // says so: a command the user typed and a trigger's held command are
                 // both answered in a window that is already open.
-                if crate::macos::notify::should_notify_approval(notification_prefs_in(&self.store))
-                {
-                    let _ = crate::macos::notify::post(&crate::macos::notify::approval::banner(
-                        &request,
-                    ));
-                }
+                //
+                // Through the recorder, because the preference is a read of the database,
+                // and looked up first: the agent may have gone by the time it is read.
+                let holds = Arc::clone(&self.holds);
+                let asked = request.clone();
+                self.recorder.queue(move |rows| {
+                    use crate::macos::notify;
+                    if notify::should_notify_approval(notification_prefs_in(&rows.store))
+                        && holds.is_waiting(&asked.id)
+                    {
+                        let _ = notify::post(&notify::approval::banner(&asked));
+                    }
+                });
 
                 // Now wait for a person, for exactly as long as the caller said it could
                 // be held. `None` is not a bug and is the strongest gate Tervin has: an
                 // ACP agent blocked on `session/request_permission` is genuinely stopped,
                 // and a person may go and read the diff before answering.
-                let answered = match wait {
-                    Some(budget) => tokio::time::timeout(budget, woken).await.ok(),
-                    None => Some(woken.await),
+                //
+                // The receiver's own error is the sender dropped without a value, which
+                // `Holds` does with an approval that came too late: no answer.
+                let answer = async { woken?.await.ok() };
+                let answer = match until {
+                    Some(until) => tokio::time::timeout_at(until, answer).await.ok().flatten(),
+                    None => answer.await,
                 };
 
-                match answered {
-                    // Answered in time. `Err` on the receiver is the sender dropped
-                    // without a value, which `Holds` only does when the whole registry
-                    // goes — treated as no answer, because it is one.
-                    Some(Ok(HeldAnswer::Approved)) => ArbiterDecision::Allow,
-                    Some(Ok(HeldAnswer::Denied { reason })) => ArbiterDecision::Deny { reason },
-                    Some(Err(_)) | None => {
+                match answer {
+                    // Sent only after its row was attempted: see `resolve_request`.
+                    Some(HeldAnswer::Approved) => ArbiterDecision::Allow,
+                    Some(HeldAnswer::Denied { reason }) => ArbiterDecision::Deny { reason },
+                    None => {
                         // Stop waiting, so the registry does not keep an entry per
                         // request nobody got to.
-                        self.holds.abandon(&request_id);
+                        self.holds.abandon(&request.id);
                         // Written here rather than beside the hold, because it is a
                         // sentence about what did *not* happen and it has to be true at
                         // the moment it is said: the request is still pending, so
                         // "answer it and retry" is an instruction that will work.
                         let reason = format!(
-                            "Held for a person by Tervin Rules: {held_because}. Nobody \
+                            "Held for a person by Tervin Rules: {}. Nobody \
                              answered before this attempt had to be let go, so nothing \
-                             was decided: the request is still waiting in Tervin."
+                             was decided: the request is still waiting in Tervin.",
+                            request.reason
                         );
                         // A row of its own, and not `denied`. Nobody decided this: the
                         // request is still pending and can still be answered, and what
                         // ran out was Tervin's ability to make that answer matter to this
                         // attempt. An audit log that recorded a refusal here would be
-                        // attributing a decision to a person who never took one.
-                        let _ = self.store.append_audit(
-                            Some(thread_id),
-                            "tervin",
-                            &action,
-                            "decided",
-                            Some("unanswered"),
-                            Some("tervin"),
-                            None,
-                            risk_json.as_deref(),
-                            Some(&reason),
-                        );
-                        // `EnforcedUnanswered`, never `EnforcedDeny`. Nobody decided
-                        // this, and a ledger row saying "denied" would attribute a
-                        // refusal to a person who never gave one.
-                        self.record_refusal(
-                            thread_id,
-                            runtime_id,
-                            &action,
-                            cwd,
-                            Gate::EnforcedUnanswered,
-                        );
+                        // attributing a decision to a person who never took one, and so
+                        // would a ledger row saying `EnforcedDeny`.
+                        let row = AuditRecord {
+                            risk: serde_json::to_string(&request.risk).ok(),
+                            detail: Some(reason.clone()),
+                            ..decided("unanswered")
+                        };
+                        refuse(row, Gate::EnforcedUnanswered);
                         ArbiterDecision::Unanswered { reason }
                     }
                 }
@@ -2940,7 +2943,7 @@ mod tests {
     /// The arbiter as the application wires it: the real rules engine, the default
     /// rule set, and a real database for the audit rows.
     ///
-    /// The store is kept alongside the arbiter because `TempDir` deletes the
+    /// The directory is kept alongside the arbiter because `TempDir` deletes the
     /// directory when it drops, and an audit write into a deleted database would
     /// make every decision look the same as a failed one.
     fn arbiter() -> (TervinArbiter, tempfile::TempDir) {
@@ -2953,7 +2956,7 @@ mod tests {
         (
             TervinArbiter {
                 rules: Arc::new(rules),
-                store: Arc::new(store),
+                recorder: Arc::new(Recorder::new(Arc::new(store)).unwrap()),
                 holds: Arc::default(),
                 // A fixed project with no worktree, which is what a Thread that was not
                 // given one of its own actually has. Written out rather than defaulted so
@@ -3491,30 +3494,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_answer_that_arrives_before_the_hold_registers_is_not_lost() {
-        // The gap `Holds::early` exists for, driven directly because it is microseconds
-        // wide in production and cannot be hit reliably by racing it. `evaluate` puts a
-        // request into the pending set before the arbiter registers its waiter, so an
-        // answer in that window would find nothing listening — and on the ACP path,
-        // where the budget is `None` by design, the agent would then wait for ever.
-        let holds = Holds::default();
-        let id = RequestId::new();
-
-        holds.release(&id, HeldAnswer::Approved);
-        assert_eq!(
-            holds.blocked(),
-            0,
-            "nothing was waiting, so nothing is blocked"
-        );
-
-        let woken = holds.hold(id);
-        assert!(
-            matches!(woken.await, Ok(HeldAnswer::Approved)),
-            "an answer given before the waiter existed did not reach it"
-        );
-    }
-
-    #[tokio::test]
     async fn a_waiter_whose_agent_has_gone_stops_being_counted_as_blocked() {
         // Stopping a Thread mid-approval drops the future that was waiting, so nothing
         // ever calls `release` for that request. Without the sweep the entry stays for
@@ -3522,14 +3501,14 @@ mod tests {
         // there — a number the fleet view is meant to be believed about.
         let holds = Holds::default();
         let abandoned = RequestId::new();
-        drop(holds.hold(abandoned.clone()));
+        drop(holds.hold(abandoned.clone(), None));
 
         // Still counted until something looks, which is honest: nothing has run.
         assert_eq!(holds.blocked(), 1);
 
         // The next hold is what looks.
         let live = RequestId::new();
-        let _kept = holds.hold(live);
+        let _kept = holds.hold(live, None);
         assert_eq!(
             holds.blocked(),
             1,
@@ -3537,25 +3516,30 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn an_answer_kept_for_a_request_nobody_blocked_on_does_not_accumulate() {
-        // The ordinary approval — a command the user typed — has nothing blocked on it,
-        // so every one of them lands in `early` and none is ever collected. Bounded, or
-        // a long session leaks one entry per approval for the life of the process.
+    #[test]
+    fn an_approval_that_comes_after_its_hold_is_not_an_answer_however_late_the_agent_looks() {
+        // No runtime polls either end here, as none does while its worker is busy.
         let holds = Holds::default();
-        let kept: Vec<RequestId> = (0..MOST_EARLY_ANSWERS + 20)
-            .map(|_| RequestId::new())
-            .collect();
-        for id in &kept {
-            holds.release(id, HeldAnswer::Approved);
-        }
-        assert_eq!(holds.early.lock().len(), MOST_EARLY_ANSWERS);
-        // The most recent survive, which is the half that matters: the answer still worth
-        // delivering is the one given a moment ago.
-        let newest = kept.last().unwrap();
-        assert!(holds.take_early(newest).is_some());
-        let oldest = kept.first().unwrap();
-        assert!(holds.take_early(oldest).is_none());
+        let now = tokio::time::Instant::now();
+        let hold = |until| {
+            let id = RequestId::new();
+            let woken = holds.hold(id.clone(), Some(until));
+            (id, woken)
+        };
+
+        let (over, mut unheard) = hold(now);
+        holds.release(&over, HeldAnswer::Approved);
+        assert!(unheard.try_recv().is_err());
+
+        let (open, mut heard) = hold(now + std::time::Duration::from_secs(60));
+        holds.release(&open, HeldAnswer::Approved);
+        assert!(matches!(heard.try_recv(), Ok(HeldAnswer::Approved)));
+
+        // A refusal is never too late to be one.
+        let (over, mut refused) = hold(now);
+        let reason = String::new();
+        holds.release(&over, HeldAnswer::Denied { reason });
+        assert!(matches!(refused.try_recv(), Ok(HeldAnswer::Denied { .. })));
     }
 
     #[tokio::test]
@@ -3615,7 +3599,8 @@ mod tests {
             "{decision:?}"
         );
 
-        let entries = arbiter.store.recent_audit(20).unwrap();
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let entries = arbiter.recorder.rows().store.recent_audit(20).unwrap();
         let decisions: Vec<Option<&str>> = entries
             .iter()
             .filter(|e| e.phase == "decided")
@@ -3720,7 +3705,8 @@ mod tests {
             })
             .await;
 
-        let entries = arbiter.store.recent_audit(10).unwrap();
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let entries = arbiter.recorder.rows().store.recent_audit(10).unwrap();
         let requested = entries
             .iter()
             .find(|e| e.phase == "requested")

@@ -75,12 +75,12 @@ T012 here builds the sidecar origin 040 T033 defaults to.
 
 ## Phase 7: Owner questions
 
-- [ ] T023 [BLOCKED: owner] Sidecars behind the external control switch, or a socket of their own? Default: the one switch.
-- [ ] T024 [BLOCKED: owner] `Actor::Sidecar`, or `Actor::External` with the name prefixed? Default: `Actor::Sidecar { name }` (T011).
-- [ ] T025 [BLOCKED: owner] Is the `contribute` vocabulary a surface you will keep stable? Default: no; it ships marked unstable and the bar's first condition is stated as unmet.
-- [ ] T026 [BLOCKED: owner] Rows that do nothing when pressed? Default: yes; a row that fills a pane is left out.
-- [ ] T027 [BLOCKED: owner] Where does `status` draw now that spec 048 removes the status bar (048 T053)? Default: the first line of the sidecar's group in "From sidecars".
-- [ ] T028 [BLOCKED: owner] Do sidecars survive a window restart as daemon-held panes do? Default: no; they restart with the app and get new nonces.
+- [x] T023 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Sidecars behind the external control switch, or a socket of their own? Default: the one switch.
+- [x] T024 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] `Actor::Sidecar`, or `Actor::External` with the name prefixed? Default: `Actor::Sidecar { name }` (T011).
+- [x] T025 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Is the `contribute` vocabulary a surface you will keep stable? Default: no; it ships marked unstable and the bar's first condition is stated as unmet.
+- [x] T026 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Rows that do nothing when pressed? Default: yes; a row that fills a pane is left out.
+- [x] T027 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Where does `status` draw now that spec 048 removes the status bar (048 T053)? Default: the first line of the sidecar's group in "From sidecars".
+- [x] T028 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Do sidecars survive a window restart as daemon-held panes do? Default: no; they restart with the app and get new nonces.
 
 ---
 

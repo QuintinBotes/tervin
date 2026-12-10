@@ -41,10 +41,10 @@ Tauri command added or reshaped, or a shell hook touched, work stops there, a br
 
 ## Phase 2: Owner decisions (none blocks; each has a default)
 
-- [ ] T007 [BLOCKED: owner] [US3] Does a blocked report keep the ring after the pane has been visited and left? Default built on: yes, while the claim stands, because the program is still waiting; a bell clears on a visit because it is an event. **Default taken 2026-11-15: yes, the ring stays while the claim stands.**
-- [ ] T008 [BLOCKED: owner] [US3] May a blocked report raise the opt-in program banner of spec 036 US4? Default built on: no; this feature raises no macOS banner. **Default taken 2026-11-15: no banner.**
-- [ ] T009 [BLOCKED: owner] [US2] The words for each state, and the tab sentence. Default built on: the tab sentence is "A program in this tab says it is waiting for input"; each state is one plain word taken from the document's own name for it, followed by "reported by the program". **Default taken 2026-11-15: the protocol's own words, `idle`, `working`, `done`, `blocked`, `error`, and the spec's tab sentence.**
-- [ ] T010 [BLOCKED: owner] Should Tervin's own adapters emit the sequence for agents they host? Default built on: no; Tervin knows those states first-hand and draws them as its own. **Default taken 2026-11-15: no.**
+- [x] T007 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] [US3] Does a blocked report keep the ring after the pane has been visited and left? Default built on: yes, while the claim stands, because the program is still waiting; a bell clears on a visit because it is an event. **Default taken 2026-11-15: yes, the ring stays while the claim stands.**
+- [x] T008 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] [US3] May a blocked report raise the opt-in program banner of spec 036 US4? Default built on: no; this feature raises no macOS banner. **Default taken 2026-11-15: no banner.**
+- [x] T009 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] [US2] The words for each state, and the tab sentence. Default built on: the tab sentence is "A program in this tab says it is waiting for input"; each state is one plain word taken from the document's own name for it, followed by "reported by the program". **Default taken 2026-11-15: the protocol's own words, `idle`, `working`, `done`, `blocked`, `error`, and the spec's tab sentence.**
+- [x] T010 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Should Tervin's own adapters emit the sequence for agents they host? Default built on: no; Tervin knows those states first-hand and draws them as its own. **Default taken 2026-11-15: no.**
 
 ---
 

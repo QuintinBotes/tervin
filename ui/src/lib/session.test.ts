@@ -275,6 +275,16 @@ describe("parseSnapshot", () => {
     expect(plain.profileId).toBeUndefined();
   });
 
+  it("reads a pane saved with ssh as remote, and no other program", () => {
+    // #486: a pane from a terminal profile that runs ssh was saved with no mark.
+    for (const [program, remote] of [["ssh", true], ["/usr/bin/ssh", true], ["sshd", undefined], [7, undefined]]) {
+      const read = parseSnapshot(
+        JSON.stringify({ version: SESSION_VERSION, tabs: [{ tree: "{}" }], panes: [{ id: "p", program }] }),
+      )!;
+      expect(read.panes[0]!.remote).toBe(remote);
+    }
+  });
+
   it("drops an environment entry that is not a pair of strings", () => {
     // These go straight onto a child process's environment. A half-formed entry from a
     // truncated file or an older build must not reach `pty_spawn` as an `undefined`.
@@ -651,6 +661,14 @@ describe("startsAgent", () => {
     ["tmux", "new-session", "-A", "-s", "work"],
   ])("is false of %s %s %s %s %s %s", (...command) => {
     expect(starts(...(command as [string, ...string[]]))).toBe(false);
+  });
+});
+
+describe("startsAgent of an agent the person calls ssh", () => {
+  it("holds it, and still reads only the words ssh runs for an agent called anything else", () => {
+    const ssh = { program: "/opt/agents/ssh", args: [] };
+    expect(startsAgent(ssh, ["ssh"])).toBe(true);
+    expect(startsAgent({ ...ssh, program: "/opt/claude/ssh" }, ["claude"])).toBe(false);
   });
 });
 

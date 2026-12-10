@@ -83,7 +83,7 @@ what was captured; spec 044, an agent acting on the preview, is built on it.
 ## Phase 6: Decisions for the owner, and the gaps the spec records
 
 - [x] T030 In process or out. Decided by the owner on 2026-11-14 (line 99): a process of its own. Built and tested as T019.
-- [ ] T031 [BLOCKED: owner] Whether reading docs on the internet is wanted at all, which is the difference between a preview and a browser. Default built on: no, loopback only (T021). BLOCKED: owner decision, spec "Decisions for the owner"
+- [ ] T031 **Decided 2026-12-10 by the owner: yes, the internet, agents included; a security design first.** [was BLOCKED: owner] Whether reading docs on the internet is wanted at all, which is the difference between a preview and a browser. Default built on: no, loopback only (T021). BLOCKED: owner decision, spec "Decisions for the owner"
 - [ ] T032 The window has no menu, so ⌘C, ⌘V, ⌘W and ⌘Q do nothing in it; the red button closes it (line 105). DEFERRED: a known gap, not scheduled; the owner decides whether the preview gets a menu (#135)
 
 ---

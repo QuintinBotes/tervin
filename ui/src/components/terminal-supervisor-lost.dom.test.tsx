@@ -116,6 +116,7 @@ function environment(): api.ShellEnvironment {
       enumerated: true,
     },
     project_root: "/fixture",
+    project_key: "/fixture",
     home: "/Users/dev",
     notices: [],
     completion: null,

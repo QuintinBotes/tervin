@@ -57,6 +57,7 @@ import {
   type PendingClose,
   type Tab,
   type ThreadView,
+  heldIfAgent,
 } from "./lib/store";
 import type { LaunchConfiguration } from "./lib/layouts";
 import { containTab } from "./lib/focustrap";
@@ -680,7 +681,7 @@ export default function App() {
         ...profileAppearance(useWorkspace.getState().terminalProfiles, saved.profileId),
         remote: saved.remote,
       }));
-      if (!restored) s.ensureFirstPane(makePane());
+      if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
 
       // The window now holds what it is going to hold, so it may start saving. Before
       // this line the store's `tabs` describe a window that has not opened yet, and the
@@ -782,6 +783,11 @@ export default function App() {
         (p) => store().setThreadState(p.threadId, p.state),
         threadFeedLost,
       ),
+      // A check may be waiting on a person, whichever surface is open.
+      api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
+        void store().refreshApprovals();
+        if (p.problem) store().pushNotice(p.problem);
+      }),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
       // pane as having lost its connection — never as exited, because no exit was

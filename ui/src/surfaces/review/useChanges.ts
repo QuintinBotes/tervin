@@ -96,6 +96,7 @@ function testsLine(block: api.BlockSummary | null) {
 export function useChanges() {
   const selected = useWorkspace((s) => s.reviewFile);
   const setReviewFile = useWorkspace((s) => s.setReviewFile);
+  const showReview = useWorkspace((s) => s.showReview);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
   const switches = useWorkspace((s) => s.projectSwitches);
@@ -374,7 +375,7 @@ export function useChanges() {
     refreshLabel: loading ? t("review.refresh.busy") : t("review.refresh"),
     // One Refresh for the diff and the verdicts: the verdict bar's own is drawn only while
     // a Task waits, so this is the route back to it when none does.
-    onRefresh: () => { void load(); verdict.reread(); },
+    onRefresh: () => { void load(); verdict.reread(); void verdict.pullRequest?.read(); },
     leftovers: leftovers.length > 0 ? {
       text: `${leftovers.length} ${leftovers.length === 1 ? "copy" : "copies"} of the repo from an earlier session ${leftovers.length === 1 ? "is" : "are"} still on disk, and Tervin does not read ${leftovers.length === 1 ? "it" : "them"} here. Remove one with git worktree remove.`,
       rows: leftovers.slice(0, LISTED_LEFTOVERS).map((w) => ({ path: w.path, text: `${w.branch}${w.uncommitted === null ? "" : ` · ${w.uncommitted} changed`} · ${w.path}` })),
@@ -398,6 +399,13 @@ export function useChanges() {
       line: selectedKey === PROJECT
         ? "All in your project directory, not in a copy of the repo an agent is editing."
         : "All inside the agent's own copy of the repo.",
+      // The git views, on this tree where the view is about one.
+      views: [
+        { label: "Commit graph", onPress: () => showReview("graph") },
+        { label: "Stashes", onPress: () => showReview("stashes") },
+        // Tervin rebases an agent's copy of the repo, and not the project directory.
+        ...(selectedKey ? [{ label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) }] : []),
+      ],
       none: files.length === 0 ? t("review.empty.worktree", { branch: name.where ?? name.title }) : null,
       tests,
       acceptAll: actionable.length > 0 ? {
@@ -423,6 +431,9 @@ export function useChanges() {
         attribution: attribution !== null ? attributionLines(attribution.find((a) => a.path === open.path)) : null,
         binary: open.binary ? t("review.binary", { path: open.path }) : null,
         hunks: (openPending ?? open).hunks,
+        // Blame reads the last commit, which has nothing of a file this change adds.
+        onBlame: open.kind === "untracked" || open.kind === "added" ? null
+          : () => showReview("blame", { root: selectedKey || null, path: open.old_path ?? open.path }),
         onLine: comments.onLine(selectedKey ?? PROJECT, open.path),
         onAccept: openPending && !cannotApply(openPending) ? () => void apply([openPending], true, false) : null,
         onReject: openPending && !cannotApply(openPending) ? () => { setReport(null); setConfirming(openPending.path); } : null,

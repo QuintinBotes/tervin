@@ -35,6 +35,8 @@
 @source "../surfaces/diagnostics/DebugSurface.tsx";
 @source "../surfaces/usage/UsageSurface.tsx";
 @source "../surfaces/board/BoardSurface.tsx";
+@source "../surfaces/board/NewTask.tsx";
+@source "../surfaces/board/SendBack.tsx";
 @source "../surfaces/agents/AgentsSurface.tsx";
 @source "../main.tsx";
 @source "../surfaces/terminal/ThreadsColumn.tsx";
