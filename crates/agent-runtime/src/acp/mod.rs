@@ -2037,12 +2037,6 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     if !resolved.starts_with(root) {
         return Err(PathRefusal::OutsideProject);
     }
-    // The name asked for as well as where it leads: `.env -> settings.txt` is still `.env`
-    // to whatever reads it. A directory is no credential file, and `terminal/create` runs
-    // in one through a link of any name, as it did.
-    if (looks_like_secret(path) && !resolved.is_dir()) || looks_like_secret(&resolved) {
-        return Err(PathRefusal::Secret);
-    }
     Ok(resolved)
 }
 
@@ -2050,6 +2044,11 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
 /// directory, and following the path drops it (#447).
 fn resolve_file(root: &Path, raw: &str) -> std::result::Result<PathBuf, PathRefusal> {
     let resolved = resolve_in_project(root, raw)?;
+    // The name asked for as well as where it leads: `.env -> settings.txt` is still `.env` to
+    // whatever reads it.
+    if looks_like_secret(Path::new(raw)) || looks_like_secret(&resolved) {
+        return Err(PathRefusal::Secret);
+    }
     if raw.ends_with('/') || raw.ends_with("/.") {
         return Err(PathRefusal::NotAFile);
     }
@@ -3158,10 +3157,15 @@ mod tests {
         // a directory is not a file to write.
         std::os::unix::fs::symlink("settings.txt", root.join(".env")).unwrap();
         std::os::unix::fs::symlink("new-dir/", root.join("draft")).unwrap();
-        assert_eq!(resolve(".env"), Err(PathRefusal::Secret));
-        std::fs::create_dir(root.join("build")).unwrap();
-        std::os::unix::fs::symlink("build", root.join(".env-work")).unwrap();
-        assert_eq!(resolve(".env-work"), Ok(root.join("build")));
+        let file = |name: &str| resolve_file(&root, root.join(name).to_str().unwrap());
+        assert_eq!(file(".env"), Err(PathRefusal::Secret));
+        // A directory is no credential file, and a command runs in one of any name (#465).
+        std::fs::create_dir(root.join("secretariat")).unwrap();
+        std::os::unix::fs::symlink("secretariat", root.join(".env-work")).unwrap();
+        for name in [".env-work", "secretariat"] {
+            assert_eq!(resolve(name), Ok(root.join("secretariat")));
+            assert_eq!(file(name), Err(PathRefusal::Secret));
+        }
         assert_eq!(resolve("draft"), Err(PathRefusal::NotAFile));
         assert_eq!(resolve("draft/f.md"), Ok(root.join("new-dir/f.md")));
     }
@@ -3309,7 +3313,7 @@ mod tests {
         ] {
             std::fs::write(root.join(name), "x").unwrap();
             assert_eq!(
-                resolve_in_project(&root, root.join(name).to_str().unwrap()),
+                resolve_file(&root, root.join(name).to_str().unwrap()),
                 Err(PathRefusal::Secret),
                 "{name} should be refused"
             );
