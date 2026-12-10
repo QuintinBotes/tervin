@@ -172,6 +172,24 @@ describe("events that arrive before the window has been told the Thread exists",
   });
 });
 
+describe("an event both held and already on the row (#414)", () => {
+  it("is_kept_once_when_the_registration_lands", () => {
+    // Held while no row existed, then installed again by an open's history read.
+    const started = event(THREAD, "thread.started");
+    deliver(started);
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: { id: THREAD, profileId: "", runtimeId: "claude-code", title: "t", state: "idle",
+          events: [started], capabilities: null, permissions: null, info: null, storedOnly: true },
+      },
+    });
+
+    register(THREAD);
+
+    expect(kinds()).toEqual(["thread.started"]);
+  });
+});
+
 describe("the state announced before the window has been told the Thread exists", () => {
   it("is the state the Thread is registered with, not the one the response carried", () => {
     // The whole turn inside the race window, which is what the pre-`Holds` contract made
