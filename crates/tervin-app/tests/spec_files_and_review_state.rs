@@ -348,6 +348,162 @@ fn a_blank_answer_an_earlier_build_stored_still_reads_as_an_open_question() {
     assert_eq!(detail.summary.open_questions, 1);
 }
 
+/// A Spec with these lines under Open questions, listed once so it has a row.
+fn asking(f: &Fixture, questions: &str) -> SpecId {
+    f.write(
+        "asking.md",
+        &format!(
+            "## Requirements\n\nSomething.\n\n## Acceptance criteria\n\n- [ ] It works\n\n\
+             ## Open questions\n\n{questions}"
+        ),
+    );
+    work::list_specs(&f.board, f.root()).expect("a listing")[0]
+        .id
+        .clone()
+}
+
+/// What each bullet draws: its text and its answer.
+fn drawn(detail: &work::SpecDetail) -> Vec<(&str, Option<&str>)> {
+    detail
+        .questions
+        .iter()
+        .map(|q| (q.text.as_str(), q.resolution.as_deref()))
+        .collect()
+}
+
+/// What an earlier build left for one of two bullets with the same text.
+fn stored(f: &Fixture, spec: &SpecId, id: &str, text: &str, answer: Option<&str>) {
+    let made = tervin_core::now();
+    f.board
+        .save_question(&tervin_work::SpecQuestion {
+            id: id.to_string(),
+            spec_id: spec.clone(),
+            text: text.to_string(),
+            resolution: None,
+            created_at: made,
+            resolved_at: None,
+        })
+        .expect("the row");
+    if let Some(answer) = answer {
+        f.board
+            .resolve_question(id, answer, made + chrono::Duration::seconds(1))
+            .expect("the answer");
+    }
+}
+
+#[test]
+fn one_question_twice_blocks_approval_until_one_is_reworded_and_keeps_its_answer() {
+    // #250: each bullet was minted a row, and every later read joined both to the first, so
+    // an answer given to the second from the first read was never drawn again.
+    let f = Fixture::new();
+    let id = asking(&f, "- Which option?\n- Which option?\n- Another?\n");
+    let first = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    for question in [&first.questions[1], &first.questions[2]] {
+        work::resolve_spec_question(&f.board, f.root(), &id, &question.id, "The first.")
+            .expect("the resolution");
+    }
+
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert_eq!(
+        drawn(&detail),
+        [
+            ("Which option?", Some("The first.")),
+            ("Which option?", Some("The first.")),
+            ("Another?", Some("The first.")),
+        ]
+    );
+    let hash = detail.summary.hash.clone().expect("a digest");
+    let result = work::approve_spec(&f.board, f.root(), &id, hash).expect("an answer");
+    assert!(!result.approved, "a doubled question was approved");
+    assert_eq!(
+        result.refused_because.as_deref(),
+        Some(
+            "The question “Which option?” is in the file more than once, so an answer to one \
+             cannot be told from an answer to the other. Reword one in the file."
+        )
+    );
+
+    asking(&f, "- Which colour?\n- Which option?\n- Another?\n");
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert_eq!(
+        drawn(&detail),
+        [
+            ("Which colour?", None),
+            ("Which option?", Some("The first.")),
+            ("Another?", Some("The first.")),
+        ]
+    );
+    work::resolve_spec_question(&f.board, f.root(), &id, &detail.questions[0].id, "Magenta.")
+        .expect("the resolution");
+    let hash = detail.summary.hash.clone().expect("a digest");
+    let result = work::approve_spec(&f.board, f.root(), &id, hash).expect("an answer");
+    assert!(result.approved, "{:?}", result.refused_because);
+}
+
+#[test]
+fn one_bullet_s_resolution_line_is_never_drawn_on_the_other_bullet_of_its_text() {
+    let f = Fixture::new();
+    let twice = "- Which option?\n  resolution: The first.\n- Which option?\n";
+    let id = asking(&f, twice);
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    let each = [
+        ("Which option?", Some("The first.")),
+        ("Which option?", None),
+    ];
+    assert_eq!(drawn(&detail), each);
+    // Reworded, the bullet left has no answer, because nobody gave it one.
+    asking(
+        &f,
+        "- Which colour?\n  resolution: The first.\n- Which option?\n",
+    );
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert_eq!(
+        drawn(&detail),
+        [
+            ("Which colour?", Some("The first.")),
+            ("Which option?", None),
+        ]
+    );
+}
+
+#[test]
+fn a_spec_stored_with_two_rows_for_one_text_opens_and_rewording_keeps_every_answer() {
+    // #250: what an earlier build's board holds. The answer is on the second row, which no
+    // read drew.
+    for (a, b) in [(None, Some("B")), (Some("A"), None), (Some("A"), Some("B"))] {
+        let f = Fixture::new();
+        let id = asking(&f, "");
+        stored(&f, &id, "specq_a", "Which option?", a);
+        stored(&f, &id, "specq_b", "Which option?", b);
+
+        asking(&f, "- Which option?\n- Which option?\n");
+        let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+        let mut answers: Vec<_> = detail.questions.iter().map(|q| &q.resolution).collect();
+        answers.sort();
+        assert_eq!(
+            answers
+                .iter()
+                .filter_map(|a| a.as_deref())
+                .collect::<Vec<_>>(),
+            a.into_iter().chain(b).collect::<Vec<_>>(),
+            "both answers are on the screen while the text is doubled"
+        );
+        assert!(detail.findings.iter().any(|f| f.blocks_approval));
+
+        asking(&f, "- Which option?\n- Which colour?\n");
+        let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+        assert_eq!(
+            drawn(&detail),
+            [("Which option?", a.or(b)), ("Which colour?", None)]
+        );
+        let kept: Vec<_> = f.board.questions(&id).expect("the rows");
+        for (row, answer) in [("specq_a", a), ("specq_b", b)] {
+            let row = kept.iter().find(|q| q.id == row).expect("the row stays");
+            assert_eq!(row.resolution.as_deref(), answer);
+        }
+    }
+}
+
 #[test]
 fn approving_a_spec_promotes_its_backlog_tasks_and_records_the_approval_as_the_mover() {
     let f = Fixture::new();

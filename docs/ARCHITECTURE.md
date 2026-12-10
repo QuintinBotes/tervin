@@ -1678,6 +1678,8 @@ all kept rather than dropped, under `ParsedSpec::raw` and `frontmatter_problem`,
 arrives from a person and a surface that silently omitted the half it did not understand would be
 lying about what the file says. `no_route_here_writes_or_runs_anything` in `workspace_dir.rs`
 scans this module's source too, for the reason the paragraph above gives about the other three.
+An open question carries no id in the file, so its text is what it is known by, and a file holding
+one text twice raises a finding that blocks approval until one is reworded (#250).
 
 **A spec-kit feature is a sixth reader under the same guard, and it is handed text rather than a
 path** (spec 001). `specs/NNN-*/` arrives with the same clone, so `block-engine/src/speckit.rs`

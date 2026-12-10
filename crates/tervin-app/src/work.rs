@@ -2482,32 +2482,56 @@ fn questions_for(
     parsed: &block_engine::ParsedSpec,
     now: Timestamp,
 ) -> Result<Vec<SpecQuestionView>> {
-    let stored = board
+    let mut unclaimed = board
         .questions(&spec.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let mut claimed: Vec<SpecQuestion> = Vec::new();
+    let doubled = doubled_questions(parsed);
     let mut out = Vec::with_capacity(parsed.questions.len());
     for question in &parsed.questions {
-        let row = match stored.iter().find(|row| row.text == question.text) {
-            Some(row) => row.clone(),
-            None => {
-                // A question the board has never seen gets a row now, so
-                // `spec_resolve_question` has an id to name. Minted here for the same
-                // reason the Spec's row is: the alternative is a question the surface
-                // can draw and no command can act on.
-                let row = SpecQuestion {
-                    id: tervin_work::mint_id("specq"),
-                    spec_id: spec.id.clone(),
-                    text: question.text.clone(),
-                    resolution: question.resolution.clone(),
-                    created_at: now,
-                    resolved_at: question.resolution.as_ref().map(|_| now),
-                };
-                board
-                    .save_question(&row)
-                    .map_err(|e| CommandError::new("board_unwritable", e))?;
-                row
-            }
+        // Two rows can hold one text, from builds that minted one for each of two bullets
+        // (#250). Each bullet takes its own, and one answered here goes first: when a bullet
+        // is reworded, what is left shows the answer somebody gave.
+        let held = unclaimed
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.text == question.text)
+            .min_by_key(|(_, row)| !answered_here(row))
+            .map(|(at, _)| at);
+        let row = match held {
+            Some(at) => unclaimed.remove(at),
+            // The second bullet of a doubled text draws the first's row: a row of its own is
+            // one no later read would draw, and the answer given to it with it.
+            None => match claimed.iter().find(|row| row.text == question.text) {
+                Some(row) => row.clone(),
+                None => {
+                    // A question the board has never seen gets a row now, so
+                    // `spec_resolve_question` has an id to name. Minted here for the same
+                    // reason the Spec's row is: the alternative is a question the surface
+                    // can draw and no command can act on.
+                    //
+                    // A doubled text's `resolution:` line stays the file's, because the row
+                    // is drawn on the other bullet too.
+                    let resolution = question
+                        .resolution
+                        .clone()
+                        .filter(|_| !doubled.contains(&question.text.as_str()));
+                    let row = SpecQuestion {
+                        id: tervin_work::mint_id("specq"),
+                        spec_id: spec.id.clone(),
+                        text: question.text.clone(),
+                        resolved_at: resolution.as_ref().map(|_| now),
+                        resolution,
+                        created_at: now,
+                    };
+                    board
+                        .save_question(&row)
+                        .map_err(|e| CommandError::new("board_unwritable", e))?;
+                    row
+                }
+            },
         };
+        claimed.push(row.clone());
         out.push(SpecQuestionView {
             // The board's answer first, then the file's own `resolution:` line. A
             // question answered in the document is answered; a question answered here
@@ -2525,6 +2549,29 @@ fn questions_for(
         });
     }
     Ok(out)
+}
+
+/// Whether somebody answered this row in Tervin. A row minted from the file's `resolution:`
+/// line is resolved at the moment it was made, and the file still holds that answer.
+fn answered_here(row: &SpecQuestion) -> bool {
+    row.resolution
+        .as_deref()
+        .is_some_and(|answer| !answer.trim().is_empty())
+        && row.resolved_at != Some(row.created_at)
+}
+
+/// Each question the file holds more than once, by the text [`questions_for`] joins it to its
+/// row with, in the order the file repeats them.
+fn doubled_questions(parsed: &block_engine::ParsedSpec) -> Vec<&str> {
+    let mut seen = HashSet::new();
+    let mut doubled = Vec::new();
+    for question in &parsed.questions {
+        let text = question.text.as_str();
+        if !seen.insert(text) && !doubled.contains(&text) {
+            doubled.push(text);
+        }
+    }
+    doubled
 }
 
 /// The row of the list, from the row, the snapshot and the file's own path.
@@ -3863,6 +3910,18 @@ fn findings_for(
         });
     }
 
+    // The owner's decision of 2026-12-10 (#250): a question is its text within its Spec, so two
+    // of one text are one question to everything that answers or draws them.
+    for text in doubled_questions(parsed) {
+        out.push(Finding {
+            kind: "question".to_string(),
+            message: format!(
+                "The question “{text}” is in the file more than once, so an answer to one \
+                 cannot be told from an answer to the other. Reword one in the file."
+            ),
+            blocks_approval: true,
+        });
+    }
     for question in questions.iter().filter(|q| q.resolution.is_none()) {
         out.push(Finding {
             kind: "question".to_string(),
