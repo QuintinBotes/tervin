@@ -55,18 +55,15 @@ checks: `fix-cap-recover` tried that twice and each broke a read that used to wo
 - **#449.** Anything that is not a regular file is refused, on a read before it is opened and on a write
   beside the hard-link check, after the approval. A file swapped for a FIFO between the check and the
   open still blocks, as before.
-- **#448.** A request's id is kept as the JSON value the agent sent, an integer or a string, and
-  answered with it. A null id stays a notification, because some serialisers write one on every message
-  and a `session/update` must not become a request; so does a number written any other way or too wide, which would not be given back
-  as it came. The answer to a request sent before the version is agreed leaves the task that reads the
-  agent, as every other answer does: its id can now be as long as the agent likes (round 2). **Not done:** a request over 32 MiB is still dropped unanswered. Revision 1 answered it, and
-  round 1 found the answer, sent by the task that reads the agent, could stall the session.
+- **#448, taken out after round 3.** Keeping a string id and answering with it worked, and every round
+  found a new way a very long one could stall or grow a session through the answer. The records say what.
 - **#446.** The file's device, inode, size and modification time are taken when the request arrives and
   compared after the approval, beside the write; a difference, a file made or a file deleted refuses the
   write and is noted on the Thread. Not the change time, which opening a file in an editor can move. A
-  `touch` refuses it too. An edit that keeps the size within the file system's clock tick is missed, as it was. Two
-  writes to one file asked for at once: the second is refused if the first has landed by the time it is
-  checked, because it was asked for over what was there before. **Not done:** a write that runs out of
+  `touch` refuses it too. An edit that keeps the size within the file system's clock tick is missed, as
+  it was. Two writes to one file asked for at once: the second is refused if the first has landed, and
+  looks different, by the time it is checked, because it was asked for over what was there before.
+  **Not done:** a write that runs out of
   space still leaves the file short. Writing beside it and renaming loses the file's ACL and extended
   attributes and needs a writable directory, which is a change of its own.
 

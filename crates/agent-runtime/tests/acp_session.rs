@@ -1360,29 +1360,6 @@ async fn a_fifo_is_neither_read_nor_written() {
     }
 }
 
-#[tokio::test]
-async fn a_request_is_answered_under_the_id_it_was_sent_with() {
-    // #448: a string id was taken for a notification, or answered as the number it spells. The
-    // agent waits for its own id, so before the fix this times out.
-    let fixture = Fixture::new();
-    let notes = fixture.root().join("notes.md");
-    std::fs::write(&notes, "kept\n").unwrap();
-    let requests = json!([
-        ["read-1", READ, { "path": notes }],
-        ["42", READ, { "path": notes }],
-        [42, READ, { "path": notes }],
-    ]);
-    let Some((replies, session)) = answers(&fixture, requests, arbiter()).await else {
-        return;
-    };
-    let _ = session.session.shutdown().await;
-    let ids: Vec<&Value> = replies.iter().map(|reply| &reply["id"]).collect();
-    assert_eq!(ids, [&json!("read-1"), &json!("42"), &json!(42)]);
-    for reply in &replies {
-        assert_eq!(reply["result"]["content"], json!("kept\n"), "{reply}");
-    }
-}
-
 /// Tervin Rules holding a write while the person works on: asked about a file, it does what
 /// the file's name says to it, and then allows the write.
 struct EditedWhileAsked;
