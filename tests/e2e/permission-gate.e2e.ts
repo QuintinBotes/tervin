@@ -49,6 +49,7 @@ import {
   registerAcpAgent,
   selectAgentProfile,
 } from "./agents";
+import { fixtureRepo } from "./fixture";
 import { ipc, waitForWorkspace } from "./ipc";
 
 const specDir = path.dirname(fileURLToPath(import.meta.url));
@@ -143,6 +144,13 @@ async function eventKinds(): Promise<string[]> {
   );
 }
 
+/** The fixture repository's commit, which the scripted Proofmesh says it read. */
+function head(): string {
+  return execFileSync("git", ["-C", fixtureRepo(profileHome!), "rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).trim();
+}
+
 /** Blocks whose command mentions this scenario's directory. */
 async function sentinelBlocks(): Promise<BlockRow[]> {
   return await ipc<BlockRow[]>("blocks_query", {
@@ -208,6 +216,18 @@ describe("The permission gate", () => {
     fs.rmSync(SENTINEL_DIR, { recursive: true, force: true });
     fs.mkdirSync(SENTINEL_DIR, { recursive: true });
     fs.writeFileSync(SENTINEL_FILE, "This file exists so that its absence means something.\n");
+
+    // A Proofmesh of this run's own, ahead of any the developer has: `launchEnv` puts this
+    // directory first on the app's PATH.
+    const bin = path.join(profileHome, "bin");
+    fs.mkdirSync(bin, { recursive: true });
+    const proofmesh = path.join(bin, "proofmesh");
+    fs.copyFileSync(path.join(specDir, "fixtures", "proofmesh.py"), proofmesh);
+    fs.chmodSync(proofmesh, 0o755);
+    fs.writeFileSync(
+      path.join(bin, "proofmesh.json"),
+      JSON.stringify({ root: fs.realpathSync(fixtureRepo(profileHome)), commit: head() }),
+    );
 
     // Registered through Settings and chosen through the palette, both for reasons
     // written down in agents.ts. The panel has to say it found the agent: a profile
@@ -300,5 +320,34 @@ describe("The permission gate", () => {
     const blocks = await sentinelBlocks();
     expect(blocks[0]!.command).toBe(COMMAND);
     expect(blocks[0]!.exit_code).toBe(0);
+  });
+
+  it("says what an edit reaches beside its answers, and the answer is still the person's", async () => {
+    await ask(
+      `edit ${JSON.stringify({
+        path: "src/widget.py",
+        old_string: '    return f"{name}: {price:.2f}"',
+        new_string: '    return f"{name}: {price:.3f}"',
+      })}`,
+    );
+    const sheet = await $('[data-testid="approval-sheet"]');
+    await sheet.waitForDisplayed({ timeout: 20_000, timeoutMsg: "the edit was not held" });
+    expect(await $('[data-testid="approval-allow-once"]').isEnabled()).toBe(true);
+    expect(await $('[data-testid="approval-deny"]').isEnabled()).toBe(true);
+
+    const reach = await $('[data-testid="approval-impact"]');
+    await reach.waitUntil(async () => (await reach.getText()) !== "", {
+      timeout: 10_000,
+      timeoutMsg: "the approval never said what the edit reaches",
+    });
+    const said = await reach.getText();
+    expect(said).toContain("Proofmesh: 2 places depend on describe, within three steps.");
+    expect(said).toContain("1 test runs it.");
+    expect(said).toContain(head().slice(0, 8));
+
+    await $('[data-testid="approval-deny"]').click();
+    await waitFor("the refusal never reached the agent", async () =>
+      (await timeline()).includes("EDIT=no"),
+    );
   });
 });
