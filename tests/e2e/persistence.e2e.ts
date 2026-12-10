@@ -65,6 +65,7 @@ import {
   keepOnlyOnePane,
   openTerminalSurface,
   paneCount,
+  runInNamedPane,
   runInPane,
   waitForBlock,
 } from "./pane";
@@ -377,8 +378,9 @@ describe("A restart of a pane an agent was seen in", () => {
 
   before(async () => {
     await openTerminalSurface();
-    await keepOnlyOnePane();
-    await runInPane(`cd ${REPO}`);
+    // By id here and below: a window that is not frontmost gives no pane the `focus` class.
+    const only = await keepOnlyOnePane();
+    await runInNamedPane(only, `cd ${REPO}`);
 
     const notification = path.join(profileHome(), `agent-${RUN}`);
     const payload = {
@@ -391,7 +393,7 @@ describe("A restart of a pane an agent was seen in", () => {
       plugin_version: "2.1.0",
     };
     fs.writeFileSync(notification, `\x1b]777;notify;warp://cli-agent;${JSON.stringify(payload)}\x07`);
-    await runInPane(`cat ${notification}`);
+    await runInNamedPane(only, `cat ${notification}`);
     // Nothing about the layout changes here, so it is the checkpoint that saves this.
     const { pane } = await onlySavedPane(
       "the agent session seen in the pane",
@@ -443,7 +445,7 @@ describe("A restart of a pane an agent was seen in", () => {
     const late = `late-${RUN}`;
     // Printed long after the command that asked for it, so no directory, title or layout
     // change is anywhere near: only the thirty-second checkpoint can have saved it.
-    await runInPane(`(sleep 6; echo ${late.replace("late-", "late''-")}) &`);
+    await runInNamedPane(await keepOnlyOnePane(), `(sleep 6; echo ${late.replace("late-", "late''-")}) &`);
     const { pane: killed } = await onlySavedPane("output that came with no layout change", (_p, body) =>
       body.includes(flatten(late)),
     );
