@@ -1498,7 +1498,9 @@ impl Store {
         days: u32,
         held: &[ThreadId],
     ) -> Result<(usize, Vec<ThreadId>)> {
-        let cutoff = tervin_core::now() - chrono::Duration::days(days as i64);
+        let Some(cutoff) = days_ago(days) else {
+            return Ok((0, Vec::new()));
+        };
         let cutoff = rfc3339(&cutoff);
         let places = (2..held.len() + 2)
             .map(|i| format!("?{i}"))
@@ -2388,8 +2390,7 @@ impl Store {
         program: Option<&str>,
         days: u32,
     ) -> Result<Option<String>> {
-        let oldest = (days > 0)
-            .then(|| rfc3339(&(tervin_core::now() - chrono::Duration::days(days as i64))));
+        let oldest = days_ago(days).filter(|_| days > 0).map(|ts| rfc3339(&ts));
         let conn = self.conn.lock();
         let row: Option<(Option<String>, String)> = conn
             .query_row(
@@ -2432,10 +2433,9 @@ impl Store {
 
     /// Drop saved output older than the retention window.
     pub fn prune_scrollback(&self, days: u32) -> Result<usize> {
-        if days == 0 {
+        let Some(cutoff) = days_ago(days).filter(|_| days > 0) else {
             return Ok(0);
-        }
-        let cutoff = tervin_core::now() - chrono::Duration::days(days as i64);
+        };
         let conn = self.conn.lock();
         Ok(conn.execute(
             "DELETE FROM pane_scrollback WHERE saved_at < ?1",
@@ -2831,6 +2831,12 @@ fn gate_recorded_as(decision: &str) -> Option<crate::run::Gate> {
         "unanswered" => crate::run::Gate::EnforcedUnanswered,
         _ => return None,
     })
+}
+
+/// When a window of `days` starts. `None` for one longer than the calendar goes back, which
+/// only a database edited by hand names (#505): nothing is older than that.
+fn days_ago(days: u32) -> Option<Timestamp> {
+    tervin_core::now().checked_sub_signed(chrono::Duration::days(days.into()))
 }
 
 fn rfc3339(ts: &Timestamp) -> String {

@@ -555,14 +555,15 @@ describe("agent history retention", () => {
 
     await waitFor(() => expect(view.getByTestId("history-retention-unread")).not.toBeNull());
     const said = view.getByTestId("history-retention-unread").textContent ?? "";
-    // The distinction that decides whether a reader should worry: this panel failed to
-    // read the setting, which is not the setting failing.
+    // The distinction that decides whether a reader should worry.
     expect(said).toContain("could not read how long agent history is kept");
-    expect(said).toContain("still in force");
+    expect(said).toContain("Nothing is deleted");
     expect(said).toContain("database is locked");
-    // And the retention buttons stay absent, because none of them can honestly show
-    // which period is selected.
-    expect(view.queryByRole("button", { name: "forever" })).toBeNull();
+    // And the buttons are there with none marked: a value that cannot be read (#505) is
+    // replaced by choosing one.
+    for (const name of ["7d", "30d", "90d", "365d", "forever"]) {
+      expect(view.getByRole("button", { name }).getAttribute("aria-pressed")).toBe("false");
+    }
   });
 
   it("draws_the_control_and_no_caveat_when_the_setting_reads", async () => {

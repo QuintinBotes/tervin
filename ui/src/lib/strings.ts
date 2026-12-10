@@ -2027,7 +2027,7 @@ export const STRINGS = {
   "settings.retention.never": "Never prunes",
   "settings.retention.days": "{n, plural, one {# day} other {# days}}",
   "settings.retention.unread":
-    "Tervin could not read it. Whatever it is set to is still in force.",
+    "Tervin could not read it. Nothing is deleted by a window it cannot read.",
   "settings.retention.open": "Open History",
   "settings.retention.route":
     "Closes Settings and opens History, where the window is set beside the transcripts it prunes.",
