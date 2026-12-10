@@ -4405,6 +4405,9 @@ pub struct LaunchPreview {
     pub fetch_note: String,
     pub worktree: String,
     pub mounts: Vec<String>,
+    /// Files the launch writes into the worktree before the agent starts, by path from the
+    /// project's directory there. Empty when it writes none.
+    pub writes: Vec<String>,
     /// `None` for the worktree tier. Derived from the retained `Plan`, as the argv is.
     pub isolation_detail: Option<IsolationDetail>,
     /// What set the tier, when anything but the Task did: the saved default, a consented
@@ -4432,6 +4435,8 @@ pub struct PreparedLaunch {
     approved_hash: Option<String>,
     spec_path: Option<String>,
     notes_path: String,
+    /// The approved notes the preview counted, which the launch renders or refuses.
+    notes: Vec<tervin_work::MemoryNote>,
     review_note: Option<String>,
     /// The Role the preview resolved, as it read it; `None` where the launch has none.
     role: Option<Role>,
@@ -4819,10 +4824,8 @@ pub fn preview_launch(
     let spec_path = spec
         .as_ref()
         .map(|s| format!(".tervin/specs/{}.md", s.slug));
-    let notes_path = format!(
-        ".tervin/memory/{}.md",
-        root.file_name().unwrap_or_default().to_string_lossy()
-    );
+    let notes_path = crate::knowledge::notes_path(root);
+    let notes = crate::knowledge::approved(board, &task.project_root)?;
     let review_note = board
         .verdicts(&task.id)?
         .last()
@@ -4832,7 +4835,7 @@ pub fn preview_launch(
         &task,
         &criteria,
         spec_path.as_deref(),
-        &notes_path,
+        &crate::knowledge::prompt_line(&notes_path, notes.len()),
         &branch,
         task.port,
         review_note.as_deref(),
@@ -4864,6 +4867,7 @@ pub fn preview_launch(
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
         profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
         base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
+        writes: crate::knowledge::launch_writes(&notes_path, &notes),
         mounts: if let Some(plan) = &plan {
             plan.mounts
                 .iter()
@@ -4894,7 +4898,7 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         pattern,
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
 fn launch_prompt(
@@ -5028,6 +5032,12 @@ pub fn attempt_launch<T>(
                 "{} is no longer the commit this preview showed. Preview again.",
                 prepared.base_ref
             ),
+        ));
+    }
+    if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
+        return Err(CommandError::new(
+            "stale_preview",
+            "The approved notes about this project changed since the preview. Preview again.",
         ));
     }
     let now = chrono::Utc::now();
@@ -5183,6 +5193,7 @@ pub fn attempt_launch<T>(
         worktree.cwd = cwd;
         run.cwd = worktree.cwd.display().to_string();
         run.worktree = Some(worktree.path.display().to_string());
+        crate::knowledge::write_notes(&worktree.cwd, &prepared.notes_path, &prepared.notes)?;
         let (port, newly_allocated) =
             crate::ports::allocate_for_launch(board, &prepared.task.id, &prepared.thread_id)?;
         allocated_port = newly_allocated.then_some(port);
@@ -5195,7 +5206,7 @@ pub fn attempt_launch<T>(
             &prepared.task,
             &prepared.criteria,
             prepared.spec_path.as_deref(),
-            &prepared.notes_path,
+            &crate::knowledge::prompt_line(&prepared.notes_path, prepared.notes.len()),
             &view.branch,
             Some(port),
             prepared.review_note.as_deref(),

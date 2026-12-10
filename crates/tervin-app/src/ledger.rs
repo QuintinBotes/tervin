@@ -6,11 +6,11 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Four moments, and no others
+//! ## Five moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. This module owns the first two of the four moments
-//! where an outcome becomes known, and the other two are named here so that this list is
+//! chain cannot survive a mutation. This module owns the first two of the five moments
+//! where an outcome becomes known, and the other three are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
 //! `append_run` call site on 2026-11-19):
 //!
@@ -26,8 +26,11 @@
 //!  4. **A Task launch attempt returns** (`task_launch` in `work.rs`). A claimed launch
 //!     records its attempt once it succeeds or fails, a failure before the runtime started
 //!     included, caused by the Task, and by the approved Spec digest where the Task has one.
+//!  5. **A person's press writes a notes file** (`knowledge.rs`). A note approved, added or
+//!     taken back in the window is rendered under `.tervin/`, and the row names the file. A
+//!     write that failed has no row: the window says so, and no file changed.
 //!
-//! Nothing else writes here; a fifth moment moves this list in the same commit. In
+//! Nothing else writes here; a sixth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that

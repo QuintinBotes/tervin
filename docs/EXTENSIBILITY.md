@@ -118,8 +118,8 @@ is which is the point of this page:
   than routed around. It meets all four conditions: the surface is a published protocol
   Tervin does not own — which is the first condition met better than this page imagined,
   since the stability promise is somebody else's — it runs out of process, it draws no
-  chrome, and every answer is attributed in the Ledger as an external actor. It is
-  read-only, which is what keeps it on one side of the gate: nothing to classify and no
+  chrome, and every answer is attributed in the Ledger as an external actor. It reads,
+  and proposes one thing a person decides (below), which is what keeps it on one side of the gate: nothing to classify and no
   route to a shell. **A gated action over MCP has not cleared this bar and is a separate
   argument**, and the shape it has to take is the growth path below: one verb at a time,
   each a permanent promise.
@@ -130,11 +130,19 @@ is which is the point of this page:
 attach. It could exist only through a per-request attach by the person at the window, which is the
 owner's open question (040 T028); until it is answered there is no code for it.
 
-**Acting MCP tools recorded here: none.** Spec 040 FR-010: a tool that acts is named on this line,
-with its verb's argument against the four conditions above, before `tools/list` may serve it, and
-`tools_list_names_no_acting_tool_that_extensibility_md_does_not_record` in `mcp_server.rs` fails
-otherwise. The owner's question whether any is wanted before spec 041's sidecars need one is open
-(040 T030), and its default is none.
+**Acting MCP tools recorded here: `tervin_memory_append`.** Spec 040 FR-010: a tool that acts is
+named on this line, with its verb's argument against the four conditions above, before `tools/list`
+may serve it, and `tools_list_names_no_acting_tool_that_extensibility_md_does_not_record` in
+`mcp_server.rs` fails otherwise. Whether any other is wanted before spec 041's sidecars need one is
+the owner's open question (040 T030), and its default is none.
+
+`tervin_memory_append` (spec 014) is the one verb here that writes: it records a note an agent
+proposes about a project. It meets the four as the reading tools do, over the same protocol, out of
+process, drawing nothing, its call in the Ledger as an external actor's. The gate it stands at is a
+person rather than Rules, because what it does is ask: the row is `proposed`, no agent is shown it,
+and no verb approves one. A person reads every word in the window first, and what could hide from
+them is refused before there is a row. Most that a misbehaving client can do with it is fill twenty
+rows with text a person refuses.
 
 - **Extensibility keeps growing along the channels that keep the gate intact**: more data
   the gate can evaluate (`.tervin/`, triggers), more verbs on the socket — each added one

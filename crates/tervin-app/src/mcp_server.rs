@@ -18,16 +18,19 @@
 //!  2. *Execution outside the process.* A separate process over stdio. Nothing here runs
 //!     inside the window.
 //!  3. *Every action through the same Rules gate, with the same audit attribution.* There
-//!     are no actions in this first surface — see below — and every answer is still
-//!     attributed, in the Ledger, as [`Actor::External`]. An outside caller is a named
-//!     actor there and never the user.
+//!     are no actions on this surface, one proposal aside — see below — and every answer is
+//!     still attributed, in the Ledger, as [`Actor::External`]. An outside caller is a
+//!     named actor there and never the user.
 //!  4. *No chrome inside Tervin's window.* It draws nothing.
 //!
-//! ## Read-only, and that is the design rather than the first slice
+//! ## Read-only but for one proposal, and that is the design
 //!
-//! Every tool here answers a question and none of them does anything. That keeps the
-//! whole surface on one side of the gate: there is no action to classify, nothing to
-//! approve, and no way for a misbehaving client to reach a shell through it. A gated
+//! Every tool here but `tervin_memory_append` answers a question and does nothing, and
+//! that one records a proposal and does nothing: a note nobody is shown until a person
+//! approves it in the window. There is no verb here that approves one, so an agent can
+//! neither wait for the answer nor give it. That keeps the whole surface on one side of
+//! the gate: no action to classify, and no way for a misbehaving client to reach a shell
+//! through it. A gated
 //! *action* over MCP is a separate argument to have with the same page, and the page's
 //! own growth path — *"more verbs on the socket, each added one at a time, because each
 //! is a permanent promise"* — is the shape that argument has to take.
@@ -38,7 +41,9 @@
 //! scrollback, no file contents, no environment — and this holds for local endpoints too,
 //! because they feel safe, which is what makes the temptation real.*
 //!
-//! So: no command output, no file contents, no environment. What a ledger row carries is
+//! So: no command output, no file contents, no environment. A project's notes are served
+//! only while [`SERVE_KEY`] says so as well, and only the text a person approved: one
+//! agent's proposal would otherwise reach the next one through here unread. What a ledger row carries is
 //! the command line, where it ran, who asked, how it ended and whether a gate was real.
 //! That is a fact about the machine's history rather than its contents, and it is the
 //! thing an agent cannot get any other way. The command line is the one field that is
@@ -69,6 +74,7 @@
 
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
+use std::path::{Path, PathBuf};
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use block_engine::Store;
@@ -140,6 +146,15 @@ fn record_seen(store: &Store, requested: Option<&str>, served: &str) {
 
 /// Where the switch lives. Off unless this says `"on"`, exactly.
 pub const ENABLED_KEY: &str = "mcp.server_enabled";
+
+/// Where the second switch lives: whether the tools about a project's own knowledge answer.
+/// Off unless this says `"on"`, exactly, as [`ENABLED_KEY`] is.
+pub const SERVE_KEY: &str = "knowledge.serve_enabled";
+
+/// What a knowledge tool answers while [`SERVE_KEY`] is off.
+pub const NOT_SERVING: &str =
+    "Project knowledge over MCP is switched off in Tervin. A person can turn it on in \
+     Settings › Bridge; it is off by default because it hands an agent the project's notes.";
 
 /// The sentence a disabled server answers with, so a client is told rather than hung.
 pub const SWITCHED_OFF: &str =
@@ -216,6 +231,34 @@ pub fn tools() -> Value {
                  also recompute the chain. It is not proof against a determined local \
                  attacker.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "tervin_memory_append",
+            "description":
+                "Propose a note about this project, for the agents that work on it after \
+                 you. A person reads it in Tervin and approves or refuses it. This call \
+                 does not wait for that and cannot learn the answer, and nothing is \
+                 written to the notes file until then. Write what is not plain from the \
+                 code: why, not what.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "description": "The note, as plain text. At most 2000 bytes."
+                    }
+                },
+                "required": ["text"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "tervin_memory_list",
+            "description":
+                "The notes about this project, newest first. Only a note a person approved \
+                 carries its text and its author; one still waiting, or refused, is a row \
+                 that says so and nothing more.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }
     ])
 }
@@ -238,11 +281,127 @@ pub struct Answer {
     pub recorded: Option<String>,
 }
 
+/// Who is asking, and from where.
+pub struct Caller {
+    /// Tervin's data directory, where the board is. Opened by the tools that need it and
+    /// by nothing else.
+    pub data: PathBuf,
+    pub cwd: String,
+    /// What the client calls itself, or `mcp`. Its own word and never checked.
+    pub name: String,
+}
+
+impl Caller {
+    pub fn new(data: PathBuf, cwd: String) -> Self {
+        Self {
+            data,
+            cwd,
+            name: "mcp".into(),
+        }
+    }
+
+    /// Keep the name a client gives itself, where it gives one that can be shown.
+    ///
+    /// Refused whole rather than cleaned: a person reads this name to decide about a
+    /// note, and the notes file carries it in a heading.
+    fn named(&mut self, request: &Value) {
+        let name = [
+            "/params/clientInfo/name",
+            "/params/_meta/io.modelcontextprotocol~1clientInfo/name",
+        ]
+        .iter()
+        .find_map(|at| request.pointer(at).and_then(Value::as_str))
+        .map(str::trim);
+        if let Some(name) = name.filter(|name| {
+            (1..=60).contains(&name.len())
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b" ._/@-".contains(&b))
+        }) {
+            self.name = name.to_string();
+        }
+    }
+}
+
+/// The tools [`SERVE_KEY`] switches.
+const KNOWLEDGE_TOOLS: [&str; 2] = ["tervin_memory_append", "tervin_memory_list"];
+
+/// Answer one of [`KNOWLEDGE_TOOLS`]. While they are off nothing is opened.
+fn knowledge_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) -> Answer {
+    if store.kv_get(SERVE_KEY).ok().flatten().as_deref() != Some("on") {
+        return Answer {
+            recorded: Some(format!("mcp {name} refused: project knowledge is off")),
+            ..failure(NOT_SERVING.to_string())
+        };
+    }
+    match answer_from_knowledge(caller, name, arguments) {
+        Ok(answer) => answer,
+        Err(e) => failure(e.message),
+    }
+}
+
+fn answer_from_knowledge(
+    caller: &Caller,
+    name: &str,
+    arguments: &Value,
+) -> std::result::Result<Answer, crate::commands::CommandError> {
+    let board = tervin_work::Store::open(&caller.data.join("board.sqlite3"))?;
+    let root = crate::knowledge::project_of(
+        &board,
+        &git_service::GitService::new(),
+        Path::new(&caller.cwd),
+    )?;
+    let project = crate::work::project_key(&root);
+
+    if name == "tervin_memory_append" {
+        let said = arguments.get("text").and_then(Value::as_str).unwrap_or("");
+        let note = board.propose_note(&project, &caller.name, said, tervin_core::now())?;
+        return Ok(Answer {
+            result: text(&format!(
+                "Proposed. A person decides in Tervin; this call does not wait, and nothing \
+                 is written to the notes file until then.\nProject: {project}"
+            )),
+            recorded: Some(format!("mcp tervin_memory_append proposed {}", note.id)),
+        });
+    }
+
+    let notes = board.notes(&project)?;
+    let rows: Vec<Value> = notes
+        .iter()
+        .take(MOST_ROWS)
+        .map(|note| {
+            let mut row = json!({
+                "id": note.id,
+                "state": note.state,
+                "created_at": note.created_at,
+            });
+            // A proposal's words are its author's, its name for itself included, and no
+            // agent is shown them until a person has read them.
+            if note.state == tervin_work::NoteState::Approved {
+                row["author_kind"] = json!(note.author_kind);
+                row["author_name"] = json!(note.author_name);
+                row["text"] = json!(note.text);
+            }
+            row
+        })
+        .collect();
+    Ok(Answer {
+        result: text(&format!(
+            "{} of {} note(s) about {project}, newest first. An external author's name is \
+             what it called itself.\n{}",
+            rows.len(),
+            notes.len(),
+            serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".into())
+        )),
+        recorded: Some("mcp tervin_memory_list".to_string()),
+    })
+}
+
 /// Answer one tool call.
 ///
-/// Pure but for the store read, so the protocol can be driven in a test without a
+/// Pure but for what it reads, so the protocol can be driven in a test without a
 /// window, a socket, or a subprocess.
-pub fn call_tool(store: &Store, name: &str, arguments: &Value) -> Answer {
+pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) -> Answer {
     match name {
         "tervin_recent_runs" => {
             let failed_only = arguments
@@ -328,6 +487,7 @@ pub fn call_tool(store: &Store, name: &str, arguments: &Value) -> Answer {
                 recorded: Some("mcp tervin_verify_ledger".to_string()),
             }
         }
+        _ if KNOWLEDGE_TOOLS.contains(&name) => knowledge_tool(store, caller, name, arguments),
         // Refused by name. A server that answered an unknown tool with something
         // plausible would be inviting a client to depend on a tool it does not have.
         other => Answer {
@@ -419,7 +579,7 @@ pub fn enabled(store: &Store) -> bool {
 /// statelessly; anything else, `initialize` included, is legacy (2025-06-18) and gets
 /// exactly the answers this server gave before the modern revision existed. The revision
 /// allows one stdio process to serve both, and Claude Code and Codex still handshake.
-pub fn handle(store: &Store, cwd: &str, request: &Value) -> Option<Value> {
+pub fn handle(store: &Store, caller: &mut Caller, request: &Value) -> Option<Value> {
     let id = request.get("id").cloned();
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     let is_notification = id.is_none();
@@ -476,6 +636,7 @@ pub fn handle(store: &Store, cwd: &str, request: &Value) -> Option<Value> {
         return Some(json!({ "jsonrpc": "2.0", "id": id, "error": error }));
     }
 
+    caller.named(request);
     if method == "initialize" {
         let requested = request
             .pointer("/params/protocolVersion")
@@ -515,9 +676,9 @@ pub fn handle(store: &Store, cwd: &str, request: &Value) -> Option<Value> {
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let answer = call_tool(store, name, &arguments);
+            let answer = call_tool(store, caller, name, &arguments);
             if let Some(intent) = &answer.recorded {
-                record(store, intent, cwd);
+                record(store, intent, &caller.cwd);
             }
             Ok(answer.result)
         }
@@ -563,7 +724,7 @@ fn unimplemented(method: &str) -> Value {
 /// and could only be misread as a next request.
 pub fn serve(
     store: &Store,
-    cwd: &str,
+    mut caller: Caller,
     mut input: impl BufRead,
     mut output: impl Write,
 ) -> std::io::Result<()> {
@@ -608,7 +769,7 @@ pub fn serve(
             Err(e) => Some(parse_error(format!("not UTF-8: {e}"))),
             Ok(text) if text.trim().is_empty() => continue,
             Ok(text) => match serde_json::from_str::<Value>(text) {
-                Ok(request) => handle(store, cwd, &request),
+                Ok(request) => handle(store, &mut caller, &request),
                 Err(e) => Some(parse_error(format!("not JSON: {e}"))),
             },
         };
@@ -664,8 +825,9 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     let cwd = std::env::current_dir()
         .map(|p| p.display().to_string())
         .unwrap_or_default();
+    let caller = Caller::new(tervin_core::paths::data_dir(), cwd);
     let stdin = std::io::stdin();
-    let served = serve(&store, &cwd, stdin.lock(), std::io::stdout());
+    let served = serve(&store, caller, stdin.lock(), std::io::stdout());
     Some(match served {
         Ok(()) => crate::cli::EXIT_OK,
         Err(e) => {
@@ -719,6 +881,15 @@ mod tests {
     /// Drive the real protocol over real pipes, the way a client does, with the server
     /// switched on: it is read for every request, and off refuses them all.
     fn converse(store: &Store, requests: &[Value]) -> Vec<Value> {
+        converse_as(store, nobody(), requests)
+    }
+
+    /// A caller in a directory that is not there, with no data directory to read.
+    fn nobody() -> Caller {
+        Caller::new("/tmp/no-such-data".into(), "/tmp/project".into())
+    }
+
+    fn converse_as(store: &Store, caller: Caller, requests: &[Value]) -> Vec<Value> {
         store.kv_set(ENABLED_KEY, "on").unwrap();
         let input: String = requests
             .iter()
@@ -726,13 +897,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("");
         let mut output: Vec<u8> = Vec::new();
-        serve(
-            store,
-            "/tmp/project",
-            std::io::Cursor::new(input),
-            &mut output,
-        )
-        .unwrap();
+        serve(store, caller, std::io::Cursor::new(input), &mut output).unwrap();
         String::from_utf8(output)
             .unwrap()
             .lines()
@@ -773,7 +938,15 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, vec!["tervin_recent_runs", "tervin_verify_ledger"]);
+        assert_eq!(
+            names,
+            vec![
+                "tervin_recent_runs",
+                "tervin_verify_ledger",
+                "tervin_memory_append",
+                "tervin_memory_list",
+            ]
+        );
     }
 
     #[test]
@@ -783,14 +956,21 @@ mod tests {
         let (store, _dir) = store();
         for tool in tools().as_array().unwrap() {
             let name = tool["name"].as_str().unwrap();
-            let answer = call_tool(&store, name, &json!({}));
-            assert_ne!(
+            let answer = call_tool(&store, &nobody(), name, &json!({}));
+            // Switched off is an answer. Not being there is what this is about.
+            let unswitched = !KNOWLEDGE_TOOLS.contains(&name);
+            assert_eq!(
                 answer.result["isError"],
-                json!(true),
+                json!(!unswitched),
                 "{name} is advertised and refuses to run"
             );
+            assert_eq!(
+                answer.result["content"][0]["text"] == NOT_SERVING,
+                !unswitched,
+                "{name}"
+            );
         }
-        let unknown = call_tool(&store, "tervin_run_command", &json!({}));
+        let unknown = call_tool(&store, &nobody(), "tervin_run_command", &json!({}));
         assert_eq!(unknown.result["isError"], json!(true));
         assert!(unknown.recorded.is_none(), "a refused call recorded a run");
     }
@@ -802,7 +982,7 @@ mod tests {
         // are its contents, and this surface has no business with them.
         let (store, _dir) = store();
         ran(&store, "cargo test", Outcome::Failed, Gate::Ungated);
-        let answer = call_tool(&store, "tervin_recent_runs", &json!({}));
+        let answer = call_tool(&store, &nobody(), "tervin_recent_runs", &json!({}));
         let body = answer.result["content"][0]["text"].as_str().unwrap();
 
         for forbidden in [
@@ -827,7 +1007,7 @@ mod tests {
         // know its last attempt was refused rather than that it silently did nothing.
         let (store, _dir) = store();
         ran(&store, "rm -rf /", Outcome::Refused, Gate::EnforcedDeny);
-        let answer = call_tool(&store, "tervin_recent_runs", &json!({}));
+        let answer = call_tool(&store, &nobody(), "tervin_recent_runs", &json!({}));
         let body = answer.result["content"][0]["text"].as_str().unwrap();
         assert!(body.contains("rm -rf /"));
         assert!(body.contains("refused"));
@@ -840,7 +1020,7 @@ mod tests {
         // know the gate vocabulary to work it out would eventually guess.
         let (store, _dir) = store();
         ran(&store, "npm install", Outcome::Ok, Gate::Observed);
-        let answer = call_tool(&store, "tervin_recent_runs", &json!({}));
+        let answer = call_tool(&store, &nobody(), "tervin_recent_runs", &json!({}));
         let body = answer.result["content"][0]["text"].as_str().unwrap();
         assert!(body.contains("\"was_enforceable\": false"), "{body}");
     }
@@ -856,6 +1036,7 @@ mod tests {
 
         let answer = call_tool(
             &store,
+            &nobody(),
             "tervin_recent_runs",
             &json!({ "failed_only": true }),
         );
@@ -880,6 +1061,7 @@ mod tests {
         }
         let answer = call_tool(
             &store,
+            &nobody(),
             "tervin_recent_runs",
             &json!({ "failed_only": true, "limit": 2 }),
         );
@@ -892,7 +1074,12 @@ mod tests {
         // Silently returning fewer rows than asked for reads as "that is all there is".
         let (store, _dir) = store();
         ran(&store, "ls", Outcome::Ok, Gate::Ungated);
-        let answer = call_tool(&store, "tervin_recent_runs", &json!({ "limit": 5000 }));
+        let answer = call_tool(
+            &store,
+            &nobody(),
+            "tervin_recent_runs",
+            &json!({ "limit": 5000 }),
+        );
         let body = answer.result["content"][0]["text"].as_str().unwrap();
         assert!(body.contains(&MOST_ROWS.to_string()), "{body}");
         assert!(body.contains("asked for"), "{body}");
@@ -941,7 +1128,7 @@ mod tests {
         // "proof" will repeat that to a person.
         let (store, _dir) = store();
         ran(&store, "ls", Outcome::Ok, Gate::Ungated);
-        let answer = call_tool(&store, "tervin_verify_ledger", &json!({}));
+        let answer = call_tool(&store, &nobody(), "tervin_verify_ledger", &json!({}));
         let body = answer.result["content"][0]["text"].as_str().unwrap();
         assert!(body.contains("Intact"));
         assert!(body.contains("Tamper-evident, not signed"));
@@ -958,7 +1145,7 @@ mod tests {
         // own description have to say so rather than imply the opposite.
         let (store, _dir) = store();
         ran(&store, "ls", Outcome::Ok, Gate::Ungated);
-        let answer = call_tool(&store, "tervin_verify_ledger", &json!({}));
+        let answer = call_tool(&store, &nobody(), "tervin_verify_ledger", &json!({}));
         let body = answer.result["content"][0]["text"].as_str().unwrap();
         assert!(
             body.contains("Rows removed from the end are not detected"),
@@ -1005,7 +1192,7 @@ mod tests {
         store.kv_set(ENABLED_KEY, "on").unwrap();
         let input = "{not json\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
         let mut output: Vec<u8> = Vec::new();
-        serve(&store, "/tmp", std::io::Cursor::new(input), &mut output).unwrap();
+        serve(&store, nobody(), std::io::Cursor::new(input), &mut output).unwrap();
         let replies: Vec<Value> = String::from_utf8(output)
             .unwrap()
             .lines()
@@ -1057,7 +1244,7 @@ mod tests {
             let server = std::thread::spawn(move || {
                 let store = Store::open(&db).unwrap();
                 let input = std::io::BufReader::new(end.try_clone().unwrap());
-                serve(&store, "/tmp/project", input, end)
+                serve(&store, nobody(), input, end)
             });
             let replies = std::io::BufReader::new(client.try_clone().unwrap());
             Session {
@@ -1372,10 +1559,14 @@ mod tests {
     #[test]
     fn tools_list_names_no_acting_tool_that_extensibility_md_does_not_record() {
         // Spec 040 FR-010: an MCP tool that acts exists only after `docs/EXTENSIBILITY.md`
-        // records its verb's argument. The two tools that only read are named here, and
+        // records its verb's argument. The tools that only read are named here, and
         // `what_it_hands_over_carries_no_output_no_files_and_no_environment` holds what they
         // serve; any other name has to be on the page's record line.
-        const READS: [&str; 2] = ["tervin_recent_runs", "tervin_verify_ledger"];
+        const READS: [&str; 3] = [
+            "tervin_recent_runs",
+            "tervin_verify_ledger",
+            "tervin_memory_list",
+        ];
         const RECORD: &str = "**Acting MCP tools recorded here:";
         let page = include_str!("../../../docs/EXTENSIBILITY.md");
         let line = page
@@ -1390,5 +1581,198 @@ mod tests {
                 "{name} is served and EXTENSIBILITY.md records no argument for it"
             );
         }
+    }
+
+    // -------------------------------------------------- spec 014: a project's notes
+
+    /// A project, the board beside the workspace's database, and the switch on.
+    struct Knowing {
+        store: Store,
+        data: tempfile::TempDir,
+        project: PathBuf,
+        _home: tempfile::TempDir,
+    }
+
+    impl Knowing {
+        fn new() -> Self {
+            let (store, data) = store();
+            store.kv_set(SERVE_KEY, "on").unwrap();
+            let home = tempfile::tempdir().unwrap();
+            let project = home.path().canonicalize().unwrap().join("proj");
+            std::fs::create_dir_all(project.join(".git")).unwrap();
+            Self {
+                store,
+                data,
+                project,
+                _home: home,
+            }
+        }
+
+        fn board(&self) -> tervin_work::Store {
+            tervin_work::Store::open(&self.data.path().join("board.sqlite3")).unwrap()
+        }
+
+        fn key(&self) -> String {
+            self.project.display().to_string()
+        }
+
+        fn converse(&self, requests: &[Value]) -> Vec<Value> {
+            let caller = Caller::new(self.data.path().into(), self.key());
+            converse_as(&self.store, caller, requests)
+        }
+
+        /// One call, from a client that named itself at the handshake.
+        fn call(&self, tool: &str, arguments: Value) -> Value {
+            let replies = self.converse(&[
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize",
+                    "params":{"clientInfo":{"name":"claude-code","version":"1"}}}),
+                json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
+                    "params":{"name":tool,"arguments":arguments}}),
+            ]);
+            replies[1]["result"].clone()
+        }
+    }
+
+    fn said(result: &Value) -> &str {
+        result["content"][0]["text"].as_str().unwrap()
+    }
+
+    #[test]
+    fn with_project_knowledge_off_nothing_is_opened_and_the_answer_names_the_switch() {
+        let knowing = Knowing::new();
+        knowing.store.kv_set(SERVE_KEY, "off").unwrap();
+        for tool in KNOWLEDGE_TOOLS {
+            let result = knowing.call(tool, json!({ "text": "SECRET" }));
+            assert_eq!(result["isError"], json!(true));
+            assert_eq!(said(&result), NOT_SERVING);
+            let run = &knowing.store.recent_runs(1).unwrap()[0].run;
+            assert_eq!(
+                run.intent,
+                format!("mcp {tool} refused: project knowledge is off")
+            );
+        }
+        assert!(!knowing.data.path().join("board.sqlite3").exists());
+    }
+
+    #[test]
+    fn an_agents_append_writes_a_proposed_row_and_answers_that_it_does_not_wait() {
+        let knowing = Knowing::new();
+        let result = knowing.call("tervin_memory_append", json!({"text": "One worker."}));
+        assert!(
+            said(&result).starts_with("Proposed. A person decides"),
+            "{result}"
+        );
+        assert!(said(&result).contains(&knowing.key()), "{result}");
+
+        let notes = knowing.board().notes(&knowing.key()).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].state, tervin_work::NoteState::Proposed);
+        assert_eq!(notes[0].author_kind, tervin_work::NoteAuthor::External);
+        assert_eq!(notes[0].author_name, "claude-code");
+        assert!(!knowing.project.join(".tervin").exists());
+
+        // And the row it leaves is an outside program's, ungated, with the note's id and
+        // none of its words.
+        let run = &knowing.store.recent_runs(1).unwrap()[0].run;
+        assert!(matches!(&run.actor, Actor::External { tool } if tool == "mcp"));
+        assert!(matches!(run.gate, Gate::Ungated));
+        assert_eq!(
+            run.intent,
+            format!("mcp tervin_memory_append proposed {}", notes[0].id)
+        );
+    }
+
+    #[test]
+    fn past_most_proposed_the_append_is_refused_with_the_count_and_no_row() {
+        let knowing = Knowing::new();
+        let board = knowing.board();
+        for n in 0..tervin_work::MOST_PROPOSED {
+            board
+                .propose_note(&knowing.key(), "mcp", &format!("{n}"), tervin_core::now())
+                .unwrap();
+        }
+        let result = knowing.call("tervin_memory_append", json!({"text": "one more"}));
+        assert_eq!(result["isError"], json!(true));
+        assert!(said(&result).starts_with("20 notes"), "{result}");
+        assert_eq!(
+            board.notes(&knowing.key()).unwrap().len(),
+            tervin_work::MOST_PROPOSED
+        );
+    }
+
+    #[test]
+    fn memory_list_hands_one_agent_nothing_another_wrote_until_a_person_approved_it() {
+        let knowing = Knowing::new();
+        let (board, key, now) = (knowing.board(), knowing.key(), tervin_core::now());
+        board
+            .propose_note(&key, "EVIL NAME", "PROPOSED", now)
+            .unwrap();
+        let refused = board
+            .propose_note(&key, "EVIL NAME", "REFUSED", now)
+            .unwrap();
+        let why = tervin_work::NoteDecision::Refuse {
+            reason: "WHY".into(),
+        };
+        board
+            .decide_note(&key, &refused.id, &why, "person", now)
+            .unwrap();
+        board.add_note(&key, "person", "APPROVED", now).unwrap();
+
+        let result = knowing.call("tervin_memory_list", json!({}));
+        for hidden in ["PROPOSED", "REFUSED", "EVIL NAME", "WHY"] {
+            assert!(!said(&result).contains(hidden), "{hidden}: {result}");
+        }
+        let (head, rows) = said(&result).split_once('\n').unwrap();
+        assert!(head.contains("what it called itself"), "{head}");
+        let rows: Vec<Value> = serde_json::from_str(rows).unwrap();
+        let states: Vec<&Value> = rows.iter().map(|row| &row["state"]).collect();
+        assert_eq!(states, ["approved", "refused", "proposed"]);
+        assert_eq!(rows[0]["text"], "APPROVED");
+    }
+
+    #[test]
+    fn a_name_that_could_be_read_as_something_else_is_not_kept() {
+        let named = |name: &str| {
+            let mut caller = nobody();
+            caller.named(&json!({"params": {"clientInfo": {"name": name}}}));
+            caller.name
+        };
+        assert_eq!(named("codex-cli 1.2"), "codex-cli 1.2");
+        for odd in ["", "a\nb", "a\"b", "# a", "a\u{202e}b", &"x".repeat(61)] {
+            assert_eq!(named(odd), "mcp", "{odd:?}");
+        }
+        let mut modern = nobody();
+        modern.named(&json!({"params": {"_meta": {
+            "io.modelcontextprotocol/clientInfo": {"name": "codex"}}}}));
+        assert_eq!(modern.name, "codex");
+    }
+
+    #[test]
+    fn a_process_in_a_tasks_worktree_is_working_on_the_tasks_project() {
+        let knowing = Knowing::new();
+        let board = knowing.board();
+        let worktree = knowing.data.path().canonicalize().unwrap().join("checkout");
+        std::fs::create_dir_all(worktree.join("src")).unwrap();
+        let mut task = crate::work::create_task(
+            &board,
+            &knowing.key(),
+            &crate::work::TaskDraft {
+                spec_id: None,
+                title: "A card".into(),
+                body: String::new(),
+                role_id: None,
+                execution_mode: None,
+                isolation: None,
+            },
+        )
+        .unwrap()
+        .task;
+        task.worktree = Some(worktree.display().to_string());
+        board.update_task(&task).unwrap();
+        let project = |cwd: &Path| {
+            crate::knowledge::project_of(&board, &git_service::GitService::new(), cwd).unwrap()
+        };
+        assert_eq!(project(&worktree.join("src")), knowing.project);
+        assert_eq!(project(&knowing.project), knowing.project);
     }
 }

@@ -328,6 +328,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:whitespace-pre-wrap [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
             <dt>Base commit</dt><dd>{preview.base_sha}</dd><dt>Worktree</dt><dd>{preview.worktree}</dd>
             <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
+            {preview.writes.length > 0 && <><dt>Writes in the worktree</dt><dd>{preview.writes.join("\n")}</dd></>}
             {preview.isolation_detail && detailRows(preview.isolation_detail).map(([term, said]) => (
               <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
             ))}

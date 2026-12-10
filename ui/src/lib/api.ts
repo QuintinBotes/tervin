@@ -5323,6 +5323,46 @@ export const roleList = () => invoke<RoleView[]>("role_list");
  */
 export const roleSave = (draft: RoleDraft) => invoke<RoleView>("role_save", { draft });
 
+/** Mirrors `tervin_work::NoteState`. Only an approved note is ever rendered for an agent. */
+export type NoteState = "proposed" | "approved" | "refused";
+
+/** Mirrors `tervin_work::MemoryNote` (spec 014): a note about a project, for its agents. */
+export interface MemoryNote {
+  id: string;
+  project_root: string;
+  state: NoteState;
+  author_kind: "human" | "external";
+  /** What an external author called itself. A claim, never an identity. */
+  author_name: string;
+  text: string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  reason: string | null;
+}
+
+/** Mirrors `tervin_app::knowledge::Notes`, newest first. */
+export interface ProjectNotes {
+  project: string;
+  path: string;
+  notes: MemoryNote[];
+}
+
+/** Mirrors `tervin_app::knowledge::NoteChange`: the row is kept when the file is not written. */
+export interface NoteChange {
+  note: MemoryNote;
+  written: string | null;
+  problem: string | null;
+}
+
+export const memoryList = () => invoke<ProjectNotes>("memory_list");
+/** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
+export const memoryAppend = (project: string, text: string) =>
+  invoke<NoteChange>("memory_append", { project, text });
+/** `reason` is read only when the note is refused. */
+export const memoryDecide = (id: string, approve: boolean, reason: string) =>
+  invoke<NoteChange>("memory_decide", { id, approve, reason });
+
 /** Mirrors `tervin_work::BoardRule` (spec 012, US6): when a Task moves into one status, move it to another. */
 export interface BoardRule {
   id: string;
@@ -5850,6 +5890,8 @@ export interface LaunchPreview {
   fetch_note: string;
   worktree: string;
   mounts: string[];
+  /** Files the launch writes into the worktree before the agent starts. */
+  writes: string[];
   /** `null` for the worktree tier; derived from the retained Plan, as the argv is. */
   isolation_detail: IsolationDetail | null;
   /** What set the tier when anything but the Task did, said in the host's words. */

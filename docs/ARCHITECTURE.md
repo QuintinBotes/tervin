@@ -428,8 +428,11 @@ gone, the checkout resolving elsewhere) but never composes another. The preview 
 observed absence. Prompt composition keeps the accepted default's field whitelist, never the
 Task body or implicit file attachments. Role rows currently have no role-file path, which the
 preview says explicitly; choosing a role records metadata without pretending its instructions
-were delivered. The notes path is the documented `.tervin/memory/<project>.md`, not a claim
-that this file exists or has been attached.
+were delivered. The notes path is `.tervin/memory/<project>.md`. Approved notes
+about the project are rendered into the worktree there before the agent starts, the preview lists
+the file among what the launch writes, and the prompt's line says how many notes it holds, or that
+there are none. No note's text is in the prompt. Notes that changed since the preview stop the
+launch, as a base that moved does.
 
 Board launch also requires the adapter's observed termination lifecycle. Profiles without it
 remain visible with the missing Stop, Approve and Reject capability explained, and cannot be
@@ -1992,8 +1995,10 @@ condition nothing had met before. It runs in a separate process over stdio. It d
 every answer is attributed in the Ledger as an external actor, because a process on the far end of a
 pipe cannot prove who it is, only that it runs as this user.
 
-**Every tool is read-only, and that is the design rather than the first slice.** It keeps the whole surface on one
-side of the gate: nothing to classify, nothing to approve, and no route from a client to a shell.
+**Every tool but one is read-only, and the one records a proposal.** That keeps the whole surface on
+one side of the gate: nothing to classify, and no route from a client to a shell. The one is
+`tervin_memory_append` ([below](#a-note-is-a-persons-decision)), which asks a person something and
+can neither wait for the answer nor give it.
 **It is off by default, and by its own switch rather than `ctl`'s**, because turning on a socket
 that can type at a prompt and turning on the handing of history to an agent are two different
 decisions.
@@ -2012,6 +2017,26 @@ with `server/discover`, `resultType` and a cache lifetime on the tool list; anyt
 Codex still handshake. A modern request at another version is refused with both lists. The version
 the last client asked for is kept under `protocol.seen.tervin-mcp`, which is a write the read-only
 surface makes about itself, as the Ledger row is, and never about the machine.
+
+### A note is a person's decision
+
+`tervin-app/src/knowledge.rs` is spec 014's host half. An agent proposes a note about a project
+through `tervin mcp`, a person approves or refuses it in Diagnostics, and the approved ones are
+rendered to `.tervin/memory/<project>.md`, which a launched Task is started with. The rows are
+`tervin-work`'s `memory_notes`.
+
+**What a person approves has to be what an agent reads, and no agent reads it sooner.** So the text
+is refused, rather than cleaned, if it holds a character a window draws as nothing or draws out of
+order; the render quotes every line of it, so no note can end its own quotation or add a heading
+that reads as Tervin's; and `tervin_memory_list` gives another agent a proposal's state and none of
+its words. Who wrote it is what the client called itself, and every place that name is drawn says
+so. The verbs sit behind `knowledge.serve_enabled`, a switch beside the server's own.
+
+The row commits before the file is written, because the two cannot share a transaction: a write
+that fails leaves the note approved and says so, and the next one renders both. A file at that path
+which Tervin did not render is somebody's and is never replaced. Beside it goes a `.gitignore`
+holding `*`, and that is load-bearing: a verdict refuses to merge into a checkout that is not clean,
+so an unignored render would have stopped every Approve in the project.
 
 ## Tervin as an MCP client, of one server
 
@@ -2046,11 +2071,11 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are four
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are five
 moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
 Run yet, #303), a gate refusing, an MCP Ledger tool
-answering (as `external tool "mcp"`, whoever the client was), and a Board launch's completed attempt,
-as described above.
+answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
+as described above, and a notes file written by a person's press.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.

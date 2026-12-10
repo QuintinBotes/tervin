@@ -3181,3 +3181,105 @@ fn a_profile_id_written_twice_is_offered_once_as_the_first_profile_with_it() {
     assert_eq!(offered, [("shared", "fixture")]);
     assert_eq!(prepared.profile.runtime_id, "fixture");
 }
+
+#[test]
+fn a_launch_with_approved_notes_writes_the_render_into_the_worktree_and_the_preview_lists_it() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let key = f.root().display().to_string();
+    let now = tervin_core::now();
+    let none = f.preview(&draft);
+    assert!(none.view.writes.is_empty());
+    let name = f.root().file_name().unwrap().to_string_lossy().into_owned();
+    let path = format!(".tervin/memory/{name}.md");
+    assert!(
+        none.view.prompt.contains(&format!(
+            "Notes file path: {path} (no approved notes yet)\n"
+        )),
+        "{}",
+        none.view.prompt
+    );
+
+    f.board.add_note(&key, "person", "ONE WORKER", now).unwrap();
+    f.board.propose_note(&key, "mcp", "UNREAD", now).unwrap();
+    let launch = |prepared: &tervin_app::work::PreparedLaunch, started: &mut Option<PathBuf>| {
+        attempt_launch(
+            &f.board,
+            &f.ledger,
+            &git_service::GitService::new(),
+            prepared,
+            &fixture_options(),
+            &Default::default(),
+            |config| {
+                // The agent finds the file there already.
+                let text = std::fs::read_to_string(Path::new(&config.cwd).join(&path)).unwrap();
+                assert!(text.contains("> ONE WORKER"), "{text}");
+                assert!(!text.contains("UNREAD"), "{text}");
+                let prompt = config.prompt.unwrap();
+                assert!(prompt.contains(&format!("Notes file path: {path} (1 note)\n")));
+                assert!(!prompt.contains("ONE WORKER"), "{prompt}");
+                *started = Some(PathBuf::from(&config.cwd));
+                Ok(())
+            },
+        )
+        .map(|_| ())
+    };
+    let mut started = None;
+    // What the person was shown is what runs, or nothing is.
+    let stale = launch(&none, &mut started).expect_err("the notes changed");
+    assert_eq!(stale.code, "stale_preview");
+    assert!(started.is_none());
+
+    let preview = f.preview(&draft);
+    assert_eq!(
+        preview.view.writes,
+        [path.clone(), ".tervin/memory/.gitignore".to_string()]
+    );
+    assert!(!preview.view.prompt.contains("ONE WORKER"));
+    launch(&preview, &mut started).unwrap();
+    let cwd = started.expect("the agent was started");
+    assert_eq!(git(&cwd, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_launch_that_cannot_write_the_notes_starts_no_agent() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let name = f.root().file_name().unwrap().to_string_lossy().into_owned();
+    std::fs::create_dir_all(f.root().join(".tervin/memory")).unwrap();
+    std::fs::write(
+        f.root().join(format!(".tervin/memory/{name}.md")),
+        "Mine.\n",
+    )
+    .unwrap();
+    f.git(&["add", "-f", ".tervin"]);
+    f.git(&["commit", "-m", "a notes file of somebody's own"]);
+    let key = f.root().display().to_string();
+    f.board
+        .add_note(&key, "person", "ONE WORKER", tervin_core::now())
+        .unwrap();
+    let preview = f.preview(&f.draft());
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("an agent was started without the notes the preview listed")
+        },
+    )
+    .err()
+    .expect("a refusal");
+    assert!(
+        refused.message.contains("did not render"),
+        "{}",
+        refused.message
+    );
+}

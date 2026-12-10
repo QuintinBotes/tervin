@@ -673,6 +673,12 @@ const LONG_ON_PURPOSE: {
     why: "A consent surface. What is left after its own trim is entirely bounds on what turning it on gives away: read-only, no route from a client to a shell, no command output, no file contents, no environment, and every answer recorded as an external tool rather than as you.",
   },
   {
+    file: "surfaces/settings/agents.tsx",
+    label: "Project knowledge over MCP",
+    category: "safety",
+    why: "A consent surface, the server's own second switch. Every clause bounds what turning it on gives an agent: which server it depends on, that an agent proposes and cannot approve, that no agent reads a note a person has not, what is never sent, and whose name the Ledger puts on it.",
+  },
+  {
     file: "surfaces/settings/terminal.tsx",
     label: "Pane supervisor",
     category: "caveat",

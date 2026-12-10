@@ -9,7 +9,7 @@ const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   preview_id: "preview-1", task_id: "task-a", task_title: "Implement parser", task_key: "TERV-1",
   profiles: [{ id: "claude", name: "Claude", runtime_id: "claude-code", models: [{ value: "model-a", label: "Model A" }, { value: "model-b", label: "Model B" }], efforts: [], models_absent: null, default_model: "model-a", located: { kind: "on_path", value: "/bin/claude" }, note: null, conversational: false, lifecycle_unmet: null }],
   roles: [{ id: "implementer", name: "Implementer", colour: "#888888", glyph: "coder", default_mode: "single_agent" }],
-  profile_id: "claude", model: "model-a", effort: null, role_id: "implementer", isolation: "worktree", branch: "task/parser", base_branch: "main", base_sha: "abc123", base_choices: ["main", "develop"], fetch_note: "Fetched origin.", worktree: "/repo/.worktrees/task-parser", mounts: ["/repo/.worktrees/task-parser"], cost_basis: "Prices are not available until phase 4.",
+  profile_id: "claude", model: "model-a", effort: null, role_id: "implementer", isolation: "worktree", branch: "task/parser", base_branch: "main", base_sha: "abc123", base_choices: ["main", "develop"], fetch_note: "Fetched origin.", worktree: "/repo/.worktrees/task-parser", mounts: ["/repo/.worktrees/task-parser"], writes: [], cost_basis: "Prices are not available until phase 4.",
   isolation_options: [{ value: "worktree", label: "Worktree", unmet: null }, { value: "container", label: "Container", unmet: "Container isolation is phase 4." }, { value: "gvisor", label: "gVisor", unmet: "gVisor isolation is phase 4." }],
   isolation_detail: null,
   isolation_note: null,
@@ -362,6 +362,14 @@ it.each(["comes_after_it","is_still_being_read_again"])("a_failed_launch_keeps_i
   if (when==="comes_after_it") await answer();
   await flush(300);
   expect(screen.getByRole("alert").textContent).toBe("runtime's exact refusal");
+});
+
+it("a_file_the_launch_writes_is_listed_before_it_is_launched",async()=>{
+  vi.spyOn(api,"isolationProbe").mockReturnValue(deferred<never>().promise);
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({ writes: [".tervin/memory/repo.md"] }));
+  render(<LaunchModal taskId="task-a" returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />);
+  await flush();
+  expect(screen.getByText("Writes in the worktree").nextElementSibling?.textContent).toBe(".tervin/memory/repo.md");
 });
 
 it("a_launch_is_answered_though_docker_answered_while_it_was_out",async()=>{

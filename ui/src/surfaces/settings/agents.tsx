@@ -7,7 +7,7 @@
  * Tervin has observed, which is a different claim and is why the two are not one group.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { Badge } from "@/components/ui/badge";
@@ -382,6 +382,7 @@ export function BridgeSection() {
 
       <ExternalControl />
       <McpServer />
+      <KnowledgeServer />
 
       <Group
         label={t("settings.label.adapters")}
@@ -590,6 +591,8 @@ export function BridgeSection() {
  */
 /** Where the MCP server's switch lives. The host reads the same key. */
 export const MCP_SERVER_KEY = "mcp.server_enabled";
+/** The second switch: whether that server answers about a project's notes as well. */
+export const KNOWLEDGE_KEY = "knowledge.serve_enabled";
 
 /**
  * Tervin as an MCP server: the Ledger, handed to an agent that asks.
@@ -604,6 +607,56 @@ export const MCP_SERVER_KEY = "mcp.server_enabled";
  * claims one.
  */
 function McpServer() {
+  return (
+    <HostSwitch
+      settingKey={MCP_SERVER_KEY}
+      label={t("settings.label.mcpServer")}
+      // A consent surface, so it is trimmed by wording and never by fact. Two sentences
+      // went and neither was one: the breakdown of what an agent can ask for, being the
+      // command or the refusal, who asked, how it ended, what was stopping it, which
+      // "what has run on this machine" already covers, and why this is a separate switch
+      // from External control, which is the argument in this component's doc comment for
+      // why there are two rows. Everything left is a bound on what turning it on gives
+      // away, and `settings.mcpserver.dom.test.tsx` reads four of them back.
+      hint={t("settings.mcpServer.hint")}
+      switchLabel={t("settings.label.serveTheLedgerOver")}
+      testId="mcp-server"
+      asking="Asking the host whether the MCP server is on…"
+      how={
+        <>
+          Add <code>tervin mcp</code> as an MCP server in your agent's configuration.
+          Nothing listens until an agent starts it: no socket and no port, only that
+          process's stdin and stdout.
+        </>
+      }
+    />
+  );
+}
+
+/** Whether that server hands out a project's notes: a third decision, so a third switch. */
+function KnowledgeServer() {
+  return (
+    <HostSwitch
+      settingKey={KNOWLEDGE_KEY}
+      label={t("settings.label.knowledge")}
+      hint={t("settings.knowledge.hint")}
+      switchLabel={t("settings.label.serveKnowledge")}
+      testId="mcp-knowledge"
+      asking="Asking the host whether project notes are served…"
+    />
+  );
+}
+
+/** One consent the host reads for every request: off until it answers, and off on a guess. */
+function HostSwitch({ settingKey, label, hint, switchLabel, testId, asking, how }: {
+  settingKey: string;
+  label: string;
+  hint: string;
+  switchLabel: string;
+  testId: string;
+  asking: string;
+  how?: ReactNode;
+}) {
   const [on, setOn] = useState<boolean | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const asked = useRef(false);
@@ -611,15 +664,15 @@ function McpServer() {
     if (asked.current) return;
     asked.current = true;
     api
-      .settingsGet(MCP_SERVER_KEY)
+      .settingsGet(settingKey)
       .then((stored) => setOn(stored === "on"))
       .catch((e) => setProblem(describeError(e)));
-  }, []);
+  }, [settingKey]);
 
   async function set(next: boolean) {
     setOn(next);
     try {
-      await api.settingsSet(MCP_SERVER_KEY, next ? "on" : "off");
+      await api.settingsSet(settingKey, next ? "on" : "off");
     } catch (e) {
       // Put back rather than left showing the new state, the reason Touch ID's switch
       // does: the host reads the stored value on every connection, so a switch that
@@ -630,36 +683,24 @@ function McpServer() {
   }
 
   return (
-    <Group
-      label={t("settings.label.mcpServer")}
-      // A consent surface, so it is trimmed by wording and never by fact. Two sentences
-      // went and neither was one: the breakdown of what an agent can ask for, being the
-      // command or the refusal, who asked, how it ended, what was stopping it, which
-      // "what has run on this machine" already covers, and why this is a separate switch
-      // from External control, which is the argument in this component's doc comment for
-      // why there are two rows. Everything left is a bound on what turning it on gives
-      // away, and `settings.mcpserver.dom.test.tsx` reads four of them back.
-      hint={t("settings.mcpServer.hint")}
-    >
+    <Group label={label} hint={hint}>
       {problem !== null ? (
-        <div className="select-text text-xs text-destructive" data-testid="mcp-server-problem">
+        <div className="select-text text-xs text-destructive" data-testid={`${testId}-problem`}>
           {problem}
         </div>
       ) : on === null ? (
-        <div className={NOTE}>Asking the host whether the MCP server is on…</div>
+        <div className={NOTE}>{asking}</div>
       ) : (
         <div className="flex min-w-0 flex-col gap-1">
           <SwitchRow
             on={on}
             onChange={(next) => void set(next)}
-            label={t("settings.label.serveTheLedgerOver")}
-            testId="mcp-server-toggle"
+            label={switchLabel}
+            testId={`${testId}-toggle`}
           />
-          {on && (
-            <div className={`${NOTE} select-text`} data-testid="mcp-server-how">
-              Add <code>tervin mcp</code> as an MCP server in your agent's configuration.
-              Nothing listens until an agent starts it: no socket and no port, only that
-              process's stdin and stdout.
+          {on && how && (
+            <div className={`${NOTE} select-text`} data-testid={`${testId}-how`}>
+              {how}
             </div>
           )}
         </div>

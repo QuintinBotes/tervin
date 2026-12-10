@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { SettingsSurface } from "./SettingsSurface";
-import { MCP_SERVER_KEY } from "./agents";
+import { KNOWLEDGE_KEY, MCP_SERVER_KEY } from "./agents";
 import { useWorkspace } from "../../lib/store";
 
 /** The Bridge tab, with the host answering `stored` for the MCP key. */
@@ -116,5 +116,21 @@ describe("Serving the Ledger over MCP", () => {
     }
     expect(container.querySelector('[data-testid="mcp-server-toggle"]')).toBeNull();
     expect(container.textContent).toContain("Asking the host whether the MCP server is on");
+  });
+
+  it("the_notes_switch_is_its_own_and_says_what_it_hands_over_and_what_it_cannot_do", async () => {
+    // The server on is not the notes on: a third decision, read under a third key.
+    const container = await bridge("on");
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="mcp-knowledge-toggle"]')).not.toBeNull(),
+    );
+    const toggle = container.querySelector<HTMLElement>(
+      '[data-testid="mcp-knowledge-toggle"] [role="switch"]',
+    )!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(container.textContent).toContain("no agent is shown a note before you have");
+    await act(async () => toggle.click());
+    expect(api.settingsSet).toHaveBeenCalledWith(KNOWLEDGE_KEY, "on");
+    expect(KNOWLEDGE_KEY).not.toBe(MCP_SERVER_KEY);
   });
 });

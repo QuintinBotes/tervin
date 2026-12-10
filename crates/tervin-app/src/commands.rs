@@ -10622,6 +10622,12 @@ pub(crate) const SPEC_SAVE: Saving = Saving {
     what: "a Spec",
 };
 
+/// A project's notes file, or a skill made from a note, written by `crate::knowledge`.
+pub(crate) const KNOWLEDGE_SAVE: Saving = Saving {
+    code: "knowledge_not_written",
+    what: "a note",
+};
+
 /// Make the directory `target` goes in, under the project's `.tervin/`, refusing a link
 /// anywhere between the project and it.
 ///
