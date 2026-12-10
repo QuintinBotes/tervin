@@ -5243,11 +5243,19 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
       const state = useWorkspace.getState();
       state.clearPendingCommand(paneId);
+      const title = state.panes[paneId]?.title ?? paneId;
       state.pushToast({
-        text: t("app.toast.storedCommand", {
-          title: state.panes[paneId]?.title ?? paneId,
-          command: stored,
-        }),
+        text: t("app.toast.storedCommand", { title, command: stored }),
+        // What the person consents to by pressing Type it, so it is drawn as it will be typed.
+        parts: t("app.toast.storedCommand")
+          .split(/\{(title|command)\}/)
+          .map((part) =>
+            part === "title"
+              ? { untrusted: title }
+              : part === "command"
+                ? { untrusted: stored, ltr: true }
+                : part,
+          ),
         tone: "info",
         action: {
           label: t("app.toast.storedCommand.type"),

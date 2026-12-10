@@ -795,32 +795,30 @@ describe("Pane layouts in the real window (spec 051)", () => {
     // Task's tab, and `permission-gate.e2e.ts` holds the Settings route.
     const name = `Layouts ACP ${RUN}`;
     await ipc("agents_add_acp", { displayName: name, binary: python, args: [ACP_AGENT] });
+    // A launch names a model its profile offers, and ACP has no way to ask an agent for a
+    // list, so the only one a profile for an added agent can offer is the one configured in
+    // it. The agent is never told it: it stands for the line a person writes in `agents.toml`.
+    const { profiles, default_profile } = await ipc<{ profiles: { id: string }[]; default_profile: string | null }>(
+      "agents_overview",
+    );
+    const model = "e2e-fixture";
+    await ipc("agents_save_profiles", {
+      profiles: profiles.map((p) => (p.id === profileIdFor(name) ? { ...p, model } : p)),
+      defaultProfile: default_profile,
+    });
     const card = await ipc<{ task: { id: string } }>("task_create", {
       draft: { title: `T034 ${RUN}`, body: "Say hello. Change nothing." },
     });
     console.log(`[e2e] T034 filed ${card.task.id} under ${repo}; launching with ${profileIdFor(name)}`);
-    // The preview first, as the launch dialog takes it: a launch names the preview it was
-    // consented under, and one without is refused ("This launch preview expired or was
-    // already submitted").
+    // The preview first, as the launch dialog takes it, and one draft for both: a launch names
+    // the preview it was consented under, and one without, or that differs from it, is refused.
+    const draft = { taskId: card.task.id, profileId: profileIdFor(name), model };
     const preview = await ipc<{
       preview_id: string;
-      profiles: { id: string; models: { value: string }[]; default_model: string | null }[];
-    }>("launch_preview", { draft: { taskId: card.task.id, profileId: profileIdFor(name) } });
-    // A launch names a model its profile offers (`work.rs`, "Pick a model to launch."), and
-    // on 2026-11-16 the fixture's profile offered none: `"models": []`. Until an ACP agent
-    // added here can name one, no Task can be launched in this harness, and the claims are
-    // the DOM tests' (`board.dom.test.tsx`, `agents.dom.test.tsx`). Skipped with the reason
-    // read from the preview rather than assumed, so a profile that gains a model runs this.
-    const offered = preview.profiles.find((p) => p.id === profileIdFor(name));
-    const model = offered?.default_model ?? offered?.models[0]?.value ?? null;
-    if (model === null) {
-      console.log(
-        `[e2e] T034 not run: a launch needs a model its profile offers, and the ACP fixture's ` +
-          `profile offers none: ${JSON.stringify(offered?.models)}`,
-      );
-      this.skip();
-      return;
-    }
+      profiles: { id: string; models: { value: string }[] }[];
+    }>("launch_preview", { draft });
+    const offered = preview.profiles.find((p) => p.id === profileIdFor(name))?.models.map((m) => m.value);
+    claim(offered?.includes(model) ?? false, `the fixture's profile offers ${JSON.stringify(offered)}, not ${model}`);
     // Stashed as JSON text and parsed here: `ipc` reads its answer back as an object, and the
     // plugin could not serialise the refusal the first launch got, so every poll failed with
     // "WebDriverError: [object Object]" and the refusal itself was never seen (2026-11-16).
@@ -833,7 +831,7 @@ describe("Pane layouts in the real window (spec 051)", () => {
           (error) => (w.__t034 = JSON.stringify({ error: String(error?.message ?? error) })),
         );
       },
-      { taskId: card.task.id, profileId: profileIdFor(name), model, previewId: preview.preview_id },
+      { ...draft, previewId: preview.preview_id },
     );
     let launched = "";
     await browser.waitUntil(

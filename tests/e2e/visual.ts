@@ -1414,10 +1414,25 @@ export async function focusAPane(): Promise<void> {
   const target = await $(".xterm-helper-textarea");
   await target.waitForExist({ timeout: 30_000, timeoutMsg: "the workspace has no pane" });
   if ((await $$(".xterm.focus").length) !== 1) await target.click();
-  await browser.waitUntil(async () => (await $$(".xterm.focus").length) === 1, {
-    timeout: 20_000,
-    timeoutMsg: "no pane took the keyboard after the notice rail was cleared",
-  });
+  try {
+    await browser.waitUntil(async () => (await $$(".xterm.focus").length) === 1, { timeout: 20_000 });
+  } catch (error) {
+    // The wait's own error is kept as the cause: a dead session ends up here too. What is
+    // read beside it tells a window that was not frontmost, where a page is sent no `focus`
+    // event and xterm draws a hollow cursor, from focus held by something else (#417).
+    const seen = await browser.execute(() => {
+      const at = document.activeElement;
+      return {
+        focusedPanes: document.querySelectorAll(".xterm.focus").length,
+        panes: document.querySelectorAll(".xterm").length,
+        focusIsOn: at && `${at.tagName} "${at.getAttribute("data-testid") ?? at.className}"`,
+        inPane: at?.closest("[data-pane]")?.getAttribute("data-pane") ?? null,
+        documentHasFocus: document.hasFocus(),
+        visibility: document.visibilityState,
+      };
+    });
+    throw new Error(`no pane took the keyboard in 20s: ${JSON.stringify(seen)}`, { cause: error });
+  }
 }
 
 /**

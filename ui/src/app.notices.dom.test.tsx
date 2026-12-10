@@ -245,3 +245,23 @@ describe("the toast host's own bound", () => {
     expect(drawn).toEqual(["First.", "Second."]);
   });
 });
+
+describe("a saved command's offer", () => {
+  it("shows_the_whole_command_as_it_will_be_typed", () => {
+    const command = `printf '%s' 'a${" ".repeat(8)}b'\u200b > typed`;
+    useWorkspace.getState().pushToast({
+      tone: "info",
+      text: `The command: ${command}`,
+      parts: ["The command: ", { untrusted: command, ltr: true }],
+    });
+    useWorkspace.getState().pushToast({ tone: "info", text: "Copied." });
+    const { container } = render(<ToastHost />);
+
+    const [offer, other] = container.querySelectorAll<HTMLElement>('[data-slot="toast-text"]');
+    const literal = offer!.querySelector<HTMLElement>("bdi")!;
+    expect(literal.textContent).toBe(command.replace("\u200b", "U+200B"));
+    expect(literal.style.whiteSpace).toBe("break-spaces");
+    expect(offer!.className).not.toContain("whitespace-nowrap");
+    expect(other!.className).toContain("whitespace-nowrap");
+  });
+});
