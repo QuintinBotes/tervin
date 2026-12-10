@@ -813,6 +813,29 @@ directory, resolved through links; a task grant keys on the text, the actor and 
 approving `rm -rf build` never licenses `rm -rf /`, nor `rm -rf build` in another project or from
 another runtime.
 
+### A rule is changed in the window, and is recorded before it decides anything
+
+Spec 006 lets a person add rules from the window, and narrows that to the one direction that cannot
+let anything through: `rules_add` takes a `RuleDraft` (no id, no source; `deny_unknown_fields`
+refuses one that carries either) and refuses every effect but `deny`, because a deny rule decides
+before grants and holds nothing, while an ask rule can seed a standing grant that outlives it and an
+allow rule answers before the classifier. `rules_remove` takes only a rule whose `RuleSource` is
+`user`.
+
+`rules_switch` takes only a built-in rule that asks (`PolicyRule::can_be_switched`). The classifier
+asks about what the built-in rules match, on purpose, so a switch over the rule alone would change
+nothing: each rule names the classifier's `checks` it stands for, and with it off the line is
+classified again without them (`classify_without`). Everything else found still asks, the c1a352a
+floor included, unless each of its reasons was found again by a reading where the check has a name.
+The rating a person is shown stays the whole one.
+
+`RulesEngine::edit_rules` is the order of every change: the `kv` row and its audit row are one
+transaction (`Store::record_settings`), under a mutex of its own, and the set is swapped in only
+once that returned, so no evaluation sees a change without its row and none waits on the write. A
+rule is one row whose key is its id, `rules.user:<id>` or `rules.switch:<id>`; `stored_rules` puts
+back at launch only what Settings could have written, and says what it left out. `settings_set`
+refuses both prefixes, and `rules_remove` and `rules_switch` refuse any window but the main one.
+
 ### Git is read as an allowlist
 
 `rules-engine/src/git.rs` reads a git command against git 2.54.0's own option tables (spec 054),

@@ -148,8 +148,8 @@ describe("the IPC surface", () => {
       // it to say how many files it searched and whether the walk was capped. A count the
       // command could always answer was the difference between "no matches" and "no
       // matches in what was reached", and only the second is true of a bounded walk.
-      "rules_add",
-      "rules_remove",
+      // `rules_add` and `rules_remove` left with spec 006: Settings adds a deny rule and
+      // removes one you added, which is what their bodies now validate and record.
       "threads_list",
     ];
 

@@ -518,13 +518,48 @@ export type Decision =
   | { decision: "require_approval"; request: ApprovalRequest }
   | { decision: "deny"; reason: string; matched_rule?: string };
 
+/** How a rule a person writes matches a line, tagged as `rules_engine::Pattern` serialises. */
+export type DraftPattern =
+  | { match: "exact"; command: string }
+  | { match: "prefix"; prefix: string }
+  | { match: "program"; program: string }
+  | { match: "regex"; pattern: string };
+
+/** A built-in rule may instead be the classifier's own checks, with no pattern to show. */
+export type RulePattern = DraftPattern | { match: "classified" };
+
+/** What a built-in rule is about, one Settings switch each (`rules_engine::RuleCategory`). */
+export type RuleCategory =
+  | "deleting_files"
+  | "git_history"
+  | "installing_packages"
+  | "publishing_packages"
+  | "sudo"
+  | "ssh_keys"
+  | "network";
+
 export interface PolicyRule {
   id: string;
   name: string;
-  pattern: Record<string, unknown>;
+  pattern: RulePattern;
   effect: "allow" | "require_approval" | "deny";
   reason: string;
   enabled: boolean;
+  /** Who may take it away: the person's own, or shipped with Tervin. */
+  source: "user" | "built_in";
+  /** Absent on a person's own rule. */
+  category?: RuleCategory;
+}
+
+/**
+ * What the window sends to add a rule: never an id or a source, which the host assigns and
+ * refuses to be sent. Deny is the only effect this build adds (spec 006).
+ */
+export interface RuleDraft {
+  name: string;
+  pattern: DraftPattern;
+  effect: "deny";
+  reason: string | null;
 }
 
 export interface AuditRecord {
@@ -2339,6 +2374,12 @@ export const codeMapRead = (source: CodeMapSource) => invoke<CodeMap>("code_map_
 // ------------------------------------------------------------------ rules
 
 export const rulesList = () => invoke<PolicyRule[]>("rules_list");
+/** Add a deny rule; refused with the field's reason, and recorded before it is in force. */
+export const rulesAdd = (draft: RuleDraft) => invoke<PolicyRule>("rules_add", { draft });
+/** Remove a rule you added: false when this Tervin does not hold it. */
+export const rulesRemove = (id: string) => invoke<boolean>("rules_remove", { id });
+/** Switch built-in rules that ask off or on, all of them or none. */
+export const rulesSwitch = (ids: string[], on: boolean) => invoke<void>("rules_switch", { ids, on });
 export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
 
 /**

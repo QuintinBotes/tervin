@@ -2540,6 +2540,234 @@ pub fn rules_list(state: State<'_, Arc<AppState>>) -> Vec<rules_engine::PolicyRu
     state.rules.rules()
 }
 
+/// What the window sends to add a rule (spec 006).
+///
+/// Never an id or a source: the host assigns both, and `deny_unknown_fields` refuses a
+/// draft that carries either rather than ignoring it, so a window cannot mark its own
+/// rule built in or reuse another rule's id.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleDraft {
+    pub name: String,
+    pub pattern: rules_engine::Pattern,
+    pub effect: rules_engine::Effect,
+    /// Shown when the rule decides; the engine's "Matched rule “name”." when absent.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Why `rule` is not one the window may put in force, or `None`.
+///
+/// **Deny only.** A deny rule decides before grants and holds nothing, so it can neither
+/// answer for a person nor seed a standing grant. An ask rule can do the second (spec 006,
+/// review round 1: a Workspace approval of a line only the rule held outlives the rule as
+/// a grant), and an allow rule answers before the classifier; neither is added here.
+pub fn rule_refusal(rule: &rules_engine::PolicyRule) -> Option<CommandError> {
+    if rule.name.trim().is_empty() {
+        return Some(CommandError::new("rule_name", "A rule needs a name."));
+    }
+    if rule.pattern.text().trim().is_empty() {
+        return Some(CommandError::new("rule_pattern", "A rule needs a pattern."));
+    }
+    if let rules_engine::Pattern::Program { program } = &rule.pattern {
+        if program.contains(char::is_whitespace) {
+            return Some(CommandError::new(
+                "rule_pattern",
+                "A program is one word, such as rm. To deny a command with its options, choose \
+                 Starts with.",
+            ));
+        }
+    }
+    if let Some(error) = rule.pattern.regex_error() {
+        return Some(CommandError::new(
+            "rule_regex",
+            format!("The pattern is not a regular expression this engine can read: {error}"),
+        ));
+    }
+    if rule.effect != rules_engine::Effect::Deny {
+        return Some(CommandError::new(
+            "deny_only",
+            "Rules added here deny. A rule that asks or allows can change what is let \
+             through without asking, so this build does not add one from the window.",
+        ));
+    }
+    None
+}
+
+/// The rule a draft becomes, or why it does not.
+pub fn rule_from_draft(
+    draft: RuleDraft,
+) -> std::result::Result<rules_engine::PolicyRule, CommandError> {
+    let mut pattern = draft.pattern;
+    if let rules_engine::Pattern::Program { program } = &mut pattern {
+        // What a rule is matched against is the program's name, so `/bin/rm` denies `rm`.
+        *program = program
+            .trim()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+    }
+    let mut rule = rules_engine::PolicyRule::new(draft.name.trim(), pattern, draft.effect);
+    if let Some(reason) = draft.reason.filter(|r| !r.trim().is_empty()) {
+        rule.reason = reason.trim().to_string();
+    }
+    match rule_refusal(&rule) {
+        Some(refusal) => Err(refusal),
+        None => Ok(rule),
+    }
+}
+
+/// One change to a rule as the store takes it: the row it is kept in, and the audit row saying
+/// what the rule matches and does, with the rule itself as JSON.
+fn rule_change(
+    rule: &rules_engine::PolicyRule,
+    key: String,
+    value: Option<String>,
+    phase: &'static str,
+) -> std::result::Result<block_engine::RecordedSetting, CommandError> {
+    Ok(block_engine::RecordedSetting {
+        key,
+        value,
+        action: match rule.pattern.text() {
+            "" => rule.name.clone(),
+            text => text.to_string(),
+        },
+        phase,
+        decision: match rule.effect {
+            rules_engine::Effect::Deny => "deny",
+            _ => "ask",
+        },
+        detail: serde_json::to_string(rule)?,
+    })
+}
+
+/// The body of [`rules_add`]: validated, saved with its audit row, and only then in force
+/// (`RulesEngine::edit_rules`). A failed write refuses the change with the store's error, and
+/// nothing is saved, recorded or in force.
+pub fn add_user_rule(
+    state: &AppState,
+    draft: RuleDraft,
+) -> std::result::Result<rules_engine::PolicyRule, CommandError> {
+    let rule = rule_from_draft(draft)?;
+    state.rules.edit_rules(|set| {
+        state.store.record_settings(&[rule_change(
+            &rule,
+            format!("{}{}", crate::state::USER_RULE_PREFIX, rule.id),
+            Some(serde_json::to_string(&rule)?),
+            "rule_added",
+        )?])?;
+        set.push(rule.clone());
+        Ok::<_, CommandError>(())
+    })?;
+    Ok(rule)
+}
+
+/// The body of [`rules_remove`]: `false` for an id this Tervin does not hold, with nothing
+/// written; refused for a built-in rule; otherwise recorded, and only then out of force.
+pub fn remove_user_rule(state: &AppState, id: &str) -> std::result::Result<bool, CommandError> {
+    let Some(rule) = state.rules.rules().into_iter().find(|r| r.id == id) else {
+        return Ok(false);
+    };
+    if rule.source != rules_engine::RuleSource::User {
+        return Err(CommandError::new(
+            "built_in_rule",
+            "This rule ships with Tervin and cannot be removed.",
+        ));
+    }
+    confirm_loosening(
+        state,
+        &format!("remove the rule “{}”", first_line(&rule.name)),
+    )?;
+    state.rules.edit_rules(|set| {
+        let Some(i) = set.iter().position(|r| r.id == id) else {
+            return Ok(false);
+        };
+        state.store.record_settings(&[rule_change(
+            &set[i],
+            format!("{}{id}", crate::state::USER_RULE_PREFIX),
+            None,
+            "rule_removed",
+        )?])?;
+        set.remove(i);
+        Ok(true)
+    })
+}
+
+/// The body of [`rules_switch`]: every one of `ids` switched, or none. Refused for a rule that
+/// is not a built-in one that asks: what always blocks stays on (spec 006 T028).
+pub fn switch_built_in_rules(
+    state: &AppState,
+    ids: &[String],
+    on: bool,
+) -> std::result::Result<(), CommandError> {
+    let switch = |set: &mut Vec<rules_engine::PolicyRule>| {
+        let mut changes = Vec::new();
+        for id in ids {
+            let Some(rule) = set.iter_mut().find(|r| r.id == *id && r.can_be_switched()) else {
+                return Err(CommandError::new(
+                    "not_switchable",
+                    "Only a built-in rule that asks can be switched off or on. Nothing was changed.",
+                ));
+            };
+            // Written even where it is already so here: another Tervin may have stored otherwise.
+            rule.enabled = on;
+            changes.push(rule_change(
+                rule,
+                format!("{}{id}", crate::state::RULE_SWITCH_PREFIX),
+                Some(if on { "on" } else { "off" }.to_string()),
+                if on {
+                    "rule_switched_on"
+                } else {
+                    "rule_switched_off"
+                },
+            )?);
+        }
+        Ok(changes)
+    };
+    // Put to a copy first, so nobody is asked for a fingerprint over a refusal.
+    switch(&mut state.rules.rules())?;
+    if !on {
+        confirm_loosening(state, "switch off a built-in rule")?;
+    }
+    state.rules.edit_rules(|set| {
+        let changes = switch(set)?;
+        state.store.record_settings(&changes)?;
+        Ok(())
+    })
+}
+
+/// Where a person asked for a fingerprint before a risky approval, ask for one before Tervin's
+/// rules hold less back: switching off the rule would otherwise be the way round the approval.
+fn confirm_loosening(state: &AppState, what: &str) -> std::result::Result<(), CommandError> {
+    use crate::macos::touch_id::{self, Requirement, Verdict};
+
+    let why = match touch_id_requirement(state) {
+        Requirement::Off => return Ok(()),
+        Requirement::Unreadable(why) => why,
+        Requirement::On => match touch_id::sensor().confirm(what) {
+            Verdict::Confirmed => return Ok(()),
+            Verdict::Refused(why) | Verdict::Unavailable(why) => why,
+        },
+    };
+    Err(CommandError::new(
+        "unconfirmed",
+        format!("This was not confirmed, so nothing was changed. {why}"),
+    ))
+}
+
+/// Refuses a change that loosens the rules from anywhere but the main window. What calls a
+/// command is a page Tervin ships, and the quick terminal's has no rules on it.
+fn from_the_main_window(window: &tauri::Window) -> Result<()> {
+    if window.label() == crate::window::MAIN_WINDOW {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "not_the_main_window",
+        "Rules are changed in Settings, in Tervin's main window.",
+    ))
+}
+
 #[tauri::command]
 pub fn rules_pending(state: State<'_, Arc<AppState>>) -> Vec<ApprovalRequest> {
     state.rules.pending_requests()
@@ -3217,7 +3445,7 @@ fn confirm_high_risk(
     request: &ApprovalRequest,
     outcome: &ApprovalOutcome,
 ) -> Option<serde_json::Value> {
-    use crate::macos::touch_id::{self, Gate, Requirement, Verdict};
+    use crate::macos::touch_id::{self, Gate, Verdict};
 
     // `touch_id::gate` never asks for a denial, and reading the setting to find that out
     // could hold one up behind whoever has the database.
@@ -3225,15 +3453,7 @@ fn confirm_high_risk(
         return None;
     }
 
-    let requirement = match state.store.kv_get(touch_id::SETTING_KEY) {
-        Ok(stored) => touch_id::requirement(stored.as_deref()),
-        // Deliberately not folded into "absent means off". A missing row is the user not
-        // having asked for this; a table that will not answer is Tervin not knowing what
-        // it promised, and only one of the two is safe to read as "no gate here".
-        Err(e) => Requirement::Unreadable(e.to_string()),
-    };
-
-    match touch_id::gate(&requirement, request, outcome) {
+    match touch_id::gate(&touch_id_requirement(state), request, outcome) {
         Gate::Proceed => None,
         Gate::Refuse(why) => Some(not_confirmed(UNAVAILABLE, why)),
         Gate::Confirm(reason) => match touch_id::sensor().confirm(&reason) {
@@ -3247,6 +3467,19 @@ fn confirm_high_risk(
                 format!("{why} Nothing has run and the request is still waiting in Tervin."),
             )),
         },
+    }
+}
+
+/// Whether a person asked to be asked for a fingerprint.
+fn touch_id_requirement(state: &AppState) -> crate::macos::touch_id::Requirement {
+    use crate::macos::touch_id::{self, Requirement};
+
+    match state.store.kv_get(touch_id::SETTING_KEY) {
+        Ok(stored) => touch_id::requirement(stored.as_deref()),
+        // Deliberately not folded into "absent means off". A missing row is the user not
+        // having asked for this; a table that will not answer is Tervin not knowing what
+        // it promised, and only one of the two is safe to read as "no gate here".
+        Err(e) => Requirement::Unreadable(e.to_string()),
     }
 }
 
@@ -3436,14 +3669,40 @@ pub fn not_decided(answer: &serde_json::Value) -> Option<&'static str> {
     }
 }
 
+/// Add a deny rule from Settings (spec 006). See [`add_user_rule`].
 #[tauri::command]
-pub fn rules_add(state: State<'_, Arc<AppState>>, rule: rules_engine::PolicyRule) {
-    state.rules.add_rule(rule);
+pub async fn rules_add(
+    state: State<'_, Arc<AppState>>,
+    draft: RuleDraft,
+) -> Result<rules_engine::PolicyRule> {
+    let state = state.inner().clone();
+    blocking(move || add_user_rule(&state, draft)).await
 }
 
+/// Remove a rule the person added (spec 006). See [`remove_user_rule`].
 #[tauri::command]
-pub fn rules_remove(state: State<'_, Arc<AppState>>, id: String) -> bool {
-    state.rules.remove_rule(&id)
+pub async fn rules_remove(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<bool> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || remove_user_rule(&state, &id)).await
+}
+
+/// Switch built-in rules that ask off or on, from Settings (spec 006 T028, T030). See
+/// [`switch_built_in_rules`].
+#[tauri::command]
+pub async fn rules_switch(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    ids: Vec<String>,
+    on: bool,
+) -> Result<()> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || switch_built_in_rules(&state, &ids, on)).await
 }
 
 #[tauri::command]
@@ -8277,6 +8536,8 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         crate::state::WORKSPACE_CONSENT_BYTES_PREFIX,
         "workspace_dir_consent",
     ),
+    (crate::state::USER_RULE_PREFIX, "rules_add"),
+    (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
 ];
 
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
@@ -14752,6 +15013,8 @@ mod tests {
         vec![
             crate::state::consent_key(root),
             format!("{}2f746d70", crate::state::WORKSPACE_CONSENT_BYTES_PREFIX),
+            format!("{}an-id", crate::state::USER_RULE_PREFIX),
+            format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),
             crate::state::CTL_KEY.to_string(),
             crate::state::TRIGGERS_KEY.to_string(),
             crate::state::RETENTION_KEY.to_string(),
