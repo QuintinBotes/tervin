@@ -1545,8 +1545,9 @@ export interface PaneProgramStatusEvent {
   change: ProgramStatusChange;
 }
 
-export const ptyWrite = (paneId: string, data: Uint8Array) =>
-  invoke<void>("pty_write", { paneId, data: Array.from(data) });
+/** `origin` is the dispatch these bytes are, from {@link EvaluationResult.origin}. */
+export const ptyWrite = (paneId: string, data: Uint8Array, origin: number | null = null) =>
+  invoke<void>("pty_write", { paneId, data: Array.from(data), origin });
 
 export const ptyResize = (paneId: string, cols: number, rows: number) =>
   invoke<void>("pty_resize", { paneId, cols, rows });
@@ -2351,6 +2352,8 @@ export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
 export interface EvaluationResult {
   decision: Decision;
   expansion: Expansion | null;
+  /** Names the dispatch an allow recorded, for the write that carries it out. */
+  origin?: number | null;
 }
 
 /**
