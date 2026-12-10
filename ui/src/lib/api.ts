@@ -5896,6 +5896,8 @@ interface IsolationProbe {
   /** What the image printed for the agent's version: the image's text, never a claim. */
   agent_in_image: string | null;
   agent: string | null;
+  /** The Dockerfile digest the image is labelled with: what its builder wrote, never proof. */
+  dockerfile_label: string | null;
   /** Never `supported` from a probe alone: a probe reads configuration. */
   container: CapabilityLevel;
   gvisor: CapabilityLevel;
@@ -5943,6 +5945,11 @@ export interface IsolationStatus {
   defaults: SavedIsolation;
   /** Containers whose cleanup the reaper has not confirmed, as it last found each. */
   unconfirmed: { record: string; said: string }[];
+  /** `.tervin/Dockerfile` as read for this answer; null when there is none. */
+  dockerfile:
+    | { state: "read"; text: string; digest: string }
+    | { state: "unusable"; reason: string }
+    | null;
 }
 
 /** `read` starts no container; `check_image` starts the short ones, and is sent by a press. */

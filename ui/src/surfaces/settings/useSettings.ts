@@ -25,6 +25,7 @@
  */
 
 import * as api from "../../lib/api";
+import { shellQuote } from "../../lib/filedrop";
 import {
   DEFAULT_BINDINGS,
   Keymap,
@@ -711,11 +712,100 @@ export function savedLine(saved: api.IsolationStatus["defaults"]): string {
   return `Saved: ${TIER_WORDS[d.default_tier]}${image}.`;
 }
 
-/** The image row's sub: the honest absence until an image was chosen and pinned. */
-export function imageLine(saved: api.IsolationStatus["defaults"]): string {
-  const d = saved.state === "read" ? saved.defaults : null;
+/** The tier row's sub: what a launch can use now, then what is saved. */
+export function tierLine(status: api.IsolationStatus): string {
+  const saved = savedLine(status.defaults);
+  return status.probe.daemon === null
+    ? `Worktree, the only tier a launch can use until docker answers. ${saved}`
+    : saved;
+}
+
+/**
+ * The image row's sub: the honest absence until an image was chosen and pinned.
+ *
+ * For an image taken from `.tervin/Dockerfile`, whether it carries the consented file's digest
+ * as its label. "Labelled" and never "built from": whoever ran the build wrote the label.
+ */
+export function imageLine(status: api.IsolationStatus): string {
+  const d = status.defaults.state === "read" ? status.defaults.defaults : null;
   if (!d?.image) return "No image set. Tervin ships none.";
-  return `${d.image}, pinned to ${d.image_id ?? "no id"} when it was chosen. Tervin never pulls an image.`;
+  const pinned = `${d.image}, pinned to ${d.image_id ?? "no id"} when it was chosen. Tervin never pulls an image.`;
+  if (d.image_source !== "dockerfile") return pinned;
+  const labelled =
+    status.probe.image?.digest === d.image_id &&
+    d.consented_digest !== null &&
+    status.probe.dockerfile_label === d.consented_digest;
+  return `${pinned} ${labelled ? "Labelled" : "Not labelled"} with the digest of the .tervin/Dockerfile you consented to.`;
+}
+
+/** What a container launch mounts, before any has: the host's own rule, in the next tense. */
+export function mountsLine(saved: api.IsolationStatus["defaults"]): string {
+  if (saved.state === "unusable") {
+    return "Will mount: the worktree, read-write. Saved mounts could not be read.";
+  }
+  const extra = saved.state === "read" ? saved.defaults.extra_mounts : [];
+  return [
+    `Will mount: ${["the worktree, read-write", ...extra.map(mountWords)].join("; ")}.`,
+    "Nothing else is mounted, the repository's git directory included. Network: bridge, egress open.",
+  ].join(" ");
+}
+
+function mountWords(m: api.ProjectIsolation["extra_mounts"][number]): string {
+  const at = m.host === m.guest ? m.host : `${m.host} at ${m.guest}`;
+  return `${at}, ${m.mode === "rw" ? "read-write" : "read-only"}`;
+}
+
+/**
+ * What the newest container launch of this project mounted, from its sealed Ledger row, or
+ * null where `runs` holds none. A launch that failed is no evidence of a mount.
+ */
+export function mountedLine(runs: readonly api.SealedRun[], project: string): string | null {
+  for (const run of runs) {
+    const root = run.repo_root;
+    if (run.outcome === "failed" || !root || !(project === root || project.startsWith(`${root}/`))) {
+      continue;
+    }
+    let row: { kind?: unknown; mounts?: unknown; isolation_detail?: unknown };
+    try {
+      row = JSON.parse(run.intent) as typeof row;
+    } catch {
+      // Every other run's intent is a command line or a prompt.
+      continue;
+    }
+    if (row?.kind !== "task_launch" || !row.isolation_detail || !Array.isArray(row.mounts)) continue;
+    return `The container launch at ${clock(run.started_at)} mounted: ${row.mounts.join("; ")}.`;
+  }
+  return null;
+}
+
+/**
+ * A file's text with every character that would hide or reorder what it says written out, so
+ * what a person consents to is what they read: the file arrived with somebody's clone.
+ */
+export function plainText(text: string): string {
+  return text.replace(
+    /(?![\n\t])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu,
+    (c) => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
+  );
+}
+
+/** The tag an image built from this project's `.tervin/Dockerfile` is given. */
+export function imageTag(project: string): string {
+  const slug = (project.split("/").pop() ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `tervin/${slug || "project"}`;
+}
+
+/**
+ * The line Build image types.
+ *
+ * The whole path rather than `.tervin`: the pane may stand anywhere, and a relative one would
+ * build another project's file under this one's digest.
+ */
+export function buildLine(project: string, digest: string): string {
+  return `docker build --label org.tervin.dockerfile-sha256=${digest} -t ${imageTag(project)} ${shellQuote(`${project}/.tervin`)}`;
 }
 
 /** One observation: what it was of, when it returned, and what it saw. Never "supported". */

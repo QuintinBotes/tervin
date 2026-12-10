@@ -1111,6 +1111,11 @@ what fills the probe a preview reads: Settings and the launch modal send `Read` 
 which runs `docker info` and `image inspect` and starts no container, and only a press sends
 `CheckImage`, whose version read and observations are the short, named, removed containers.
 
+Its answer also carries `.tervin/Dockerfile`, text and digest from one read, so the consent
+Settings records is to what was on screen. Build image types a `docker build` line into a pane and
+presses nothing; the line labels the image with that digest, and the image row says "labelled"
+where the label read back equals the digest consented to, never "built from".
+
 ### A Task's port is a recorded number, and archive keeps it
 
 `tervin-app/src/ports.rs` exists to give each Task's server a different number without
