@@ -84,8 +84,7 @@ and a job queued is a job run.
 ## #441
 
 A row of this path that SQLite refuses is logged as a warning and kept in memory, the newest hundred,
-with SQLite's reason as its `detail`. `audit_recent` returns these in a list of their own beside the
-rows on disk, and Settings' Audit log draws them in one of their own, saying they were not saved.
+with SQLite's reason. `audit_recent` returns these after the rows on disk, each carrying that reason, and Settings' Audit log draws them in one of their own, saying they were not saved.
 **The call still goes ahead**: whether an approval should fail closed is the owner's question and is
 not answered here.
 
@@ -111,7 +110,7 @@ other's denial.
 
 ## Tests
 
-`tests/approval_decision_path.rs`, the real arbiter and resolver over one Tokio worker, with another
+`tests/denial_first.rs`, the real hook gate's socket and the real arbiter and resolver over one Tokio worker, with another
 connection in `BEGIN IMMEDIATE`: a rule's denial, a person's denial and an expired hold each reach the
 agent while the database is held, and their rows land, in order, when it is released; an approval does
 not reach its agent until its row was attempted; a rule's allow likewise; a denial gets through while
