@@ -293,7 +293,7 @@ export function readGhosttyTheme(text: string, name: string): PaletteOrProblem {
   for (const [at, raw] of lines.entries()) {
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) continue;
-    const pair = /^([^=\s]+)\s*=\s*(.*)$/.exec(line);
+    const pair = /^([^=\s]+)\s*(?:=\s*(.*))?$/.exec(line);
     if (!pair) {
       return {
         problem: `Line ${at + 1} of that file is not a key = value line, so it is not a Ghostty theme.`,
@@ -303,8 +303,8 @@ export function readGhosttyTheme(text: string, name: string): PaletteOrProblem {
     if (!GHOSTTY_COLOUR_KEYS.has(key)) {
       return {
         problem:
-          `That file sets ${key}, which is not a colour. Only a Ghostty theme holding ` +
-          `nothing but colours is read, so a whole config is refused rather than half used.`,
+          `That file sets ${key}, which Tervin does not read. Only a Ghostty theme holding nothing ` +
+          `but its colours is read, so a whole config is refused rather than half used.`,
       };
     }
     let slot = key;

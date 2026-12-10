@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { paletteFileText, readGhosttyTheme, readPaletteFile } from "./theme-file";
 import { ANSI_REQUIRED, terminalSurface } from "./themes";
-import { weakestPair } from "./contrast";
+import { contrastRatio, weakestPair } from "./contrast";
 
 /** Anchored to this file for the reason `theme-file.test.ts` anchors its fixture. */
 const DRACULA = readFileSync(
@@ -68,15 +68,19 @@ describe("a Ghostty theme file", () => {
     expect(palette).not.toHaveProperty("background");
 
     // The same floor the editor and the picker print, taken on the dark terminal.
-    const floor = weakestPair(palette, terminalSurface(true));
-    expect(Number.isFinite(floor.ratio)).toBe(true);
-    expect(floor.ratio).toBeGreaterThan(1);
+    const well = terminalSurface(true);
+    expect(weakestPair(palette, well).ratio).toBe(contrastRatio("#6272a4", well.background));
   });
 
   it("says_a_palette_with_a_light_background_was_drawn_for_a_light_page", () => {
     const light = DRACULA.replace("background = #282a36", "background = #fdf6e3");
     expect(light).not.toBe(DRACULA);
     expect(paletteOf(light).drawnFor).toBe("light");
+  });
+
+  it("takes_the_cursor_from_the_cursor_and_not_from_the_foreground", () => {
+    const other = DRACULA.replace("cursor-color = #f8f8f2", "cursor-color = #ff0000");
+    expect(paletteOf(other).cursor).toBe("#ff0000");
   });
 
   it("survives_being_exported_as_a_tervin_palette_file_and_read_back", () => {
@@ -90,6 +94,8 @@ describe("a Ghostty theme file", () => {
 describe("a file that is not purely a Ghostty colour theme", () => {
   it("is_refused_naming_the_first_key_that_is_not_a_colour", () => {
     expect(problemOf(`${DRACULA}\nfont-size = 14\n`)).toContain("font-size");
+    // Ghostty takes a setting with no value as on.
+    expect(problemOf(`${DRACULA}\ncursor-style-blink\n`)).toContain("cursor-style-blink");
   });
 
   it("is_refused_naming_the_palette_slot_it_is_missing", () => {

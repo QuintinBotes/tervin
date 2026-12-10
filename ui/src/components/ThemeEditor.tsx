@@ -129,7 +129,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       );
       return;
     }
-    const refusal = s.saveCustomPalette(palette);
+    // `base.id` and not the draft's, which is trimmed: a saved id can hold a space.
+    const refusal = s.saveCustomPalette(editing ? { ...palette, id: base.id } : palette);
     if (refusal !== null) {
       setMessage(refusal);
       return;
@@ -180,7 +181,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         // is read as a Ghostty theme. That format carries no name, so the file's is used.
         const read: ReturnType<typeof readPaletteFile> = text.trimStart().startsWith("{")
           ? readPaletteFile(text)
-          : readGhosttyTheme(text, picked.replace(/^.*\//, "").replace(/\.[^.]*$/, ""));
+          : readGhosttyTheme(text, picked.replace(/^.*\//, ""));
         if ("problem" in read) {
           setMessage(read.problem);
           return;

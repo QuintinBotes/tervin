@@ -91,6 +91,26 @@ describe("importing while editing a saved palette", () => {
     expect(stored("dracula")).toEqual(dracula);
   });
 
+  it("keeps_a_name_and_a_note_typed_before_the_import", async () => {
+    const view = render(<PaletteEditor base={midnight} editing onClose={() => {}} />);
+    fireEvent.change(view.getByTestId("theme-name"), { target: { value: "Night Shift" } });
+    fireEvent.change(view.getByTestId("theme-note"), { target: { value: "For late." } });
+    await importDracula(view);
+
+    fireEvent.click(view.getByTestId("theme-save"));
+    expect(stored("midnight")).toMatchObject({ name: "Night Shift", note: "For late." });
+  });
+
+  it("saves_a_palette_whose_id_holds_a_space_over_no_other", async () => {
+    const spaced = { ...midnight, id: " midnight " };
+    useWorkspace.setState({ customPalettes: [spaced, midnight] });
+    const view = render(<PaletteEditor base={spaced} editing onClose={() => {}} />);
+    await importDracula(view);
+
+    fireEvent.click(view.getByTestId("theme-save"));
+    expect(stored("midnight")).toEqual(midnight);
+  });
+
   it("deletes_the_palette_the_button_names_after_an_import", async () => {
     const view = render(<PaletteEditor base={midnight} editing onClose={() => {}} />);
     await importDracula(view);
@@ -117,5 +137,14 @@ describe("importing into a new palette", () => {
     expect(stored("dracula")).toEqual(dracula);
     expect(useWorkspace.getState().customPalettes).toHaveLength(2);
     expect(useWorkspace.getState().appearance.themeId).not.toBe("dracula");
+  });
+
+  it("suggests_one_id_for_each_of_two_files_that_differ_after_a_dot", async () => {
+    chooseFile.mockResolvedValue("/Users/dev/Downloads/Dracula.v2");
+    const view = render(
+      <PaletteEditor base={findPalette("tervin-dark")} editing={false} onClose={() => {}} />,
+    );
+    await importDracula(view);
+    expect((view.getByTestId("theme-id") as HTMLInputElement).value).toBe("dracula-v2");
   });
 });
