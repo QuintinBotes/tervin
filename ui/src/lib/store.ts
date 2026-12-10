@@ -6876,7 +6876,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // ------------------------------------------------------------- appearance
 
   setAppearance: (patch) => {
-    const appearance = { ...get().appearance, ...patch };
+    const before = get().appearance;
+    const appearance = { ...before, ...patch };
     set({ appearance });
     // Emptied here rather than in the control that switched it off, so every route to
     // that decision — Settings today, a restored record or a future control tomorrow —
@@ -6885,11 +6886,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // was already there until quit would be a control that does not do what it says.
     if (patch.pasteHistory === false) clearPasteHistory();
     // Persisted best-effort: a settings write must never block the UI, and a
-    // failure to save a font size is not worth an error dialog.
+    // failure to save a font size is not worth an error dialog. Reopen last session is:
+    // the next launch deletes saved output on the strength of it (#483).
     // In the order chosen: two answers to one switch, saved the other way round, are the
     // wrong one at the next launch (#437).
     const json = JSON.stringify(appearance);
-    const save = () => api.settingsSet(APPEARANCE_KEY, json).catch(() => {});
+    const save = () =>
+      api.settingsSet(APPEARANCE_KEY, json).catch((e) => {
+        if (appearance.restoreSession === before.restoreSession) return;
+        get().pushNotice(t("settings.notice.reopenNotStored", { reason: describeError(e) }));
+      });
     const write = appearanceWrite ? appearanceWrite.then(save) : save();
     appearanceWrite = write;
     void write.then(() => {

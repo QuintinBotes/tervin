@@ -333,6 +333,19 @@ describe("Reconnect on a remote pane that was handed back", () => {
     expect(spawns[0]).toMatchObject({ program: "ssh", args: ["-t", "prod"] });
   });
 
+  it("offers_no_new_session_where_the_saved_program_is_on_this_machine", async () => {
+    // #485: the snapshot is a file, and `/bin/zsh` in it is a shell here whatever it says.
+    handedBack({ program: "/bin/zsh", args: ["-l"] });
+    const { container, getByRole, queryByRole } = await openPane();
+    act(() => useWorkspace.getState().markPaneSupervisorLost(PANE, "It went away."));
+
+    expect(container.textContent).toContain("no longer has the command that reached");
+    expect(getByRole("button", { name: "Reattach" })).toBeTruthy();
+    expect(queryByRole("button", { name: "New session" })).toBeNull();
+    expect(reconnectPane(PANE)).toBe(false);
+    expect(spawns).toEqual([]);
+  });
+
   it("starts_a_local_shell_as_before_in_a_pane_that_reached_no_host", async () => {
     // A press may run only what the strip says, and a local pane's says "a fresh shell".
     handedBack({ remote: false, heldCommand: { program: "claude", args: ["go"] } });

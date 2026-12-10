@@ -1184,13 +1184,17 @@ impl AppState {
         //
         // Blocks are deliberately exempt: a command and its output are small and stay
         // useful for years, while a transcript is large and stops being useful quickly.
+        let mut notices = Vec::new();
+        // A window that cannot be read may be "for ever", so nothing is deleted on a guess (#482).
         let retention = store
             .kv_get(RETENTION_KEY)
-            .ok()
-            .flatten()
-            .and_then(|v| v.parse::<u32>().ok())
-            .unwrap_or(DEFAULT_RETENTION_DAYS);
-        let mut notices = Vec::new();
+            .and_then(stored_retention)
+            .unwrap_or_else(|e| {
+                notices.push(format!(
+                    "Could not read how long to keep history: {e}. Nothing was deleted."
+                ));
+                0
+            });
         // The registry exists before the state that owns it, because the first task
         // Tervin performs is the prune immediately below.
         let tasks = crate::tasks::Tasks::new();

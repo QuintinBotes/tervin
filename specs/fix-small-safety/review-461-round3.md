@@ -1,0 +1,9 @@
+**P3 · INTRODUCED — The plan says a missed exact allow goes straight to the classifier.** The evaluator first checks the remaining allow rules. With exact allows for `echo pwd` and `echo\npwd` in that order (`\n` denotes a literal newline), the two-line action previously matched the first rule. It now matches the second. The classifier runs only if no allow rule covers the action. [Plan](/Users/quintinbotes/projects/tervin-fix-small-safety/specs/fix-small-safety/plan.md:60) · [Rule evaluation](/Users/quintinbotes/projects/tervin-fix-small-safety/crates/rules-engine/src/policy.rs:658)
+
+1. **No new allows for the same policy, grants, and context.** The old match remains a prerequisite, and byte equality adds a restriction. Deny and ask still use the same matcher and take precedence over grants and allow rules. [Exact comparison](/Users/quintinbotes/projects/tervin-fix-small-safety/crates/rules-engine/src/policy.rs:149) · [Decision order](/Users/quintinbotes/projects/tervin-fix-small-safety/crates/rules-engine/src/policy.rs:626)
+2. **The change satisfies #461.** Exact allow `echo pwd` misses `echo\npwd`, and exact allow `rm "a b"` misses `rm "a  b"`. The new regression test checks which rule supplied the allow, so an independent classifier allow cannot mask either failure. [Regression test](/Users/quintinbotes/projects/tervin-fix-small-safety/crates/rules-engine/src/policy.rs:1709)
+3. **The plan correctly describes which matches disappear.** An exact allow loses precisely the rule/action pairs that were byte-different but equal after whitespace normalization. That includes leading and trailing whitespace, repeated separators, and spacing inside quotes. [Normalizer](/Users/quintinbotes/projects/tervin-fix-small-safety/crates/rules-engine/src/policy.rs:958) · [Plan](/Users/quintinbotes/projects/tervin-fix-small-safety/specs/fix-small-safety/plan.md:65)
+
+Static review only. No P1 or P2 findings.
+
+GO
