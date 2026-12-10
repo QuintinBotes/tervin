@@ -1361,6 +1361,35 @@ async fn a_fifo_is_neither_read_nor_written() {
 }
 
 #[tokio::test]
+async fn a_file_request_for_another_session_is_refused() {
+    // #465: the id was not read, and this session's project answered for another's.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let requests = json!([
+        [1, READ, { "path": notes, "sessionId": "fake-session-2" }],
+        [2, WRITE, { "path": notes, "sessionId": "fake-session-2", "content": "replaced" }],
+        [3, READ, { "path": notes, "sessionId": 7 }],
+        [4, READ, { "path": notes, "sessionId": "fake-session-1" }],
+        [5, READ, { "path": notes }],
+    ]);
+    let (arbiter, asked) = recording_arbiter();
+    let Some((replies, session)) = answers(&fixture, requests, arbiter).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "kept\n");
+    assert!(asked.lock().unwrap().is_empty(), "nobody is asked about it");
+    assert_eq!(replies.len(), 5);
+    for reply in &replies[..3] {
+        assert_eq!(reply["error"]["code"], json!(-32602), "{reply}");
+    }
+    for reply in &replies[3..] {
+        assert_eq!(reply["result"]["content"], json!("kept\n"), "{reply}");
+    }
+}
+
+#[tokio::test]
 async fn a_read_of_lines_it_cannot_count_is_refused() {
     // #465: `"1"` was no limit at all, and the whole file came back.
     let fixture = Fixture::new();

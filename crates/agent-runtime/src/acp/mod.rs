@@ -1766,6 +1766,16 @@ async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value)
         {
             conn.respond_error(id, ERR_REFUSED, CONTAINED_FILES).await
         }
+        client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE
+            if names_another_session(&conn.shared, &params) =>
+        {
+            conn.respond_error(
+                id,
+                ERR_INVALID_PARAMS,
+                "That is not this session's id, so no file was read or written.",
+            )
+            .await
+        }
         client_method::FS_READ_TEXT_FILE => handle_read(conn, id, params).await,
         client_method::FS_WRITE_TEXT_FILE => handle_write(conn, id, params).await,
         client_method::TERMINAL_CREATE => handle_terminal_create(conn, id, params).await,
@@ -1778,6 +1788,17 @@ async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value)
             conn.respond_error(id, -32601, format!("Tervin does not implement `{other}`."))
                 .await;
         }
+    }
+}
+
+/// Whether a request says it is for a session that is not this one, whose project is not the one
+/// it would be answered from (#465). One that names none, or comes before the agent has said what
+/// this session is called, does not.
+fn names_another_session(shared: &Shared, params: &Value) -> bool {
+    let session = shared.session_id.lock();
+    match (params.get("sessionId"), session.as_deref()) {
+        (None | Some(Value::Null), _) | (_, None) => false,
+        (Some(named), Some(session)) => named.as_str() != Some(session),
     }
 }
 
