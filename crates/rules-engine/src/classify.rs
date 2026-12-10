@@ -979,6 +979,17 @@ fn words_of(text: &str, shell_argv: bool, bash: bool) -> Cow<'_, str> {
             k += 1;
             continue;
         }
+        // `NAME+=x` assigns as `NAME=x` does, and only that is read as no program (#462).
+        if bash && c == '+' && char_at(k + 1) == Some('=') {
+            let name = chars[..k]
+                .iter()
+                .rposition(|&(_, c)| !(c.is_ascii_alphanumeric() || c == '_'))
+                .map_or(0, |p| p + 1);
+            if name < k && (name == 0 || ends_a_word(chars[name - 1].1)) {
+                out.push_str(&text[copied..byte(k)]);
+                copied = byte(k + 1);
+            }
+        }
         in_backticks ^= c == '`';
         let starts_a_word = k == 0 || (ends_a_word(chars[k - 1].1) && escaped_at != Some(k - 1));
         if bash && c == '#' && starts_a_word {
@@ -1167,6 +1178,8 @@ fn wrapper(program: &str, bash: bool) -> Option<Wrapper> {
         // command runs, with globbing, spelling correction or argv[0] changed.
         "nohup" | "builtin" | "chronic" | "noglob" | "nocorrect" | "-" => (&[], &[], 0),
         "command" => (&[], &["-p"], 0),
+        // zsh's loop, after how many times.
+        "repeat" if bash => (&[], &[], 1),
         // `-P` is macOS's search path; `-a` is GNU's argv[0].
         "env" => (
             &["-u", "--unset", "-C", "--chdir", "-P", "-a", "--argv0"],
@@ -1704,10 +1717,11 @@ fn expand_one(
                 .any(|a| a == "-v" || a == "-V") => {}
         "xargs" => {
             let children = commands(out);
-            let runs_code = children.iter().filter_map(|c| c.first()).any(|p| {
-                let p = program_name(p);
-                SHELLS.contains(&p.as_str()) || INTERPRETERS.contains(&p.as_str()) || p == "eval"
-            });
+            let code = |p: &str| SHELLS.contains(&p) || INTERPRETERS.contains(&p) || p == "eval";
+            let runs_code = children
+                .iter()
+                .filter_map(|c| c.first())
+                .any(|p| code(&program_name(p)));
             if runs_code {
                 unread(
                     out,
@@ -1718,7 +1732,17 @@ fn expand_one(
             for child in children {
                 from_input(Some(child), out, budget);
             }
-            if verdict.bash && input_decides(&out.segments[before..], placeholder(&args).as_deref())
+            let ran = &out.segments[before..];
+            // Behind a wrapper the program is code (`xargs env sh -c …`) or is not there at
+            // all (`xargs env`), in which case the input names it (#462).
+            let names_the_program = ran.last().is_some_and(|last| {
+                wrapper(&last.name, true).is_some()
+                    && !(last.name == "command" && last.has_flag(&["-v", "-V"]))
+            });
+            if verdict.bash
+                && (names_the_program
+                    || ran.iter().any(|seg| code(&seg.name))
+                    || input_decides(ran, placeholder(&args).as_deref()))
             {
                 unread(
                     out,
@@ -1731,11 +1755,18 @@ fn expand_one(
             let mut i = 0;
             while i < args.len() {
                 if matches!(args[i].as_str(), "-exec" | "-execdir" | "-ok" | "-okdir") {
-                    let end = args[i + 1..]
+                    // A `+` ends the command only after `{}`, and `find` fills `{}` in inside
+                    // a word too (#462).
+                    let end = (i + 1..args.len())
+                        .find(|&k| match args[k].as_str() {
+                            ";" | r"\;" => true,
+                            "+" => !verdict.bash || args[k - 1] == "{}",
+                            _ => false,
+                        })
+                        .unwrap_or(args.len());
+                    let appended = args[i + 1..end]
                         .iter()
-                        .position(|a| a == ";" || a == "+" || a == r"\;")
-                        .map_or(args.len(), |p| i + 1 + p);
-                    let appended = args[i + 1..end].iter().any(|a| a == "{}")
+                        .any(|a| a == "{}" || (verdict.bash && a.contains("{}")))
                         || args.get(end).is_some_and(|t| t == "+");
                     let argv = Some(args[i + 1..end].to_vec());
                     if appended {
@@ -1779,7 +1810,8 @@ fn expand_one(
             "Runs `eval` on words Tervin could not parse.".to_string(),
         ),
         "eval" => {
-            expand_text(&args.join(" "), depth + 1, budget, out, verdict);
+            let own = usize::from(verdict.bash && args.first().is_some_and(|a| a == "--"));
+            expand_text(&args[own..].join(" "), depth + 1, budget, out, verdict);
         }
         "source" | "." => unread(
             out,
@@ -5073,6 +5105,45 @@ mod tests {
     }
 
     #[test]
+    fn a_command_the_classifier_missed_the_program_of_is_read() {
+        // #462, each line of it.
+        for line in [
+            "LABEL+=x rm -rf ~",
+            "A=1 LABEL+=x rm -rf ~",
+            "true; LABEL+=x rm -rf ~",
+            "eval -- 'rm -rf ~'",
+            "ls | xargs -J % rm -rf ~ %",
+            "ls | xargs -R 1 rm -rf ~",
+            "ls | xargs -S 255 rm -rf ~",
+            "zsh -c 'repeat 1 rm -rf ~'",
+            "repeat 2 rm -rf ~",
+            "find . -exec env + {} \\; -exec rm -rf ~ \\;",
+        ] {
+            as_risky_as(line, "rm -rf ~");
+        }
+        for line in [
+            "printf 'ls\\n' | xargs env",
+            "printf 'ls\\n' | xargs nohup nice -n 5",
+            "ls | xargs env sh -c 'ls'",
+            "xargs -I --help env sh -c 'codex --help'",
+            "find . -exec sh + x \\;",
+            "find . -exec codex --version{} \\;",
+        ] {
+            at_least_high(line);
+        }
+        for line in [
+            "find . -exec ls + {} \\;",
+            "find . -exec cp {} {}.bak \\;",
+            "ls | xargs command -v",
+            "ls | xargs env A=1 ls",
+            "eval -- ls",
+            "echo a+=b",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn bash_s_reading_takes_out_comments_and_here_documents_and_no_word() {
         for (line, words) in [
             ("ls # it's\nls", "ls \nls"),
@@ -5086,6 +5157,7 @@ mod tests {
             ("cat 3<<'A B' x\nit's\nA B\nls # x", "cat   x\nls "),
             ("cat <<<\"it's\" x", "cat   x"),
             ("ls -l", "ls -l"),
+            ("A+=x b+c+=d; e+=f 'g'+=h", "A=x b+c+=d; e=f 'g'+=h"),
             ("a <$(b c) >`d e` > >(f (g) h) i", "a       i"),
             ("cat <(ls) x", "cat <(ls) x"),
         ] {
