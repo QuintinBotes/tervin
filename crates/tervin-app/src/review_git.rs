@@ -184,6 +184,46 @@ pub struct OverlapReport {
     pub unread: Vec<Unread>,
 }
 
+/// One checkout with something to settle.
+#[derive(Debug, Serialize)]
+pub struct ConflictRow {
+    pub checkout: Checkout,
+    pub conflicts: git_service::Conflicts,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ConflictReport {
+    pub checkouts: Vec<ConflictRow>,
+    pub unread: Vec<Unread>,
+}
+
+/// What is unmerged in every checkout, and every merge or rebase left partway.
+pub fn conflicts(
+    git: &GitService,
+    board: &Board,
+    project_root: &Path,
+    seen: &Seen,
+) -> Result<ConflictReport> {
+    let mut report = ConflictReport {
+        checkouts: Vec::new(),
+        unread: Vec::new(),
+    };
+    for checkout in checkouts(git, board, project_root, seen)? {
+        match git.conflicts(&checkout.path) {
+            Ok(found) if found.files.is_empty() && found.operation.is_none() => {}
+            Ok(conflicts) => report.checkouts.push(ConflictRow {
+                checkout,
+                conflicts,
+            }),
+            Err(e) => report.unread.push(Unread {
+                why: e.to_string(),
+                checkout,
+            }),
+        }
+    }
+    Ok(report)
+}
+
 /// Which paths are changed in more than one checkout, per git rather than per recorded
 /// event, so an agent's edit through a shell command counts.
 ///

@@ -37,10 +37,12 @@
     )
 )]
 
+pub mod conflict;
 pub mod diff;
 pub mod identity;
 pub mod model;
 
+pub use conflict::{Choice, ConflictBlock, ConflictedFile, Conflicts, Operation, Resolution};
 pub use diff::parse_unified_diff;
 pub use identity::Identity;
 pub use model::{
@@ -95,6 +97,9 @@ pub enum GitError {
         "this repository is a partial clone and git needed an object it does not hold. Tervin does not fetch from the remote on its own behalf; fetch it in a terminal, or run git there. git said: {stderr}"
     )]
     NotFetched { stderr: String },
+    /// Tervin's own refusal, before or instead of running git.
+    #[error("{0}")]
+    Refused(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -200,6 +205,12 @@ pub(crate) fn git(cwd: &Path) -> Command {
     command
 }
 
+/// Objects as their ids name them. No graft is read from a path that cannot hold one.
+const AS_STORED: [(&str, &str); 2] = [
+    ("GIT_NO_REPLACE_OBJECTS", "1"),
+    ("GIT_GRAFT_FILE", "/dev/null/none"),
+];
+
 /// The start of every diff Review reads. No external diff or textconv, whose output cannot
 /// be applied back as a hunk. Prefixes named, because `diff.noprefix` drops `a/` and `b/`
 /// while `git apply` strips one component regardless, which applied a hunk of `docs/a.txt`
@@ -231,8 +242,16 @@ const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|hook\..+\.comm
 
 /// The commands here that read or write a file's content, where a filter runs, or write
 /// the index or a ref, where a hook runs. Only these pay for reading [`PROGRAM_KEYS`].
-const RUNS_PROGRAMS: [&str; 7] = [
-    "status", "diff", "add", "apply", "restore", "worktree", "branch",
+const RUNS_PROGRAMS: [&str; 9] = [
+    "status",
+    "diff",
+    "add",
+    "apply",
+    "restore",
+    "worktree",
+    "branch",
+    "checkout",
+    "hash-object",
 ];
 
 /// A `git` started on Tervin's own behalf, and the filter drivers it emptied.
@@ -460,11 +479,60 @@ impl GitService {
     /// [`Self::run`]'s output as git wrote it, reading the configuration of every
     /// directory in `config_from` for the programs [`contained`] turns off.
     fn run_bytes(&self, cwd: &Path, args: &[&str], config_from: &[&Path]) -> Result<Vec<u8>> {
+        self.answer(cwd, args, contained(cwd, args, config_from), None)
+    }
+
+    /// [`Self::run_exact`] with `input` on its stdin.
+    fn run_input(&self, cwd: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>> {
+        self.run_stored(cwd, args, Some(input))
+    }
+
+    /// [`Self::run_bytes`] for a command that names a path, which is that file and never
+    /// pathspec magic (a file called `:(top)` is one file), reading objects as they are
+    /// stored: a replacement ref or a graft cannot make an id name something else.
+    fn run_exact(&self, cwd: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        self.run_stored(cwd, args, None)
+    }
+
+    fn run_stored(&self, cwd: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
+        let mut contained = contained(cwd, args, &[cwd]);
+        contained.command.envs(AS_STORED);
+        contained.command.env("GIT_LITERAL_PATHSPECS", "1");
+        self.answer(cwd, args, contained, input)
+    }
+
+    /// A contained command's stdout, or why it failed.
+    fn answer(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        contained: Contained,
+        input: Option<&[u8]>,
+    ) -> Result<Vec<u8>> {
+        use std::io::Write as _;
+        use std::process::Stdio;
+
         let Contained {
             mut command,
             emptied,
-        } = contained(cwd, args, config_from);
-        let output = command.output().map_err(|e| spawn_failed(cwd, e))?;
+        } = contained;
+        let mut child = command
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| spawn_failed(cwd, e))?;
+        // git that stops before it has read its input closes the pipe, and its own words
+        // say why; taking the handle drops it, which is the end of the input.
+        let sent = match (input, child.stdin.take()) {
+            (Some(input), Some(mut stdin)) => stdin.write_all(input),
+            _ => Ok(()),
+        };
+        let output = child.wait_with_output()?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -480,7 +548,7 @@ impl GitService {
                 stdout: String::new(),
             });
         }
-
+        sent?;
         Ok(output.stdout)
     }
 
@@ -490,7 +558,12 @@ impl GitService {
     /// repository's hooks, filters and signing stay in force: these are the squash and
     /// the launch the person approved, and `merge_squash` promises its hooks.
     fn run_write(&self, cwd: &Path, args: &[&str]) -> Result<Output> {
+        self.run_write_env(cwd, args, &[])
+    }
+
+    fn run_write_env(&self, cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Output> {
         git(cwd)
+            .envs(env.iter().copied())
             .args(args)
             .output()
             .map_err(|e| spawn_failed(cwd, e))
@@ -608,23 +681,28 @@ impl GitService {
     /// Surfaced because a commit means something different mid-rebase, and a user
     /// must not be told "3 changed files" without that context.
     fn detect_operation(&self, root: &Path) -> Option<String> {
+        self.operation(root).map(|(_, label)| label.to_string())
+    }
+
+    /// The operation in progress, as git's own command and the words for it.
+    fn operation(&self, root: &Path) -> Option<(&'static str, &'static str)> {
         let git_dir = self
             .run(root, &["rev-parse", "--absolute-git-dir"])
             .ok()
             .map(|s| PathBuf::from(s.trim()))?;
 
-        let checks: [(&str, &str); 6] = [
-            ("rebase-merge", "Rebase in progress"),
-            ("rebase-apply", "Rebase in progress"),
-            ("MERGE_HEAD", "Merge in progress"),
-            ("CHERRY_PICK_HEAD", "Cherry-pick in progress"),
-            ("REVERT_HEAD", "Revert in progress"),
-            ("BISECT_LOG", "Bisect in progress"),
+        const CHECKS: [(&str, &str, &str); 6] = [
+            ("rebase-merge", "rebase", "Rebase in progress"),
+            ("rebase-apply", "rebase", "Rebase in progress"),
+            ("MERGE_HEAD", "merge", "Merge in progress"),
+            ("CHERRY_PICK_HEAD", "cherry-pick", "Cherry-pick in progress"),
+            ("REVERT_HEAD", "revert", "Revert in progress"),
+            ("BISECT_LOG", "bisect", "Bisect in progress"),
         ];
-        checks
+        CHECKS
             .iter()
-            .find(|(marker, _)| git_dir.join(marker).exists())
-            .map(|(_, label)| label.to_string())
+            .find(|(marker, _, _)| git_dir.join(marker).exists())
+            .map(|(_, command, label)| (*command, *label))
     }
 
     /// Diff for the requested change set.
@@ -789,6 +867,19 @@ impl GitService {
             && top == checkout.canonicalize().ok()
             && common(checkout).is_some()
             && common(checkout) == common(root)
+    }
+
+    /// Refused before a write Tervin makes in a partial clone, which could fetch a missing
+    /// object from the remote: a press in Review is nobody asking to reach the network.
+    fn refuse_partial_clone(&self, root: &Path) -> Result<()> {
+        const KEYS: &str =
+            r"^(extensions\.partialclone|remote\..+\.(promisor|partialclonefilter))$";
+        match self.run(root, &["config", "--get-regexp", KEYS]) {
+            Ok(_) => Err(GitError::Refused(
+                "This repository is a partial clone, and this could fetch from its remote. Run it with git in a pane.".into(),
+            )),
+            Err(_) => Ok(()),
+        }
     }
 
     /// The full upstream ref, so a tag or local branch with the same short name
@@ -1163,9 +1254,6 @@ impl GitService {
         reverse: bool,
         cached: bool,
     ) -> Result<()> {
-        use std::io::Write as _;
-        use std::process::Stdio;
-
         // `nowarn` over whatever `apply.whitespace` says: `fix` would stage bytes other than
         // the ones Review drew.
         let mut args: Vec<&str> = vec!["apply", "--whitespace=nowarn"];
@@ -1175,39 +1263,7 @@ impl GitService {
         if cached {
             args.push("--cached");
         }
-
-        let Contained {
-            mut command,
-            emptied,
-        } = contained(root, &args, &[root]);
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| spawn_failed(root, e))?;
-
-        // `.stdin(Stdio::piped())` is set on the builder above, and `spawn` fills
-        // `child.stdin` in exactly that case. Nothing has taken it since: `child` is
-        // the previous statement's local and has not left this function.
-        #[allow(
-            clippy::expect_used,
-            reason = "`.stdin(Stdio::piped())` is on this builder"
-        )]
-        let stdin = child.stdin.as_mut().expect("stdin was piped");
-        stdin.write_all(patch)?;
-
-        let output = child.wait_with_output()?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return Err(contained_refusal(&emptied, &stderr).unwrap_or_else(|| {
-                GitError::CommandFailed {
-                    args: args.iter().map(|s| s.to_string()).collect(),
-                    stderr,
-                    stdout: String::new(),
-                }
-            }));
-        }
+        self.run_input(root, &args, patch)?;
         Ok(())
     }
 
@@ -1346,12 +1402,12 @@ mod tests {
 
     /// A throwaway repository with a deterministic identity, so tests never
     /// depend on the developer's own git configuration.
-    struct TempRepo {
+    pub(crate) struct TempRepo {
         dir: tempfile::TempDir,
     }
 
     impl TempRepo {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let repo = Self {
                 dir: tempfile::tempdir().unwrap(),
             };
@@ -1366,11 +1422,11 @@ mod tests {
             repo
         }
 
-        fn path(&self) -> &Path {
+        pub(crate) fn path(&self) -> &Path {
             self.dir.path()
         }
 
-        fn write(&self, name: &str, content: &str) {
+        pub(crate) fn write(&self, name: &str, content: &str) {
             let p = self.path().join(name);
             if let Some(parent) = p.parent() {
                 std::fs::create_dir_all(parent).unwrap();
@@ -1378,7 +1434,7 @@ mod tests {
             std::fs::write(p, content).unwrap();
         }
 
-        fn git(&self, args: &[&str]) {
+        pub(crate) fn git(&self, args: &[&str]) {
             let out = self.git_output(args);
             assert!(
                 out.status.success(),
@@ -1397,14 +1453,14 @@ mod tests {
                 .unwrap()
         }
 
-        fn read_git(&self, args: &[&str]) -> String {
+        pub(crate) fn read_git(&self, args: &[&str]) -> String {
             let out = self.git_output(args);
             assert!(out.status.success(), "git {args:?}: {out:?}");
             String::from_utf8(out.stdout).unwrap().trim().to_string()
         }
 
         /// Run a command that is expected to fail, such as a conflicting merge.
-        fn git_allow_failure(&self, args: &[&str]) {
+        pub(crate) fn git_allow_failure(&self, args: &[&str]) {
             let _ = Command::new("git")
                 .current_dir(self.path())
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -1414,19 +1470,19 @@ mod tests {
                 .unwrap();
         }
 
-        fn commit_file(&self, name: &str, content: &str, message: &str) {
+        pub(crate) fn commit_file(&self, name: &str, content: &str, message: &str) {
             self.write(name, content);
             self.git(&["add", "."]);
             self.git(&["commit", "-m", message]);
         }
     }
 
-    fn svc() -> GitService {
+    pub(crate) fn svc() -> GitService {
         GitService::new()
     }
 
     /// A contributor without git installed should not see a red suite.
-    fn have_git() -> bool {
+    pub(crate) fn have_git() -> bool {
         svc().is_available()
     }
 
@@ -1768,7 +1824,7 @@ mod tests {
         tempfile::tempdir().unwrap()
     }
 
-    fn git_in(dir: &Path, args: &[&str]) {
+    pub(crate) fn git_in(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
             .current_dir(dir)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -2423,7 +2479,7 @@ mod tests {
 
     // Two commits, so the squash cannot happen to be byte-identical to the branch
     // tip. Their identity and ancestry are what makes a later `branch -d` refuse.
-    fn squash_repo() -> TempRepo {
+    pub(crate) fn squash_repo() -> TempRepo {
         let repo = TempRepo::new();
         repo.write(
             ".tervin/specs/launch-work-model.md",
@@ -2443,7 +2499,7 @@ mod tests {
         repo
     }
 
-    fn squash_message() -> SquashMessage<'static> {
+    pub(crate) fn squash_message() -> SquashMessage<'static> {
         SquashMessage {
             task_key: "TERV-42",
             task_title: "Ship the launch",
@@ -3574,7 +3630,7 @@ mod tests {
     }
 
     /// A worktree of `repo` on a new branch, with an identity to commit under.
-    fn agent_worktree(repo: &TempRepo) -> (tempfile::TempDir, PathBuf) {
+    pub(crate) fn agent_worktree(repo: &TempRepo) -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let tree = dir.path().join("wt");
         repo.git(&[
@@ -3629,6 +3685,476 @@ mod tests {
         )
         .unwrap();
         assert!(!svc().is_checkout_of(&tree, repo.path()));
+    }
+
+    /// `main` and `other` both change line two of `name`, and `main` has merged `other`,
+    /// leaving it conflicted, in git's default marker style whatever the machine's.
+    fn conflicted_repo(name: &str) -> TempRepo {
+        let repo = TempRepo::new();
+        repo.git(&["config", "merge.conflictStyle", "merge"]);
+        repo.git(&["config", "rerere.enabled", "false"]);
+        repo.commit_file(name, "one\ntwo\nthree\n", "base");
+        repo.git(&["checkout", "-q", "-b", "other"]);
+        repo.commit_file(name, "one\nTHEIRS\nthree\n", "theirs");
+        repo.git(&["checkout", "-q", "main"]);
+        repo.commit_file(name, "one\nOURS\nthree\n", "ours");
+        repo.git_allow_failure(&["merge", "other"]);
+        repo
+    }
+
+    fn read(repo: &TempRepo, name: &str) -> String {
+        std::fs::read_to_string(repo.path().join(name)).unwrap()
+    }
+
+    fn block(index: usize, choice: Choice) -> Resolution {
+        Resolution::Block { index, choice }
+    }
+
+    fn unmerged(repo: &TempRepo) -> Vec<String> {
+        let found = svc().conflicts(repo.path()).unwrap().files;
+        found.into_iter().map(|f| f.path).collect()
+    }
+
+    fn token(repo: &TempRepo) -> String {
+        let found = svc().conflicts(repo.path()).unwrap().operation;
+        found.unwrap().token.unwrap()
+    }
+
+    #[test]
+    fn conflicts_lists_every_conflicted_path_with_its_blocks() {
+        if !have_git() {
+            return;
+        }
+        // Named like pathspec magic, which is a file's name here.
+        for name in ["a.txt", "my notes.txt", ":(top)x"] {
+            let repo = conflicted_repo(name);
+            let found = svc().conflicts(repo.path()).unwrap();
+            assert_eq!(found.operation.unwrap().label, "Merge in progress");
+            assert_eq!(found.files.len(), 1);
+            let file = &found.files[0];
+            assert_eq!((file.path.as_str(), &file.problem), (name, &None));
+            assert!(!file.binary && !file.settled);
+            assert_eq!(file.blocks.len(), 1);
+            assert_eq!(file.blocks[0].ours, "OURS\n");
+            assert_eq!(file.blocks[0].theirs, "THEIRS\n");
+        }
+    }
+
+    #[test]
+    fn choosing_a_side_writes_those_bytes_and_stages_them_and_leaves_no_conflicted_path() {
+        if !have_git() {
+            return;
+        }
+        for (choice, want) in [
+            (Choice::Ours, "one\nOURS\nthree\n"),
+            (Choice::Theirs, "one\nTHEIRS\nthree\n"),
+            (Choice::Both, "one\nOURS\nTHEIRS\nthree\n"),
+            (
+                Choice::Edited {
+                    text: "by hand\r\n".into(),
+                },
+                "one\nby hand\r\nthree\n",
+            ),
+        ] {
+            let repo = conflicted_repo("a.txt");
+            let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+            let done = svc()
+                .resolve(repo.path(), "a.txt", &file.snapshot, &block(0, choice))
+                .unwrap();
+            assert!(done);
+            assert_eq!(read(&repo, "a.txt"), want);
+            assert_eq!(
+                git_bytes(repo.path(), &["show", ":a.txt"]),
+                want.as_bytes(),
+                "the index holds the chosen bytes"
+            );
+            assert!(unmerged(&repo).is_empty());
+        }
+    }
+
+    fn git_bytes(dir: &Path, args: &[&str]) -> Vec<u8> {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        out.stdout
+    }
+
+    #[test]
+    fn one_block_of_two_is_written_and_the_file_waits_for_the_other() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let one = read(&repo, "a.txt");
+        repo.write("a.txt", &format!("{one}{one}"));
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        assert!(!svc()
+            .resolve(
+                repo.path(),
+                "a.txt",
+                &file.snapshot,
+                &block(1, Choice::Ours)
+            )
+            .unwrap());
+        assert_eq!(read(&repo, "a.txt"), format!("{one}one\nOURS\nthree\n"));
+        assert_eq!(unmerged(&repo), ["a.txt"]);
+    }
+
+    #[test]
+    fn a_resolution_of_a_file_or_an_index_that_moved_writes_nothing() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let shown = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        // A second block with the same two sides, above the one that was drawn.
+        let before = read(&repo, "a.txt");
+        let moved = format!("<<<<<<< HEAD\nOURS\n=======\nTHEIRS\n>>>>>>> other\n{before}");
+        repo.write("a.txt", &moved);
+        for how in [
+            block(0, Choice::Theirs),
+            Resolution::Ours,
+            Resolution::AsItStands,
+        ] {
+            let err = svc()
+                .resolve(repo.path(), "a.txt", &shown.snapshot, &how)
+                .unwrap_err();
+            assert!(err.to_string().contains("changed since"), "{err}");
+        }
+        assert_eq!(read(&repo, "a.txt"), moved);
+
+        // The same bytes over another merge's stages.
+        repo.write("a.txt", &before);
+        let oid = git_bytes(repo.path(), &["rev-parse", "HEAD:a.txt"]);
+        let oid = String::from_utf8(oid).unwrap();
+        let info = format!("100644 {} 3	a.txt\n", oid.trim());
+        svc()
+            .run_input(
+                repo.path(),
+                &["update-index", "--index-info"],
+                info.as_bytes(),
+            )
+            .unwrap();
+        assert!(svc()
+            .resolve(
+                repo.path(),
+                "a.txt",
+                &shown.snapshot,
+                &block(0, Choice::Ours)
+            )
+            .is_err());
+        assert_eq!(read(&repo, "a.txt"), before);
+    }
+
+    #[test]
+    fn a_file_git_would_convert_or_mark_another_way_is_never_resolved_by_block() {
+        if !have_git() {
+            return;
+        }
+        // Round 3: an `eol=lf` file's CRLF is normalised on its way to the index.
+        let repo = conflicted_repo("a.txt");
+        repo.write(".gitattributes", "a.txt text eol=lf\n");
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        let before = read(&repo, "a.txt");
+        let edited = block(
+            0,
+            Choice::Edited {
+                text: "keep\r\n".into(),
+            },
+        );
+        let err = svc()
+            .resolve(repo.path(), "a.txt", &file.snapshot, &edited)
+            .unwrap_err();
+        assert!(err.to_string().contains("line endings"), "{err}");
+        assert_eq!(read(&repo, "a.txt"), before);
+
+        for attribute in [
+            "eol=crlf",
+            "conflict-marker-size=3",
+            "filter=x",
+            "working-tree-encoding=UTF-16",
+        ] {
+            repo.write(".gitattributes", &format!("a.txt {attribute}\n"));
+            let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+            assert!(file.problem.is_some(), "{attribute}");
+            assert!(svc()
+                .resolve(
+                    repo.path(),
+                    "a.txt",
+                    &file.snapshot,
+                    &block(0, Choice::Ours)
+                )
+                .is_err());
+        }
+        assert_eq!(read(&repo, "a.txt"), before);
+    }
+
+    #[test]
+    fn a_leftover_marker_of_any_length_keeps_the_file_unresolved() {
+        if !have_git() {
+            return;
+        }
+        for mark in ["<<<", "<<<<<<<<<"] {
+            let repo = conflicted_repo("a.txt");
+            let text = read(&repo, "a.txt");
+            repo.write("a.txt", &format!("{text}{mark} HEAD\nx\n"));
+            let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+            let long = mark.len() > 7;
+            assert_eq!(file.problem.is_some(), long, "{:?}", file.problem);
+            if !long {
+                assert!(!svc()
+                    .resolve(
+                        repo.path(),
+                        "a.txt",
+                        &file.snapshot,
+                        &block(0, Choice::Ours)
+                    )
+                    .unwrap());
+            }
+            let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+            assert!(svc()
+                .resolve(
+                    repo.path(),
+                    "a.txt",
+                    &file.snapshot,
+                    &Resolution::AsItStands
+                )
+                .is_err());
+            assert_eq!(unmerged(&repo), ["a.txt"]);
+        }
+    }
+
+    #[test]
+    fn a_link_is_never_read_as_the_file_a_conflict_is_in() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let elsewhere = scratch();
+        let target = elsewhere.path().join("outside.txt");
+        std::fs::write(&target, "<<<<<<< a\nsecret\n=======\n>>>>>>> b\n").unwrap();
+        std::fs::remove_file(repo.path().join("a.txt")).unwrap();
+        std::os::unix::fs::symlink(&target, repo.path().join("a.txt")).unwrap();
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        assert!(file.blocks.is_empty() && !file.whole);
+        assert!(file.problem.unwrap().contains("symbolic link"));
+        for how in [
+            block(0, Choice::Ours),
+            Resolution::Ours,
+            Resolution::AsItStands,
+        ] {
+            assert!(svc()
+                .resolve(repo.path(), "a.txt", &file.snapshot, &how)
+                .is_err());
+        }
+        assert!(std::fs::read_to_string(&target).unwrap().contains("secret"));
+    }
+
+    #[test]
+    fn a_whole_side_is_taken_and_a_deletion_never_takes_an_edit_with_it() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        assert!(svc()
+            .resolve(repo.path(), "a.txt", &file.snapshot, &Resolution::Theirs)
+            .unwrap());
+        assert_eq!(read(&repo, "a.txt"), "one\nTHEIRS\nthree\n");
+        assert!(unmerged(&repo).is_empty());
+
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "base\n", "base");
+        repo.git(&["checkout", "-q", "-b", "other"]);
+        repo.git(&["rm", "-q", "a.txt"]);
+        repo.git(&["commit", "-qm", "delete"]);
+        repo.git(&["checkout", "-q", "main"]);
+        repo.commit_file("a.txt", "ours\n", "ours");
+        repo.git_allow_failure(&["merge", "other"]);
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        assert!(file.ours_exists && !file.theirs_exists);
+        assert!(file.problem.is_some());
+        repo.write("a.txt", "ours, edited since\n");
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        let err = svc()
+            .resolve(repo.path(), "a.txt", &file.snapshot, &Resolution::Theirs)
+            .unwrap_err();
+        assert!(err.to_string().contains("edited after"), "{err}");
+        assert_eq!(read(&repo, "a.txt"), "ours, edited since\n");
+        repo.write("a.txt", "ours\n");
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        svc()
+            .resolve(repo.path(), "a.txt", &file.snapshot, &Resolution::Theirs)
+            .unwrap();
+        assert!(!repo.path().join("a.txt").exists());
+        assert!(unmerged(&repo).is_empty());
+    }
+
+    #[test]
+    fn a_file_resolved_by_hand_is_marked_resolved_as_it_stands() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        repo.write("a.txt", "resolved in an editor\n");
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        assert!(file.settled);
+        assert!(svc()
+            .resolve(
+                repo.path(),
+                "a.txt",
+                &file.snapshot,
+                &Resolution::AsItStands
+            )
+            .unwrap());
+        assert!(unmerged(&repo).is_empty());
+        assert_eq!(
+            git_bytes(repo.path(), &["show", ":a.txt"]),
+            b"resolved in an editor\n"
+        );
+    }
+
+    #[test]
+    fn continue_runs_the_operation_status_names() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        svc()
+            .resolve(
+                repo.path(),
+                "a.txt",
+                &file.snapshot,
+                &block(0, Choice::Ours),
+            )
+            .unwrap();
+        svc()
+            .operation_continue(repo.path(), &token(&repo))
+            .unwrap();
+        assert_eq!(
+            svc().status(repo.path()).unwrap().operation_in_progress,
+            None
+        );
+        let parents = repo.read_git(&["rev-list", "--parents", "-n", "1", "HEAD"]);
+        assert_eq!(parents.split(' ').count(), 3, "a merge commit");
+    }
+
+    #[test]
+    fn continue_with_a_block_unresolved_returns_gits_own_words() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let err = svc()
+            .operation_continue(repo.path(), &token(&repo))
+            .unwrap_err();
+        let GitError::CommandFailed {
+            args,
+            stderr,
+            stdout,
+        } = &err
+        else {
+            panic!("{err}");
+        };
+        assert_eq!(args, &["merge", "--continue"]);
+        assert!(format!("{stderr}{stdout}")
+            .to_lowercase()
+            .contains("unmerged"));
+    }
+
+    #[test]
+    fn abort_after_anything_moved_discards_nothing() {
+        if !have_git() {
+            return;
+        }
+        // Round 3: the same merge restarted, so every conflicted byte is as it was, and an
+        // unrelated edit staged, which Abort would throw away.
+        let repo = conflicted_repo("a.txt");
+        repo.git(&["merge", "--abort"]);
+        repo.commit_file("notes.txt", "notes\n", "notes");
+        repo.git_allow_failure(&["merge", "other"]);
+        let shown = token(&repo);
+        repo.write("notes.txt", "an edit in no commit\n");
+        let unstaged = token(&repo);
+        assert_ne!(unstaged, shown);
+        repo.git(&["add", "notes.txt"]);
+        for stale in [&shown, &unstaged] {
+            let err = svc().operation_abort(repo.path(), stale).unwrap_err();
+            assert!(err.to_string().contains("changed since"), "{err}");
+        }
+        assert_eq!(read(&repo, "notes.txt"), "an edit in no commit\n");
+        // And a resolution half made in the conflicted file, which `git diff` need not show.
+        let shown = token(&repo);
+        let text = read(&repo, "a.txt").replace("THEIRS", "half made");
+        repo.write("a.txt", &text);
+        assert!(svc().operation_abort(repo.path(), &shown).is_err());
+        assert_eq!(read(&repo, "a.txt"), text);
+        assert_eq!(
+            svc().conflicts(repo.path()).unwrap().changed,
+            ["notes.txt"],
+            "and what Abort would discard is listed"
+        );
+    }
+
+    #[test]
+    fn abort_restores_head_and_another_worktree_is_unchanged() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let head = repo.read_git(&["rev-parse", "HEAD"]);
+        let (_dir, tree) = agent_worktree(&repo);
+        std::fs::write(tree.join("a.txt"), "side edit\n").unwrap();
+        svc().operation_abort(repo.path(), &token(&repo)).unwrap();
+        assert_eq!(repo.read_git(&["rev-parse", "HEAD"]), head);
+        assert_eq!(read(&repo, "a.txt"), "one\nOURS\nthree\n");
+        assert_eq!(
+            std::fs::read_to_string(tree.join("a.txt")).unwrap(),
+            "side edit\n"
+        );
+    }
+
+    #[test]
+    fn a_conflict_no_operation_left_is_listed_with_nothing_to_continue() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        repo.git(&["merge", "--abort"]);
+        repo.git_allow_failure(&["merge", "--squash", "other"]);
+        let found = svc().conflicts(repo.path()).unwrap();
+        assert_eq!(found.operation, None);
+        assert_eq!(found.files.len(), 1);
+        assert!(svc().operation_abort(repo.path(), "anything").is_err());
+        repo.git(&["reset", "-q", "--hard"]);
+        assert_eq!(
+            svc().conflicts(repo.path()).unwrap(),
+            Conflicts {
+                operation: None,
+                files: vec![],
+                changed: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn a_partial_clone_is_never_written_to_from_review() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        repo.git(&["config", "remote.origin.promisor", "true"]);
+        let found = svc().conflicts(repo.path()).unwrap();
+        let snapshot = &found.files[0].snapshot;
+        let err = svc()
+            .resolve(repo.path(), "a.txt", snapshot, &block(0, Choice::Ours))
+            .unwrap_err();
+        assert!(err.to_string().contains("partial clone"), "{err}");
+        assert!(svc().operation_abort(repo.path(), &token(&repo)).is_err());
     }
 
     #[test]

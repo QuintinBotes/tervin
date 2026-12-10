@@ -12,6 +12,12 @@ export function whose(checkout: Checkout): string {
   return checkout.task_key ? `${by} on ${checkout.task_key}` : by;
 }
 
+/** Which checkout, in words: the path of one Tervin cut is under its own data directory and
+ * names nothing a person chose. */
+export function placeOf(checkout: Checkout): string {
+  return checkout.root === null ? "your project directory" : `the copy of the repo ${whose(checkout)} works in`;
+}
+
 /** "2 files also changed by Builder on TERV-2", one line per other checkout. */
 export function overlapLines(report: OverlapReport, mine: (checkout: Checkout) => boolean): string[] {
   const others = new Map<string | null, { who: string; files: number }>();

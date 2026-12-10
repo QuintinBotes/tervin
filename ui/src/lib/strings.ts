@@ -1586,7 +1586,7 @@ export const STRINGS = {
   "review.cannot.untracked":
     "git does not track this file yet, so Tervin cannot stage or discard it. Use git add, or delete it, in a shell.",
   "review.cannot.binary": "Tervin cannot stage or discard a binary file. Use git in a shell.",
-  "review.cannot.unmerged": "This file has a merge conflict. Resolve it in a shell.",
+  "review.cannot.unmerged": "This file has a merge conflict. Settle it under Conflicts, above.",
   "review.binary": "{path} is a binary file. Tervin shows that it changed, not how.",
 
   // From the newest Block of this agent's that recorded a test summary, which can be

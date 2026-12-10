@@ -1,11 +1,11 @@
 /**
  * @vitest-environment jsdom
  *
- * Review's git sections: overlap between live checkouts (spec 013).
+ * Review's git sections: overlap between live checkouts, and conflicts (spec 013).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { ReviewSurface } from "./ReviewSurface";
@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.spyOn(api, "gateList").mockResolvedValue([]);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
   vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: "2026-12-10T10:42:00Z", rows: [], unread: [] });
+  vi.spyOn(api, "gitConflicts").mockResolvedValue({ checkouts: [], unread: [] });
   useWorkspace.setState({ reviewFile: null, notices: [], dismissedNotices: [], threads: {} });
 });
 
@@ -69,7 +70,7 @@ describe("Overlap", () => {
     });
     const view = render(<ReviewSurface />);
     const section = await view.findByTestId("review-overlap");
-    await waitFor(() => expect(section.textContent).toContain("Not read: the copy changed by Codex on TERV-2."));
+    await waitFor(() => expect(section.textContent).toContain("Not read: the copy of the repo Codex on TERV-2 works in."));
     expect(section.textContent).not.toContain("No file is changed in more than one live checkout.");
   });
 
@@ -81,5 +82,106 @@ describe("Overlap", () => {
     view.getByRole("button", { name: /^Refresh/ }).click();
     await waitFor(() => expect(section.textContent).toContain("No file is changed"));
     expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+const merge = (over: Partial<api.Conflicts> = {}): api.ConflictReport => ({
+  unread: [],
+  checkouts: [{
+    checkout: checkout("TERV-2", { runtime_name: "Codex" }),
+    conflicts: {
+      operation: { label: "Merge in progress", token: "tok" },
+      changed: ["notes.txt"],
+      files: [{
+        path: "src/chain.rs", snapshot: "snap", binary: false, problem: null, whole: true,
+        ours_exists: true, theirs_exists: true, settled: false,
+        blocks: [{ index: 0, ours: "mine\r\n", base: null, theirs: "yours\r\n" }],
+      }],
+      ...over,
+    },
+  }],
+});
+
+describe("Conflicts", () => {
+  it("a_conflict_block_offers_ours_theirs_both_and_edit", async () => {
+    vi.spyOn(api, "gitConflicts").mockResolvedValue(merge());
+    const resolve = vi.spyOn(api, "gitResolveConflict").mockResolvedValue(true);
+    const view = render(<ReviewSurface />);
+    const block = await view.findByRole("group", { name: "Block 1 of 1" });
+    expect(view.getByTestId("review-conflicts").textContent)
+      .toContain("Merge in progress in the copy of the repo Codex on TERV-2 works in");
+    expect(block.textContent).toContain("mine");
+    expect(block.textContent).toContain("yours");
+    for (const [label, kind] of [["Take ours", "ours"], ["Take theirs", "theirs"], ["Take both", "both"]] as const) {
+      fireEvent.click(within(block).getByRole("button", { name: label }));
+      await waitFor(() => expect(resolve).toHaveBeenLastCalledWith(
+        "/wt/TERV-2", "src/chain.rs", "snap", { kind: "block", index: 0, choice: { kind } }));
+      await view.findByText("src/chain.rs is marked resolved.");
+    }
+    fireEvent.click(within(block).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(block).getByRole("textbox"), { target: { value: "both, by hand" } });
+    fireEvent.click(within(block).getByRole("button", { name: "Use this" }));
+    // Ended as the block's own lines end, or it would join the line after the block.
+    await waitFor(() => expect(resolve).toHaveBeenLastCalledWith(
+      "/wt/TERV-2", "src/chain.rs", "snap",
+      { kind: "block", index: 0, choice: { kind: "edited", text: "both, by hand\r\n" } }));
+  });
+
+  it("a_whole_side_says_what_it_drops_before_it_is_taken", async () => {
+    vi.spyOn(api, "gitConflicts").mockResolvedValue(merge());
+    const resolve = vi.spyOn(api, "gitResolveConflict").mockResolvedValue(true);
+    const view = render(<ReviewSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "Take all of theirs" }));
+    const confirm = view.getByRole("group", { name: "Confirm" });
+    expect(confirm.textContent).toContain("The other side's changes to it, and anything resolved in it so far, are lost.");
+    expect(resolve).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Take all of theirs" }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith("/wt/TERV-2", "src/chain.rs", "snap", { kind: "theirs" }));
+  });
+
+  it("a_file_that_cannot_be_settled_by_block_says_why_and_offers_no_block_press", async () => {
+    const report = merge();
+    report.checkouts[0]!.conflicts.files[0]!.problem = "It has markers Tervin does not read.";
+    vi.spyOn(api, "gitConflicts").mockResolvedValue(report);
+    const view = render(<ReviewSurface />);
+    const file = await view.findByTestId("review-conflict-file");
+    expect(file.textContent).toContain("It has markers Tervin does not read.");
+    expect(within(file).queryByRole("button", { name: "Take ours" })).toBeNull();
+  });
+
+  it("continue_and_abort_confirm_in_place_and_show_gits_words_on_refusal", async () => {
+    vi.spyOn(api, "gitConflicts").mockResolvedValue(merge());
+    const go = vi.spyOn(api, "gitOperationContinue").mockRejectedValue({ code: "error", message: "error: Committing is not possible because you have unmerged files." });
+    const abort = vi.spyOn(api, "gitOperationAbort").mockResolvedValue();
+    const view = render(<ReviewSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "Continue the merge" }));
+    expect(go).not.toHaveBeenCalled();
+    fireEvent.click(within(view.getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Continue the merge" }));
+    expect((await view.findByRole("alert")).textContent).toContain("Committing is not possible because you have unmerged files.");
+    expect(go).toHaveBeenCalledWith("/wt/TERV-2", "tok");
+
+    fireEvent.click(view.getByRole("button", { name: "Abort the merge" }));
+    const confirm = view.getByRole("group", { name: "Confirm" });
+    expect(confirm.textContent).toContain("anything uncommitted in src/chain.rs, notes.txt");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(abort).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: "Abort the merge" }));
+    fireEvent.click(within(view.getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Abort the merge" }));
+    await waitFor(() => expect(abort).toHaveBeenCalledWith("/wt/TERV-2", "tok"));
+  });
+
+  it("a_conflict_no_operation_left_offers_nothing_to_continue", async () => {
+    vi.spyOn(api, "gitConflicts").mockResolvedValue(merge({ operation: null }));
+    const view = render(<ReviewSurface />);
+    const row = await view.findByTestId("review-conflict");
+    expect(row.textContent).toContain("commit as usual");
+    expect(within(row).queryByRole("button", { name: /Continue|Abort/ })).toBeNull();
+  });
+
+  it("with_no_conflict_conflicts_says_so_and_offers_nothing", async () => {
+    const view = render(<ReviewSurface />);
+    const section = await view.findByTestId("review-conflicts");
+    await waitFor(() => expect(section.textContent).toContain("No conflict in any checkout, and no merge or rebase in progress."));
+    expect(within(section).queryByRole("button")).toBeNull();
   });
 });

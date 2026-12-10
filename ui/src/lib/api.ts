@@ -2295,6 +2295,74 @@ export interface OverlapReport {
 /** Which files more than one live checkout of this project changed, per git. */
 export const overlapReport = () => invoke<OverlapReport>("overlap_report");
 
+/** One conflicted region, each side's lines as git wrote them. `base` is null where git
+ * wrote none, which is not "empty". */
+export interface ConflictBlock {
+  index: number;
+  ours: string;
+  base: string | null;
+  theirs: string;
+}
+
+/** Mirrors `ConflictedFile` in `crates/git-service/src/conflict.rs`. */
+export interface ConflictedFile {
+  path: string;
+  /** Handed back with a resolution, so one made after the file moved is refused. */
+  snapshot: string;
+  binary: boolean;
+  blocks: ConflictBlock[];
+  /** Why its blocks cannot be resolved one at a time, when they cannot. */
+  problem: string | null;
+  /** Whether taking one whole side is offered. */
+  whole: boolean;
+  ours_exists: boolean;
+  theirs_exists: boolean;
+  /** Nothing in it reads as a conflict any more. */
+  settled: boolean;
+}
+
+/** What is unmerged in one checkout. Mirrors `Conflicts`. */
+export interface Conflicts {
+  /** `token` is null for an operation Tervin does not finish. */
+  operation: { label: string; token: string | null } | null;
+  files: ConflictedFile[];
+  /** Every other tracked path that differs from HEAD. */
+  changed: string[];
+}
+
+export type Choice =
+  | { kind: "ours" }
+  | { kind: "theirs" }
+  | { kind: "both" }
+  | { kind: "edited"; text: string };
+
+/** Mirrors `Resolution`. */
+export type Resolution =
+  | { kind: "block"; index: number; choice: Choice }
+  | { kind: "ours" }
+  | { kind: "theirs" }
+  | { kind: "as_it_stands" };
+
+export interface ConflictReport {
+  /** Only checkouts with something to settle. */
+  checkouts: { checkout: Checkout; conflicts: Conflicts }[];
+  unread: { checkout: Checkout; why: string }[];
+}
+
+/** What is unmerged in every checkout of this project. */
+export const gitConflicts = () => invoke<ConflictReport>("git_conflicts");
+
+/** Settle one block or a whole file; true once git has the file marked resolved. */
+export const gitResolveConflict = (root: string | null, path: string, snapshot: string, resolution: Resolution) =>
+  invoke<boolean>("git_resolve_conflict", { root, path, snapshot, resolution });
+
+/** `git merge --continue` or `git rebase --continue`, as drawn under `token`. */
+export const gitOperationContinue = (root: string | null, token: string) =>
+  invoke<void>("git_operation_continue", { root, token });
+
+export const gitOperationAbort = (root: string | null, token: string) =>
+  invoke<void>("git_operation_abort", { root, token });
+
 // ------------------------------------------------------------------ code map
 
 /** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */

@@ -65,6 +65,10 @@
 //!   only way the surface says anything true while isolated worktrees are the default.
 //!   The `path` arguments beside it stay bounded by git, as below.
 //!
+//! - [`git_resolve_conflict`], [`git_operation_continue`] and [`git_operation_abort`]: their
+//!   `root` is exactly one of the checkouts [`crate::review_git`] lists, and the `path` of
+//!   the first is one git lists as unmerged in it.
+//!
 //! The second root exists because a Thread's edits are outside the project on
 //! purpose — [`place_thread`] checks each one out under
 //! `tervin_core::paths::worktrees_dir()`, so a confinement that knew only the project
@@ -2385,6 +2389,80 @@ pub async fn overlap_report(
     let seen = crate::review_git::Seen::of(&state);
     let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
     blocking(move || crate::review_git::overlap(&git, &board, &project, &seen)).await
+}
+
+/// What is unmerged in every checkout of this project, and every merge or rebase left
+/// partway in one (spec 013 US1).
+#[tauri::command]
+pub async fn git_conflicts(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::review_git::ConflictReport> {
+    let seen = crate::review_git::Seen::of(&state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    blocking(move || crate::review_git::conflicts(&git, &board, &project, &seen)).await
+}
+
+/// Run `work` in the one checkout `root` names exactly ([`crate::review_git::checkout`]).
+///
+/// The verdict lock is held throughout, so no squash, launch or worktree removal of
+/// Tervin's own runs in the middle of it. These are Tauri commands and nothing else: the
+/// control socket and the agents' tools have no way to them, so only a press in the window
+/// settles a conflict.
+async fn in_checkout<T: Send + 'static>(
+    state: &AppState,
+    root: Option<String>,
+    work: impl FnOnce(&git_service::GitService, &crate::review_git::Checkout) -> Result<T>
+        + Send
+        + 'static,
+) -> Result<T> {
+    let _held = state.verdicts.lock().await;
+    let seen = crate::review_git::Seen::of(state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    blocking(move || {
+        let checkout = crate::review_git::checkout(&git, &board, &project, &seen, root.as_deref())?;
+        work(&git, &checkout)
+    })
+    .await
+}
+
+/// Settle one block of a conflicted file, or the whole file. True once git has the file
+/// marked resolved.
+#[tauri::command]
+pub async fn git_resolve_conflict(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    path: String,
+    snapshot: String,
+    resolution: git_service::Resolution,
+) -> Result<bool> {
+    in_checkout(&state, root, move |git, checkout| {
+        Ok(git.resolve(&checkout.path, &path, &snapshot, &resolution)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_operation_continue(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    token: String,
+) -> Result<()> {
+    in_checkout(&state, root, move |git, checkout| {
+        Ok(git.operation_continue(&checkout.path, &token)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_operation_abort(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    token: String,
+) -> Result<()> {
+    in_checkout(&state, root, move |git, checkout| {
+        Ok(git.operation_abort(&checkout.path, &token)?)
+    })
+    .await
 }
 
 /// Each claim's Task key and that Task's current Role, through the Task whose Thread made

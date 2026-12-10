@@ -1296,8 +1296,19 @@ one. **Overlap** (`overlap_report`, which takes no argument) is the paths more t
 changed: a worktree's since it forked, committed or not, and the project's uncommitted ones. It is
 read from git rather than from recorded events, so an edit an agent made through a shell counts,
 and a checkout git could not read is named rather than dropped. The Board card, Review and the
-Thread panel draw that one report. Conflicts, history, rebase and stashes were built in `6b69a0e3`
-and taken out in `81f3594c`; nothing in this tree resolves a conflict, rebases or applies a stash.
+Thread panel draw that one report. 
+
+**Conflicts** are read and settled by `git-service/src/conflict.rs`, one block and one choice at a
+time. Every write is bound to what was drawn: a file's `snapshot` is its bytes and its index
+stages, the patch is built from those same bytes with every line as context so `git apply` refuses
+it if one moved, and Continue and Abort name a token over the operation, HEAD, the index and the
+content of everything tracked that differs. A file git could convert on its way to the index, or
+whose markers are not the default seven characters, is not resolved by block; taking one whole side
+of it is left to git. Only a press in the window reaches any of it: the control socket and the
+agents' tools have no such command.
+
+History, rebase and stashes were built in `6b69a0e3` and taken out in `81f3594c`; nothing in this
+tree rebases or applies a stash.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 

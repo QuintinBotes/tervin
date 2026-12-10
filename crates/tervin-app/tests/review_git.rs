@@ -233,3 +233,80 @@ fn a_task_that_ended_is_not_an_overlap_and_a_checkout_git_cannot_read_is_named()
     assert_eq!(report.unread.len(), 1);
     assert!(!report.unread[0].why.is_empty());
 }
+
+/// Two Tasks that both changed line two of `a.txt`: the first is merged into the project,
+/// and the second, merging the project into its own copy, has conflicted.
+fn conflicted(f: &mut Fixture) -> (Task, PathBuf) {
+    let (first, one) = f.task("First", None);
+    let (second, two) = f.task("Second", None);
+    for (tree, text) in [
+        (&one, "one\nFIRST\nthree\n"),
+        (&two, "one\nSECOND\nthree\n"),
+    ] {
+        std::fs::write(tree.join("a.txt"), text).unwrap();
+        git(tree, &["commit", "-qam", "agent work"]);
+    }
+    git(
+        &f.root(),
+        &["merge", "-q", first.branch.as_deref().unwrap()],
+    );
+    let merged = Command::new("git")
+        .current_dir(&two)
+        .args(["merge", "-q", "main"])
+        .output()
+        .unwrap();
+    assert!(!merged.status.success(), "{merged:?}");
+    (second, two)
+}
+
+#[test]
+fn a_conflict_made_by_two_agents_is_resolved_and_the_bytes_equal_the_chosen_sides() {
+    let Some(mut f) = Fixture::new() else { return };
+    let (second, two) = conflicted(&mut f);
+    let root = two.display().to_string();
+
+    let report = review_git::conflicts(&f.git, &f.board, &f.root(), &f.seen).unwrap();
+    assert_eq!(report.checkouts.len(), 1, "the project and First have none");
+    let row = &report.checkouts[0];
+    assert_eq!(row.checkout.task_key, Some(second.key));
+    let file = &row.conflicts.files[0];
+    let (ours, theirs) = (&file.blocks[0].ours, &file.blocks[0].theirs);
+    assert_eq!((ours.as_str(), theirs.as_str()), ("SECOND\n", "FIRST\n"));
+
+    // The shape the window sends.
+    let resolution =
+        serde_json::from_str(r#"{"kind":"block","index":0,"choice":{"kind":"both"}}"#).unwrap();
+    let there = review_git::checkout(&f.git, &f.board, &f.root(), &f.seen, Some(&root)).unwrap();
+    assert!(f
+        .git
+        .resolve(&there.path, "a.txt", &file.snapshot, &resolution)
+        .unwrap());
+    assert_eq!(
+        std::fs::read_to_string(two.join("a.txt")).unwrap(),
+        format!("one\n{ours}{theirs}three\n")
+    );
+    let report = review_git::conflicts(&f.git, &f.board, &f.root(), &f.seen).unwrap();
+    let left = &report.checkouts[0].conflicts;
+    assert!(left.files.is_empty());
+    let token = left.operation.clone().unwrap().token.unwrap();
+    f.git.operation_continue(&there.path, &token).unwrap();
+    assert!(review_git::conflicts(&f.git, &f.board, &f.root(), &f.seen)
+        .unwrap()
+        .checkouts
+        .is_empty());
+}
+
+#[test]
+fn continue_with_a_block_unresolved_is_refused_in_gits_words() {
+    let Some(mut f) = Fixture::new() else { return };
+    let (_, two) = conflicted(&mut f);
+    let report = review_git::conflicts(&f.git, &f.board, &f.root(), &f.seen).unwrap();
+    let token = report.checkouts[0]
+        .conflicts
+        .operation
+        .clone()
+        .unwrap()
+        .token;
+    let err = f.git.operation_continue(&two, &token.unwrap()).unwrap_err();
+    assert!(err.to_string().contains("unmerged files"), "{err}");
+}

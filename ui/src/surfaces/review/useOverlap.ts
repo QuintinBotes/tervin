@@ -1,5 +1,5 @@
 import * as api from "../../lib/api";
-import { whose } from "../../lib/overlap";
+import { placeOf, whose } from "../../lib/overlap";
 import { useWorkspace } from "../../lib/store";
 import { useHostRead } from "./useHostRead";
 
@@ -24,7 +24,7 @@ export function useOverlap() {
       : found.rows.length === 0 && found.unread.length === 0 ? "No file is changed in more than one live checkout."
       : found.rows.length === 0 ? `No file is changed in more than one of the checkouts git could read at ${at}.`
       : `Changed in more than one live checkout, per git at ${at}. Whichever merges second has to take in the first.`,
-    unread: (found?.unread ?? []).map(({ checkout, why }) => `Not read: the copy changed by ${whose(checkout)}. ${why}`),
+    unread: (found?.unread ?? []).map(({ checkout, why }) => `Not read: ${placeOf(checkout)}. ${why}`),
     rows: (found?.rows ?? []).map((row) => ({
       path: row.path,
       by: `Changed by ${row.changed_in.map(changer).join("; and by ")}.`,
