@@ -1161,7 +1161,7 @@ struct Wrapper {
     operands: usize,
 }
 
-fn wrapper(program: &str) -> Option<Wrapper> {
+fn wrapper(program: &str, bash: bool) -> Option<Wrapper> {
     let (with_value, alone, operands): (&[&str], &[&str], usize) = match program {
         // `noglob`, `nocorrect` and `-` are zsh's precommand modifiers: the rest of the
         // command runs, with globbing, spelling correction or argv[0] changed.
@@ -1218,7 +1218,14 @@ fn wrapper(program: &str) -> Option<Wrapper> {
             0,
         ),
         "xargs" => (
-            &["-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"],
+            // BSD's `-J`, `-R` and `-S` (#462): `%` in `-J % cp % dest` is no program.
+            if bash {
+                &[
+                    "-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a", "-J", "-R", "-S",
+                ]
+            } else {
+                &["-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"]
+            },
             &[
                 "-0",
                 "-e",
@@ -1391,11 +1398,89 @@ fn env_given_an_option(args: &[String]) -> bool {
     words.next().is_some_and(|w| w.starts_with('-'))
 }
 
+/// The text `xargs` replaces with its input in the words it hands on: `-I R`, BSD's `-J R`,
+/// and GNU's `-i` and `--replace`, where it is `{}` unless it is given.
+fn placeholder(args: &[String]) -> Option<String> {
+    let mut own = args.iter().take_while(|a| a.as_str() != "--");
+    while let Some(word) = own.next() {
+        if let Some(long) = word.strip_prefix("--rep") {
+            return Some(long.split_once('=').map_or("{}", |(_, r)| r).to_string());
+        }
+        let cluster = word.strip_prefix('-').filter(|c| !c.starts_with('-'));
+        let value = cluster.and_then(|c| {
+            let at = c.find(|c| "IJidEanLPRSs".contains(c))?;
+            Some((&c[at..at + 1], &c[at + 1..]))
+        });
+        match value {
+            Some(("i", "")) => return Some("{}".to_string()),
+            Some(("I" | "J", "")) => return own.next().cloned(),
+            Some(("I" | "J" | "i", rest)) => return Some(rest.to_string()),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether the input `xargs` hands `ran`, the commands it runs, can be a word a rule reads
+/// rather than an operand (#278): an option of `rm`, or the subcommand of a program that is
+/// rated by one. A file name where a file name is expected is neither, and
+/// `xargs -I {} cp {} dest/` does not ask.
+fn input_decides(ran: &[Segment], placeholder: Option<&str>) -> bool {
+    let replaced = |word: &str| placeholder.is_some_and(|p| word.contains(p));
+    ran.iter().any(|seg| {
+        if seg.name == "rm" {
+            let options = seg.args.iter().take_while(|a| a.as_str() != "--");
+            return options
+                .into_iter()
+                .any(|a| placeholder.is_some_and(|p| a.starts_with(p)));
+        }
+        let words: Vec<&str> = seg
+            .args
+            .iter()
+            .map(String::as_str)
+            .filter(|a| !a.starts_with('-'))
+            .collect();
+        let decisive = match seg.name.as_str() {
+            "gh" if matches!(words.first(), Some(&("pr" | "release" | "repo"))) => 2,
+            name if RATED_BY_SUBCOMMAND.contains(&name) => 1,
+            _ => 0,
+        };
+        replaced(seg.raw.split(' ').next().unwrap_or_default())
+            || words.len() < decisive
+            || words.iter().take(decisive).any(|w| replaced(w))
+    })
+}
+
+/// The programs [`classify_segment`] rates by a subcommand, `git` apart, which reads its own.
+const RATED_BY_SUBCOMMAND: [&str; 21] = [
+    "aws",
+    "cargo",
+    "docker",
+    "eb",
+    "fly",
+    "flyctl",
+    "gem",
+    "gh",
+    "helm",
+    "heroku",
+    "kubectl",
+    "npm",
+    "octo",
+    "pnpm",
+    "podman",
+    "pulumi",
+    "serverless",
+    "terraform",
+    "twine",
+    "vercel",
+    "yarn",
+];
+
 /// The word of `env`'s own that gives it a string to split, where `-S` stands in a cluster
 /// (`-iS`, `-vS'ls -l'`) or `--split-string` is cut short (#277).
 fn split_in_a_cluster(args: &[String]) -> Option<usize> {
     let own = args.len()
-        - wrapper("env")?
+        - wrapper("env", true)?
             .commands(args, true, false)
             .first()
             .map_or(0, Vec::len);
@@ -1496,7 +1581,7 @@ fn expand_one(
     };
 
     let commands = |out: &mut Expanded| {
-        let options = wrapper(&program).unwrap_or_default();
+        let options = wrapper(&program, verdict.bash).unwrap_or_default();
         let found = options.commands(&args, shell_argv, verdict.bash);
         if found.len() > MAX_WRAP_DEPTH {
             unread(
@@ -1629,8 +1714,17 @@ fn expand_one(
                     "Runs a script built from input Tervin has not seen.".to_string(),
                 );
             }
+            let before = out.segments.len();
             for child in children {
                 from_input(Some(child), out, budget);
+            }
+            if verdict.bash && input_decides(&out.segments[before..], placeholder(&args).as_deref())
+            {
+                unread(
+                    out,
+                    "Runs a command whose input, which Tervin has not seen, says what it does."
+                        .to_string(),
+                );
             }
         }
         "find" => {
@@ -1691,7 +1785,7 @@ fn expand_one(
             out,
             "Runs a script file in the current shell, which Tervin does not read.".to_string(),
         ),
-        p if wrapper(p).is_some() => {
+        p if wrapper(p, verdict.bash).is_some() => {
             for argv in commands(out) {
                 follow(Some(argv), out, budget);
             }
@@ -4944,6 +5038,38 @@ mod tests {
         }
         // `-S` after the program is the program's.
         assert_eq!(assess("env FOO=1 ls -lS 'rm -rf ~'").level, RiskLevel::Low);
+    }
+
+    #[test]
+    fn a_word_xargs_takes_from_its_input_asks_where_a_rule_reads_it() {
+        // #278.
+        for line in [
+            "printf '%s\\n' -rf | xargs -I FLAG rm FLAG ./review-fixture",
+            "printf '%s\\n' -rf | xargs -IFLAG rm FLAG ./review-fixture",
+            "printf '%s\\n' -rf | xargs -0I FLAG rm FLAG ./review-fixture",
+            "printf '%s\\n' -rf | xargs -n 1 -J % rm % ./review-fixture",
+            "printf '%s\\n' -rf | xargs -i rm {} ./review-fixture",
+            "printf '%s\\n' -rf | xargs --replace=F env A=1 rm F ./review-fixture",
+            "printf '%s\\n' merge | xargs -I VERB gh pr VERB 1",
+            "printf '%s\\n' publish | xargs -I VERB npm VERB",
+            "printf '%s\\n' publish | xargs npm",
+            "printf '%s\\n' rm | xargs -I CMD CMD -rf build",
+            "printf '%s\\n' rm | xargs -I CMD nohup /bin/CMD -rf build",
+        ] {
+            at_least_high(line);
+        }
+        for line in [
+            "ls | xargs -I {} cp {} dest/",
+            "ls | xargs -I {} rm ./{}",
+            "ls | xargs -I {} rm -- {}",
+            "ls | xargs -I {} gh pr view {}",
+            "ls | xargs -I {} gh api repos/o/r/pulls/{}",
+            "ls | xargs -I {} docker inspect {}",
+            "ls | xargs npm install",
+            "ls | xargs -J % cp % dest/",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
     }
 
     #[test]
