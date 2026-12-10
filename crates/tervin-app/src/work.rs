@@ -2527,6 +2527,52 @@ fn questions_for(
     Ok(out)
 }
 
+/// The answers the board holds to a question in this file that no row drawn shows.
+///
+/// A file that held one text twice was minted a row for each, and every later read joins both
+/// to the first (#250), so an answer given to the second is stored and drawn nowhere. It is
+/// said rather than drawn as the question's answer: nobody gave it to the bullet that is left.
+fn undrawn_answers(
+    board: &Board,
+    spec: &Spec,
+    questions: &[SpecQuestionView],
+) -> Result<Vec<Finding>> {
+    let stored = board
+        .questions(&spec.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(stored
+        .into_iter()
+        .filter_map(|row| {
+            let answer = row.resolution.filter(|answer| !answer.trim().is_empty())?;
+            let mut asked = questions.iter().filter(|q| q.text == row.text).peekable();
+            asked.peek()?;
+            let drawn = asked.any(|q| q.id == row.id || q.resolution.as_ref() == Some(&answer));
+            (!drawn).then(|| Finding {
+                kind: "question".to_string(),
+                message: format!(
+                    "Tervin also holds this answer to “{}”, which no question here shows: {answer}",
+                    row.text
+                ),
+                blocks_approval: false,
+            })
+        })
+        .collect())
+}
+
+/// Each question the file holds more than once, by the text [`questions_for`] joins it to its
+/// row with, in the order the file repeats them.
+fn doubled_questions(parsed: &block_engine::ParsedSpec) -> Vec<&str> {
+    let mut seen = HashSet::new();
+    let mut doubled = Vec::new();
+    for question in &parsed.questions {
+        let text = question.text.as_str();
+        if !seen.insert(text) && !doubled.contains(&text) {
+            doubled.push(text);
+        }
+    }
+    doubled
+}
+
 /// The row of the list, from the row, the snapshot and the file's own path.
 fn summarise(
     spec: &Spec,
@@ -2640,7 +2686,8 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
         .len();
 
     let clashing = clashing_slugs(board, &spec, &parsed)?;
-    let findings = findings_for(&parsed, &snapshot, &questions, &clashing);
+    let mut findings = findings_for(&parsed, &snapshot, &questions, &clashing);
+    findings.extend(undrawn_answers(board, &spec, &questions)?);
     Ok(SpecDetail {
         summary: summarise(&spec, &parsed, &snapshot, &path, &questions, false),
         // The snapshot's own text, never a second read: what the editor shows and what
@@ -3863,6 +3910,18 @@ fn findings_for(
         });
     }
 
+    // The owner's decision of 2026-12-10 (#250): a question carries no id in the file, so its
+    // text is all that joins it to its answer, and two of one text cannot be told apart.
+    for text in doubled_questions(parsed) {
+        out.push(Finding {
+            kind: "question".to_string(),
+            message: format!(
+                "The question “{text}” is in the file more than once, so an answer to one \
+                 cannot be told from an answer to the other. Reword one in the file."
+            ),
+            blocks_approval: true,
+        });
+    }
     for question in questions.iter().filter(|q| q.resolution.is_none()) {
         out.push(Finding {
             kind: "question".to_string(),

@@ -1154,7 +1154,11 @@ fn open_spill(dir: &Path, block_id: &BlockId, head: &[u8]) -> std::io::Result<(P
     let path = dir.join(format!("{block_id}.raw"));
     // A name already there is not this Block's to truncate.
     let mut file = File::create_new(&path)?;
-    file.write_all(head)?;
+    if let Err(err) = file.write_all(head) {
+        // No Block will name it, so nothing would ever prune it (#430).
+        let _ = std::fs::remove_file(&path);
+        return Err(err);
+    }
     Ok((path, file))
 }
 
@@ -1813,6 +1817,37 @@ mod tests {
         assert_eq!(std::fs::read(&taken).unwrap(), b"somebody else's");
         assert_eq!(block.output.spill_path, None);
         assert!(says_it_lost_output(&block), "{:?}", block.note);
+    }
+
+    /// A spill whose first write fails leaves no file for nothing to prune (#430). In a
+    /// process of its own, because the file size limit that fails the write is the process's.
+    #[test]
+    fn a_spill_whose_first_write_fails_leaves_no_file_behind() {
+        const LIMITED: &str = "TERVIN_TEST_SPILL_UNDER_A_SIZE_LIMIT";
+        if let Some(dir) = std::env::var_os(LIMITED) {
+            let (mut b, pane) = running_in(Path::new(&dir));
+            b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT + 1]));
+            let block = finish(&mut b, &pane);
+            assert!(says_it_lost_output(&block), "{:?}", block.note);
+            assert_eq!(block.output.spill_path, None);
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "trap '' XFSZ; ulimit -f 1; exec \"$0\" --exact \
+                 builder::tests::a_spill_whose_first_write_fails_leaves_no_file_behind",
+            ])
+            .arg(std::env::current_exe().unwrap())
+            .env(LIMITED, dir.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(said.contains("1 passed"), "{said}");
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     /// A chunk crossing the inline cap is written once, and one crossing the ceiling is kept

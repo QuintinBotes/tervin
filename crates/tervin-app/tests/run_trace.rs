@@ -245,8 +245,8 @@ fn absent_links_do_not_borrow_a_block_or_events_from_another_record() {
     run.task_id = None;
     run.spec_hash = None;
     run.cost_json = None;
-    f.store.append_run(&run).unwrap();
-    let trace = read_run_trace(&f.store, &run.id).unwrap();
+    let sealed = f.store.append_run(&run).unwrap();
+    let trace = read_run_trace(&f.store, &sealed.run.id).unwrap();
     assert!(trace.block.is_none());
     assert!(trace.events.is_empty());
     assert_eq!(trace.event_rows_read, 0);
@@ -274,8 +274,8 @@ fn a_missing_named_block_is_distinct_from_a_run_that_never_named_one() {
     let mut run = f.selected.run.clone();
     run.id = RunId::new();
     run.block_id = Some(BlockId::from_external("block_missing"));
-    f.store.append_run(&run).unwrap();
-    let trace = read_run_trace(&f.store, &run.id).unwrap();
+    let sealed = f.store.append_run(&run).unwrap();
+    let trace = read_run_trace(&f.store, &sealed.run.id).unwrap();
     assert!(trace.block.is_none());
     let markdown = render_run_trace_markdown(&trace).unwrap();
     assert!(markdown.contains("The Block this Run names is unavailable"));

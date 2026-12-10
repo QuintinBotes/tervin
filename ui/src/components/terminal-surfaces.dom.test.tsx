@@ -195,7 +195,7 @@ describe("the bars a pane draws outside its well", () => {
     for (const theme of ["dark", "light"] as const) {
       withTheme(theme);
       useWorkspace.setState({
-        panes: { [REMOTE]: pane(REMOTE, { remote: true, exited: true, exitCode: 0 }) },
+        panes: { [REMOTE]: pane(REMOTE, { remote: true, program: "ssh", exited: true, exitCode: 0 }) },
         tabs: [
           {
             id: TAB,

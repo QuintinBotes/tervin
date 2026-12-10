@@ -247,6 +247,34 @@ describe("the cost walk", () => {
   });
 });
 
+describe("rows read back after a webview reload (#427)", () => {
+  it("a_thread_the_host_still_holds_is_interrupted_and_not_forgotten_before_anybody_opens_it", async () => {
+    const row = (id: string) => ({
+      id, agent: { runtime_id: "codex", display_name: "Codex" }, state: "executing", task_title: id,
+      cwd: "/repo", created_at: at(MINUTE), updated_at: at(MINUTE), has_plan: false,
+    });
+    ipc.mockImplementation(async (command: string, args: { threadId: string }) => {
+      if (command === "threads_recent") return [row("held"), row("gone")];
+      if (command !== "thread_info") throw new Error(`Unexpected IPC: ${command}`);
+      return args.threadId === "held"
+        ? { thread_id: "held", profile_id: "p1", running: true, accepts_input: true, turn_active: true,
+            metadata: {}, permissions: {}, capabilities: { interrupt: { level: "supported" } } }
+        : null;
+    });
+    await useWorkspace.getState().loadRecentThreads();
+    await vi.waitFor(() => expect(useWorkspace.getState().threads.held!.info).not.toBeNull());
+
+    const { result } = renderHook(() => useAgents());
+    const of = (id: string) => result.current.rows.find((r) => r.id === id)!;
+    expect(of("held").group).toBe("running");
+    expect(of("held").stop).not.toBeNull();
+    expect(of("held").kebab.map((item) => item.label)).not.toContain("Forget");
+    // The one whose session went is a record, as before.
+    expect(of("gone").stop).toBeNull();
+    expect(of("gone").kebab.map((item) => item.label)).toContain("Forget");
+  });
+});
+
 describe("the three columns that are an absence first", () => {
   it("the_isolation_column_reads_the_threads_own_tier_and_not_recorded_without_one", () => {
     const placed = (id: string, tier: string) =>
