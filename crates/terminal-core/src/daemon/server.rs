@@ -175,10 +175,13 @@ pub struct Supervisor {
     /// not a dead pane. A pane's exit is handled under it too, so it never interleaves
     /// with the spawn that opened that pane.
     spawn_gate: Mutex<()>,
-    /// Held while an exit is announced, forgotten and reaped, and over an attach, so an attach
-    /// is wholly before that or wholly after it. In between, it subscribed too late for
-    /// `Exited` and was sent the boundary of a stream that had ended (#503). Not the gate
-    /// above, which a slow spawn holds for as long as it takes. Taken after that one.
+    /// Held while an exit is recorded and announced, and while an attach subscribes, so an
+    /// attach is wholly before that or wholly after it. In between, it subscribed too late for
+    /// `Exited` and was sent the boundary of a stream that had ended (#503).
+    ///
+    /// Not the gate above, which a slow spawn holds for as long as it takes; taken after that
+    /// one. And never held over the registry, which a close can hold for as long as the child
+    /// it is ending takes: one pane's exit would go unannounced for another's.
     exit_gate: Mutex<()>,
     /// Recent output per live pane, for a client that attaches later.
     ///
@@ -546,10 +549,15 @@ impl Supervisor {
     /// whatever the pane says next. A client therefore never has to infer which side
     /// of the boundary a frame was on.
     fn attach(&self, client: &Arc<Client>, pane_id: PaneId) {
+        let session = self.registry.get(&pane_id);
+        let child = session.as_ref().and_then(|session| session.child_process());
         let _exits = self.exit_gate.lock();
-        if let Some(session) = self.registry.get(&pane_id) {
-            let alive = session.is_alive();
-            let child = session.child_process();
+        let alive = session
+            .as_ref()
+            .map(|session| session.is_alive())
+            // Ended and announced, and not reaped yet: answered below as one that is.
+            .filter(|alive| *alive || self.remembered_exit(&pane_id).is_none());
+        if let Some(alive) = alive {
             let backlog = self.backlogs.lock().get(&pane_id).cloned();
             // The subscription, the replay and the boundary happen under the pane's
             // own backlog lock — the same one its pump holds while it broadcasts.
@@ -692,7 +700,7 @@ impl Supervisor {
                 // session in the registry, or record the exit before `spawn_pane`'s
                 // `forget_exit` erased it, so a later attach was told the pane never ran.
                 let _gate = self.spawn_gate.lock();
-                let _exits = self.exit_gate.lock();
+                let exits = self.exit_gate.lock();
                 self.record_exit(pane_id.clone(), exit_code);
                 // A pane that has ended holds nothing. Dropped rather than reported
                 // as ended: `Exited` is already on its way to every subscriber and is
@@ -708,6 +716,7 @@ impl Supervisor {
                 // not: a replay of a finished pane would hold 256 KiB per remembered
                 // exit, which is a quarter of a gigabyte for a daemon at its cap.
                 self.backlogs.lock().remove(&pane_id);
+                drop(exits);
                 // Reaping frees the pty, the child handle and the threads behind
                 // them; `exits` keeps what a client reattaching later actually
                 // needs, which is the status.

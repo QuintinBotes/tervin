@@ -109,17 +109,19 @@ rather than what its agent can see.
 
 ## Surface D: an attach is wholly before or wholly after a pane's exit (#503)
 
-A lock of its own, `exit_gate`, is held while `on_event(Exited)` announces, forgets and reaps, and
-over `attach`, so an attach cannot land between the announcement and the reap. And a session whose
-child has ended, with the exit not yet announced, is answered as finished and subscribed, with no
-replay and no boundary: the exit follows. No message is added or changed.
+A lock of its own, `exit_gate`, is held while `on_event(Exited)` records and announces, and while
+`attach` subscribes, so an attach cannot land between the two. A session whose child has ended, with
+the exit not yet announced, is answered as finished and subscribed, with no replay and no boundary:
+the exit follows. One announced and not yet reaped is answered from the remembered exit. No message
+is added or changed.
 
-Round 1 of this found that sharing `spawn_gate` made an attach wait on an unrelated slow spawn.
-`exit_gate` is taken after `spawn_gate` by the exit, and alone by an attach, so it does not. The
-test now holds the pump before the exit and attaches meanwhile. Left, there before: the last bytes
-of a child flushed after its attach; a reap that takes another pane's ended session; a close that
-waits on a child which has let go of its terminal; an exit that reaches the window before its
-attach answers.
+Round 1: sharing `spawn_gate` made an attach wait on an unrelated slow spawn. `exit_gate` is taken
+after `spawn_gate` by the exit, and alone by an attach. The test holds the pump before the exit and
+attaches meanwhile. Round 2: held over the registry, it let one pane's blocked close delay another
+pane's exit. Neither side touches the registry under it now. Left, there before: the last bytes of a
+child flushed after its attach; a reap that takes another pane's ended session; a close that waits on
+a child which has let go of its terminal; an exit that reaches the window before its attach answers;
+a child that has exited and whose end of file is not read yet.
 
 ## Surface F: an answer names the file it was drawn from (#476)
 
