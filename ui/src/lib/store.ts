@@ -8047,6 +8047,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // {@link WorkspaceState.heldThreadEvents}: what does not fit is reported, and what
       // fits is delivered by the registration that follows.
       if (!existing) return holdThreadEvent(s, event.thread_id, event);
+      // Persisted before it is broadcast, so a history read can have installed it first (#394).
+      if (existing.events.some((e) => e.id === event.id)) return {};
 
       // A proposed plan stops the agent and waits on a person, so it is said out
       // loud rather than left to be noticed. Deliberately a notice and a badge

@@ -267,6 +267,24 @@ describe("opening a row read back from history (#393)", () => {
   });
 });
 
+describe("a live event the history read already installed (#394)", () => {
+  it("is_not_drawn_a_second_time", async () => {
+    // A handoff receipt is persisted, then broadcast: a read in between installs it first.
+    const receipt = { id: "e1", thread_id: "t1", payload: { type: "handoff.received" }, links: [] };
+    vi.spyOn(api, "threadEvents").mockResolvedValue([receipt] as unknown as api.TervinEvent[]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "completed", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    useWorkspace.getState().appendThreadEvent(receipt as unknown as api.TervinEvent);
+    expect(useWorkspace.getState().threads.t1!.events.map((e) => e.id)).toEqual(["e1"]);
+  });
+});
+
 describe("the registry's answers, in the order they were asked", () => {
   const info = { thread_id: "t1", running: true, accepts_input: true } as unknown as api.ThreadInfo;
   const row = () => ({ id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle" as const,
