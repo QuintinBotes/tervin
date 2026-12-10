@@ -113,6 +113,10 @@ const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 /// than a truncation it was not told about.
 const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
 
+/// Largest file Tervin will read a range of lines from on an agent's behalf (#465). Finding the
+/// lines reads everything before them, so this bounds how long a read takes to about a second.
+const MAX_RANGE_BYTES: u64 = 256 * 1024 * 1024;
+
 /// What a container session is told when it asks for a terminal anyway.
 const CONTAINED_TERMINAL: &str = "This session runs in a container. A terminal Tervin \
      starts runs on the host, outside the container and its mounts, so none is offered to a \
@@ -2266,31 +2270,79 @@ fn revision(path: &Path) -> Option<Revision> {
     })
 }
 
-/// The text of a file [`resolve_file`] allowed.
-fn read_resolved(path: &Path) -> std::result::Result<String, (i64, String)> {
+/// The text of a file [`resolve_file`] allowed, or `limit` lines of it from `line`, counted from 1.
+fn read_resolved(
+    path: &Path,
+    line: Option<u64>,
+    limit: Option<u64>,
+) -> std::result::Result<String, (i64, String)> {
+    use std::io::{BufRead, Read};
+    let range = line.is_some() || limit.is_some();
+    let largest = if range {
+        MAX_RANGE_BYTES
+    } else {
+        MAX_READ_BYTES
+    };
+    let too_large = |what: String, largest: u64| {
+        let message = format!(
+            "{what}, above Tervin's {} MB limit for a single read. Read a range, or search it \
+             instead.",
+            largest / (1024 * 1024)
+        );
+        (ERR_REFUSED, message)
+    };
     let failed = |e: std::io::Error| failed(path, &e, ERR_INVALID_PARAMS, "read");
     let check = |meta: std::fs::Metadata| match unfit(path, &meta, "read") {
         Some(message) => Err((ERR_REFUSED, message)),
-        None if meta.len() > MAX_READ_BYTES => Err((
-            ERR_REFUSED,
-            format!(
-                "{} is {} MB, above Tervin's {} MB limit for a single read. Read a range, or \
-                 search it instead.",
-                path.display(),
-                meta.len() / (1024 * 1024),
-                MAX_READ_BYTES / (1024 * 1024)
-            ),
+        None if meta.len() > largest => Err(too_large(
+            format!("{} is {} MB", path.display(), meta.len() / (1024 * 1024)),
+            largest,
         )),
         None => Ok(()),
     };
     // Before it is opened, because only opening a FIFO already lets its other end go on (#449),
     // and again on what was opened, which can be another file by then (#464).
     check(std::fs::metadata(path).map_err(failed)?)?;
-    let mut file = open_resolved(path, std::fs::File::options().read(true)).map_err(failed)?;
+    let file = open_resolved(path, std::fs::File::options().read(true)).map_err(failed)?;
     check(file.metadata().map_err(failed)?)?;
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut file, &mut text).map_err(failed)?;
-    Ok(text)
+
+    // No more than that of it either, however it has grown since.
+    let mut file = std::io::BufReader::new(file).take(MAX_RANGE_BYTES);
+    for _ in 1..line.unwrap_or(1) {
+        if file.skip_until(b'\n').map_err(failed)? == 0 {
+            break;
+        }
+    }
+    let mut file = file.take(MAX_READ_BYTES + 1);
+    let mut text = Vec::new();
+    match limit {
+        None => {
+            file.read_to_end(&mut text).map_err(failed)?;
+        }
+        Some(limit) => {
+            for _ in 0..limit {
+                if file.read_until(b'\n', &mut text).map_err(failed)? == 0 {
+                    break;
+                }
+            }
+        }
+    }
+    if text.len() as u64 > MAX_READ_BYTES {
+        let what = format!("What was asked for of {} is more than that", path.display());
+        return Err(too_large(what, MAX_READ_BYTES));
+    }
+    let text = String::from_utf8(text).map_err(|_| {
+        let message = "stream did not contain valid UTF-8";
+        failed(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            message,
+        ))
+    })?;
+    Ok(if range {
+        text.lines().collect::<Vec<_>>().join("\n")
+    } else {
+        text
+    })
 }
 
 /// Put `content` in a file [`resolve_file`] allowed, if what is there is still `asked_about`.
@@ -2408,24 +2460,14 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
 
-    let content = match read_resolved(&path) {
+    let file = path.clone();
+    let read = tokio::task::spawn_blocking(move || read_resolved(&file, line, limit)).await;
+    let content = match read.unwrap_or_else(|e| Err((ERR_INTERNAL, e.to_string()))) {
         Ok(text) => text,
         Err((code, message)) => {
             conn.respond_error(id, code, message).await;
             return;
         }
-    };
-
-    let content = if line.is_some() || limit.is_some() {
-        let start = line.unwrap_or(1).saturating_sub(1) as usize;
-        let lines: Vec<&str> = content.lines().skip(start).collect();
-        let taken = match limit {
-            Some(n) => lines.into_iter().take(n as usize).collect::<Vec<_>>(),
-            None => lines,
-        };
-        taken.join("\n")
-    } else {
-        content
     };
 
     let events = {
@@ -3268,7 +3310,7 @@ mod tests {
             let path = root.join(name);
             // As if it was this very file that was asked about, so that cannot refuse it.
             let asked_about = revision(&path);
-            let read = read_resolved(&path);
+            let read = read_resolved(&path, None, None);
             assert_eq!(read.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
             let wrote = write_resolved(&path, "the agent's\n", asked_about.as_ref());
             assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
@@ -3338,6 +3380,32 @@ mod tests {
         let wrote = write_resolved(&path, "the agent's", asked_about.as_ref());
         assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "tan");
+    }
+
+    #[test]
+    fn a_range_of_a_large_file_is_read_and_no_more_than_the_limit() {
+        // #465. The range met the same check on the whole file that sent the agent to a range.
+        let dir = tempfile::tempdir().unwrap();
+        let path = std::fs::canonicalize(dir.path()).unwrap().join("big.log");
+        let mut text = b"one\r\ntwo\n".to_vec();
+        text.resize(MAX_READ_BYTES as usize + 1, b'x');
+        text.extend(b"\nlast");
+        std::fs::write(&path, text).unwrap();
+        let read = |line, limit| read_resolved(&path, line, limit).map_err(|(code, _)| code);
+
+        assert_eq!(read(None, Some(2)), Ok("one\ntwo".to_string()));
+        assert_eq!(read(Some(2), Some(1)), Ok("two".to_string()));
+        assert_eq!(read(Some(4), None), Ok("last".to_string()));
+        assert_eq!(read(Some(5), Some(9)), Ok(String::new()));
+        assert_eq!(read(Some(1), Some(0)), Ok(String::new()));
+        // The whole of it, all its lines, and one line that is too long by itself.
+        assert_eq!(read(None, None), Err(ERR_REFUSED));
+        assert_eq!(read(Some(1), None), Err(ERR_REFUSED));
+        assert_eq!(read(Some(1), Some(3)), Err(ERR_REFUSED));
+        // Sparse: too much to look through for a line, and it holds no disk.
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_len(MAX_RANGE_BYTES + 1).unwrap();
+        assert_eq!(read(Some(1), Some(1)), Err(ERR_REFUSED));
     }
 
     #[cfg(unix)]
