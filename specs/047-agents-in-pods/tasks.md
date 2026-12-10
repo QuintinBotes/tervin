@@ -94,13 +94,13 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 10: Owner questions
 
-- [ ] T027 [BLOCKED: owner] Where Pod sits in the tier order. Default: satisfies a Container minimum only on a context observed under US5, never gVisor.
-- [ ] T028 [BLOCKED: owner] A relay in the pod that holds the agent's stdio with a bounded replay, or resume-only? Default: resume-only.
-- [ ] T029 [BLOCKED: owner] Copy the worktree in through the API server? Default: not built.
-- [ ] T030 [BLOCKED: owner] Who pushes: a press per run, or a push at the end of every run? Default: a press, with the line shown.
-- [ ] T031 [BLOCKED: owner] A lifetime bound on the pod: the number and its reason. Default: 12 hours, written as a placeholder.
-- [ ] T032 [BLOCKED: owner] May a launch proceed without a NetworkPolicy where RBAC forbids creating one? Default: refuse, naming the verb and the resource.
-- [ ] T033 [BLOCKED: owner] Keep FR-010's exclusion of the cluster's own addresses, or leave pod egress fully open as the 2026-11-15 decision does for containers? Default: keep it, and say public egress is open.
+- [x] T027 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Where Pod sits in the tier order. Default: satisfies a Container minimum only on a context observed under US5, never gVisor.
+- [x] T028 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] A relay in the pod that holds the agent's stdio with a bounded replay, or resume-only? Default: resume-only.
+- [x] T029 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Copy the worktree in through the API server? Default: not built.
+- [x] T030 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Who pushes: a press per run, or a push at the end of every run? Default: a press, with the line shown.
+- [x] T031 **Decided 2026-12-10 by the owner: 12 hours, changeable per Task.** [was BLOCKED: owner] A lifetime bound on the pod: the number and its reason. Default: 12 hours, written as a placeholder.
+- [x] T032 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] May a launch proceed without a NetworkPolicy where RBAC forbids creating one? Default: refuse, naming the verb and the resource.
+- [x] T033 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Keep FR-010's exclusion of the cluster's own addresses, or leave pod egress fully open as the 2026-11-15 decision does for containers? Default: keep it, and say public egress is open.
 
 ---
 

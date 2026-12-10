@@ -39,6 +39,9 @@ import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "..
 import * as api from "../../lib/api";
 import { MAX_LOG_LINES } from "../../lib/logfeed";
 import { useWorkspace } from "../../lib/store";
+// Loaded here, before any test starts its clock: the app fetches this surface when it is
+// opened, and on a busy machine that first fetch outlasts the wait for it.
+import "./DebugSurface";
 import { TEXT_FILTER_WAIT_MS } from "./useDebug";
 
 /** Every handler the app registered, by the event it registered for. */

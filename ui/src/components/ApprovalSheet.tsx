@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 // two helpers and the label table are values this file renders, and a `* as api`
 // here would be the only one in the components directory.
 import {
-  type BlastRadius,
+  type ApprovalRequest,
   ctlStatus,
   leavesTheWorktree,
   REACH_LABEL,
@@ -150,7 +150,7 @@ export function ApprovalSheet() {
   /**
    * Where the command is pointed, when the host had anything to say about it.
    *
-   * Absent for a tool call rather than empty, and the difference matters: the host only
+   * Empty for a tool call, which `reachSentence` tells apart by kind: the host only
    * computes a radius for an `ActionKind::Command`, because `blast_radius` reads a
    * command line and `Write {"file_path":"…"}` is not one. Running the splitter over a
    * JSON rendering would place whatever happened to look path-shaped inside it.
@@ -334,7 +334,7 @@ export function ApprovalSheet() {
             <div className="contents">
               <dt className="text-muted-foreground">It reaches</dt>
               <dd className="select-text" data-testid="approval-reaches">
-                {reachSentence(blast)}
+                {reachSentence(request)}
               </dd>
             </div>
             <div className="contents">
@@ -674,9 +674,10 @@ export function ApprovalSheet() {
  *
  * Four answers, and the first two are the ones that matter:
  *
- * - **Absent.** The host computes a radius only for an `ActionKind::Command`, because
+ * - **Not a command.** The host computes a radius only for an `ActionKind::Command`, because
  *   `blast_radius` reads a command line and `Write {"file_path":"…"}` is not one. So this
- *   is "not a command line", not "reaches nothing" — an absence nothing measured.
+ *   is "not a command line", not "reaches nothing" — an absence nothing measured. It is
+ *   read off `kind`, because for anything else the host sends an empty radius.
  * - **Widenings and no named path.** A line made entirely of substitutions. Tervin could
  *   not tell where it points, which is the most important thing on the sheet when it is
  *   true and the thing a summary is most tempted to round off to "nothing".
@@ -686,8 +687,8 @@ export function ApprovalSheet() {
  * somebody stop reading. `leavesTheWorktree` is the same predicate the amber line below
  * uses, so the summary and the detail cannot disagree.
  */
-export function reachSentence(blast: BlastRadius | undefined): string {
-  if (blast === undefined) {
+export function reachSentence({ kind, blast }: Pick<ApprovalRequest, "kind" | "blast">): string {
+  if (blast === undefined || kind !== "command") {
     return "Tervin did not work this out: this request is not a command line.";
   }
   if (blast.named.length === 0) {

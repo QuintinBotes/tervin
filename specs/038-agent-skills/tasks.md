@@ -97,10 +97,10 @@ unblocks it; `DEFERRED` with the reason and who takes it up.
 
 ## Phase 8: Owner questions
 
-- [ ] T028 BLOCKED: owner. Is consent that cannot stop a host loading a project skill worth asking for, and (review round 2, C-1) what must a consent sheet show of a skill's script, reference and binary asset for a grant to be consent to their bytes? Default the plan builds on: yes to the first; for the second, none is built, so no project skill is offered anywhere until it is answered.
-- [ ] T029 BLOCKED: owner. `skill_profile`: retire it, or make it a named set of skills? Default: leave it stored and unread; no task here touches it.
-- [ ] T030 BLOCKED: owner. May a Task name skills of its own? Default: no, a Task inherits its Role's; no Task column.
-- [ ] T031 BLOCKED: owner. Settings group or a panel beside the Thread? Default: the Settings group (T011), with the per-Thread filter in the Thread inspector (T016).
+- [x] T028 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** was BLOCKED: owner. Is consent that cannot stop a host loading a project skill worth asking for, and (review round 2, C-1) what must a consent sheet show of a skill's script, reference and binary asset for a grant to be consent to their bytes? Default the plan builds on: yes to the first; for the second, none is built, so no project skill is offered anywhere until it is answered.
+- [x] T029 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** was BLOCKED: owner. `skill_profile`: retire it, or make it a named set of skills? Default: leave it stored and unread; no task here touches it.
+- [x] T030 **Decided 2026-12-10 by the owner: no.** was BLOCKED: owner. May a Task name skills of its own? Default: no, a Task inherits its Role's; no Task column.
+- [x] T031 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** was BLOCKED: owner. Settings group or a panel beside the Thread? Default: the Settings group (T011), with the per-Thread filter in the Thread inspector (T016).
 
 ---
 

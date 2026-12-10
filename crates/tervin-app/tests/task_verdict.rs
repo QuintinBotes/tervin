@@ -807,7 +807,10 @@ while True: time.sleep(1)
                 "Fixture",
                 tervin_core::Tier::Structured,
             ),
-            cwd: PathBuf::from(task.worktree.as_ref().unwrap()),
+            placement: tervin_app::commands::ThreadPlacement::Shared {
+                path: PathBuf::from(task.worktree.as_ref().unwrap()),
+                reason: "fixture".into(),
+            },
         },
     );
     Some((session, received))
@@ -1248,7 +1251,10 @@ fn assert_admitted_lifecycle(kind: &str) {
                     "Fixture",
                     tervin_core::Tier::Structured,
                 ),
-                cwd: attempt.worktree.cwd.clone(),
+                placement: tervin_app::commands::ThreadPlacement::Shared {
+                    path: attempt.worktree.cwd.clone(),
+                    reason: "fixture".into(),
+                },
             },
         );
         f.worktrees
@@ -1372,7 +1378,10 @@ async fn a_resumable_codex_thread_between_turns_receives_the_return_note() {
                 "Fixture",
                 tervin_core::Tier::Structured,
             ),
-            cwd: task.worktree.as_ref().unwrap().into(),
+            placement: tervin_app::commands::ThreadPlacement::Shared {
+                path: task.worktree.as_ref().unwrap().into(),
+                reason: "fixture".into(),
+            },
         },
     );
     let result = f

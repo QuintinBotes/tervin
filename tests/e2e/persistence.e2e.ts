@@ -516,7 +516,7 @@ describe("A restart of a pane an agent was seen in", () => {
     const { pane } = await onlySavedPane(
       "the pane whose command was held back",
       (saved, body) =>
-        saved.id !== second && body.includes(flatten("may start an agent, so it was not started again")),
+        saved.id !== second && body.includes(flatten("may start an agent, so Tervin did not start it")),
     );
     expect(pane.program).toBeUndefined();
     expect(pane.heldCommand).toEqual(agent);
