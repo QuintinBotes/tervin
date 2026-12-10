@@ -31,7 +31,11 @@ anything the line pipes in. For a CLI whose plain words are files or a directory
 `claude --resume <id>`, `claude --model opus`, `codex resume <id>`. The owner's words are "with a
 prompt", and there is none: the person types it, in front of the agent.
 
-**Which way an unknown errs.** To asking. Only a *first* word is taken for a quiet subcommand, so
+**Which way an unknown errs.** To asking, by design: the owner's decision only raises, and the cost
+of a form the table does not know is one answer, or a standing rule of the person's own. The lines
+that must not ask are the ones a person runs every day, and the test names them. Known to ask with
+no prompt: `muse --worktree existing` and `muse exec --list-models`, whose words cannot be told from
+a prompt without more of each CLI's grammar than this table holds. Only a *first* word is taken for a quiet subcommand, so
 `claude --model mcp 'x'` asks, and so does `claude --debug mcp list`, which runs nothing. A
 redirection reads as a word in the first reading, so `claude > log` asks; telling it from a quoted
 `'> x'` needs the quotes that reading no longer has.
@@ -47,8 +51,9 @@ is Low: the first reading takes `notes.md` for the program and the second has th
 out, #272's open shape (as `sh<./script.sh` is), while `claude < notes.md` asks.
 
 **Which CLIs.** The registry's: `claude`, `codex`, `muse`, `gemini`, `copilot`, `claude-agent-acp`,
-`aider`, `opencode`, `cursor-agent`, and `tervin route run`. A test in `agent-runtime`, which knows
-the registry, fails when it gains one this rule does not name. `claude` 2.1.341, `codex` and `muse`
+`aider`, `opencode`, `cursor-agent`, and `tervin route run`. A test in `agent-runtime` fails
+when a generic or built-in ACP agent is added that this rule does not name; `claude`, `codex` and
+`muse` are written in it by hand, because an adapter does not say its binary. `claude` 2.1.341, `codex` and `muse`
 1.4.28 were read from their own `--help` here; the rest are not installed and are from their
 documentation, not observed.
 
@@ -69,16 +74,17 @@ read as given to a question it was not given to.
    the other. Reword one in the file." `spec_approve` already refuses on any blocking finding and
    the Specs view already draws it as "stops approval" beside a disabled Approve.
 2. A board that already holds two rows for one text goes on opening. An answer on the row no bullet
-   draws is said in a finding that blocks nothing, "Tervin also holds this answer to “…”", so after
+   draws is said in a finding that blocks nothing, "Tervin also holds this answer to “…”, which no
+   question here shows: …", so after
    rewording it is still on the screen. It is not drawn as the answer of the bullet left: nobody
    gave it to that one, and drawing it would let the Spec be approved on it.
 
-The Specs view keys its question rows by row id, which two bullets of one text share, so the key
-gains how many rows before it have that id: 0 for every question written once, so no draft is lost
-when a question is added above it.
-
 **Not changed, and older than this:** a window drawn before a bullet was reworded can still answer
 the row it drew, and the answer lands on the bullet that kept the text; a bullet's `resolution:`
-line goes on answering from the row it was minted into after the line is gone from the file.
+line goes on answering from the row it was minted into after the line is gone from the file; and
+the Specs view keys a question by its row's id, which two bullets of one text share, so a draft in
+a doubled question's box can move or be left behind when the file changes under it. Revisions 1 and
+2 changed that key, and each moved a draft somewhere new, so it is as it was.
 
-A Spec already approved stays approved until it is edited or answered, as with every finding.
+A Spec already approved stays approved until it is saved or answered in Tervin; an edit made
+outside leaves the status and says the file is no longer what was approved. Both are as before.

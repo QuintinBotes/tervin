@@ -310,11 +310,9 @@ function SpecDetailPanel({
       {detail.questions.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
           <div className={`${LABEL} ${LINE_INSET}`}>open questions</div>
-          {detail.questions.map((question, i) => (
+          {detail.questions.map((question) => (
             <Question
-              // Two bullets with one text draw one row of the board's (#250), and an id used
-              // twice is a key React may keep a stale question under.
-              key={`${question.id}-${detail.questions.slice(0, i).filter((q) => q.id === question.id).length}`}
+              key={question.id}
               question={question}
               busy={specs.busy}
               onResolve={(resolution) => specs.resolve(question.id, resolution)}

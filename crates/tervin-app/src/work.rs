@@ -2544,12 +2544,13 @@ fn undrawn_answers(
         .into_iter()
         .filter_map(|row| {
             let answer = row.resolution.filter(|answer| !answer.trim().is_empty())?;
-            let drawn = questions.iter().find(|q| q.text == row.text)?;
-            (drawn.id != row.id && drawn.resolution.as_ref() != Some(&answer)).then(|| Finding {
+            let mut asked = questions.iter().filter(|q| q.text == row.text).peekable();
+            asked.peek()?;
+            let drawn = asked.any(|q| q.id == row.id || q.resolution.as_ref() == Some(&answer));
+            (!drawn).then(|| Finding {
                 kind: "question".to_string(),
                 message: format!(
-                    "Tervin also holds this answer to “{}”, given while the file held that \
-                     question more than once: {answer}",
+                    "Tervin also holds this answer to “{}”, which no question here shows: {answer}",
                     row.text
                 ),
                 blocks_approval: false,

@@ -414,28 +414,31 @@ fn a_spec_stored_with_two_rows_for_one_question_opens_and_rewording_hides_no_ans
                 })
                 .expect("the row");
         }
-        let held = "Tervin also holds this answer to “Which option?”, given while the file held \
-                    that question more than once: B";
-        for (reworded, questions) in [
-            (false, "- Which option?\n- Which option?\n"),
-            (true, "- Which option?\n- Which colour?\n"),
+        let held = "Tervin also holds this answer to “Which option?”, which no question here \
+                    shows: B";
+        // Doubled, one bullet reworded, and the other one reworded.
+        for (questions, left, approved) in [
+            ("- Which option?\n- Which option?\n", 0, false),
+            (
+                "- Which option?\n- Which colour?\n  resolution: C\n",
+                0,
+                first.is_some(),
+            ),
+            (
+                "- Which colour?\n  resolution: C\n- Which option?\n",
+                1,
+                first.is_some(),
+            ),
         ] {
             asking(&f, questions);
             let (detail, result) = read_and_approve(&f, &id);
             // Never as the answer to the bullet left, which nobody gave it to.
-            assert_eq!(detail.questions[0].resolution.as_deref(), first);
+            assert_eq!(detail.questions[left].resolution.as_deref(), first);
             assert!(detail
                 .findings
                 .iter()
                 .any(|finding| finding.message == held && !finding.blocks_approval));
-            assert!(!result.approved);
-            assert_eq!(
-                result
-                    .refused_because
-                    .expect("a reason")
-                    .contains("more than once"),
-                !reworded
-            );
+            assert_eq!(result.approved, approved, "{:?}", result.refused_because);
         }
     }
 }
