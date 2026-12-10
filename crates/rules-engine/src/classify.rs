@@ -1077,7 +1077,7 @@ pub(crate) fn child_of(parent: &Segment, argv: &[String]) -> Option<Segment> {
         args,
         unparsed: parent.unparsed,
         piped_from_previous: parent.piped_from_previous,
-        continues_from_input: false,
+        continues_from_input: parent.continues_from_input,
         only_for_the_reader: false,
     })
 }
@@ -1918,45 +1918,44 @@ const CREDENTIAL_MARKERS: [&str; 12] = [
 /// Words that indicate a shared or production environment.
 const PRODUCTION_MARKERS: [&str; 6] = ["prod", "production", "live", "master-db", "prd", "main-db"];
 
-/// What prints and exits in each of [`AGENT_CLIS`] but the ACP server.
-const PRINTS: [&[&str]; 2] = [&["--version"], &["--help"]];
-
-/// The CLIs `agent-runtime`'s registry names, each with the forms of its own that start no agent
-/// (#274). This crate knows no runtime, so a test there holds the list to the registry.
-///
-/// A form left out costs one question, and a wrong one lets an agent start unasked, so a form is
-/// here only if the CLI's own `--help` gives it: claude 2.1.341, codex 0.172.0, muse 1.4.28.
-const AGENT_CLIS: [(&str, &[&[&str]]); 8] = [
-    (
-        "claude",
-        &[&["mcp", "list"], &["auth", "login"], &["auth", "status"]],
-    ),
-    (
-        "codex",
-        &[&["mcp", "list"], &["login"], &["login", "status"]],
-    ),
-    ("muse", &[&["mcp", "list"], &["login"]]),
-    ("gemini", &[]),
-    ("copilot", &[]),
-    ("cursor-agent", &[]),
-    ("aider", &[]),
-    ("opencode", &[]),
+/// The CLIs `agent-runtime`'s registry names (#274). This crate knows no runtime, so a test there
+/// holds the list to the registry.
+const AGENT_CLIS: [&str; 9] = [
+    "claude",
+    "claude-agent-acp",
+    "codex",
+    "muse",
+    "gemini",
+    "copilot",
+    "cursor-agent",
+    "aider",
+    "opencode",
 ];
 
-/// Whether `seg` starts an agent (#274). Any start does, with a prompt or without: what each CLI
-/// takes as a prompt is its own grammar, and reading it failed three reviews.
-fn starts_an_agent(seg: &Segment) -> bool {
+/// Whether `seg` may start an agent (#274). Any use of an agent's CLI may, with a prompt or
+/// without: what each takes as a prompt is its own grammar, and reading it failed three reviews.
+/// `--version` and `--help` alone do not, and nor does `tervin route preview`. A form left out of
+/// those costs one question, and a wrong one lets an agent start unasked.
+fn may_start_an_agent(seg: &Segment) -> bool {
     let args: Vec<&str> = seg.args.iter().map(String::as_str).collect();
-    match (seg.name.as_str(), args.as_slice()) {
-        // Every way of starting it serves ACP, `--help` included.
-        ("claude-agent-acp", _) => true,
-        ("tervin", ["route", "preview", ..]) => false,
-        ("tervin", ["route", ..]) => true,
-        (name, args) => AGENT_CLIS.iter().any(|(cli, quiet)| {
-            // Words the line does not show may follow the ones it does.
-            *cli == name
-                && (seg.continues_from_input || !(PRINTS.contains(&args) || quiet.contains(&args)))
-        }),
+    // Words `xargs` adds, or a variable the program reads, can make a listed form another.
+    let as_written = !seg.continues_from_input && seg.env.is_empty();
+    // `claude<<END` is one word here: only the shells' reading takes a redirection out, and it
+    // leaves a here-document's.
+    match seg.name.split(['<', '>']).next() {
+        Some("tervin") => match args.as_slice() {
+            [] => seg.continues_from_input,
+            ["route", "preview", ..] => !as_written,
+            // A word the shell rewrites may be `route`.
+            [word, ..] => *word == "route" || word.contains(['$', '{']),
+        },
+        Some(cli) if AGENT_CLIS.contains(&cli) => {
+            // The bridge serves ACP whatever it is given.
+            let prints =
+                cli != "claude-agent-acp" && matches!(args.as_slice(), ["--version"] | ["--help"]);
+            !(prints && as_written)
+        }
+        _ => false,
     }
 }
 
@@ -2450,12 +2449,12 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     }
 
     // --- agents -------------------------------------------------------------
-    if starts_an_agent(seg) {
+    if may_start_an_agent(seg) {
         out.push(Finding {
             rule: "agent.start",
             level: RiskLevel::High,
             categories: &[],
-            reason: format!("Starts another agent through `{program}`."),
+            reason: format!("May start another agent through `{program}`."),
             side_effects: vec![
                 "What that agent does is decided by its own permissions, not by this answer."
                     .to_string(),
@@ -4463,22 +4462,20 @@ mod tests {
             "claude --model opus --permission-mode plan",
             "claude -- --version",
             "claude doctor",
-            // One word, so it is a prompt.
-            "claude 'mcp list'",
-            "claude mcp list things",
+            "claude mcp list",
             "claude login",
             "claude --version 'fix it'",
             "codex",
             "codex exec 'fix the login bug'",
             "codex resume --last -- '- summarize the changes'",
             "codex app .",
+            "codex login",
             "codex login --help",
             "muse --effort high",
             "cat turn.msp | muse attach --stdio 0a1b",
             "gemini --acp",
             "copilot -p 'fix it'",
             "cursor-agent 'fix it'",
-            "cursor-agent login",
             "aider src/main.py",
             "aider --commit --commit-prompt 'Summarize the changes'",
             "AIDER_MESSAGE=x aider",
@@ -4489,6 +4486,8 @@ mod tests {
             "tervin route run 'fix the login bug'",
             "tervin route run --agent codex 'fix it'",
             "tervin route",
+            "verb=route; tervin $verb run x",
+            "tervin {route,run,x}",
             // What the classifier already sees through for every other command.
             "FOO=1 claude",
             "env FOO=1 claude",
@@ -4508,9 +4507,14 @@ mod tests {
             "cat notes.md | sh -c 'claude'",
             "claude < notes.md",
             "claude<notes.md",
+            "claude<<'END'\nfix it\nEND",
+            "NODE_OPTIONS=x gemini --version",
+            "SHELL=/tmp/x tervin route preview x",
             "ls | xargs claude",
             "ls | xargs claude --version",
-            "ls | xargs claude mcp list",
+            "ls | xargs env claude --version",
+            "ls | xargs -I preview tervin route preview x",
+            "ls | xargs tervin",
             "ls | xargs tervin route",
             "find . -exec codex {} +",
             "claude $A",
@@ -4524,7 +4528,7 @@ mod tests {
                 "`{line}` is {:?}",
                 found.level
             );
-            let said = "Starts another agent through";
+            let said = "May start another agent through";
             assert!(
                 found.reasons.iter().any(|reason| reason.starts_with(said)),
                 "`{line}`: {:?}",
@@ -4533,7 +4537,7 @@ mod tests {
         }
         let found = assess("claude");
         assert_eq!(found.level, RiskLevel::High);
-        assert_eq!(found.reasons, ["Starts another agent through `claude`."]);
+        assert_eq!(found.reasons, ["May start another agent through `claude`."]);
         assert_eq!(found.matched_rule.as_deref(), Some("agent.start"));
     }
 
@@ -4542,15 +4546,9 @@ mod tests {
         for line in [
             "claude --version",
             "claude --help | head -20",
-            "claude mcp list",
-            "claude auth status",
             "/Users/dev/.local/bin/claude --version",
             "codex --version",
-            "codex login",
-            "codex login status",
-            "codex mcp list",
             "muse --help",
-            "muse login",
             "gemini --version",
             "copilot --version",
             "cursor-agent --version",

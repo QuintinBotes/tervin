@@ -9,30 +9,58 @@ shipped separately, at most three Codex rounds each.
 
 **Today.** `claude`, `claude -p 'x'`, `codex exec 'x'` and `tervin route run 'x'` are Low.
 
-**Change.** One new finding, `agent.start`, High, in `classify_segment`, which every reading of a line
-already calls for each command it runs, wrappers looked through. Any start of a CLI in `AGENT_CLIS`
-asks, with a prompt or without. The last attempt (`fix-owner-policy`, reviews there) read each CLI's
-grammar to find the prompt and failed three rounds on it; nothing here reads a prompt, an option's
-value, a pipe or a variable.
+**Change** (revision 2). One new finding, `agent.start`, High, in `classify_segment`, which every
+reading of a line already calls for each command it runs, wrappers looked through. Any use of a CLI in
+`AGENT_CLIS` asks, with a prompt or without. The last attempt (`fix-owner-policy`, reviews there) read
+each CLI's grammar to find the prompt and failed three rounds on it; nothing here reads a prompt, an
+option's value or a pipe.
 
-**What does not ask.** Exact forms, every word matched: `--version` and `--help` for each but the ACP
-server; `claude mcp list|auth login|auth status`, `codex mcp list|login|login status`,
-`muse mcp list|login`, each from that CLI's own `--help`; and `tervin route preview …`. Not where
-`xargs` or `find -exec` appends words the line does not show. A redirection reads as a word in the
-first reading, so `claude --version 2>/dev/null` asks: one question, and no hole.
+**What does not ask.** `--version` or `--help` as the only word, for each but the ACP server, and
+`tervin route preview …`; neither with a variable set in front, nor where `xargs` or `find -exec` adds
+words the line does not show. Revision 1 also had `mcp list` and `login`: round 1 found `claude mcp list`
+starts the approved servers and `codex login` a browser, so they ask. To tell a command `xargs` reaches
+through `env`, `child_of` now keeps `continues_from_input`, which the git reader reads too and which
+only makes it ask more.
 
 **It only raises.** A finding is added to a list whose highest level is the line's; none is removed and
-no level is capped. Whether an allow rule covers a line is not touched, so a person's own allow rule or
+no level is capped. Whether an allow rule covers a line is not loosened, so a person's own allow rule or
 grant for `claude` still answers. A test holds each of the 22,214 lines of the frozen corpus to its
-level at `689af73b`, alone and beside `claude; …`.
+level at `689af73b`, and to that and High with `claude; ` before it.
 
-**Not covered, as before:** an agent reached by a way the classifier does not look through for any
-command (`npx`, `setsid`, `tmux`, `ssh`, a script file, an alias or another name), and an ACP agent added in
-`agents.toml`, which this crate cannot know. A configuration or `PATH` that makes `claude --version` run
-something else.
+**Asks and starts nothing, accepted:** any other form of the CLI, a listed form with a redirection
+(`claude --version 2>/dev/null`), and what the classifier reads as a command for every program (after a
+`#`, in a here-document's body, under `sh -n`, `cat</tmp/claude`).
+
+**Not covered, as for every other command:** a way the classifier does not look through (`npx`, `setsid`,
+`tmux`, `ssh`, a script file, an alias or another name, `xargs -J`, `eval --`, `repeat`, a `+` in `find -exec`),
+and an ACP agent added in `agents.toml`, which this crate cannot know.
 
 **Who else reads the rating.** A person's own typing is not gated. A workflow or notebook step and a
-trigger's `run` are: a step that starts an agent now asks after the person presses Run. `tervin ctl
-send-text --submit` never waits for an answer, so there it is refused. The strip and the composer show
-High for `claude`. Saved commands, launch commands and the resume offer on `fix-restore` fill a prompt
-and ask nothing. Reported to the coordinator, not exempted.
+trigger's `run` are: a step that starts an agent now asks after the person presses Run, unless their
+rule or grant answers. `tervin ctl send-text --submit` never waits for an answer, so where it would ask
+it is refused. The inspector shows High for `claude`. Saved commands, launch commands and the resume
+offer on `fix-restore` fill a prompt and ask nothing. Reported to the coordinator, not exempted.
+
+## Part 2: ACP file requests (#445, #447, #449, #448, #446)
+
+All in `crates/agent-runtime/src/acp`. New refusals at an agent boundary; nothing is allowed that was
+refused, and the arbiter, the audit and the ledger are not touched. No handle is held across the
+checks: `fix-cap-recover` tried that twice and each broke a read that used to work.
+
+- **#445.** `content` that is not a string is invalid parameters, before anybody is asked.
+- **#447.** A file request whose path ends in `/` or `/.` is refused. `terminal/create`, whose `cwd` may
+  end in one, is not touched.
+- **#449.** Anything that is not a regular file is refused, on a read before it is opened and on a write
+  beside the hard-link check, after the approval. A file swapped for a FIFO between the check and the
+  open still blocks, as before.
+- **#448.** A request's id is kept as the JSON value the agent sent, a number or a string, and answered
+  with it. A null id stays a notification, because some serialisers write one on every message and a
+  `session/update` must not become a request. A request over 32 MiB is still read whole and not acted on,
+  but now refused under its id.
+- **#446.** The file's device, inode, size and modification time are taken when the request arrives and
+  compared after the approval, beside the write; a difference, a file made or a file deleted refuses the
+  write and is noted on the Thread. Not the change time, which opening a file in an editor can move. Two
+  writes to one file asked for at once: the second is refused once the first lands, because it was asked
+  for over what was there before. **Not done:** a write that runs out of space still leaves the file
+  short. Writing beside it and renaming loses the file's ACL and extended attributes and needs a writable
+  directory, which is a change of its own.
