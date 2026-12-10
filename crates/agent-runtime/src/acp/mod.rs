@@ -2117,6 +2117,21 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     };
 
     match std::fs::metadata(&path) {
+        // A second name may be outside the project, and confinement checked only this one
+        // (#405). A file's alone: a directory has several by being one.
+        Ok(meta) if meta.is_file() && std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => {
+            conn.respond_error(
+                id,
+                ERR_REFUSED,
+                format!(
+                    "{} has another name (a hard link), which may be outside the project, so it \
+                     was not read.",
+                    path.display()
+                ),
+            )
+            .await;
+            return;
+        }
         Ok(meta) if meta.len() > MAX_READ_BYTES => {
             conn.respond_error(
                 id,
