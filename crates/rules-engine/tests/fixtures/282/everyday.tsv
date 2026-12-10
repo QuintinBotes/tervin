@@ -1,0 +1,126 @@
+0	ls -la
+0	ls > out.txt
+0	cat package.json | jq '.scripts'
+0	cargo test -p rules-engine 2>&1 | tail -40
+0	cargo build --release > build.log 2>&1
+0	npm run build && npm test
+0	pnpm install --frozen-lockfile
+0	pnpm exec vitest run --maxWorkers=4 # it's slow on CI
+0	echo "done" # that's all
+0	# don't run this twice\nls
+0	cargo test # what's failing\ncargo clippy
+1	cat > notes.md <<'EOF'\nit's a note\nEOF
+1	cat > src/a.ts <<'EOF'\n// don't\nconst a = "b";\nEOF\nnpx tsc --noEmit
+2	cat <<EOF > config.json\n{"a": 1}\nEOF\ncat config.json
+1	cat <<-EOF\n\tit's fine\n\tEOF\nls
+2	python3 - <<'EOF'\nprint("it's")\nEOF
+2	git commit -m "fix: it's fixed" # note
+0	git commit -F - <<'EOF'\nfix: don't\n\nbody\nEOF
+2	git status # what's changed
+2	git diff --stat | cat # it's long
+0	git log --oneline -5 | head -3
+0	find . -name '*.ts' | xargs wc -l
+0	find . -name '*.ts' -print0 | xargs -0 grep -l foo
+2	find . -name '*.ts' -print0 | xargs -0 -n 1 -P 4 node --check
+0	ls | xargs -I {} echo {}
+0	ls | xargs -I {} cp {} dest/
+0	ls *.md | xargs -I % mv % docs/
+0	ls *.md | xargs -J % cp % docs/
+0	ls | xargs -n1 basename
+0	ls | xargs -n 1 -P 8 gzip
+0	ls | xargs --max-args 1 echo
+0	ls | xargs --no-run-if-empty cat
+0	ls | xargs -r cat
+0	ls | xargs -t cat
+0	git ls-files | xargs grep -n sudo
+0	git ls-files -z | xargs -0 grep -n 'rm -rf'
+0	git ls-files | xargs -P4 -n50 prettier --check
+2	git diff --name-only | xargs -I{} sh -c 'echo {}'
+0	gh pr list --json number -q '.[].number' | xargs -I{} gh pr view {}
+0	gh pr list --json number -q '.[].number' | xargs -I{} gh api repos/o/r/pulls/{}/comments
+0	kubectl get pods -o name | xargs -I{} kubectl describe {}
+0	docker ps -q | xargs docker inspect
+0	docker ps -q | xargs -I{} docker logs {}
+0	cat pkgs | xargs npm install
+0	find . -type f -exec grep -l foo {} +
+0	find . -type f -exec wc -l {} \\;
+0	find . -name '*.py' -exec python3 -m py_compile {} \\;
+0	find . -name '*.js' -exec sh -c 'echo "$1"' _ {} \\;
+0	find . -name '*.js' -exec cp {} {}.bak \\;
+0	find . -name '*.sh' -exec chmod +x {} +
+0	time cargo build
+0	time -p cargo build
+0	/usr/bin/time -l cargo test
+0	timeout 60 cargo test
+0	timeout -v 60 cargo test
+0	timeout --foreground 60 grep -rn sudo .
+0	timeout --kill-after 5 60 npm test
+0	nice -n 10 cargo build
+0	nice -10 cargo build
+0	nohup npm run dev > dev.log 2>&1 &
+0	stdbuf -oL tail -f log
+0	stdbuf -o L grep sudo log
+0	caffeinate -i cargo build
+0	caffeinate -dims grep sudo log
+0	exec zsh -l
+0	exec -l zsh
+0	command -v node
+0	command -p ls
+0	env NODE_ENV=test npm test
+0	env FOO=1 ls -lS x
+0	NODE_ENV=test npx jest
+0	PATH+=:/opt/bin node -v
+0	repeat 3 echo hi
+2	eval "$(ssh-agent -s)"
+0	for f in *.ts; do echo "$f"; done
+0	while read l; do echo $l; done < list
+0	if [ -f a ]; then cat a; fi
+0	echo $((1 << 2))
+0	echo ${#arr[@]}
+0	echo $#
+0	curl -s https://x.example/a#b | jq .
+0	sed -n '1,20p' file # it's here
+0	awk '{print $1}' < file
+0	sort < in > out
+0	diff <(ls a) <(ls b)
+0	tee log < in
+0	grep -n '#' file
+0	grep -n "it's" file
+0	echo 'a # b'
+0	echo a#b
+0	bash -c 'ls # it'"'"'s'
+0	bash
+0	zsh
+0	ls |
+1	echo "unfinished
+0	gh pr view 1
+0	gh pr view 1 --json state -q .state
+0	gh pr list --repo o/r
+0	gh pr create --fill
+0	gh pr checks 12 --watch
+0	gh pr diff 5 -R o/r
+0	gh -R o/r pr view 5
+0	gh pr checkout 5
+0	gh pr comment 5 --body hi
+0	gh pr review 5 --approve
+0	gh pr view "$n"
+0	gh issue view 282 -R o/r --comments
+0	gh issue list --search 'is:open merge'
+0	gh issue create -t a -b b
+0	gh run list --limit 5
+0	gh run view 5 --log-failed
+0	gh run watch
+0	gh repo view o/r
+0	gh repo view delete
+0	gh repo clone o/r
+0	gh api repos/o/r
+0	gh api repos/$OWNER/$REPO/pulls
+0	gh api "repos/o/r/pulls/$N/comments" --jq '.[].body'
+0	gh api -X GET search/issues -f q='is:open'
+0	gh api --method GET repos/o/r -F per_page=100
+0	gh api graphql -f query='query { viewer { login } }'
+0	gh api graphql -F owner=o -f query='query($owner:String!){repository(owner:$owner){id}}'
+0	gh api repos/o/r/contents/a --template '-XPOST'
+0	gh auth status
+0	gh --version
+0	gh search prs merge

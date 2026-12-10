@@ -370,6 +370,9 @@ pub(crate) struct LineText<'a> {
     /// beside the reading before it: the text has no redirection left in it, and a wrapper's
     /// options are read as getopt reads them.
     pub(crate) shell_argv: bool,
+    /// Whether this is bash's reading of the line (#282), the third [`assess`] takes: see
+    /// [`as_bash_reads`].
+    pub(crate) bash: bool,
 }
 
 /// [`split_segments`], `depth` substitutions in.
@@ -777,6 +780,7 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
     };
     let outer = LineVerdict {
         shell_argv: line.shell_argv,
+        bash: line.bash,
         ..LineVerdict::PLAIN
     };
     let verdict = LineVerdict::of(line.rewritten, line.marks, &segments, outer);
@@ -822,26 +826,28 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
 /// The commands `command` runs, wrappers looked through. For policy rules, which have
 /// to see the same commands the classifier judges.
 pub(crate) fn expand_line(command: &str) -> Expanded {
-    expand_reading(command, false)
+    expand_reading(command, false, false)
 }
 
 /// [`expand_line`] in the shells' reading (#269, #272), which an allow rule has to cover too.
 pub(crate) fn expand_shells_line(command: &str) -> Expanded {
-    expand_reading(command, true)
+    expand_reading(command, true, false)
 }
 
-fn expand_reading(command: &str, shell_argv: bool) -> Expanded {
-    let text = if shell_argv {
-        without_redirections(command)
-    } else {
-        Cow::Borrowed(command)
-    };
+/// [`expand_line`] in bash's reading (#282), which an allow rule has to cover too.
+pub(crate) fn expand_bash_line(command: &str) -> Expanded {
+    expand_reading(command, true, true)
+}
+
+fn expand_reading(command: &str, shell_argv: bool, bash: bool) -> Expanded {
+    let text = words_of(command, shell_argv, bash);
     let rewritten = message_bodies(&text);
     let line = LineText {
         typed: &text,
         rewritten: &rewritten,
         marks: matches!(rewritten, Cow::Owned(_)),
         shell_argv,
+        bash,
     };
     expand(split_line(&text), &line, &Lookup::NotAsked)
 }
@@ -857,6 +863,25 @@ fn expand_reading(command: &str, shell_argv: bool) -> Expanded {
 /// redirection whose target holds a substitution, which runs. Nothing inside `((…))` is one:
 /// `$((1<<2))` shifts, and read as a here-document it would pass over the lines after it.
 pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
+    words_of(text, true, false)
+}
+
+/// The line with all that bash hands no program as a word taken out (#282): what
+/// [`without_redirections`] takes, and comments and here-documents, where a quote opens
+/// nothing. `echo hi # it's` hid every line after it.
+///
+/// Never the only reading. zsh runs what follows `#` unless `interactivecomments` is set, and
+/// an unquoted here-document's `$(…)` runs; the two readings before this one see both.
+pub(crate) fn as_bash_reads(text: &str) -> Cow<'_, str> {
+    words_of(text, true, true)
+}
+
+/// `text` as one of the three readings has it: as written, with `shell_argv`
+/// [`without_redirections`], and with `bash` too [`as_bash_reads`].
+fn words_of(text: &str, shell_argv: bool, bash: bool) -> Cow<'_, str> {
+    if !shell_argv {
+        return Cow::Borrowed(text);
+    }
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let byte = |k: usize| chars.get(k).map_or(text.len(), |&(i, _)| i);
     let char_at = |k: usize| chars.get(k).map(|&(_, c)| c);
@@ -893,6 +918,9 @@ pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
     let mut copied = 0;
     let mut quote: Option<char> = None;
     let mut escaped = false;
+    // The last character a backslash escaped, which ends no word: `a\ #b` holds no comment.
+    let mut escaped_at = None;
+    let mut in_backticks = false;
     // Here-documents opened on this line, whose bodies begin after its newline.
     let mut bodies: Vec<(String, bool)> = Vec::new();
     // How many `((` are open: arithmetic, `$((…))`, `((…))` and `for ((…))`.
@@ -902,7 +930,10 @@ pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
         let c = chars[k].1;
         if escaped || quote.is_some() || matches!(c, '\\' | '\'' | '"') {
             match quote {
-                _ if escaped => escaped = false,
+                _ if escaped => {
+                    escaped = false;
+                    escaped_at = Some(k);
+                }
                 Some(q) if c == q => quote = None,
                 Some('"') if c == '\\' => escaped = true,
                 Some(_) => {}
@@ -926,8 +957,19 @@ pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
             k += 1;
             continue;
         }
+        in_backticks ^= c == '`';
+        let starts_a_word = k == 0 || (ends_a_word(chars[k - 1].1) && escaped_at != Some(k - 1));
+        if bash && c == '#' && starts_a_word {
+            out.push_str(&text[copied..byte(k)]);
+            while char_at(k).is_some_and(|c| c != '\n' && !(in_backticks && c == '`')) {
+                k += 1;
+            }
+            copied = byte(k);
+            continue;
+        }
         if c == '\n' && !bodies.is_empty() {
             let mut b = byte(k + 1);
+            let body = b;
             for (delimiter, tabs) in std::mem::take(&mut bodies) {
                 while b < text.len() {
                     let end = text[b..].find('\n').map_or(text.len(), |i| b + i);
@@ -942,6 +984,10 @@ pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
                         break;
                     }
                 }
+            }
+            if bash {
+                out.push_str(&text[copied..body]);
+                copied = b;
             }
             k = chars.partition_point(|&(i, _)| i < b);
             continue;
@@ -966,11 +1012,22 @@ pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
             continue;
         };
         let after = k + operator.chars().count();
+        let start = match chars[..k].iter().rposition(|&(_, c)| !c.is_ascii_digit()) {
+            // A descriptor is digits that are the whole word before the operator.
+            Some(p) if p + 1 < k && ends_a_word(chars[p].1) => p + 1,
+            None if k > 0 => 0,
+            _ => k,
+        };
         if operator == "<<" {
             let tabs = char_at(after) == Some('-');
             let (end, _, delimiter) = scan(blanks(after + usize::from(tabs)));
             if !delimiter.is_empty() {
                 bodies.push((delimiter, tabs));
+                if bash {
+                    out.push_str(&text[copied..byte(start).max(copied)]);
+                    out.push(' ');
+                    copied = byte(end);
+                }
             }
             k = end;
             continue;
@@ -987,12 +1044,6 @@ pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
             k = after;
             continue;
         }
-        let start = match chars[..k].iter().rposition(|&(_, c)| !c.is_ascii_digit()) {
-            // A descriptor is digits that are the whole word before the operator.
-            Some(p) if p + 1 < k && ends_a_word(chars[p].1) => p + 1,
-            None if k > 0 => 0,
-            _ => k,
-        };
         // Digits a redirection before this one took as its target are not a descriptor.
         out.push_str(&text[copied..byte(start).max(copied)]);
         out.push(' ');
@@ -1017,11 +1068,7 @@ fn expand_text(
     outer: &LineVerdict,
 ) {
     // The shells' reading takes the redirections out of a script as out of the line (#272).
-    let text = if outer.shell_argv {
-        without_redirections(text)
-    } else {
-        Cow::Borrowed(text)
-    };
+    let text = words_of(text, outer.shell_argv, outer.bash);
     let segments = split_nested(&text, 0);
     let verdict = LineVerdict::of(&text, false, &segments, *outer);
     for inner in segments {
@@ -1361,6 +1408,7 @@ fn expand_one(
                 // word: the shells' reading leaves it as the reading before reads it.
                 let not_a_shell = LineVerdict {
                     shell_argv: false,
+                    bash: false,
                     ..*verdict
                 };
                 expand_text(&script, depth + 1, budget, out, &not_a_shell);
@@ -1974,6 +2022,7 @@ pub(crate) fn classify_with(command: &str, cwd: &str, lookup: &Lookup) -> RiskAs
         rewritten: &rewritten,
         marks: matches!(rewritten, Cow::Owned(_)),
         shell_argv: false,
+        bash: false,
     };
     assess(&split_line(command), &line, cwd, lookup)
 }
@@ -2050,11 +2099,15 @@ pub(crate) const FLOOR_REASON: &str = "Rated at the level an earlier reading of 
 fn assess(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> RiskAssessment {
     let now = read(segments, line, cwd, lookup);
     let shells = read_as_the_shells_do(segments, line, cwd, lookup);
-    let now = if shells.level > now.level {
+    let mut now = if shells.level > now.level {
         shells
     } else {
         now
     };
+    let bash = read_as_bash_does(line, cwd, lookup);
+    if bash.level > now.level {
+        now = bash;
+    }
     let before = legacy::classify(line.rewritten, cwd);
     if before.level <= now.level {
         return now;
@@ -2090,8 +2143,26 @@ fn read_as_the_shells_do(
         rewritten: &rewritten,
         marks: matches!(rewritten, Cow::Owned(_)),
         shell_argv: true,
+        bash: false,
     };
     read(&split_line(&argv_text), &text, cwd, lookup)
+}
+
+/// The line as bash reads it (#282), a third reading [`assess`] takes beside the two before
+/// it, so that nothing either found is lost. What has to be read differently from them is read
+/// here alone.
+fn read_as_bash_does(line: &LineText, cwd: &str, lookup: &Lookup) -> RiskAssessment {
+    let words = as_bash_reads(line.typed);
+    let rewritten = message_bodies(&words);
+    let text = LineText {
+        typed: &words,
+        rewritten: &rewritten,
+        // One command out of a line already holds the mark the line's rewriting left in it.
+        marks: line.marks || matches!(rewritten, Cow::Owned(_)),
+        shell_argv: true,
+        bash: true,
+    };
+    read(&split_line(&words), &text, cwd, lookup)
 }
 
 /// The current reading alone, with no floor under it.
@@ -2283,6 +2354,7 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
         rewritten: &rewritten,
         marks,
         shell_argv: false,
+        bash: false,
     };
     let read_segments = split_line(command);
     let segments: Vec<Segment> = read_segments
@@ -2332,6 +2404,7 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
                         rewritten: &seg.raw,
                         marks,
                         shell_argv: false,
+                        bash: false,
                     },
                     cwd,
                     if read_segments.first() == Some(seg) {
@@ -3066,6 +3139,7 @@ mod tests {
             rewritten: &text,
             marks: false,
             shell_argv: false,
+            bash: false,
         };
         super::read(segments, &line, cwd, &Lookup::NotAsked)
     }
@@ -4612,6 +4686,74 @@ mod tests {
             );
         }
         eprintln!("{} lines raised: {raised:?}", raised.len());
+    }
+
+    /// Ordinary lines, each with its level at `1aac12b0`, the commit before bash's reading. None
+    /// may rise: a question a person learns to wave through is worth less than none.
+    #[test]
+    fn an_ordinary_line_is_rated_as_it_was_before_bash_s_reading() {
+        for row in include_str!("../tests/fixtures/282/everyday.tsv").lines() {
+            let (before, line) = row.split_once('\t').expect("a level and a line");
+            let line = unescape_fixture_line(line);
+            let now = classify(&line, "/Users/dev/proj");
+            assert_eq!(
+                level_rank(&format!("{:?}", now.level)).to_string(),
+                before,
+                "`{line}`: {:?}",
+                now.reasons
+            );
+        }
+    }
+
+    #[test]
+    fn a_quote_in_a_comment_or_a_here_document_hides_no_line_after_it() {
+        // #282, and #272's here-documents written against the program.
+        for line in [
+            "echo hi # it's\nrm -rf ~",
+            "echo hi # it's\necho ok # don't\nrm -rf ~",
+            "true # that's expected\nrm -rf ~",
+            "# it's\nrm -rf ~",
+            "echo hi;# it's\nrm -rf ~",
+            "echo `ls # it's`; rm -rf ~",
+            "cat <<'EOF'\nsay it's\nEOF\nrm -rf ~",
+            "cat <<-EOF\n\tit's\n\tEOF\nrm -rf ~",
+            "cat <<EOF # it's\nbody\nEOF\nrm -rf ~",
+            "cat <<A <<B\nit's\nA\nit's\nB\nrm -rf ~",
+            "true # <<EOF\nrm</dev/null -rf ~",
+            "rm<<EOF -rf ~\nEOF",
+            "rm<<'end/marker' -rf ~\nend/marker",
+            "bash -c 'echo hi # it'\"'\"'s\nrm -rf ~'",
+        ] {
+            as_risky_as(line, "rm -rf ~");
+        }
+        // What zsh runs after a `#`, and a here-document's own commands, are still read.
+        as_risky_as("echo hi # ; rm -rf ~", "rm -rf ~");
+        as_risky_as("sh <<EOF\nrm -rf ~\nEOF", "rm -rf ~");
+        // A rule for `echo` has not read the line the comment hid.
+        let echo = Pattern::Program {
+            program: "echo".to_string(),
+        };
+        assert!(!covers_everything_that_runs(&echo, "echo hi # it's\nls"));
+        assert!(covers_everything_that_runs(&echo, "echo hi # it's"));
+    }
+
+    #[test]
+    fn bash_s_reading_takes_out_comments_and_here_documents_and_no_word() {
+        for (line, words) in [
+            ("ls # it's\nls", "ls \nls"),
+            (
+                "echo a#b ${#x} $# \\# a\\ #b 'a '#b",
+                "echo a#b ${#x} $# \\# a\\ #b 'a '#b",
+            ),
+            ("echo $((16#ff)) '#' \"#\"", "echo $((16#ff)) '#' \"#\""),
+            ("cat <<EOF >x\na#'b\nEOF\nls", "cat    \nls"),
+            ("cat <<EOF | sh\nls\nEOF", "cat   | sh\n"),
+            ("cat 3<<'A B' x\nit's\nA B\nls # x", "cat   x\nls "),
+            ("cat <<<\"it's\" x", "cat   x"),
+            ("ls -l", "ls -l"),
+        ] {
+            assert_eq!(as_bash_reads(line), words, "{line}");
+        }
     }
 
     #[test]

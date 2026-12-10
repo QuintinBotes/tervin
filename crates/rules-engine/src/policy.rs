@@ -165,13 +165,18 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     }
     // And as the shells hand each program its words (#269, #272), which the classifier reads
     // beside the reading above: a rule allowing `git` has not read `exec -la git rm -rf ~`,
-    // whose program is `rm`.
-    let shells = crate::classify::expand_shells_line(action);
-    if !shells.fully_read()
-        || shells.segments.is_empty()
-        || !shells.segments.iter().all(|s| pattern.matches(&s.raw))
-    {
-        return false;
+    // whose program is `rm`. And as bash reads it (#282): one allowing `echo` has not read the
+    // line after `echo hi # it's`.
+    for reading in [
+        crate::classify::expand_shells_line(action),
+        crate::classify::expand_bash_line(action),
+    ] {
+        if !reading.fully_read()
+            || reading.segments.is_empty()
+            || !reading.segments.iter().all(|s| pattern.matches(&s.raw))
+        {
+            return false;
+        }
     }
     // And as the reading at c1a352a had it (review round 4, C1). The classifier's floor
     // holds the level, but an allow rule answers before the classifier runs, so a rule
