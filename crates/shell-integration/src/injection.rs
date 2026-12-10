@@ -729,10 +729,10 @@ mod tests {
         // Missing any one of these silently stops part of the user's setup.
         let scratch = tmp();
         let dir = scratch.path();
-        let injection = prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Automatic);
+        let injection = prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Automatic);
         assert!(injection.is_active());
 
-        let zdotdir = zdotdir_path(&dir);
+        let zdotdir = zdotdir_path(dir);
         for name in [".zshenv", ".zprofile", ".zshrc", ".zlogin"] {
             assert!(zdotdir.join(name).exists(), "{name} was not written");
         }
@@ -751,8 +751,8 @@ mod tests {
         // user's final prompt.
         let scratch = tmp();
         let dir = scratch.path();
-        prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Automatic);
-        let zshrc = std::fs::read_to_string(zdotdir_path(&dir).join(".zshrc")).unwrap();
+        prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Automatic);
+        let zshrc = std::fs::read_to_string(zdotdir_path(dir).join(".zshrc")).unwrap();
 
         let user_at = zshrc
             .find("TERVIN_USER_ZDOTDIR/.zshrc")
@@ -766,8 +766,8 @@ mod tests {
         // A plugin manager or `exec zsh` must see the user's value, not Tervin's.
         let scratch = tmp();
         let dir = scratch.path();
-        prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Automatic);
-        let zshrc = std::fs::read_to_string(zdotdir_path(&dir).join(".zshrc")).unwrap();
+        prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Automatic);
+        let zshrc = std::fs::read_to_string(zdotdir_path(dir).join(".zshrc")).unwrap();
         assert!(zshrc.contains(r#"ZDOTDIR="$TERVIN_USER_ZDOTDIR""#));
         assert!(zshrc.contains("export ZDOTDIR"));
     }
@@ -777,9 +777,9 @@ mod tests {
         // A machine with no .zprofile must not produce an error on every launch.
         let scratch = tmp();
         let dir = scratch.path();
-        prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Automatic);
+        prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Automatic);
         for name in [".zshenv", ".zprofile", ".zshrc", ".zlogin"] {
-            let body = std::fs::read_to_string(zdotdir_path(&dir).join(name)).unwrap();
+            let body = std::fs::read_to_string(zdotdir_path(dir).join(name)).unwrap();
             assert!(body.contains("[ -f"), "{name} does not check for existence");
         }
     }
@@ -789,7 +789,7 @@ mod tests {
         // --init-file is ignored unless the shell is interactive.
         let scratch = tmp();
         let dir = scratch.path();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         assert!(injection.is_active());
         let args = injection.apply_args(&[]);
         assert!(args.iter().any(|a| a == "--init-file"));
@@ -806,7 +806,7 @@ mod tests {
         // has to survive in a launch that still runs.
         let scratch = tmp();
         let dir = scratch.path();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         let args = injection.apply_args(&["--norc".to_string()]);
 
         let norc = args
@@ -833,7 +833,7 @@ mod tests {
         // the real binary; this is the claim about the list a pane builds.
         let scratch = tmp();
         let dir = scratch.path();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         let args = injection.apply_args(&["-l".to_string()]);
 
         assert!(
@@ -857,7 +857,7 @@ mod tests {
         // run the user's login files in a shell that asked not to.
         let scratch = tmp();
         let dir = scratch.path();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         let args = injection.apply_args(&[]);
 
         let plain_wrapper = dir.join("tervin-bash-init.sh").display().to_string();
@@ -896,7 +896,7 @@ mod tests {
         // and that is a user's PATH edits and PROMPT_COMMAND chain applied twice.
         let scratch = tmp();
         let dir = scratch.path();
-        prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
         let body =
             code_of(&std::fs::read_to_string(dir.join("tervin-bash-login-init.sh")).unwrap());
 
@@ -921,7 +921,7 @@ mod tests {
         // stop being a restricted shell.
         let scratch = tmp();
         let dir = scratch.path();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
 
         let args = injection.apply_args(&["-il".to_string()]);
         assert!(
@@ -960,7 +960,7 @@ mod tests {
         // user their profile.
         let scratch = tmp();
         let dir = scratch.path();
-        let injection = prepare(Shell::Bash, "/bin/sh", &dir, InjectionMode::Automatic);
+        let injection = prepare(Shell::Bash, "/bin/sh", dir, InjectionMode::Automatic);
         let args = injection.apply_args(&["-l".to_string()]);
 
         assert!(
@@ -979,7 +979,7 @@ mod tests {
         // the claim that the file it needs is written and pointed at.
         let scratch = tmp();
         let dir = scratch.path();
-        let injection = prepare(Shell::Bash, "/bin/bash", &dir, InjectionMode::Automatic);
+        let injection = prepare(Shell::Bash, "/bin/bash", dir, InjectionMode::Automatic);
 
         let env: std::collections::HashMap<_, _> = injection.env.clone().into_iter().collect();
         let posix = env.get("ENV").expect("ENV was not set");
@@ -1009,7 +1009,7 @@ mod tests {
         let injection = prepare(
             Shell::Fish,
             "/usr/local/bin/fish",
-            &dir,
+            dir,
             InjectionMode::Automatic,
         );
         assert!(injection.is_active());
@@ -1029,7 +1029,7 @@ mod tests {
         let injection = prepare(
             Shell::PowerShell,
             "/usr/local/bin/pwsh",
-            &dir,
+            dir,
             InjectionMode::Automatic,
         );
         assert!(injection.trailing_args.iter().any(|a| a == "-NoExit"));
@@ -1055,7 +1055,7 @@ mod tests {
         let injection = prepare(
             Shell::PowerShell,
             "/usr/local/bin/pwsh",
-            &dir,
+            dir,
             InjectionMode::Automatic,
         );
         let args = injection.apply_args(&["-NoLogo".to_string()]);
@@ -1081,7 +1081,7 @@ mod tests {
         let injection = prepare(
             Shell::Nushell,
             "/opt/homebrew/bin/nu",
-            &dir,
+            dir,
             InjectionMode::Automatic,
         );
         assert!(injection.is_active());
@@ -1164,12 +1164,12 @@ mod tests {
     fn off_mode_injects_nothing() {
         let scratch = tmp();
         let dir = scratch.path();
-        let injection = prepare(Shell::Zsh, "/bin/zsh", &dir, InjectionMode::Off);
+        let injection = prepare(Shell::Zsh, "/bin/zsh", dir, InjectionMode::Off);
         assert!(!injection.is_active());
         assert!(injection.args.is_empty());
         assert!(injection.env.is_empty());
         // And writes nothing.
-        assert!(!zdotdir_path(&dir).exists());
+        assert!(!zdotdir_path(dir).exists());
     }
 
     #[test]
@@ -1178,7 +1178,7 @@ mod tests {
         let scratch = tmp();
         let dir = scratch.path();
         for shell in crate::ALL_SHELLS {
-            prepare(shell, shell.name(), &dir, InjectionMode::Automatic);
+            prepare(shell, shell.name(), dir, InjectionMode::Automatic);
         }
 
         // Everything created is inside `dir`.
@@ -1193,7 +1193,7 @@ mod tests {
                 }
             }
         }
-        walk(&dir, &mut count);
+        walk(dir, &mut count);
         assert!(count > 0, "nothing was written at all");
     }
 }
