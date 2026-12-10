@@ -713,8 +713,20 @@ describe("The checkpoint", () => {
       panes: { [QUIET]: restoredPane(QUIET), [BUSY]: restoredPane(BUSY) },
     });
     // Whatever an earlier test left marked is not this test's output.
-    checkpointSerialiser();
+    settle();
   });
+
+  /** As a checkpoint whose every save worked leaves the marks. */
+  function settle() {
+    const checkpoint = checkpointSerialiser();
+    for (const id of [QUIET, BUSY]) checkpoint?.saved(id);
+  }
+
+  /** One checkpoint, as the timer in `App.tsx` runs it. */
+  async function checkpoint() {
+    const due = checkpointSerialiser();
+    if (due) await useWorkspace.getState().saveSession(due.serialise, due.saved);
+  }
 
   async function twoShells() {
     const a = document.createElement("div");
@@ -723,7 +735,7 @@ describe("The checkpoint", () => {
     render(<TerminalPane paneId={QUIET} active={false} onFocus={() => {}} />, { container: a });
     render(<TerminalPane paneId={BUSY} active={false} onFocus={() => {}} />, { container: b });
     await waitFor(() => expect(shellOutput.size).toBe(2));
-    checkpointSerialiser();
+    settle();
     return { gone: b };
   }
 
@@ -732,9 +744,8 @@ describe("The checkpoint", () => {
     act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("BUILD STEP 41\r\n")));
     await waitFor(() => expect(screenOf(gone)).toContain("BUILD STEP 41"));
 
-    const serialise = checkpointSerialiser();
-    expect(serialise).not.toBeNull();
-    await useWorkspace.getState().saveSession(serialise!);
+    expect(checkpointSerialiser()).not.toBeNull();
+    await checkpoint();
 
     expect(saved.map((row) => row.key)).toEqual([BUSY]);
     expect(saved[0]!.body).toContain("BUILD STEP 41");
@@ -744,7 +755,7 @@ describe("The checkpoint", () => {
     const { gone } = await twoShells();
     act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("once\r\n")));
     await waitFor(() => expect(screenOf(gone)).toContain("once"));
-    await useWorkspace.getState().saveSession(checkpointSerialiser()!);
+    await checkpoint();
     saved = [];
 
     // Nothing printed since: there is nothing to save, and no call that would save it.
@@ -757,7 +768,53 @@ describe("The checkpoint", () => {
     act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("Password: \r\n")));
     await waitFor(() => expect(screenOf(gone)).toContain("Password:"));
 
-    await useWorkspace.getState().saveSession(checkpointSerialiser()!);
+    await checkpoint();
     expect(saved).toEqual([]);
+  });
+
+  it("tries_a_pane_again_at_the_next_checkpoint_when_its_save_failed", async () => {
+    // #436: the pane goes idle after the failure, so nothing but the mark can ask again.
+    const { gone } = await twoShells();
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("BUILD STEP 41\r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("BUILD STEP 41"));
+
+    vi.mocked(api.scrollbackSave).mockRejectedValueOnce(new Error("the disk is full"));
+    await checkpoint();
+    expect(saved).toEqual([]);
+    // Nor when it was the layout's save that failed, before the pane's was tried.
+    vi.mocked(api.workspaceSave).mockRejectedValueOnce(new Error("the disk is full"));
+    await checkpoint();
+    expect(saved).toEqual([]);
+
+    await checkpoint();
+    expect(saved.map((row) => row.key)).toEqual([BUSY]);
+    expect(checkpointSerialiser()).toBeNull();
+  });
+
+  it("saves_at_the_next_checkpoint_what_was_written_while_this_one_was_saving", async () => {
+    const { gone } = await twoShells();
+    const says = async (text: string) => {
+      act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode(`${text}\r\n`)));
+      await waitFor(() => expect(screenOf(gone)).toContain(text));
+    };
+    await says("BUILD STEP 41");
+    vi.mocked(api.scrollbackSave).mockImplementationOnce(async (key, _pane, _program, _cwd, body) => {
+      saved.push({ key, body });
+      await says("BUILD STEP 42");
+    });
+    await checkpoint();
+    expect(saved[0]!.body).not.toContain("BUILD STEP 42");
+
+    await checkpoint();
+    expect(saved).toHaveLength(2);
+    expect(saved[1]!.body).toContain("BUILD STEP 42");
+  });
+
+  it("asks_for_nothing_on_behalf_of_a_pane_that_was_closed_before_its_output_was_saved", async () => {
+    const { gone } = await twoShells();
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("last words\r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("last words"));
+    cleanup();
+    expect(checkpointSerialiser()).toBeNull();
   });
 });

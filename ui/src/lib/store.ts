@@ -3314,9 +3314,13 @@ interface WorkspaceActions {
    * Write the current layout and each pane's recent output to the local database.
    *
    * Takes the serialiser rather than importing it, so this module never depends on the
-   * terminal component that depends on it.
+   * terminal component that depends on it. `onSaved` is called for each pane whose output
+   * the host has answered that it saved.
    */
-  saveSession: (serialisePane: (paneId: string) => string | null) => Promise<void>;
+  saveSession: (
+    serialisePane: (paneId: string) => string | null,
+    onSaved?: (paneId: string) => void,
+  ) => Promise<void>;
   /**
    * Whether startup has got as far as deciding what panes this window holds.
    *
@@ -5514,7 +5518,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   // ------------------------------------------------------------------ panes
 
-  saveSession: async (serialisePane) => {
+  saveSession: async (serialisePane, onSaved) => {
     const state = get();
     // Nothing is written until startup has said what this window holds, and this is the
     // only guard that covers both writers: the debounced effect in `App.tsx` and the
@@ -5577,6 +5581,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             saved.cwd || null,
             body,
           )
+          .then(() => onSaved?.(saved.id))
           .catch(() => {});
       }),
     );

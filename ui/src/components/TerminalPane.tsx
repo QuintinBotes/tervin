@@ -756,13 +756,16 @@ interface ScrollbackView {
 const handlesByPane = new Map<string, Handles>();
 
 /**
- * Panes that wrote output since the last checkpoint, by the store's pane id (spec 055, US2).
+ * Panes with output no checkpoint has saved, by the store's pane id, each with the number of
+ * the last of it (spec 055, US2).
  *
- * A set beside the handles rather than a field in the store: it changes on every chunk of
- * output, which is exactly the state CLAUDE.md keeps out of React. Taken and emptied by
- * {@link checkpointSerialiser}.
+ * A map beside the handles rather than a field in the store: it changes on every chunk of
+ * output, which is exactly the state CLAUDE.md keeps out of React. A pane leaves it only
+ * when a save of everything up to its number has worked ({@link checkpointSerialiser}), or
+ * when the pane goes.
  */
-const outputSinceCheckpoint = new Set<string>();
+const unsavedOutput = new Map<string, number>();
+let outputCount = 0;
 
 /**
  * Each pane's card column, by pane id rather than on the handles: the column mounts with the
@@ -2123,20 +2126,31 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
   }
 }
 
+/** A checkpoint's serialiser, and what to call for each pane whose output it saved. */
+export interface Checkpoint {
+  serialise: (paneId: string) => string | null;
+  saved: (paneId: string) => void;
+}
+
 /**
- * What a checkpoint saves: `serialisePane` for every pane that wrote output since the last
- * checkpoint, and nothing for any other, or null when no pane wrote anything.
+ * What a checkpoint saves: `serialisePane` for every pane with unsaved output, and nothing for
+ * any other, or null when there is none.
  *
- * Taking it empties the set, so the next one answers for output written after this call.
- * `saveSession` skips a pane its serialiser answers null for, so an idle pane's saved row is
- * not rewritten every interval; a pane at a password prompt is skipped by `saveSession` as on
+ * A pane's mark goes when `saved` is called for it and not before, so a save that failed is
+ * tried again by the next checkpoint (#436), and it stays if the pane wrote anything since this
+ * call. `saveSession` skips a pane its serialiser answers null for, so an idle pane's saved row
+ * is not rewritten every interval; a pane at a password prompt is skipped by `saveSession` as on
  * every other save.
  */
-export function checkpointSerialiser(): ((paneId: string) => string | null) | null {
-  if (outputSinceCheckpoint.size === 0) return null;
-  const wrote = new Set(outputSinceCheckpoint);
-  outputSinceCheckpoint.clear();
-  return (paneId) => (wrote.has(paneId) ? serialisePane(paneId) : null);
+export function checkpointSerialiser(): Checkpoint | null {
+  if (unsavedOutput.size === 0) return null;
+  const due = new Map(unsavedOutput);
+  return {
+    serialise: (paneId) => (due.has(paneId) ? serialisePane(paneId) : null),
+    saved: (paneId) => {
+      if (unsavedOutput.get(paneId) === due.get(paneId)) unsavedOutput.delete(paneId);
+    },
+  };
 }
 
 /**
@@ -4022,6 +4036,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     };
 
     /**
+     * Mark this pane as having unsaved output, once the output is in the buffer a save reads.
+     * Marked as it arrived, a checkpoint in between would save the pane without it and clear
+     * the mark.
+     */
+    const noteOutput = () =>
+      term.write("", () => {
+        if (!handles.disposed) unsavedOutput.set(paneId, ++outputCount);
+      });
+
+    /**
      * Take back the session this pane was running, if a supervisor still has it.
      *
      * Resolves to whether this pane is now showing a session it did not start. That is
@@ -4065,7 +4089,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           (bytes) => {
             if (handles.disposed) return;
             handles.images.write(bytes);
-            outputSinceCheckpoint.add(paneId);
+            noteOutput();
           },
           // The boundary, on the same channel as the bytes and therefore after all of
           // them. This is the only line the user gets that says which half of the
@@ -4220,7 +4244,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         (bytes) => {
           if (handles.disposed) return;
           handles.images.write(bytes);
-          outputSinceCheckpoint.add(paneId);
+          noteOutput();
         },
       )
       .then((response) => {
@@ -5639,6 +5663,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
 
       handles.disposed = true;
+      unsavedOutput.delete(paneId);
       withdrawOffer();
       // The cards and the path spans go with the pane and not with the mount. A pane that
       // is only moving keeps its terminal, its scrollback and its markers, so it keeps its
