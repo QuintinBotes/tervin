@@ -986,7 +986,7 @@ stage Muse's own rules did not pass. The answer is one of Muse's own `availableC
 matched on the exact words `approved` and `once`, or `denied`; no code path sends a session or
 policy grant, and with neither on offer nothing is sent. A request that is not a shell command
 with a command line is rated from its kind by `classify_subject`, never by reading its JSON as
-a shell line (`RulesEngine::evaluate_subject`). **At quit nothing is decided**: an open request
+a shell line (`RulesEngine::evaluate_waiting`). **At quit nothing is decided**: an open request
 stays parked in Muse's durable session, and its row says so without promising it comes back,
 because no session has shown the re-issue the schema describes. Muse is not beside Codex in
 `RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
@@ -2493,7 +2493,7 @@ standing. Putting it in the sheet would also make the banner and the menu bar ex
 it, so both inherit it instead; the prompt blocks on the thread that draws every window, so the menu
 handler hops off it before calling in.
 
-**A denial is answered first and recorded after; an approval waits for its row** (the owner's
+**A denial does not wait to be recorded; an approval waits for its row** (the owner's
 decision, 2026-12-10). A Claude Code hook older than 2.1.295 lets the tool run once its five seconds
 are up, and one audit row can wait that long behind another process's lock on the database. So the
 arbiter and `resolve_request` write nothing themselves: they queue their rows on

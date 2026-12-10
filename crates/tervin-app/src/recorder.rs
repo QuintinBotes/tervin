@@ -98,6 +98,10 @@ impl Started {
     /// # Panics
     ///
     /// If it panicked, as [`Recorder::attempted`] does.
+    #[allow(
+        clippy::expect_used,
+        reason = "a release build aborts when the job panics, so nothing is left to see this"
+    )]
     pub fn wait(self) {
         self.0.recv().expect(LOST);
     }
@@ -145,6 +149,10 @@ impl Recorder {
     /// # Panics
     ///
     /// If it panicked: an allow must not go ahead on a row nothing attempted.
+    #[allow(
+        clippy::expect_used,
+        reason = "a release build aborts when the job panics, so nothing is left to see this"
+    )]
     pub async fn attempted(&self, job: impl FnOnce(&Rows) + Send + 'static) {
         let (done, ran) = tokio::sync::oneshot::channel();
         self.queue(move |rows| {

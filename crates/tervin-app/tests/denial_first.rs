@@ -349,22 +349,6 @@ mod denial_first {
     }
 
     #[test]
-    fn an_answer_given_after_its_agent_was_let_go_is_recorded_as_unheard() {
-        for (outcome, word) in [(approve(), "approved"), (deny(), "denied")] {
-            let ws = Workspace::open();
-            let mut asked = ws.ask(ASKED, Some(Duration::from_millis(50)));
-            ws.answer(&mut asked, Duration::from_secs(10)).unwrap();
-
-            ws.press(&ws.held(), outcome).join().unwrap();
-
-            assert_eq!(
-                ws.recorded(),
-                ["requested", "held", "unanswered", word, "unanswered"]
-            );
-        }
-    }
-
-    #[test]
     fn a_decision_sqlite_will_not_take_is_kept_to_be_shown_and_still_stands() {
         // #441. A trigger rather than a lock, so it fails at once and every time.
         let ws = Workspace::open();

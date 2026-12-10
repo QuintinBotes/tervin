@@ -2498,28 +2498,18 @@ impl Holds {
 
     /// Whether an agent is still blocked on `id`.
     pub fn is_waiting(&self, id: &RequestId) -> bool {
-        self.if_waiting(id, |waiting| waiting)
-    }
-
-    /// Tell `then` whether an agent is blocked on `id`, and let none stop until it returns.
-    ///
-    /// So that the row for an answer and the row for a hold that ran out are queued in the
-    /// order they happened, and one of the two knows it is the last word (#439).
-    pub fn if_waiting<T>(&self, id: &RequestId, then: impl FnOnce(bool) -> T) -> T {
         let waiting = self.waiting.lock();
-        then(waiting.get(id).is_some_and(|waiter| !waiter.tx.is_closed()))
+        waiting.get(id).is_some_and(|waiter| !waiter.tx.is_closed())
     }
 
-    /// Stop waiting on `id` without answering it, and run `then` before anyone can ask.
+    /// Stop waiting on `id` without answering it.
     ///
     /// Called by a waiter that has run out of time, so the sender is dropped rather than
     /// left in the map. Without it a long session would accumulate one entry per request
     /// that nobody got to in time, and a much later answer would try to wake a receiver
     /// that no longer exists.
-    pub fn abandon(&self, id: &RequestId, then: impl FnOnce()) {
-        let mut waiting = self.waiting.lock();
-        waiting.remove(id);
-        then();
+    pub fn abandon(&self, id: &RequestId) {
+        self.waiting.lock().remove(id);
     }
 
     /// How many agents are blocked on a person right now.
@@ -2754,9 +2744,8 @@ impl PermissionArbiter for TervinArbiter {
                 // and a person may go and read the diff before answering.
                 //
                 // The receiver's own error is the sender dropped without a value, which
-                // `Holds` does with an approval that came too late: no answer. Borrowed, so
-                // this end stays open, and counts as waiting, until it is abandoned below.
-                let answer = async { woken.as_mut()?.await.ok() };
+                // `Holds` does with an approval that came too late: no answer.
+                let answer = async { woken?.await.ok() };
                 let answer = match until {
                     Some(until) => tokio::time::timeout_at(until, answer).await.ok().flatten(),
                     None => answer.await,
@@ -2767,6 +2756,9 @@ impl PermissionArbiter for TervinArbiter {
                     Some(HeldAnswer::Approved) => ArbiterDecision::Allow,
                     Some(HeldAnswer::Denied { reason }) => ArbiterDecision::Deny { reason },
                     None => {
+                        // Stop waiting, so the registry does not keep an entry per
+                        // request nobody got to.
+                        self.holds.abandon(&request.id);
                         // Written here rather than beside the hold, because it is a
                         // sentence about what did *not* happen and it has to be true at
                         // the moment it is said: the request is still pending, so
@@ -2788,10 +2780,7 @@ impl PermissionArbiter for TervinArbiter {
                             detail: Some(reason.clone()),
                             ..decided("unanswered")
                         };
-                        // Stop waiting, so the registry does not keep an entry per
-                        // request nobody got to.
-                        self.holds
-                            .abandon(&request.id, || refuse(row, Gate::EnforcedUnanswered));
+                        refuse(row, Gate::EnforcedUnanswered);
                         ArbiterDecision::Unanswered { reason }
                     }
                 }

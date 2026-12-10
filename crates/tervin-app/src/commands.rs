@@ -3107,19 +3107,13 @@ pub fn resolve_request(
                     Some("approved"),
                 )
             };
-            let unheard = unheard(request, &row);
             let holds = Arc::clone(&state.holds);
             // Wake the agent, if one is blocked on this, and in the job that writes the
             // row: an approval waits for its row to be attempted (the owner's rule of
             // 2026-12-10), so nothing may run on one Tervin has not tried to record.
-            let recorded = state.holds.if_waiting(&request.id, |waiting| {
-                state.recorder.start(move |rows| {
-                    rows.audit(row);
-                    holds.release(&id, crate::state::HeldAnswer::Approved);
-                    if !waiting {
-                        unheard.into_iter().for_each(|row| rows.audit(row));
-                    }
-                })
+            let recorded = state.recorder.start(move |rows| {
+                rows.audit(row);
+                holds.release(&id, crate::state::HeldAnswer::Approved);
             });
             recorded.wait();
             ("approved", Some(command.clone()))
@@ -3135,15 +3129,7 @@ pub fn resolve_request(
                     Some("denied"),
                 )
             };
-            let unheard = unheard(request, &row);
-            let recorded = state.holds.if_waiting(&request.id, |waiting| {
-                state.recorder.start(move |rows| {
-                    rows.audit(row);
-                    if !waiting {
-                        unheard.into_iter().for_each(|row| rows.audit(row));
-                    }
-                })
-            });
+            let recorded = state.recorder.start(move |rows| rows.audit(row));
             // Woken without waiting for that. A denial may reach the agent before it is
             // recorded, and the row could outlast its hook, which would then let the tool
             // run.
@@ -3168,20 +3154,6 @@ pub fn resolve_request(
     };
 
     serde_json::json!({ "result": kind, "command": command })
-}
-
-/// The row to follow `answer` with when the agent that asked had already been let go: the
-/// newest row for a request is what its agent was told (#439).
-///
-/// `None` for a request no agent was stopped on: the person's own command, a trigger's.
-fn unheard(request: &rules_engine::ApprovalRequest, answer: &AuditRecord) -> Option<AuditRecord> {
-    (request.thread_id.is_some() && request.interceptable).then(|| AuditRecord {
-        actor: "tervin".to_string(),
-        decision: Some("unanswered".to_string()),
-        scope: None,
-        detail: Some("The agent had stopped waiting, so the answer did not reach it.".to_string()),
-        ..answer.clone()
-    })
 }
 
 /// What [`resolve_request`] answers when a decision was not put through because it was

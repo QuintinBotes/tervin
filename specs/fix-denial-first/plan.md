@@ -61,12 +61,9 @@ and a job queued is a job run.
 - **Order (#440).** The channel is FIFO. `requested` is queued before the evaluation, `held` before
   the request is answerable, the answer after. `recent_audit` then lists by insertion (`rowid`),
   where it listed by a clock that can be set back. Nothing deletes from `audit`.
-- **The record matches what the agent was told (#439).** The newest row for a request says what its
-  agent heard. An answer's row and a hold's `unanswered` row are each queued under the registry's
-  lock, so they are queued in the order they happened: an agent still waiting when the answer was
-  queued will queue its own `unanswered` row after it if it does not hear it, and for one that had
-  already gone the answer's job adds that row itself. Only for a request an agent was waiting on: one
-  with a Thread, that Tervin could intercept. A request the person or a trigger made has no such row.
+- **The record matches what the agent was told (#439).** An approval's row and a hold's `unanswered`
+  row go through one queue. An approval that lost to the end of its hold was queued before the hold's
+  row, so `unanswered` is the newest. (A press long after the hold ended is listed above it, as today.)
 
 ## What this costs, stated
 
@@ -153,3 +150,19 @@ failed row; a DOM test for the Audit log's line.
    is woken without waiting for it to be written.
 8. *A banner posted after its preference was read too late* (introduced). Read first, then looked.
 9. *The unsaved rows hidden with the log* (introduced). A command of their own.
+
+## After round 3 (`review-round3.md`, NO-GO, the last)
+
+Introduced by this change, and what was done:
+
+- *Two `unanswered` rows around a press that came after the hold ended*: the row that did it is taken
+  out, with the ordering built for it.
+- *`expect` against the production lint*: each carries its reason. A release build has aborted by then.
+- *A quit loses the row of a denial queued behind the quit's own marker* (finding 4): **standing**.
+  It follows from the owner's decision: between an answer and its record there is a moment, and a
+  process that ends in it leaves no record. Closing it needs a shutdown mechanism, which the cap rules
+  out. **So by the cap's letter #443, #375, #439 and #441 do not merge without the owner's word.** They
+  are kept on the local branch `fix-denial-first-held`; `fix-denial-first` carries #440 and #442.
+
+Already there at `d896e65d`, and standing: findings 1 (narrowed), 2, 3's stranded waiter, 5, 6's expiry
+sentence, 7 (narrowed), 8.
