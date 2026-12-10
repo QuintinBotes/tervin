@@ -84,7 +84,8 @@ and a job queued is a job run.
 ## #441
 
 A row of this path that SQLite refuses is logged as a warning and kept in memory, the newest hundred,
-with SQLite's reason. `audit_recent` returns these after the rows on disk, each carrying that reason, and Settings' Audit log draws them in one of their own, saying they were not saved.
+with SQLite's reason. `audit_unrecorded` returns these and Settings' Audit log draws them in a list of
+their own, saying they were not saved, whether or not the rows on disk can be read.
 **The call still goes ahead**: whether an approval should fail closed is the owner's question and is
 not answered here.
 

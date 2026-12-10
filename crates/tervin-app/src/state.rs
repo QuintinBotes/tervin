@@ -2754,8 +2754,9 @@ impl PermissionArbiter for TervinArbiter {
                 // and a person may go and read the diff before answering.
                 //
                 // The receiver's own error is the sender dropped without a value, which
-                // `Holds` does with an approval that came too late: no answer.
-                let answer = async { woken?.await.ok() };
+                // `Holds` does with an approval that came too late: no answer. Borrowed, so
+                // this end stays open, and counts as waiting, until it is abandoned below.
+                let answer = async { woken.as_mut()?.await.ok() };
                 let answer = match until {
                     Some(until) => tokio::time::timeout_at(until, answer).await.ok().flatten(),
                     None => answer.await,
