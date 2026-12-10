@@ -8,7 +8,7 @@ No command is added, and the schema, hooks, rules and ledger are not touched.
 
 ## After round 3
 
-Every surface but D and F reached its third round, and each was a NO-GO. Under the cap rule:
+Every surface but F reached its third round, and each was a NO-GO. Under the cap rule:
 
 - **#489 is out** (`review-a-round3-489.md`): five of its P1s are its own. Running a held command
   later, on its own, needs everything the hold was taken for to be unchanged, and the snapshot does
@@ -25,6 +25,9 @@ Every surface but D and F reached its third round, and each was a NO-GO. Under t
 - **#427 stays, without working `..` out** (one of its findings was that). What is left of it is a
   sentence a window that saw the launch says already, now said of a row it read back, which is what
   #427 asks for.
+
+- **#503 is out** (`review-d-round3.md`): an exit remembered for an id in use again answered for the
+  new one, and what a child printed before letting go of its terminal was no longer replayed.
 
 What follows is the plan as it was built and reviewed, with what is named above taken out.
 
@@ -151,7 +154,13 @@ a child that has exited and whose end of file is not read yet.
 as `spec_approve` has (ruling R17), and is refused (`spec_changed`) where the file on disk has
 another. A question's row is found by its words, so in a file edited since, an answer could land on
 a bullet that has taken them. An edit elsewhere in the file refuses it too: the window says to
-check the file again, and nothing typed is lost. One parameter on one command; nothing is stored.
+check the file again. One parameter on one command; nothing is stored.
+
+Round 1: a file that cannot be read is refused with its own reason, and a question the file no
+longer asks is refused whatever its row says. Left, there before: an answer already filed under the
+same words is the copy's (#250's question of what a question's identity is); a draft still in the
+box after the file is checked again is beside whichever bullet has the words; a draft whose question
+was reworded goes; and the later of two answers to one question stands.
 
 ## Not protected: #356
 
