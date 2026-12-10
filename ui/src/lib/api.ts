@@ -518,13 +518,33 @@ export type Decision =
   | { decision: "require_approval"; request: ApprovalRequest }
   | { decision: "deny"; reason: string; matched_rule?: string };
 
+/** How a rule matches a line, tagged as `rules_engine::Pattern` serialises. */
+export type RulePattern =
+  | { match: "exact"; command: string }
+  | { match: "prefix"; prefix: string }
+  | { match: "program"; program: string }
+  | { match: "regex"; pattern: string };
+
 export interface PolicyRule {
   id: string;
   name: string;
-  pattern: Record<string, unknown>;
+  pattern: RulePattern;
   effect: "allow" | "require_approval" | "deny";
   reason: string;
   enabled: boolean;
+  /** Who may take it away: the person's own, or shipped with Tervin. */
+  source: "user" | "built_in";
+}
+
+/**
+ * What the window sends to add a rule: never an id or a source, which the host assigns and
+ * refuses to be sent. Deny is the only effect this build adds (spec 006).
+ */
+export interface RuleDraft {
+  name: string;
+  pattern: RulePattern;
+  effect: "deny";
+  reason: string | null;
 }
 
 export interface AuditRecord {
@@ -2334,6 +2354,10 @@ export const codeMapRead = (source: CodeMapSource) => invoke<CodeMap>("code_map_
 // ------------------------------------------------------------------ rules
 
 export const rulesList = () => invoke<PolicyRule[]>("rules_list");
+/** Add a deny rule; refused with the field's reason, and recorded before it is in force. */
+export const rulesAdd = (draft: RuleDraft) => invoke<PolicyRule>("rules_add", { draft });
+/** Remove a rule you added: false when this Tervin does not hold it. */
+export const rulesRemove = (id: string) => invoke<boolean>("rules_remove", { id });
 export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
 
 /**

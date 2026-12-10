@@ -12,6 +12,7 @@
 import { useState, type ReactNode } from "react";
 import { ChevronRight, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "@/lib/strings";
@@ -178,9 +179,13 @@ export interface DrawnRule {
   effect: string;
   name: string;
   enabled: boolean;
+  /** Whose it is, in a word: built in, or yours. */
+  whose: string;
+  /** Present only on a rule the person added, which is the only kind they can remove. */
+  onRemove?: () => void;
 }
 
-/** The rules the engine holds, read only: the pattern in mono and the effect as a word. */
+/** The rules the engine holds: the pattern in mono, the effect as a word, and whose it is. */
 export function RulesTable({ rules }: { rules: DrawnRule[] }) {
   return (
     <ul
@@ -197,15 +202,128 @@ export function RulesTable({ rules }: { rules: DrawnRule[] }) {
             <code className="font-mono text-[13px] break-all">{rule.pattern}</code>
             {rule.name && <span className="text-xs text-muted-foreground">{rule.name}</span>}
           </span>
-          <span className="text-xs font-medium">
-            {rule.effect}
-            {!rule.enabled && (
-              <span className="text-muted-foreground"> · {t("settings.rules.disabled")}</span>
+          <span className="inline-flex items-center gap-3 text-xs">
+            <span className="font-medium">
+              {rule.effect}
+              {!rule.enabled && (
+                <span className="text-muted-foreground"> · {t("settings.rules.disabled")}</span>
+              )}
+            </span>
+            <span className="text-muted-foreground" data-testid={`settings-rule-${rule.id}-whose`}>
+              {rule.whose}
+            </span>
+            {rule.onRemove && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid={`settings-rule-${rule.id}-remove`}
+                onClick={rule.onRemove}
+              >
+                {t("settings.rules.remove")}
+              </Button>
             )}
           </span>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** One labelled text field of the rule form. */
+function RuleField({
+  label,
+  value,
+  onChange,
+  testId,
+  mono,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  testId: string;
+  mono?: boolean;
+  placeholder?: string;
+}) {
+  return (
+    <label className="flex min-w-0 flex-[1_1_12rem] flex-col gap-1 text-xs text-muted-foreground">
+      {label}
+      <Input
+        value={value}
+        placeholder={placeholder}
+        data-testid={testId}
+        className={cn(mono && "font-mono")}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+/**
+ * Add a rule: a name, how it matches, the text, and the reason an agent is told. The effect
+ * is not a choice, because deny is the one this build adds, so it is said in a word.
+ */
+export function RuleForm<K extends string>({
+  kinds,
+  kind,
+  onKind,
+  name,
+  onName,
+  text,
+  onText,
+  reason,
+  onReason,
+  onAdd,
+  busy,
+  refusal,
+}: {
+  kinds: ReadonlyArray<{ id: K; label: string }>;
+  kind: K;
+  onKind: (next: K) => void;
+  name: string;
+  onName: (next: string) => void;
+  text: string;
+  onText: (next: string) => void;
+  reason: string;
+  onReason: (next: string) => void;
+  onAdd: () => void;
+  busy: boolean;
+  refusal: string | null;
+}) {
+  return (
+    <div data-testid="settings-rule-form" className="flex flex-col gap-3 border-t py-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <RuleField label={t("settings.rules.form.name")} value={name} onChange={onName} testId="settings-rule-name" />
+        <Segmented
+          label={t("settings.rules.form.match")}
+          testId="settings-rule-kind"
+          value={kind}
+          options={kinds}
+          onChange={onKind}
+        />
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <RuleField label={t("settings.rules.form.pattern")} value={text} onChange={onText} testId="settings-rule-pattern" mono />
+        <RuleField
+          label={t("settings.rules.form.reason")}
+          value={reason}
+          onChange={onReason}
+          testId="settings-rule-reason"
+          placeholder={t("settings.rules.form.reasonDefault")}
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-xs text-muted-foreground">{t("settings.rules.form.effect")}</span>
+        <Button variant="outline" size="sm" data-testid="settings-rule-add" disabled={busy} onClick={onAdd}>
+          {t("settings.rules.add")}
+        </Button>
+      </div>
+      {refusal && (
+        <p role="alert" data-testid="settings-rule-refusal" className="m-0 text-xs text-destructive">
+          {refusal}
+        </p>
+      )}
+    </div>
   );
 }
 
