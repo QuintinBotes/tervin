@@ -375,6 +375,27 @@ def scenario_requests():
         say("REPLY %s\n" % json.dumps(msg, sort_keys=True))
     return "end_turn"
 
+def scenario_stuck():
+    """Ask for more than a pipe holds and never read it, nor whatever is answered after it."""
+    for rid, method, params in json.loads(os.environ["FAKE_REQUESTS"]):
+        send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+    # Long enough for the answers to back up.
+    time.sleep(1)
+    send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
+    time.sleep(120)
+
+def scenario_too_long():
+    """Ask for something in a line over the limit, then end the turn in another."""
+    long = "x" * (33 * 1024 * 1024)
+    asked = call("fs/write_text_file", {"sessionId": SESSION, "path": os.environ["WRITE_FILE"],
+                                        "content": long})
+    say("ASKED=%s\n" % json.dumps((asked or {}).get("error")))
+    send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn", "x": long}})
+    # The answer above is the only one, so nothing else may end the turn.
+    while read() is not None:
+        pass
+    os._exit(0)
+
 def scenario_report_mode():
     say("MODE=%s" % mode)
     return "end_turn"
@@ -424,6 +445,10 @@ def run(name):
         return scenario_swap_during_approval()
     if name == "requests":
         return scenario_requests()
+    if name == "stuck":
+        return scenario_stuck()
+    if name == "too-long":
+        return scenario_too_long()
     if name == "bypass-mode":
         return scenario_report_mode()
     if name == "refusal":
@@ -1360,6 +1385,131 @@ async fn a_fifo_is_neither_read_nor_written() {
     }
 }
 
+#[tokio::test]
+async fn a_line_too_long_to_read_is_answered_and_ends_the_turn_it_answered() {
+    // #465: the agent waited for good on the one, and the turn on the other.
+    let fixture = Fixture::new();
+    let target = fixture.root().join("made.md");
+    let env = vec![("WRITE_FILE".to_string(), target.display().to_string())];
+    let Some((events, session)) = run_scenario(&fixture, "too-long", env, arbiter()).await else {
+        return;
+    };
+    assert!(!session.session.turn_active());
+    let told = session.session.diagnostics();
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    assert!(said.contains("-32600") && said.contains("32 MB"), "{said}");
+    assert!(!target.exists());
+    assert_eq!(kinds(&events).last(), Some(&"thread.failed"));
+    assert!(
+        told.iter()
+            .any(|d| d.message.contains("session/prompt") && d.message.contains("32 MB")),
+        "{told:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_agent_that_stops_reading_does_not_hold_up_its_own_stop() {
+    // #466: the stop waited for an answer the agent was not reading, in the pipe and then in
+    // the lock a command that could not be started held while it was answered.
+    let fixture = Fixture::new();
+    let big = fixture.root().join("big.txt");
+    std::fs::write(&big, "x".repeat(3 * 1024 * 1024)).unwrap();
+    let requests = json!([
+        [1, READ, { "path": big }],
+        [2, "terminal/create", { "command": "/nowhere/at-all" }],
+    ]);
+    let env = vec![("FAKE_REQUESTS".to_string(), requests.to_string())];
+    let Some((_, session)) = run_scenario(&fixture, "stuck", env, arbiter()).await else {
+        return;
+    };
+    tokio::time::timeout(Duration::from_secs(2), session.session.shutdown())
+        .await
+        .expect("the stop waited for the agent")
+        .unwrap();
+    // It does not leave when its stdin closes either, so it is killed after the grace.
+    tokio::time::timeout(TIMEOUT, session.session.shutdown_and_wait())
+        .await
+        .expect("the agent was never ended")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_request_is_answered_under_the_id_it_came_with() {
+    // #448: the agent waits for an answer under the very id it sent, and got none.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "text").unwrap();
+    let ids = [json!("read-1"), json!("42"), json!(42)];
+    let requests: Vec<_> = ids
+        .iter()
+        .map(|id| json!([id, READ, { "path": notes }]))
+        .collect();
+    let Some((replies, session)) = answers(&fixture, json!(requests), arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let answered: Vec<_> = replies.iter().map(|reply| reply["id"].clone()).collect();
+    assert_eq!(answered, ids);
+    assert!(replies
+        .iter()
+        .all(|reply| reply["result"]["content"] == json!("text")));
+}
+
+#[tokio::test]
+async fn a_file_request_for_another_session_is_refused() {
+    // #465: the id was not read, and this session's project answered for another's.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let requests = json!([
+        [1, READ, { "path": notes, "sessionId": "fake-session-2" }],
+        [2, WRITE, { "path": notes, "sessionId": "fake-session-2", "content": "replaced" }],
+        [3, READ, { "path": notes, "sessionId": 7 }],
+        [4, READ, { "path": notes, "sessionId": "fake-session-1" }],
+        [5, READ, { "path": notes }],
+    ]);
+    let (arbiter, asked) = recording_arbiter();
+    let Some((replies, session)) = answers(&fixture, requests, arbiter).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "kept\n");
+    assert!(asked.lock().unwrap().is_empty(), "nobody is asked about it");
+    assert_eq!(replies.len(), 5);
+    for reply in &replies[..3] {
+        assert_eq!(reply["error"]["code"], json!(-32602), "{reply}");
+    }
+    for reply in &replies[3..] {
+        assert_eq!(reply["result"]["content"], json!("kept\n"), "{reply}");
+    }
+}
+
+#[tokio::test]
+async fn a_read_of_lines_it_cannot_count_is_refused() {
+    // #465: `"1"` was no limit at all, and the whole file came back.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "one\ntwo\nthree\n").unwrap();
+    let requests = json!([
+        [1, READ, { "path": notes, "limit": "1" }],
+        [2, READ, { "path": notes, "line": 1.5 }],
+        [3, READ, { "path": notes, "line": -1 }],
+        [4, READ, { "path": notes, "line": 2.0, "limit": 1 }],
+        [5, READ, { "path": notes, "line": null, "limit": null }],
+    ]);
+    let Some((replies, session)) = answers(&fixture, requests, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(replies.len(), 5);
+    for reply in &replies[..3] {
+        assert_eq!(reply["error"]["code"], json!(-32602), "{reply}");
+    }
+    assert_eq!(replies[3]["result"]["content"], json!("two"));
+    assert_eq!(replies[4]["result"]["content"], json!("one\ntwo\nthree\n"));
+}
+
 /// Tervin Rules holding a write while the person works on: asked about a file, it does what
 /// the file's name says to it, and then allows the write.
 struct EditedWhileAsked;
@@ -1437,6 +1587,82 @@ async fn a_write_allowed_after_the_file_changed_is_refused_and_the_change_is_kep
             "{name}"
         );
     }
+}
+
+/// Tervin Rules holding a request while a directory it names becomes a link out of the project, and
+/// then allowing it.
+struct MovedWhileAsked {
+    dir: PathBuf,
+    outside: PathBuf,
+}
+
+#[async_trait]
+impl PermissionArbiter for MovedWhileAsked {
+    async fn decide(&self, _request: ArbiterRequest<'_>) -> ArbiterDecision {
+        if !self.dir.is_symlink() {
+            std::fs::rename(&self.dir, self.dir.with_extension("old")).unwrap();
+            std::os::unix::fs::symlink(&self.outside, &self.dir).unwrap();
+        }
+        ArbiterDecision::Allow
+    }
+}
+
+#[tokio::test]
+async fn a_directory_swapped_for_a_link_while_a_write_is_approved_writes_nothing_outside() {
+    // #214. A new file and one in a new directory: neither is there to have changed.
+    for name in ["new.md", "new/deep/new.md"] {
+        let fixture = Fixture::new();
+        let dir = fixture.root().join("src");
+        std::fs::create_dir(&dir).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let requests = json!([[1, WRITE, { "path": dir.join(name), "content": "the agent's\n" }]]);
+        let moved = MovedWhileAsked {
+            dir: dir.clone(),
+            outside: outside.path().to_path_buf(),
+        };
+        let Some((replies, session)) = answers(&fixture, requests, Arc::new(moved)).await else {
+            return;
+        };
+        let told = session.session.diagnostics();
+        let _ = session.session.shutdown().await;
+        assert_eq!(
+            std::fs::read_dir(outside.path()).unwrap().count(),
+            0,
+            "an approved write made {name} outside the project"
+        );
+        assert_eq!(replies[0]["error"]["code"], json!(-32000), "{replies:?}");
+        assert!(
+            told.iter()
+                .any(|d| d.message.contains("was replaced since Tervin looked")),
+            "the person is told: {told:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_directory_swapped_for_a_link_while_a_command_is_approved_runs_nothing_outside() {
+    // #465: no directory name refuses a command now, so the one it was rated in has to be the
+    // one it runs in.
+    let fixture = Fixture::new();
+    let dir = fixture.root().join("secretariat");
+    std::fs::create_dir(&dir).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let requests = json!([[
+        1,
+        "terminal/create",
+        { "command": "/usr/bin/touch", "args": ["ran"], "cwd": dir }
+    ]]);
+    let moved = MovedWhileAsked {
+        dir: dir.clone(),
+        outside: outside.path().to_path_buf(),
+    };
+    let Some((replies, session)) = answers(&fixture, requests, Arc::new(moved)).await else {
+        return;
+    };
+    let _ = session.session.shutdown_and_wait().await;
+    assert!(dir.is_symlink(), "it was approved: {replies:?}");
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    assert_eq!(replies[0]["error"]["code"], json!(-32000), "{replies:?}");
 }
 
 #[tokio::test]
