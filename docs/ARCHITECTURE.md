@@ -2520,6 +2520,14 @@ marks. No command was added. `macos::keep_awake` is Keep Mac Awake: an IOKit
 `PreventUserIdleSystemSleep` assertion held in `AppState::keep_awake`, the choice stored under
 `power.keep_awake`, and the checkmark reads the assertion held rather than the choice.
 
+**Sleepy Mode owns a separate fullscreen window and no saved settings** (spec 050, T020).
+`tervin-app/src/sleepy_mode.rs` opens it from the menu bar or from the palette's request on
+Tauri's existing, already-permitted event channel. The window has no capability grants.
+AppKit consumes the dismissing press before either webview or a native menu shortcut can
+receive it. The session owns a `PreventUserIdleDisplaySleep` assertion, which also prevents
+idle system sleep. Dismissal, close and exit release it without touching Keep Mac Awake.
+The bundled CSS enables motion only when the system has no reduced-motion preference.
+
 **Touch ID lives in `commands::resolve_request`, not in the approval sheet.** It runs before
 `RulesEngine::resolve`, whose first act is to take the request out of the pending set, and a
 confirmation asked after that point would already have destroyed the thing a refusal exists to leave

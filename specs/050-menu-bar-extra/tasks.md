@@ -76,7 +76,7 @@ All tests below are in `crates/tervin-app/tests/menu_bar_extra.rs` unless a file
 
 ## Phase 7: Decisions for the owner
 
-- [ ] T020 [BLOCKED: owner] Sleepy Mode and Start Profiling: what they should mean in Tervin, if anything. Not built behind borrowed names; their meaning in cmux was not observed. BLOCKED: owner decision, spec "Decisions for the owner"
+- [x] T020 Sleepy Mode, defined by the owner as a fullscreen animated saver, starts from the menu bar or palette. AppKit consumes the dismissal before it reaches the workspace, and IOKit holds idle display and system sleep until dismissal, close, or quit, independently of Keep Mac Awake. Reduce Motion keeps the artwork still. Start Profiling remains out of scope. Native presentation in the built app is not yet observed.
 - [ ] T021 [BLOCKED: owner] The row wording, "From programs in your panes", "Go to the Pane Waiting on You", "Show Agents", chosen without the owner; each is one constant in `macos::menu_bar`. Default built on: as written. BLOCKED: owner decision, spec "Decisions for the owner"
 - [ ] T022 [BLOCKED: owner] Whether Keep Mac Awake also holds the display awake, which is a second assertion type. Default built on: idle system sleep only, as cmux's does. BLOCKED: owner decision, spec "Decisions for the owner"
 
@@ -84,5 +84,5 @@ All tests below are in `crates/tervin-app/tests/menu_bar_extra.rs` unless a file
 
 ## Summary
 
-22 tasks: 16 ticked, 6 `BLOCKED`, none `DEFERRED`. Open: the menu as drawn and used in the built app
-(T017 to T019), and three owner decisions (T020 to T022).
+22 tasks: 17 ticked, 5 `BLOCKED`, none `DEFERRED`. Open: the menu as drawn and used in the built app
+(T017 to T019), and two owner decisions (T021 and T022).

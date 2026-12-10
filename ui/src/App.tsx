@@ -912,6 +912,7 @@ export default function App() {
         const s = store();
         runAction(p.action, s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null);
       }),
+      api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
       api.on<void>(api.ATTENTION_CLEARED_EVENT, () => store().clearPaneBells()),
       // A Stop from the menu bar extra: the registry's answer, as after the Deck's own (#358).

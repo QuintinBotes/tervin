@@ -93,6 +93,10 @@ impl Slot {
     }
 
     fn pressed(self, app: &AppHandle) {
+        #[cfg(target_os = "macos")]
+        if crate::sleepy_mode::dismiss_for_global_hotkey() {
+            return;
+        }
         match self {
             Slot::Summon => summon_or_hide(app),
             Slot::Quick => crate::quick::toggle(app),

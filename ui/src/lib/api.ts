@@ -15,7 +15,7 @@
  */
 
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 // The board's transition table lives in `lib/board.ts`, which mirrors
 // `crates/tervin-work/src/status.rs`. `TaskStatus` is re-exported from here so a caller
 // that already imports `api` does not import the same union from two modules, and so
@@ -5618,6 +5618,12 @@ export const SCRIPTING_RUN_WORKFLOW_EVENT = "scripting://run-workflow";
  * receive the event.
  */
 export const WINDOW_HIDDEN_EVENT = "window://hidden";
+
+/** Sleepy Mode needs a native window and power assertion, but no new Tauri command. */
+export const startSleepyMode = () => emit("sleepy-mode://start");
+
+/** A refusal from the host, shown in the same rail as the other workspace notices. */
+export const SLEEPY_MODE_NOTICE_EVENT = "sleepy-mode://notice";
 
 // -------------------------------------------------------------- ui logging
 

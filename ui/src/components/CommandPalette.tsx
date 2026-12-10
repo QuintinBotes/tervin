@@ -541,6 +541,16 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       });
     }
 
+    out.push({
+      id: "show.sleepy-mode",
+      label: "Sleepy Mode",
+      category: "Show",
+      typedOnly: true,
+      run: () => {
+        void api.startSleepyMode().catch(() => s.pushNotice("Could not start Sleepy Mode."));
+      },
+    });
+
     // The readouts the design hides by default, each said once as a notice. Each has its
     // own switch in Settings, Readouts; these rows answer once and leave the switch alone.
     out.push({
