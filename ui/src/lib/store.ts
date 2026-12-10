@@ -4860,6 +4860,15 @@ function storedDeckState(stored: api.ThreadState): api.ThreadState {
   return group === "done" || group === "failed" ? stored : "idle";
 }
 
+/**
+ * A delivered bucket in front of the row's events, less what the row already holds: an open's
+ * history read can install a held event before the registration delivers it (#414).
+ */
+function withHeldFirst(held: HeldThreadEvents | null, events: api.TervinEvent[]): api.TervinEvent[] {
+  const on = new Set(events.map((e) => e.id));
+  return [...(held?.events ?? []).filter((e) => !on.has(e.id)), ...events];
+}
+
 /** The held map without one id, for a bucket that has just been delivered. */
 function withoutHeld(
   map: Record<string, HeldThreadEvents>,
@@ -7978,11 +7987,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // spelled out rather than left to the spread, which is what made this the
           // second half of the defect: every caller passes `events: []`, so the merge
           // wrote an empty array over anything that had already landed.
-          events: [
-            ...(held?.events ?? []),
-            ...(s.threads[thread.id]?.events ?? []),
-            ...thread.events,
-          ],
+          events: withHeldFirst(held, [...(s.threads[thread.id]?.events ?? []), ...thread.events]),
         },
       },
       heldThreadEvents: withoutHeld(s.heldThreadEvents, thread.id),
@@ -8032,7 +8037,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             state: thread.state,
             // Held first, for `upsertThread`'s reason: the bucket holds this Thread's
             // earliest events, so they belong in front of whatever the record already had.
-            events: [...(held?.events ?? []), ...(existing?.events ?? [])],
+            events: withHeldFirst(held, existing?.events ?? []),
             // Null on purpose: there is no session to ask, and inventing them would
             // put controls on screen that cannot work.
             capabilities: null,
