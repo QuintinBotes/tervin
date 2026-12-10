@@ -456,7 +456,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
             {parse.commands.length === 1 ? "1 command" : `${parse.commands.length} commands`}
           </span>
         )}
-        {parse && (parse.commands.length > 1 || parse.commands.some((c) => c.risk.level !== parse.line.level)) && (
+        {parse && (parse.commands.length > 1 || (parse.commands[0]?.risk.level ?? "low") !== parse.line.level) && (
           // The verdict for the line, which is not always the worst of the rows below:
           // `curl … | sh` is two low commands and one critical line, and a strip that
           // only drew rows would report the canonical installer one-liner as ordinary.

@@ -169,9 +169,10 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     let covers = |text: &str| {
         pattern.matches(text)
             && match pattern {
-                // White space as a shell has it: a no-break space is part of a name.
+                // White space as a shell has it: a no-break space is part of a name. The space
+                // `cat ` ends with ends the word, and so does the end of a command.
                 Pattern::Prefix { prefix } => {
-                    text.trim_ascii_start().starts_with(prefix.trim_ascii())
+                    format!("{} ", text.trim_ascii_start()).starts_with(prefix.trim_ascii_start())
                 }
                 _ => true,
             }
@@ -1833,6 +1834,7 @@ mod tests {
             ("rm a\\ b", "rm a\\  b"),
             ("rm 'a b'", "rm 'a b' && rm 'a  b'"),
             ("printf", "\u{a0}printf x"),
+            ("cat ", "cat x; catalog x"),
         ] {
             assert!(!covers_everything_that_runs(&prefix(rule), line), "{line}");
             assert!(prefix(rule).matches(line), "a rule that denies {line}");
@@ -1842,6 +1844,7 @@ mod tests {
             ("npm run", "npm run a && npm run b"),
             ("npm run", "  npm run a"),
             ("cat ", "cat <notes.md"),
+            ("cat ", "cat <'notes (1).md'"),
         ] {
             assert!(covers_everything_that_runs(&prefix(rule), line), "{line}");
         }

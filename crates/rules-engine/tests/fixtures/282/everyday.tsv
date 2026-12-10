@@ -148,3 +148,16 @@
 0	/usr/bin/time --quiet grep sudo build.log
 0	cat <<EOF > notes.txt\nbuilt on $(date) by `whoami`\nEOF
 0	make CFLAGS+=-g
+0	gh -Rcli/cli pr view 1
+0	gh -X GET api user
+0	gh repo delete fixture/demo --help
+0	gh api graphql -f 'query={mutation:viewer{login}}'
+0	gh api graphql -f 'query={search(query:"mutation",type:REPOSITORY){nodes{id}}}'
+0	gh api graphql -f 'query=query($ids:[ID!]!){nodes(ids:$ids){id}}' -F 'ids[]'
+0	gh api https://api.github.com/graphql -f 'query={viewer{login}}'
+0	gh api --input body.json --input= user
+0	timeout --preserve 5 grep sudo build.log
+0	cat </dev/null; bash --version
+0	printf ok &|
+0	cat <'report(1).md'
+0	make CFLAGS+=-g

@@ -18,7 +18,7 @@ What is read differently is read there alone (`bash: true`):
 
 - **#282, #272.** `words_of` also takes out comments, here-documents with their bodies, and a
   redirection whose target holds a substitution. What zsh runs after a `#`, and what an unquoted body
-  runs, the other readings see. A shell left with no script on a line that held a `<` is unread.
+  runs, the other readings see. A shell left with no script in a command that held a `<` is unread.
 - **#276, #269.** One rule for every wrapper. The word after an option the wrapper does not list is
   read as the option's value and as the program. Both are rated, so no list of options has to be whole
   for the rating to be safe; a list only keeps ordinary lines from being read twice.
@@ -38,9 +38,9 @@ a mutation, or a query from a file, does.
 
 - **#279.** A Deny or Always-ask rule naming a program matches any reading that runs it.
 - **#504.** A Prefix allow rule matches byte for byte, as #461 made an Exact one. A path with a doubled
-  slash is shortened to the file it names, not to one at the root.
-- **#366.** A line that ends where a command is still to come counts as unparsed: Moderate, as an open
-  quote is, covered by no allow rule but an exact one, and not a whole line to ACP.
+  slash is matched as it was typed, not shortened to one at the root.
+- **#366.** A line that ends where a command is still to come counts as unparsed: Moderate,
+  covered by no allow rule but an exact one, and not a whole line to ACP.
 
 ## Not built
 
