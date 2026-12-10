@@ -1284,6 +1284,7 @@ async fn answers(
     Some((replies, session))
 }
 
+const READ: &str = "fs/read_text_file";
 const WRITE: &str = "fs/write_text_file";
 
 #[tokio::test]
@@ -1308,6 +1309,32 @@ async fn a_write_with_no_text_to_write_is_refused_and_the_file_is_kept() {
         assert_eq!(reply["error"]["code"], json!(-32602), "{reply}");
     }
     assert!(asked.lock().unwrap().is_empty(), "nobody is asked about it");
+}
+
+#[tokio::test]
+async fn a_path_that_names_a_directory_neither_reads_nor_writes_the_file_of_that_name() {
+    // #447: the slash was dropped, and `notes.md/` was `notes.md`.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let named = |tail: &str| format!("{}{tail}", notes.display());
+    let requests = json!([
+        [1, WRITE, { "path": named("/"), "content": "replaced" }],
+        [2, WRITE, { "path": named("/."), "content": "replaced" }],
+        [3, WRITE, { "path": named("//"), "content": "replaced" }],
+        [4, READ, { "path": named("/") }],
+        [5, WRITE, { "path": fixture.root().join("new.md/"), "content": "new" }],
+    ]);
+    let Some((replies, session)) = answers(&fixture, requests, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "kept\n");
+    assert!(!fixture.root().join("new.md").exists());
+    assert_eq!(replies.len(), 5);
+    for reply in replies {
+        assert_eq!(reply["error"]["code"], json!(-32000), "{reply}");
+    }
 }
 
 #[tokio::test]

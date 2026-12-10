@@ -2046,6 +2046,16 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     Ok(resolved)
 }
 
+/// [`resolve_in_project`] for a request that reads or writes a file. A trailing slash asks for a
+/// directory, and following the path drops it (#447).
+fn resolve_file(root: &Path, raw: &str) -> std::result::Result<PathBuf, PathRefusal> {
+    let resolved = resolve_in_project(root, raw)?;
+    if raw.ends_with('/') || raw.ends_with("/.") {
+        return Err(PathRefusal::NotAFile);
+    }
+    Ok(resolved)
+}
+
 /// Where `path` leads once every link on it is followed, including one whose target does
 /// not exist yet, which is the case `canonicalize` cannot answer.
 fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRefusal> {
@@ -2107,7 +2117,7 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     };
 
-    let path = match resolve_in_project(&conn.shared.project_root, raw) {
+    let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
             conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
@@ -2207,7 +2217,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     };
 
-    let path = match resolve_in_project(&conn.shared.project_root, raw) {
+    let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
             conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
