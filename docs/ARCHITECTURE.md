@@ -233,10 +233,9 @@ through the same transaction-scoped move a person's does, with every refusal it 
 and a creation fire nothing. The guard is ten moves per rule per change, counted in that
 transaction: a second window's change is a second transaction with its own count, so no count
 held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
-is the loop it exists for. The table is in the batch with no step yet: the board's next schema
-number is fixed when the first of specs 012, 030 and 031 lands, so until then a file stamped 5
-by an earlier build holds no `board_rules`, and the store reads that as a board with no rules
-and refuses a save to it by name. Settings, Advanced, Board rules reads and writes them through
+is the loop it exists for. The table is in the batch with no step of its own, so a file stamped 5
+by an earlier build gains it at step 6, spec 043's, which runs the batch; a file with no
+`board_rules` reads as a board with no rules and refuses a save to it by name. Settings, Advanced, Board rules reads and writes them through
 `board_rule_list` and `board_rule_save`, whose draft is not the row: the project, the times
 and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
 trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
@@ -346,10 +345,35 @@ nothing in `ui/src` guesses a Role.
 
 `pr_compose` (spec 013 US5) drafts a pull request for a Task from its Spec, its newest Run's trace
 and `origin`'s configured URL, read with `git remote get-url`, which contacts nothing; a user and
-password in that URL are left out of what is shown. It is offline and sends nothing: there is no
-Create, because sending is spec 015's connector behind its own sheet, and `nothing_leaves_this_machine.rs`
-has no row for it. `pr_compose_makes_no_network_call` holds that with a loopback proxy and an SSH
-command that would each record a connection.
+password in that URL are left out of what is shown. It is offline and sends nothing:
+`pr_compose_makes_no_network_call` holds that with a loopback proxy and an SSH command that would
+each record a connection.
+
+`tervin-app/src/pull_request.rs` (spec 043 US3) is everything after the draft, through the person's
+own `gh`: `pr_status` reads the pull request, its checks and its review threads, `pr_check_log` reads
+the end of one failed job's log, `pr_create` opens what the draft showed and `pr_merge` merges.
+Tervin holds no token, pushes nothing and reads on a Task being chosen, on focus and on Refresh, with
+no timer. Create and Merge are each a person's press in Review: the press goes to the Rules engine as
+the person's own command, each carries what was on screen and is refused when the host finds
+something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
+either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
+
+**With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
+GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the
+branch's tip in `verdicts.head` and changes nothing else, so the Task stays in Review and its branch
+and worktree stay put. An Approve that names no commit, or one that is not the tip, is refused, so a
+window that has not read GitHub yet cannot squash a branch that is under review there. Merge is
+offered when the newest verdict is an Approve of the pull request's own commit, and every check
+GitHub lists passed or was skipped, and the base has no merge queue, which could merge a later
+commit; `--match-head-commit` then has GitHub refuse any other. All of it is read again after Rules
+has answered, and what is left after that read only GitHub's own required checks hold. Once GitHub
+reports it merged at the approved commit, at the press or on a later read, the Task is Done with its
+worktree and branch kept; merged at any other commit, it is finished by an Approve that merges
+nothing here. A create
+and a merge hold the lock verdicts take. With no open pull
+request, Approve squashes here as it always has. Both writes are Ledger Runs by `Actor::Human` naming
+the repository and not the text, with no Task on them, because a Task's newest Run is what a draft's
+trace and Review's runtime are read from.
 
 Entering `in_review` creates a Pr gate in the same immediate transaction. While it is open,
 moves, launch claims and launch completions cannot take the card out; archive cannot hide it.
@@ -361,8 +385,8 @@ both at the host and in the controls.
 The host serializes verdicts with Stop Thread and archive. `Store::decide_verdict` rereads the
 reviewed Task under an immediate transaction, checks the exact open gate, writes the Person
 verdict and transition, and calls the host's squash only after those SQL writes succeeded.
-The commit follows the squash; cleanup follows the commit. Neither a schema step nor a sealed
-Ledger entry is added. Git and SQLite cannot commit atomically: a crash or database commit
+The commit follows the squash; cleanup follows the commit. A verdict adds no sealed Ledger
+entry. Git and SQLite cannot commit atomically: a crash or database commit
 failure after the Git commit requires explicit reconciliation, not an automatic retry.
 
 Approve waits for a live managed process to be reaped before merging its recorded source tip.
@@ -2066,11 +2090,11 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are four
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are five
 moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
 Run yet, #303), a gate refusing, an MCP Ledger tool
-answering (as `external tool "mcp"`, whoever the client was), and a Board launch's completed attempt,
-as described above.
+answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
+as described above, and a pull request being opened or merged from Review.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.
