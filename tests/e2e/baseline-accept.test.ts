@@ -24,7 +24,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { decode, encode, type DeviceRect, type Image } from "./image";
 import {
   BASELINE_ROOT,
@@ -86,8 +86,16 @@ interface Roots {
   readonly artefactRoot: string;
 }
 
+const scratch: string[] = [];
+
+afterEach(() => {
+  while (scratch.length > 0) fs.rmSync(scratch.pop()!, { recursive: true, force: true });
+});
+
+/** Removed after the case that asked for it, so runs do not pile up in `$TMPDIR` (#400). */
 function tempRoots(label: string): Roots {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tervin-accept-${label}-`));
+  scratch.push(dir);
   return {
     baselineRoot: path.join(dir, "baselines"),
     artefactRoot: path.join(dir, "visual"),

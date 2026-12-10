@@ -332,6 +332,13 @@ pub enum RefusedCause {
          rather than recorded."
     )]
     SeparatorIn(&'static str),
+    /// A timestamp whose RFC 3339 text the ledger cannot parse back (#384).
+    #[error(
+        "a run's {0} is a time whose RFC 3339 text the ledger cannot read back, so the row \
+         would verify as changed when nothing changed it. It is refused rather than \
+         recorded."
+    )]
+    UnreadableTime(&'static str),
 }
 
 impl Run {
@@ -478,6 +485,16 @@ impl Run {
         if self.spec_hash.as_deref().is_some_and(str::is_empty) {
             return Some(RefusedCause::EmptySpecHash);
         }
+        // `verify` reseals over the time read back, and the reader cannot parse a year past
+        // 9999 (`+10000-…`) or before 0.
+        for (name, at) in [
+            ("started_at", &self.started_at),
+            ("ended_at", &self.ended_at),
+        ] {
+            if chrono::DateTime::parse_from_rfc3339(&at.to_rfc3339()).is_err() {
+                return Some(RefusedCause::UnreadableTime(name));
+            }
+        }
         self.field_carrying_the_separator()
             .map(RefusedCause::SeparatorIn)
     }
@@ -535,6 +552,53 @@ impl Run {
         None
     }
 
+    /// Which of the fields [`Run::canonical`] cannot tell absent from empty are present,
+    /// one digit each in its order.
+    fn presence(&self) -> String {
+        [
+            self.parent_id.is_some(),
+            self.repo_root.is_some(),
+            self.worktree.is_some(),
+            self.branch.is_some(),
+            self.thread_id.is_some(),
+            self.block_id.is_some(),
+            self.cost_json.is_some(),
+        ]
+        .map(|present| if present { '1' } else { '0' })
+        .iter()
+        .collect()
+    }
+
+    /// This row's id, marked with which of its optional fields are present (#382).
+    ///
+    /// In the id because it is sealed as it stands. A change to the bytes a row is sealed
+    /// over would have a Tervin still running from before it call every new row edited.
+    pub(crate) fn marked_id(&self) -> RunId {
+        let id = self.id.as_str();
+        RunId::from_external(format!("{id}{MARK}{}", mark(id, &self.presence())))
+    }
+
+    /// Whether this row's id could be read as one with a mark.
+    pub(crate) fn has_mark(&self) -> bool {
+        self.id.as_str().contains(MARK)
+    }
+
+    /// Whether the fields present are the ones the id was marked with.
+    ///
+    /// True of an id with no mark, which is a row sealed before there was one. A newer row
+    /// cannot pass as that: its mark is inside its seal.
+    fn is_as_marked(&self) -> bool {
+        match self.id.as_str().rsplit_once(MARK) {
+            // The digits are believed only beside their own digest, so an id that came to
+            // end in seven of them some other way is not read as a claim about its row.
+            Some((id, found)) => match found.split_once('-') {
+                Some((presence, _)) if found == mark(id, presence) => presence == self.presence(),
+                _ => true,
+            },
+            None => true,
+        }
+    }
+
     /// This row's seal, given the seal of the row before it.
     ///
     /// The previous hash goes in first, which is what makes it a chain rather than a
@@ -553,6 +617,15 @@ impl Run {
         // the hash function did not change.
         hex(hasher.finalize())
     }
+}
+
+/// What stands between a row's id and its mark. No id Tervin mints has one.
+const MARK: char = '~';
+
+/// What [`Run::marked_id`] puts after `id`: the digits, and a digest only it would write.
+fn mark(id: &str, presence: &str) -> String {
+    let digest = Sha256::digest(format!("tervin run presence\u{0}{id}\u{0}{presence}"));
+    format!("{presence}-{}", &hex(digest)[..8])
 }
 
 /// The digest of a spec file's text, as `runs.spec_hash` carries it.
@@ -691,7 +764,7 @@ pub fn verify(rows: &[SealedRun]) -> Verification {
             };
         }
         let recomputed = sealed.run.seal(&sealed.prev_hash);
-        if recomputed != sealed.hash {
+        if recomputed != sealed.hash || !sealed.run.is_as_marked() {
             return Verification::Broken {
                 checked: index,
                 at_seq: sealed.seq,
@@ -886,6 +959,46 @@ mod tests {
             pinned.seal(GENESIS),
             "5b2ae10442d35c38c91b94416087baf946b0f351f11f96c43fd5c4f06fd04bde"
         );
+    }
+
+    #[test]
+    fn an_absent_field_and_an_empty_one_are_told_apart_by_the_rows_mark() {
+        let once_alike: [fn(&mut Run); 7] = [
+            |r| r.parent_id = Some(RunId::from_external("")),
+            |r| r.repo_root = Some(String::new()),
+            |r| r.worktree = Some(String::new()),
+            |r| r.branch = Some(String::new()),
+            |r| r.thread_id = Some(ThreadId::from_external("")),
+            |r| r.block_id = Some(BlockId::from_external("")),
+            |r| r.cost_json = Some(String::new()),
+        ];
+        let mut absent = run("make");
+        absent.repo_root = None;
+        absent.branch = None;
+        for (index, set) in once_alike.iter().enumerate() {
+            let mut empty = absent.clone();
+            set(&mut empty);
+            for (written, edited) in [(&absent, &empty), (&empty, &absent)] {
+                let mut row = written.clone();
+                row.id = row.marked_id();
+                let mut sealed = chain(vec![row]);
+                assert_eq!(verify(&sealed), Verification::Intact { checked: 1 });
+
+                let id = sealed[0].run.id.clone();
+                sealed[0].run = edited.clone();
+                sealed[0].run.id = id;
+                assert!(
+                    matches!(verify(&sealed), Verification::Broken { at_seq: 1, .. }),
+                    "field {index} was edited and the ledger still verified"
+                );
+
+                // Nor by passing as a row from before there were marks, or with its own.
+                for id in [written.id.clone(), edited.marked_id()] {
+                    sealed[0].run.id = id;
+                    assert!(matches!(verify(&sealed), Verification::Broken { .. }));
+                }
+            }
+        }
     }
 
     #[test]

@@ -14,8 +14,9 @@
 //! the whole of them (spec 001's review gate, section D, read against every
 //! `append_run` call site on 2026-11-19):
 //!
-//!  1. **A Block closes** ([`record_block`]). Something ran and Tervin watched it end; a
-//!     Block that closed without its completion mark says `Unobserved` rather than guess.
+//!  1. **A pane's Block closes** ([`record_block`]). Something ran and Tervin watched it
+//!     end; a Block that closed without its completion mark says `Unobserved` rather than
+//!     guess. A managed agent's Blocks (`agent_blocks`) reach no moment yet (#303).
 //!  2. **A gate refuses** ([`record_refusal`], called by the agent arbiter in
 //!     `state.rs`). Something did not run, and Tervin is the reason: a Rules denial, or a
 //!     held request that ended unanswered.
@@ -44,15 +45,20 @@
 //! recoverable; one that overstates it is the whole product broken.
 //!
 //! **An under-claim is still a false sentence, and three routes were making it for every
-//! row.** `Store::gate_for` keys on a Thread; a trigger's command, a `send-text --submit`
-//! and a `.tervin/` workflow step have none, and all three write their audit pair with
-//! `thread_id` NULL. So an enforceable rule would allow the command, record that it had,
-//! and the Run said `Ungated` — *nothing asked about this* — with the decision sitting in
-//! the database three columns away. [`Store::gate_of_decision`] is the second key that
-//! reaches it, and what carries the key is the gate itself: an origin holds the id of the
-//! row it wrote, so the gate a Run reports is the gate that ran for *that* command and not
-//! for a command that reads the same. Where the origin carries no id, or the row it names
-//! is not a decision, the Run is `Ungated` again — the direction above, unchanged.
+//! row.** A trigger's command, a `send-text --submit` and a `.tervin/` workflow step write
+//! their audit pair with `thread_id` NULL, and the Run said `Ungated` — *nothing asked
+//! about this* — with the decision sitting in the database three columns away.
+//! [`Store::gate_of_decision`] is the key that reaches it, and what carries the key is the
+//! gate itself: an origin holds the id of the row it wrote, so the gate a Run reports is
+//! the gate that ran for *that* command and not for a command that reads the same. Where
+//! the origin carries no id, or the row it names is not a decision, the Run is `Ungated`
+//! again — the direction above, unchanged.
+//!
+//! **It is the only key.** A lookup by a Block's Thread and command line was here until
+//! #226 and #313, and every decision it found was another call's: a managed agent's own
+//! commands never reach [`record_block`] (#303), so the Blocks carrying a Thread are a
+//! pane's, from a pane opened for that Thread, and the newest decision about the same
+//! line in that Thread was made for some earlier call, of any age.
 //!
 //! The third of those routes was closed last and separately, because it is the one where
 //! the two columns come apart. A step is the user by decision rather than by default, so
@@ -146,11 +152,10 @@ fn actor_of(store: &Store, block: &Block, dispatched_by: Option<Actor>) -> Actor
 
 /// Which gate ran for a Block, as the audit table recorded it.
 ///
-/// **Two keys, and the Block decides which one it has.** An agent's command is keyed by
-/// its Thread and its command line, which is where `TervinArbiter` wrote the decision. A
-/// command with no Thread was gated on its way to a pane — in which case the gate kept the
-/// id of the row it wrote, and that row is the answer — or it was typed, in which case
-/// nothing gated it and `Ungated` is the truth rather than a fallback.
+/// **One key: the row a dispatch's gate wrote.** A command was gated on its way to a pane
+/// — in which case the gate kept the id of the row it wrote, and that row is the answer —
+/// or it was typed, in which case nothing gated it and `Ungated` is the truth rather than
+/// a fallback. A Block's Thread is not a key: see the header.
 ///
 /// **A `.tervin/` workflow or notebook step is the third thing that reaches the second
 /// key, and it used to be the case this paragraph said could not be closed.** Tervin holds
@@ -164,23 +169,12 @@ fn actor_of(store: &Store, block: &Block, dispatched_by: Option<Actor>) -> Actor
 /// same decision it always did. `Asker` is where the three routes are told apart.
 ///
 /// Every way of failing to find a decision lands on [`Gate::Ungated`], and that is the
-/// whole design rather than a convenience. An agent's command whose text reached the pane
-/// changed no longer matches the audit row; a dispatch whose audit write failed carries no
+/// whole design rather than a convenience. A dispatch whose audit write failed carries no
 /// id; a row written by a build that spelled the verdict differently parses as nothing.
 /// None of those is a licence to say a gate ran. `EnforcedAllow` beside a command that did
 /// not pass that gate is the mis-attribution this module is arranged to avoid, and it is
 /// worse than saying too little.
-fn gate_of(store: &Store, block: &Block, decision: Option<&str>) -> Gate {
-    // Looked up by the command line, which is what the arbiter classified and what it
-    // wrote into the audit row. An agent's command reaching a pane unchanged is the
-    // ordinary case; where it does not match, no gate is found and the row under-claims.
-    if let Some(thread_id) = block.thread_id.as_ref() {
-        return store
-            .gate_for(thread_id, &block.command)
-            .ok()
-            .flatten()
-            .unwrap_or(Gate::Ungated);
-    }
+fn gate_of(store: &Store, decision: Option<&str>) -> Gate {
     decision
         .and_then(|id| store.gate_of_decision(id).ok().flatten())
         .unwrap_or(Gate::Ungated)
@@ -218,11 +212,7 @@ pub fn record_block(
     // twice would let this row take one dispatch's name and a different dispatch's gate —
     // a pair of facts that never happened together.
     let claimed = origins.claim(block);
-    let gate = gate_of(
-        store,
-        block,
-        claimed.as_ref().and_then(|c| c.decision.as_deref()),
-    );
+    let gate = gate_of(store, claimed.as_ref().and_then(|c| c.decision.as_deref()));
     let actor = actor_of(store, block, claimed.map(|c| c.actor));
 
     let run = Run {
@@ -488,44 +478,37 @@ mod tests {
     }
 
     #[test]
-    fn a_gate_that_was_recorded_is_the_gate_the_run_reports() {
-        // The ledger and the audit trail must not disagree about whether a gate was real,
-        // which is why the gate is read back out of the audit table rather than kept in a
-        // second place.
-        let (store, _dir) = store();
-        let origins = PendingOrigins::default();
-        let thread = tervin_core::thread::Thread::new(
-            tervin_core::AgentIdentity::new(
-                "claude-code",
-                "Claude Code",
-                tervin_core::Tier::Structured,
-            ),
-            "/tmp/project",
-            "a task",
-        );
-        store.upsert_thread(&thread).unwrap();
-        store
-            .append_audit(
-                Some(&thread.id),
-                "tervin",
-                "rm -rf ./build",
-                "decided",
-                Some("allowed"),
-                Some("tervin"),
-                None,
-                None,
-                None,
-            )
-            .unwrap();
+    fn a_decision_about_the_same_line_in_the_same_thread_is_not_lent_to_a_later_run() {
+        // #226, #313: a pane opened for a Thread, and a line run in it that nothing gated
+        // this time. The newest decision about that line in that Thread was made for some
+        // other call, possibly in an earlier launch, and sealing it here would put a
+        // decision beside a command it was never made for. Both verdicts, because the
+        // pair a text key confuses is an `allowed` and a `denied`; a timed-out hold writes
+        // `unanswered` the same way.
+        for verdict in ["allowed", "denied", "unanswered"] {
+            let (store, _dir) = store();
+            let origins = PendingOrigins::default();
+            let thread = tervin_core::ThreadId::new();
+            store
+                .append_audit(
+                    Some(&thread),
+                    "tervin",
+                    "make deploy",
+                    "decided",
+                    Some(verdict),
+                    Some("tervin"),
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap();
 
-        let mut block = finished("rm -rf ./build", BlockStatus::Succeeded, Some(0));
-        block.thread_id = Some(thread.id.clone());
-        record_block(&store, &origins, &block).unwrap();
+            let mut block = finished("make deploy", BlockStatus::Succeeded, Some(0));
+            block.thread_id = Some(thread.clone());
+            record_block(&store, &origins, &block).unwrap();
 
-        assert_eq!(
-            store.recent_runs(1).unwrap()[0].run.gate,
-            Gate::EnforcedAllow
-        );
+            assert_eq!(newest_gate(&store), Gate::Ungated, "{verdict} was lent");
+        }
     }
 
     #[test]
@@ -550,28 +533,6 @@ mod tests {
             !gate.was_enforceable(),
             "an ungated run must never read as gated"
         );
-    }
-
-    #[test]
-    fn a_held_request_that_was_still_being_decided_is_not_read_as_a_decision() {
-        // `held` is the row written on the way *into* a wait. Reading it as a gate
-        // outcome would report a decision that had not been taken.
-        let (store, _dir) = store();
-        let thread = tervin_core::ThreadId::new();
-        store
-            .append_audit(
-                Some(&thread),
-                "tervin",
-                "rm -rf /",
-                "decided",
-                Some("held"),
-                Some("tervin"),
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-        assert_eq!(store.gate_for(&thread, "rm -rf /").unwrap(), None);
     }
 
     #[test]
@@ -673,9 +634,9 @@ mod tests {
     fn an_unattended_dispatch_reports_the_gate_that_ran_rather_than_no_gate_at_all() {
         // The lie this closes, and it was in every row either unattended route wrote. The
         // arbiter held a trigger's command, an enforceable rule allowed it, and the
-        // decision went into the audit table — where `gate_for`'s key, a Thread these
-        // routes do not have, could not reach it. So the Run said `Ungated`: *no rule asked
-        // about this*, beside a command a rule had just answered.
+        // decision went into the audit table with `thread_id` NULL, where nothing reached
+        // it. So the Run said `Ungated`: *no rule asked about this*, beside a command a
+        // rule had just answered.
         let (store, _dir) = store();
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();

@@ -9,6 +9,8 @@
 //! the emitter records what would have reached the timeline. What is not driven is
 //! `launch_thread` itself, which is `thread_start`'s own body and needs an `AppHandle`.
 
+mod throwaway_home;
+
 use agent_runtime::runtime::{AgentRuntime, AgentSession, LaunchConfig};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -25,7 +27,7 @@ fn agent() -> AgentIdentity {
 }
 
 struct World {
-    _home: tempfile::TempDir,
+    _home: crate::throwaway_home::ThrowawayHome,
     state: Arc<AppState>,
     from: ThreadId,
     emitted: Arc<Mutex<Vec<TervinEvent>>>,
@@ -33,7 +35,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let home = tempfile::tempdir().unwrap();
+        let home = crate::throwaway_home::ThrowawayHome::new();
         let state = {
             let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
             std::env::set_var("HOME", home.path());

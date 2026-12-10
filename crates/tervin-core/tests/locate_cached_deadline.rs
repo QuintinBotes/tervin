@@ -20,6 +20,16 @@ use std::time::{Duration, Instant};
 
 use tervin_core::binaries::{self, Located};
 
+/// How long a stalled resolver holds before it answers on its own.
+const STALL: Duration = Duration::from_secs(30);
+
+/// How late past its deadline a lookup may return and still be shown not to have waited.
+///
+/// Large next to a loaded runner's scheduling delay, which put one return 150 ms late on
+/// CI (#392), and small next to [`STALL`] and to every deadline here, so a lookup that
+/// waited for its resolver or its deadline still fails.
+const SLACK: Duration = Duration::from_secs(2);
+
 fn one_at_a_time() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
@@ -62,7 +72,7 @@ fn stalled(
        + Send
        + 'static {
     move |_, _, _| {
-        let _ = release.recv_timeout(Duration::from_secs(30));
+        let _ = release.recv_timeout(STALL);
         Located::OnPath(PathBuf::from("/late/answer"))
     }
 }
@@ -106,10 +116,7 @@ fn a_cached_lookup_returns_by_its_deadline_while_the_filesystem_does_not_answer(
     let answer = binaries::locate_cached_over("claude", deadline, stalled(wait));
     let late = Instant::now().saturating_duration_since(deadline);
     assert_eq!(answer, in_time());
-    assert!(
-        late < Duration::from_millis(100),
-        "{late:?} past the deadline"
-    );
+    assert!(late < SLACK, "{late:?} past the deadline");
     drop(release);
     workers_drain();
 }
@@ -128,10 +135,7 @@ fn a_second_lookup_behind_a_stalled_one_says_could_not_check_in_time_and_nothing
     let late = Instant::now().saturating_duration_since(deadline);
     assert_eq!(first, in_time());
     assert_eq!(second, in_time());
-    assert!(
-        late < Duration::from_millis(100),
-        "{late:?} past the deadline"
-    );
+    assert!(late < SLACK, "{late:?} past the deadline");
     // The reason claims no cause: nothing about a discovery or a probe in flight.
     let Some(Located::Unproven { reason }) = second else {
         unreachable!()
@@ -176,7 +180,7 @@ fn at_most_eight_lookups_wait_at_once() {
         |_, _, _| unreachable!("a ninth worker started"),
     );
     assert_eq!(ninth, in_time());
-    assert!(started.elapsed() < Duration::from_millis(100));
+    assert!(started.elapsed() < SLACK, "took {:?}", started.elapsed());
     assert_eq!(binaries::lookup_workers_alive(), 8);
 
     barrier.wait();

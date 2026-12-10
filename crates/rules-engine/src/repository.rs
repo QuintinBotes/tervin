@@ -1329,6 +1329,24 @@ mod tests {
         );
     }
 
+    /// `rate` once more while `low` says no, up to fifty times in all.
+    ///
+    /// A lookup past its 100 ms rates the line High, the safe answer, which
+    /// `a_lookup_past_its_deadline_answers_not_confirmed` claims on its own. On a loaded
+    /// machine any one lookup can run past it (#391), and the claims below are about what
+    /// the reading says once it finishes, so a High from the clock is asked again. A
+    /// reading that never says Low still fails.
+    fn once_read_in_time<T>(rate: impl Fn() -> T, low: impl Fn(&T) -> bool) -> T {
+        let mut rated = rate();
+        for _ in 1..50 {
+            if low(&rated) {
+                break;
+            }
+            rated = rate();
+        }
+        rated
+    }
+
     #[test]
     fn classify_in_reads_the_directory_it_is_given_and_classify_reads_nothing() {
         use crate::classify::{classify, classify_in, Execution, GitLocation};
@@ -1343,7 +1361,10 @@ mod tests {
             git_location: GitLocation::Observed,
         };
         let line = "git checkout topic";
-        assert_eq!(classify_in(line, &here).level, RiskLevel::Low);
+        assert_eq!(
+            once_read_in_time(|| classify_in(line, &here).level, |l| *l == RiskLevel::Low),
+            RiskLevel::Low
+        );
         assert!(classify(line, text(&repo)).level >= RiskLevel::High);
         git(&repo, &["branch", "-D", "topic"]);
         assert!(classify_in(line, &here).level >= RiskLevel::High);
@@ -1373,7 +1394,10 @@ mod tests {
             git_location: GitLocation::Observed,
             ..unknown
         };
-        let (rated, calls) = classify_in_counted(line, &observed);
+        let (rated, calls) = once_read_in_time(
+            || classify_in_counted(line, &observed),
+            |(rated, _)| rated.level == RiskLevel::Low,
+        );
         assert_eq!(rated.level, RiskLevel::Low);
         assert!(
             calls > 0,

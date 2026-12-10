@@ -956,6 +956,8 @@ pub struct AppState {
     pub program_notices: Mutex<HashMap<PaneId, crate::macos::menu_bar::ProgramNotice>>,
     /// Spec 050: the idle-sleep assertion, while Keep Mac Awake holds one.
     pub keep_awake: Mutex<Option<crate::macos::keep_awake::Assertion>>,
+    /// The `proofmesh mcp` each project's questions go to (#341). Empty until one is asked.
+    pub proofmesh: crate::proofmesh::Proofmesh,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1302,6 +1304,7 @@ impl AppState {
             program_banners: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
+            proofmesh: crate::proofmesh::Proofmesh::default(),
             store,
             work,
             launches: crate::work::Launches::default(),
@@ -3324,6 +3327,51 @@ mod tests {
             panic!("a person said no and the agent was not told: {decision:?}");
         };
         assert_eq!(reason, "Not on this machine.");
+    }
+
+    #[tokio::test]
+    async fn an_edit_to_a_held_agent_request_is_refused_and_the_agent_is_still_answered() {
+        // #377: `resolve_request` wakes nothing for an edit. Every request the arbiter holds
+        // carries its Thread, so the engine refuses the edit and the request stays pending
+        // for an answer that does wake the agent, which here waits with no deadline.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-edit-test" });
+        let (rules, holds) = (Arc::clone(&arbiter.rules), Arc::clone(&arbiter.holds));
+        let answering = tokio::spawn(async move {
+            let request = loop {
+                if let Some(request) = rules.pending_requests().into_iter().next() {
+                    break request;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            };
+            assert!(request.thread_id.is_some());
+            let edit = rules_engine::ApprovalOutcome::EditAndRun {
+                command: "ls".into(),
+            };
+            assert!(matches!(
+                rules.resolve(&request.id, edit),
+                rules_engine::ResolveResult::Refused { .. }
+            ));
+            answer_the_first_held_request(
+                rules,
+                holds,
+                rules_engine::ApprovalOutcome::Deny { reason: None },
+            )
+            .await
+        });
+
+        let decision = arbiter
+            .decide(ArbiterRequest {
+                wait: None,
+                ..ask(&thread, "execute", &input)
+            })
+            .await;
+        answering.await.unwrap();
+        assert!(
+            matches!(decision, ArbiterDecision::Deny { .. }),
+            "{decision:?}"
+        );
     }
 
     #[tokio::test]

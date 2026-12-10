@@ -11,7 +11,7 @@
 //! one cannot apply another, so the host's answer there is the probe's (research R6).
 
 use agent_runtime::muse::MuseRuntime;
-use agent_runtime::runtime::{AgentRuntime, LaunchConfig};
+use agent_runtime::runtime::{AgentRuntime, LaunchConfig, RuntimeError};
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 use tervin_core::{EventPayload, ThreadId, ThreadState};
@@ -19,6 +19,15 @@ use tervin_core::{EventPayload, ThreadId, ThreadState};
 /// An echo turn finished in under half a second on this machine (research R9); this is
 /// the budget for a host start and one turn on a loaded one.
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Starts of the host allowed when a start runs out of the adapter's own budget.
+///
+/// The installed host is one Mach-O of several hundred megabytes, and it answers in under a
+/// second here. Under load it has failed the adapter's 10 s model read and its 30 s
+/// `session/start`. That is the clock's answer, not the host's. The likeliest cost is paging
+/// the binary in, which a second start does not pay again; that was not reproduced here.
+/// Any other error fails at once.
+const TRIES: usize = 3;
 
 /// Denies every outbound IP connection, as research R6 checked against `curl`.
 const NO_NETWORK: &str = "(version 1)(allow default)(deny network-outbound (remote ip))";
@@ -78,11 +87,17 @@ async fn an_echo_turn_streams_an_agent_message_and_ends_idle() {
         return;
     };
     config.prompt = Some("hello from tervin".into());
-    let mut launched = MuseRuntime::new()
-        .with_gating_profile(PROFILE)
-        .launch(config)
-        .await
-        .unwrap();
+    let runtime = MuseRuntime::new().with_gating_profile(PROFILE);
+    let mut launched = runtime.launch(config.clone()).await;
+    for _ in 1..TRIES {
+        match &launched {
+            Err(RuntimeError::Protocol(e)) if e.contains("was not answered within") => {
+                launched = runtime.launch(config.clone()).await;
+            }
+            _ => break,
+        }
+    }
+    let mut launched = launched.unwrap();
     let mut said = Vec::new();
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     let mut idle = false;
@@ -134,7 +149,14 @@ async fn read_models_finishes_against_the_installed_host() {
         runtime.launch_options().models.is_empty(),
         "nothing read before the press"
     );
-    runtime.read_models().await.unwrap();
+    let mut read = runtime.read_models().await;
+    for _ in 1..TRIES {
+        match &read {
+            Err(e) if e.contains("did not finish within") => read = runtime.read_models().await,
+            _ => break,
+        }
+    }
+    read.unwrap();
     // On an empty configuration the host answers its bundled catalogue, which is empty
     // (research R10), so what this shows is that the read finishes against the real host.
     assert!(runtime.launch_options().models.is_empty());

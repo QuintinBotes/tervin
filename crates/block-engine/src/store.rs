@@ -113,8 +113,8 @@ pub enum StoreError {
         /// What the person who opened it is shown.
         message: String,
     },
-    /// The write lock [`Store::migrate`] takes was still held when the busy timeout ran
-    /// out, so nothing was run.
+    /// A lock [`Store::open`] needs was still held when the busy timeout ran out, so nothing
+    /// was run, or what was run was rolled back.
     ///
     /// The sentence says a connection rather than a Tervin process or a migration,
     /// because SQLite's single-writer lock says neither who holds it nor why: an older
@@ -139,8 +139,9 @@ impl Store {
     ///
     /// Fails with [`StoreError::FutureSchema`] when the file was written by a newer
     /// Tervin, and with [`StoreError::Busy`] when another connection held its write lock
-    /// past the busy timeout. Either way the migration wrote nothing: no step, no table,
-    /// index or column, no stamp. That is the migration's guarantee and not the whole
+    /// past the busy timeout, or a reader held its commit past it where SQLite declined
+    /// WAL. Either way the migration wrote nothing: no step, no table, index or column, no
+    /// stamp. That is the migration's guarantee and not the whole
     /// open's: `configure` runs before the lock is taken and can switch the file to WAL,
     /// which persists, so a `Busy`, or a newer stamp found after `configure`, can follow a
     /// journal-mode change. Only a newer stamp seen before `configure` leaves the file
@@ -258,8 +259,18 @@ impl Store {
         // the switch waits for every reader, and SQLite refuses one of two openers
         // switching at once without waiting at all, to avoid a deadlock; either way the
         // header was not changed.
-        conn.pragma_update(None, "journal_mode", "WAL")
+        let mode: String = conn
+            .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))
             .map_err(|err| Self::named_if_busy(err, path))?;
+        // SQLite declines by answering with the mode it kept, not with an error. The store
+        // works in that mode, so it is said rather than refused (#371).
+        if let Some(path) = path.filter(|_| mode != "wal") {
+            tracing::warn!(
+                path = %path.display(),
+                mode,
+                "SQLite declined WAL, so reads and writes of this database wait for each other"
+            );
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         // Also how long `migrate` waits for its write lock when another connection holds
@@ -638,7 +649,8 @@ impl Store {
             // that will never be offered that step again.
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-        tx.commit()?;
+        // Where WAL was declined, a commit waits for every reader as well (#371).
+        tx.commit().map_err(|err| Self::named_if_busy(err, path))?;
         Ok(())
     }
 
@@ -1468,18 +1480,37 @@ impl Store {
     /// an agent transcript is large and stops being useful quickly. Treating them the
     /// same would either throw away the valuable half or keep the expensive one forever.
     pub fn prune_events(&self, days: u32) -> Result<usize> {
-        self.prune_events_reporting(days)
+        self.prune_events_reporting(days, &[])
             .map(|(removed, _)| removed)
     }
 
-    /// [`Self::prune_events`], and the Threads whose rows it deleted.
+    /// [`Self::prune_events`], sparing `held`, and the Threads whose rows it deleted.
+    ///
+    /// `held` is the Threads whose sessions the host still holds: their events and rows
+    /// are left whole however old, because a window draws and stops a held session from
+    /// its row (#355).
     ///
     /// Named inside the transaction that deletes them, because a caller asking afterwards
     /// which rows survived can be answered by a row a still-running pump has upserted again
     /// since: what has to be invalidated is what this prune deleted, not what is absent now.
-    pub fn prune_events_reporting(&self, days: u32) -> Result<(usize, Vec<ThreadId>)> {
+    pub fn prune_events_reporting(
+        &self,
+        days: u32,
+        held: &[ThreadId],
+    ) -> Result<(usize, Vec<ThreadId>)> {
         let cutoff = tervin_core::now() - chrono::Duration::days(days as i64);
         let cutoff = rfc3339(&cutoff);
+        let places = (2..held.len() + 2)
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        // An event with no Thread belongs to no held session, and `NOT IN` alone is NULL for it.
+        let spared = format!("(thread_id IS NULL OR thread_id NOT IN ({places}))");
+        let aged = format!("ts < ?1 AND {spared}");
+        let binds: Vec<&str> = std::iter::once(cutoff.as_str())
+            .chain(held.iter().map(|id| id.as_str()))
+            .collect();
+        let binds = || params_from_iter(binds.iter());
 
         let mut conn = self.conn.lock();
 
@@ -1507,29 +1538,45 @@ impl Store {
 
         let tx = conn.transaction()?;
 
+        // Only these can lose their last event here. A sweep of every row with no events
+        // also took a Thread persisted at launch before its first event, whose row a later
+        // state change only updates and so never comes back (#355).
+        let touched: Vec<String> = tx
+            .prepare(&format!(
+                "SELECT DISTINCT thread_id FROM events WHERE {aged} AND thread_id IS NOT NULL"
+            ))?
+            .query_map(binds(), |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+
         // Raw payloads and the search index first: both are reached through `events`,
         // so deleting that first would orphan them permanently.
         tx.execute(
-            "DELETE FROM raw_payloads WHERE pointer IN              (SELECT raw_pointer FROM events WHERE ts < ?1 AND raw_pointer IS NOT NULL)",
-            params![cutoff],
+            &format!(
+                "DELETE FROM raw_payloads WHERE pointer IN \
+                 (SELECT raw_pointer FROM events WHERE {aged} AND raw_pointer IS NOT NULL)"
+            ),
+            binds(),
         )?;
         tx.execute(
-            "DELETE FROM prompts_fts WHERE event_id IN (SELECT id FROM events WHERE ts < ?1)",
-            params![cutoff],
+            &format!(
+                "DELETE FROM prompts_fts WHERE event_id IN (SELECT id FROM events WHERE {aged})"
+            ),
+            binds(),
         )?;
-        let removed = tx.execute("DELETE FROM events WHERE ts < ?1", params![cutoff])?;
+        let removed = tx.execute(&format!("DELETE FROM events WHERE {aged}"), binds())?;
 
         // A Thread with no remaining events is a title and nothing else.
-        let orphaned = "FROM threads WHERE id NOT IN \
-             (SELECT DISTINCT thread_id FROM events WHERE thread_id IS NOT NULL)";
-        let threads: Vec<ThreadId> = tx
-            .prepare(&format!("SELECT id {orphaned}"))?
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .map(ThreadId::from)
-            .collect();
-        tx.execute(&format!("DELETE {orphaned}"), [])?;
+        let mut threads = Vec::new();
+        for id in touched {
+            let gone = tx.execute(
+                "DELETE FROM threads WHERE id = ?1 \
+                 AND NOT EXISTS (SELECT 1 FROM events WHERE thread_id = ?1)",
+                params![id],
+            )?;
+            if gone > 0 {
+                threads.push(ThreadId::from(id));
+            }
+        }
 
         tx.commit()?;
         Ok((removed, threads))
@@ -1995,7 +2042,8 @@ impl Store {
     /// timeout fails the append with nothing written, as any write past it does.
     ///
     /// Returns the sealed row, so a caller can show the position and the seal without
-    /// reading back what it just wrote.
+    /// reading back what it just wrote. Its id is the caller's with a mark on the end
+    /// ([`crate::run::Run::marked_id`]), and is the one the row is found by.
     pub fn append_run(&self, run: &crate::run::Run) -> Result<crate::run::SealedRun> {
         // Before the lock and before the seal, because the row must not exist. `None`
         // and `Some("")` are the same sentence to a reader and different bytes to the
@@ -2008,6 +2056,14 @@ impl Store {
         if let Some(refused) = run.refused_cause() {
             return Err(StoreError::Invalid(refused.to_string()));
         }
+        if run.has_mark() {
+            return Err(StoreError::Invalid(format!(
+                "{} is the id of a run already in the ledger",
+                run.id.as_str()
+            )));
+        }
+        let mut run = run.clone();
+        run.id = run.marked_id();
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         // `ORDER BY seq DESC LIMIT 1` rather than `MAX(seq)`, so the hash comes from the
@@ -2060,59 +2116,24 @@ impl Store {
         tx.commit()?;
 
         Ok(crate::run::SealedRun {
-            run: run.clone(),
+            run,
             seq,
             prev_hash,
             hash,
         })
     }
 
-    /// What the gate decided about `action` in `thread_id`, if it decided anything.
-    ///
-    /// **Read from the audit table rather than remembered in a map**, and that is the
-    /// whole point of the function. The arbiter already writes a `decided` row for every
-    /// agent action it sees, so a second in-memory record of the same fact would be a
-    /// second source that could disagree with the first — and the one thing a ledger may
-    /// not do is disagree with the audit trail about whether a gate was real.
-    ///
-    /// `None` means Tervin has no record of a gate for this action, which a caller must
-    /// read as "no gate was recorded" and never as "no gate ran". The two are the same in
-    /// practice for a command a person typed and are not the same for an action whose
-    /// audit row was written by a build that spelled the decision differently.
-    ///
-    /// Newest first, because an action can be asked about more than once — approved for
-    /// this task, then run again — and the decision that bears on the run that just ended
-    /// is the most recent one.
-    pub fn gate_for(&self, thread_id: &ThreadId, action: &str) -> Result<Option<crate::run::Gate>> {
-        let conn = self.conn.lock();
-        let decision: Option<String> = conn
-            .query_row(
-                r#"SELECT decision FROM audit
-                   WHERE thread_id = ?1 AND action = ?2 AND phase = 'decided'
-                   ORDER BY ts DESC, rowid DESC LIMIT 1"#,
-                params![thread_id.as_str(), action],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(decision.as_deref().and_then(gate_recorded_as))
-    }
-
     /// What the gate decided in one named `decided` row.
     ///
-    /// **The sibling [`Store::gate_for`] needs for an action with no Thread to be keyed
-    /// by.** A trigger's command and a `send-text --submit` arriving over the control
-    /// socket are both gated by the same arbiter, in the same words, and both write their
-    /// pair with `thread_id` NULL — so the key above could not reach either, and every
-    /// such Run said `Ungated`: *no rule asked about this*, beside a command an
-    /// enforceable rule had just allowed. The decision was in this table the whole time
-    /// and there was no way to ask for it.
-    ///
-    /// The key is the row's own id, kept by whoever wrote it, and it is deliberately the
-    /// narrowest key available rather than the loosest one that would usually work. The
-    /// alternative — the action text and a window around it — cannot tell two decisions
-    /// about one command line apart, and the pair it would confuse is an `allowed` and a
-    /// `denied`. Reporting `EnforcedDeny` beside a command that ran is wrong in a way a
-    /// reader cannot detect, and `EnforcedAllow` beside one nothing let through is the
+    /// **The only way a decision is found.** The key is the row's own id, kept by whoever
+    /// wrote it, and it is deliberately the narrowest key available rather than the
+    /// loosest one that would usually work. The alternative — the action text, within a
+    /// Thread or a window — cannot tell two decisions about one command line apart, and
+    /// the pair it would confuse is an `allowed` and a `denied`. A lookup by Thread and
+    /// text was here until #226 and #313: it sealed a later run of a line with whatever
+    /// the newest decision about that line in that Thread had been, of any age.
+    /// Reporting `EnforcedDeny` beside a command that ran is wrong in a way a reader
+    /// cannot detect, and `EnforcedAllow` beside one nothing let through is the
     /// mis-attribution this whole area exists to avoid. `Ungated` is the under-claim it
     /// is documented to fail towards; a confident wrong verdict is not.
     ///
@@ -2763,10 +2784,8 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
 
 /// The gate a `decided` audit row's `decision` column records, or nothing.
 ///
-/// One function because there are two ways to reach such a row — [`Store::gate_for`] by
-/// the Thread that owns it, [`Store::gate_of_decision`] by its own id — and a ledger
-/// whose answer depended on which key found the row would be a ledger disagreeing with
-/// itself about whether a gate was real.
+/// Its own function so the reading of a verdict word has one implementation, beside the
+/// one reader ([`Store::gate_of_decision`]) and its tests.
 ///
 /// `held` is not a decision: it is the row written on the way *into* a wait, and the
 /// wait's own outcome is a later row. Reading it as one would report a decision that had
@@ -3350,6 +3369,49 @@ mod ledger_tests {
     }
 
     #[test]
+    fn an_absent_column_made_empty_is_named_when_the_ledger_is_checked() {
+        for column in [
+            "parent_id",
+            "repo_root",
+            "worktree",
+            "branch",
+            "thread_id",
+            "block_id",
+            "cost",
+        ] {
+            let (store, _dir) = store();
+            let mut sparse = run("ls");
+            sparse.repo_root = None;
+            sparse.worktree = None;
+            sparse.branch = None;
+            let sealed = store.append_run(&sparse).unwrap();
+            assert!(
+                store.append_run(&sealed.run).is_err(),
+                "one run went in twice"
+            );
+            let conn = store.conn.lock();
+            let edited = conn
+                .execute_batch("DROP TRIGGER runs_refuse_update;")
+                .and_then(|()| {
+                    conn.execute(
+                        &format!("UPDATE runs SET {column} = '' WHERE {column} IS NULL"),
+                        [],
+                    )
+                })
+                .unwrap();
+            assert_eq!(edited, 1, "{column} was not absent to begin with");
+            drop(conn);
+            assert!(
+                matches!(
+                    store.verify_ledger().unwrap(),
+                    Verification::Broken { at_seq: 1, .. }
+                ),
+                "an edit to {column} verified"
+            );
+        }
+    }
+
+    #[test]
     fn a_refusal_is_in_the_ledger_rather_than_missing_from_it() {
         // A record only of what executed would be a record with the refusals edited out,
         // and "an agent asked to do this and was told no" is exactly what somebody opens
@@ -3390,8 +3452,9 @@ mod ledger_tests {
         full.block_id = Some(tervin_core::BlockId::new());
         full.cost_json = Some(r#"{"total_cost_usd":0.12}"#.to_string());
         store.append_run(&full).unwrap();
+        full.id = full.marked_id();
 
-        let sparse = Run {
+        let mut sparse = Run {
             parent_id: None,
             repo_root: None,
             worktree: None,
@@ -3404,6 +3467,7 @@ mod ledger_tests {
             ..run("a shell that went away")
         };
         store.append_run(&sparse).unwrap();
+        sparse.id = sparse.marked_id();
 
         let back = store.recent_runs(10).unwrap();
         // Newest first.
@@ -3557,6 +3621,7 @@ mod ledger_tests {
         caused.task_id = Some(tervin_core::TaskId::from_external("task_0c3f"));
         caused.spec_hash = Some("bd1f".repeat(16));
         let sealed = store.append_run(&caused).unwrap();
+        caused.id = caused.marked_id();
 
         let back = store.recent_runs(1).unwrap();
         assert_eq!(back[0].run, caused, "a field landed in the wrong column");
@@ -3716,6 +3781,40 @@ mod ledger_tests {
     }
 
     #[test]
+    fn the_ledger_refuses_a_time_it_could_not_read_back() {
+        // #384: a year-10000 time renders `+10000-…`, which `parse_ts` cannot read, so the
+        // untouched row verified `Broken`. Refused at the door instead.
+        let (store, _dir) = store();
+        let far = chrono::DateTime::parse_from_rfc3339("9999-12-31T23:59:59Z")
+            .unwrap()
+            .with_timezone(&Utc)
+            + chrono::Duration::seconds(1);
+        let mut late_start = run("ls");
+        late_start.started_at = far;
+        late_start.ended_at = far;
+        let Err(StoreError::Invalid(message)) = store.append_run(&late_start) else {
+            panic!("a row whose time cannot be read back was written to the ledger");
+        };
+        assert!(message.contains("started_at"), "{message}");
+        let mut late_end = run("ls");
+        late_end.ended_at = far;
+        let Err(StoreError::Invalid(message)) = store.append_run(&late_end) else {
+            panic!("a row whose end cannot be read back was written to the ledger");
+        };
+        assert!(message.contains("ended_at"), "{message}");
+        assert!(store.recent_runs(10).unwrap().is_empty());
+
+        // The last second the reader can parse is still recorded, and verifies.
+        let mut last = run("ls");
+        last.ended_at = far - chrono::Duration::seconds(1);
+        store.append_run(&last).unwrap();
+        assert!(matches!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 1 }
+        ));
+    }
+
+    #[test]
     fn a_run_lookup_returns_only_the_named_sealed_row_and_preserves_every_field() {
         let (store, _dir) = store();
         let mut selected = run("selected");
@@ -3737,6 +3836,7 @@ mod ledger_tests {
         // preserve the bytes its seal covers, even if another program wrote the row.
         selected.task_id = Some(tervin_core::TaskId::from_external(""));
         selected.spec_hash = Some(String::new());
+        selected.id = sealed.run.id.clone();
         sealed.run = selected;
         sealed.hash = sealed.run.seal(&sealed.prev_hash);
         {
@@ -6093,6 +6193,31 @@ mod migration_tests {
             .pragma_query_value(None, "journal_mode", |row| row.get(0))
             .unwrap();
         assert_ne!(mode.to_lowercase(), "wal", "the header changed");
+    }
+
+    /// Where SQLite declines WAL, a reader lets the migration take its lock and run, and
+    /// blocks only its commit. That busy is named too, and the rollback changes nothing (#371).
+    #[test]
+    fn a_migration_whose_commit_is_outlasted_in_rollback_mode_fails_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+        let before = shape(&path);
+        let reader = Connection::open(&path).unwrap();
+        reader
+            .execute_batch("PRAGMA journal_mode = DELETE; BEGIN; SELECT count(*) FROM blocks;")
+            .unwrap();
+
+        // Not `configure`d, so it stays in the mode a volume that declines WAL leaves it in.
+        let mut conn = Connection::open(&path).unwrap();
+        conn.busy_timeout(std::time::Duration::from_millis(20))
+            .unwrap();
+        let err = Store::migrate(&mut conn, Some(&path)).expect_err("a commit got past a reader");
+        assert!(
+            matches!(err, StoreError::Busy { .. }),
+            "a held read came back as something other than the named error: {err}"
+        );
+        drop(reader);
+        assert_eq!(before, shape(&path), "the file's schema changed");
     }
 
     /// A writer that outlasts the wait before the first read is named too (#311).

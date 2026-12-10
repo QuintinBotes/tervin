@@ -26,6 +26,7 @@
 
 pub mod daemon;
 pub mod osc;
+pub mod process;
 pub mod pty;
 pub mod registry;
 pub mod signals;

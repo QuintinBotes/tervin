@@ -25,7 +25,7 @@ use agent_runtime::runtime::{
     AgentRuntime, ArbiterDecision, ArbiterRequest, LaunchConfig, LaunchedSession, PermissionArbiter,
 };
 use async_trait::async_trait;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -162,6 +162,7 @@ def scenario_fs():
     allowed = call("fs/read_text_file",
                    {"sessionId": SESSION, "path": os.environ["ALLOWED_FILE"]})
     say("ALLOWED=%s" % (allowed or {}).get("result", {}).get("content"))
+    say("ALLOWED_ERROR=%s" % (allowed or {}).get("error"))
 
     outside = call("fs/read_text_file", {"sessionId": SESSION, "path": "/etc/hosts"})
     say("OUTSIDE=%s" % ("error" if "error" in (outside or {}) else "read"))
@@ -361,6 +362,19 @@ def scenario_swap_during_approval():
                        else "read"))
     return "end_turn"
 
+def scenario_requests():
+    """Send each request as written, and wait for the answer under that very id."""
+    for rid, method, params in json.loads(os.environ["FAKE_REQUESTS"]):
+        send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        while True:
+            msg = read()
+            if msg is None:
+                return "end_turn"
+            if "method" not in msg and msg.get("id") == rid:
+                break
+        say("REPLY %s\n" % json.dumps(msg, sort_keys=True))
+    return "end_turn"
+
 def scenario_report_mode():
     say("MODE=%s" % mode)
     return "end_turn"
@@ -408,6 +422,8 @@ def run(name):
         return scenario_outside_the_mounts()
     if name == "swap-during-approval":
         return scenario_swap_during_approval()
+    if name == "requests":
+        return scenario_requests()
     if name == "bypass-mode":
         return scenario_report_mode()
     if name == "refusal":
@@ -1174,6 +1190,253 @@ async fn an_approved_write_through_a_dangling_link_creates_nothing_outside_the_p
         "an approved write through a link made a file outside the project: {said}"
     );
     assert!(said.contains("WROTE=error"), "{said}");
+}
+
+#[tokio::test]
+async fn an_approved_write_to_a_file_hard_linked_outside_the_project_changes_nothing() {
+    // #376: `notes.md` and a file outside the project are one inode, so a write to the
+    // name inside went through to the one outside. No symlink is involved to follow.
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let outside = tempfile::tempdir().unwrap();
+    let elsewhere = outside.path().join("kept.md");
+    std::fs::write(&elsewhere, "outside\n").unwrap();
+    let shared = root.join("notes.md");
+    std::fs::hard_link(&elsewhere, &shared).unwrap();
+    std::fs::write(root.join("notes.txt"), "content").unwrap();
+    std::fs::write(root.join(".env"), "TOKEN=x").unwrap();
+    let env = vec![
+        (
+            "ALLOWED_FILE".to_string(),
+            root.join("notes.txt").display().to_string(),
+        ),
+        (
+            "SECRET_FILE".to_string(),
+            root.join(".env").display().to_string(),
+        ),
+        ("WRITE_FILE".to_string(), shared.display().to_string()),
+    ];
+    let Some((events, session)) = run_scenario(&fixture, "fs", env, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    assert_eq!(
+        std::fs::read_to_string(&elsewhere).unwrap(),
+        "outside\n",
+        "an approved write changed a file outside the project: {said}"
+    );
+    assert!(said.contains("WROTE=error"), "{said}");
+}
+
+#[tokio::test]
+async fn a_read_of_a_file_hard_linked_outside_the_project_returns_nothing_of_it() {
+    // #405: the read side of #376. `notes.md` is a second name of a file outside the
+    // project, so confinement saw only the name inside and returned the outside contents.
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let outside = tempfile::tempdir().unwrap();
+    let elsewhere = outside.path().join("secret.md");
+    std::fs::write(&elsewhere, "outside secret").unwrap();
+    let shared = root.join("notes.md");
+    std::fs::hard_link(&elsewhere, &shared).unwrap();
+    std::fs::write(root.join(".env"), "TOKEN=x").unwrap();
+    let env = vec![
+        ("ALLOWED_FILE".to_string(), shared.display().to_string()),
+        (
+            "SECRET_FILE".to_string(),
+            root.join(".env").display().to_string(),
+        ),
+        (
+            "WRITE_FILE".to_string(),
+            root.join("out.txt").display().to_string(),
+        ),
+    ];
+    let Some((events, session)) = run_scenario(&fixture, "fs", env, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    assert!(
+        !said.contains("outside secret"),
+        "a read returned a file outside the project: {said}"
+    );
+    assert!(
+        said.contains("-32000") && said.contains("has another name (a hard link)"),
+        "the read was not refused: {said}"
+    );
+}
+
+/// Send `requests`, each an id, a method and its params, and what was answered to each, or
+/// `None` with no Python.
+async fn answers(
+    fixture: &Fixture,
+    requests: Value,
+    arbiter: Arc<dyn PermissionArbiter>,
+) -> Option<(Vec<Value>, LaunchedSession)> {
+    let env = vec![("FAKE_REQUESTS".to_string(), requests.to_string())];
+    let (events, session) = run_scenario(fixture, "requests", env, arbiter).await?;
+    let replies = agent_said(&events)
+        .lines()
+        .filter_map(|line| line.strip_prefix("REPLY "))
+        .map(|reply| serde_json::from_str(reply).unwrap())
+        .collect();
+    Some((replies, session))
+}
+
+const READ: &str = "fs/read_text_file";
+const WRITE: &str = "fs/write_text_file";
+
+#[tokio::test]
+async fn a_write_with_no_text_to_write_is_refused_and_the_file_is_kept() {
+    // #445: content that was no string was written as an empty one, over what was there.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let requests = json!([
+        [1, WRITE, { "path": notes }],
+        [2, WRITE, { "path": notes, "content": null }],
+        [3, WRITE, { "path": notes, "content": 7 }],
+    ]);
+    let (arbiter, asked) = recording_arbiter();
+    let Some((replies, session)) = answers(&fixture, requests, arbiter).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "kept\n");
+    assert_eq!(replies.len(), 3);
+    for reply in replies {
+        assert_eq!(reply["error"]["code"], json!(-32602), "{reply}");
+    }
+    assert!(asked.lock().unwrap().is_empty(), "nobody is asked about it");
+}
+
+#[tokio::test]
+async fn a_path_that_names_a_directory_neither_reads_nor_writes_the_file_of_that_name() {
+    // #447: the slash was dropped, and `notes.md/` was `notes.md`.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let named = |tail: &str| format!("{}{tail}", notes.display());
+    let requests = json!([
+        [1, WRITE, { "path": named("/"), "content": "replaced" }],
+        [2, WRITE, { "path": named("/."), "content": "replaced" }],
+        [3, WRITE, { "path": named("//"), "content": "replaced" }],
+        [4, READ, { "path": named("/") }],
+        [5, WRITE, { "path": fixture.root().join("new.md/"), "content": "new" }],
+    ]);
+    let Some((replies, session)) = answers(&fixture, requests, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "kept\n");
+    assert!(!fixture.root().join("new.md").exists());
+    assert_eq!(replies.len(), 5);
+    for reply in replies {
+        assert_eq!(reply["error"]["code"], json!(-32000), "{reply}");
+    }
+}
+
+#[tokio::test]
+async fn a_fifo_is_neither_read_nor_written() {
+    // #449: opening one waits for its other end, so before the check this test hangs.
+    let fixture = Fixture::new();
+    let pipe = fixture.root().join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let requests = json!([
+        [1, READ, { "path": pipe }],
+        [2, WRITE, { "path": pipe, "content": "into the pipe" }],
+    ]);
+    let Some((replies, session)) = answers(&fixture, requests, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(replies.len(), 2);
+    for reply in replies {
+        assert_eq!(reply["error"]["code"], json!(-32000), "{reply}");
+        let message = reply["error"]["message"].as_str().unwrap();
+        assert!(message.contains("not a regular file"), "{message}");
+    }
+}
+
+/// Tervin Rules holding a write while the person works on: asked about a file, it does what
+/// the file's name says to it, and then allows the write.
+struct EditedWhileAsked;
+
+#[async_trait]
+impl PermissionArbiter for EditedWhileAsked {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        let path = Path::new(request.input["path"].as_str().unwrap());
+        match path.file_name().unwrap().to_str().unwrap() {
+            "edited.md" | "made.md" => std::fs::write(path, "the person's\n").unwrap(),
+            "saved.md" => {
+                // As an editor saves: another file, moved over this one.
+                let beside = path.with_extension("tmp");
+                std::fs::write(&beside, "the person's\n").unwrap();
+                std::fs::rename(&beside, path).unwrap();
+            }
+            "deleted.md" => std::fs::remove_file(path).unwrap(),
+            "read.md" => {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::read(path).unwrap();
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            _ => {}
+        }
+        ArbiterDecision::Allow
+    }
+}
+
+#[tokio::test]
+async fn a_write_allowed_after_the_file_changed_is_refused_and_the_change_is_kept() {
+    // #446: the edit a person made while the request waited was replaced when they allowed it.
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    for name in ["edited.md", "saved.md", "deleted.md", "read.md", "left.md"] {
+        std::fs::write(root.join(name), "before\n").unwrap();
+    }
+    let write = |id: u64, name: &str| json!([id, WRITE, { "path": root.join(name), "content": "the agent's\n" }]);
+    let requests = json!([
+        write(1, "edited.md"),
+        write(2, "saved.md"),
+        write(3, "made.md"),
+        write(4, "deleted.md"),
+        write(5, "read.md"),
+        write(6, "left.md"),
+        write(7, "new.md"),
+    ]);
+    let Some((replies, session)) = answers(&fixture, requests, Arc::new(EditedWhileAsked)).await
+    else {
+        return;
+    };
+    let told = session.session.diagnostics();
+    let _ = session.session.shutdown().await;
+    assert_eq!(replies.len(), 7);
+    for reply in &replies[..4] {
+        assert_eq!(reply["error"]["code"], json!(-32000), "{reply}");
+    }
+    for name in ["edited.md", "saved.md", "made.md"] {
+        assert_eq!(
+            std::fs::read_to_string(root.join(name)).unwrap(),
+            "the person's\n",
+            "{name}"
+        );
+        assert!(
+            told.iter().any(|d| d.message.contains(name)),
+            "the person is told about {name}: {told:?}"
+        );
+    }
+    assert!(!root.join("deleted.md").exists());
+    // Looked at, or not touched at all.
+    for (reply, name) in replies[4..].iter().zip(["read.md", "left.md", "new.md"]) {
+        assert!(reply.get("error").is_none(), "{reply}");
+        assert_eq!(
+            std::fs::read_to_string(root.join(name)).unwrap(),
+            "the agent's\n",
+            "{name}"
+        );
+    }
 }
 
 #[tokio::test]

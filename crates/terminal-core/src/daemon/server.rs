@@ -519,6 +519,7 @@ impl Supervisor {
                     panes: vec![PaneStatus {
                         pane_id,
                         alive: session.is_alive(),
+                        child: session.child_process(),
                     }],
                 });
             }
@@ -541,6 +542,7 @@ impl Supervisor {
     fn attach(&self, client: &Arc<Client>, pane_id: PaneId) {
         if let Some(session) = self.registry.get(&pane_id) {
             let alive = session.is_alive();
+            let child = session.child_process();
             let backlog = self.backlogs.lock().get(&pane_id).cloned();
             // The subscription, the replay and the boundary happen under the pane's
             // own backlog lock — the same one its pump holds while it broadcasts.
@@ -553,6 +555,7 @@ impl Supervisor {
                 panes: vec![PaneStatus {
                     pane_id: pane_id.clone(),
                     alive,
+                    child,
                 }],
             });
 
@@ -594,6 +597,7 @@ impl Supervisor {
                 panes: vec![PaneStatus {
                     pane_id: pane_id.clone(),
                     alive: false,
+                    child: None,
                 }],
             });
             // No boundary here, and none is owed. A boundary marks where a replay
@@ -744,11 +748,12 @@ impl Supervisor {
             .pane_ids()
             .into_iter()
             .map(|pane_id| {
-                let alive = self
-                    .registry
-                    .get(&pane_id)
-                    .is_some_and(|session| session.is_alive());
-                PaneStatus { pane_id, alive }
+                let session = self.registry.get(&pane_id);
+                PaneStatus {
+                    alive: session.as_ref().is_some_and(|session| session.is_alive()),
+                    child: session.and_then(|session| session.child_process()),
+                    pane_id,
+                }
             })
             .collect();
 
@@ -760,6 +765,7 @@ impl Supervisor {
                 panes.push(PaneStatus {
                     pane_id: pane_id.clone(),
                     alive: false,
+                    child: None,
                 });
             }
         }

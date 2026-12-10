@@ -39,6 +39,7 @@
 //! it, so a length field must never become an allocation.
 
 use crate::osc::{ModeChange, PendingMarker, TerminalQuery};
+use crate::process::ChildProcess;
 use crate::pty::{PositionedSignal, PtyChunk, PtyConfig};
 use crate::signals::ShellSignal;
 use serde::{Deserialize, Serialize};
@@ -68,7 +69,11 @@ use tervin_core::PaneId;
 /// connection, and an older daemon names none on any of them, so its refusal of a
 /// resize would still be read as the answer to a spawn by an app that claims
 /// otherwise.
-pub const PROTOCOL_VERSION: u32 = 5;
+/// 6 adds [`PaneStatus`]'s `child`, the pane's process id and start time (spec 040,
+/// Part B). An app at 6 reading a 5 daemon's panes would see no child in any of them,
+/// which is a fact about the daemon's build and not about the panes, so the skew is
+/// refused at hello instead.
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
 const KIND_OUTPUT: u8 = 1;
@@ -328,6 +333,9 @@ pub struct PaneStatus {
     pub pane_id: PaneId,
     /// Whether the child is still running, as of the moment the list was built.
     pub alive: bool,
+    /// The pane's child, read by the daemon from the kernel when it spawned it, or `None` for
+    /// a pane it holds only the exit of, or whose child it could not read (protocol 6).
+    pub child: Option<ChildProcess>,
 }
 
 /// The name of a control message, for a refusal or an error that has to say which

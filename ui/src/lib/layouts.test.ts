@@ -244,12 +244,29 @@ describe("where a configuration is stored", () => {
     expect(parseLayout("layout:7", "  ", JSON.stringify(saved))?.name).toBe("layout:7");
   });
 
-  it("saves_nothing_for_a_pane_that_could_not_be_reopened", () => {
-    // A pane hosting an agent Tervin launched is not restartable, and `buildSnapshot`
-    // already leaves it out. The configuration inherits that, so a layout can never
-    // name a pane it does not carry.
+  it("saves_a_pane_an_agent_was_seen_in_as_the_shell_it_was_and_names_no_session", () => {
+    // Spec 055: `buildSnapshot` keeps such a pane, so a layout does too, as the shell the
+    // agent ran in. Which session was seen there is about the pane before a restart, and a
+    // layout opened later has no such pane, so the configuration carries none.
     const source = threePanes();
-    source.panes.serve = pane("serve", { threadId: "thr_1" });
+    source.panes.serve = pane("serve", { threadId: "thr_1", program: "ssh", args: ["box"] });
+    const config = fromWorkspace(
+      { ...source, threads: { thr_1: { runtimeId: "claude-code", resumeId: "s1" } } },
+      { id: "layout:9", name: "API service", savedAt: WHEN },
+    );
+
+    expect(config.panes.map((p) => p.id).sort()).toEqual(["build", "edit", "serve"]);
+    expect(config.panes.some((p) => "agentSession" in p)).toBe(false);
+    // Opening a layout is a person's press, so what it opens is what the pane was.
+    expect(config.panes.find((p) => p.id === "serve")).toMatchObject({ program: "ssh", args: ["box"] });
+  });
+
+  it("saves_nothing_for_a_pane_that_could_not_be_reopened", () => {
+    // A tmux control-mode pane is not restartable, and `buildSnapshot` already leaves it
+    // out. The configuration inherits that, so a layout can never name a pane it does not
+    // carry.
+    const source = threePanes();
+    source.panes.serve = pane("serve", { tmuxCc: { connectionId: "c1" } });
     const config = fromWorkspace(source, {
       id: "layout:8",
       name: "API service",
@@ -393,7 +410,7 @@ function hex(codePoint: number): string {
  */
 describe("A committed layout opens nothing it names to run (T040, T041)", () => {
   const ROOT = "/repos/shop";
-  const FORBIDDEN = ["args", "backendId", "env", "profileId", "program", "remote"];
+  const FORBIDDEN = ["agentSession", "args", "backendId", "env", "profileId", "program", "remote"];
 
   /** A split of `ids` side by side, as `panes.serialise` writes one. */
   function rowOf(ids: string[]): string {
@@ -439,6 +456,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
           profileId: "work",
           remote: true,
           backendId: "pane_live",
+          agentSession: { runtimeId: "claude-code", sessionId: "s1" },
         },
       ]),
       ROOT,
@@ -460,7 +478,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
     // parsed first could not say the file tried.
     const review = fromCommitted(
       committedText([
-        { id: "p", cwd: "", program: 7, args: "x", env: "evil", profileId: "", remote: false, backendId: null },
+        { id: "p", cwd: "", program: 7, args: "x", env: "evil", profileId: "", remote: false, backendId: null, agentSession: "x" },
       ]),
       ROOT,
     );
@@ -484,6 +502,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
       command: "c",
       remote: true,
       backendId: "b",
+      agentSession: { runtimeId: "claude-code", sessionId: "s" },
     };
     const table: Record<string, string> = COMMITTED_PANE_FIELDS;
     expect(Object.keys(table).sort()).toEqual(Object.keys(every).sort());

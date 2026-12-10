@@ -6285,9 +6285,11 @@ pub async fn history_set_retention(state: State<'_, Arc<AppState>>, days: u32) -
     }
     let state = state.inner().clone();
     blocking(move || {
+        // A held session keeps its record however quiet it has been: the window draws and
+        // ends it from its row (#355).
         state
             .handoff_snapshots
-            .prune(&state.store, days)
+            .prune(&state.store, days, &state.threads)
             .map_err(CommandError::from)
     })
     .await
@@ -14025,8 +14027,8 @@ mod tests {
             // set. Tervin held this command, an enforceable rule allowed it, and both
             // halves went into the audit table — and the Run said `ungated`, which reads
             // as *no rule asked about this* beside a command a rule had just answered. The
-            // decision was three columns away the whole time: `gate_for` keys on a Thread
-            // and a trigger has none, so nothing could ask for it.
+            // decision was three columns away the whole time, written with `thread_id` NULL
+            // where nothing could ask for it.
             let (rules, store, origins) = gate();
             let result = evaluate_action(
                 &rules,

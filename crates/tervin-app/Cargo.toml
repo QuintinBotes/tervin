@@ -187,4 +187,4 @@ session-manager = { workspace = true, features = ["sshd-fixture"] }
 base64.workspace = true
 # `tests/insights_series.rs` writes values no board writer produces, and drops a table, on
 # the board's own file. The version and features `tervin-work` already locks.
-rusqlite = { version = "0.40.1", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }

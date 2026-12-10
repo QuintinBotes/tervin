@@ -76,6 +76,7 @@ import {
   type Keymap,
 } from "./lib/keymap";
 import {
+  checkpointSerialiser,
   clearPane,
   currentLine,
   goToBlock,
@@ -370,6 +371,17 @@ const CELL_W_PER_FONT_PX = 8.0361 / 13;
  * assume it, and under it the well wraps the thing being read.
  */
 const WELL_MIN_COLUMNS = 80;
+
+/**
+ * How often output that flowed since the last save is saved (spec 055, FR-005).
+ *
+ * The bound on what an unclean restart loses: at most this much of each pane's output. It is
+ * also the bound on the writes, at most one row of 256 KiB per pane with new output per
+ * interval, which for one pane streaming a log without pause is about 30 MB an hour and for an
+ * idle pane is nothing. Shorter would write more for little; longer would lose a build's
+ * last steps.
+ */
+const CHECKPOINT_MS = 30_000;
 
 /**
  * Everything between the window edge and the well that is there whatever the user has
@@ -694,6 +706,17 @@ export default function App() {
     // for the session, feeding waits that are module state and outlive any component —
     // and tearing it down on unmount would leave a remount holding a dead one.
     void watchFinishedBlocks({ onBlockFinished });
+    // A dead Thread feed leaves the Deck looking live, so it is said once, with the way back.
+    let feedLostSaid = false;
+    const threadFeedLost = () => {
+      if (feedLostSaid) return;
+      feedLostSaid = true;
+      store().pushToast({
+        text: t("threads.feedLost"),
+        tone: "bad",
+        action: { label: t("threads.feedLost.reload"), onSelect: () => window.location.reload() },
+      });
+    };
     const subs = [
       // Task launch returns a board row, so the host announces its managed Thread
       // separately. Register from the running session's facts; loading disk history
@@ -717,7 +740,7 @@ export default function App() {
         });
         for (const notice of thread.attachment_notices) store().pushNotice(notice);
         void store().refreshThreadInfo(thread.thread_id);
-      }),
+      }, threadFeedLost),
       api.on<api.TervinEvent>("thread://event", (event) => {
         store().appendThreadEvent(event);
         // Not subject to the check inside `appendThreadEvent`, which holds an event for
@@ -728,7 +751,7 @@ export default function App() {
         if (event.payload.type === "permission.requested") {
           void store().refreshApprovals();
         }
-      }),
+      }, threadFeedLost),
       // A permission answered from the macOS notification banner or the menu-bar Deck,
       // which are the decisions this window does not take itself. The answer goes to
       // `noteApprovalAnswered`, which re-reads the pending set — what is still pending is
@@ -754,8 +777,10 @@ export default function App() {
         }
         if (p.result) void store().noteApprovalAnswered(p.requestId, p.result, p.command);
       }),
-      api.on<{ threadId: string; state: api.ThreadState }>("thread://state", (p) =>
-        store().setThreadState(p.threadId, p.state),
+      api.on<{ threadId: string; state: api.ThreadState }>(
+        "thread://state",
+        (p) => store().setThreadState(p.threadId, p.state),
+        threadFeedLost,
       ),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
@@ -836,11 +861,11 @@ export default function App() {
       // interchangeably — which is why "Show the pane" was never drawn for any real
       // observed session. Null when no open pane holds that session, and the store keeps
       // it null rather than guessing: see `ThreadView.windowPaneId`.
-      api.on<api.ObservedThread>("thread://observed", (thread) =>
-        store().observeThread(
-          thread,
-          thread.pane_id ? paneIdForBackendPane(thread.pane_id) : null,
-        ),
+      api.on<api.ObservedThread>(
+        "thread://observed",
+        (thread) =>
+          store().observeThread(thread, thread.pane_id ? paneIdForBackendPane(thread.pane_id) : null),
+        threadFeedLost,
       ),
       // Background work starting, and the same task again when it ends. Beside the
       // Thread feed because the Deck draws both: a task is the third thing the
@@ -889,6 +914,10 @@ export default function App() {
       }),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
       api.on<void>(api.ATTENTION_CLEARED_EVENT, () => store().clearPaneBells()),
+      // A Stop from the menu bar extra: the registry's answer, as after the Deck's own (#358).
+      api.on<{ threadId: string }>(api.THREAD_STOPPED_EVENT, (p) => {
+        void store().refreshThreadInfo(p.threadId);
+      }),
       // A trigger matched a line of output, and the three things that can follow. All
       // of `lib/triggers.ts`, called and not awaited: this handler runs at the rate a
       // pane produces output and must not fall behind it.
@@ -979,6 +1008,19 @@ export default function App() {
     }, 1200);
     return () => clearTimeout(handle);
   }, [layoutKey, restoreEnabled]);
+
+  // The output itself, saved while it flows (spec 055, US2). A layout save and a close are
+  // the only other writers, and a kernel panic or a power cut delivers neither, so without
+  // this a restart brings back the screen from the last split or `cd`. Only the panes that
+  // wrote something since the last checkpoint are saved; see `checkpointSerialiser`.
+  useEffect(() => {
+    if (!restoreEnabled) return;
+    const handle = setInterval(() => {
+      const serialise = checkpointSerialiser();
+      if (serialise) void useWorkspace.getState().saveSession(serialise);
+    }, CHECKPOINT_MS);
+    return () => clearInterval(handle);
+  }, [restoreEnabled]);
 
   useEffect(() => {
     // The debounce above can still be pending when the window goes away, so the last

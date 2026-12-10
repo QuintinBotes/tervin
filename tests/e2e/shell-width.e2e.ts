@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 import { Key } from "webdriverio";
 import { waitForWorkspace } from "./ipc";
 import { openTerminalSurface, paneIds } from "./pane";
-import { clearNoticeRail, focusAPane, setCssWidth, settle } from "./visual";
+import { clearNoticeRail, focusAPane, setCssWidth, readViewport, settle, tryCssWidth } from "./visual";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -58,15 +58,20 @@ function sidebarWidths(): { rail: number; full: number; railBelow: number } {
 }
 
 /**
- * The surfaces a person can reach, from the list every rendering is drawn from: the eight
- * less the one marked `hidden`. A copy here would be the second list `SURFACES`' own
- * docblock is about.
+ * The surfaces a person can reach, from the list every rendering is drawn from, less any
+ * marked `hidden`. A copy here would be the second list `SURFACES`' own docblock is about,
+ * and so would a count: this read 8 after spec 010 made the list nine with Graph.
  */
 function reachableSurfaces(): { label: string; primary: boolean }[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
   if (!block) throw new Error("App.tsx declares no SURFACES list");
   const rows = [...block[0].matchAll(/\{ id: "[^"]+", label: "([^"]+)", primary: (true|false)(, hidden: true)? \}/g)];
-  if (rows.length !== 8) throw new Error(`the surface list read as ${rows.length} rows`);
+  // Against the members declared, so a row whose shape this pattern no longer reads is lost
+  // loudly rather than silently left out of the walk.
+  const declared = block[0].match(/\{ id: "/g)?.length ?? 0;
+  if (rows.length === 0 || rows.length !== declared) {
+    throw new Error(`the surface list read as ${rows.length} rows of the ${declared} it declares`);
+  }
   return rows.filter((row) => !row[3]).map(([, label, primary]) => ({ label: label!, primary: primary === "true" }));
 }
 
@@ -101,8 +106,8 @@ interface Reading {
   readonly surfaceArea: Box;
   /** The waiting slot: its accessible name, whether it says something is waiting, its text. */
   readonly waiting: { readonly name: string; readonly waiting: boolean; readonly text: string };
-  /** The dock, the first box outside the run timeline's track; null where it is not drawn. */
-  readonly dock: Box | null;
+  /** The Graph's track section, the first box outside the run timeline's track; null where it is not drawn. */
+  readonly timeline: Box | null;
   /** Whether the run timeline's playhead is at the present, which is its worst case. */
   readonly scrubber: string;
 }
@@ -149,42 +154,9 @@ function readTheWindow(): Reading {
       waiting: slot.hasAttribute("data-waiting"),
       text: slot.textContent ?? "",
     },
-    dock: boxOrNull('[data-testid="dock"]'),
+    timeline: boxOrNull('[data-slot="dock-track"]'),
     scrubber: (document.querySelector("[data-slot=\"timeline-live\"]") as HTMLElement | null)?.textContent ?? "",
   };
-}
-
-/**
- * Run one palette row by its label, and wait for the palette to close.
- *
- * ⌘K, which reaches the palette with a pane holding the keyboard since spec 048 moved Clear
- * terminal to ⌘⇧K. The row is required to be the only one left before Return is pressed,
- * because the palette runs whichever row is highlighted: `selectAgentProfile` in
- * `agents.ts` makes the same check for the same reason.
- */
-async function fromThePalette(label: string): Promise<void> {
-  await browser.keys([Key.Command, "k"]);
-  const input = $('[data-testid="palette-input"]');
-  await input.waitForDisplayed({ timeout: 20_000, timeoutMsg: "⌘K did not open the palette" });
-  await input.setValue(label);
-  let rows: string[] = [];
-  await browser
-    .waitUntil(
-      async () => {
-        rows = await browser.execute(() =>
-          Array.from(document.querySelectorAll('[data-testid="palette-result"]')).map(
-            (row) => row.textContent ?? "",
-          ),
-        );
-        return rows.length === 1 && rows[0]!.includes(label);
-      },
-      { timeout: 10_000 },
-    )
-    .catch(() => {
-      throw new Error(`the palette did not narrow to "${label}" alone; it showed: ${rows.join(" | ")}`);
-    });
-  await browser.keys([Key.Enter]);
-  await input.waitForDisplayed({ reverse: true, timeoutMsg: "the palette stayed open" });
 }
 
 /** Put the window at a width and read it once it has settled there. */
@@ -230,9 +202,24 @@ function theShellIsInsideItsWindow(reading: Reading, where: string): void {
 describe("The shell, in a window it may not be wider than", () => {
   /** The pane this spec opened, so it can close it again. See `after`. */
   let split: string | null = null;
+  /** Set when this display cannot hold the window at all, and nothing here was measured. */
+  let displayTooShort = false;
 
-  before(async () => {
+  before(async function (this: Mocha.Context) {
     await waitForWorkspace();
+    // macOS lets a window run past the display's edges sideways and not downwards, so it is
+    // the height that a display can refuse: the hosted runner's 1024x768 gave 900x760 for
+    // every width (#329). That is a fact about the display rather than the shell, so it skips
+    // with the refusal said; a refusal on a display tall enough is still a failure below.
+    const found = await readViewport();
+    const attempt = await tryCssWidth(MINIMUM, HEIGHT);
+    if (attempt.refusal && attempt.display.height <= HEIGHT) {
+      console.log(`[e2e] the shell-width scenarios did not run: ${attempt.refusal}`);
+      displayTooShort = true;
+      // Put back as found, for the specs that share this window after this one.
+      await tryCssWidth(found.cssWidth, found.cssHeight);
+      this.skip();
+    }
     // The terminal surface for the same reason `pinTheWindow` chooses it: Tervin restores
     // the surface it was last on, so a measurement taken without choosing one is a
     // measurement of whatever the profile happened to hold. Not `pinTheWindow` itself,
@@ -245,6 +232,7 @@ describe("The shell, in a window it may not be wider than", () => {
   });
 
   after(async () => {
+    if (displayTooShort) return;
     // The window is one long-lived application shared with every other spec, so the pane
     // this one opened is closed again and the width is put back where the suite found it.
     if (split !== null) {
@@ -343,22 +331,36 @@ describe("The shell, in a window it may not be wider than", () => {
   });
 
   it("keeps the run timeline's playhead layer out of every box outside the track", async () => {
-    await openTerminalSurface();
-    // The dock is closed when the Terminal opens since spec 048 (seen.md, T054), and the
-    // palette row is its one route in. The choice is remembered, so it is put back below:
-    // every spec after this one measures a window without it.
-    const opened = !(await $('[data-testid="dock"]').isExisting());
-    if (opened) await fromThePalette("Show the agent graph dock");
+    // The run timeline has been the Graph surface's since spec 010 T069 (2026-11-16); the
+    // Terminal's dock is a preview of the graph and draws no timeline. Graph is under More,
+    // and opening it lands on the present, because leaving the surface unmounts it.
+    await browser.execute(() => {
+      const more = [...document.querySelectorAll<HTMLElement>('[data-testid="sidebar"] button')].find((b) =>
+        (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith("More"),
+      );
+      more?.click();
+    });
+    await settle();
+    await browser.execute(() => {
+      [...document.querySelectorAll<HTMLElement>('[data-testid="more-place"]')]
+        .find((item) => (item.textContent ?? "").startsWith("Graph"))
+        ?.click();
+    });
     let reading: Reading;
     try {
+      await $('[data-testid="graph-surface"]').waitForExist({
+        timeout: 20_000,
+        timeoutMsg: "More, then Graph, did not open the Graph surface",
+      });
       reading = await readAt(STANDARD);
     } finally {
-      if (opened) await fromThePalette("Hide the agent graph dock");
+      // Every spec after this one measures the Terminal, and Tervin restores the last surface.
+      await openTerminalSurface();
     }
 
     claim(
-      reading.dock !== null,
-      "the terminal surface is not drawing its dock, so the run timeline is not on screen " +
+      reading.timeline !== null,
+      "the Graph surface is not drawing its track, so the run timeline is not on screen " +
         "and this scenario measured nothing",
     );
     // At Live, which is where the playhead is worst: the carriage is translated by a whole
@@ -369,16 +371,16 @@ describe("The shell, in a window it may not be wider than", () => {
         `present and the layer is not as far right as it goes`,
     );
     claim(
-      reading.dock!.scrollWidth === reading.dock!.clientWidth,
-      `the dock's box is ${reading.dock!.clientWidth}px and its scrolling area is ` +
-        `${reading.dock!.scrollWidth}px. The playhead's carriage is as wide as the track and ` +
+      reading.timeline!.scrollWidth === reading.timeline!.clientWidth,
+      `the track section's box is ${reading.timeline!.clientWidth}px and its scrolling area is ` +
+        `${reading.timeline!.scrollWidth}px. The playhead's carriage is as wide as the track and ` +
         `is translated by a track width at Live, so without the track's clip it is a second ` +
-        `track's worth of scrollable area in a column 360px wide.`,
+        `track's worth of scrollable area.`,
     );
     theShellIsInsideItsWindow(reading, `the timeline at Live at ${STANDARD}`);
   });
 
-  it("eight_surfaces_lay_out_at_the_minimum_width", async () => {
+  it("every_surface_lays_out_at_the_minimum_width", async () => {
     const surfaces = reachableSurfaces();
     await setCssWidth(MINIMUM, HEIGHT);
 

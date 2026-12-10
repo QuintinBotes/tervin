@@ -172,8 +172,10 @@ export const STRINGS = {
   "app.notice.storedCommandNoShell":
     "The pane this command was restored into has no shell this window can reach, so it was not typed.",
   "app.toast.storedCommand":
-    "The command saved with “{title}”: {command}. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply.",
+    "“{title}” was saved with a command. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. The command: {command}",
   "app.toast.storedCommand.type": "Type it",
+  "app.toast.resumeAgent":
+    "A Claude Code session was seen in “{title}” before Tervin restarted. Type it puts the command that continues it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens. The command: {command}",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
@@ -797,6 +799,8 @@ export const STRINGS = {
   "deck.forgetAll.why": "Forget every recorded Thread. Blocks are not touched.",
   "deck.forgetAll.confirm":
     "{n, plural, one {Forget # recorded Thread? Its timeline goes; the Blocks it produced stay.} other {Forget # recorded Threads? Their timelines go; the Blocks they produced stay.}}",
+  "deck.forgetAll.confirmAtLeast":
+    "Forget every recorded Thread, {n} or more? Their timelines go; the Blocks they produced stay.",
   "deck.forgetAll.do": "Forget them",
   "deck.forgetAll.cancel": "Cancel",
 
@@ -1024,6 +1028,8 @@ export const STRINGS = {
   // rename reuse the Deck's keys above, because the words did not change with the place;
   // what is new here is the card's own readings.
   "threads.column.label": "Threads",
+  "threads.feedLost": "This window is not hearing Thread updates, so what it shows may be out of date.",
+  "threads.feedLost.reload": "Reload",
   "threads.rate": "{rate} tok/s",
   "threads.rate.why":
     "Measured between the last two usage snapshots this runtime sent. Not an average of the run.",
@@ -1035,6 +1041,7 @@ export const STRINGS = {
   "threads.deadline.passed": "not answered in time",
   "threads.kebab.pause": "Pause",
   "threads.kebab.kill": "Kill",
+  "threads.kebab.cleanup": "Clean up worktree",
   "threads.kebab.bundle": "Copy context bundle",
   "threads.kebab.window": "Open in new window",
   "threads.kebab.reason.record":

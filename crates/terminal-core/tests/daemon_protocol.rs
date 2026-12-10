@@ -22,6 +22,7 @@ use terminal_core::daemon::protocol::{
     encode_chunk, encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus,
     ProtocolError, Request, SpawnConfig, PROTOCOL_VERSION,
 };
+use terminal_core::process::ChildProcess;
 use terminal_core::{
     ChunkAssembler, ModeChange, PendingMarker, PositionedSignal, PrivateMode, ProgramStatus,
     PtyChunk, PtyConfig, PtyEvent, PtySession, ShellSignal, TerminalQuery,
@@ -157,10 +158,16 @@ fn every_control_message_survives_the_socket_unchanged() {
                 PaneStatus {
                     pane_id: pane.clone(),
                     alive: true,
+                    child: Some(ChildProcess {
+                        pid: 4242,
+                        started_sec: 1_763_500_000,
+                        started_usec: 123_456,
+                    }),
                 },
                 PaneStatus {
                     pane_id: PaneId::from("pane_second"),
                     alive: false,
+                    child: None,
                 },
             ],
         },

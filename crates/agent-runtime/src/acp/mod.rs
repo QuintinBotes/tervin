@@ -1975,7 +1975,7 @@ impl PathRefusal {
                  user to open the other directory, or to attach the file to a prompt.",
                 root.display()
             ),
-            Self::NotAFile => "That path leads to a directory, not a file.".to_string(),
+            Self::NotAFile => "That path names a directory, not a file.".to_string(),
             Self::Secret => "Tervin does not read or write files that hold credentials. If \
                              this file is genuinely needed, ask the user to attach it \
                              explicitly."
@@ -2046,6 +2046,16 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     Ok(resolved)
 }
 
+/// [`resolve_in_project`] for a request that reads or writes a file. A trailing slash asks for a
+/// directory, and following the path drops it (#447).
+fn resolve_file(root: &Path, raw: &str) -> std::result::Result<PathBuf, PathRefusal> {
+    let resolved = resolve_in_project(root, raw)?;
+    if raw.ends_with('/') || raw.ends_with("/.") {
+        return Err(PathRefusal::NotAFile);
+    }
+    Ok(resolved)
+}
+
 /// Where `path` leads once every link on it is followed, including one whose target does
 /// not exist yet, which is the case `canonicalize` cannot answer.
 fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRefusal> {
@@ -2100,6 +2110,27 @@ fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRe
     Ok(resolved)
 }
 
+fn not_regular(path: &Path, done: &str) -> String {
+    format!(
+        "{} is not a regular file, so it was not {done}.",
+        path.display()
+    )
+}
+
+/// What is at `path` now, to tell whether it has changed later. Not the change time, which
+/// opening a file in an editor can move.
+fn revision(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path).ok()?;
+    Some((
+        meta.dev(),
+        meta.ino(),
+        meta.len(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+    ))
+}
+
 async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
@@ -2107,7 +2138,7 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     };
 
-    let path = match resolve_in_project(&conn.shared.project_root, raw) {
+    let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
             conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
@@ -2117,6 +2148,27 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     };
 
     match std::fs::metadata(&path) {
+        // Opening a FIFO waits for whoever has its other end (#449).
+        Ok(meta) if !meta.is_file() => {
+            conn.respond_error(id, ERR_REFUSED, not_regular(&path, "read"))
+                .await;
+            return;
+        }
+        // A second name may be outside the project, and confinement checked only this one
+        // (#405).
+        Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => {
+            conn.respond_error(
+                id,
+                ERR_REFUSED,
+                format!(
+                    "{} has another name (a hard link), which may be outside the project, so it \
+                     was not read.",
+                    path.display()
+                ),
+            )
+            .await;
+            return;
+        }
         Ok(meta) if meta.len() > MAX_READ_BYTES => {
             conn.respond_error(
                 id,
@@ -2185,13 +2237,14 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
             .await;
         return;
     };
-    let content = params
-        .get("content")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
+    // Never a default: written, it would empty the file (#445).
+    let Some(content) = params.get("content").and_then(Value::as_str) else {
+        conn.respond_error(id, ERR_INVALID_PARAMS, "`content` is required, as text.")
+            .await;
+        return;
+    };
 
-    let path = match resolve_in_project(&conn.shared.project_root, raw) {
+    let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
             conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
@@ -2199,6 +2252,8 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
             return;
         }
     };
+
+    let asked_about = revision(&path);
 
     // A write is a mutation, so it goes through Tervin Rules like any other.
     let display = path.display().to_string();
@@ -2247,6 +2302,31 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         .await;
         return;
     }
+    // Checked last, beside the write, so what happened while the person decided counts.
+    let refused = match std::fs::metadata(&path) {
+        // Opening a FIFO waits for whoever has its other end, and shutdown behind it (#449).
+        Ok(meta) if !meta.is_file() => Some(not_regular(&path, "written")),
+        // A write goes through every name the file has, and confinement checked only this one
+        // (#376).
+        Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => Some(format!(
+            "{display} has another name (a hard link), which may be outside the project, \
+             so no file was written."
+        )),
+        // The person's own edit, made while they were being asked (#446).
+        _ if revision(&path) != asked_about => Some(format!(
+            "{display} changed after this write was asked for, so it was not written. Read \
+             it again before writing it."
+        )),
+        _ => None,
+    };
+    if let Some(message) = refused {
+        // Shutdown waits for this, and the answer can wait on an agent that is not reading.
+        drop(stopping);
+        // The person allowed it, so they are told it did not happen.
+        conn.shared.note(Severity::Warning, message.clone());
+        conn.respond_error(id, ERR_REFUSED, message).await;
+        return;
+    }
     let existed = path.exists();
     if let Some(parent) = path.parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
@@ -2255,7 +2335,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
             return;
         }
     }
-    if let Err(e) = std::fs::write(&path, &content) {
+    if let Err(e) = std::fs::write(&path, content) {
         conn.respond_error(id, ERR_INTERNAL, format!("{display}: {e}"))
             .await;
         return;

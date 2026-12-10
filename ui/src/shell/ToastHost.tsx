@@ -66,6 +66,7 @@ export function ToastHost() {
           key={toast.id}
           tone={toast.tone}
           text={toast.text}
+          parts={toast.parts}
           leaving={toast.leaving}
           action={toast.action}
           onHold={() => s.holdToast(toast.id)}

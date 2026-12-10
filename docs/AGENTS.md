@@ -56,8 +56,11 @@ it. It starts Claude Code and Codex only, in the form each one's `--help` docume
 hand on 2026-11-19 against Claude Code 2.1.328 (`claude [options] [command] [prompt]`) and
 codex-cli 0.169.0 (`codex [OPTIONS] [PROMPT]`); no prompt was sent to either. A task beginning
 with `-` is refused, because the agent would read it as an option. Started in a Tervin pane, the
-agent is a bare process there: observed, not gated. A profile's `permission_mode` is not passed,
-so the agent runs under its own settings.
+agent is a bare process there: observed, not gated. Because of that, Tervin Rules rate a
+command that uses a known agent CLI (`claude`, `codex exec`, `tervin route run`) High, so wherever
+Tervin holds the gate it asks, unless a rule or grant of yours already answers. `preview` starts
+no agent, and is rated as any other command. A profile's
+`permission_mode` is not passed, so the agent runs under its own settings.
 
 What is not built, after three rounds of design review that did not converge
 (`specs/002-agent-routing/plan.md`, "After round 3"):
@@ -1055,8 +1058,12 @@ the gate cover them:
 
 - `fs/read_text_file` and `fs/write_text_file` are confined to the session's project
   root, enforced **after** symlink resolution: a link inside the project cannot reach
-  outside it. A session launched in a container is offered neither, and a request it
-  sends is refused with the reason: Tervin opens the path on the host, where a file the
+  outside it. A regular file that has a second name (a hard link) when Tervin looks
+  is neither read nor written, because that name may be outside. Nor is anything that is not
+  a regular file when Tervin looks, or a path that ends in a slash. A write is refused when Tervin
+  sees that the file changed while the request waited for you, by its size, its modification time
+  or its being another file. A session launched in
+  a container is offered neither, and a request it sends is refused with the reason: Tervin opens the path on the host, where a file the
   agent swaps for a link while the approval is pending would lead outside the mounts. It
   reads and writes with its own tools inside the container.
 - Credential-shaped files are refused even inside the root: `.env*`, `id_rsa`,

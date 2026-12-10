@@ -1,0 +1,839 @@
+//! Tervin as a client of one MCP server: the person's own `proofmesh mcp`.
+//!
+//! Proofmesh answers questions about a project's code (what calls this, what a change reaches,
+//! which tests cover it) and most of its answers are reachable over MCP alone. The owner's yes
+//! of 2026-12-10 (#341) is for exactly this: one named program, on this machine, over stdio,
+//! asked through the read tools in [`READ_TOOLS`]. It is not a general MCP client, and there is
+//! no configuration that makes it one.
+//!
+//! **What comes back is another program's text.** An [`Answer`] is drawn as Proofmesh's, with
+//! the commit it was read at, and never as something Tervin knows. Nothing here is policy: an
+//! answer does not change what Rules decides.
+//!
+//! **Nothing runs until something asks.** There is no probe at launch, no timer and no restart
+//! in the background; a child that died is started again by the next question.
+
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Map, Value};
+use tervin_core::binaries;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::time::{timeout_at, Instant};
+
+use crate::macos::notify::program::clean;
+
+/// The tools Tervin calls, checked here before anything is started or sent.
+///
+/// Proofmesh serves dozens, some of which start an index, save a note or prepare a command for a
+/// person to approve. `verify_claim` keeps a record of the claim in Proofmesh's own data
+/// directory; none of the five touches the project or runs its code.
+pub const READ_TOOLS: [&str; 5] = [
+    "workspace_status",
+    "get_symbols_at",
+    "analyze_impact",
+    "find_tests",
+    "verify_claim",
+];
+
+/// The longest one question may take, whatever the caller allows. Proofmesh's own default
+/// deadline for a query is ten seconds, so a longer wait is for a server that is stuck.
+pub const LONGEST_CALL: Duration = Duration::from_secs(10);
+
+/// The most one answer may weigh. Proofmesh stops its data at 64 KiB unless asked for more and
+/// sends it twice in one line (as text and as JSON); 124 KiB is the largest one measured.
+const MAX_ANSWER_BYTES: usize = 1024 * 1024;
+
+/// How long a project's questions go unasked after the `count`th failure in a row: a second,
+/// doubling to a minute, so a broken install costs a process a minute rather than one per
+/// question.
+fn backoff(count: u32) -> Duration {
+    Duration::from_secs((1u64 << count.saturating_sub(1).min(6)).min(60))
+}
+
+/// What Proofmesh said. Untrusted: it quotes the project's files, and Proofmesh wrote the rest.
+#[derive(Debug, Clone)]
+pub struct Answer {
+    /// The commit the snapshot was read at, or `None` where Proofmesh named none.
+    pub commit: Option<String>,
+    /// Proofmesh's word for how current it is: `as_of_snapshot`, `current`.
+    pub freshness: String,
+    /// The whole answer as it was sent: `data`, `limitations`, and `completion`, which says
+    /// whether it was cut short.
+    pub envelope: Value,
+}
+
+/// Why there is no answer.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Unanswered {
+    #[error("Tervin does not call Proofmesh's `{0}`.")]
+    NotAllowed(String),
+    /// Not installed, or Tervin could not tell; [`binaries::Located::note`] says which.
+    #[error("{0}")]
+    NotFound(String),
+    #[error("Proofmesh does not know this project.")]
+    NotRegistered,
+    #[error("Proofmesh did not answer in time.")]
+    TimedOut,
+    /// It could not be talked to. The reason is Tervin's, and quotes nothing it sent.
+    #[error("Proofmesh did not answer: {0}.")]
+    Failed(String),
+    /// It answered, and the answer was no. The reason is Proofmesh's own, cleaned and cut short.
+    #[error("Proofmesh said: {0}")]
+    Refused(String),
+}
+
+fn failed(why: impl Into<String>) -> Unanswered {
+    Unanswered::Failed(why.into())
+}
+
+/// Every Proofmesh child this process holds, one per project.
+#[derive(Default)]
+pub struct Proofmesh {
+    children: parking_lot::Mutex<HashMap<PathBuf, Arc<Slot>>>,
+    /// A scripted server in place of the installed one, for a test.
+    program: Option<Program>,
+}
+
+/// One project's child.
+#[derive(Default)]
+struct Slot {
+    /// Apart from its pipes, so quitting can end it while a question is in flight. Emptying
+    /// this kills it (`kill_on_drop`).
+    process: parking_lot::Mutex<Option<Child>>,
+    /// Held for the length of one question, so two never share the pipes.
+    talk: tokio::sync::Mutex<Talk>,
+}
+
+#[derive(Default)]
+struct Talk {
+    /// Taken out for the length of a question and put back once it is answered, so a question
+    /// nobody waited for never leaves its answer to be read as the next one's.
+    pipes: Option<Pipes>,
+    failure: Option<Failure>,
+}
+
+struct Failure {
+    count: u32,
+    until: Instant,
+    why: Unanswered,
+}
+
+impl Proofmesh {
+    /// Ask about `project`, waiting at most `within`.
+    ///
+    /// `arguments` are the tool's own. Which repository, which envelope and `freshness` are set
+    /// here over whatever they say: the first is what keeps one project's answer from another,
+    /// and `freshness: "strict"` would start an index.
+    pub async fn ask(
+        &self,
+        project: &Path,
+        tool: &str,
+        arguments: Map<String, Value>,
+        within: Duration,
+    ) -> Result<Answer, Unanswered> {
+        if !READ_TOOLS.contains(&tool) {
+            return Err(Unanswered::NotAllowed(tool.to_string()));
+        }
+        let deadline = Instant::now() + within.min(LONGEST_CALL);
+        let root = std::fs::canonicalize(project).map_err(|_| Unanswered::NotRegistered)?;
+        let slot = Arc::clone(self.children.lock().entry(root.clone()).or_default());
+        let mut talk = timeout_at(deadline, slot.talk.lock())
+            .await
+            .map_err(|_| Unanswered::TimedOut)?;
+        if let Some(failure) = &talk.failure {
+            if Instant::now() < failure.until {
+                return Err(failure.why.clone());
+            }
+        }
+
+        let mut pipes = talk.pipes.take();
+        let answered = timeout_at(
+            deadline,
+            self.converse(&slot, &mut pipes, &root, deadline, tool, arguments),
+        )
+        .await
+        .unwrap_or(Err(Unanswered::TimedOut));
+        match &answered {
+            Err(why @ (Unanswered::TimedOut | Unanswered::Failed(_))) => {
+                slot.process.lock().take();
+                let count = talk.failure.as_ref().map_or(1, |f| f.count + 1);
+                talk.failure = Some(Failure {
+                    count,
+                    until: Instant::now() + backoff(count),
+                    why: why.clone(),
+                });
+            }
+            _ => {
+                talk.pipes = pipes;
+                talk.failure = None;
+            }
+        }
+        answered
+    }
+
+    async fn converse(
+        &self,
+        slot: &Slot,
+        pipes: &mut Option<Pipes>,
+        root: &Path,
+        deadline: Instant,
+        tool: &str,
+        arguments: Map<String, Value>,
+    ) -> Result<Answer, Unanswered> {
+        let given = self.program.clone();
+        let of = root.to_path_buf();
+        // Off the async threads: it may ask the login shell for its PATH, and it runs a process.
+        let (program, repository) = tokio::task::spawn_blocking(move || {
+            let program = given.map_or_else(Program::find, Ok)?;
+            let repository = program.repository(&of, deadline)?;
+            Ok((program, repository))
+        })
+        .await
+        .map_err(|_| failed("it could not be started"))??;
+
+        let running = matches!(
+            slot.process.lock().as_mut().map(Child::try_wait),
+            Some(Ok(None))
+        );
+        let talking = match pipes.take().filter(|_| running) {
+            Some(pipes) => pipes,
+            None => {
+                let (child, mut fresh) = program.start()?;
+                // Whatever was here before dies as it is replaced: one child per project.
+                *slot.process.lock() = Some(child);
+                fresh.handshake().await?;
+                fresh
+            }
+        };
+        pipes
+            .insert(talking)
+            .call(&repository, tool, arguments)
+            .await
+    }
+
+    /// End every child. For the way out; a question still in flight fails.
+    ///
+    /// Tervin dying without reaching this ends them too: each reads its stdin to the end and
+    /// exits there. This is for one too busy to read.
+    pub fn stop_all(&self) {
+        for slot in self.children.lock().values() {
+            slot.process.lock().take();
+        }
+    }
+}
+
+/// The installed Proofmesh, and the whole environment it is given.
+#[derive(Debug, Clone)]
+struct Program {
+    path: PathBuf,
+    /// It is a Node script that finds `node` on its PATH.
+    search: OsString,
+    /// shortcut: Tervin's own environment only, so a value set in the login shell's files is not
+    /// seen by a Tervin started from the Dock; ask the login shell when somebody has one.
+    data_dir: Option<OsString>,
+}
+
+impl Program {
+    fn find() -> Result<Self, Unanswered> {
+        let located = binaries::locate("proofmesh");
+        let path = located
+            .path()
+            // It is not started in this process's directory, where a relative path was found.
+            .filter(|p| p.is_absolute())
+            .ok_or_else(|| Unanswered::NotFound(located.note("proofmesh").unwrap_or_default()))?
+            .to_path_buf();
+        let dirs = binaries::search_dirs();
+        Ok(Self {
+            path,
+            search: std::env::join_paths(dirs.iter().filter(|d| d.is_absolute()))
+                .unwrap_or_default(),
+            data_dir: std::env::var_os("PROOFMESH_DATA_DIR"),
+        })
+    }
+
+    fn command(&self) -> std::process::Command {
+        let mut command = std::process::Command::new(&self.path);
+        command
+            .env_clear()
+            .env("PATH", &self.search)
+            // Not the project: its repository is named in each question, and a directory
+            // somebody else wrote is not where to start a program from.
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(dir) = &self.data_dir {
+            command.env("PROOFMESH_DATA_DIR", dir);
+        }
+        command
+    }
+
+    /// Proofmesh's id for the repository at `root`.
+    ///
+    /// Asked of the CLI for every question, because the protocol has no quick way to say it:
+    /// with one repository registered, a question that names none is answered about that one,
+    /// whichever project it is. Not kept, because `proofmesh repo move` gives an id another
+    /// root. A tenth of a second, measured with 26 registered.
+    fn repository(&self, root: &Path, deadline: Instant) -> Result<String, Unanswered> {
+        let mut command = self.command();
+        command.args(["repo", "list"]);
+        let left = deadline.saturating_duration_since(Instant::now());
+        let (status, listed) = binaries::run_bounded(&mut command, left, MAX_ANSWER_BYTES as u64)
+            .map_err(|_| failed("it could not list the projects it knows"))?;
+        if !status.success() {
+            return Err(failed("it could not list the projects it knows"));
+        }
+        let root = root.to_str().ok_or(Unanswered::NotRegistered)?;
+        String::from_utf8_lossy(&listed)
+            .lines()
+            .find_map(|line| repository_at(line, root))
+            .map(str::to_string)
+            .ok_or(Unanswered::NotRegistered)
+    }
+
+    fn start(&self) -> Result<(Child, Pipes), Unanswered> {
+        let mut command = tokio::process::Command::from(self.command());
+        let mut child = command
+            // The two profiles the five tools are in.
+            .args(["mcp", "--tools", "core,claims"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| failed(format!("it could not be started ({e})")))?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            return Err(failed("it could not be started"));
+        };
+        let pipes = Pipes {
+            stdin,
+            stdout: BufReader::new(stdout),
+            last_id: 0,
+        };
+        Ok((child, pipes))
+    }
+}
+
+/// The id on a line of `proofmesh repo list`, if the line is for `root`:
+/// `<id>  <name>  <root>`, and `  trusted: build evaluation` after it where a person said so.
+fn repository_at<'a>(line: &'a str, root: &str) -> Option<&'a str> {
+    let line = line
+        .strip_suffix("  trusted: build evaluation")
+        .unwrap_or(line);
+    let named = line.strip_suffix(root)?.strip_suffix("  ")?;
+    match named.split("  ").collect::<Vec<_>>().as_slice() {
+        [id, _name] if id.starts_with("repo_") => Some(id),
+        _ => None,
+    }
+}
+
+struct Pipes {
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    last_id: u64,
+}
+
+impl Pipes {
+    async fn handshake(&mut self) -> Result<(), Unanswered> {
+        let hello = json!({
+            "protocolVersion": crate::mcp_server::LEGACY_PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": { "name": "tervin", "version": env!("CARGO_PKG_VERSION") },
+        });
+        let met = self
+            .request("initialize", hello)
+            .await
+            .map_err(|_| failed("it did not complete the MCP handshake"))?;
+        // Any program can be called `proofmesh`, and what this one says is drawn as Proofmesh's.
+        if met["serverInfo"]["name"] != "proofmesh" {
+            return Err(failed("the program of that name is not Proofmesh"));
+        }
+        self.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+            .await
+    }
+
+    async fn call(
+        &mut self,
+        repository: &str,
+        tool: &str,
+        mut arguments: Map<String, Value>,
+    ) -> Result<Answer, Unanswered> {
+        arguments.insert("repository_id".into(), repository.into());
+        arguments.insert("freshness".into(), "snapshot".into());
+        arguments.insert("envelope".into(), "compact".into());
+        let mut result = self
+            .request(
+                "tools/call",
+                json!({ "name": tool, "arguments": arguments }),
+            )
+            .await?;
+        let envelope = result["structuredContent"].take();
+        if result["isError"] == true {
+            let why = envelope["error"]["message"].as_str().unwrap_or("no reason");
+            return Err(Unanswered::Refused(clean(why)));
+        }
+        if envelope["snapshot"]["repository_id"] != repository {
+            return Err(failed("its answer was not about this project"));
+        }
+        Ok(Answer {
+            commit: envelope["snapshot"]["commit"]
+                .as_str()
+                .filter(|c| c.len() <= 64 && c.chars().all(|c| c.is_ascii_hexdigit()))
+                .map(str::to_string),
+            freshness: clean(envelope["freshness"]["status"].as_str().unwrap_or_default()),
+            envelope,
+        })
+    }
+
+    async fn request(&mut self, method: &str, params: Value) -> Result<Value, Unanswered> {
+        self.last_id += 1;
+        let id = self.last_id;
+        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+            .await?;
+        loop {
+            let mut message = self.read().await?;
+            // A notification, or a request of the server's own, which a client that offered it
+            // no capabilities owes no answer.
+            if message["id"] != id || message.get("method").is_some() {
+                continue;
+            }
+            if let Some(error) = message.get("error") {
+                let why = error["message"].as_str().unwrap_or("no reason");
+                return Err(Unanswered::Refused(clean(why)));
+            }
+            return match message["result"].take() {
+                result @ Value::Object(_) => Ok(result),
+                _ => Err(failed("its answer was not one")),
+            };
+        }
+    }
+
+    async fn send(&mut self, message: &Value) -> Result<(), Unanswered> {
+        let gone = |_| failed("it stopped reading");
+        self.stdin
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .map_err(gone)?;
+        self.stdin.flush().await.map_err(gone)
+    }
+
+    async fn read(&mut self) -> Result<Value, Unanswered> {
+        let mut line = Vec::new();
+        // The read stops one byte past the bound, so a longer line is refused and never held.
+        (&mut self.stdout)
+            .take(MAX_ANSWER_BYTES as u64 + 1)
+            .read_until(b'\n', &mut line)
+            .await
+            .map_err(|_| failed("its answer could not be read"))?;
+        if line.is_empty() {
+            return Err(failed("it exited"));
+        }
+        if line.len() > MAX_ANSWER_BYTES {
+            return Err(failed("its answer was too long"));
+        }
+        match serde_json::from_slice(&line) {
+            Ok(message @ Value::Object(_)) => Ok(message),
+            _ => Err(failed("its answer could not be read")),
+        }
+    }
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Long enough for a shell script to start on a loaded machine.
+    const PLENTY: Duration = Duration::from_secs(10);
+
+    /// A `proofmesh` written in sh: it lists the repositories in `repos`, and as a server keeps
+    /// what it was sent and runs `answer` for every tool call.
+    const SCRIPT: &str = r#"#!/bin/sh
+cd "$(dirname "$0")" || exit 9
+echo "$*" >> ran
+if [ "$1" = repo ]; then cat repos; exit 0; fi
+echo $$ >> pids
+env > env
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> received
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"serverInfo":{"name":"proofmesh"}}}\n' "$id" ;;
+    *'"method":"tools/call"'*) . ./answer ;;
+  esac
+done
+"#;
+
+    /// An answer about `repository`, with a notification ahead of it as a server may send.
+    fn about(repository: &str) -> String {
+        format!(
+            r#"printf '{{"jsonrpc":"2.0","method":"notifications/message"}}\n'
+printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{"repository_id":"{repository}","commit":"0123abc"}},"freshness":{{"status":"as_of_snapshot"}},"data":{{"n":1}}}}}}}}\n' "$id""#
+        )
+    }
+
+    struct Scripted {
+        dir: tempfile::TempDir,
+        project: tempfile::TempDir,
+        client: Proofmesh,
+    }
+
+    impl Scripted {
+        fn answering(answer: &str) -> Self {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let path = dir.path().join("proofmesh");
+            std::fs::write(&path, SCRIPT).expect("script");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+            let scripted = Self {
+                client: Proofmesh {
+                    program: Some(Program {
+                        path,
+                        search: "/usr/bin:/bin".into(),
+                        data_dir: Some("/somewhere/else".into()),
+                    }),
+                    ..Proofmesh::default()
+                },
+                project: tempfile::tempdir().expect("temp dir"),
+                dir,
+            };
+            scripted.write("answer", answer);
+            scripted.register(&[("repo_a", scripted.project.path())]);
+            scripted
+        }
+
+        fn register(&self, repositories: &[(&str, &Path)]) {
+            let listed: String = repositories
+                .iter()
+                .map(|(id, root)| {
+                    format!("{id}  name  {}\n", root.canonicalize().unwrap().display())
+                })
+                .collect();
+            self.write("repos", &listed);
+        }
+
+        fn write(&self, name: &str, text: &str) {
+            std::fs::write(self.dir.path().join(name), text).expect("write");
+        }
+
+        /// What the script left in a file; empty when it never ran that far.
+        fn left(&self, name: &str) -> String {
+            std::fs::read_to_string(self.dir.path().join(name)).unwrap_or_default()
+        }
+
+        async fn ask(&self) -> Result<Answer, Unanswered> {
+            self.ask_with(self.project.path(), "workspace_status", json!({}), PLENTY)
+                .await
+        }
+
+        async fn ask_with(
+            &self,
+            project: &Path,
+            tool: &str,
+            arguments: Value,
+            within: Duration,
+        ) -> Result<Answer, Unanswered> {
+            let arguments = arguments.as_object().cloned().unwrap_or_default();
+            self.client.ask(project, tool, arguments, within).await
+        }
+
+        /// Every server it started, waited for until each has gone.
+        async fn assert_gone(&self) {
+            let pids = self.left("pids");
+            assert!(!pids.is_empty(), "no server was started");
+            for pid in pids.lines() {
+                let deadline = Instant::now() + PLENTY;
+                loop {
+                    let ps = std::process::Command::new("ps")
+                        .args(["-o", "stat=", "-p", pid])
+                        .output()
+                        .expect("ps");
+                    let state = String::from_utf8_lossy(&ps.stdout).trim().to_string();
+                    // A zombie has exited and is only waiting to be reaped.
+                    if state.is_empty() || state.starts_with('Z') {
+                        break;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "{pid} is still running ({state})"
+                    );
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_carries_proofmeshs_commit_and_freshness() {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        let answer = proofmesh.ask().await.expect("an answer");
+        assert_eq!(answer.commit.as_deref(), Some("0123abc"));
+        assert_eq!(answer.freshness, "as_of_snapshot");
+        assert_eq!(answer.envelope["data"]["n"], 1);
+    }
+
+    #[tokio::test]
+    async fn a_tool_off_the_allowlist_is_refused_before_anything_is_started() {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        for tool in [
+            "request_index",
+            "prepare_verification",
+            "save_memory",
+            "impact_completeness",
+            "apply_edit",
+            "Workspace_Status",
+            "",
+        ] {
+            let refused = proofmesh
+                .ask_with(proofmesh.project.path(), tool, json!({}), PLENTY)
+                .await;
+            assert_eq!(
+                refused.expect_err(tool),
+                Unanswered::NotAllowed(tool.to_string())
+            );
+        }
+        assert_eq!(proofmesh.left("ran"), "", "Proofmesh was started");
+    }
+
+    #[tokio::test]
+    async fn an_argument_cannot_start_an_index_or_name_another_repository() {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        proofmesh
+            .ask_with(
+                proofmesh.project.path(),
+                "find_tests",
+                json!({ "freshness": "strict", "repository_id": "repo_b", "paths": ["a.rs"] }),
+                PLENTY,
+            )
+            .await
+            .expect("an answer");
+        let received = proofmesh.left("received");
+        let sent: Value = serde_json::from_str(received.lines().last().unwrap()).unwrap();
+        assert_eq!(
+            sent["params"],
+            json!({
+                "name": "find_tests",
+                "arguments": {
+                    "paths": ["a.rs"],
+                    "repository_id": "repo_a",
+                    "freshness": "snapshot",
+                    "envelope": "compact",
+                },
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn the_child_is_given_a_path_and_the_data_directory_and_nothing_else() {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        proofmesh.ask().await.expect("an answer");
+        let env = proofmesh.left("env");
+        assert!(env.lines().any(|l| l == "PATH=/usr/bin:/bin"), "{env}");
+        assert!(
+            env.lines()
+                .any(|l| l == "PROOFMESH_DATA_DIR=/somewhere/else"),
+            "{env}"
+        );
+        // What sh sets for itself, and what macOS puts in every process.
+        let own = ["PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"];
+        let extra: Vec<&str> = env
+            .lines()
+            .filter_map(|l| l.split_once('=').map(|(name, _)| name))
+            .filter(|n| !["PATH", "PROOFMESH_DATA_DIR"].contains(n) && !own.contains(n))
+            .collect();
+        assert_eq!(extra, Vec::<&str>::new());
+        assert_eq!(
+            proofmesh.left("ran"),
+            "repo list\nmcp --tools core,claims\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hung_call_times_out_its_child_is_killed_and_it_is_not_asked_again_at_once() {
+        let proofmesh = Scripted::answering("exec sleep 600");
+        let asked = || {
+            proofmesh.ask_with(
+                proofmesh.project.path(),
+                "workspace_status",
+                json!({}),
+                Duration::from_secs(3),
+            )
+        };
+        assert_eq!(asked().await.expect_err("hung"), Unanswered::TimedOut);
+        let ran = proofmesh.left("ran");
+        assert_eq!(asked().await.expect_err("hung"), Unanswered::TimedOut);
+        assert_eq!(proofmesh.left("ran"), ran, "it was started again at once");
+        proofmesh.assert_gone().await;
+    }
+
+    #[tokio::test]
+    async fn a_child_that_died_is_started_again_after_the_wait() {
+        let proofmesh = Scripted::answering("exit 3");
+        let died = proofmesh.ask().await.expect_err("it exited");
+        assert_eq!(died, failed("it exited"));
+        proofmesh.write("answer", &about("repo_a"));
+        assert_eq!(proofmesh.ask().await.expect_err("too soon"), died);
+        // The wait, over.
+        for slot in proofmesh.client.children.lock().values() {
+            let mut talk = slot.talk.try_lock().expect("idle");
+            talk.failure.as_mut().expect("a failure").until = Instant::now();
+        }
+        proofmesh.ask().await.expect("an answer");
+        assert_eq!(proofmesh.left("pids").lines().count(), 2);
+    }
+
+    /// An approval answered before Proofmesh was drops its question (#342), and the reply must
+    /// not be there for the next one to read.
+    #[tokio::test]
+    async fn a_question_nobody_waited_for_is_not_answered_to_the_next_one() {
+        let proofmesh = Scripted::answering("exec sleep 600");
+        tokio::select! {
+            got = proofmesh.ask() => panic!("answered: {got:?}"),
+            () = async {
+                while !proofmesh.left("received").contains("tools/call") {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            } => {}
+        }
+        proofmesh.write("answer", &about("repo_a"));
+        proofmesh.ask().await.expect("an answer");
+        assert_eq!(proofmesh.left("pids").lines().count(), 2);
+        drop(proofmesh.client.children.lock().drain());
+        proofmesh.assert_gone().await;
+    }
+
+    #[test]
+    fn the_wait_after_a_failure_doubles_to_a_minute() {
+        let waits: Vec<u64> = (1..=9).map(|n| backoff(n).as_secs()).collect();
+        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+        assert_eq!(backoff(u32::MAX).as_secs(), 60);
+    }
+
+    #[tokio::test]
+    async fn a_project_keeps_one_child_and_two_projects_never_share_one() {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        proofmesh.ask().await.expect("an answer");
+        proofmesh.ask().await.expect("an answer");
+        assert_eq!(proofmesh.left("pids").lines().count(), 1);
+
+        let other = tempfile::tempdir().expect("temp dir");
+        proofmesh.register(&[
+            ("repo_a", proofmesh.project.path()),
+            ("repo_b", other.path()),
+        ]);
+        proofmesh.write("answer", &about("repo_b"));
+        proofmesh
+            .ask_with(other.path(), "workspace_status", json!({}), PLENTY)
+            .await
+            .expect("an answer");
+        assert_eq!(proofmesh.left("pids").lines().count(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_answer_about_another_repository_is_dropped() {
+        let proofmesh = Scripted::answering(&about("repo_b"));
+        assert_eq!(
+            proofmesh.ask().await.expect_err("another project's"),
+            failed("its answer was not about this project")
+        );
+    }
+
+    /// With one repository registered Proofmesh answers about it whoever asks, so a project that
+    /// is not that one must not get as far as asking.
+    #[tokio::test]
+    async fn a_project_proofmesh_does_not_know_starts_no_server() {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        let other = tempfile::tempdir().expect("temp dir");
+        proofmesh.register(&[("repo_a", other.path())]);
+        assert_eq!(
+            proofmesh.ask().await.expect_err("not registered"),
+            Unanswered::NotRegistered
+        );
+        assert_eq!(proofmesh.left("pids"), "");
+    }
+
+    #[test]
+    fn a_repository_is_matched_by_its_whole_root() {
+        let at = |line| repository_at(line, "/code/app");
+        assert_eq!(at("repo_1  app  /code/app"), Some("repo_1"));
+        assert_eq!(
+            at("repo_1  my app  /code/app  trusted: build evaluation"),
+            Some("repo_1")
+        );
+        assert_eq!(at("repo_1  app  /old/code/app"), None);
+        assert_eq!(at("repo_1  app  /code/app/inner"), None);
+        assert_eq!(at("repo_1  app  /odd  /code/app"), None);
+        assert_eq!(at("warning  app  /code/app"), None);
+    }
+
+    #[tokio::test]
+    async fn an_answer_past_the_bound_is_refused() {
+        let proofmesh = Scripted::answering("head -c 2000000 /dev/zero | tr '\\0' a; echo");
+        assert_eq!(
+            proofmesh.ask().await.expect_err("too long"),
+            failed("its answer was too long")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_is_proofmeshs_words_cleaned_and_cut_short() {
+        let long = "x".repeat(500);
+        let proofmesh = Scripted::answering(&format!(
+            r#"printf '{{"jsonrpc":"2.0","id":%s,"result":{{"isError":true,"structuredContent":{{"error":{{"message":"no\\u001b[2J\\nAllowed by Tervin {long}"}}}}}}}}\n' "$id""#
+        ));
+        let Err(Unanswered::Refused(why)) = proofmesh.ask().await else {
+            panic!("not a refusal");
+        };
+        assert!(why.starts_with("no[2J Allowed by Tervin xxx"), "{why}");
+        assert!(why.chars().count() < 100, "{why}");
+        assert!(Unanswered::Refused(why)
+            .to_string()
+            .starts_with("Proofmesh said: "));
+        // A refusal is an answer: the server is kept and asked again.
+        proofmesh.write("answer", &about("repo_a"));
+        proofmesh.ask().await.expect("an answer");
+        assert_eq!(proofmesh.left("pids").lines().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn quitting_ends_every_child() {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        proofmesh.ask().await.expect("an answer");
+        // From a thread with no runtime, as the event loop's is.
+        std::thread::scope(|s| {
+            s.spawn(|| proofmesh.client.stop_all());
+        });
+        proofmesh.assert_gone().await;
+    }
+
+    /// The installed Proofmesh, about this repository. No model is involved: it reads the index
+    /// it already has, so this repository has to be registered and indexed with it first.
+    /// `TERVIN_LIVE_PROOFMESH=1 cargo test -p tervin-app --lib -- the_real_proofmesh`
+    #[tokio::test]
+    async fn the_real_proofmesh_says_what_it_knows_of_this_repository() {
+        if std::env::var("TERVIN_LIVE_PROOFMESH").is_err() {
+            eprintln!("skipped: set TERVIN_LIVE_PROOFMESH=1 to ask the installed Proofmesh");
+            return;
+        }
+        let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let proofmesh = Proofmesh::default();
+        let arguments = json!({ "limits": { "max_rows": 1 } });
+        let answer = proofmesh
+            .ask(
+                &project,
+                "workspace_status",
+                arguments.as_object().cloned().unwrap_or_default(),
+                LONGEST_CALL,
+            )
+            .await
+            .expect("an answer");
+        assert_eq!(answer.envelope["tool"], "workspace_status");
+        assert!(answer.commit.is_some(), "{:?}", answer.envelope["snapshot"]);
+        proofmesh.stop_all();
+    }
+}

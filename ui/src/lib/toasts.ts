@@ -29,6 +29,7 @@
  */
 
 import { dwellFor } from "./dwell";
+import type { ReviewText } from "./layouts";
 import { TOAST_EXIT_MS } from "../design/tervin/exit-timing";
 
 /**
@@ -58,6 +59,11 @@ export interface ToastAction {
 export interface ToastRecord {
   id: string;
   text: string;
+  /**
+   * The same sentence with what a file or a program supplied marked, for a toast that asks
+   * the person to read such text before acting on it: none of it is cut, collapsed or hidden.
+   */
+  parts?: ReviewText;
   tone: ToastTone;
   action?: ToastAction;
   /** True while the exit animation is running and the host must keep drawing it. */
@@ -67,6 +73,7 @@ export interface ToastRecord {
 /** What a caller supplies. The id and the leaving flag are the slice's. */
 export interface ToastInput {
   text: string;
+  parts?: ReviewText;
   tone: ToastTone;
   action?: ToastAction;
 }

@@ -36,6 +36,8 @@
 //! store for a Thread — is `ui/src/app.link.dom.test.tsx`'s, on the side of the IPC
 //! boundary where the store lives.
 
+mod throwaway_home;
+
 // Wrapped in a module because cargo's `--` filter matches test paths and not file
 // names: without it, `cargo test -p tervin-app -- url_scheme` reports a green run of
 // zero tests. The precedent is `completion_notice.rs`.
@@ -66,7 +68,7 @@ mod url_scheme {
     struct Workspace {
         /// Held for the test's lifetime: dropping it removes the temporary directory,
         /// and `HOME` names it until then.
-        home: tempfile::TempDir,
+        home: crate::throwaway_home::ThrowawayHome,
         state: Arc<AppState>,
         /// The open project, which is inside the temporary home.
         project: PathBuf,
@@ -78,7 +80,7 @@ mod url_scheme {
 
     impl Workspace {
         fn open() -> Self {
-            let home = tempfile::tempdir().expect("could not make a temporary home");
+            let home = crate::throwaway_home::ThrowawayHome::new();
             std::env::set_var("HOME", home.path());
             let state = AppState::new().expect("could not build application state");
 

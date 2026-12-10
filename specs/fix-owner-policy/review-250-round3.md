@@ -1,0 +1,25 @@
+# #250, review round 3, the last (2026-12-10)
+
+`codex exec --sandbox read-only --ephemeral -c model_reasoning_effort=high`, recorded as written.
+
+At `333ada9a`, **the approval gate satisfies the owner’s decision for #250**. `approve_spec` parses the same snapshot it hashes. Any repeated parsed `Question::text` produces a blocking finding, even when both bullets have answers. I found no new refusal for unique question texts. A repaired file can gain a nonblocking finding that shows a stored answer. That finding supplies no resolution and does not affect the open-question count. No question IDs were added to the file. [Duplicate detection](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/src/work.rs:2564) · [Approval gate](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/src/work.rs:2942) · [Retained answers](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/src/work.rs:2545)
+
+**Both introduced round 2 findings are closed.**
+
+| Round 2 finding | Round 3 result |
+|---|---|
+| P2 — rewording the first duplicate transfers its draft to the second | **Fixed relative to `689af73b`.** I mounted `SpecFiles` in React/jsdom, typed `Redis` in the first `Q?` box and `SQLite` in the second, then reworded the first to `R?`. Round 2 submitted `Redis` from the surviving second control. HEAD and `689af73b` both submitted `SQLite`. Both also left an extra stale `Redis` control, a pre-existing duplicate-key defect. [Question key and Resolve handler](/Users/quintinbotes/projects/tervin-fix-owner-policy/ui/src/surfaces/specs/SpecFiles.tsx:313) |
+| P2 — the notice asserts a false history or repeats an answer already drawn | **Fixed on both traces.** If a stale second control submits `B` after repair, the notice says the board holds `B` for `Q?` and makes no claim about when it was given. A fresh Save with file answers `A` and `B` returns distinct rows and shows both answers. The notice checks every matching view, sees `B` on the second, and stays absent. [Row minting](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/src/work.rs:2490) · [Notice check](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/src/work.rs:2547) |
+
+**Pre-existing answer gaps remain.**
+
+- **P1 — a stale Resolve can answer the wrong bullet.** Window A reads two `Keep the cache?` bullets sharing row `q`. Window B rewords the second to `Delete the cache?` and gives it a file resolution. A submits `Yes` from its stale second control. Resolve accepts `q` because it belongs to the Spec. The surviving first bullet now shows `Yes`, and the repaired file can pass approval although nobody answered that first bullet. This trace also holds at `689af73b` and is explicitly deferred in Part 2. [Resolve check and write](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/src/work.rs:3025) · [Plan](/Users/quintinbotes/projects/tervin-fix-owner-policy/specs/fix-owner-policy/plan.md:82)
+- **P2 — a stored answer can mask a file answer.** Start with `Q?` holding `SQLite` in its board row. Add a second `Q?` with `resolution: Memory`. On reread, both question rows show `SQLite`. `Memory` remains visible in the file editor. If the **first** bullet is reworded, the surviving second `Q?` still shows `SQLite`. The row join and board-over-file precedence are identical to the base revision. [Row selection](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/src/work.rs:2490) · [Answer precedence](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/src/work.rs:2511)
+
+**Tests and documentation.** The fully answered duplicate fixture would fail if the blocker were removed. The legacy fixture checks both repair directions, keeps a distinct stored `B` visible, and checks that approval succeeds with the notice when all current questions are answered. One coverage gap remains for the round 2 fix. The helper lists the file before reading its detail, so reverting the notice lookup to inspect only the first matching view could pass both new tests while restoring the spurious notice on the first Save response. [Fixtures and assertions](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/tests/spec_files_and_review_state.rs:351)
+
+The architecture document and Part 2 describe the approval behavior accurately, including the distinction between an existing approval and a new approval attempt. One new code comment overstates the identity rule by saying duplicate bullets are one question to everything that draws them. The fresh Save response above is the exception. [Architecture](/Users/quintinbotes/projects/tervin-fix-owner-policy/docs/ARCHITECTURE.md:1682) · [Code comment](/Users/quintinbotes/projects/tervin-fix-owner-policy/crates/tervin-app/src/work.rs:3913)
+
+`pnpm lint` and `pnpm typecheck` passed. The host results are code traces. The read-only sandbox blocked Cargo’s build lock and Vitest’s temporary files. The React draft check ran separately in jsdom.
+
+**GO**

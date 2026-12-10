@@ -21,7 +21,7 @@ pnpm install --frozen-lockfile
 pnpm app:build           # a .app and .dmg
 ```
 
-Rust 1.88 or later, the MSRV `Cargo.toml` declares, and Node 20 or later; verified on Rust 1.97.1 and Node 22, which is what CI runs, and type-checked on 1.88.
+Rust 1.89 or later, the MSRV `Cargo.toml` declares, and Node 20 or later; verified on Rust 1.97.1 and Node 22, which is what CI runs, and type-checked on 1.89.
 
 The `tervin` command is the built binary, `target/release/tervin`, and the same binary sits inside the bundle at `Tervin.app/Contents/MacOS/tervin`. Nothing puts it on `PATH` or edits a shell rc file for you; make your own link if you want the short form:
 

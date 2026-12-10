@@ -88,7 +88,7 @@ impl CodexRuntime {
         // Not held across the read: a lock per write, and the generation decides whose
         // answer is kept.
         let generation = self.catalogue.lock().begin();
-        let (list, note) = match read_catalogue(program).await {
+        let (list, note) = match read_catalogue(program, CATALOGUE_TIMEOUT).await {
             Ok(models) => (ModelList::Read(models), None),
             Err(reason) => {
                 let note = format!(
@@ -202,9 +202,10 @@ fn parse_catalogue(bytes: &[u8]) -> std::result::Result<Vec<crate::runtime::Laun
 
 async fn read_catalogue(
     program: &str,
+    budget: std::time::Duration,
 ) -> std::result::Result<Vec<crate::runtime::LaunchChoice>, String> {
     let output = tokio::time::timeout(
-        CATALOGUE_TIMEOUT,
+        budget,
         Command::new(program)
             // The CLI documents --bundled as skipping refresh. Discovery must not
             // contact a provider, even when its cached catalogue has expired.
@@ -214,7 +215,12 @@ async fn read_catalogue(
             .output(),
     )
     .await
-    .map_err(|_| "`codex debug models --bundled` exceeded its 1500 ms budget.".to_string())?
+    .map_err(|_| {
+        format!(
+            "`codex debug models --bundled` exceeded its {} ms budget.",
+            budget.as_millis()
+        )
+    })?
     .map_err(|error| format!("`codex debug models --bundled` could not start: {error}."))?;
     if !output.status.success() {
         return Err(format!(
@@ -1585,7 +1591,13 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_eq!(read_catalogue(&binary).await.unwrap()[0].value, "listed");
+        // Not discovery's budget: this test is about the arguments and stdin, and a loaded
+        // machine can take longer than 1500 ms to start `/bin/sh` and answer (#349).
+        let budget = std::time::Duration::from_secs(60);
+        assert_eq!(
+            read_catalogue(&binary, budget).await.unwrap()[0].value,
+            "listed"
+        );
     }
 
     #[tokio::test]

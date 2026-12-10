@@ -15,7 +15,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
-import { useWorkspace } from "./store";
+import { STORED_THREAD_EVENTS, useWorkspace } from "./store";
 
 function stored(id: string, state: string, extra: Partial<api.StoredThread> = {}) {
   return {
@@ -208,6 +208,204 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
     deliver([]);
     await opening;
     expect(useWorkspace.getState().threads.t1!.info).toBeNull();
+  });
+
+  it("a_transcript_longer_than_the_read_keeps_the_rows_state_not_the_oldest_events", async () => {
+    // #357. The read is the oldest STORED_THREAD_EVENTS, so a `working` among them says
+    // nothing about where the Thread is now, and offered Interrupt between turns.
+    const working = { payload: { type: "thread.state", state: "working" }, links: [] };
+    vi.spyOn(api, "threadEvents").mockResolvedValue(
+      Array.from({ length: STORED_THREAD_EVENTS }, () => working) as unknown as api.TervinEvent[],
+    );
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "awaiting_input", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(useWorkspace.getState().threads.t1!.state).toBe("awaiting_input");
+    expect(useWorkspace.getState().threads.t1!.eventsCut).toBe(true);
+  });
+});
+
+describe("opening a running Thread that has recorded no state yet (#426)", () => {
+  it("keeps_the_state_the_row_has", async () => {
+    const started = { id: "e1", payload: { type: "thread.started" }, links: [], agent: { runtime_id: "codex" } };
+    vi.spyOn(api, "threadEvents").mockResolvedValue([started] as unknown as api.TervinEvent[]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(useWorkspace.getState().threads.t1!.state).toBe("executing");
+  });
+});
+
+describe("opening a row a restart cut off (#413)", () => {
+  it("keeps_its_deck_state_when_the_registry_does_not_hold_the_session", async () => {
+    // Its last stored state says `executing`, and nothing is executing.
+    const working = { id: "e1", payload: { type: "thread.state", state: "executing" }, links: [] };
+    vi.spyOn(api, "threadEvents").mockResolvedValue([working] as unknown as api.TervinEvent[]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true,
+          interruptedByRestart: { wasDoing: "executing", cwd: "/repo" } },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    await vi.waitFor(() => expect(api.threadInfo).toHaveBeenCalled());
+    const t1 = useWorkspace.getState().threads.t1!;
+    expect(t1.state).toBe("idle");
+    expect(t1.interruptedByRestart).toEqual({ wasDoing: "executing", cwd: "/repo" });
+  });
+
+  it("takes_its_stored_state_back_when_the_registry_holds_the_session", async () => {
+    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue({ thread_id: "t1", running: true } as unknown as api.ThreadInfo);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true,
+          interruptedByRestart: { wasDoing: "executing", cwd: "/repo" } },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    await vi.waitFor(() => expect(useWorkspace.getState().threads.t1!.state).toBe("executing"));
+    expect(useWorkspace.getState().threads.t1!.interruptedByRestart).toBeUndefined();
+  });
+});
+
+describe("a worktree a stop kept (#360)", () => {
+  it("is_still_on_the_row_after_its_history_is_read", async () => {
+    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "completed", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true,
+          keptWorktree: "/wt/t1" },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(useWorkspace.getState().threads.t1!.keptWorktree).toBe("/wt/t1");
+  });
+});
+
+describe("opening a row read back from history (#393)", () => {
+  it("keeps_the_fields_the_disk_read_does_not_carry", async () => {
+    // Rebuilt from the read alone, the row lost its Role and `storedOnly`, and with the last
+    // stored row gone Clear history went too.
+    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "completed", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true,
+          hasPlan: true, role: { id: "r1", name: "Reviewer", glyph: null, colour: "teal" } },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    const t1 = useWorkspace.getState().threads.t1!;
+    expect(t1.storedOnly).toBe(true);
+    expect(t1.hasPlan).toBe(true);
+    expect(t1.role?.id).toBe("r1");
+  });
+});
+
+describe("a live event the history read already installed (#394)", () => {
+  it("is_not_drawn_a_second_time", async () => {
+    // A handoff receipt is persisted, then broadcast: a read in between installs it first.
+    const receipt = { id: "e1", thread_id: "t1", payload: { type: "handoff.received" }, links: [] };
+    vi.spyOn(api, "threadEvents").mockResolvedValue([receipt] as unknown as api.TervinEvent[]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "completed", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    useWorkspace.getState().appendThreadEvent(receipt as unknown as api.TervinEvent);
+    expect(useWorkspace.getState().threads.t1!.events.map((e) => e.id)).toEqual(["e1"]);
+  });
+});
+
+describe("opening a read-back row that holds only live events (#395)", () => {
+  it("reads_its_history_once_and_keeps_the_live_events_after_it", async () => {
+    const ev = (id: string) => ({ id, thread_id: "t1", payload: { type: "agent.message" }, links: [] }) as unknown as api.TervinEvent;
+    const read = vi.spyOn(api, "threadEvents").mockResolvedValue([ev("e1"), ev("e2")]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      activeThreadId: null,
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: [ev("e2"), ev("e3")],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    await useWorkspace.getState().openStoredThread("t1");
+    const t1 = useWorkspace.getState().threads.t1!;
+    expect(t1.events.map((e) => e.id)).toEqual(["e1", "e2", "e3"]);
+    expect(t1.state).toBe("executing");
+    expect(useWorkspace.getState().activeThreadId).toBe("t1");
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an event that arrives while a stored Thread's record is read (#425)", () => {
+  const ev = (id: string, payload: object = { type: "agent.message" }) =>
+    ({ id, thread_id: "t1", payload, links: [] }) as unknown as api.TervinEvent;
+  /** Open `t1`, let `meanwhile` happen while its read is out, then answer with `record`. */
+  async function openDuring(meanwhile: () => void, record: api.TervinEvent[]) {
+    let answer!: (events: api.TervinEvent[]) => void;
+    vi.spyOn(api, "threadEvents").mockReturnValue(new Promise((done) => (answer = done)));
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    const opening = useWorkspace.getState().openStoredThread("t1");
+    meanwhile();
+    answer(record);
+    await opening;
+    return useWorkspace.getState().threads.t1!;
+  }
+  const row = () =>
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+  const live = (event: api.TervinEvent) => useWorkspace.getState().appendThreadEvent(event);
+
+  it("stays_on_the_timeline_after_the_record_and_once", async () => {
+    row();
+    const t1 = await openDuring(() => {
+      live(ev("e2"));
+      live(ev("e3"));
+    }, [ev("e1"), ev("e2")]);
+    expect(t1.events.map((e) => e.id)).toEqual(["e1", "e2", "e3"]);
+  });
+
+  it("is_there_when_the_window_had_no_row_to_hear_it_on", async () => {
+    // Opened from a search before the history landed: what it says meanwhile is held.
+    useWorkspace.setState({ threads: {}, heldThreadEvents: {} });
+    const t1 = await openDuring(() => live(ev("e2")), [ev("e1")]);
+    expect(t1.events.map((e) => e.id)).toEqual(["e1", "e2"]);
+    useWorkspace.setState({ heldThreadEvents: {} });
+  });
+
+  it("is_the_state_the_thread_is_drawn_in_when_it_is_the_newest_to_carry_one", async () => {
+    row();
+    const t1 = await openDuring(
+      () => live(ev("e2", { type: "thread.completed" })),
+      [ev("e1", { type: "thread.state", state: "executing" })],
+    );
+    expect(t1.state).toBe("completed");
   });
 });
 

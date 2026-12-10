@@ -131,7 +131,11 @@ interface Seen {
   /** The pane's accessible name, resolved from `aria-labelledby`. */
   spoken: string;
   wantsYou: boolean;
-  /** What the pane's head says Tervin can see: `alternate screen`, `session ended`, … */
+  /**
+   * What the pane's head says Tervin can see: `alternate screen`, `session ended`, … Read off
+   * the directory's tooltip, the one place the head still states it since spec 048 removed the
+   * `pane-head-facts` line; reading that line made every pane look as if no shell came up.
+   */
   facts: string;
   /** The selected tab's activity mark and its sentence. */
   mark: string;
@@ -153,7 +157,7 @@ async function seen(paneId: string): Promise<Seen> {
         .map((name) => document.getElementById(name)?.textContent ?? "")
         .join(" | "),
       wantsYou: pane?.hasAttribute("data-wants-you") ?? false,
-      facts: pane?.querySelector('[data-testid="pane-head-facts"]')?.textContent ?? "",
+      facts: pane?.querySelector('[data-testid="pane-head-where"]')?.getAttribute("title") ?? "",
       mark: mark?.textContent ?? "",
       markSays: mark?.getAttribute("aria-label") ?? "",
     };

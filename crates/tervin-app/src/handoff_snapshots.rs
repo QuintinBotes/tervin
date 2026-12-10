@@ -17,7 +17,7 @@
 //!   removes it. There is no window between the two.
 
 use block_engine::{Store, StoreError};
-use parking_lot::{Mutex, MutexGuard};
+use parking_lot::{Mutex, MutexGuard, RwLock};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use tervin_core::{ThreadId, Timestamp};
@@ -166,14 +166,26 @@ impl HandoffSnapshots {
         Ok(removed)
     }
 
-    /// The retention prune, dropping the snapshots of every Thread whose record it deleted.
+    /// The retention prune, sparing every Thread whose session `sessions` (the host's
+    /// registry) holds, and dropping the snapshots of every Thread whose record it deleted.
+    ///
+    /// The registry is read and kept until the prune commits, so no session registers in
+    /// between: one could bring events queued before its registration that are already older
+    /// than the window, and lose them and its row to a held set read before it (#355).
     ///
     /// By the ids the prune reports from inside its own transaction, not by which rows are
     /// missing afterwards: a still-running Thread's pump can write its row back between the
     /// two, and the packet built from the deleted record would then survive it.
-    pub fn prune(&self, store: &Store, days: u32) -> Result<usize, StoreError> {
+    pub fn prune<R>(
+        &self,
+        store: &Store,
+        days: u32,
+        sessions: &RwLock<HashMap<ThreadId, R>>,
+    ) -> Result<usize, StoreError> {
         let mut held = self.guard();
-        let (removed, threads) = store.prune_events_reporting(days)?;
+        let sessions = sessions.read();
+        let ids: Vec<ThreadId> = sessions.keys().cloned().collect();
+        let (removed, threads) = store.prune_events_reporting(days, &ids)?;
         for thread in &threads {
             held.0.forget(thread);
         }

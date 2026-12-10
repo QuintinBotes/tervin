@@ -136,9 +136,10 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Eleven, as of this writing, and the test above fails when a twelfth appears. Eight reach something;
-the last three rows are files that hold one of git's network verbs as a word to recognise, listed
-because the scan reads text and cannot tell a word matched from a word run.
+Twelve, as of this writing, and the test above fails when a thirteenth appears. Eight reach
+something. One starts a program on this machine that is not asked to reach anything, and the last
+three rows are files that hold one of git's network verbs as a word to recognise, listed because the
+scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
@@ -148,6 +149,7 @@ because the scan reads text and cannot tell a word matched from a word run.
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
+| `tervin-app/src/proofmesh.rs` | Nowhere. Your own `proofmesh`, if you have installed it, started as a local stdio child when something in Tervin asks it about a project. It opens no connection, by its documentation, and reads the code graph it built when you indexed that project. Tervin calls five of its read tools and refuses every other before anything is sent (`a_tool_off_the_allowlist_is_refused_before_anything_is_started`). | Over a pipe: paths, lines and symbol names in that project. Its environment is cleared down to `PATH` and `PROOFMESH_DATA_DIR` (`the_child_is_given_a_path_and_the_data_directory_and_nothing_else`). |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 | `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
 | `rules-engine/src/classify.rs` | Nowhere. The classifier reads a command somebody else is about to run and matches `fetch` and `push` in it (`gem push`, `docker push`, the `fetch` downloader) to rate the risk; git's own verbs are the next row's since spec 054. It spawns nothing. | Nothing. |
@@ -183,10 +185,25 @@ your data directory. Raw payloads are stored unredacted so an audit is faithful 
 runtime said; redaction happens at export, and an export states that it redacted rather than
 implying the original was clean.
 
+**A pane's recent output is stored unencrypted on this Mac.** While *Reopen last session* is on
+in Settings, which is the default, Tervin saves each pane's newest output, up to 2,000 lines and 256
+KiB, to `workspace.sqlite3` in your data directory: **every 30 seconds for a pane that printed
+anything since the last save of that kind**, and whenever the tabs, the splits or a pane's directory
+change and when the window hides or closes. Whatever a command printed is in it, a token included.
+The one screen it leaves out is a pane's at a password prompt, as the passage on passwords below
+says. There is no key, in the Keychain or anywhere else: any process running as you, and any copy or
+backup of that file, can read it. A pane's copy is replaced by its next save, the
+copy it was restored from stays until the next launch, and a later save deletes both once the pane
+is gone. At launch Tervin tries to delete copies older than your history retention; while the
+setting is off every save tries to delete them all, and a copy already being written can outlast one
+try. Each of those deletes rows: the bytes can stay in the file and in its write-ahead log until
+SQLite reuses the space.
+
 **Secrets are named, never read.** Tervin identifies credential files to *refuse* them. Under
 ACP, `fs/read_text_file` and `fs/write_text_file` are confined to the session's project root,
-enforced after symlink resolution, and files matching credential shapes (`.env*`, `id_rsa`,
-`id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
+enforced after symlink resolution, a regular file that has a second name (a hard link) when Tervin
+looks is refused because that name may be outside it, and files matching credential shapes
+(`.env*`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
 refused even inside the root. If such a file is genuinely needed, the user attaches it explicitly.
 A session launched in a container is offered neither, and one it asks for anyway is refused
 before Tervin Rules with the reason: Tervin opens host paths, and a file in the mounted checkout
@@ -811,7 +828,9 @@ presses; it does pass through ordinary memory (the shell's, a pipe, the HTTP cli
 which is not scrubbed afterwards, and nothing here says it is. SSH passphrases stay refused for a different reason:
 `ssh-agent` with `--apple-use-keychain` already owns them, and a second copy would only be a
 second thing worth stealing. A signed release removes the first objection and nothing else, and
-this document will not describe a Keychain Tervin does not write to.
+this document will not describe a Keychain Tervin does not write to. Sealing the saved pane output
+with a key held there was designed (spec 055) and, by the owner's decision of 2026-12-10, is not
+built: that output is unencrypted, as [Data handling](#data-handling) says.
 
 **Never do this**, and nothing Tervin ships will ever tell you to:
 
@@ -860,7 +879,7 @@ transitive `unsafe-libyaml-norway` is a machine translation of libyaml, reached 
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
 - **Five known advisories sit in dependencies the green audit step does not read.** `cargo audit`
-runs over the 603 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
+runs over the 602 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
 `pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Four of the five are
 in the WebdriverIO harness that drives the desktop suite and the fifth is under `vite`, so none is
 in `dependencies` and none is in what a user installs: the lane narrows its *subject* rather than

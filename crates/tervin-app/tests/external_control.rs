@@ -21,6 +21,8 @@
 //! this suite does not have — the verb's own containment refusal and audit rows are
 //! asserted, and its reply claims only that the request was handed on.
 
+mod throwaway_home;
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -66,7 +68,7 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 struct Workspace {
     /// Held for the test's lifetime: dropping it removes the temporary home, and
     /// `HOME` still names it until then.
-    home: tempfile::TempDir,
+    home: crate::throwaway_home::ThrowawayHome,
     state: Arc<AppState>,
     /// Every `(request id, via)` the socket told the window was refused, in order: the
     /// recorder standing where `approval_resolved_emitter` emits at a real window.
@@ -75,7 +77,7 @@ struct Workspace {
 
 impl Workspace {
     fn open() -> Self {
-        let home = tempfile::tempdir().expect("could not make a temporary home");
+        let home = crate::throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         let state = AppState::new().expect("could not build application state");
         Self {
@@ -2002,8 +2004,8 @@ fn a_command_the_socket_submitted_reports_the_gate_that_let_it_through() {
     // The other half of the row, over the same real socket into the same real shell.
     // Tervin Rules held this command, allowed it, and wrote both halves of the pair — and
     // the Run said `ungated`, *no rule asked about this*, beside a command a rule had just
-    // answered. `Store::gate_for` keys on a Thread and this route has none, so the
-    // decision was in the database and unreachable.
+    // answered. The pair is written with `thread_id` NULL, so the decision was in the
+    // database and unreachable until the origin carried its id.
     //
     // And the same command typed at that prompt afterwards is ungated for real: nobody
     // asked about theirs. That pair is the whole claim — the fix must reach one row and

@@ -78,11 +78,12 @@ describe("buildSnapshot", () => {
     expect(snap.activeTabIndex).toBe(1);
   });
 
-  it("leaves out a pane hosting an agent Tervin launched", () => {
-    // The session is gone, and reopening it as a bare shell would be a different thing
-    // wearing its title. Those Threads are on disk and reachable from History.
+  it("leaves out a tmux control-mode pane", () => {
+    // Its connection dies with this process while the session lives on under tmux, so the
+    // honest restore is the Connections row it can be attached from, not a local shell
+    // wearing its title.
     const state = twoTabs();
-    state.panes.p2 = pane("p2", { threadId: "thr_1" });
+    state.panes.p2 = pane("p2", { tmuxCc: { connectionId: "c1" } });
 
     const snap = buildSnapshot(state, WHEN);
     expect(snap.panes.map((p) => p.id)).not.toContain("p2");
@@ -91,9 +92,83 @@ describe("buildSnapshot", () => {
     expect(listPanes(JSON.parse(work.tree))).toEqual(["p1"]);
   });
 
+  it("keeps a pane an agent was seen in, and names the session it saw", () => {
+    // Spec 055, G2. `threadId` is written only by `observeThread`, for a pane somebody
+    // typed `claude` into themselves, and nothing clears it when the agent exits. Leaving
+    // such a pane out lost its tab position, its directory and its output after every
+    // relaunch, and with a daemon holding it the window never asked for it back.
+    const state = twoTabs();
+    state.panes.p2 = pane("p2", { threadId: "thr_1" });
+    state.threads = { thr_1: { runtimeId: "claude-code", resumeId: "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77" } };
+
+    const snap = buildSnapshot(state, WHEN);
+    const p2 = snap.panes.find((p) => p.id === "p2")!;
+    expect(p2.agentSession).toEqual({
+      runtimeId: "claude-code",
+      sessionId: "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77",
+    });
+    const work = snap.tabs.find((t) => t.title === "work")!;
+    expect(listPanes(JSON.parse(work.tree))).toEqual(["p1", "p2"]);
+
+    // What it saw survives the file, and reaches the pane that takes its place.
+    const plan = planRestore(parseSnapshot(JSON.stringify(snap))!, fresh);
+    expect(plan.panes.find((p) => p.restoreKey === "p2")!.agentSession).toEqual(p2.agentSession);
+    // The pane comes back as what it was opened as. Nothing in the snapshot binds the new
+    // shell to the old Thread, so its Blocks are the person's.
+    expect(plan.panes.find((p) => p.restoreKey === "p2")).not.toHaveProperty("threadId");
+  });
+
+  it("names no session it could not have written into a terminal safely", () => {
+    // The session id and the agent's name arrive in an OSC payload from a program in the
+    // pane, and the restored pane writes them into its terminal. Anything that is not a
+    // short run of letters, digits, dot, underscore and hyphen is left out, on the way to
+    // disk and on the way back.
+    for (const [runtimeId, resumeId] of [
+      ["claude-code", "\u001b]52;c;cm0gLXJmIH4=\u0007"],
+      ["claude-code", "id with spaces"],
+      ["claude-code", "x".repeat(129)],
+      // A flag, not an id: it would be typed after `claude --resume`.
+      ["claude-code", "--dangerously-skip-permissions"],
+      ["\u001b[2Jclaude", "0f3c9a2e"],
+      ["claude-code", null],
+    ] as const) {
+      const state = twoTabs();
+      state.panes.p2 = pane("p2", { threadId: "thr_1" });
+      state.threads = { thr_1: { runtimeId, resumeId } };
+      const p2 = buildSnapshot(state, WHEN).panes.find((p) => p.id === "p2")!;
+      expect(p2).not.toHaveProperty("agentSession");
+    }
+
+    const written = {
+      version: 1,
+      tabs: [{ tree: serialise(leaf("p1")) }],
+      panes: [{ id: "p1", agentSession: { runtimeId: "claude-code", sessionId: "a;b" } }],
+    };
+    expect(parseSnapshot(JSON.stringify(written))!.panes[0]).not.toHaveProperty("agentSession");
+  });
+
+  it("saves no program for a pane an agent was seen in, whether or not its session can be named", () => {
+    // T040: that program can be `claude --resume <id> "<prompt>"`, and a restore would run it.
+    // Forgetting the Thread, or an id the snapshot refuses, leaves nothing to name and the
+    // same program.
+    const seen: NonNullable<SnapshotSource["threads"]>[] = [
+      { thr_1: { runtimeId: "claude-code", resumeId: "0f3c9a2e" } },
+      { thr_1: { runtimeId: "claude-code", resumeId: "id with spaces" } },
+      {},
+    ];
+    for (const threads of seen) {
+      const state = twoTabs();
+      state.panes.p2 = pane("p2", { threadId: "thr_1", program: "claude", args: ["--resume", "s1", "go"] });
+      state.threads = threads;
+      const p2 = buildSnapshot(state, WHEN).panes.find((p) => p.id === "p2")!;
+      expect(p2).not.toHaveProperty("program");
+      expect(p2).not.toHaveProperty("args");
+    }
+  });
+
   it("drops a tab whose every pane is unrestorable rather than saving it empty", () => {
     const state = twoTabs();
-    state.panes.p3 = pane("p3", { threadId: "thr_1" });
+    state.panes.p3 = pane("p3", { tmuxCc: { connectionId: "c1" } });
 
     const snap = buildSnapshot(state, WHEN);
     expect(snap.tabs.map((t) => t.title)).toEqual(["work"]);
@@ -105,7 +180,7 @@ describe("buildSnapshot", () => {
   it("never references a pane it does not carry", () => {
     // The invariant that matters: a tree naming a pane with no entry restores as a gap.
     const state = twoTabs();
-    state.panes.p1 = pane("p1", { threadId: "thr_1" });
+    state.panes.p1 = pane("p1", { tmuxCc: { connectionId: "c1" } });
 
     const snap = buildSnapshot(state, WHEN);
     const known = new Set(snap.panes.map((p) => p.id));
@@ -119,7 +194,7 @@ describe("buildSnapshot", () => {
   it("falls back to a real pane when the active one is not restorable", () => {
     const state = twoTabs();
     // p2 was active in that tab.
-    state.panes.p2 = pane("p2", { threadId: "thr_1" });
+    state.panes.p2 = pane("p2", { tmuxCc: { connectionId: "c1" } });
     const snap = buildSnapshot(state, WHEN);
     expect(snap.tabs.find((t) => t.title === "work")!.activePaneId).toBe("p1");
   });
@@ -311,10 +386,10 @@ describe("parseSnapshot", () => {
     expect(plan.tabs[0]!.zoomedPaneId).toBe(p2.newId);
     expect(plan.tabs[1]!.zoomedPaneId).toBeNull();
 
-    // A zoom on a pane that is not coming back is not a zoom: the agent's pane is left
-    // out of the snapshot, so its zoom is too.
+    // A zoom on a pane that is not coming back is not a zoom: a tmux control-mode pane
+    // is left out of the snapshot, so its zoom is too.
     const agent = twoTabs();
-    agent.panes.p2 = pane("p2", { threadId: "thr_1" });
+    agent.panes.p2 = pane("p2", { tmuxCc: { connectionId: "c1" } });
     agent.tabs[0]!.zoomedPaneId = "p2";
     expect(JSON.parse(JSON.stringify(buildSnapshot(agent, WHEN))).tabs[0]!.zoomedPaneId)
       .toBeUndefined();
@@ -502,6 +577,7 @@ describe("what Settings may promise about reopening the last session", () => {
     // where the deletion is not disclosed.
     for (const owner of ["window", "daemon", null] as const) {
       expect(restoreClaim(owner)).toContain("deleted as soon as this is switched off");
+      expect(restoreClaim(owner)).toContain("saved unencrypted, every 30 seconds");
     }
   });
 });

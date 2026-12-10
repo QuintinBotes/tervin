@@ -265,7 +265,9 @@ pub fn prune_history(
         TaskKind::HistoryRetention,
         format!("Prune agent history older than {days} days"),
     );
-    match snapshots.prune(store, days) {
+    // At startup, before this process has launched anything, so no session is held.
+    let none = RwLock::new(std::collections::HashMap::<tervin_core::ThreadId, ()>::new());
+    match snapshots.prune(store, days, &none) {
         Ok(removed) => {
             tasks.succeeded(&id, Some(TaskProgress::new(removed as u64, "events")), None);
             Ok(removed)

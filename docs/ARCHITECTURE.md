@@ -616,6 +616,16 @@ app on a version 4 daemon would read every refusal as about the connection.
 `an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
 holds the refusal at the handshake.
 
+**A pane's answer names its child.** `PaneStatus.child` is the pane's process id with the start time
+`terminal-core/src/process.rs` read from the kernel (`proc_pidinfo`, `PROC_PIDTBSDINFO`) once, at the
+spawn, so a reader can tell that process from a later one holding the same id: it compares two
+copies of one stored kernel value, which no clock change alters. `None` for a pane the daemon holds
+only the exit of, or whose child it could not read. Version 6 was taken for it (spec 040, Part B): a
+version 6 app on a version 5 daemon would see no child in any pane, which is about the daemon's
+build and not the panes. Nothing in the window reads it yet; its consumer is spec 040's access mode
+(Part A), which is held. `an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood`
+holds the refusal at the handshake.
+
 ### A lost connection is not an exit
 
 When a daemon goes while panes are live, the window knows it can no longer reach them and does not
@@ -829,6 +839,18 @@ can run a repository's `core.fsmonitor`, opens that refuse a link or a FIFO, bou
 a 100 ms wait after which the answer is "not confirmed". Only `classify_in` and `inspect_in` reach it,
 and only for a caller that observed both the directory and the absence of `GIT_DIR` and its kin;
 `classify` and `inspect` still read nothing.
+
+### Starting an agent asks
+
+A command that uses an agent CLI `agent-runtime`'s registry names, or `tervin route run`, is High
+(`AGENT_CLIS` in `rules-engine/src/classify.rs`): the agent it starts runs under its own permissions,
+so otherwise one agent could start another with nobody asked. With a prompt or without, because each
+CLI's own grammar decides what a prompt is. `--version` or `--help` alone (but not of
+the ACP bridge, which serves whatever it is given) and `tervin route preview` are left to the other
+rules; any other form asks. The crate knows no runtime, so
+the list is its own, and `starting_any_agent_named_here_is_asked_about` in `agent-runtime` fails when a
+generic or built-in ACP agent is added that it does not name. An ACP agent added in `agents.toml` is
+not in it, and an agent reached in a way the classifier does not look through is not seen.
 
 ### A level cannot say where a command is pointed
 
@@ -1658,6 +1680,8 @@ all kept rather than dropped, under `ParsedSpec::raw` and `frontmatter_problem`,
 arrives from a person and a surface that silently omitted the half it did not understand would be
 lying about what the file says. `no_route_here_writes_or_runs_anything` in `workspace_dir.rs`
 scans this module's source too, for the reason the paragraph above gives about the other three.
+An open question carries no id in the file, so its text is what it is known by, and a file holding
+one text twice raises a finding that blocks approval until one is reworded (#250).
 
 **A spec-kit feature is a sixth reader under the same guard, and it is handed text rather than a
 path** (spec 001). `specs/NNN-*/` arrives with the same clone, so `block-engine/src/speckit.rs`
@@ -1985,6 +2009,27 @@ Codex still handshake. A modern request at another version is refused with both 
 the last client asked for is kept under `protocol.seen.tervin-mcp`, which is a write the read-only
 surface makes about itself, as the Ledger row is, and never about the machine.
 
+## Tervin as an MCP client, of one server
+
+`tervin-app/src/proofmesh.rs` asks the person's own `proofmesh` about a project's code. It is the
+other direction from the section above and it is not general: the owner said yes to one named, local,
+stdio server and its read tools (#341), so the program's name and the five tools are constants and
+there is no configuration to add a second of either. A tool off the list is refused before a process
+is started, and three arguments are Tervin's to set whatever a caller passes: which repository, the
+envelope, and `freshness`, because `strict` would have Proofmesh index the project.
+
+**Which repository a project is comes from `proofmesh repo list`, for every question.** With one
+repository registered, a question that names none is answered about that one, so the answer to "what
+calls this" could be about another project entirely and say nothing to show it. The id is looked up
+by the project's path first, a project with no id is never asked about, and an answer that names
+another repository is dropped.
+
+There is one child per project, started by a question and by nothing else. A question that times out
+kills its child, because an answer that arrives late on a shared pipe is read as the next question's;
+a project whose child failed is left alone for a second, doubling to a minute. What comes back is
+another program's text about files it read, so `Answer` carries the commit it was read at and is drawn
+as Proofmesh's, and it changes nothing Rules decides.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds
@@ -1998,7 +2043,8 @@ in-flight view.
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
 is not in the ledger, which is the honest shape: the fleet view owns live state. There are four
-moments and `ledger.rs`'s header names each: a Block closing, a gate refusing, an MCP Ledger tool
+moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
+Run yet, #303), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), and a Board launch's completed attempt,
 as described above.
 The header said "two moments, and no others" after the last two had landed, and was corrected
@@ -2115,25 +2161,42 @@ a row carrying a `task_id` without that field in its canonical form, find a dige
 match, and tell its user the ledger had been tampered with. Refusing to open the file names the real
 problem instead, which is that this build is older than the one that wrote it.
 
+**A row says which of its optional fields were present, and says it inside the seal (#382).**
+`parent_id`, `repo_root`, `worktree`, `branch`, `thread_id`, `block_id` and `cost` each seal NULL and
+`''` to the same bytes, and changing those bytes would have every Tervin still running from before the
+change call each new row tampered with. So `append_run` puts the seven on the end of the row's id,
+with a digest of them and it: `run_4f1c…~0110100-9c2e51ab`, which is sealed as it stands. `verify`
+compares them with the row once the seal agrees. A row sealed before this has no mark and verifies as
+it did then, blind spot included; taking the mark off a newer one changes its id and breaks its seal.
+
 The gate on a command Run is read back out of the `audit` table rather than kept in a second place
 that could disagree. With no audit row the Run says `Ungated`, "no rule asked", which is exactly
 true for a command a person typed and the weakest thing that can be said about anything else. A
 ledger that understates its own involvement is recoverable; one that overstates it is the whole
 product broken.
 
-### An under-claim is still a false sentence, and there were two keys' worth of them
+### An under-claim is still a false sentence, and a lent decision is a false one
 
-`Store::gate_for` keys on a **Thread**, which only an agent's command has. A trigger's command and a
-`send-text --submit` write the same `requested`/`decided` pair with `thread_id` NULL, so an
-enforceable rule would hold a trigger's `cargo fmt`, allow it, and the Run still said `Ungated`.
+A trigger's command and a `send-text --submit` write their `requested`/`decided` pair with
+`thread_id` NULL, so an enforceable rule would hold a trigger's `cargo fmt`, allow it, and the Run
+still said `Ungated`.
 
-`Store::gate_of_decision` is the second key, and it is the **row's own id**, kept by whichever
+`Store::gate_of_decision` is the key, and the only one: it is the **row's own id**, kept by whichever
 dispatcher wrote it and carried on the origin until the ledger claims it. **The origin carries a
 pointer and never a verdict**, so the queue cannot become a second opinion about what was allowed, a
 dispatch is matched in the pane its bytes went to, spent once, and inside five seconds, and every
 way of failing to find a decision lands back on `Ungated`. `Gate::Observed` still has no producer
 anywhere: it is what the enum reserves for an action Tervin watched and could not have stopped, and
 inventing one to fill the arm would be the claim this section exists to prevent.
+
+A lookup by text, `Store::gate_for`, found the newest decision about a Block's command line in the
+Block's Thread, and was removed for #226 and #313. A managed agent's own commands never reach the
+recorder (#303), so the Blocks carrying a Thread are a pane's, from a pane opened for that Thread,
+and every decision the text key found there was made for some other call, of any age: a later run
+of the same line, which nothing gated, was sealed `enforced_allow`, `enforced_deny` or
+`enforced_unanswered`. Such a Block
+now reads `Ungated`: the origin join does not claim a Block with a Thread (#307 is about that
+pane's actor), so the under-claim is the answer for all of them.
 
 ### There is no under-claiming direction for a name
 
@@ -2498,9 +2561,10 @@ the operating system's own refusal would not say that the holder is Tervin.
 Spec 034. `tervin preview open <address>` is answered by `tervin-app/src/preview.rs` before the
 app starts, and the process it runs in never holds a Tauri context: a `tao` window and a `wry`
 web view, with no IPC handler and no custom protocol registered. That is the answer to the finding
-that stopped the in-process design twice. Tauri's Channel transport hands a reply to any webview
-of the process that asks for it by number, with no capability check, and terminal bytes travel on
-it; a page in a process with no Tauri has no such transport to ask.
+that stopped the in-process design twice. Up to 2.11.5, Tauri's Channel transport handed a reply to
+any webview of the process that asked for it by number, with no capability check, and terminal bytes
+travel on it; a page in a process with no Tauri has no such transport to ask. Tauri 2.11.6 keeps each
+reply to the webview it was made for, and the design has not been revisited since.
 
 What the process holds: navigation to `localhost`, `127.0.0.1` and `[::1]` only, asked for every
 frame (`may_navigate`); a non-persistent data store; `window.open` and downloads refused; a title

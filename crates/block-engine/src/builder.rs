@@ -303,6 +303,9 @@ struct InFlight {
     inline: Vec<u8>,
     /// Opened lazily once output outgrows the inline cap.
     spill: Option<(PathBuf, File)>,
+    /// The first failure to open or write the spill file. Nothing is written to it after
+    /// that, so what is kept is the beginning of the output and never one with a hole in it.
+    spill_error: Option<String>,
     written: u64,
     truncated: bool,
 }
@@ -879,6 +882,7 @@ impl BlockBuilder {
             started: Instant::now(),
             inline: Vec::with_capacity(8 * 1024),
             spill: None,
+            spill_error: None,
             written: 0,
             truncated: false,
         });
@@ -954,28 +958,28 @@ impl BlockBuilder {
 
         // Fill the inline buffer first; it is what the row stores and what a
         // collapsed Block renders from.
-        if flight.inline.len() < MAX_INLINE_OUTPUT {
-            let room = MAX_INLINE_OUTPUT - flight.inline.len();
-            let take = room.min(bytes.len());
-            flight.inline.extend_from_slice(&bytes[..take]);
-        }
+        let take = (MAX_INLINE_OUTPUT - flight.inline.len()).min(bytes.len());
+        flight.inline.extend_from_slice(&bytes[..take]);
 
         // Everything is mirrored to the spill file once one exists, so the raw
         // output stays complete and available.
         if flight.written > MAX_INLINE_OUTPUT as u64 {
-            if flight.spill.is_none() {
-                if let Some(opened) = open_spill(&self.spill_dir, &flight.block.id) {
-                    let (path, mut file) = opened;
-                    // Seed with the inline head so the file is the whole output.
-                    let _ = file.write_all(&flight.inline);
-                    flight.spill = Some((path, file));
+            if flight.spill.is_none() && flight.spill_error.is_none() {
+                // Seeded with the inline head so the file is the whole output.
+                match open_spill(&self.spill_dir, &flight.block.id, &flight.inline) {
+                    Ok(opened) => flight.spill = Some(opened),
+                    Err(err) => flight.spill_error = Some(err.to_string()),
                 }
             }
-            if let Some((_, file)) = flight.spill.as_mut() {
-                if flight.written <= self.max_spill {
-                    let _ = file.write_all(bytes);
-                } else if !flight.truncated {
+            if let (Some((_, file)), None) = (&mut flight.spill, &flight.spill_error) {
+                // What the seed did not already hold, up to the ceiling.
+                let over = flight.written.saturating_sub(self.max_spill);
+                let fits = bytes.len().saturating_sub(over as usize).max(take);
+                if let Err(err) = file.write_all(&bytes[take..fits]) {
+                    flight.spill_error = Some(err.to_string());
+                } else if over > 0 && !flight.truncated {
                     flight.truncated = true;
+                    // Not an error if it does not fit: what is above it is whole.
                     let _ = file.write_all(
                         b"\n[tervin] output exceeded the per-block capture limit and was truncated here\n",
                     );
@@ -1049,11 +1053,11 @@ impl BlockBuilder {
         }
 
         // A last line the shell blanked again before its prompt is not output (#188).
-        // shortcut: only a Block held whole inline; a spilled one keeps those bytes at the
+        // shortcut: only a Block held whole inline; a larger one keeps those bytes at the
         // end of its file. Upgrade if a spilled Block is ever shown by its tail.
         let mut inline = flight.inline;
         let mut written = flight.written;
-        if flight.spill.is_none() {
+        if flight.written <= MAX_INLINE_OUTPUT as u64 {
             let blank = blanked_tail(&inline);
             inline.truncate(inline.len() - blank);
             written -= blank as u64;
@@ -1084,6 +1088,15 @@ impl BlockBuilder {
                 human_bytes(self.alt_screen_bytes)
             ));
             self.alt_screen_bytes = 0;
+        }
+        if let Some(err) = flight.spill_error {
+            let lost = format!(
+                "The full output could not be saved ({err}). Only the beginning of it was kept."
+            );
+            block.note = Some(match block.note.take() {
+                Some(note) => format!("{note} {lost}"),
+                None => lost,
+            });
         }
 
         self.phase = Phase::AtPrompt;
@@ -1135,11 +1148,18 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
-fn open_spill(dir: &Path, block_id: &BlockId) -> Option<(PathBuf, File)> {
-    std::fs::create_dir_all(dir).ok()?;
+/// Open the file a Block's output spills to, holding the output so far.
+fn open_spill(dir: &Path, block_id: &BlockId, head: &[u8]) -> std::io::Result<(PathBuf, File)> {
+    std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("{block_id}.raw"));
-    let file = File::create(&path).ok()?;
-    Some((path, file))
+    // A name already there is not this Block's to truncate.
+    let mut file = File::create_new(&path)?;
+    if let Err(err) = file.write_all(head) {
+        // No Block will name it, so nothing would ever prune it (#430).
+        let _ = std::fs::remove_file(&path);
+        return Err(err);
+    }
+    Ok((path, file))
 }
 
 #[cfg(test)]
@@ -1656,7 +1676,14 @@ mod tests {
 
     #[test]
     fn spills_large_output_to_disk_and_keeps_it_complete() {
-        let (mut b, pane) = builder();
+        // The one test here that writes a spill, so the one that owns where it goes:
+        // removed when the test ends however it ends (#400).
+        let spill_dir = tempfile::Builder::new()
+            .prefix("tervin-blocks-")
+            .tempdir()
+            .unwrap();
+        let pane = PaneId::new();
+        let mut b = BlockBuilder::new(pane.clone(), SessionId::new(), "/tmp", spill_dir.path());
         b.consume(&chunk(
             &pane,
             format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64("yes")).as_bytes(),
@@ -1695,7 +1722,158 @@ mod tests {
         let on_disk = std::fs::metadata(&spill).unwrap().len();
         // The spill holds the whole stream, not just the overflow.
         assert_eq!(on_disk, finished.output.total_bytes);
-        std::fs::remove_file(spill).ok();
+    }
+
+    /// A builder spilling into `dir`, with a command running in it.
+    fn running_in(dir: &Path) -> (BlockBuilder, PaneId) {
+        let pane = PaneId::new();
+        let mut b = BlockBuilder::new(pane.clone(), SessionId::new(), "/tmp", dir);
+        b.consume(&chunk(
+            &pane,
+            format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64("yes")).as_bytes(),
+        ));
+        (b, pane)
+    }
+
+    fn finish(b: &mut BlockBuilder, pane: &PaneId) -> Block {
+        b.consume(&chunk(pane, b"\x1b]133;D;0\x07"))
+            .into_iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    fn says_it_lost_output(block: &Block) -> bool {
+        block
+            .note
+            .as_deref()
+            .is_some_and(|n| n.contains("could not be saved"))
+    }
+
+    /// A spill opened on a later try would lack everything in between and still be named as
+    /// the whole output (#369).
+    #[test]
+    fn a_spill_that_could_not_open_is_said_rather_than_opened_late_with_a_hole() {
+        let dir = tempfile::tempdir().unwrap();
+        let spill_dir = dir.path().join("blocks");
+        std::fs::write(&spill_dir, b"not a directory").unwrap();
+        let (mut b, pane) = running_in(&spill_dir);
+        b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT]));
+        b.consume(&chunk(&pane, &[b'B'; 4096]));
+        std::fs::remove_file(&spill_dir).unwrap();
+        b.consume(&chunk(&pane, &[b'C'; 4096]));
+        let block = finish(&mut b, &pane);
+
+        assert_eq!(
+            block.output.spill_path, None,
+            "a file with a hole was named"
+        );
+        assert_eq!(block.output.inline, vec![b'A'; MAX_INLINE_OUTPUT]);
+        assert!(!block.output.truncated);
+        assert!(says_it_lost_output(&block), "{:?}", block.note);
+    }
+
+    /// The same hole, made by a write that fails between two that work (#369).
+    #[test]
+    fn nothing_is_written_to_a_spill_after_a_write_that_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut b, pane) = running_in(dir.path());
+        b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT + 1]));
+        let swap = |b: &mut BlockBuilder, file: File| {
+            let spill = b.current.as_mut().unwrap().spill.as_mut().unwrap();
+            std::mem::replace(&mut spill.1, file)
+        };
+        let path = std::fs::read_dir(dir.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let writable = swap(&mut b, File::open(&path).unwrap());
+        b.consume(&chunk(&pane, &[b'B'; 4096]));
+        swap(&mut b, writable);
+        b.consume(&chunk(&pane, &[b'C'; 4096]));
+        let block = finish(&mut b, &pane);
+
+        let kept = std::fs::read(block.output.spill_path.as_ref().unwrap()).unwrap();
+        assert_eq!(kept, vec![b'A'; MAX_INLINE_OUTPUT + 1]);
+        assert!(says_it_lost_output(&block), "{:?}", block.note);
+    }
+
+    /// A name already on disk is not this Block's to truncate (#369).
+    #[test]
+    fn a_spill_leaves_a_file_already_at_its_name_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut b, pane) = running_in(dir.path());
+        let taken = dir
+            .path()
+            .join(format!("{}.raw", b.open_block_id().unwrap()));
+        std::fs::write(&taken, b"somebody else's").unwrap();
+        b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT + 1]));
+        let block = finish(&mut b, &pane);
+
+        assert_eq!(std::fs::read(&taken).unwrap(), b"somebody else's");
+        assert_eq!(block.output.spill_path, None);
+        assert!(says_it_lost_output(&block), "{:?}", block.note);
+    }
+
+    /// A spill whose first write fails leaves no file for nothing to prune (#430). In a
+    /// process of its own, because the file size limit that fails the write is the process's.
+    #[test]
+    fn a_spill_whose_first_write_fails_leaves_no_file_behind() {
+        const LIMITED: &str = "TERVIN_TEST_SPILL_UNDER_A_SIZE_LIMIT";
+        if let Some(dir) = std::env::var_os(LIMITED) {
+            let (mut b, pane) = running_in(Path::new(&dir));
+            b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT + 1]));
+            let block = finish(&mut b, &pane);
+            assert!(says_it_lost_output(&block), "{:?}", block.note);
+            assert_eq!(block.output.spill_path, None);
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "trap '' XFSZ; ulimit -f 1; exec \"$0\" --exact \
+                 builder::tests::a_spill_whose_first_write_fails_leaves_no_file_behind",
+            ])
+            .arg(std::env::current_exe().unwrap())
+            .env(LIMITED, dir.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(said.contains("1 passed"), "{said}");
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// A chunk crossing the inline cap is written once, and one crossing the ceiling is kept
+    /// up to it (#369).
+    #[test]
+    fn a_chunk_that_crosses_a_cap_is_kept_up_to_it_and_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut b, pane) = running_in(dir.path());
+        let ceiling = MAX_INLINE_OUTPUT + 8192;
+        b.max_spill = ceiling as u64;
+        let output: Vec<u8> = (b'a'..=b'z').cycle().take(ceiling + 100).collect();
+        b.consume(&chunk(&pane, &output[..MAX_INLINE_OUTPUT + 4096]));
+        b.consume(&chunk(&pane, &output[MAX_INLINE_OUTPUT + 4096..]));
+        b.consume(&chunk(&pane, b"past the ceiling"));
+        let block = finish(&mut b, &pane);
+
+        let kept = std::fs::read(block.output.spill_path.as_ref().unwrap()).unwrap();
+        assert!(
+            kept[..ceiling] == output[..ceiling],
+            "the file is not the output"
+        );
+        let rest = String::from_utf8_lossy(&kept[ceiling..]);
+        assert!(rest.starts_with("\n[tervin] output exceeded"), "{rest}");
+        assert!(!rest.contains("past the ceiling"));
+        assert!(block.output.truncated);
+        assert_eq!(block.note, None);
     }
 
     #[test]
