@@ -5110,12 +5110,78 @@ export interface PrDraft {
   destination: PrDestination;
 }
 
-/** A pull-request draft for a Task, composed on this machine. Nothing sends it. */
+/** A pull-request draft for a Task, composed on this machine and sent nowhere. */
 export const prCompose = (taskId: string) => invoke<PrDraft>("pr_compose", { taskId });
-export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note });
-export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note });
+
+export type PullRequestState = "open" | "closed" | "merged";
+
+/** Mirrors `Check` in `crates/tervin-app/src/pull_request.rs`, in GitHub's words. */
+export interface PullRequestCheck {
+  name: string;
+  workflow: string;
+  state: string;
+  bucket: string;
+  link: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface PullRequestThread {
+  id: string;
+  path: string;
+  line: number | null;
+  resolved: boolean;
+  outdated: boolean;
+  hunk: string;
+  comments: { author: string | null; body: string; url: string }[];
+  comments_unread: number;
+}
+
+/** Mirrors `PullRequestView`: a Task's pull request as `gh` reported it at `read_at`. */
+export interface PullRequestView {
+  read_at: string;
+  repo: string | null;
+  branch: string | null;
+  local_head: string | null;
+  pushed_head: string | null;
+  /** What the board holds, which decides which Approve this is. */
+  recorded: { number: number; url: string; state: PullRequestState } | null;
+  absent: string | null;
+  problem: string | null;
+  create: { base: string; command: string } | null;
+  pull_request: {
+    number: number;
+    url: string;
+    title: string;
+    state: PullRequestState;
+    draft: boolean;
+    head: string;
+    base: string;
+    checks: PullRequestCheck[];
+    checks_problem: string | null;
+    threads: PullRequestThread[];
+    threads_unread: number;
+    threads_problem: string | null;
+    merge: { kind: "offered"; command: string } | { kind: "absent"; reason: string };
+  } | null;
+}
+
+/** Read a Task's pull request through `gh`. */
+export const prStatus = (taskId: string) => invoke<PullRequestView>("pr_status", { taskId });
+/** Open the pull request the person read. One press, one `gh pr create`. */
+export const prCreate = (taskId: string, draft: { title: string; body: string; repo: string; base: string }) =>
+  invoke<{ url: string; problem: string | null }>("pr_create", { taskId, draft });
+/** The end of a failed check's log. */
+export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_check_log", { taskId, link });
+/** Merge the pull request at the commit shown, and finish the Task. */
+export const prMerge = (taskId: string, number: number, head: string) =>
+  invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, number, head });
+
+/** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head });
 
 // -------------------------------------------------------------- insights (spec 011)
 

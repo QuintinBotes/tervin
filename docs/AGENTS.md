@@ -1100,6 +1100,30 @@ Comments are held in the window until you leave Review, and are not saved on the
 is **Partial**: it is tested at the window's boundary and over a real ACP pipe, and nobody has
 watched it in a running window yet.
 
+## A Task's pull request
+
+In Review, a Task whose `origin` is on github.com has a Pull request group, read and written through
+the `gh` you already signed in to. Draft composes the title and body, Create opens the pull request,
+and the group then lists its checks and review threads as GitHub reports them, with the time of the
+read. It reads when you choose the Task, when the window regains focus and on Refresh pull request.
+Tervin does not push the branch; it prints the `git push` to run.
+
+Tick a failed check or an unresolved thread and press Send ticked to the agent: the Task's Thread
+gets that check's name, link and the end of its log, or that thread's comments with its hunk, and
+nothing you did not tick. What you send was written on GitHub by whoever wrote it, so it is drawn
+before it goes.
+
+While a pull request is open, Approve records the verdict on the branch's current commit and changes
+nothing else. Merge is a separate button, offered once that commit is approved and every check
+GitHub lists has passed or been skipped. It squashes on GitHub and marks the Task Done, and keeps the
+worktree and branch here. An agent, a trigger, a script and `tervin ctl` can do neither.
+
+This is **Partial**: it is tested against a stand-in for `gh`, and nobody has seen it work with the
+real one or in a running window. Unobserved, from `gh`'s own help: how it reports review-thread
+resolution, what it prints for a check that has not finished, and what Merge does on a repository
+with a merge queue, where Tervin expects to say that GitHub does not report it merged yet. A fork has
+no Create.
+
 ## Driving Tervin from outside
 
 `tervin ctl` is the scripting surface: eleven verbs over a local socket that a running

@@ -44,6 +44,7 @@ pub mod ports;
 pub mod preview;
 pub mod proofmesh;
 pub mod providers;
+pub mod pull_request;
 pub mod quick;
 pub mod route_cli;
 pub mod state;
@@ -1237,6 +1238,10 @@ pub fn run() -> anyhow::Result<()> {
             work::run_trace,
             work::run_trace_markdown,
             work::pr_compose,
+            work::pr_status,
+            work::pr_create,
+            work::pr_check_log,
+            work::pr_merge,
             // notifications
             commands::notification_settings,
             commands::notification_settings_save,
