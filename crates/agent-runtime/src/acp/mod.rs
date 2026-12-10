@@ -1250,14 +1250,14 @@ impl Conn {
 
     /// Answer a request the agent made.
     /// Returns whether the answer reached the pipe.
-    async fn respond(&self, id: u64, result: Value) -> bool {
+    async fn respond(&self, id: &Value, result: Value) -> bool {
         self.write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
             .await
             .is_ok()
     }
 
     /// Refuse a request the agent made, with a reason it can act on.
-    async fn respond_error(&self, id: u64, code: i64, message: impl Into<String>) {
+    async fn respond_error(&self, id: &Value, code: i64, message: impl Into<String>) {
         let message = message.into();
         let _ = self
             .write(&json!({
@@ -1704,8 +1704,13 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
             }
             Incoming::Request { id, method, params } => {
                 if !conn.shared.negotiated.load(Ordering::SeqCst) {
+                    if id.is_string() {
+                        // Left as it was, unanswered: a text id is the agent's to choose the
+                        // length of, and it may not read before it has answered itself (#448).
+                        continue;
+                    }
                     conn.respond_error(
-                        id,
+                        &id,
                         ERR_REFUSED,
                         "No request is answered before the protocol version is agreed.",
                     )
@@ -1736,7 +1741,8 @@ fn discarded(conn: &Arc<Conn>, start: &[u8]) {
             // Off the reader, as any other answer: the agent may not be reading yet.
             let conn = conn.clone();
             tokio::spawn(async move {
-                conn.respond_error(id, ERR_INVALID_REQUEST, said).await;
+                conn.respond_error(&id.into(), ERR_INVALID_REQUEST, said)
+                    .await;
             });
         }
         Cut::Answer { id } => {
@@ -1826,20 +1832,20 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
 }
 
 /// Answer a request the agent made of Tervin.
-async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value) {
+async fn handle_request(conn: Arc<Conn>, id: Value, method: String, params: Value) {
     match method.as_str() {
         client_method::REQUEST_PERMISSION => handle_permission(conn, id, params).await,
         // Before the gate and any filesystem call, as `handle_terminal_create` refuses.
         client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE
             if conn.shared.contained =>
         {
-            conn.respond_error(id, ERR_REFUSED, CONTAINED_FILES).await
+            conn.respond_error(&id, ERR_REFUSED, CONTAINED_FILES).await
         }
         client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE
             if names_another_session(&conn.shared, &params) =>
         {
             conn.respond_error(
-                id,
+                &id,
                 ERR_INVALID_PARAMS,
                 "That is not this session's id, so no file was read or written.",
             )
@@ -1854,7 +1860,7 @@ async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value)
         client_method::TERMINAL_RELEASE => handle_terminal_release(conn, id, params).await,
         other => {
             // Saying so beats a silent non-answer, which would hang the agent.
-            conn.respond_error(id, -32601, format!("Tervin does not implement `{other}`."))
+            conn.respond_error(&id, -32601, format!("Tervin does not implement `{other}`."))
                 .await;
         }
     }
@@ -1874,11 +1880,11 @@ fn names_another_session(shared: &Shared, params: &Value) -> bool {
 // ---------------------------------------------------------------- permissions
 
 /// The gate. This is the method that makes ACP worth adopting.
-async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     conn.shared.permission_asks.fetch_add(1, Ordering::SeqCst);
 
     let Some(request) = parse_permission_request(&params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "Unreadable permission request.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "Unreadable permission request.")
             .await;
         return;
     };
@@ -1971,7 +1977,7 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
             }
             let delivered = conn
                 .respond(
-                    id,
+                    &id,
                     json!({ "outcome": { "outcome": "selected", "optionId": option.id } }),
                 )
                 .await;
@@ -2007,7 +2013,7 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
                 );
             }
             let delivered = conn
-                .respond(id, json!({ "outcome": { "outcome": "cancelled" } }))
+                .respond(&id, json!({ "outcome": { "outcome": "cancelled" } }))
                 .await;
             (
                 delivered,
@@ -2475,9 +2481,9 @@ fn write_alone(
     std::io::Write::write_all(&mut file, content.as_bytes()).map_err(err)
 }
 
-async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`path` is required.")
             .await;
         return;
     };
@@ -2490,7 +2496,7 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     };
     let (Ok(line), Ok(limit)) = (number("line"), number("limit")) else {
         conn.respond_error(
-            id,
+            &id,
             ERR_INVALID_PARAMS,
             "`line` and `limit` are whole numbers, where they are sent.",
         )
@@ -2501,7 +2507,7 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
-            conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
+            conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                 .await;
             return;
         }
@@ -2512,7 +2518,7 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     let content = match read.unwrap_or_else(|e| Err((ERR_INTERNAL, e.to_string()))) {
         Ok(text) => text,
         Err((code, message)) => {
-            conn.respond_error(id, code, message).await;
+            conn.respond_error(&id, code, message).await;
             return;
         }
     };
@@ -2529,18 +2535,18 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     };
     conn.shared.emit(events);
 
-    conn.respond(id, json!({ "content": content })).await;
+    conn.respond(&id, json!({ "content": content })).await;
 }
 
-async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`path` is required.")
             .await;
         return;
     };
     // Never a default: written, it would empty the file (#445).
     let Some(content) = params.get("content").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`content` is required, as text.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`content` is required, as text.")
             .await;
         return;
     };
@@ -2548,7 +2554,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
     let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
-            conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
+            conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                 .await;
             return;
         }
@@ -2589,7 +2595,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
     if let Some(message) = refused {
-        conn.respond_error(id, ERR_REFUSED, message).await;
+        conn.respond_error(&id, ERR_REFUSED, message).await;
         return;
     }
 
@@ -2599,10 +2605,10 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
             // The person allowed it, so they are told it did not happen.
             conn.shared.note(Severity::Warning, message.clone());
         }
-        conn.respond_error(id, code, message).await;
+        conn.respond_error(&id, code, message).await;
         return;
     }
-    conn.respond(id, Value::Null).await;
+    conn.respond(&id, Value::Null).await;
 }
 
 /// Make a write the rules allowed, unless what it would replace has changed since they were asked.
@@ -2637,15 +2643,15 @@ async fn write_approved(
 
 // ------------------------------------------------------------------ terminals
 
-async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
     // Before the gate: no answer to it could make a host process contained.
     if conn.shared.contained {
-        conn.respond_error(id, ERR_REFUSED, CONTAINED_TERMINAL)
+        conn.respond_error(&id, ERR_REFUSED, CONTAINED_TERMINAL)
             .await;
         return;
     }
     let Some(command) = params.get("command").and_then(Value::as_str) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "`command` is required.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "`command` is required.")
             .await;
         return;
     };
@@ -2658,7 +2664,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     };
     if !no_env {
         conn.respond_error(
-            id,
+            &id,
             ERR_REFUSED,
             "Tervin does not run a command with an `env` list: Tervin Rules rate the command \
              line, and these variables are not on it. Nothing was run.",
@@ -2690,7 +2696,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         Some(raw) => match resolve_in_project(&conn.shared.project_root, raw) {
             Ok(path) => path,
             Err(refusal) => {
-                conn.respond_error(id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
+                conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                     .await;
                 return;
             }
@@ -2703,7 +2709,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     // lossy copy of itself, which can be another directory.
     let Some(cwd_text) = cwd.to_str().map(str::to_string) else {
         conn.respond_error(
-            id,
+            &id,
             ERR_REFUSED,
             "Tervin does not run a command in a directory whose name is not UTF-8: Tervin \
              Rules could not read where it runs. Nothing was run.",
@@ -2748,7 +2754,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
     if let Some(message) = refused {
-        conn.respond_error(id, ERR_REFUSED, message).await;
+        conn.respond_error(&id, ERR_REFUSED, message).await;
         return;
     }
     let events = conn
@@ -2761,7 +2767,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     let stopping = conn.shared.stopping.read().await;
     if *stopping {
         conn.respond_error(
-            id,
+            &id,
             ERR_REFUSED,
             "The session is stopping; no command was started.",
         )
@@ -2789,7 +2795,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     {
         Ok(child) => child,
         Err(e) => {
-            conn.respond_error(id, ERR_INTERNAL, format!("could not run `{display}`: {e}"))
+            conn.respond_error(&id, ERR_INTERNAL, format!("could not run `{display}`: {e}"))
                 .await;
             return;
         }
@@ -2951,7 +2957,8 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     );
     drop(stopping);
 
-    conn.respond(id, json!({ "terminalId": terminal_id })).await;
+    conn.respond(&id, json!({ "terminalId": terminal_id }))
+        .await;
 }
 
 /// One of a child's output streams.
@@ -2996,9 +3003,9 @@ fn exit_status_json(info: Option<ExitInfo>) -> Value {
     }
 }
 
-async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_output(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
@@ -3010,7 +3017,7 @@ async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
     let exit = *terminal.exit.borrow();
 
     conn.respond(
-        id,
+        &id,
         json!({
             "output": text,
             // Reported rather than hidden: an agent acting on a silently truncated
@@ -3022,9 +3029,9 @@ async fn handle_terminal_output(conn: Arc<Conn>, id: u64, params: Value) {
     .await;
 }
 
-async fn handle_terminal_wait(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_wait(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
@@ -3041,24 +3048,24 @@ async fn handle_terminal_wait(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
 
-    conn.respond(id, exit_status_json(info)).await;
+    conn.respond(&id, exit_status_json(info)).await;
 }
 
-async fn handle_terminal_kill(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_kill(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((_, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
     if let Some(kill) = terminal.kill.lock().take() {
         let _ = kill.send(None);
     }
-    conn.respond(id, Value::Null).await;
+    conn.respond(&id, Value::Null).await;
 }
 
-async fn handle_terminal_release(conn: Arc<Conn>, id: u64, params: Value) {
+async fn handle_terminal_release(conn: Arc<Conn>, id: Value, params: Value) {
     let Some((terminal_id, terminal)) = terminal_of(&conn, &params) else {
-        conn.respond_error(id, ERR_INVALID_PARAMS, "No such terminal.")
+        conn.respond_error(&id, ERR_INVALID_PARAMS, "No such terminal.")
             .await;
         return;
     };
@@ -3068,7 +3075,7 @@ async fn handle_terminal_release(conn: Arc<Conn>, id: u64, params: Value) {
         let _ = kill.send(None);
     }
     conn.shared.terminals.lock().remove(&terminal_id);
-    conn.respond(id, Value::Null).await;
+    conn.respond(&id, Value::Null).await;
 }
 
 /// MCP server state, for parity with the Bridge panel. ACP does not report

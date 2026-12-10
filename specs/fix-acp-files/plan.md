@@ -51,8 +51,8 @@ directory moved out between its open and the `mkdirat` gets one empty directory.
 
 ## Part 2: the rest (#465, #466, #448)
 
-- **#465.1.** A read of up to 4 MiB of lines from a file of any size, counted as it is read. A read
-  with no range still refuses a larger file.
+- **#465.1.** A read of up to 4 MiB of lines, from a file of up to 256 MiB, which finding them may
+  read through. A read with no range still refuses a file over 4 MiB, and one that grows past that.
 - **#465.2.** `line` or `limit` that is not a whole number is invalid parameters; `null` is none.
 - **#465.3.** A file request naming a session that is not this one is refused. One naming none is
   answered as before.
@@ -62,10 +62,11 @@ directory moved out between its open and the `mkdirat` gets one empty directory.
 - **#465.6.** When a line too long to read is an answer, the request it answers fails. Its
   top-level names are read from the part that was kept, and an answer whose id is not in that part
   fails every request waiting, because it was one of theirs.
-- **#465.7.** When it is a request with an id, the agent is told, off the reader task. `1e0` is read as
+- **#465.7.** When it is a request whose id is a number and in the part that was kept, the agent is
+  told, off the reader task. `1e0` is read as
   the whole number it is.
 - **#466.** Stopping first lets go of a reply that is backed up and closes stdin, so the agent sees its
-  end at once and is killed after the grace it always had. No handler answers while it holds the lock
-  a stop waits for.
+  end at once and is killed after the grace it always had. An answer sent under the lock a stop waits
+  for is let go of with the rest. The refusal of another protocol version stops the same way.
 - **#448.** A string id is answered as it was sent, once the version is agreed and if it is at most 256
   bytes. The two findings that took it out last time both needed an id of about 1 MiB sent before that.

@@ -81,7 +81,8 @@ pub enum Incoming {
     },
     /// A request *from* the agent, which Tervin must answer.
     Request {
-        id: u64,
+        /// A whole number, or text, and answered as it was sent (#448).
+        id: Value,
         method: String,
         params: Value,
     },
@@ -95,50 +96,46 @@ pub enum Incoming {
 /// caller records as runtime noise rather than treating as a protocol failure —
 /// some agents print diagnostics on stdout.
 pub fn classify(value: &Value) -> Option<Incoming> {
-    let method = value.get("method").and_then(Value::as_str);
-    // An id may be a number or a string; only numeric ids are minted by Tervin,
-    // and a string id from an agent is still answerable.
-    let id = value.get("id").and_then(|v| {
-        v.as_number()
-            .and_then(whole)
-            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-    });
-
-    match (method, id) {
-        // A request from the agent: has both a method and an id.
-        (Some(method), Some(id)) => Some(Incoming::Request {
-            id,
-            method: method.to_string(),
-            params: value.get("params").cloned().unwrap_or(Value::Null),
-        }),
-        // A notification: method, no id.
-        (Some(method), None) => Some(Incoming::Notification {
-            method: method.to_string(),
-            params: value.get("params").cloned().unwrap_or(Value::Null),
-        }),
-        // A response: id, no method.
-        (None, Some(id)) => {
-            if let Some(error) = value.get("error") {
-                Some(Incoming::Error {
-                    id,
-                    code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
-                    message: error
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown error")
-                        .to_string(),
-                    data: error.get("data").cloned().unwrap_or(Value::Null),
-                })
-            } else {
-                Some(Incoming::Response {
-                    id,
-                    result: value.get("result").cloned().unwrap_or(Value::Null),
-                })
-            }
-        }
-        (None, None) => None,
+    if let Some(method) = value.get("method").and_then(Value::as_str) {
+        let method = method.to_string();
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        let id = match value.get("id") {
+            Some(id @ Value::String(text)) if text.len() <= MAX_ID_BYTES => Some(id.clone()),
+            Some(Value::Number(number)) => whole(number).map(Value::from),
+            _ => None,
+        };
+        return Some(match id {
+            Some(id) => Incoming::Request { id, method, params },
+            None => Incoming::Notification { method, params },
+        });
     }
+
+    // Only numeric ids are minted by Tervin, and an agent may send one back as text.
+    let id = match value.get("id")? {
+        Value::Number(number) => whole(number)?,
+        sent => sent.as_str()?.parse().ok()?,
+    };
+    Some(match value.get("error") {
+        Some(error) => Incoming::Error {
+            id,
+            code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
+            message: error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown error")
+                .to_string(),
+            data: error.get("data").cloned().unwrap_or(Value::Null),
+        },
+        None => Incoming::Response {
+            id,
+            result: value.get("result").cloned().unwrap_or(Value::Null),
+        },
+    })
 }
+
+/// The longest text taken for a request's id. Each one waits in memory to be sent back until the
+/// agent reads it, and a name, a number or a UUID is far shorter.
+const MAX_ID_BYTES: usize = 256;
 
 /// The whole number an id is, however it is spelled: JSON has one kind of number, and `1e0` is 1
 /// (#465). Not one so large that the next one reads the same.
@@ -154,7 +151,8 @@ fn whole(id: &serde_json::Number) -> Option<u64> {
 /// What can be told of a message from the start of it, when the rest was too long to keep.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cut {
-    /// A request, which has to be answered for the agent to go on.
+    /// A request, which has to be answered for the agent to go on. Only one whose id is a number:
+    /// a text one could be most of what was kept.
     Request { id: u64 },
     /// An answer to something Tervin asked. No id when it was not in the part that was kept.
     Answer { id: Option<u64> },
@@ -602,13 +600,14 @@ impl StopReason {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_whole_number_is_an_id_however_it_is_spelled() {
         let id = |id: &str| {
             let request = format!(r#"{{"id":{id},"method":"fs/read_text_file"}}"#);
             match classify(&serde_json::from_str(&request).unwrap()) {
-                Some(Incoming::Request { id, .. }) => Some(id),
+                Some(Incoming::Request { id, .. }) => id.as_u64(),
                 _ => None,
             }
         };
@@ -649,7 +648,6 @@ mod tests {
             assert_eq!(cut(other), Cut::Other, "{other}");
         }
     }
-    use serde_json::json;
 
     #[test]
     fn classifies_a_response() {
@@ -707,12 +705,33 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_string_id_from_an_agent() {
-        // Tervin mints numeric ids, but an agent's own request may use a string.
-        let value = json!({"jsonrpc":"2.0","id":"42","method":"fs/read_text_file","params":{}});
+    fn a_request_keeps_the_id_it_came_with() {
+        // #448. `"42"` was answered as 42, and `"read-1"` not at all. A name is never this long.
+        let long = "x".repeat(MAX_ID_BYTES);
+        for id in [json!("42"), json!("read-1"), json!(42), json!(long)] {
+            let value = json!({"jsonrpc":"2.0","id":id,"method":"fs/read_text_file","params":{}});
+            match classify(&value) {
+                Some(Incoming::Request { id: kept, .. }) => assert_eq!(kept, id),
+                other => panic!("expected a request, got {other:?}"),
+            }
+        }
+        for id in [
+            json!(format!("{long}x")),
+            json!(null),
+            json!([1]),
+            json!({}),
+        ] {
+            let value = json!({"jsonrpc":"2.0","id":id,"method":"fs/read_text_file","params":{}});
+            assert!(matches!(
+                classify(&value),
+                Some(Incoming::Notification { .. })
+            ));
+        }
+        // An answer to Tervin's own request is found by its number either way.
+        let value = json!({"jsonrpc":"2.0","id":"42","result":{}});
         assert!(matches!(
             classify(&value),
-            Some(Incoming::Request { id: 42, .. })
+            Some(Incoming::Response { id: 42, .. })
         ));
     }
 

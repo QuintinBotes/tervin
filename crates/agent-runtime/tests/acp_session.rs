@@ -1435,6 +1435,28 @@ async fn an_agent_that_stops_reading_does_not_hold_up_its_own_stop() {
 }
 
 #[tokio::test]
+async fn a_request_is_answered_under_the_id_it_came_with() {
+    // #448: the agent waits for an answer under the very id it sent, and got none.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "text").unwrap();
+    let ids = [json!("read-1"), json!("42"), json!(42)];
+    let requests: Vec<_> = ids
+        .iter()
+        .map(|id| json!([id, READ, { "path": notes }]))
+        .collect();
+    let Some((replies, session)) = answers(&fixture, json!(requests), arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let answered: Vec<_> = replies.iter().map(|reply| reply["id"].clone()).collect();
+    assert_eq!(answered, ids);
+    assert!(replies
+        .iter()
+        .all(|reply| reply["result"]["content"] == json!("text")));
+}
+
+#[tokio::test]
 async fn a_file_request_for_another_session_is_refused() {
     // #465: the id was not read, and this session's project answered for another's.
     let fixture = Fixture::new();
