@@ -255,6 +255,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
       return found!;
     });
     expect(avatar.getAttribute("title")).toBe("tester");
+    expect(avatar.style.color).toBe("rgb(74, 222, 128)");
     // The letter is drawn and the name is said, so neither the shape nor a hue is the statement.
     expect(avatar.textContent).toBe("TRole: tester");
   });

@@ -124,16 +124,13 @@ describe("what a Role's row says about what holds it", () => {
     );
   });
 
-  it("draws_the_design_tile_for_a_role_that_has_one_and_the_users_accent_beside_it", async () => {
-    // The two facts R12 separated: the tile is the design's, a glyph in neutral ink, and
-    // the swatch's colour is the user's string. A section that drew one control for both
-    // would be claiming the five shapes carry the user's colour.
+  it("the_tile_is_drawn_in_the_roles_accent", async () => {
+    // One colour per Role (005 T024): the shape is the design's, the colour the Role's own.
     vi.mocked(api.roleList).mockResolvedValue([view({ glyph: "reviewer", colour: "#FF9F1C" })]);
     const rendered = await rolesSection();
     const row = await rendered.findByTestId("role-role_1");
-    expect(row.querySelector('[data-role="reviewer"]')).toBeTruthy();
-    const swatch = row.querySelector<HTMLElement>('[data-testid="role-swatch"]')!;
-    expect(swatch.style.background).toContain("rgb(255, 159, 28)");
+    expect(row.querySelector<HTMLElement>('[data-role="reviewer"]')!.style.color).toBe("rgb(255, 159, 28)");
+    expect(row.querySelector('[data-testid="role-swatch"]')).toBeNull();
   });
 });
 

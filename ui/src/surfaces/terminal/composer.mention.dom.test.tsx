@@ -218,7 +218,7 @@ describe("the list that addresses a live Thread", () => {
       { handle: "@claude-code", detail: "Executing", roles: 0 },
       { handle: "@gemini-cli", detail: "Reviewer, waiting for permission", roles: 1 },
     ]);
-    expect(view.container.querySelector('[data-role="tester"]')).toBeTruthy();
+    expect(view.container.querySelector<HTMLElement>('[data-role="tester"]')!.style.color).toBe("rgb(74, 222, 128)");
     expect(view.container.querySelector('[data-role="reviewer"]')).toBeNull();
   });
 

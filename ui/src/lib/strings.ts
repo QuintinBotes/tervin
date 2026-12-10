@@ -2066,7 +2066,7 @@ export const STRINGS = {
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":
-    "The tile is one of the design's five shapes and the accent is yours. Both are drawn beside the name, so neither is the only thing saying which Role this is.",
+    "The tile's shape is one of the design's five and its colour is the Role's accent. It is drawn beside the name, so it is never the only thing saying which Role this is.",
   "settings.roles.held":
     "Held by {live, plural, one {# Task on the board} other {# Tasks on the board}} and {archived, plural, one {# archived Task} other {# archived Tasks}}, counted when this list was read.",
   "settings.roles.unassign":

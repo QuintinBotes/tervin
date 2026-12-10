@@ -178,7 +178,7 @@ describe("the Role a row names (spec 005, US4)", () => {
     const view = render(<AgentsSurface />);
     const role = view.getByTestId("agents-role");
     expect(role.textContent).toBe("Tester");
-    expect(role.querySelector('[data-role="tester"]')).toBeTruthy();
+    expect(role.querySelector<HTMLElement>('[data-role="tester"]')!.style.color).toBe("rgb(74, 222, 128)");
   });
 
   it("a_thread_launched_plan_only_says_so_and_what_that_covers", () => {

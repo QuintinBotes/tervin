@@ -207,7 +207,7 @@ export interface ThreadCard {
    * card draws no tile and no word. `icon` alone is null for a Role written before glyphs were
    * kept: its name, and no tile rather than `custom`, which is a shape somebody picks.
    */
-  role: { icon: Role | null; name: string | null };
+  role: { icon: Role | null; colour: string; name: string | null };
   /** The colour this card's state is drawn in: its line, its bloom and its pill. */
   stateColour: string;
   /** The profile's name, or the runtime id where no profile answers for it. */
@@ -517,7 +517,7 @@ export function useThreads() {
         // The host's record of the Role a board launch used (spec 005); null draws nothing.
         // that had a `LaunchRole` in hand; every other way of starting a Thread leaves it
         // null, and null draws a neutral glyph and no word.
-        role: { icon: thread.role?.glyph ?? null, name: thread.role ? roleLabel(thread.role) : null },
+        role: { icon: thread.role?.glyph ?? null, colour: thread.role?.colour ?? "", name: thread.role ? roleLabel(thread.role) : null },
         stateColour: STATE_COLOUR[group],
         who: profile?.name ?? thread.runtimeId,
         where: cwd

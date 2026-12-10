@@ -126,7 +126,8 @@ function BoardCard({
             <span
               data-testid="board-role"
               title={card.role.name}
-              className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
+              style={{ color: card.role.colour }}
+              className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-muted text-xs font-semibold"
             >
               <span aria-hidden>{card.role.letter}</span>
               <span className="sr-only">Role: {card.role.name}</span>

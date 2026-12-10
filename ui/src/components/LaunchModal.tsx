@@ -281,7 +281,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
                 groups={[{ label: "Roles", rows: preview.roles.map((entry) => ({
                   id: entry.id, label: entry.name, note: [MODE_WORD[entry.default_mode], levelWord(entry.permission)].filter(Boolean).join(" · "),
                   // A Role written before glyphs were kept is its name alone, never `custom`.
-                  icon: entry.glyph ? <RoleIcon role={entry.glyph} size={14} /> : undefined,
+                  icon: entry.glyph ? <RoleIcon role={entry.glyph} colour={entry.colour} size={14} /> : undefined,
                 })) }]}
                 onChange={(roleId) => change({ roleId })} />
             )}

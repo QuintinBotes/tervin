@@ -279,11 +279,10 @@ export function ThreadsColumn() {
                   )}
                 >
                   <div className="flex min-w-0 items-start gap-2">
-                    {/* The avatar, in the neutral ink the theme has: the role is told apart
-                        by its glyph and by the name below. Ruling R5: drawn only where the
-                        Thread's record has a glyph, so nothing here says what an agent is
+                    {/* The avatar, in the Role's colour; the name below says which Role.
+                        Ruling R5: drawn only where the Thread's record has a glyph, so nothing here says what an agent is
                         for unless somebody said it. */}
-                    {card.role.icon !== null && <RoleTile role={card.role.icon} />}
+                    {card.role.icon !== null && <RoleTile role={card.role.icon} colour={card.role.colour} />}
                     <div className="flex min-w-0 flex-1 flex-col">
                       {card.renaming === null ? (
                         <span

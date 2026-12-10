@@ -282,7 +282,7 @@ function lastMessage(thread: ThreadView): string | null {
 export interface AgentRow {
   id: string;
   /** The glyph of the Role the Thread was launched under, or null: none, or none kept. */
-  role: Role | null;
+  role: { glyph: Role; colour: string } | null;
   /** The profile's name, or the runtime id where no profile answers for it. */
   agent: string;
   /** The Thread's own title, under the agent's name, so two rows on one runtime differ. */
@@ -608,7 +608,7 @@ export function useAgents() {
 
       return {
         id: view.id,
-        role: view.role?.glyph ?? null,
+        role: view.role?.glyph ? { glyph: view.role.glyph, colour: view.role.colour } : null,
         agent: profile?.name ?? view.runtimeId,
         title: view.title,
         titleWhy: [view.title, cwd, placement?.claim].filter(Boolean).join("\n"),

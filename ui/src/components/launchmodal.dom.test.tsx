@@ -216,7 +216,7 @@ it("each_role_row_draws_its_glyph_its_name_and_its_mode_word_and_one_with_no_gly
   mount(); await flush();
   fireEvent.click(screen.getByRole("button",{name:"Role"}));
   const coder=screen.getByRole("option",{name:"Implementer"});
-  expect(coder.querySelector('[data-role="coder"]')).toBeTruthy();
+  expect(coder.querySelector<HTMLElement>('[data-role="coder"]')!.style.color).toBe("rgb(136, 136, 136)");
   expect(coder.textContent).toContain("single agent");
   const legacy=screen.getByRole("option",{name:"Legacy"});
   expect(legacy.querySelector("[data-role]")).toBeNull();

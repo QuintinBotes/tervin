@@ -4771,7 +4771,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const role = useWorkspace.getState().threads[threadId]?.role ?? null;
       if (role === null) return null;
       // The record's own glyph, never one read off the id; none draws the word alone.
-      return { icon: role.glyph, label: roleLabel(role) };
+      return { icon: role.glyph, colour: role.colour, label: roleLabel(role) };
     }
 
     /**
