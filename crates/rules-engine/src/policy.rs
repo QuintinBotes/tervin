@@ -169,7 +169,10 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     let covers = |text: &str| {
         pattern.matches(text)
             && match pattern {
-                Pattern::Prefix { prefix } => text.trim_start().starts_with(prefix.trim_start()),
+                // White space as a shell has it: a no-break space is part of a name.
+                Pattern::Prefix { prefix } => {
+                    text.trim_ascii_start().starts_with(prefix.trim_ascii())
+                }
                 _ => true,
             }
     };
@@ -1829,6 +1832,7 @@ mod tests {
             ("rm 'a b'", "rm 'a\tb' c"),
             ("rm a\\ b", "rm a\\  b"),
             ("rm 'a b'", "rm 'a b' && rm 'a  b'"),
+            ("printf", "\u{a0}printf x"),
         ] {
             assert!(!covers_everything_that_runs(&prefix(rule), line), "{line}");
             assert!(prefix(rule).matches(line), "a rule that denies {line}");
@@ -1837,6 +1841,7 @@ mod tests {
             ("rm \"a b\"", "rm \"a b\" c"),
             ("npm run", "npm run a && npm run b"),
             ("npm run", "  npm run a"),
+            ("cat ", "cat <notes.md"),
         ] {
             assert!(covers_everything_that_runs(&prefix(rule), line), "{line}");
         }

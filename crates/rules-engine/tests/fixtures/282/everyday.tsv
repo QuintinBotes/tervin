@@ -145,3 +145,6 @@
 0	gh api graphql --paginate -f owner="$o" -f query='query($owner:String!){a}'
 0	gh pr list -R o/r
 0	gh --help
+0	/usr/bin/time --quiet grep sudo build.log
+0	cat <<EOF > notes.txt\nbuilt on $(date) by `whoami`\nEOF
+0	make CFLAGS+=-g

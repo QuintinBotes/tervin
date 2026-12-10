@@ -456,12 +456,12 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
             {parse.commands.length === 1 ? "1 command" : `${parse.commands.length} commands`}
           </span>
         )}
-        {parse && parse.commands.length > 1 && (
+        {parse && (parse.commands.length > 1 || parse.commands.some((c) => c.risk.level !== parse.line.level)) && (
           // The verdict for the line, which is not always the worst of the rows below:
           // `curl … | sh` is two low commands and one critical line, and a strip that
           // only drew rows would report the canonical installer one-liner as ordinary.
-          // Drawn only for a compound line — with one command the two are the same
-          // assessment, and repeating it would be a second chip saying nothing new.
+          // With one command the two are mostly the same assessment, and repeating it
+          // would be a second chip saying nothing new. `echo |` is one that differs (#366).
           <>
             <span className="text-xs text-muted-foreground" data-testid="inspector-line-label">
               whole line
