@@ -224,6 +224,190 @@ pub fn conflicts(
     Ok(report)
 }
 
+/// The commits the graph draws at most, and the lines blame does.
+const GRAPH_LIMIT: usize = 500;
+const BLAME_LIMIT: usize = 5_000;
+
+/// A Task this board holds that a commit's own message names. `merge_squash` writes such a
+/// message, and so can anyone: it is what the commit says, not what Tervin saw happen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CommitRecord {
+    pub task_key: String,
+    /// The Role that Task holds now.
+    pub role_name: Option<String>,
+    /// The runtime's configured id, from the trailer.
+    pub runtime_id: String,
+    /// The newest Run recorded for that Task, where there is one.
+    pub run_id: Option<String>,
+}
+
+/// Reads commits against the board, asking for each Task's newest Run once.
+struct Records<'a> {
+    tasks: Vec<Task>,
+    roles: Vec<Role>,
+    runs: &'a block_engine::Store,
+    newest: HashMap<String, Option<String>>,
+}
+
+impl Records<'_> {
+    fn of(&mut self, commit: &git_service::GraphCommit) -> Result<Option<CommitRecord>> {
+        let (Some(runtime_id), Some((key, _))) =
+            (&commit.runtime_id, commit.subject.split_once(": "))
+        else {
+            return Ok(None);
+        };
+        let Some(task) = self.tasks.iter().find(|t| t.key == key) else {
+            return Ok(None);
+        };
+        let run_id = match self.newest.get(key) {
+            Some(run) => run.clone(),
+            None => {
+                let runs = self.runs.list_runs(Some(&task.id), None, 1, None)?;
+                let run = runs.first().map(|sealed| sealed.run.id.to_string());
+                self.newest.insert(key.to_string(), run.clone());
+                run
+            }
+        };
+        Ok(Some(CommitRecord {
+            task_key: key.to_string(),
+            role_name: task
+                .role_id
+                .as_ref()
+                .and_then(|id| self.roles.iter().find(|r| &r.id == id))
+                .map(|r| r.name.clone()),
+            runtime_id: runtime_id.clone(),
+            run_id,
+        }))
+    }
+}
+
+fn records<'a>(
+    board: &Board,
+    project_root: &Path,
+    runs: &'a block_engine::Store,
+) -> Result<Records<'a>> {
+    let (tasks, roles) = board_of(board, project_root)?;
+    Ok(Records {
+        tasks,
+        roles,
+        runs,
+        newest: HashMap::new(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct GraphRow {
+    #[serde(flatten)]
+    pub commit: git_service::GraphCommit,
+    pub record: Option<CommitRecord>,
+}
+
+/// Where one checkout stands.
+#[derive(Debug, Serialize)]
+pub struct GraphTip {
+    pub sha: String,
+    pub checkout: Checkout,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GraphReport {
+    /// One lane each: the project's own checkout, then every live Task's.
+    pub tips: Vec<GraphTip>,
+    pub rows: Vec<GraphRow>,
+    /// There are older commits than the rows.
+    pub capped: bool,
+}
+
+/// The history behind the project and every live Task.
+pub fn graph(
+    git: &GitService,
+    board: &Board,
+    runs: &block_engine::Store,
+    project_root: &Path,
+    seen: &Seen,
+) -> Result<GraphReport> {
+    let found = checkouts(git, board, project_root, seen)?;
+    let Some(root) = found.first().map(|c| c.path.clone()) else {
+        return Err(CommandError::new(
+            "no_repo",
+            "The open project is not a Git repository.",
+        ));
+    };
+    let tips: Vec<GraphTip> = found
+        .into_iter()
+        .filter(|c| !c.ended)
+        // A checkout with no commit yet has no lane.
+        .filter_map(|checkout| {
+            let sha = git.resolve_commit(&checkout.path, "HEAD").ok()?;
+            Some(GraphTip { sha, checkout })
+        })
+        .collect();
+    let shas: Vec<String> = tips.iter().map(|t| t.sha.clone()).collect();
+    let mut commits = git.graph(&root, &shas, GRAPH_LIMIT + 1)?;
+    let capped = commits.len() > GRAPH_LIMIT;
+    commits.truncate(GRAPH_LIMIT);
+    let mut records = records(board, project_root, runs)?;
+    Ok(GraphReport {
+        tips,
+        rows: commits
+            .into_iter()
+            .map(|commit| {
+                Ok(GraphRow {
+                    record: records.of(&commit)?,
+                    commit,
+                })
+            })
+            .collect::<Result<_>>()?,
+        capped,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct BlameRow {
+    pub commit: git_service::GraphCommit,
+    pub record: Option<CommitRecord>,
+    /// 1-based, in the file as last committed.
+    pub start: usize,
+    pub lines: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BlameReport {
+    pub rows: Vec<BlameRow>,
+    pub binary: bool,
+    /// The file has more lines than the rows.
+    pub capped: bool,
+}
+
+/// Who last changed each line of `path`, as `checkout`'s HEAD has it.
+pub fn blame(
+    git: &GitService,
+    board: &Board,
+    runs: &block_engine::Store,
+    project_root: &Path,
+    checkout: &Checkout,
+    path: &str,
+) -> Result<BlameReport> {
+    let found = git.blame(&checkout.path, path, BLAME_LIMIT)?;
+    let mut records = records(board, project_root, runs)?;
+    Ok(BlameReport {
+        rows: found
+            .groups
+            .into_iter()
+            .map(|group| {
+                Ok(BlameRow {
+                    record: records.of(&group.commit)?,
+                    commit: group.commit,
+                    start: group.start,
+                    lines: group.lines,
+                })
+            })
+            .collect::<Result<_>>()?,
+        binary: found.binary,
+        capped: found.capped,
+    })
+}
+
 /// Which paths are changed in more than one checkout, per git rather than per recorded
 /// event, so an agent's edit through a shell command counts.
 ///

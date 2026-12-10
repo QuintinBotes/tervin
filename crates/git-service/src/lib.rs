@@ -39,11 +39,13 @@
 
 pub mod conflict;
 pub mod diff;
+pub mod history;
 pub mod identity;
 pub mod model;
 
 pub use conflict::{Choice, ConflictBlock, ConflictedFile, Conflicts, Operation, Resolution};
 pub use diff::parse_unified_diff;
+pub use history::{Blame, BlameGroup, GraphCommit};
 pub use identity::Identity;
 pub use model::{
     Branch, ChangeKind, Commit, DiffLine, DiffLineKind, DiffMode, FileDiff, FileStatus, Hunk,

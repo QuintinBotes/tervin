@@ -1199,6 +1199,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_resolve_conflict,
             commands::git_operation_continue,
             commands::git_operation_abort,
+            commands::git_checkouts,
+            commands::git_graph,
+            commands::git_blame_with_agent,
             commands::code_map_read,
             // universal search
             commands::search_all,

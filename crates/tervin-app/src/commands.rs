@@ -65,9 +65,10 @@
 //!   only way the surface says anything true while isolated worktrees are the default.
 //!   The `path` arguments beside it stay bounded by git, as below.
 //!
-//! - [`git_resolve_conflict`], [`git_operation_continue`] and [`git_operation_abort`]: their
-//!   `root` is exactly one of the checkouts [`crate::review_git`] lists, and the `path` of
-//!   the first is one git lists as unmerged in it.
+//! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`] and
+//!   [`git_blame_with_agent`]: their `root` is exactly one of the checkouts
+//!   [`crate::review_git`] lists. The `path` of the first is one git lists as unmerged
+//!   there, and of the last one HEAD holds, so neither reaches a file outside it.
 //!
 //! The second root exists because a Thread's edits are outside the project on
 //! purpose — [`place_thread`] checks each one out under
@@ -2461,6 +2462,40 @@ pub async fn git_operation_abort(
 ) -> Result<()> {
     in_checkout(&state, root, move |git, checkout| {
         Ok(git.operation_abort(&checkout.path, &token)?)
+    })
+    .await
+}
+
+/// Every checkout of this project Review's git views may name, the project's own first.
+#[tauri::command]
+pub async fn git_checkouts(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::review_git::Checkout>> {
+    let seen = crate::review_git::Seen::of(&state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    blocking(move || crate::review_git::checkouts(&git, &board, &project, &seen)).await
+}
+
+/// The commits behind the project and every live Task (spec 013 US3).
+#[tauri::command]
+pub async fn git_graph(state: State<'_, Arc<AppState>>) -> Result<crate::review_git::GraphReport> {
+    let seen = crate::review_git::Seen::of(&state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    let runs = state.store.clone();
+    blocking(move || crate::review_git::graph(&git, &board, &runs, &project, &seen)).await
+}
+
+/// Who last changed each line of `path` in one checkout, as last committed there.
+#[tauri::command]
+pub async fn git_blame_with_agent(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    path: String,
+) -> Result<crate::review_git::BlameReport> {
+    let (board, project) = (state.work.clone(), state.project_root());
+    let runs = state.store.clone();
+    in_checkout(&state, root, move |git, checkout| {
+        crate::review_git::blame(git, &board, &runs, &project, checkout, &path)
     })
     .await
 }

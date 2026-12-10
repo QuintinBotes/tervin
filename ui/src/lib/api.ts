@@ -2363,6 +2363,50 @@ export const gitOperationContinue = (root: string | null, token: string) =>
 export const gitOperationAbort = (root: string | null, token: string) =>
   invoke<void>("git_operation_abort", { root, token });
 
+/** Every checkout of this project Review's git views may name, the project's own first. */
+export const gitCheckouts = () => invoke<Checkout[]>("git_checkouts");
+
+/** Mirrors `GraphCommit` in `crates/git-service/src/history.rs`. */
+export interface GraphCommit {
+  sha: string;
+  parents: string[];
+  author: string;
+  date: string;
+  subject: string;
+  /** From a trailer in the message, which anyone can type. */
+  runtime_id: string | null;
+}
+
+/** A Task on this board that a commit's own message names. Mirrors `CommitRecord`. */
+export interface CommitRecord {
+  task_key: string;
+  /** The Role that Task holds now. */
+  role_name: string | null;
+  runtime_id: string;
+  /** The newest Run recorded for that Task. */
+  run_id: string | null;
+}
+
+export interface GraphReport {
+  tips: { sha: string; checkout: Checkout }[];
+  rows: (GraphCommit & { record: CommitRecord | null })[];
+  capped: boolean;
+}
+
+/** The commits behind the project and every live Task. */
+export const gitGraph = () => invoke<GraphReport>("git_graph");
+
+export interface BlameReport {
+  /** Consecutive lines one commit last changed; `start` counts from 1. */
+  rows: { commit: GraphCommit; record: CommitRecord | null; start: number; lines: string[] }[];
+  binary: boolean;
+  capped: boolean;
+}
+
+/** Who last changed each line of `path`, as last committed in that checkout. */
+export const gitBlame = (root: string | null, path: string) =>
+  invoke<BlameReport>("git_blame_with_agent", { root, path });
+
 // ------------------------------------------------------------------ code map
 
 /** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */

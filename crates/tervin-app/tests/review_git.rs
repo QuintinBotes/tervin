@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use block_engine::run::{Actor, Gate, Outcome, Run};
 use git_service::GitService;
 use tervin_app::review_git::{self, Seen};
 use tervin_app::work::{self, RoleDraft, TaskDraft};
@@ -309,4 +310,130 @@ fn continue_with_a_block_unresolved_is_refused_in_gits_words() {
         .token;
     let err = f.git.operation_continue(&two, &token.unwrap()).unwrap_err();
     assert!(err.to_string().contains("unmerged files"), "{err}");
+}
+
+/// A Run of `task`, as the runtime records one.
+fn run_of(store: &block_engine::Store, task: &Task, root: &Path) -> String {
+    let run = Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        actor: Actor::Agent {
+            runtime_id: "codex".into(),
+        },
+        intent: task.title.clone(),
+        cwd: root.display().to_string(),
+        repo_root: None,
+        worktree: None,
+        branch: None,
+        started_at: tervin_core::now(),
+        ended_at: tervin_core::now(),
+        exit_code: None,
+        outcome: Outcome::Ok,
+        gate: Gate::Observed,
+        thread_id: None,
+        block_id: None,
+        cost_json: None,
+        task_id: Some(task.id.clone()),
+        spec_hash: None,
+    };
+    let sealed = store.append_run(&run).unwrap();
+    sealed.run.id.to_string()
+}
+
+#[test]
+fn a_lane_per_live_task_branch_is_labelled_key_role_on_runtime() {
+    let Some(mut f) = Fixture::new() else { return };
+    let (task, tree) = f.task("Lane", Some("Builder"));
+    let (done, _) = f.task("Done", None);
+    f.board
+        .move_task(
+            &done.id,
+            TaskStatus::Cancelled,
+            &MoveActor::Person,
+            None,
+            chrono::Utc::now(),
+        )
+        .unwrap();
+    f.seen
+        .runtimes
+        .insert(task.thread_id.clone().unwrap(), "Codex".into());
+    std::fs::write(tree.join("a.txt"), "agent\n").unwrap();
+    git(&tree, &["commit", "-qam", "agent work"]);
+    let runs = block_engine::Store::open_in_memory().unwrap();
+
+    let report = review_git::graph(&f.git, &f.board, &runs, &f.root(), &f.seen).unwrap();
+    assert_eq!(
+        report.tips.len(),
+        2,
+        "the project's, and the one live Task's"
+    );
+    let lane = &report.tips[1];
+    assert_eq!(lane.sha, git(&tree, &["rev-parse", "HEAD"]));
+    assert_eq!(lane.checkout.task_key, Some(task.key));
+    assert_eq!(lane.checkout.role_name.as_deref(), Some("Builder"));
+    assert_eq!(lane.checkout.runtime_name.as_deref(), Some("Codex"));
+    let subjects: Vec<&str> = report
+        .rows
+        .iter()
+        .map(|r| r.commit.subject.as_str())
+        .collect();
+    assert_eq!(subjects, ["agent work", "base"]);
+    assert_eq!(
+        report.rows[0].record, None,
+        "a message nothing of Tervin's wrote"
+    );
+}
+
+#[test]
+fn blame_on_a_squashed_file_names_the_task_and_a_run_id() {
+    let Some(mut f) = Fixture::new() else { return };
+    let (task, tree) = f.task("Squash me", Some("Builder"));
+    std::fs::write(tree.join("a.txt"), "one\nAGENT\nthree\n").unwrap();
+    git(&tree, &["commit", "-qam", "agent work"]);
+    f.git
+        .merge_squash(
+            &f.root(),
+            task.branch.as_deref().unwrap(),
+            &git_service::SquashMessage {
+                task_key: &task.key,
+                task_title: &task.title,
+                spec_slug: None,
+                runtime_id: "codex",
+            },
+        )
+        .unwrap();
+    let runs = block_engine::Store::open_in_memory().unwrap();
+    let run = run_of(&runs, &task, &f.root());
+
+    let here = review_git::checkout(&f.git, &f.board, &f.root(), &f.seen, None).unwrap();
+    let report = review_git::blame(&f.git, &f.board, &runs, &f.root(), &here, "a.txt").unwrap();
+    assert_eq!(report.rows.len(), 3);
+    assert_eq!(report.rows[1].lines, ["AGENT"]);
+    assert_eq!(
+        report.rows[1].record,
+        Some(review_git::CommitRecord {
+            task_key: task.key,
+            role_name: Some("Builder".into()),
+            runtime_id: "codex".into(),
+            run_id: Some(run),
+        })
+    );
+}
+
+#[test]
+fn a_line_from_an_external_commit_reads_no_tervin_record_for_this_commit() {
+    let Some(mut f) = Fixture::new() else { return };
+    let (task, _) = f.task("Named, and not its doing", None);
+    let runs = block_engine::Store::open_in_memory().unwrap();
+    // A Task's key alone, and a trailer with a key no Task here has: neither is a record.
+    for message in [
+        format!("{}: by hand", task.key),
+        "NOPE-9: x\n\nCo-Authored-By: codex <codex@tervin.invalid>".to_string(),
+    ] {
+        std::fs::write(f.root().join("a.txt"), format!("{message}\n")).unwrap();
+        git(&f.root(), &["commit", "-qam", &message]);
+        let here = review_git::checkout(&f.git, &f.board, &f.root(), &f.seen, None).unwrap();
+        let report = review_git::blame(&f.git, &f.board, &runs, &f.root(), &here, "a.txt").unwrap();
+        assert!(report.rows.iter().all(|row| row.record.is_none()));
+    }
 }

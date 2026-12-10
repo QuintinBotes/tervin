@@ -144,6 +144,15 @@ export type BoardView = "tasks" | "specs";
  */
 export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 
+/** What Review is showing: the change sets, or one of the git views inside it (spec 013). */
+export type ReviewView = "changes" | "graph" | "blame";
+
+/** The checkout (null is the project's own) and file a git view was opened on. */
+export interface ReviewAt {
+  root: string | null;
+  path: string | null;
+}
+
 /** What the Graph surface is showing: this window's agents, or the project's code (spec 053). */
 export type GraphSurfaceView = "agents" | "code";
 
@@ -2103,6 +2112,11 @@ interface WorkspaceState {
   wantedSpec: string | null;
   /** What History is showing. Not persisted: a launch opens on the commands. */
   historyView: HistoryView;
+  /** The Run a commit's line asked the Runs view to open, until that view has selected it. */
+  wantedRun: string | null;
+  /** What Review is showing. Not persisted, and back to the changes whenever Review is opened. */
+  reviewView: ReviewView;
+  reviewAt: ReviewAt;
   /** What the Graph surface is showing. Not persisted: a launch opens on the agents. */
   graphView: GraphSurfaceView;
   /**
@@ -3240,6 +3254,12 @@ interface WorkspaceActions {
   specShown: () => void;
   /** Show History on one of its three views, for the routes that used to name a surface. */
   showHistory: (view: HistoryView) => void;
+  /** Show the Runs view on one Run. */
+  showRun: (runId: string) => void;
+  /** Said by the Runs view once it has selected the Run it was asked for. */
+  runShown: () => void;
+  /** Show Review on one of its views, on one checkout and file where they are named. */
+  showReview: (view: ReviewView, at?: ReviewAt) => void;
   /**
    * Show the Graph surface on one of its views: the Terminal's preview opens it on the
    * agents rather than wherever it was left.
@@ -5260,6 +5280,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   boardView: "tasks",
   wantedSpec: null,
   historyView: "commands",
+  wantedRun: null,
+  reviewView: "changes",
+  reviewAt: { root: null, path: null },
   graphView: "agents",
   codeMaps: {},
   codeMapShown: null,
@@ -5372,7 +5395,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // back to a pane still on offer three surfaces later is furniture. The two reveals
     // below go through the same helper and then write their slot, so the clear is the
     // default and keeping it is the deliberate act.
-    set((s) => ({ ...surfaceMove(s, surface), returnPlace: null })),
+    set((s) => ({
+      ...surfaceMove(s, surface),
+      returnPlace: null,
+      // Every route to Review is a route to what changed, except the one that names a view.
+      ...(surface === "review" ? { reviewView: "changes" as const } : {}),
+    })),
 
   setListColumnWidth: (width) => {
     // Clamped so a drag can never leave the list unusable or the detail pane
@@ -5437,6 +5465,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   showHistory: (historyView) => {
     get().setSurface("history");
     set({ historyView });
+  },
+
+  showRun: (wantedRun) => {
+    get().showHistory("runs");
+    set({ wantedRun });
+  },
+
+  runShown: () => set({ wantedRun: null }),
+
+  showReview: (reviewView, reviewAt = { root: null, path: null }) => {
+    get().setSurface("review");
+    set({ reviewView, reviewAt });
   },
 
   showGraph: (graphView) => {

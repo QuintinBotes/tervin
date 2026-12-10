@@ -12,12 +12,22 @@ import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
 import { ConflictsSection, OverlapSection } from "../../design/tervin/ReviewGit";
+import { useWorkspace } from "../../lib/store";
+import { BlameView, GraphView } from "./GitViews";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
 import { useOverlap } from "./useOverlap";
 import { VerdictBar } from "./VerdictBar";
 
+/** The changes, or the git view the store names: the palette and a change set open one. */
 export function ReviewSurface() {
+  const view = useWorkspace((s) => s.reviewView);
+  if (view === "graph") return <GraphView />;
+  if (view === "blame") return <BlameView />;
+  return <Changes />;
+}
+
+function Changes() {
   const review = useChanges();
   const overlap = useOverlap();
   // A settled conflict changes the files the change sets below are drawn from.

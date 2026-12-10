@@ -1307,8 +1307,15 @@ whose markers are not the default seven characters, is not resolved by block; ta
 of it is left to git. Only a press in the window reaches any of it: the control socket and the
 agents' tools have no such command.
 
-History, rebase and stashes were built in `6b69a0e3` and taken out in `81f3594c`; nothing in this
-tree rebases or applies a stash.
+**The commit graph and Blame** are `git-service/src/history.rs`. Both read objects as they are
+stored, with no replacement ref, and split a commit's fields on NUL, the one byte its message cannot
+hold. Blame reads the file as HEAD has it rather than the one on disk, which a link could stand in
+for. A commit is tied to a Task only by its own message, the subject and trailer `merge_squash`
+writes, so the window says "per the commit message"; a commit without both is "no Tervin record",
+and the Run offered is that Task's newest, because a Run records no commit.
+
+Rebase and stashes were built in `6b69a0e3` and taken out in `81f3594c`; nothing in this tree
+rebases or applies a stash.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 

@@ -12,6 +12,13 @@ export function whose(checkout: Checkout): string {
   return checkout.task_key ? `${by} on ${checkout.task_key}` : by;
 }
 
+/** "TERV-2 Builder on Codex", each part only where it is known. */
+export function laneLabel(checkout: Checkout): string {
+  if (checkout.root === null) return "Your project directory";
+  const who = [checkout.task_key ?? "An agent's copy", checkout.role_name].filter(Boolean).join(" ");
+  return checkout.runtime_name ? `${who} on ${checkout.runtime_name}` : who;
+}
+
 /** Which checkout, in words: the path of one Tervin cut is under its own data directory and
  * names nothing a person chose. */
 export function placeOf(checkout: Checkout): string {
