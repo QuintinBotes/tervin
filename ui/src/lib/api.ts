@@ -2761,8 +2761,17 @@ export interface ThreadLaunched extends ThreadStartResponse {
   role?: ThreadRole | null;
 }
 
-export const threadStart = (request: ThreadStartRequest) =>
-  invoke<ThreadStartResponse>("thread_start", { request });
+let threadStarts = 0;
+
+/** Starts this window has asked for and not been answered: their Threads are heard from first. */
+export const threadStartsUnanswered = () => threadStarts;
+
+export const threadStart = (request: ThreadStartRequest) => {
+  threadStarts += 1;
+  return invoke<ThreadStartResponse>("thread_start", { request }).finally(() => {
+    threadStarts -= 1;
+  });
+};
 
 /**
  * Continue a Thread. Returns a notice per attachment that could not be rebased.

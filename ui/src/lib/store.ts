@@ -4929,6 +4929,30 @@ function summarise(text: string, max: number): string {
 const releasing = new Set<string>();
 
 /** Per Thread, the last `thread_info` request issued and the newest one whose answer was written. */
+/** Threads heard from and not known, that the history has been asked about. */
+const lookedFor = new Set<string>();
+/** Long enough for an announcement on its way to land first. */
+const LOOK_AFTER_MS = 1000;
+
+/**
+ * Read the history again for a Thread this window hears from and was never told of: one a
+ * window before a reload asked for, whose start the host answered to that window (#356). Its
+ * row is written before its first event. Once per Thread, or one that was forgotten would be
+ * asked for at every event.
+ */
+function lookFor(threadId: string): void {
+  if (lookedFor.has(threadId)) return;
+  lookedFor.add(threadId);
+  const look = () => {
+    const { threads, loadRecentThreads } = useWorkspace.getState();
+    if (threads[threadId]) return;
+    // It may be this window's own, and that answer says more than the history does.
+    if (api.threadStartsUnanswered() > 0) setTimeout(look, LOOK_AFTER_MS);
+    else void loadRecentThreads();
+  };
+  setTimeout(look, LOOK_AFTER_MS);
+}
+
 const infoAsked = new Map<string, number>();
 const infoApplied = new Map<string, number>();
 
@@ -5827,12 +5851,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
+    // What was heard of a row before it was here, given to it as a registration gives it. What
+    // did not fit is on disk, where opening the row reads it.
+    const heard: Array<[string, api.ThreadState]> = [];
     set((s) => {
       const merged: Record<string, ThreadView> = {};
+      const held = { ...s.heldThreadEvents };
       for (const row of stored) {
         // A live Thread outranks its stored row every time: the row is what was last
         // written to disk and the view is what is happening now.
         if (s.threads[row.id]) continue;
+        const bucket = held[row.id];
+        delete held[row.id];
+        if (bucket?.state) heard.push([row.id, bucket.state]);
         merged[row.id] = {
           id: row.id,
           profileId: "",
@@ -5852,7 +5883,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // written. A terminal state is believed because both bugs only ever leave a
           // row *behind* its true state, never past it.
           state: storedDeckState(row.state),
-          events: [],
+          events: bucket?.events ?? [],
           capabilities: null,
           permissions: null,
           info: null,
@@ -5874,9 +5905,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
       return {
         threads: { ...merged, ...s.threads },
+        heldThreadEvents: held,
         threadsLoaded: "loaded" as const,
       };
     });
+    for (const [threadId, state] of heard) get().setThreadState(threadId, state);
     // A webview reload loses this map and not the host's sessions, so a row can still
     // name a session the registry holds. Asked after the rows are in, so an answer written meanwhile, a stop's `null`
     // included, is ordered against this one by `refreshThreadInfo` rather than lost.
@@ -8270,7 +8303,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (held) reportHeld(get(), held, thread.id, thread.task_title.trim() || "Thread");
   },
 
-  appendThreadEvent: (event) =>
+  appendThreadEvent: (event) => {
+    if (event.thread_id && !get().threads[event.thread_id]) lookFor(event.thread_id);
     set((s) => {
       if (!event.thread_id) return {};
       const existing = s.threads[event.thread_id];
@@ -8321,7 +8355,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           [event.thread_id]: { ...existing, events: withEvent(existing.events, event) },
         },
       };
-    }),
+    });
+  },
 
   setThreadState: (threadId, state) => {
     // Held rather than dropped, for the events' reason and one of its own. `thread://state`
@@ -8335,6 +8370,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // for and none to have a prompt queued against it. `reportHeld` calls back into here
     // once there is.
     if (!get().threads[threadId]) {
+      lookFor(threadId);
       set((s) => holdThreadState(s, threadId, state));
       return;
     }
