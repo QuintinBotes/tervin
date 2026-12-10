@@ -180,7 +180,7 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     // read the `rm -rf` its `-c` carries, and a line that runs something Tervin could
     // not read is one no rule can claim to cover.
     let expanded = crate::classify::expand_line(action);
-    if !expanded.fully_read() {
+    if !expanded.fully_read() || crate::classify::owes_a_command(action) {
         return false;
     }
     let segments = expanded.segments;

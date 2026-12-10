@@ -886,6 +886,42 @@ pub(crate) fn as_bash_reads(text: &str) -> Cow<'_, str> {
     words_of(text, true, true)
 }
 
+/// Whether the line ends where a command is still to come, as `echo |` does (#366). Bash's
+/// reading has no comment, here-document or redirection left to mistake for the operator or
+/// for what comes after it.
+pub fn owes_a_command(line: &str) -> bool {
+    let (mut owes, mut quote, mut escaped, mut before) = (false, None, false, ' ');
+    for c in as_bash_reads(line).chars() {
+        match quote {
+            // A backslash before a newline joins the two lines.
+            _ if escaped => {
+                escaped = false;
+                if c != '\n' {
+                    (owes, before) = (false, c);
+                }
+                continue;
+            }
+            Some(q) if c == q => quote = None,
+            Some(q) => escaped = c == '\\' && q == '"',
+            None => match c {
+                '\\' => {
+                    escaped = true;
+                    continue;
+                }
+                '|' => owes = true,
+                '&' => owes |= before == '&',
+                c if c.is_whitespace() => {}
+                _ => {
+                    owes = false;
+                    quote = Some(c).filter(|c| matches!(c, '\'' | '"'));
+                }
+            },
+        }
+        before = c;
+    }
+    owes
+}
+
 /// `text` as one of the three readings has it: as written, with `shell_argv`
 /// [`without_redirections`], and with `bash` too [`as_bash_reads`].
 fn words_of(text: &str, shell_argv: bool, bash: bool) -> Cow<'_, str> {
@@ -2449,7 +2485,7 @@ fn read(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> Ri
     let expanded = expand(segments.to_vec(), line, lookup);
     let mut findings: Vec<Finding> = expanded.opaque;
     let segments = expanded.segments.as_slice();
-    let mut any_unparsed = false;
+    let mut any_unparsed = line.bash && owes_a_command(line.typed);
 
     for seg in segments {
         any_unparsed |= seg.unparsed;
@@ -5052,8 +5088,9 @@ mod tests {
         eprintln!("{} lines raised: {raised:?}", raised.len());
     }
 
-    /// Ordinary lines, each with its level at `1aac12b0`, the commit before bash's reading. None
-    /// may rise: a question a person learns to wave through is worth less than none.
+    /// Ordinary lines, each with its level at `1aac12b0`, the commit before bash's reading, but
+    /// for `ls |`, which is no line yet (#366). None may rise: a question a person learns to
+    /// wave through is worth less than none.
     #[test]
     fn an_ordinary_line_is_rated_as_it_was_before_bash_s_reading() {
         for row in include_str!("../tests/fixtures/282/everyday.tsv").lines() {
@@ -5290,6 +5327,46 @@ mod tests {
         };
         assert!(!covers_everything_that_runs(&gh, "gh pr $verb 1"));
         assert!(covers_everything_that_runs(&gh, "gh pr merge 1"));
+    }
+
+    #[test]
+    fn a_line_that_ends_before_its_last_command_is_not_read_as_a_whole_one() {
+        for line in [
+            "echo |",
+            "echo ||",
+            "echo &&\n",
+            "echo |& ",
+            "echo \\>|",
+            "echo | # waiting",
+            "echo | # waiting;",
+            "echo &\\\n&",
+            "cat <<EOF |\nbody\nEOF\n",
+            "echo 'a' |\\\n",
+        ] {
+            assert!(owes_a_command(line), "{line:?}");
+            assert_eq!(assess(line).level, RiskLevel::Moderate, "{line:?}");
+        }
+        for line in [
+            "",
+            "echo",
+            "echo '|'",
+            "echo \"a |\"",
+            "echo \\|",
+            "echo ok # |",
+            "echo |\nls",
+            "echo &",
+            "ls >| out",
+            "ls 2>&1",
+            "ls &> out",
+            "cat <<EOF\na |\nEOF",
+            "echo $((1|2))",
+        ] {
+            assert!(!owes_a_command(line), "{line:?}");
+        }
+        let echo = Pattern::Program {
+            program: "echo".to_string(),
+        };
+        assert!(!covers_everything_that_runs(&echo, "echo |"));
     }
 
     #[test]
