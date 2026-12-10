@@ -5021,10 +5021,14 @@ export const specApprove = (specId: string, reviewed: string) =>
  *
  * The answer is the board's and the file is not touched. A resolution written into
  * somebody's committed markdown would be an edit nobody asked for, and Save is the
- * control that edits the file.
+ * control that edits the file. `reviewed` is {@link specApprove}'s, for the same reason.
  */
-export const specResolveQuestion = (specId: string, questionId: string, resolution: string) =>
-  invoke<SpecDetail>("spec_resolve_question", { specId, questionId, resolution });
+export const specResolveQuestion = (
+  specId: string,
+  questionId: string,
+  reviewed: string,
+  resolution: string,
+) => invoke<SpecDetail>("spec_resolve_question", { specId, questionId, reviewed, resolution });
 
 /** What is missing from a Spec, and which of it stops an approval. */
 export const specValidate = (specId: string) => invoke<SpecFinding[]>("spec_validate", { specId });

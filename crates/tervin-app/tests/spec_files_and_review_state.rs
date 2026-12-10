@@ -449,8 +449,16 @@ fn a_resolution_line_that_differs_from_the_answer_drawn_is_said() {
     let f = Fixture::new();
     let id = asking(&f, "- Q?\n");
     let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
-    work::resolve_spec_question(&f.board, f.root(), &id, &detail.questions[0].id, "SQLite")
-        .expect("the answer");
+    let hash = detail.summary.hash.as_deref().unwrap();
+    work::resolve_spec_question(
+        &f.board,
+        f.root(),
+        &id,
+        &detail.questions[0].id,
+        hash,
+        "SQLite",
+    )
+    .expect("the answer");
     let said = "Tervin reads the file's answer to “Q?” as: Memory. It holds another, and shows \
                 that one: SQLite";
 
@@ -594,6 +602,7 @@ fn resolving_a_question_records_the_answer_and_sends_the_spec_back_for_review() 
         f.root(),
         &id,
         &question,
+        before.summary.hash.as_deref().unwrap(),
         "No, section 6 keeps them apart.",
     )
     .expect("the resolution");
@@ -610,6 +619,33 @@ fn resolving_a_question_records_the_answer_and_sends_the_spec_back_for_review() 
 }
 
 #[test]
+fn an_answer_to_a_file_that_changed_since_it_was_drawn_is_refused() {
+    // #476. A window draws one `Retain logs?`. Another copies the bullet and rewords the
+    // original, and the words the answer is filed by are now the copy's.
+    let f = Fixture::new();
+    let id = asking(&f, "- Retain logs?\n");
+    let drawn = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    asking(&f, "- Retain audit logs?\n- Retain logs?\n");
+
+    let refused = work::resolve_spec_question(
+        &f.board,
+        f.root(),
+        &id,
+        &drawn.questions[0].id,
+        drawn.summary.hash.as_deref().unwrap(),
+        "Yes",
+    )
+    .expect_err("an answer to what is no longer asked");
+    assert_eq!(refused.code, "spec_changed");
+    let now = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert!(now.questions.iter().all(|q| q.resolution.is_none()));
+
+    let hash = now.summary.hash.as_deref().unwrap();
+    work::resolve_spec_question(&f.board, f.root(), &id, &now.questions[0].id, hash, "Yes")
+        .expect("an answer to what is asked now");
+}
+
+#[test]
 fn a_resolution_is_the_boards_and_never_rewrites_the_file() {
     let f = Fixture::new();
     let path = f.write("untouched.md", FULL);
@@ -623,6 +659,7 @@ fn a_resolution_is_the_boards_and_never_rewrites_the_file() {
         f.root(),
         &id,
         &detail.questions[0].id,
+        detail.summary.hash.as_deref().unwrap(),
         "Answered in the database.",
     )
     .expect("the resolution");

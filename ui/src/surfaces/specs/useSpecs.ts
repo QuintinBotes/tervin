@@ -482,7 +482,7 @@ export function useSpecs(): SpecsView {
       const mine = reading.current;
       setBusy(true);
       void api
-        .specResolveQuestion(detail.summary.id, questionId, resolution)
+        .specResolveQuestion(detail.summary.id, questionId, detail.summary.hash ?? "", resolution)
         // The draft is the reader's and a resolution did not touch it, so `null` here
         // means "clear nothing": an answer to a question is not an answer about the
         // text in the box.
