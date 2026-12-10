@@ -1505,3 +1505,6 @@ running Tervin; jsdom holds them.
 | A spec-kit feature's row and its panel, in Specs | the Spec row and its facts line, the Spec panel's question and document blocks, read only |
 | A feature's `tasks.md`, below its document in Specs: the count, where it and the Board differ, Import and Save | the Spec panel's label, note and `Button` |
 | What a card waits on | one muted line under the card's facts |
+| A card's checks: what each said, the one it stopped at, Send back and Run checks again | a bordered block of the card's muted text, `Button` |
+| Send back, from a card stopped at a check | `Dialog`, the textarea classes New task uses, `Button` |
+| Settings, Advanced, Checks | Settings' `Group`, `TextField` and `SettingsButton` |

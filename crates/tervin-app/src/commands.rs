@@ -5500,6 +5500,9 @@ pub(crate) async fn register_launched_thread(
                             Some(&task_title),
                             app_state.notification_prefs(),
                         );
+                        if state == tervin_core::ThreadState::Completed {
+                            crate::gates::thread_finished(&app_state, &app, &thread_id);
+                        }
                     })
                     .await;
                 }

@@ -136,6 +136,94 @@ describe("the four columns", () => {
   });
 });
 
+describe("a card's checks", () => {
+  const gate = (name: string, result: api.TaskGate["result"], said: string): api.TaskGate => ({
+    position: 0,
+    name,
+    command: `run ${name}`,
+    result,
+    said,
+    output: "1 failed, 3 passed",
+    at: "2026-12-10T09:00:00Z",
+  });
+  const checked = (status: api.TaskStatus, over: Partial<api.TaskCard> = {}): api.TaskCard => ({
+    ...card("a", status, { thread_id: "th_1", worktree: "/wt" }),
+    gates: [gate("lint", "pass", "exit 0"), gate("test", "fail", "exit 1")],
+    ...over,
+  });
+
+  it("say_what_was_seen_of_each_and_where_they_stopped", async () => {
+    await open([checked("in_progress")]);
+    const drawn = screen.getByTestId("board-card-checks").textContent;
+    expect(drawn).toContain("lint: exit 0");
+    expect(drawn).toContain("test: exit 1");
+    expect(drawn).toContain("Stopped at test");
+    // What it printed is not said as Tervin's own.
+    expect(drawn).not.toContain("passed");
+  });
+
+  it("claim_no_stop_while_they_run_and_draw_nothing_once_the_task_has_ended", async () => {
+    await open([
+      checked("in_review", { gates_running: true }),
+      { ...checked("done"), task: card("b", "done").task },
+    ]);
+    const drawn = screen.getAllByTestId("board-card-checks");
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]!.textContent).toContain("Checks running");
+    expect(drawn[0]!.textContent).not.toContain("Stopped");
+    expect(screen.queryByTestId("board-send-back")).toBeNull();
+    expect(screen.queryByTestId("board-run-checks")).toBeNull();
+  });
+
+  it("send_the_work_back_with_what_they_found_once_a_person_has_read_it", async () => {
+    const did: unknown[] = [];
+    vi.spyOn(api, "taskMove").mockImplementation(async (...args) => {
+      did.push(args);
+      return checked("in_review");
+    });
+    vi.spyOn(api, "taskVerdict").mockImplementation(async (...args) => {
+      did.push(args);
+      return checked("in_progress").task;
+    });
+    await open([checked("in_progress")]);
+    fireEvent.click(screen.getByTestId("board-send-back"));
+    const note = screen.getByLabelText("Note") as HTMLTextAreaElement;
+    expect(note.value).toBe(
+      'The check "test" did not pass: exit 1\n\nIt ran: run test\n\n' +
+        "The end of what it printed:\n1 failed, 3 passed",
+    );
+    expect(did).toEqual([]);
+    fireEvent.change(note, { target: { value: "Fix the test." } });
+    await act(async () => fireEvent.click(screen.getByTestId("board-send-back-confirm")));
+    expect(did).toEqual([
+      ["a", "in_review"],
+      ["a", "send_back", "Fix the test."],
+    ]);
+    expect(screen.queryByLabelText("Note")).toBeNull();
+  });
+
+  it("keep_the_note_of_a_send_back_that_was_refused", async () => {
+    vi.spyOn(api, "taskVerdict").mockRejectedValue(new Error("The Task changed."));
+    await open([checked("in_review")]);
+    fireEvent.click(screen.getByTestId("board-send-back"));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Fix the test." } });
+    await act(async () => fireEvent.click(screen.getByTestId("board-send-back-confirm")));
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Fix the test.");
+    expect(useWorkspace.getState().notices).toContain("The Task changed.");
+  });
+
+  it("run_again_on_a_press_and_a_refusal_is_said", async () => {
+    const run = vi.spyOn(api, "taskGatesRun").mockRejectedValue({
+      code: "no_checks",
+      message: "This project has no checks.",
+    });
+    await open([checked("in_review")]);
+    await act(async () => fireEvent.click(screen.getByTestId("board-run-checks")));
+    expect(run).toHaveBeenCalledWith("a");
+    expect(useWorkspace.getState().notices).toContain("This project has no checks.");
+  });
+});
+
 describe("the card", () => {
   it("says_what_it_waits_on_until_it_is_settled", async () => {
     const said = "T014 waits on T012, T013.";

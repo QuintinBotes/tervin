@@ -26,6 +26,7 @@ import { Empty } from "../../design/tervin/Empty";
 import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { NewTask } from "./NewTask";
+import { SendBack } from "./SendBack";
 import { useBoard } from "./useBoard";
 
 /**
@@ -238,6 +239,7 @@ function BoardTasks({
       )}
 
       {newTask && <NewTask onClose={closeNewTask} onFiled={board.reload} />}
+      {board.pendingSendBack && <SendBack asked={board.pendingSendBack} />}
 
       {/* Like the delete dialog, the dialog owns Tab containment and Escape here; this is
           a local surface dialog, so overlayOpen does not gain a workspace flag. */}

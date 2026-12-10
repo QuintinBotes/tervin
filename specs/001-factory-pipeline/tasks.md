@@ -77,18 +77,18 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 6: User Story 4 - The loop runs from one card (Priority: P1)
 
-- [ ] T018 [REVIEW] [US4] Failing tests in `crates/tervin-app/tests/factory_loop.rs` (after T002): `gates_run_in_order_on_the_threads_branch_after_it_ends`, `a_failing_gate_stops_the_sequence_and_the_card_reads_stopped_at_the_gate`, `a_gate_tool_not_on_path_reads_not_installed_or_unproven_and_the_loop_stops`, `a_tools_verdict_tervin_did_not_observe_running_is_reported_not_passed`, `tests_are_observed_only_from_a_test_summary_or_test_completed`, `the_argv_comes_from_project_gates_and_never_from_the_repository`. Then `crates/tervin-app/src/gates.rs` writing `task_gates`, through Rules first as Q4 settles; `project_gates_list`, `project_gates_save` and `task_gates_run` registered with `api.ts` wrappers; `tervin_core::binaries` resolving each tool. Name the module in `docs/ARCHITECTURE.md`. Commits with T023.
-  - DEFERRED: taken out after review round 1 (C1 to C5: a policy decision rather than `classify_in`, a lookup that cannot start a login shell before Rules, a claim shared across windows, an output drain that cannot change the result, and evidence words that do not call a printed summary "observed"). For a spec of its own.
-- [ ] T019 [REVIEW] [US4] Failing tests in `crates/tervin-app/tests/factory_loop.rs` (after T002): `every_gate_run_is_a_run_with_its_task_id_and_its_gate_arm`, `a_tools_run_carries_the_actor_word_tool_self_reported`, `no_row_claims_a_gate_tervin_did_not_hold`, `the_verdict_is_a_verdicts_row_and_not_a_ledger_row`. Then the Runs through new `append_run` call sites in `gates.rs` and the rewritten `ledger.rs` header as T002 settled (FR-011).
-  - DEFERRED: gate-run Runs went with T018. Built: the `ledger.rs` header rewrite (review round 2 GO on D; `735f9b1d`, with round 3's two wording findings narrowed in `075f2c59`): "Four moments, and no others", read against every `append_run` call site. No `append_run` call site was added.
-- [ ] T020 [US4] Failing test in `crates/tervin-app/tests/factory_loop.rs`: `send_back_from_a_failed_gate_composes_a_context_bundle_from_its_findings`, and, for a Task whose Thread is gone, `the_note_is_written_and_the_card_returns_to_ready_for_agent`. Then Send back from a stopped gate through spec 028's `ContextBundle`.
-  - DEFERRED: needs T018.
+- [x] T018 [REVIEW] [US4] Failing tests in `crates/tervin-app/tests/factory_loop.rs` (after T002): `gates_run_in_order_on_the_threads_branch_after_it_ends`, `a_failing_gate_stops_the_sequence_and_the_card_reads_stopped_at_the_gate`, `a_gate_tool_not_on_path_reads_not_installed_or_unproven_and_the_loop_stops`, `a_tools_verdict_tervin_did_not_observe_running_is_reported_not_passed`, `tests_are_observed_only_from_a_test_summary_or_test_completed`, `the_argv_comes_from_project_gates_and_never_from_the_repository`. Then `crates/tervin-app/src/gates.rs` writing `task_gates`, through Rules first as Q4 settles; `project_gates_list`, `project_gates_save` and `task_gates_run` registered with `api.ts` wrappers; `tervin_core::binaries` resolving each tool. Name the module in `docs/ARCHITECTURE.md`. Commits with T023.
+  - Done 2026-12-10 (`feat-factory`). `crates/tervin-app/src/gates.rs`, and `tests/factory_loop.rs` under other names: the tests are of what is drawn, so nothing is called proven, and an exit code is the observation. Nothing it printed is read as a count of tests. The line runs in `/bin/sh`, so a program that is not there reads "exit 127"; Settings says when a program was not found.
+- [x] T019 [REVIEW] [US4] Failing tests in `crates/tervin-app/tests/factory_loop.rs` (after T002): `every_gate_run_is_a_run_with_its_task_id_and_its_gate_arm`, `a_tools_run_carries_the_actor_word_tool_self_reported`, `no_row_claims_a_gate_tervin_did_not_hold`, `the_verdict_is_a_verdicts_row_and_not_a_ledger_row`. Then the Runs through new `append_run` call sites in `gates.rs` and the rewritten `ledger.rs` header as T002 settled (FR-011).
+  - Done 2026-12-10 (`feat-factory`): the fifth moment. The actor is `Trigger`, named for the check, because nothing here is a tool reporting on itself; a check Rules or a person refused is a Run that says so.
+- [x] T020 [US4] Failing test in `crates/tervin-app/tests/factory_loop.rs`: `send_back_from_a_failed_gate_composes_a_context_bundle_from_its_findings`, and, for a Task whose Thread is gone, `the_note_is_written_and_the_card_returns_to_ready_for_agent`. Then Send back from a stopped gate through spec 028's `ContextBundle`.
+  - Done 2026-12-10 (`feat-factory`) as a note a person reads and changes, sent through the Send back a verdict already has, rather than spec 028's `ContextBundle`: that bundle opens a new Thread, and Send back goes to the one whose work it was, or is kept for the next launch.
 - [ ] T021 [US4] Failing test `a_feature_reaches_a_merged_branch_without_leaving_tervin_on_a_fake_host_and_fake_gates` in `crates/tervin-app/tests/factory_loop.rs` (SC-001, SC-002): the ACP fixture peer over a real pipe, the card walking Backlog to done through `in_progress` and `in_review`, Approve squashing as `task_verdict` does today, and one Ledger row per step with its observer. When spec 013's queue lands, the same test goes through it.
-  - DEFERRED: needs T018, T019 and T020.
-- [ ] T022 [US4] [UI: after 048 phase 4] Failing tests in `ui/src/surfaces/board/board.dom.test.tsx`: `a_gate_row_draws_the_tools_result_as_the_tools_beside_what_tervin_observed`, `a_stopped_card_names_the_gate_and_offers_send_back`, `card_meta_draws_each_element_only_when_measured`. Then the gate rows on 048's card.
-  - DEFERRED: needs T018.
-- [ ] T023 [US4] [UI: after 048 phase 6] Failing test `the_gate_list_is_ordered_and_each_row_says_whether_its_tool_was_found` in `ui/src/surfaces/settings/settings.dom.test.tsx`; the per-project gate list in Settings, Advanced.
-  - DEFERRED: needs T018's `project_gates`.
+  - DEFERRED: the whole walk in one test. Its parts are in `speckit.rs` and `factory_loop.rs` under `crates/tervin-app/tests/`.
+- [x] T022 [US4] [UI: after 048 phase 4] Failing tests in `ui/src/surfaces/board/board.dom.test.tsx`: `a_gate_row_draws_the_tools_result_as_the_tools_beside_what_tervin_observed`, `a_stopped_card_names_the_gate_and_offers_send_back`, `card_meta_draws_each_element_only_when_measured`. Then the gate rows on 048's card.
+  - Done 2026-12-10 (`feat-factory`).
+- [x] T023 [US4] [UI: after 048 phase 6] Failing test `the_gate_list_is_ordered_and_each_row_says_whether_its_tool_was_found` in `ui/src/surfaces/settings/settings.dom.test.tsx`; the per-project gate list in Settings, Advanced.
+  - Done 2026-12-10 (`feat-factory`): Settings, Advanced, Checks.
 - [ ] T024 [US4] [BLOCKED: spec 002] The route sentence before the launch. 002 is unbuilt.
 - [ ] T025 [US4] [BLOCKED: spec 008] A launch into a container. 008 is unbuilt.
 - [ ] T026 [US4] [BLOCKED: spec 013 T015] Approve hands the branch to 013's merge queue, and the PR is 013 US5's.
@@ -117,7 +117,7 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 ## Phase 9: Documents
 
 - [x] T033 [P] `docs/ARCHITECTURE.md` names `speckit.rs`, `gates.rs`, `issues.rs`, the new tables and the Ledger's new moments, in the commits of T004, T014, T018 and T019.
-  - Done for what was built: ARCHITECTURE.md names `speckit.rs` (`914612ae`, `17ef1555`) and the four Ledger moments (`735f9b1d`, `075f2c59`). `gates.rs`, `issues.rs` and the new tables are not named because they were not built.
+  - Done for what was built: ARCHITECTURE.md names `speckit.rs` (`914612ae`, `17ef1555`) and the four Ledger moments (`735f9b1d`, `075f2c59`). `gates.rs`, the board tables and the fifth moment followed on 2026-12-10 (`feat-factory`). `issues.rs` is not named because it was not built.
 - [x] T034 [P] `docs/superpowers/TODO.md`: the items this spec closes, marked with the date in the commits that close them.
   - Done 2026-11-19: `docs/superpowers/TODO.md` has spec 001's line, saying what was built, what was taken out and what was not observed.
 
@@ -140,8 +140,8 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 - [ ] T040 [BLOCKED: owner] Q1: wait for spec 015 US1's GitHub transport, or pull two calls into this spec? Default: wait (T015).
 - [ ] T041 [BLOCKED: owner] Q2: a spec-kit Spec's criteria are its `SC-###` lines, or its acceptance scenarios? Default: the `SC-###` lines (T006).
 - [ ] T042 [BLOCKED: owner] Q3: the New task sheet, the Launchpad list and the queue's `stopped` state are composed, not drawn. Default: composed, listed in 048's `seen.md`.
-- [ ] T043 [BLOCKED: owner] Q4: does a gate run pass Rules before it starts? Default: yes, classified like a trigger's command; a `RequireApproval` waits for a person (T018).
-  - BLOCKED as written. Moot in this build: the gate runner is DEFERRED (T018).
+- [x] T043 Q4: does a gate run pass Rules before it starts? Default: yes, classified like a trigger's command; a `RequireApproval` waits for a person (T018).
+  - Decided 2026-12-10: yes, as the default says. Built in T018.
 
 ---
 
@@ -177,4 +177,6 @@ T008), the review gate and its three rounds (T002), and the Ledger header (from 
 Every protected task (T003, T006, T009, T010, T011, T018, T019's Runs, T028, T031) is DEFERRED
 with its review finding, and the tasks that need them with it. A next attempt starts from the
 gate's revision 3 and its round 3 table: the board table and guard (A), the listing, read and
-import (B), and the narrower root check that round 3 found holds.
+import (B), and the narrower root check that round 3 found holds. That attempt is `feat-factory`,
+2026-12-10 (`specs/feat-factory/plan.md`): T003, T006, T009 to T013, T018 to T020, T022, T023, T031
+and T032.

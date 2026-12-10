@@ -31,6 +31,7 @@ pub mod connection_profiles;
 pub mod containers;
 pub mod ctl;
 pub mod disclosure;
+pub mod gates;
 pub mod handoff_snapshots;
 pub mod hotkey;
 pub mod isolation_defaults;
@@ -1267,6 +1268,9 @@ pub fn run() -> anyhow::Result<()> {
             work::task_launch,
             work::isolation_probe,
             work::isolation_defaults_save,
+            work::project_gates_list,
+            work::project_gates_save,
+            work::task_gates_run,
             work::speckit_import,
             work::speckit_save_ticks,
             work::task_create,

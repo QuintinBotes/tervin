@@ -4995,6 +4995,31 @@ export interface SpecApproval {
  */
 export const specList = () => invoke<SpecSummary[]>("spec_list");
 
+/** One check of a Task's last run. */
+export interface TaskGate {
+  position: number;
+  name: string;
+  command: string;
+  /** `unverified` is every ending that is not an exit code: refused, stopped, not started. */
+  result: "pass" | "fail" | "unverified";
+  /** What Tervin observed, in words: "exit 1". */
+  said: string;
+  /** The end of what it printed. */
+  output: string;
+  at: string;
+}
+
+/** One of a project's checks, run on a Task's branch when its Thread finishes. */
+export interface ProjectGate {
+  name: string;
+  command: string;
+}
+
+export interface ProjectGateRow extends ProjectGate {
+  /** Why the program it starts with was not found, or null. */
+  note: string | null;
+}
+
 /** A spec-kit feature's `tasks.md` beside the Tasks imported from it. */
 export interface TasksMd {
   lines: number;
@@ -5427,6 +5452,10 @@ export interface TaskCard {
    * Tasks are not done. A launch of it is refused with the same words.
    */
   waits_on?: string | null;
+  /** What its last run of the project's checks said, to the first that did not pass. */
+  gates?: TaskGate[];
+  /** Whether Tervin is running them now. */
+  gates_running?: boolean;
 }
 
 /**
@@ -5525,6 +5554,16 @@ export interface PlanGateResult {
  * whole machine, so a listing that was not scoped would draw every project's cards.
  */
 export const taskList = (filter?: TaskQuery) => invoke<TaskCard[]>("task_list", { filter });
+
+/** The open project's checks, in the order they run. */
+export const projectGatesList = () => invoke<ProjectGateRow[]>("project_gates_list");
+
+/** Replace them. `expectedProject` is checked as `taskCreate` checks it. */
+export const projectGatesSave = (expectedProject: string, gates: ProjectGate[]) =>
+  invoke<ProjectGateRow[]>("project_gates_save", { expectedProject, gates });
+
+/** Run a Task's checks now. `board://checks` says when the card has something new. */
+export const taskGatesRun = (taskId: string) => invoke<void>("task_gates_run", { taskId });
 
 /**
  * File a Task for every line of a spec-kit feature's `tasks.md` the board holds none for.

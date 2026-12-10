@@ -782,6 +782,11 @@ export default function App() {
         (p) => store().setThreadState(p.threadId, p.state),
         threadFeedLost,
       ),
+      // A check may be waiting on a person, whichever surface is open.
+      api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
+        void store().refreshApprovals();
+        if (p.problem) store().pushNotice(p.problem);
+      }),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
       // pane as having lost its connection — never as exited, because no exit was

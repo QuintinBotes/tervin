@@ -86,6 +86,8 @@
 //! [`speckit_import`] reads one `specs/NNN-*/tasks.md` under `crate::speckit`'s rules, files a
 //! Task for each line the board holds none for, and writes no file. [`speckit_save_ticks`] ticks
 //! that file's lines for the Tasks that are done.
+//! [`project_gates_list`], [`project_gates_save`] and [`task_gates_run`] take no path: a check
+//! runs where its Task's row says the launch cut a worktree, under `crate::gates`' rules.
 //! [`task_archive`] also retires a rejected Task's registered Git checkout without
 //! forcing worktree removal or branch deletion; uncommitted work remains on disk.
 //!
@@ -304,8 +306,8 @@ use tauri::State;
 use tervin_core::{ThreadId, Timestamp, ToolKind, Verdict};
 use tervin_work::{
     Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
-    MoveActor, NewCard, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion, SpecStatus,
-    Store as Board, Task, TaskEdit, TaskFilter, TaskId, TaskStatus, VerdictCounts,
+    MoveActor, NewCard, ProjectGate, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion,
+    SpecStatus, Store as Board, Task, TaskEdit, TaskFilter, TaskId, TaskStatus, VerdictCounts,
 };
 
 /// The directory a Spec's file lives in, under the project's `.tervin/`.
@@ -588,6 +590,10 @@ pub struct TaskCard {
     /// What it waits on, as a sentence, where it was imported from a `tasks.md` whose
     /// earlier Tasks are not done. A launch of it is refused with the same sentence.
     pub waits_on: Option<String>,
+    /// What its last run of the project's checks said, to the first that did not pass.
+    pub gates: Vec<tervin_work::TaskGate>,
+    /// Whether this process is running them now.
+    pub gates_running: bool,
 }
 
 /// Which cards a listing is asking for.
@@ -1641,6 +1647,121 @@ pub async fn board_rule_save(
     let board = state.work.clone();
     let project = project_key(&state.project_root());
     blocking(move || save_board_rule(&board, &project, &draft, chrono::Utc::now())).await
+}
+
+// ============================================================ checks (spec 001)
+
+/// One of a project's checks, and whether the program it starts with was found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProjectGateRow {
+    #[serde(flatten)]
+    pub gate: ProjectGate,
+    /// Why the program was not found where Tervin looks, or `None` where it was, or where
+    /// the line does not start with a program's name.
+    pub note: Option<String>,
+}
+
+/// This project's checks, in the order they run.
+#[tauri::command]
+pub async fn project_gates_list(state: State<'_, Arc<AppState>>) -> Result<Vec<ProjectGateRow>> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || list_gates(&board, &project)).await
+}
+
+/// Replace this project's checks. `expected_project` is compared as [`task_create`] does.
+#[tauri::command]
+pub async fn project_gates_save(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    gates: Vec<ProjectGate>,
+) -> Result<Vec<ProjectGateRow>> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || save_gates(&board, &root, &expected_project, gates)).await
+}
+
+/// Run a Task's checks now. It answers once they are started; `board://checks` says when
+/// the card has something new.
+#[tauri::command]
+pub async fn task_gates_run(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<()> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let project = project_key(&state.project_root());
+        let task = task_row(&state.work, &project, &TaskId::from_external(task_id))?;
+        if list_gates(&state.work, &project)?.is_empty() {
+            return Err(CommandError::new(
+                "no_checks",
+                "This project has no checks. Settings, Advanced, Checks is where they are written.",
+            ));
+        }
+        crate::gates::start(&state, &app, task.id);
+        Ok(())
+    })
+    .await
+}
+
+pub fn list_gates(board: &Board, project: &str) -> Result<Vec<ProjectGateRow>> {
+    Ok(board
+        .project_gates(project)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .map(|gate| ProjectGateRow {
+            note: missing_program(&gate.command),
+            gate,
+        })
+        .collect())
+}
+
+/// Why the program a check starts with was not found, where its first word is one's name. A
+/// word the shell itself runs is not looked for, and neither is anything quoted or assigned.
+fn missing_program(command: &str) -> Option<String> {
+    const THE_SHELLS_OWN: [&str; 14] = [
+        "cd", "test", "echo", "export", "set", "unset", "exec", "eval", "exit", "if", "for",
+        "while", "case", "command",
+    ];
+    let program = command.split_whitespace().next()?;
+    let a_name = program
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c));
+    if !a_name || THE_SHELLS_OWN.contains(&program) {
+        return None;
+    }
+    tervin_core::binaries::locate_without_probe(program).note(program)
+}
+
+pub fn save_gates(
+    board: &Board,
+    root: &Path,
+    expected: &str,
+    gates: Vec<ProjectGate>,
+) -> Result<Vec<ProjectGateRow>> {
+    let project = expected_project(root, expected)?;
+    let gates: Vec<ProjectGate> = gates
+        .into_iter()
+        .map(|gate| ProjectGate {
+            name: gate.name.trim().to_string(),
+            command: gate.command.trim().to_string(),
+        })
+        .collect();
+    for gate in &gates {
+        // One line, because one line is what Rules reads and what the approval sheet draws.
+        let one_line = |text: &str| !text.is_empty() && !text.contains(['\n', '\r', '\0']);
+        if !one_line(&gate.name) || !one_line(&gate.command) {
+            return Err(CommandError::new(
+                "bad_check",
+                "A check needs a name and a command, each on one line. Nothing was saved.",
+            ));
+        }
+    }
+    board
+        .save_project_gates(&project, &gates)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    list_gates(board, &project)
 }
 
 // ============================================================ insights (spec 011)
@@ -3216,10 +3337,15 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
     let waits_on = board
         .waits_on(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let gates = board
+        .task_gates(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
     Ok(TaskCard {
+        gates_running: crate::gates::is_running(&task.id),
         task,
         criteria,
         waits_on,
+        gates,
     })
 }
 
@@ -3307,8 +3433,8 @@ pub fn expected_project(root: &Path, expected: &str) -> Result<String> {
     Err(CommandError::new(
         "project_moved",
         format!(
-            "This was filled in for {expected}, and the open project is now {open}. Nothing \
-             was filed."
+            "This was drawn for {expected}, and the open project is now {open}. Nothing \
+             was done."
         ),
     ))
 }
@@ -6176,11 +6302,12 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            33,
-            "the command scan found {commands:?}, which is not the six Spec commands, two spec-kit commands, the \
-             seven board Task commands, the plan gate, two launch commands, two isolation \
-             commands, three verdict commands, three Role commands, two board rule commands, \
-             three Run read commands, insights_series and pr_compose"
+            36,
+            "the command scan found {commands:?}, which is not the six Spec commands, the \
+             two spec-kit commands, the three check commands, the seven board Task \
+             commands, the plan gate, two launch commands, two isolation commands, three \
+             verdict commands, three Role commands, two board rule commands, three Run read \
+             commands, insights_series and pr_compose"
         );
 
         let missing: Vec<&String> = commands

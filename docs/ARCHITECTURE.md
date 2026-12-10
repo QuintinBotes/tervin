@@ -1712,6 +1712,15 @@ the board differ the panel says both and merges neither. The one write is a pers
 ticks a line only while it is still the line that was imported, and is refused if the file changed
 under it.
 
+**A project's checks run on a Task's work when its Thread completes**, in
+`tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the
+repository, because a clone that could name its checks could run commands here. They run in order in
+the Task's worktree to the first that does not pass, each on a line that passes Rules as a trigger's
+command does; one that needs approval waits for a person, and one that Rules or a person refuses is
+recorded as refused. A card says what Tervin saw, "exit 1", and keeps what the check printed as the
+check's own words. A Task in a container is not checked, because a check would run its code outside
+it. A new launch or a Send back clears the results, so none is drawn beside work it is not about.
+
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
 do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`
 commands and `plan_gate_approve`, rather than in `commands.rs`,
@@ -2056,11 +2065,11 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are four
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are five
 moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
 Run yet, #303), a gate refusing, an MCP Ledger tool
-answering (as `external tool "mcp"`, whoever the client was), and a Board launch's completed attempt,
-as described above.
+answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
+as described above, and a project's check ending or being refused.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.

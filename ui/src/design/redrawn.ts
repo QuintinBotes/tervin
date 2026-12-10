@@ -24,6 +24,7 @@ export const REDRAWN_FILES: readonly string[] = [
   "surfaces/usage/UsageSurface.tsx",
   "surfaces/board/BoardSurface.tsx",
   "surfaces/board/NewTask.tsx",
+  "surfaces/board/SendBack.tsx",
   "surfaces/agents/AgentsSurface.tsx",
   "main.tsx",
   "surfaces/terminal/ThreadsColumn.tsx",

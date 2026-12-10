@@ -102,6 +102,16 @@ export interface BoardCardView {
    * use": no socket is probed.
    */
   shared: string[];
+  /** The project's checks on its work, or null where none has run on what it holds now. */
+  checks: {
+    /** One sentence for each that ran, in order: "test: exit 1". */
+    lines: string[];
+    running: boolean;
+    /** The one that stopped the rest, by name, once nothing is running. */
+    stoppedAt: string | null;
+    sendBack: (() => void) | null;
+    runAgain: (() => void) | null;
+  } | null;
   agent: BoardAgent;
   /**
    * The Role the Task holds now, by the name this project's list gives it, or null: none, or
@@ -190,6 +200,15 @@ export interface BoardView {
   reload: () => void;
   /** The delete waiting on a confirmation, or null where none is. */
   pendingDelete: PendingDelete | null;
+  /** The Send back waiting on a note, or null where none is. */
+  pendingSendBack: {
+    key: string;
+    /** What the check found, for a person to read and change before it is sent. */
+    note: string;
+    /** Ends with the dialog closed, or with it open and a notice saying why. */
+    send: (note: string) => Promise<void>;
+    cancel: () => void;
+  } | null;
   pendingLaunch: { id: string; source: "menu" | "card" | "drag" } | null;
   launchCard: (id: string, source: "menu" | "card" | "drag") => void;
   cancelLaunch: () => void;
@@ -231,6 +250,17 @@ function refuseColumn(column: Column, source?: TaskStatus): string | null {
   return source === "in_review" && column.id !== "review"
     ? "A verdict is pending. Answer it in the Review verdict bar before moving this card."
     : null;
+}
+
+/** What a check that did not pass tells the agent whose work it was. */
+export function findings(gate: api.TaskGate): string {
+  return [
+    `The check "${gate.name}" did not pass: ${gate.said}`,
+    `It ran: ${gate.command}`,
+    gate.output && `The end of what it printed:\n${gate.output}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** A Rust column under the title the board draws it with. */
@@ -385,6 +415,7 @@ export function useBoard(): BoardView {
   const [problem, setProblem] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [launching, setLaunching] = useState<BoardView["pendingLaunch"]>(null);
+  const [sendingBack, setSendingBack] = useState<string | null>(null);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
   /** [`sharedOn`]'s answer for the cards on screen, by Task id. */
   const [shared, setShared] = useState<Record<string, string[]>>({});
@@ -431,6 +462,7 @@ export function useBoard(): BoardView {
     // and confirming it would send a delete for a Task the host no longer scopes to.
     setDeletingId(null);
     setLaunching(null);
+    setSendingBack(null);
     setFocus(null);
     setRoleNames(null);
   }
@@ -493,6 +525,12 @@ export function useBoard(): BoardView {
     void read();
   }, [read, project, switches]);
 
+
+  // The one change nobody on this board makes: a check ended, or wants a person.
+  useEffect(() => {
+    const listening = api.on("board://checks", () => void read());
+    return () => void listening.then((stop) => stop());
+  }, [read]);
 
   /**
    * Whether the project is still the one this closure was built for.
@@ -636,6 +674,9 @@ export function useBoard(): BoardView {
     const task = entry.task;
     return [
       { label: task.status === "in_review" ? "Open verdict bar" : "Start agent run", onSelect: () => launchCard(task.id, "menu") },
+      ...(task.status === "in_progress" && task.thread_id !== null && task.worktree !== null
+        ? [{ label: "Run checks", onSelect: () => void runChecks(task.id) }]
+        : []),
       {
         label: "Duplicate",
         onSelect: () => {
@@ -711,6 +752,61 @@ export function useBoard(): BoardView {
     await read();
   };
 
+  const runChecks = async (id: string): Promise<void> => {
+    if (!stillThisProject()) return;
+    try {
+      await api.taskGatesRun(id);
+    } catch (e: unknown) {
+      pushNotice(describeError(e));
+    }
+  };
+
+  /**
+   * Send a Task back with a note, through Review as any Send back goes: the verdict is what
+   * reaches the agent, or keeps the note for the next one, and what records it.
+   */
+  const sendBack = async (entry: api.TaskCard, note: string): Promise<void> => {
+    if (!stillThisProject()) return;
+    const { id, key, status } = entry.task;
+    try {
+      if (status === "in_progress") await api.taskMove(id, "in_review");
+      await api.taskVerdict(id, "send_back", note);
+      setSendingBack(null);
+      pushNotice(`${key} is sent back.`);
+    } catch (e: unknown) {
+      pushNotice(describeError(e));
+    }
+    if (sameProject()) await read();
+  };
+
+  /** The check that stopped a card, where its work is still the work that was checked. */
+  const stopped = (entry: api.TaskCard): api.TaskGate | null => {
+    const last = entry.gates?.at(-1);
+    const held = entry.task.status === "in_progress" || entry.task.status === "in_review";
+    return held && last && last.result !== "pass" && !entry.gates_running ? last : null;
+  };
+
+  const checksOf = (entry: api.TaskCard): BoardCardView["checks"] => {
+    const { id, status } = entry.task;
+    const gates = entry.gates ?? [];
+    const running = entry.gates_running ?? false;
+    if ((status !== "in_progress" && status !== "in_review") || (gates.length === 0 && !running)) {
+      return null;
+    }
+    const at = stopped(entry);
+    return {
+      lines: gates.map((gate) => `${gate.name}: ${gate.said}`),
+      running,
+      stoppedAt: at?.name ?? null,
+      sendBack: at
+        ? () => {
+            if (stillThisProject()) setSendingBack(id);
+          }
+        : null,
+      runAgain: running ? null : () => void runChecks(id),
+    };
+  };
+
   const view = (entry: api.TaskCard, column: DrawnColumnId): BoardCardView => {
     const task = entry.task;
     const thread = task.thread_id === null ? undefined : threads[task.thread_id];
@@ -737,6 +833,7 @@ export function useBoard(): BoardView {
       waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
       port: task.port === null ? null : `Port ${task.port}`,
       shared: shared[task.id] ?? [],
+      checks: checksOf(entry),
       agent:
         task.thread_id === null
           ? { kind: "none" }
@@ -812,8 +909,17 @@ export function useBoard(): BoardView {
     ? null
     : cards.find((entry) => entry.task.id === deletingId) ?? null;
 
+  const returning = cards.find((entry) => entry.task.id === sendingBack) ?? null;
+  const found = returning && stopped(returning);
+
   return {
     refuseColumn,
+    pendingSendBack: returning && found && {
+      key: returning.task.key,
+      note: findings(found),
+      cancel: () => setSendingBack(null),
+      send: (note) => sendBack(returning, note),
+    },
     dropCard: (id, column) => { void dropCard(id, column); },
     refuseCard: (target) => {
       const reason = target.reason ?? "no reason was recorded";

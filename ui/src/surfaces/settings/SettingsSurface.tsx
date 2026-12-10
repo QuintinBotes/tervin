@@ -40,6 +40,7 @@ import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
 import { AppearanceSection } from "./appearance";
 import { BoardRulesSection } from "./boardrules";
+import { ChecksSection } from "./checks";
 import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
@@ -66,7 +67,7 @@ function showAppearance(): void {
 
 /** What a group draws once it is open. */
 function GroupBody({ id }: { id: string }) {
-  // Both read the project's rows once and save to whichever project the window is in when
+  // Each reads the project's rows once and save to whichever project the window is in when
   // Save is pressed, so a form opened in one project would land in the next (#402).
   const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
   switch (id) {
@@ -74,6 +75,8 @@ function GroupBody({ id }: { id: string }) {
       return <RolesSection key={projectRoot} />;
     case "boardRules":
       return <BoardRulesSection key={projectRoot} />;
+    case "checks":
+      return <ChecksSection key={projectRoot} />;
     case "terminals":
       return <TerminalProfilesSection />;
     case "triggers":
