@@ -1141,7 +1141,11 @@ impl ContextBundle {
                 held.push(what);
             }
         }
-        if let Some(name) = where_.lines().next().and_then(hash_line_producer) {
+        // The line as written, not out of the trimmed `where_`: an indented copy of the
+        // writer's line is an example, and trimming would make it the writer's (#239).
+        let first = section_lines(text, H_WHERE)
+            .and_then(|lines| lines.into_iter().find(|line| !line.trim().is_empty()));
+        if let Some(name) = first.and_then(hash_line_producer) {
             producer.get_or_insert(name);
             held.push("its hash and whether it matched");
         }
@@ -5634,6 +5638,13 @@ mod tests {
                 "You are picking up work in progress.\n\n## Where it got to\n\nHanded over by \
                  Stint (example only\u{2028}not a packet, hash sha256:{}): packet hash \
                  verified.\nWorked on by Codex. It finished.\n",
+                "0".repeat(64)
+            ),
+            // Round 3's: the writer's whole line, indented as an example would be.
+            format!(
+                "You are picking up work in progress.\n\n## Where it got to\n\n    Handed over \
+                 by Stint (stint.handoff/1, task T-0001, hash sha256:{}): packet hash \
+                 verified.\n\nWorked on by Codex. It finished.\n",
                 "0".repeat(64)
             ),
         ] {
