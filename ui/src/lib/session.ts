@@ -190,6 +190,10 @@ export interface SavedPane {
 export interface HeldCommand {
   program: string;
   args: string[];
+  /** Held only because the host could not say whether it starts an agent, so asked again (#489). */
+  unchecked?: true;
+  /** Where it was to run, which the shell that took its place may have left. With `unchecked`. */
+  cwd?: string;
 }
 
 /** Whether a program is `ssh`, the one Tervin opens another machine with. */
@@ -362,7 +366,10 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
         const held = pane.program
           ? { program: pane.program, args: pane.args ?? [] }
           : pane.heldCommand;
-        if (held) saved.heldCommand = held;
+        if (held) {
+          // An agent was seen here, so this is not asked about again (T040).
+          saved.heldCommand = agentSeen ? { program: held.program, args: held.args } : held;
+        }
       }
       if (pane.env?.length) saved.env = pane.env;
       if (pane.profileId) saved.profileId = pane.profileId;
@@ -406,6 +413,10 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
       if (!entry || typeof entry !== "object") continue;
       const p = entry as Record<string, unknown>;
       if (typeof p.id !== "string" || !p.id) continue;
+      // A program that lost part of its command on disk is another command, so it is not run.
+      const damaged =
+        p.args !== undefined &&
+        !(Array.isArray(p.args) && p.args.every((a) => typeof a === "string"));
       panes.push({
         id: p.id,
         title: typeof p.title === "string" && p.title ? p.title : "Shell",
@@ -414,8 +425,8 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         // meaning here and losing it costs a label rather than a pane.
         ...(typeof p.name === "string" && p.name.trim() ? { name: p.name } : {}),
         cwd: typeof p.cwd === "string" ? p.cwd : "",
-        ...(typeof p.program === "string" && p.program ? { program: p.program } : {}),
-        ...(Array.isArray(p.args) ? { args: p.args.filter((a) => typeof a === "string") } : {}),
+        ...(typeof p.program === "string" && p.program && !damaged ? { program: p.program } : {}),
+        ...(Array.isArray(p.args) && !damaged ? { args: p.args } : {}),
         // Pair by pair, not cast. This file is read from disk on every launch and the
         // pairs go straight onto a child process's environment, so a half-formed entry
         // must be dropped here rather than reaching `pty_spawn` as `undefined`.
@@ -442,7 +453,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         // meaning here and dropping it costs a replay rather than a session.
         ...(typeof p.backendId === "string" && p.backendId ? { backendId: p.backendId } : {}),
         ...agentSessionFrom(p.agentSession),
-        ...heldCommandFrom(p.heldCommand),
+        ...heldCommandFrom(damaged ? p : p.heldCommand),
       });
     }
   }
@@ -494,10 +505,13 @@ function agentSessionFrom(raw: unknown): { agentSession?: AgentSession } {
 /** `heldCommand` as read from disk: kept only where it names a program. */
 function heldCommandFrom(raw: unknown): { heldCommand?: HeldCommand } {
   if (!raw || typeof raw !== "object") return {};
-  const { program, args } = raw as Record<string, unknown>;
+  const { program, args, unchecked, cwd } = raw as Record<string, unknown>;
   if (typeof program !== "string" || !program) return {};
   const words = Array.isArray(args) ? args.filter((a): a is string => typeof a === "string") : [];
-  return { heldCommand: { program, args: words } };
+  // Never run on its own from a command that lost part of itself.
+  const whole = Array.isArray(args) && words.length === args.length;
+  const asks = unchecked === true && whole && typeof cwd === "string" && cwd !== "";
+  return { heldCommand: { program, args: words, ...(asks ? { unchecked, cwd } : {}) } };
 }
 
 /** A pane to create while restoring, carrying the saved id it stands in for. */
@@ -508,6 +522,8 @@ export interface RestoredPane extends SavedPane {
   restoreKey: string;
   /** Whether `heldCommand` can start an agent, and so is offered in place of being run. */
   offerHeld?: boolean;
+  /** Whether `heldCommand` is run after all, where no supervisor hands the pane back (#489). */
+  runHeld?: boolean;
 }
 
 export interface RestoredTab {
@@ -618,8 +634,9 @@ export function heldCommandLine({ program, args }: HeldCommand): string | null {
 /**
  * Turn a snapshot into the tabs and panes to create.
  *
- * `mayStart` says which saved programs can start an agent: those come back as a shell with the
- * program in `heldCommand`. A layout passes nothing, because it opens on a press.
+ * `mayStart` says which saved programs can start an agent, or null where it could not be asked:
+ * those come back as a shell with the program in `heldCommand`. A layout passes nothing, because
+ * it opens on a press.
  *
  * `freshId` supplies a new pane id per saved pane, because the old ones belong to
  * processes that no longer exist. Tabs whose panes have all been dropped are left out
@@ -628,7 +645,7 @@ export function heldCommandLine({ program, args }: HeldCommand): string | null {
 export function planRestore(
   snapshot: SessionSnapshot,
   freshId: (savedPane: SavedPane) => string,
-  mayStart: (command: HeldCommand) => boolean = () => false,
+  mayStart: (command: HeldCommand) => boolean | null = () => false,
 ): RestorePlan {
   const bySavedId = new Map(snapshot.panes.map((p) => [p.id, p]));
   const created = new Map<string, RestoredPane>();
@@ -649,16 +666,28 @@ export function planRestore(
       // a pane an agent was seen in comes back as a plain shell (spec 055, T040). Live handback
       // is untouched, since `backendId` is kept.
       // So does one whose program can start an agent, seen or not (#434).
-      const { program, args, ...plain } = saved;
-      const command = program ? { program, args: args ?? [] } : saved.heldCommand;
-      const offerHeld = command !== undefined && mayStart(command);
-      const held = saved.agentSession || (program && offerHeld);
-      const base = held ? { ...plain, ...(command ? { heldCommand: command } : {}) } : saved;
+      const { program, args, heldCommand, ...plain } = saved;
+      const command = program
+        ? { program, args: args ?? [] }
+        : heldCommand && { program: heldCommand.program, args: heldCommand.args };
+      const may = command ? mayStart(command) : false;
+      const offerHeld = command !== undefined && may !== false;
+      // Held for want of an answer alone, so a later restore asks again (#489).
+      const cwd = program ? may === null && saved.cwd : heldCommand?.unchecked && heldCommand.cwd;
+      const unchecked = !saved.agentSession && may !== true && cwd ? { unchecked: true as const, cwd } : {};
+      const runs = program && !offerHeld && !saved.agentSession;
+      const base =
+        command && !runs
+          ? { ...plain, heldCommand: { ...command, ...unchecked } }
+          : saved.agentSession
+            ? plain
+            : saved;
       const pane: RestoredPane = {
         ...base,
         newId: freshId(base),
         restoreKey: savedId,
         ...(offerHeld ? { offerHeld } : {}),
+        ...("unchecked" in unchecked && may === false ? { runHeld: true } : {}),
       };
       created.set(savedId, pane);
       idsInTab.push(pane.newId);

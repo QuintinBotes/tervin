@@ -681,6 +681,72 @@ describe("startsAgent of an agent the person calls ssh", () => {
   });
 });
 
+/** #489: a hold for want of an answer is asked about again, and no other hold is. */
+describe("a command held because the host could not be asked", () => {
+  const ssh = { program: "ssh", args: ["box"] };
+  const one = (pane: Record<string, unknown>) =>
+    parseSnapshot(
+      JSON.stringify({
+        version: SESSION_VERSION,
+        tabs: [{ title: "t", tree: serialise(leaf("p")), activePaneId: "p" }],
+        panes: [{ id: "p", title: "p", cwd: "/", ...pane }],
+      }),
+    )!;
+  const restored = (pane: Record<string, unknown>, may: boolean | null) =>
+    planRestore(one(pane), fresh, () => may).panes[0]!;
+
+  it("is marked, kept out of the way of a start, and run where the answer comes", () => {
+    const held = restored(ssh, null);
+    expect(held).not.toHaveProperty("program");
+    expect(held.heldCommand).toEqual({ ...ssh, unchecked: true, cwd: "/" });
+    expect(held.runHeld).toBeUndefined();
+
+    // Kept as a question for the supervisor first: never as the pane's program.
+    // The shell that took its place has moved, and it does not run there.
+    const again = restored({ cwd: "/elsewhere", heldCommand: held.heldCommand }, false);
+    expect(again.heldCommand!.cwd).toBe("/");
+    expect(again).not.toHaveProperty("program");
+    expect(again.runHeld).toBe(true);
+    expect(again.offerHeld).toBeUndefined();
+  });
+
+  it.each([
+    ["no answer again", { ...ssh, unchecked: true, cwd: "/" }, null],
+    ["an agent", { ...ssh, unchecked: true, cwd: "/" }, true],
+    ["no agent, where nothing says where it ran", { ...ssh, unchecked: true }, false],
+    ["no agent, where it was held for another reason", ssh, false],
+    ["no agent, where it lost an argument on disk", { program: "make", args: "test", unchecked: true, cwd: "/" }, false],
+    ["no agent, where it lost one of its arguments", { program: "make", args: ["x", 1], unchecked: true, cwd: "/" }, false],
+    ["no agent, where the mark is not the one written", { ...ssh, unchecked: "yes", cwd: "/" }, false],
+  ] as const)("stays held at %s", (_what, heldCommand, may) => {
+    expect(restored({ heldCommand }, may).runHeld).toBeUndefined();
+  });
+
+  it("is not asked about again once the answer was that it starts an agent", () => {
+    const agent = restored({ heldCommand: { ...ssh, unchecked: true, cwd: "/" } }, true);
+    expect(agent.heldCommand).toEqual(ssh);
+  });
+
+  it("is not a program that lost part of its command on disk", () => {
+    const held = restored({ program: "make", args: "test" }, null);
+    expect(held).not.toHaveProperty("program");
+    expect(held.heldCommand).toEqual({ program: "make", args: [] });
+  });
+
+  it("is never run where an agent was seen in the pane, at this restore or the next", () => {
+    const agentSession = { runtimeId: "codex", sessionId: "s9" };
+    const held = restored({ heldCommand: { ...ssh, unchecked: true, cwd: "/" }, agentSession }, false);
+    expect(held.runHeld).toBeUndefined();
+    expect(held.heldCommand).toEqual(ssh);
+
+    const state = twoTabs();
+    state.panes.p2 = pane("p2", { threadId: "thr_1", heldCommand: { ...ssh, unchecked: true } });
+    state.threads = {};
+    const saved = buildSnapshot(state, WHEN).panes.find((p) => p.id === "p2")!;
+    expect(saved.heldCommand).toEqual(ssh);
+  });
+});
+
 describe("heldCommandLine", () => {
   it("is_a_command_and_not_a_string_where_the_program_needs_quoting", () => {
     // PowerShell prints a quoted word in command position rather than running it.

@@ -439,6 +439,8 @@ export interface Pane {
    */
   heldCommand?: HeldCommand;
   offerHeld?: boolean;
+  /** Set only while restoring: `heldCommand` runs after all, where nothing hands the pane back (#489). */
+  runHeld?: boolean;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -3576,6 +3578,8 @@ interface WorkspaceActions {
   markPaneRunning: (paneId: string) => void;
   /** A shell on this machine started in a pane saved as remote (#409): it is remote no longer. */
   markPaneLocal: (paneId: string) => void;
+  /** Let a command an earlier restore held, for want of an answer, be what this pane runs (#489). */
+  releaseHeld: (paneId: string) => Promise<void>;
   /**
    * Record which session the supervisor is running in this pane, or that none is.
    *
@@ -4841,7 +4845,8 @@ export async function heldIfAgent(pane: Pane): Promise<Pane> {
   if (!program) return pane;
   const may = (await askWhichMayStart())({ program, args });
   if (may === false) return pane;
-  return { ...plain, heldCommand: { program, args }, offerHeld: true };
+  const unchecked = may === null ? { unchecked: true as const, cwd: pane.cwd } : {};
+  return { ...plain, heldCommand: { program, args, ...unchecked }, offerHeld: true };
 }
 
 /**
@@ -5903,7 +5908,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         created.push(pane);
         return pane.id;
       },
-      mayStart && ((command) => mayStart(command) !== false),
+      mayStart,
     );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
     if (plan.tabs.length === 0) return false;
@@ -5927,6 +5932,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ...(planned.agentSession ? { restoredAgent: planned.agentSession } : {}),
         ...(planned.heldCommand ? { heldCommand: planned.heldCommand } : {}),
         ...(planned.offerHeld ? { offerHeld: true } : {}),
+        ...(planned.runHeld ? { runHeld: true } : {}),
       };
     }
 
@@ -6719,6 +6725,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return { panes: { ...s.panes, [paneId]: rest } };
     }),
 
+  releaseHeld: async (paneId) => {
+    const held = get().panes[paneId]?.heldCommand;
+    if (!held || !get().panes[paneId]?.runHeld) return;
+    // Asked again now: a tab can be first looked at long after the restore that asked.
+    const may = (await askWhichMayStart())(held);
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane?.runHeld) return {};
+      const { runHeld: _now, heldCommand: _held, ...rest } = pane;
+      const { program, args, cwd } = held;
+      const back =
+        may === false
+          ? { program, args, ...(cwd ? { cwd } : {}), ...(runsSsh(program) ? { remote: true } : {}) }
+          : { heldCommand: may === null ? held : { program, args }, offerHeld: true };
+      return { panes: { ...s.panes, [paneId]: { ...rest, ...back } } };
+    });
+  },
+
   setPaneBackend: (paneId, backendId) =>
     set((s) => {
       const pane = s.panes[paneId];
@@ -7428,7 +7452,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // `pane://cwd` listener drops a payload carrying a host for the same reason. This is
     // the case that reason cannot cover: the pane is known to be remote before any
     // payload arrives.
-    if (pane.remote) return;
+    // Nor one that may yet be released as one (#489).
+    if (pane.remote || pane.runHeld) return;
     const cwd = pane.cwd;
     // Asked already, and the host's walk is deterministic: a prompt redraw, a refocus,
     // and a `cd` that came back to where it started are the same question again.
@@ -7928,8 +7953,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   clearPendingCommand: (paneId) =>
     set((s) => {
       const pane = s.panes[paneId];
-      if (!pane?.pendingCommand && !pane?.restoredAgent && !pane?.offerHeld) return {};
-      const { pendingCommand: _typed, restoredAgent: _said, offerHeld: _offered, ...rest } = pane;
+      if (!pane?.pendingCommand && !pane?.restoredAgent && !pane?.offerHeld && !pane?.runHeld) {
+        return {};
+      }
+      const {
+        pendingCommand: _typed,
+        restoredAgent: _said,
+        offerHeld: _offered,
+        runHeld: _asked,
+        ...rest
+      } = pane;
       return { panes: { ...s.panes, [paneId]: rest } };
     }),
 

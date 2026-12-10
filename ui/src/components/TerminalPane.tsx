@@ -4019,7 +4019,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // fabricate Blocks for commands that already ran. (`SerializeAddon` emits cell
     // contents and colour attributes; the OSC markers Blocks are built from are
     // consumed as they stream and are not part of the buffer.)
-    let sayStarted: (() => void) | null = null;
+    let sayStarted: ((program: string | null) => void) | null = null;
     const restoreScrollback = async () => {
       if (handles.disposed) return;
       // The first pane of a window with nothing to restore can hold a command too (#487).
@@ -4028,8 +4028,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // The backend refuses to return output saved against a different program, so a
         // local shell's history cannot reappear inside an SSH session.
         // A command held back at this restore is what the saved output was filed under.
-        const wroteIt =
-          program ?? useWorkspace.getState().panes[paneId]?.heldCommand?.program ?? null;
+        const pane = useWorkspace.getState().panes[paneId];
+        const wroteIt = pane?.program ?? pane?.heldCommand?.program ?? null;
         const saved = await api.scrollbackLoad(restoreKey, wroteIt);
         if (saved && !handles.disposed) {
           // One card at the first prompt, named for where it came from (spec 049, Q2's default).
@@ -4048,7 +4048,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // handed the pane back, so what starts below is new, and the pane says so.
       offerKeptBack();
       // Said when the start is seen, not here: the spawn can still fail (#488).
-      sayStarted = () => term.write(newShellBanner(new Date().toISOString(), program));
+      sayStarted = (started) => term.write(newShellBanner(new Date().toISOString(), started));
     };
 
     /** Say and offer what this pane was opened with, where a launch of Tervin did not run it. */
@@ -4287,7 +4287,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
       // The shell's first bytes can arrive before the spawn's own answer; either is the start.
       const started = () => {
-        if (!handles.disposed) sayStarted?.();
+        if (!handles.disposed) sayStarted?.(launched);
         sayStarted = null;
       };
       void api
@@ -4455,7 +4455,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         if (attached || handles.disposed) return;
         // The shell is not made to wait on a database read completing successfully,
         // because a slow restore must not delay a usable prompt.
-        return restoreScrollback().finally(startPty);
+        return useWorkspace
+          .getState()
+          .releaseHeld(paneId)
+          .then(restoreScrollback)
+          .finally(startPty);
       });
     };
 
@@ -6368,10 +6372,12 @@ function PaneHead({
   const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
   // `Shell::from_env` answers null for anything outside the five shells it knows, so the
   // last arm is a neutral noun: it names no shell and guesses at none.
+  // One that holds a command back names none either: handed back by a supervisor, it can be
+  // that command or the shell that took its place.
   const shell = useWorkspace(
     (s) =>
       s.panes[paneId]?.program?.split("/").pop() ??
-      s.environment?.shell ??
+      (s.panes[paneId]?.heldCommand ? null : s.environment?.shell) ??
       "interactive session",
   );
   // Read from what Tervin launched rather than the kind of connection it was asked for.
