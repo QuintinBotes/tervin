@@ -22,7 +22,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_BINDINGS } from "../../ui/src/lib/keymap";
 import {
   DEFAULT_COLOUR_THRESHOLD,
@@ -108,8 +108,16 @@ const CONDITIONS: CaptureConditions = {
 /** Where the surface sat in the frame. Arbitrary, but consistent across a comparison. */
 const CROP: DeviceRect = { x: 0, y: 0, width: 24, height: 16 };
 
+const scratch: string[] = [];
+
+afterEach(() => {
+  while (scratch.length > 0) fs.rmSync(scratch.pop()!, { recursive: true, force: true });
+});
+
+/** Removed after the case that asked for it, so runs do not pile up in `$TMPDIR` (#400). */
 function tempRoots(name: string): { baselineRoot: string; artefactRoot: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tervin-visual-${name}-`));
+  scratch.push(dir);
   return {
     baselineRoot: path.join(dir, "baselines"),
     artefactRoot: path.join(dir, "artifacts"),

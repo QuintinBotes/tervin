@@ -17,7 +17,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startAppOnce } from "./app";
 
 /** Where this file's throwaway launchers and pid files live. */
@@ -36,6 +36,11 @@ beforeAll(() => {
 
 afterEach(async () => {
   while (opened.length) await opened.pop()?.();
+});
+
+// So runs do not pile up in `$TMPDIR` (#400).
+afterAll(() => {
+  fs.rmSync(scratch, { recursive: true, force: true });
 });
 
 /** A port nothing is using, from the kernel rather than from a guess. */

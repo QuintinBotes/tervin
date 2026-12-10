@@ -1171,18 +1171,21 @@ mod tests {
         );
     }
 
-    /// A directory of this run's own, so a test never writes over a real config.
-    fn scratch_dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tervin-profile-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("could not create a scratch directory");
-        dir
+    /// A directory of this run's own, so a test never writes over a real config, removed
+    /// when the test ends however it ends (#400).
+    fn scratch_dir() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix("tervin-profile-")
+            .tempdir()
+            .expect("could not create a scratch directory")
     }
 
     #[test]
     fn a_binary_is_read_trimmed_and_a_blank_one_on_a_built_in_acp_id_is_that_built_ins_program() {
         // Code review round 5, P1: the Task preview located the raw " " on PATH while the
         // Thread read it as absent, so one profile started two different programs.
-        let path = scratch_dir().join("agents.toml");
+        let scratch = scratch_dir();
+        let path = scratch.path().join("agents.toml");
         std::fs::write(
             &path,
             r#"
@@ -1262,7 +1265,8 @@ binary = ""
             endpoints: Vec::new(),
             routing: Routing::default(),
         };
-        let dir = scratch_dir();
+        let scratch = scratch_dir();
+        let dir = scratch.path();
         let path = config
             .save_to(&dir.join("agents.toml"))
             .expect("saving the profile set failed");
@@ -1280,7 +1284,6 @@ binary = ""
             !text.contains("sk-do-not-store"),
             "the value must not reach disk:\n{text}"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1435,7 +1438,8 @@ binary = ""
         // Both files as the app writes them on first run: `state.rs` calls exactly
         // these two functions. The mode is the point — an `agents.toml` left at the
         // umask is readable by every other account on a shared machine.
-        let dir = scratch_dir();
+        let scratch = scratch_dir();
+        let dir = scratch.path();
         let config = ProfileConfig {
             default_profile: None,
             profiles: vec![AgentProfile::default_claude()],
@@ -1461,7 +1465,6 @@ binary = ""
                 mode
             );
         }
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[cfg(unix)]
@@ -1481,7 +1484,8 @@ binary = ""
             "sk-the-users-own".to_string(),
         );
 
-        let dir = scratch_dir();
+        let scratch = scratch_dir();
+        let dir = scratch.path();
         let path = ProfileConfig::default()
             .replacing_profiles(vec![profile], Some("claude".to_string()))
             .save_to(&dir.join("agents.toml"))
@@ -1513,7 +1517,6 @@ binary = ""
             "a file that keeps a hand-written credential must not be readable beyond \
              its owner: {mode:o}"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1723,7 +1726,8 @@ binary = ""
             base_url: base_url.clone(),
             api_key_env: None,
         });
-        let dir = scratch_dir();
+        let scratch = scratch_dir();
+        let dir = scratch.path();
         let path = config
             .save_to(&dir.join("agents.toml"))
             .expect("saving the profile set failed");
@@ -1763,7 +1767,8 @@ binary = ""
         // and on into a live session started from the profile alone.
         let (port, served) = a_server_that_answers_once();
         let base_url = format!("http://127.0.0.1:{port}/v1");
-        let dir = scratch_dir();
+        let scratch = scratch_dir();
+        let dir = scratch.path();
         let path = ProfileConfig {
             default_profile: None,
             profiles: vec![AgentProfile::default_claude()],
@@ -1848,7 +1853,8 @@ binary = ""
             base_url: "https://models.example.invalid/v1".to_string(),
             api_key_env: Some(VAR.to_string()),
         });
-        let dir = scratch_dir();
+        let scratch = scratch_dir();
+        let dir = scratch.path();
         let path = config
             .save_to(&dir.join("agents.toml"))
             .expect("saving the profile set failed");
@@ -1889,7 +1895,8 @@ binary = ""
         edited.name = "Claude · Work".to_string();
         let saved = config.replacing_profiles(vec![edited], Some("claude-work".to_string()));
 
-        let dir = scratch_dir();
+        let scratch = scratch_dir();
+        let dir = scratch.path();
         let path = saved
             .save_to(&dir.join("agents.toml"))
             .expect("saving the profile set failed");
@@ -1958,7 +1965,8 @@ binary = ""
             base_url: format!("http://127.0.0.1:{port}/v1"),
             api_key_env: Some(VAR.to_string()),
         });
-        let dir = scratch_dir();
+        let scratch = scratch_dir();
+        let dir = scratch.path();
         let path = config
             .save_to(&dir.join("agents.toml"))
             .expect("saving the profile set failed");

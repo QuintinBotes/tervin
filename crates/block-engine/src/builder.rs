@@ -1656,7 +1656,14 @@ mod tests {
 
     #[test]
     fn spills_large_output_to_disk_and_keeps_it_complete() {
-        let (mut b, pane) = builder();
+        // The one test here that writes a spill, so the one that owns where it goes:
+        // removed when the test ends however it ends (#400).
+        let spill_dir = tempfile::Builder::new()
+            .prefix("tervin-blocks-")
+            .tempdir()
+            .unwrap();
+        let pane = PaneId::new();
+        let mut b = BlockBuilder::new(pane.clone(), SessionId::new(), "/tmp", spill_dir.path());
         b.consume(&chunk(
             &pane,
             format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64("yes")).as_bytes(),
@@ -1695,7 +1702,6 @@ mod tests {
         let on_disk = std::fs::metadata(&spill).unwrap().len();
         // The spill holds the whole stream, not just the overflow.
         assert_eq!(on_disk, finished.output.total_bytes);
-        std::fs::remove_file(spill).ok();
     }
 
     #[test]
