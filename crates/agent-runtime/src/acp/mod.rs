@@ -2200,11 +2200,12 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
             .await;
         return;
     };
-    let content = params
-        .get("content")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
+    // Never a default: written, it would empty the file (#445).
+    let Some(content) = params.get("content").and_then(Value::as_str) else {
+        conn.respond_error(id, ERR_INVALID_PARAMS, "`content` is required, as text.")
+            .await;
+        return;
+    };
 
     let path = match resolve_in_project(&conn.shared.project_root, raw) {
         Ok(path) => path,
@@ -2284,7 +2285,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
             return;
         }
     }
-    if let Err(e) = std::fs::write(&path, &content) {
+    if let Err(e) = std::fs::write(&path, content) {
         conn.respond_error(id, ERR_INTERNAL, format!("{display}: {e}"))
             .await;
         return;

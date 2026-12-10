@@ -25,7 +25,7 @@ use agent_runtime::runtime::{
     AgentRuntime, ArbiterDecision, ArbiterRequest, LaunchConfig, LaunchedSession, PermissionArbiter,
 };
 use async_trait::async_trait;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -362,6 +362,19 @@ def scenario_swap_during_approval():
                        else "read"))
     return "end_turn"
 
+def scenario_requests():
+    """Send each request as written, and wait for the answer under that very id."""
+    for rid, method, params in json.loads(os.environ["FAKE_REQUESTS"]):
+        send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        while True:
+            msg = read()
+            if msg is None:
+                return "end_turn"
+            if "method" not in msg and msg.get("id") == rid:
+                break
+        say("REPLY %s\n" % json.dumps(msg, sort_keys=True))
+    return "end_turn"
+
 def scenario_report_mode():
     say("MODE=%s" % mode)
     return "end_turn"
@@ -409,6 +422,8 @@ def run(name):
         return scenario_outside_the_mounts()
     if name == "swap-during-approval":
         return scenario_swap_during_approval()
+    if name == "requests":
+        return scenario_requests()
     if name == "bypass-mode":
         return scenario_report_mode()
     if name == "refusal":
@@ -1250,6 +1265,49 @@ async fn a_read_of_a_file_hard_linked_outside_the_project_returns_nothing_of_it(
         said.contains("-32000") && said.contains("has another name (a hard link)"),
         "the read was not refused: {said}"
     );
+}
+
+/// Send `requests`, each an id, a method and its params, and what was answered to each, or
+/// `None` with no Python.
+async fn answers(
+    fixture: &Fixture,
+    requests: Value,
+    arbiter: Arc<dyn PermissionArbiter>,
+) -> Option<(Vec<Value>, LaunchedSession)> {
+    let env = vec![("FAKE_REQUESTS".to_string(), requests.to_string())];
+    let (events, session) = run_scenario(fixture, "requests", env, arbiter).await?;
+    let replies = agent_said(&events)
+        .lines()
+        .filter_map(|line| line.strip_prefix("REPLY "))
+        .map(|reply| serde_json::from_str(reply).unwrap())
+        .collect();
+    Some((replies, session))
+}
+
+const WRITE: &str = "fs/write_text_file";
+
+#[tokio::test]
+async fn a_write_with_no_text_to_write_is_refused_and_the_file_is_kept() {
+    // #445: content that was no string was written as an empty one, over what was there.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let requests = json!([
+        [1, WRITE, { "path": notes }],
+        [2, WRITE, { "path": notes, "content": null }],
+        [3, WRITE, { "path": notes, "content": 7 }],
+    ]);
+    let (arbiter, asked) = recording_arbiter();
+    let Some((replies, session)) = answers(&fixture, requests, arbiter).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "kept\n");
+    assert_eq!(replies.len(), 3);
+    for reply in replies {
+        assert_eq!(reply["error"]["code"], json!(-32602), "{reply}");
+    }
+    assert!(asked.lock().unwrap().is_empty(), "nobody is asked about it");
 }
 
 #[tokio::test]
