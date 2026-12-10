@@ -245,11 +245,17 @@ fn open_pane(client: &mut RawClient, pane_id: &PaneId, script: &str) {
         config: shell(pane_id, script),
     });
     let panes = client.expect_panes();
+    let child = panes.first().and_then(|pane| pane.child);
+    assert!(
+        child.is_some(),
+        "a spawn is answered with its child: {panes:?}"
+    );
     assert_eq!(
         panes,
         vec![PaneStatus {
             pane_id: pane_id.clone(),
             alive: true,
+            child,
         }],
         "a spawn is answered with the pane it opened"
     );
@@ -264,11 +270,18 @@ fn attach_pane(client: &mut RawClient, pane_id: &PaneId) {
     client.send(&ControlMessage::Attach {
         pane_id: pane_id.clone(),
     });
+    let panes = client.expect_panes();
+    let child = panes.first().and_then(|pane| pane.child);
+    assert!(
+        child.is_some(),
+        "an attach is answered with the child: {panes:?}"
+    );
     assert_eq!(
-        client.expect_panes(),
+        panes,
         vec![PaneStatus {
             pane_id: pane_id.clone(),
             alive: true,
+            child,
         }],
         "an attach to a live pane is answered with that pane"
     );
@@ -399,11 +412,21 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
     let mut client = RawClient::connect(&socket);
     client.handshake();
     client.send(&ControlMessage::List);
+    let listed = client.expect_panes();
+    // Spec 040, Part B: the child a later connection is told about is the shell that printed
+    // its own `$$`, the one a reconnecting client has to recognise.
+    let child = listed.first().and_then(|pane| pane.child);
     assert_eq!(
-        client.expect_panes(),
+        child.map(|child| child.pid.to_string()),
+        Some(first_pid.clone()),
+        "the list named a different child than the one the pane runs"
+    );
+    assert_eq!(
+        listed,
         vec![PaneStatus {
             pane_id: pane.clone(),
             alive: true,
+            child,
         }],
         "the daemon lost track of a pane it is still running"
     );
@@ -416,6 +439,7 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
         vec![PaneStatus {
             pane_id: pane.clone(),
             alive: true,
+            child,
         }]
     );
 
@@ -465,6 +489,7 @@ fn closing_a_pane_ends_the_child_and_a_later_attach_is_told_why_it_is_gone() {
         vec![PaneStatus {
             pane_id: pane.clone(),
             alive: false,
+            child: None,
         }]
     );
     match client.expect_control() {
@@ -660,6 +685,32 @@ fn an_app_from_the_protocol_2_release_is_refused_not_half_understood() {
     match last {
         ControlMessage::Refused { reason, .. } => assert!(
             reason.contains("2") && reason.contains(&PROTOCOL_VERSION.to_string()),
+            "the skew message has to name the old release's version and this one's: {reason}"
+        ),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        supervisor.pane_ids().is_empty(),
+        "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
+fn an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood() {
+    // Protocol 6 added `PaneStatus::child` (spec 040, Part B). A v5 peer would see no child in
+    // any pane, which is about its build and not the panes, so the skew is refused at hello.
+    // The literal 5 is the release this change leaves behind.
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.send(&ControlMessage::Hello { protocol: 5 });
+
+    let controls = client.drain_to_end();
+    match controls.last() {
+        Some(ControlMessage::Refused { reason, .. }) => assert!(
+            reason.contains("5") && reason.contains(&PROTOCOL_VERSION.to_string()),
             "the skew message has to name the old release's version and this one's: {reason}"
         ),
         other => panic!("expected a refusal, got {other:?}"),
