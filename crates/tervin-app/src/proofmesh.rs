@@ -321,14 +321,21 @@ impl Program {
 /// The id on a line of `proofmesh repo list`, if the line is for `root`:
 /// `<id>  <name>  <root>`, and `  trusted: build evaluation` after it where a person said so.
 fn repository_at<'a>(line: &'a str, root: &str) -> Option<&'a str> {
-    let line = line
-        .strip_suffix("  trusted: build evaluation")
-        .unwrap_or(line);
-    let named = line.strip_suffix(root)?.strip_suffix("  ")?;
-    match named.split("  ").collect::<Vec<_>>().as_slice() {
-        [id, _name] if id.starts_with("repo_") => Some(id),
-        _ => None,
+    let mut fields = line.splitn(3, "  ");
+    let id = fields.next()?;
+    if !id.starts_with("repo_") {
+        return None;
     }
+    let _name = fields.next()?;
+    let listed = fields.next()?;
+    // The suffix can be part of a directory's name. Neither reading wins if both exist.
+    let matches = match listed.strip_suffix("  trusted: build evaluation") {
+        Some(short) if root == short => !Path::new(listed).is_dir(),
+        Some(short) if root == listed => !Path::new(short).is_dir(),
+        None => root == listed,
+        _ => false,
+    };
+    matches.then_some(id)
 }
 
 struct Pipes {
@@ -755,6 +762,22 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
             Unanswered::NotRegistered
         );
         assert_eq!(proofmesh.left("pids"), "");
+    }
+
+    #[test]
+    fn a_trust_suffix_matches_only_without_a_competing_directory() {
+        let parent = tempfile::tempdir().unwrap();
+        let short = parent.path().join("app");
+        let long = parent.path().join("app  trusted: build evaluation");
+        let line = format!("repo_1  my app  {}", long.display());
+        let at = |root: &Path| repository_at(&line, root.to_str().unwrap());
+
+        std::fs::create_dir(&short).unwrap();
+        assert_eq!(at(&short), Some("repo_1"));
+        std::fs::create_dir(&long).unwrap();
+        assert_eq!((at(&short), at(&long)), (None, None));
+        std::fs::remove_dir(&short).unwrap();
+        assert_eq!(at(&long), Some("repo_1"));
     }
 
     #[test]
