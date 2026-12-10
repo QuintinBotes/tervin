@@ -1213,12 +1213,25 @@ pub async fn task_list(
     blocking(move || list_tasks(&board, &project, &filter)).await
 }
 
-/// File a new card on this project's board.
+/// File a new card and its criteria on this project's board.
+///
+/// `expected_project` is the key the window was drawn with, and a card is filed only while
+/// that is still the open project: a draft carries content rather than an id, so a filing
+/// on the wrong side of a switch would succeed on somebody else's board.
 #[tauri::command]
-pub async fn task_create(state: State<'_, Arc<AppState>>, draft: TaskDraft) -> Result<TaskCard> {
+pub async fn task_create(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    draft: TaskDraft,
+    criteria: Vec<CriterionDraft>,
+) -> Result<TaskCard> {
     let board = state.work.clone();
-    let project = project_key(&state.project_root());
-    blocking(move || create_task(&board, &project, &draft)).await
+    let root = state.project_root();
+    blocking(move || {
+        let project = self::expected_project(&root, &expected_project)?;
+        file_task(&board, &project, &draft, &criteria)
+    })
+    .await
 }
 
 /// Edit a card, without moving it.
@@ -3191,7 +3204,40 @@ fn new_card(title: String, body: &str, draft: &TaskDraft) -> NewCard {
         // tier task 12 cuts. `Container` and `Gvisor` are refused at the launch, per R10,
         // and not here.
         isolation: draft.isolation.unwrap_or(Isolation::Worktree),
+        criteria: Vec::new(),
     }
+}
+
+/// A criterion's words, or the refusal.
+fn checked_criterion(text: &str) -> Result<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(CommandError::new(
+            "empty_criterion",
+            "A criterion cannot be blank. Delete it rather than leaving a line that \
+             counts towards the bar and says nothing.",
+        ));
+    }
+    Ok(text.to_string())
+}
+
+/// The open project's key, or a refusal where it is not the one a window drew its form for.
+///
+/// `expected` is compared and never written. The whole key rather than the root it came
+/// from, because a root that is a link can be pointed at another project while its own
+/// spelling stays the same.
+pub fn expected_project(root: &Path, expected: &str) -> Result<String> {
+    let open = project_key(root);
+    if open == expected {
+        return Ok(open);
+    }
+    Err(CommandError::new(
+        "project_moved",
+        format!(
+            "This was filled in for {expected}, and the open project is now {open}. Nothing \
+             was filed."
+        ),
+    ))
 }
 
 /// Turn a filing's `WorkError` into the sentence and the code the surface reads.
@@ -3245,9 +3291,34 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
 /// The Spec is named and never read here: `Store::file` reads its status inside the write,
 /// so no approval can be granted or withdrawn between the decision and the row.
 pub fn create_task(board: &Board, project: &str, draft: &TaskDraft) -> Result<TaskCard> {
+    file_task(board, project, draft, &[])
+}
+
+/// File a new card with the criteria it is judged by, in one write.
+///
+/// A draft criterion's `id` and `met` are not read: the card is new, so the store mints
+/// each id and nothing has been met yet.
+pub fn file_task(
+    board: &Board,
+    project: &str,
+    draft: &TaskDraft,
+    criteria: &[CriterionDraft],
+) -> Result<TaskCard> {
     let title = checked_title(&draft.title)?;
+    let criteria = criteria
+        .iter()
+        .map(|criterion| {
+            Ok(tervin_work::NewCriterion {
+                text: checked_criterion(&criterion.text)?,
+                test_name: criterion.test_name.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let spec = draft.spec_id.as_deref().map(SpecId::from_external);
-    let cards = [new_card(title, &draft.body, draft)];
+    let cards = [NewCard {
+        criteria,
+        ..new_card(title, &draft.body, draft)
+    }];
     let filed = board
         .file(&Filing {
             project_root: project,
@@ -3398,14 +3469,7 @@ pub fn set_task_criteria(
 
     let mut rows = Vec::with_capacity(drafts.len());
     for draft in drafts {
-        let text = draft.text.trim();
-        if text.is_empty() {
-            return Err(CommandError::new(
-                "empty_criterion",
-                "A criterion cannot be blank. Delete it rather than leaving a line that \
-                 counts towards the bar and says nothing.",
-            ));
-        }
+        let text = checked_criterion(&draft.text)?;
         let row_id = draft
             .id
             .clone()
@@ -3420,7 +3484,7 @@ pub fn set_task_criteria(
         rows.push(Criterion {
             id: row_id,
             task_id: task.id.clone(),
-            text: text.to_string(),
+            text,
             test_name: draft.test_name.clone(),
             met_at,
         });
@@ -5799,6 +5863,7 @@ mod tests {
                     role_id: None,
                     execution_mode: None,
                     isolation: Isolation::Worktree,
+                    criteria: Vec::new(),
                 }],
             })
             .unwrap()

@@ -1354,6 +1354,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   // every other word on the surface, and these two stay literal in the markup because that
   // is what the scan above reads.
   "surfaces/board/BoardSurface.tsx": { sites: true },
+  "surfaces/board/NewTask.tsx": {
+    sites: false,
+    because: "A form. Its two pickers always hold a No Spec or No Role row, so neither list is ever empty.",
+  },
   "surfaces/terminal/TerminalSurface.tsx": { sites: true },
   "surfaces/terminal/ThreadsColumn.tsx": { sites: true },
   "components/KeyReference.tsx": { sites: true },

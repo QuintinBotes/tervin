@@ -6393,6 +6393,9 @@ pub struct ShellEnvironment {
     pub integration: Vec<IntegrationStatus>,
     pub aliases: ShellAliases,
     pub project_root: String,
+    /// What the board calls this project: `project_root` with its links resolved. A window
+    /// sends it back with a Task, so one filed after a switch is refused.
+    pub project_key: String,
     pub home: Option<String>,
     pub notices: Vec<String>,
     /// The shell there is no completion driver for, when the user runs one.
@@ -6442,6 +6445,7 @@ pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnviron
             shell: Shell::from_env(),
             integration,
             aliases: crate::aliases_snapshot(),
+            project_key: crate::work::project_key(Path::new(&project_root)),
             project_root,
             home: dirs::home_dir().map(|p| p.display().to_string()),
             notices: app.startup_notices.read().clone(),

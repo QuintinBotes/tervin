@@ -669,19 +669,8 @@ export function useBoard(): BoardView {
   /**
    * File a copy of a card, with the acceptance criteria somebody wrote.
    *
-   * **The criteria travel with it and the Task is not filed without them.** Copying the
-   * Task alone produced a card with no meter, and a card with no meter is how this product
-   * says *nobody wrote criteria for this*, which would be a false statement about a copy of
-   * a Task that has three. There is no host command that files both in one transaction, so
-   * the compensation is here: a criteria write that fails takes the new card with it, and
-   * the notice says the copy was not filed rather than reporting a success that is half a
-   * card. Where even the removal fails, the sentence says so, because a half-copy left on
-   * the board is a fact the reader has to know about.
-   *
-   * Fresh ids and nothing met: a `CriterionDraft` with no `id` is minted anew by the host
-   * and `met` left absent is `met_at IS NULL`, so the copy starts at zero of however many
-   * were written. A duplicate that inherited the moments somebody met the originals would
-   * be claiming work that was done on a different Task.
+   * The criteria travel with it in the host's one write: a copy without them would say
+   * nobody wrote any. None is met, because the copy is work nobody has done.
    */
   const duplicate = async (entry: api.TaskCard): Promise<void> => {
     if (!stillThisProject()) return;
@@ -692,43 +681,24 @@ export function useBoard(): BoardView {
       // draft carries no status and no key. So a duplicate of a card in review is filed
       // wherever a new Task under that Spec belongs, and this does not pretend otherwise
       // by copying the status across.
-      copy = await api.taskCreate({
-        specId: task.spec_id ?? undefined,
-        title: task.title,
-        body: task.body,
-        roleId: task.role_id ?? undefined,
-        executionMode: task.execution_mode,
-        isolation: task.isolation,
-      });
+      copy = await api.taskCreate(
+        task.project_root,
+        {
+          specId: task.spec_id ?? undefined,
+          title: task.title,
+          body: task.body,
+          roleId: task.role_id ?? undefined,
+          executionMode: task.execution_mode,
+          isolation: task.isolation,
+        },
+        entry.criteria.map((criterion) => ({
+          text: criterion.text,
+          testName: criterion.test_name ?? undefined,
+        })),
+      );
     } catch (e: unknown) {
       pushNotice(describeError(e));
       return;
-    }
-    if (entry.criteria.length > 0) {
-      try {
-        await api.taskCriteriaSet(
-          copy.task.id,
-          entry.criteria.map((criterion) => ({
-            text: criterion.text,
-            testName: criterion.test_name ?? undefined,
-          })),
-        );
-      } catch (e: unknown) {
-        try {
-          await api.taskDelete(copy.task.id);
-          pushNotice(
-            `${task.key} was not copied: its acceptance criteria could not be written, ` +
-              `and the half-made card was removed. ${describeError(e)}`,
-          );
-        } catch (removal: unknown) {
-          pushNotice(
-            `${copy.task.key} is on the board without ${task.key}'s acceptance criteria ` +
-              `and could not be removed. ${describeError(removal)}`,
-          );
-        }
-        await read();
-        return;
-      }
     }
     pushNotice(
       entry.criteria.length === 0

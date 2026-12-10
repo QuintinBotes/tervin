@@ -1493,3 +1493,12 @@ this spec's plan, and nothing else draws `deadline_kind`.
   were not opened in a running Tervin; jsdom holds them.
 - `pnpm e2e` was not run, `program-status.e2e.ts` included.
 - No container launch was made, so a pane header reading "Container" has not been seen.
+
+## The factory loop (spec 001, `feat-factory`), 2026-12-10
+
+Screens no design board draws, composed from the components already here. None was opened in a
+running Tervin; jsdom holds them.
+
+| Screen | Composed from |
+| --- | --- |
+| New task, from the Board's header | `Dialog`, `Input`, `Picker` (the launch dialog's own), the textarea classes `Triggers` uses |

@@ -25,6 +25,7 @@ import {
 import { Empty } from "../../design/tervin/Empty";
 import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
 import { PageHeader } from "../../design/tervin/PageHeader";
+import { NewTask } from "./NewTask";
 import { useBoard } from "./useBoard";
 
 /**
@@ -54,6 +55,12 @@ export function BoardSurface() {
    * walks from here into the first real control rather than stopping on a title.
    */
   const heading = useRef<HTMLHeadingElement>(null);
+  /**
+   * The project New task was pressed in, or null. Compared rather than cleared: a switch
+   * closes the sheet in the render that sees it, as it clears the cards (`useBoard`).
+   */
+  const here = useWorkspace((s) => `${s.projectSwitches}\u0000${s.environment?.project_root ?? ""}`);
+  const [newTaskAt, setNewTaskAt] = useState<string | null>(null);
   return (
     <SurfaceFrame
       header={
@@ -64,15 +71,34 @@ export function BoardSurface() {
               <TabsTrigger value="specs">{t("board.view.specs")}</TabsTrigger>
             </TabsList>
           </Tabs>
+          {view === "tasks" && (
+            <Button size="sm" onClick={() => setNewTaskAt(here)}>
+              New task
+            </Button>
+          )}
         </PageHeader>
       }
     >
-      {view === "specs" ? <SpecsSurface /> : <BoardTasks heading={heading} />}
+      {view === "specs" ? <SpecsSurface /> : (
+        <BoardTasks
+          heading={heading}
+          newTask={newTaskAt === here}
+          closeNewTask={() => setNewTaskAt(null)}
+        />
+      )}
     </SurfaceFrame>
   );
 }
 
-function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
+function BoardTasks({
+  heading,
+  newTask,
+  closeNewTask,
+}: {
+  heading: RefObject<HTMLHeadingElement | null>;
+  newTask: boolean;
+  closeNewTask: () => void;
+}) {
   const board = useBoard();
   const root = useRef<HTMLDivElement>(null);
   /**
@@ -194,7 +220,7 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
               A Task is one piece of delegated work: a spec somebody wrote, a Role, and a
               branch it runs on. Specs are the files under .tervin/specs/ in this project,
               and Tervin reads them rather than writing them. Approving a plan under Specs
-              is what files its Tasks here.
+              files its Tasks here, and New task above files one.
             </p>
           </Empty>
         </div>
@@ -209,6 +235,8 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
           {board.offBoard}
         </p>
       )}
+
+      {newTask && <NewTask onClose={closeNewTask} onFiled={board.reload} />}
 
       {/* Like the delete dialog, the dialog owns Tab containment and Escape here; this is
           a local surface dialog, so overlayOpen does not gain a workspace flag. */}

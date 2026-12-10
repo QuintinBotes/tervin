@@ -1173,6 +1173,8 @@ export interface ShellEnvironment {
   integration: IntegrationStatus[];
   aliases: ShellAliases;
   project_root: string;
+  /** What the board calls this project. Sent back with a new Task (`taskCreate`). */
+  project_key: string;
   home: string | null;
   notices: string[];
   /**
@@ -5478,12 +5480,17 @@ export interface PlanGateResult {
 export const taskList = (filter?: TaskQuery) => invoke<TaskCard[]>("task_list", { filter });
 
 /**
- * File a new card.
+ * File a new card and its criteria, in one write: both, or neither.
  *
- * The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
+ * `expectedProject` is the `project_key` of the environment the form was drawn for. The
+ * host files nothing once another project is open. The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
  * an approved Spec or under no Spec at all, `backlog` under a Spec nobody has approved.
  */
-export const taskCreate = (draft: TaskDraft) => invoke<TaskCard>("task_create", { draft });
+export const taskCreate = (
+  expectedProject: string,
+  draft: TaskDraft,
+  criteria: Pick<CriterionDraft, "text" | "testName">[] = [],
+) => invoke<TaskCard>("task_create", { expectedProject, draft, criteria });
 
 /** Edit a card, without moving it. */
 export const taskUpdate = (taskId: string, patch: TaskPatch) =>

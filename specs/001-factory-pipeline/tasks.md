@@ -107,10 +107,10 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 8: User Story 6 - Add task from the Board (Priority: P2)
 
-- [ ] T031 [REVIEW] [US6] Failing tests in `crates/tervin-app/tests/speckit.rs` (after T002): `task_file_creates_a_task_and_its_criteria_in_one_transaction`, `a_criteria_write_that_fails_leaves_no_half_made_task`, `a_root_other_than_the_one_invoked_for_is_refused`. Then `task_file` in `work.rs` with an `api.ts` wrapper, closing the two items at `docs/superpowers/TODO.md:250` (and its stale `role_*` sentence) in the same commit. Commits with T032.
-  - DEFERRED: taken out after review round 2 (B4, P1: the root check as first designed could file one project's draft on another's board). Round 3 found the fixed check (the host's own key from the row, compared exactly) HOLDS, so a later attempt can start from it. The TODO.md item stays open.
-- [ ] T032 [US6] [UI: after 048 phase 4] Failing tests in `ui/src/components/newtask.dom.test.tsx`: `new_task_files_a_title_and_two_criteria_none_met`, `the_spec_select_lists_spec_list_and_the_role_select_lists_role_list`, `a_failed_file_leaves_no_card_and_says_why`, `add_spec_stays_a_refusal`. Then the sheet on a Dialog from 048's "New task" (048 T060), filing through `task_file`.
-  - DEFERRED: needs T031.
+- [x] T031 [REVIEW] [US6] Failing tests in `crates/tervin-app/tests/speckit.rs` (after T002): `task_file_creates_a_task_and_its_criteria_in_one_transaction`, `a_criteria_write_that_fails_leaves_no_half_made_task`, `a_root_other_than_the_one_invoked_for_is_refused`. Then `task_file` in `work.rs` with an `api.ts` wrapper, closing the two items at `docs/superpowers/TODO.md:250` (and its stale `role_*` sentence) in the same commit. Commits with T032.
+  - Done 2026-12-10 on `feat-factory`. No new command: `task_create` takes the criteria and the project the window was drawn for (`ShellEnvironment.project_key`, compared whole, so a root that is a link and was pointed elsewhere is refused), and Duplicate files through it, which retires its two compensating writes. Tests are in `board_tasks_and_the_plan_gate.rs` and `store.rs`, beside the filing they are about.
+- [x] T032 [US6] [UI: after 048 phase 4] Failing tests in `ui/src/components/newtask.dom.test.tsx`: `new_task_files_a_title_and_two_criteria_none_met`, `the_spec_select_lists_spec_list_and_the_role_select_lists_role_list`, `a_failed_file_leaves_no_card_and_says_why`, `add_spec_stays_a_refusal`. Then the sheet on a Dialog from 048's "New task" (048 T060), filing through `task_file`.
+  - Done 2026-12-10 on `feat-factory`: `ui/src/surfaces/board/NewTask.tsx`, opened from the Board's header. There is no Add spec control on the Board to refuse, so `add_spec_stays_a_refusal` has nothing to test.
 
 ---
 

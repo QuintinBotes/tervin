@@ -475,6 +475,16 @@ pub struct NewCard {
     /// `None` takes the Spec's own mode, read inside the transaction.
     pub execution_mode: Option<ExecutionMode>,
     pub isolation: Isolation,
+    /// What the Task is judged by, written with it: all of them, unmet, or no card at all.
+    pub criteria: Vec<NewCriterion>,
+}
+
+/// One criterion a filing asks for. It has no id and no met moment, because a Task nobody
+/// has started has met nothing.
+#[derive(Debug, Clone)]
+pub struct NewCriterion {
+    pub text: String,
+    pub test_name: Option<String>,
 }
 
 /// What a filing is: whose board, under which Spec, from which plan, and the cards.
@@ -1629,6 +1639,18 @@ impl Store {
                 archived_at: None,
             };
             insert_task(&tx, &task, filing.plan_id, filing.actor)?;
+            for criterion in &card.criteria {
+                insert_criterion(
+                    &tx,
+                    &Criterion {
+                        id: mint_id("crit"),
+                        task_id: task.id.clone(),
+                        text: criterion.text.clone(),
+                        test_name: criterion.test_name.clone(),
+                        met_at: None,
+                    },
+                )?;
+            }
             filed.push(task);
         }
 
@@ -2184,17 +2206,7 @@ impl Store {
             params![task_id.as_str()],
         )?;
         for criterion in criteria {
-            tx.execute(
-                "INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    criterion.id,
-                    task_id.as_str(),
-                    criterion.text,
-                    criterion.test_name,
-                    criterion.met_at.as_ref().map(rfc3339),
-                ],
-            )?;
+            insert_criterion(&tx, criterion)?;
         }
         tx.commit()?;
         Ok(())
@@ -3215,6 +3227,21 @@ fn digest_of(cards: &[NewCard]) -> String {
             .map(|card| (card.title.clone(), card.body.clone()))
             .collect::<Vec<_>>(),
     )
+}
+
+fn insert_criterion(conn: &Connection, criterion: &Criterion) -> Result<()> {
+    conn.execute(
+        "INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            criterion.id,
+            criterion.task_id.as_str(),
+            criterion.text,
+            criterion.test_name,
+            criterion.met_at.as_ref().map(rfc3339),
+        ],
+    )?;
+    Ok(())
 }
 
 /// Write one Task row and the transition that records its arrival.
@@ -5562,7 +5589,41 @@ mod tests {
             role_id: None,
             execution_mode: None,
             isolation: Isolation::Worktree,
+            criteria: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_criterion_that_cannot_be_written_leaves_no_card() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .conn
+            .lock()
+            .execute_batch(
+                "CREATE TRIGGER refuse BEFORE INSERT ON task_criteria WHEN NEW.text = 'boom' \
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            )
+            .unwrap();
+        let criteria = ["fine", "boom"]
+            .map(|text| NewCriterion {
+                text: text.into(),
+                test_name: None,
+            })
+            .to_vec();
+        let filed = store.file(&Filing {
+            project_root: "/p",
+            spec_id: None,
+            plan_id: None,
+            key_prefix: "P",
+            actor: &MoveActor::Person,
+            at: tervin_core::now(),
+            cards: &[NewCard {
+                criteria,
+                ..a_card("A")
+            }],
+        });
+        assert!(filed.is_err());
+        assert!(store.tasks(&TaskFilter::default()).unwrap().is_empty());
     }
 
     /// A Spec row for a project, in the status given.
@@ -5845,6 +5906,7 @@ mod tests {
             role_id: None,
             execution_mode: None,
             isolation: Isolation::Worktree,
+            criteria: Vec::new(),
         }];
         let replay = store
             .file(&Filing {
@@ -8341,6 +8403,7 @@ mod tests {
                     role_id: None,
                     execution_mode: None,
                     isolation: Isolation::Worktree,
+                    criteria: Vec::new(),
                 }],
             }),
         );
