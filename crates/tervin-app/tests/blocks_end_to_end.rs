@@ -1718,9 +1718,10 @@ fn a_pane_whose_shell_stops_marking_commands_at_all_stops_claiming_to_record() {
         .expect("write failed");
     // Until the new, unmarked prompt is the last thing printed, not until a quiet spell:
     // under load the quiet came before the line's own marks, which then read as the blind
-    // stream's (#259). The typed line's echo also holds the prompt's text, followed by `'`.
+    // stream's (#259). The typed line's echo also holds the prompt's text, between quotes, and
+    // a read can end on it before the closing one arrives: the opening quote tells them apart.
     drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
-        s.text.ends_with("tervin-blind$ ")
+        s.text.ends_with("tervin-blind$ ") && !s.text.ends_with("'tervin-blind$ ")
     });
 
     let before = seen.text.len();
