@@ -8,7 +8,7 @@ schema (`tervin-work`), the IPC commands, the Ledger's rows and the audit's.
 | --- | --- | --- |
 | New task | A sheet that files a Task with its criteria | `task_create` takes the project and the criteria; one transaction |
 | Spec-kit features | `specs/NNN-*/` listed in Specs, read only | `SpecSummary.speckit`; nothing is written |
-| Import | A Task for each unticked line of a feature's `tasks.md`; one that waits on another is refused; ticks saved back on a press | `speckit_import`, `speckit_save_ticks`; board step 6 |
+| Import | A Task for each unticked line of a feature's `tasks.md`; one that waits on another is refused; ticks saved back on a press | `speckit_import`, `speckit_save_ticks`; board step 7 |
 | Checks | A project's commands run in order on a Task's branch when its Thread ends; the card stops at the first that does not pass and offers Send back | `project_gates_list`, `project_gates_save`, `task_gates_run`; Ledger Runs |
 
 ## What has to hold

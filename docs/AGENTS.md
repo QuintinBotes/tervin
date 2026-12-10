@@ -1129,6 +1129,35 @@ Comments are held in the window until you leave Review, and are not saved on the
 is **Partial**: it is tested at the window's boundary and over a real ACP pipe, and nobody has
 watched it in a running window yet.
 
+## A Task's pull request
+
+In Review, a Task whose `origin` is on github.com has a Pull request group, read and written through
+the `gh` you already signed in to. Draft composes the title and body, Create opens the pull request,
+and the group then lists its checks and review threads as GitHub reports them, with the time of the
+read. It reads when you choose the Task, when the window regains focus and on Refresh pull request.
+Tervin does not push the branch; it prints the `git push` to run.
+
+Tick a failed check or an unresolved thread and press Send ticked to the agent: the Task's Thread
+gets that check's name, link and the end of its log, or that thread's comments with its hunk, and
+nothing you did not tick. What you send was written on GitHub by whoever wrote it, so it is drawn
+before it goes.
+
+While a pull request is open, Approve records the verdict on the branch's current commit and changes
+nothing else. Merge is a separate button, offered once that commit is approved and every check
+GitHub lists has passed or been skipped. It squashes on GitHub and marks the Task Done, and keeps the
+worktree and branch here. Tervin's own Create and Merge are reached only from its window. A `gh`
+typed in a shell, yours or an agent's under Tervin Rules, is a command like any other, and the rules
+decide it. Tervin reads the checks last thing before it merges; only checks GitHub itself requires
+hold at the moment of the merge.
+
+This is **Partial**: it is tested against a stand-in for `gh`, and nobody has seen it work with the
+real one or in a running window. Unobserved, from `gh`'s own help: how it reports review-thread
+resolution, and what it prints for a check that has not finished. A fork has no Create, and a
+branch that merges through a queue has no Merge, because the queue could merge a later commit than
+the one you approved. Which checks count as passed or skipped is `gh`'s own sorting, which puts a
+neutral one with the skipped. Where the branch has been pushed and GitHub cannot be read, Approve
+waits: approving would merge here and delete a branch that may be under review there.
+
 ## Driving Tervin from outside
 
 `tervin ctl` is the scripting surface: eleven verbs over a local socket that a running

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
+import { short, usePullRequest } from "./usePullRequest";
 
 type Disabled = { disabled: true; disabledReason: string } | { disabled: false };
 
@@ -19,16 +20,6 @@ function verdictSub(row: api.GateReview): string {
   return `${role} on ${runtime}${tests}`;
 }
 
-/** Where a draft would go, in a sentence. Nothing is sent from this build. */
-function destinationLine(destination: api.PrDestination): string {
-  switch (destination.kind) {
-    case "github": return `Sends to github.com ${destination.repo}.`;
-    case "local": return `origin is a path on this machine, ${destination.path}, not a host.`;
-    case "other": return `origin is ${destination.url}, which is not github.com.`;
-    case "none": return "This repository has no origin remote.";
-  }
-}
-
 /** Task identity and checkout identity are different; only gate_list joins them. */
 export function useVerdict(chooseRoot: (path: string) => void) {
   const project = useWorkspace((state) => state.environment?.project_root ?? null);
@@ -40,8 +31,6 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ taskId: string; draft: api.PrDraft } | null>(null);
-  const [drafting, setDrafting] = useState(false);
   const reading = useRef(0);
   const selection = useRef<string | null>(null);
   const writing = useRef(false);
@@ -56,7 +45,6 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     setLoading(true);
     setBusy(false);
     setProblem(null);
-    setDraft(null);
   }
   const sameProject = useCallback(() => {
     const now = useWorkspace.getState();
@@ -88,20 +76,6 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   }, [read]);
 
   const chosen = rows.find((row) => row.task.id === selected) ?? null;
-  async function compose() {
-    if (!chosen || drafting || !sameProject()) return;
-    const taskId = chosen.task.id;
-    setDrafting(true);
-    try {
-      const composed = await api.prCompose(taskId);
-      if (sameProject() && selection.current === taskId) setDraft({ taskId, draft: composed });
-    } catch (error) {
-      if (sameProject()) pushNotice(describeError(error));
-    } finally {
-      setDrafting(false);
-    }
-  }
-  const shownDraft = chosen && draft?.taskId === chosen.task.id ? draft.draft : null;
   function clearSelection() {
     if (!sameProject()) return;
     selection.current = null;
@@ -109,6 +83,18 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     setNote("");
     setProblem(null);
   }
+  const github = usePullRequest({
+    task: chosen?.task ?? null, here, sameProject, busy,
+    onMerged: (id, line) => {
+      pushNotice(line);
+      if (selection.current === id) {
+        clearSelection();
+        chooseRoot("");
+      }
+      void read();
+    },
+  });
+  const approveLabel = github.onGithub === "open" || github.onGithub === "merged" ? "Approve" : "Approve and merge";
   function choose(id: string) {
     if (!sameProject() || writing.current || loading) return;
     const row = rows.find((entry) => entry.task.id === id);
@@ -122,8 +108,8 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   const incompleteLaunch = chosen !== null && !(chosen.task.branch && chosen.task.worktree) &&
     (chosen.task.branch !== null || chosen.task.worktree !== null || chosen.task.thread_id !== null);
   function disabled(verdict: api.Verdict): Disabled {
-    const reason = busy ? "Recording the verdict" : loading ? "Reading pending verdicts" : !chosen
-      ? "Choose the Task this verdict is about" : verdict === "approve" && incompleteLaunch
+    const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
+      ? "Choose the Task this verdict is about" : verdict === "approve" && github.waiting ? github.waiting : verdict === "approve" && incompleteLaunch
         ? "Reconcile the incomplete launch before Approve and merge" : verdict !== "approve" && !note.trim()
         ? "Write a note before Send back or Reject" : null;
     return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
@@ -137,12 +123,23 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     const current = () => sameProject() && generation === reading.current && selection.current === chosen.task.id;
     try {
       const written = note.trim() || undefined;
+      const shownHead: [head?: string] = verdict === "approve" && github.head ? [github.head] : [];
       const result = chosen.gate
-        ? await api.gateAnswer(chosen.gate.id, verdict, written)
-        : await api.taskVerdict(chosen.task.id, verdict, written);
+        ? await api.gateAnswer(chosen.gate.id, verdict, written, ...shownHead)
+        : await api.taskVerdict(chosen.task.id, verdict, written, ...shownHead);
       if (!current()) return;
+      if (verdict === "approve" && github.head) {
+        // Still in Review, with Merge the next press: the Task stays chosen.
+        pushNotice(`${result.key}: Approved at ${short(github.head)}. Nothing is merged.`);
+        setNote("");
+        writing.current = false;
+        setBusy(false);
+        void github.read();
+        return;
+      }
       const ending = verdict === "approve"
-        ? chosen.task.worktree
+        ? github.onGithub === "merged" ? "Approved. GitHub had already merged it; the worktree and branch are kept."
+          : chosen.task.worktree
           ? "Approved and squash merged; the worktree and branch were deleted."
           : "Approved. No worktree to delete and no merge was performed."
         : verdict === "reject"
@@ -178,32 +175,25 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     }
   }
   const facts = chosen ? [
+    ...(github.fact ?? []),
     incompleteLaunch
       ? "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing."
+      : github.fact ? `Worktree: ${chosen.task.worktree ?? "none"}.`
       : chosen.task.worktree
       ? `Worktree: ${chosen.task.worktree}. Reject keeps it until archived; Approve and merge deletes it and its branch after the merge lands.`
       : "No worktree to delete. Approve records the verdict without performing a merge.",
     chosen.thread_live
-      ? "A running Thread was observed in this window at the last refresh. Send back checks again before sending this note; Approve and merge or Reject asks it to stop."
+      ? `A running Thread was observed in this window at the last refresh. Send back checks again before sending this note; ${github.onGithub === "open" ? "" : `${approveLabel} or `}Reject asks it to stop.`
       : "No Thread to prompt was observed in this window at the last refresh. Send back checks again and attaches the note to Ready for agent if none is running.",
     "Thread liveness covers this window only; a Thread under a daemon this window never started is not observed here.",
-    `Squash${chosen.merge_target ? ` into ${chosen.merge_target} (target observed at the last refresh)` : ": the merge target is unavailable"}. Per-project squash, merge or rebase settings are not built yet.`,
-    "The commit message uses the Task key, title and available attribution; editing it here is not built yet.",
+    ...(github.fact ? [] : [`Squash${chosen.merge_target ? ` into ${chosen.merge_target} (target observed at the last refresh)` : ": the merge target is unavailable"}. Per-project squash, merge or rebase settings are not built yet.`,
+    "The commit message uses the Task key, title and available attribution; editing it here is not built yet."]),
     "The diff below shows working-tree and index changes; committed branch changes are not compared with the merge target.",
   ] : [];
   return {
     rows, chosen, busy, loading, problem, facts, clearSelection,
     sub: chosen ? verdictSub(chosen) : null,
-    pullRequest: chosen ? {
-      onDraft: () => { void compose(); },
-      disabled: drafting ? { disabled: true as const, disabledReason: "Composing the draft" } : { disabled: false as const },
-      draft: shownDraft ? {
-        title: shownDraft.title, body: shownDraft.body,
-        destination: destinationLine(shownDraft.destination),
-      } : null,
-      absent: "Create is not built: sending a pull request needs the GitHub connector from spec 015, and nothing is sent from here.",
-      launchpad: "Launchpad, the issues and pull requests across your repositories, needs the same connector from spec 015 and lists nothing in this build.",
-    } : null,
+    pullRequest: chosen ? { ...github.panel, read: github.read } : null,
     note, onNote: (value: string) => { if (!writing.current && sameProject() && selection.current === selected) setNote(value); },
     empty: !loading && !problem && rows.length === 0,
     picker: rows.length > 0 ? {
@@ -215,7 +205,7 @@ export function useVerdict(chooseRoot: (path: string) => void) {
       })) }], onChange: choose,
     } : null,
     actions: (["approve", "send_back", "reject"] as const).map((verdict) => ({
-      verdict, label: verdict === "approve" ? "Approve and merge" : verdict === "send_back" ? "Send back" : "Reject",
+      verdict, label: verdict === "approve" ? approveLabel : verdict === "send_back" ? "Send back" : "Reject",
       disabled: disabled(verdict), onClick: () => { void answer(verdict); },
     })),
     /** Read the pending verdicts again, keeping the change set and the Task chosen. */

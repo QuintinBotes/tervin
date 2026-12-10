@@ -26,10 +26,13 @@
 //!  4. **A Task launch attempt returns** (`task_launch` in `work.rs`). A claimed launch
 //!     records its attempt once it succeeds or fails, a failure before the runtime started
 //!     included, caused by the Task, and by the approved Spec digest where the Task has one.
-//!  5. **A project's check ends** (`gates.rs`). One that Rules or a person refused, or that
+//!  5. **A pull request is opened or merged** (`pull_request.rs`). One row for each run of `gh`
+//!     that a person's press started, `Unobserved` where Tervin stopped waiting for it. A read
+//!     of GitHub writes nothing.
+//!  6. **A project's check ends** (`gates.rs`). One that Rules or a person refused, or that
 //!     nobody answered for, is a Run too, and says it was refused.
 //!
-//! Nothing else writes here; a sixth moment moves this list in the same commit. In
+//! Nothing else writes here; a seventh moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that

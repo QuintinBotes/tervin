@@ -77,6 +77,10 @@
 //! [`spec_file`] as the Spec reads do, its newest Run's trace under the bounds above and the
 //! project's remote URL, and returns a draft to the window. Nothing is sent anywhere.
 //!
+//! [`pr_status`], [`pr_create`], [`pr_check_log`] and [`pr_merge`] take a Task id, never a
+//! path, and run the person's own `gh` through `pull_request.rs`, which opens the audit of
+//! what each sends and what it refuses.
+//!
 //! *The other `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
 //! [`task_list`], [`task_create`], [`task_update`] and [`task_move`],
 //! [`task_delete`], [`task_criteria_set`] and [`plan_gate_approve`] are reads and writes
@@ -296,7 +300,11 @@
 //! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
 //! was interrupted leaves `Clarifying` with none.
 use crate::commands::{blocking, CommandError, Result};
+use crate::pull_request::{
+    CreateDraft, Created, Gh, MergeShown, Merged, PullRequestView, PullRequests,
+};
 use crate::state::AppState;
+use block_engine::run::Gate;
 use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -306,8 +314,9 @@ use tauri::State;
 use tervin_core::{ThreadId, Timestamp, ToolKind, Verdict};
 use tervin_work::{
     Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
-    MoveActor, NewCard, ProjectGate, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion,
-    SpecStatus, Store as Board, Task, TaskEdit, TaskFilter, TaskId, TaskStatus, VerdictCounts,
+    MoveActor, NewCard, ProjectGate, PullRequestState, Role, RoleGlyph, RoleId, Spec, SpecId,
+    SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit, TaskFilter, TaskId, TaskStatus,
+    VerdictCounts,
 };
 
 /// The directory a Spec's file lives in, under the project's `.tervin/`.
@@ -1039,8 +1048,8 @@ pub enum PrDestination {
     None,
 }
 
-/// A pull request composed from the board and the ledger, for a person to read. Nothing
-/// sends it: creating one is spec 015's connector, behind its own sheet.
+/// A pull request composed from the board and the ledger, for a person to read. Composing
+/// sends nothing: [`pr_create`] does, on a press.
 #[derive(Debug, Clone, Serialize)]
 pub struct PrDraft {
     pub title: String,
@@ -1079,10 +1088,12 @@ pub fn pr_destination(url: Option<&str>) -> PrDestination {
             return PrDestination::Github { repo };
         }
     }
-    if let Some(rest) = host_and_path
+    // With no scheme it is a path on this machine that happens to be named like the host.
+    let host_and_github_path = host_and_path
         .strip_prefix("github.com/")
         .or_else(|| host_and_path.strip_prefix("www.github.com/"))
-    {
+        .filter(|_| url.contains("://"));
+    if let Some(rest) = host_and_github_path {
         if let Some(repo) = github(rest) {
             return PrDestination::Github { repo };
         }
@@ -1147,6 +1158,204 @@ pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Res
     let root = state.project_root();
     let id = TaskId::from_external(task_id);
     blocking(move || compose_pr(&board, &store, &git, &root, &id)).await
+}
+
+/// Everything a pull request command touches. `permit` runs once, on the press, and puts the
+/// exact command to Rules as the person's own.
+async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
+    let app = state.clone();
+    let gh = blocking(|| Ok(Gh::find())).await?;
+    Ok(PullRequests {
+        gh,
+        board: state.work.clone(),
+        store: state.store.clone(),
+        git: state.git.clone(),
+        root: state.project_root(),
+        permit: Arc::new(move |command| permit(&app, command)),
+    })
+}
+
+/// What Rules says about a command the person has just pressed for. The press is the answer to
+/// a rule that asks, and goes through the same route as any other, so a rule that wants a
+/// fingerprint still gets one.
+pub fn permit(state: &Arc<AppState>, command: &str) -> Result<Gate> {
+    let cwd = state.project_root().display().to_string();
+    let ground = state.ground_for(None, &cwd);
+    let context = rules_engine::ActionContext::user(&cwd).standing_in(
+        ground.worktree_root,
+        ground.project_root,
+        ground.home,
+    );
+    let refused =
+        |reason: &str| CommandError::new("rules", format!("Tervin Rules stopped it: {reason}"));
+    match state
+        .rules
+        .evaluate(command, rules_engine::ActionKind::Command, &context)
+    {
+        rules_engine::Decision::Allow { .. } => Ok(Gate::Ungated),
+        rules_engine::Decision::Deny { reason, .. } => Err(refused(&reason)),
+        rules_engine::Decision::RequireApproval { request } => {
+            let answer = crate::commands::resolve_request(
+                state,
+                request.id.as_str(),
+                rules_engine::ApprovalOutcome::Approve {
+                    scope: rules_engine::ApprovalScope::Once,
+                },
+                "user",
+            );
+            if answer["result"] == "approved" {
+                return Ok(Gate::EnforcedAllow);
+            }
+            // Nobody is going to answer it: the press that asked is being refused here.
+            state.rules.resolve(
+                &request.id,
+                rules_engine::ApprovalOutcome::Deny { reason: None },
+            );
+            Err(refused(
+                answer["reason"].as_str().unwrap_or("it was not approved."),
+            ))
+        }
+    }
+}
+
+/// Read a Task's pull request through `gh`.
+#[tauri::command]
+pub async fn pr_status(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+) -> Result<PullRequestView> {
+    let requests = pull_requests(&state).await?;
+    read_pull_request(
+        &requests,
+        verdict_host(&state),
+        &TaskId::from_external(task_id),
+    )
+    .await
+}
+
+/// The body of [`pr_status`]. One that GitHub merged at the commit the newest Approve is of,
+/// after a press that could not see it land or on GitHub itself, finishes its Task: the person
+/// has already said yes to that commit.
+pub async fn read_pull_request(
+    requests: &PullRequests,
+    host: VerdictHost<'_>,
+    id: &TaskId,
+) -> Result<PullRequestView> {
+    let mut view = requests.status(id).await?;
+    let Some(head) = view
+        .pull_request
+        .as_ref()
+        .filter(|pr| pr.state == PullRequestState::Merged)
+        .map(|pr| pr.head.clone())
+    else {
+        return Ok(view);
+    };
+    let _serial = host.serial.lock().await;
+    let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
+    let approved = blocking(move || {
+        let task = task_row(&board, &project, &of)?;
+        let newest = board
+            .verdicts(&of)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .pop();
+        Ok(task.status == TaskStatus::InReview
+            && task.archived_at.is_none()
+            && newest.is_some_and(|v| v.verdict == Verdict::Approve && v.head == Some(head)))
+    })
+    .await?;
+    if approved {
+        match finish_merged(&host, id).await {
+            Ok(()) => view.finished = true,
+            Err(e) => view.problem = Some(not_finished(&e)),
+        }
+    }
+    Ok(view)
+}
+
+fn not_finished(e: &CommandError) -> String {
+    format!(
+        "GitHub merged it, and the Task is still in Review: {} Approve finishes it.",
+        e.message
+    )
+}
+
+/// Open a Task's pull request, as it was shown.
+#[tauri::command]
+pub async fn pr_create(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    draft: CreateDraft,
+) -> Result<Created> {
+    pull_requests(&state)
+        .await?
+        .create(&TaskId::from_external(task_id), &draft, &state.verdicts)
+        .await
+}
+
+/// The end of a failed check's log, read through `gh`.
+#[tauri::command]
+pub async fn pr_check_log(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    link: String,
+) -> Result<String> {
+    pull_requests(&state)
+        .await?
+        .check_log(&TaskId::from_external(task_id), &link)
+        .await
+}
+
+/// Merge a Task's pull request at the commit that was approved, and finish the Task.
+#[tauri::command]
+pub async fn pr_merge(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    shown: MergeShown,
+) -> Result<Merged> {
+    let requests = pull_requests(&state).await?;
+    merge_pull_request(
+        &requests,
+        verdict_host(&state),
+        &TaskId::from_external(task_id),
+        &shown,
+    )
+    .await
+}
+
+/// The body of [`pr_merge`]. One hold of the verdict lock to the end, so no verdict lands
+/// between GitHub merging and the Task finishing.
+pub async fn merge_pull_request(
+    requests: &PullRequests,
+    host: VerdictHost<'_>,
+    id: &TaskId,
+    shown: &MergeShown,
+) -> Result<Merged> {
+    let _serial = host.serial.lock().await;
+    let mut merged = requests.merge(id, shown).await?;
+    if merged.merged {
+        if let Err(e) = finish_merged(&host, id).await {
+            merged.problem = Some(not_finished(&e));
+        }
+    }
+    Ok(merged)
+}
+
+/// Move a Task whose pull request GitHub merged to Done. Its worktree and branch stay: GitHub
+/// has the work, and nothing here has checked that it has all of it. The caller holds the
+/// verdict lock.
+async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
+    let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
+    let task = blocking(move || task_row(&board, &project, &of)).await?;
+    stop_task_thread(host, &task, live_thread(host, &task).as_ref()).await?;
+    crate::containers::quarantine(&host.containers.dir, &task.id, task.thread_id.is_some())?;
+    let board = host.board.clone();
+    blocking(move || {
+        board
+            .finish_merged(&task, chrono::Utc::now())
+            .map(drop)
+            .map_err(|e| CommandError::new("verdict_failed", e))
+    })
+    .await
 }
 
 /// Every Spec in the open project, newest file first.
@@ -1578,13 +1787,15 @@ pub async fn task_verdict(
     task_id: String,
     verdict: Verdict,
     note: Option<String>,
+    head: Option<String>,
 ) -> Result<Task> {
-    give_verdict(
+    give_verdict_on(
         verdict_host(&state),
         &TaskId::from_external(task_id),
         None,
         verdict,
         note.as_deref(),
+        head.as_deref(),
     )
     .await
 }
@@ -1595,8 +1806,16 @@ pub async fn gate_answer(
     id: String,
     outcome: GateAnswer,
     note: Option<String>,
+    head: Option<String>,
 ) -> Result<Task> {
-    answer_review_gate(verdict_host(&state), &id, outcome, note.as_deref()).await
+    answer_review_gate_on(
+        verdict_host(&state),
+        &id,
+        outcome,
+        note.as_deref(),
+        head.as_deref(),
+    )
+    .await
 }
 
 /// Every Role in the open project, by name, each with what deleting it would cost.
@@ -1912,6 +2131,17 @@ pub async fn answer_review_gate(
     outcome: GateAnswer,
     note: Option<&str>,
 ) -> Result<Task> {
+    answer_review_gate_on(host, id, outcome, note, None).await
+}
+
+/// [`answer_review_gate`], with the commit the person was shown. See [`give_verdict_on`].
+pub async fn answer_review_gate_on(
+    host: VerdictHost<'_>,
+    id: &str,
+    outcome: GateAnswer,
+    note: Option<&str>,
+    head: Option<&str>,
+) -> Result<Task> {
     let board = host.board.clone();
     let project = project_key(&host.root);
     let gate_id = id.to_owned();
@@ -1924,7 +2154,7 @@ pub async fn answer_review_gate(
             .ok_or_else(|| CommandError::new("gate_kind", "A Pr gate takes approve, send_back or reject. Approved belongs to a Spec or Plan review."))?;
         Ok((task.clone(), verdict))
     }).await?;
-    give_verdict(host, &task, Some(id), verdict, note).await
+    give_verdict_on(host, &task, Some(id), verdict, note, head).await
 }
 
 /// Apply the decision once, then perform the effects that cannot be in SQLite.
@@ -1938,6 +2168,23 @@ pub async fn give_verdict(
     gate_id: Option<&str>,
     verdict: Verdict,
     note: Option<&str>,
+) -> Result<Task> {
+    give_verdict_on(host, id, gate_id, verdict, note, None).await
+}
+
+/// [`give_verdict`], with the commit the person was shown.
+///
+/// `head` is sent where Review drew an open pull request, and only there: an Approve then
+/// records that commit, leaves the branch and the Task where they are, and leaves the merge to
+/// [`pr_merge`]. A `head` that disagrees with what the board holds is refused, so a person who
+/// pressed one of the two never gets the other.
+pub async fn give_verdict_on(
+    host: VerdictHost<'_>,
+    id: &TaskId,
+    gate_id: Option<&str>,
+    verdict: Verdict,
+    note: Option<&str>,
+    head: Option<&str>,
 ) -> Result<Task> {
     let _serial = host.serial.lock().await;
     let board = host.board.clone();
@@ -1979,12 +2226,16 @@ pub async fn give_verdict(
             "Only an unarchived Task in Review can receive a verdict.",
         ));
     }
-    let live = task.thread_id.as_ref().and_then(|id| {
-        host.threads
-            .read()
-            .get(id)
-            .map(|runtime| (runtime.session.clone(), runtime.runtime_id.clone()))
-    });
+    let merged_on_github = if verdict == Verdict::Approve {
+        match approve_commit(&host, &task, head, note.as_deref()).await? {
+            OnGithub::Open => return Ok(task),
+            OnGithub::Merged => true,
+            OnGithub::No => false,
+        }
+    } else {
+        false
+    };
+    let live = live_thread(&host, &task);
     let thread_live = live
         .as_ref()
         .is_some_and(|(session, _)| session_can_continue(session.as_ref()));
@@ -1995,19 +2246,7 @@ pub async fn give_verdict(
     if matches!(verdict, Verdict::Approve | Verdict::Reject)
         || (verdict == Verdict::SendBack && !thread_live)
     {
-        if let (Some((session, _)), Some(thread)) = (&live, &task.thread_id) {
-            // Stopped with its cleanup confirmed, so its record, if a container launch
-            // left one, goes before the check below reads the records.
-            stop_confirmed(&host, session, &task.id, thread)
-                .await
-                .map_err(|e| {
-                    CommandError::new(
-                        "verdict_stop",
-                        format!("The Thread could not be confirmed stopped, so no verdict was recorded: {e}"),
-                    )
-                })?;
-            remove_verdict_thread(&host, &task, session);
-        }
+        stop_task_thread(&host, &task, live.as_ref()).await?;
     }
     // A verdict that releases the Task's claim or checkout refuses while a container
     // started for it is not confirmed removed (008, A1 part 7).
@@ -2032,7 +2271,7 @@ pub async fn give_verdict(
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
         let mut merged = None;
         let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, chrono::Utc::now(), |current| {
-            if verdict == Verdict::Approve {
+            if verdict == Verdict::Approve && !merged_on_github {
                 merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id)
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
@@ -2090,6 +2329,96 @@ pub async fn give_verdict(
         }
     }
     Ok(decided)
+}
+
+/// A Task's Thread and the id of its runtime, where one is registered.
+fn live_thread(host: &VerdictHost<'_>, task: &Task) -> Option<LiveThread> {
+    host.threads
+        .read()
+        .get(task.thread_id.as_ref()?)
+        .map(|runtime| (runtime.session.clone(), runtime.runtime_id.clone()))
+}
+
+type LiveThread = (Arc<dyn agent_runtime::runtime::AgentSession>, String);
+
+/// Stop a Task's Thread before its claim is released, or refuse.
+async fn stop_task_thread(
+    host: &VerdictHost<'_>,
+    task: &Task,
+    live: Option<&LiveThread>,
+) -> Result<()> {
+    if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
+        // Stopped with its cleanup confirmed, so its record, if a container launch
+        // left one, goes before the check below reads the records.
+        stop_confirmed(host, session, &task.id, thread)
+            .await
+            .map_err(|e| {
+                CommandError::new(
+                    "verdict_stop",
+                    format!("The Thread could not be confirmed stopped, so no verdict was recorded: {e}"),
+                )
+            })?;
+        remove_verdict_thread(host, task, session);
+    }
+    Ok(())
+}
+
+/// What an Approve finds on GitHub, as of the last read of it.
+enum OnGithub {
+    /// Open, and this recorded the commit.
+    Open,
+    /// Merged, so there is nothing to squash.
+    Merged,
+    No,
+}
+
+async fn approve_commit(
+    host: &VerdictHost<'_>,
+    task: &Task,
+    head: Option<&str>,
+    note: Option<&str>,
+) -> Result<OnGithub> {
+    let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
+    let (task, head, note) = (
+        task.clone(),
+        head.map(str::to_owned),
+        note.map(str::to_owned),
+    );
+    blocking(move || {
+        let state = board
+            .pull_request(&task.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .map(|pr| pr.state);
+        let moved = |why: &str| Err(CommandError::new("pull_request_moved", why));
+        match (state, head) {
+            (Some(PullRequestState::Open), None) => moved(
+                "This Task has an open pull request, so an Approve names the commit it is of. Refresh Review and approve from there.",
+            ),
+            (Some(PullRequestState::Open), Some(head)) => {
+                if crate::pull_request::branch_tip(&git, &root, &task).as_ref() != Some(&head) {
+                    return moved("The branch has moved since it was shown. Refresh Review and read it again.");
+                }
+                board
+                    .record_verdict(&tervin_work::VerdictRecord {
+                        id: tervin_work::mint_id("vd"),
+                        task_id: task.id.clone(),
+                        verdict: Verdict::Approve,
+                        note,
+                        head: Some(head),
+                        actor: MoveActor::Person,
+                        created_at: chrono::Utc::now(),
+                    })
+                    .map_err(|e| CommandError::new("verdict_failed", e))?;
+                Ok(OnGithub::Open)
+            }
+            (_, Some(_)) => moved(
+                "The pull request is no longer open. Refresh Review and read it again.",
+            ),
+            (Some(PullRequestState::Merged), None) => Ok(OnGithub::Merged),
+            (Some(PullRequestState::Closed) | None, None) => Ok(OnGithub::No),
+        }
+    })
+    .await
 }
 
 fn remove_verdict_thread(
@@ -6332,12 +6661,12 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            36,
+            40,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              two spec-kit commands, the three check commands, the seven board Task \
              commands, the plan gate, two launch commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, three Run read \
-             commands, insights_series and pr_compose"
+             commands, insights_series, pr_compose and four pull request commands"
         );
 
         let missing: Vec<&String> = commands

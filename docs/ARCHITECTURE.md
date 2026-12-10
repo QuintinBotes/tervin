@@ -344,10 +344,35 @@ nothing in `ui/src` guesses a Role.
 
 `pr_compose` (spec 013 US5) drafts a pull request for a Task from its Spec, its newest Run's trace
 and `origin`'s configured URL, read with `git remote get-url`, which contacts nothing; a user and
-password in that URL are left out of what is shown. It is offline and sends nothing: there is no
-Create, because sending is spec 015's connector behind its own sheet, and `nothing_leaves_this_machine.rs`
-has no row for it. `pr_compose_makes_no_network_call` holds that with a loopback proxy and an SSH
-command that would each record a connection.
+password in that URL are left out of what is shown. It is offline and sends nothing:
+`pr_compose_makes_no_network_call` holds that with a loopback proxy and an SSH command that would
+each record a connection.
+
+`tervin-app/src/pull_request.rs` (spec 043 US3) is everything after the draft, through the person's
+own `gh`: `pr_status` reads the pull request, its checks and its review threads, `pr_check_log` reads
+the end of one failed job's log, `pr_create` opens what the draft showed and `pr_merge` merges.
+Tervin holds no token, pushes nothing and reads on a Task being chosen, on focus and on Refresh, with
+no timer. Create and Merge are each a person's press in Review: the press goes to the Rules engine as
+the person's own command, each carries what was on screen and is refused when the host finds
+something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
+either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
+
+**With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
+GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the
+branch's tip in `verdicts.head` and changes nothing else, so the Task stays in Review and its branch
+and worktree stay put. An Approve that names no commit, or one that is not the tip, is refused, so a
+window that has not read GitHub yet cannot squash a branch that is under review there. Merge is
+offered when the newest verdict is an Approve of the pull request's own commit, and every check
+GitHub lists passed or was skipped, and the base has no merge queue, which could merge a later
+commit; `--match-head-commit` then has GitHub refuse any other. All of it is read again after Rules
+has answered, and what is left after that read only GitHub's own required checks hold. Once GitHub
+reports it merged at the approved commit, at the press or on a later read, the Task is Done with its
+worktree and branch kept; merged at any other commit, it is finished by an Approve that merges
+nothing here. A create
+and a merge hold the lock verdicts take. With no open pull
+request, Approve squashes here as it always has. Both writes are Ledger Runs by `Actor::Human` naming
+the repository and not the text, with no Task on them, because a Task's newest Run is what a draft's
+trace and Review's runtime are read from.
 
 Entering `in_review` creates a Pr gate in the same immediate transaction. While it is open,
 moves, launch claims and launch completions cannot take the card out; archive cannot hide it.
@@ -359,8 +384,8 @@ both at the host and in the controls.
 The host serializes verdicts with Stop Thread and archive. `Store::decide_verdict` rereads the
 reviewed Task under an immediate transaction, checks the exact open gate, writes the Person
 verdict and transition, and calls the host's squash only after those SQL writes succeeded.
-The commit follows the squash; cleanup follows the commit. Neither a schema step nor a sealed
-Ledger entry is added. Git and SQLite cannot commit atomically: a crash or database commit
+The commit follows the squash; cleanup follows the commit. A verdict adds no sealed Ledger
+entry. Git and SQLite cannot commit atomically: a crash or database commit
 failure after the Git commit requires explicit reconciliation, not an automatic retry.
 
 Approve waits for a live managed process to be reaped before merging its recorded source tip.
@@ -1722,7 +1747,7 @@ directory below the project by descriptor with no link followed. A feature has n
 every command that writes a Spec refuses that id.
 
 A person may import its `tasks.md`, which files a Task for each unticked line in one transaction
-and starts none. The board's step 6 is the `speckit_tasks` table that remembers which line each
+and starts none. The board's step 7 is the `speckit_tasks` table that remembers which line each
 came from: the feature, the T-id, the line as written and what it waits on. It is a table and not
 columns on `tasks`, so it needs no entry in `UPGRADES`; the step's other tables,
 `project_gates`, `task_gates` and `task_gate_runs`, hold a project's checks and what a Task's last run
@@ -2094,7 +2119,8 @@ is not in the ledger, which is the honest shape: the fleet view owns live state.
 moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
 Run yet, #303), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
-as described above, and a project's check ending or being refused.
+as described above, a pull request being opened or merged from Review, and a project's check
+ending or being refused.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.

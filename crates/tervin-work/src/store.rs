@@ -23,8 +23,8 @@ use crate::board_rules::{
 };
 use crate::model::{
     mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, ProjectGate,
-    Role, RoleGlyph, Spec, SpecQuestion, Task, TaskGate, TaskTransition, VerdictCounts,
-    VerdictRecord,
+    Role, RoleGlyph, Spec, SpecQuestion, Task, TaskGate, TaskPullRequest, TaskTransition,
+    VerdictCounts, VerdictRecord,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
@@ -54,7 +54,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 /// What one numbered step does.
 ///
@@ -238,6 +238,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     "#,
         ),
     ),
+    (6, Upgrade::Shaped(pull_request_step)),
 ];
 
 /// Bring either version-3 shape to version 4.
@@ -298,6 +299,26 @@ fn repair_after_version_three(conn: &Connection) -> Result<()> {
     "#,
     )?;
     backfill_task_digests(conn)
+}
+
+/// Step 6, spec 043 US3: the commit an Approve was given on, and the pull request a Task has.
+///
+/// `verdicts` is repeated at its schema-5 shape for the reason step 5 repeats `roles`.
+fn pull_request_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS verdicts (
+            id         TEXT PRIMARY KEY,
+            task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            verdict    TEXT NOT NULL,
+            note       TEXT,
+            actor_kind TEXT NOT NULL,
+            actor_name TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        "#,
+    )?;
+    add_column_if_missing(conn, "verdicts", "head", "TEXT")
 }
 
 /// Add `column` to `table` unless it is already there.
@@ -1043,9 +1064,19 @@ impl Store {
                 note       TEXT,
                 actor_kind TEXT NOT NULL,
                 actor_name TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                -- The commit an Approve on an open pull request was given on.
+                head       TEXT
             );
             CREATE INDEX IF NOT EXISTS verdicts_task ON verdicts(task_id);
+
+            -- The pull request GitHub last reported for a Task's branch.
+            CREATE TABLE IF NOT EXISTS pull_requests (
+                task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                number  INTEGER NOT NULL,
+                url     TEXT NOT NULL,
+                state   TEXT NOT NULL
+            );
 
             -- What is waiting on a person.
             --
@@ -2925,6 +2956,50 @@ impl Store {
         at: Timestamp,
         before_commit: impl FnOnce(&Task) -> Result<()>,
     ) -> Result<Task> {
+        self.settle(
+            expected,
+            gate_id,
+            verdict,
+            note,
+            live_thread,
+            at,
+            true,
+            before_commit,
+        )
+    }
+
+    /// Finish a Task whose pull request GitHub reports merged. The Approve that allowed the
+    /// merge is already a row, and a second would count one decision twice.
+    pub fn finish_merged(&self, expected: &Task, at: Timestamp) -> Result<Task> {
+        self.settle(
+            expected,
+            None,
+            Verdict::Approve,
+            None,
+            false,
+            at,
+            false,
+            |_| Ok(()),
+        )
+    }
+
+    /// The one body of [`Self::decide_verdict`] and [`Self::finish_merged`]; `record` is
+    /// whether this writes a verdict row.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "`decide_verdict`'s, and one more"
+    )]
+    fn settle(
+        &self,
+        expected: &Task,
+        gate_id: Option<&str>,
+        verdict: Verdict,
+        note: Option<&str>,
+        live_thread: bool,
+        at: Timestamp,
+        record: bool,
+        before_commit: impl FnOnce(&Task) -> Result<()>,
+    ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         let current = tx
@@ -2996,19 +3071,21 @@ impl Store {
         } else {
             current.thread_id.clone()
         };
-        tx.execute(
-            "INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                mint_id("vd"),
-                current.id.as_str(),
-                wire(verdict)?,
-                note,
-                MoveActor::Person.kind(),
-                MoveActor::Person.name(),
-                rfc3339(&at)
-            ],
-        )?;
+        if record {
+            tx.execute(
+                "INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    mint_id("vd"),
+                    current.id.as_str(),
+                    wire(verdict)?,
+                    note,
+                    MoveActor::Person.kind(),
+                    MoveActor::Person.name(),
+                    rfc3339(&at)
+                ],
+            )?;
+        }
         if let Some(gate) = gate {
             let changed = tx.execute(
                 "UPDATE gate_requests SET answer = ?2, answered_at = ?3
@@ -3129,8 +3206,8 @@ impl Store {
         let tx = writing(&mut conn)?;
         tx.execute(
             "INSERT INTO verdicts
-                (id, task_id, verdict, note, actor_kind, actor_name, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (id, task_id, verdict, note, actor_kind, actor_name, created_at, head)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 verdict.id,
                 verdict.task_id.as_str(),
@@ -3139,6 +3216,7 @@ impl Store {
                 verdict.actor.kind(),
                 verdict.actor.name(),
                 rfc3339(&verdict.created_at),
+                verdict.head,
             ],
         )?;
         tx.commit()?;
@@ -3155,6 +3233,49 @@ impl Store {
         rows.collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
             .collect()
+    }
+
+    /// Record what GitHub last reported for a Task's branch; `None` is that it has none.
+    pub fn note_pull_request(
+        &self,
+        task_id: &TaskId,
+        found: Option<&TaskPullRequest>,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        match found {
+            Some(pr) => tx.execute(
+                "INSERT INTO pull_requests (task_id, number, url, state) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(task_id) DO UPDATE SET number = ?2, url = ?3, state = ?4",
+                params![task_id.as_str(), pr.number, pr.url, wire(pr.state)?],
+            )?,
+            None => tx.execute(
+                "DELETE FROM pull_requests WHERE task_id = ?1",
+                [task_id.as_str()],
+            )?,
+        };
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The pull request GitHub last reported for a Task's branch.
+    pub fn pull_request(&self, task_id: &TaskId) -> Result<Option<TaskPullRequest>> {
+        let conn = self.conn.lock();
+        let row = conn
+            .query_row(
+                "SELECT number, url, state FROM pull_requests WHERE task_id = ?1",
+                [task_id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
+            )
+            .optional()?;
+        row.map(|(number, url, state)| {
+            Ok(TaskPullRequest {
+                number,
+                url,
+                state: unwire("pull_requests", "state", task_id.as_str(), &state)?,
+            })
+        })
+        .transpose()
     }
 
     // ----------------------------------------------------------------- gates
@@ -4451,6 +4572,7 @@ fn verdict_from_row(row: &Row<'_>) -> Result<VerdictRecord> {
             &row.get::<_, String>("verdict")?,
         )?,
         note: row.get("note")?,
+        head: row.get("head")?,
         actor: MoveActor::from_columns(
             &row.get::<_, String>("actor_kind")?,
             &row.get::<_, String>("actor_name")?,
@@ -4511,7 +4633,7 @@ fn gate_from_row(row: &Row<'_>) -> Result<GateRequest> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::GateResult;
+    use crate::model::{GateResult, PullRequestState};
     use tempfile::TempDir;
     use tervin_core::{ExecutionMode, Isolation};
 
@@ -7285,6 +7407,89 @@ mod tests {
     }
 
     #[test]
+    fn a_board_file_before_the_pull_request_step_upgrades_and_its_verdicts_name_no_commit() {
+        let (dir, store) = store();
+        let task = a_task("T-PR", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        let earlier = Connection::open(&path).expect("the board");
+        earlier
+            .execute_batch(
+                "ALTER TABLE verdicts DROP COLUMN head; DROP TABLE pull_requests;
+                 PRAGMA user_version = 5;",
+            )
+            .expect("the shape schema 5 wrote");
+        earlier
+            .execute(
+                "INSERT INTO verdicts (id, task_id, verdict, actor_kind, actor_name, created_at)
+                 VALUES ('vd_old', ?1, 'approve', 'person', '', ?2)",
+                params![task.id.as_str(), rfc3339(&tervin_core::now())],
+            )
+            .expect("an approval from before the step");
+        drop(earlier);
+
+        let store = Store::open(&path).expect("the upgrade");
+        assert_eq!(store.verdicts(&task.id).expect("a read")[0].head, None);
+        assert_eq!(store.pull_request(&task.id).expect("a read"), None);
+        for (state, number) in [
+            (PullRequestState::Open, 12),
+            (PullRequestState::Merged, 12),
+            (PullRequestState::Closed, 13),
+        ] {
+            let seen = TaskPullRequest {
+                number,
+                url: format!("https://github.com/o/r/pull/{number}"),
+                state,
+            };
+            store
+                .note_pull_request(&task.id, Some(&seen))
+                .expect("noted");
+            assert_eq!(store.pull_request(&task.id).expect("a read"), Some(seen));
+        }
+        store.note_pull_request(&task.id, None).expect("noted");
+        assert_eq!(store.pull_request(&task.id).expect("a read"), None);
+    }
+
+    #[test]
+    fn a_merged_task_is_done_with_its_gate_answered_and_no_second_approval_counted() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        store
+            .record_verdict(&VerdictRecord {
+                id: mint_id("vd"),
+                task_id: task.id.clone(),
+                verdict: Verdict::Approve,
+                note: None,
+                head: Some("a".repeat(40)),
+                actor: MoveActor::Person,
+                created_at: tervin_core::now(),
+            })
+            .expect("an approval of a commit");
+        assert_eq!(
+            store
+                .task(&task.id)
+                .expect("a read")
+                .expect("the task")
+                .status,
+            TaskStatus::InReview,
+            "approving a commit must not finish the Task"
+        );
+        let done = store
+            .finish_merged(&task, tervin_core::now())
+            .expect("merged");
+        assert_eq!(done.status, TaskStatus::Done);
+        assert!(!store
+            .gate(&gate.id)
+            .expect("a read")
+            .expect("the gate")
+            .is_open());
+        let verdicts = store.verdicts(&task.id).expect("a read");
+        assert_eq!(verdicts.len(), 1);
+        assert_eq!(verdicts[0].head, Some("a".repeat(40)));
+    }
+
+    #[test]
     fn a_verdict_is_kept_with_its_note_and_its_actor() {
         let (_dir, store) = store();
         let task = a_task("T-9", TaskStatus::InReview);
@@ -7297,6 +7502,7 @@ mod tests {
                 task_id: task.id.clone(),
                 verdict: Verdict::SendBack,
                 note: Some("The migration needs a test against a real file".to_string()),
+                head: None,
                 actor: MoveActor::Person,
                 created_at: now,
             })
@@ -8478,6 +8684,7 @@ mod tests {
                 task_id: task.id.clone(),
                 verdict,
                 note: Some("a reason".to_string()),
+                head: None,
                 actor: MoveActor::Person,
                 created_at: at,
             })
@@ -9315,6 +9522,7 @@ mod tests {
                 task_id: task.id.clone(),
                 verdict: Verdict::Approve,
                 note: None,
+                head: None,
                 actor: MoveActor::Person,
                 created_at: now,
             }),

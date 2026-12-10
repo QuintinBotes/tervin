@@ -1508,3 +1508,10 @@ running Tervin; jsdom holds them.
 | A card's checks: what each said, the one it stopped at, Send back and Run checks again | a bordered block of the card's muted text, `Button` |
 | Send back, from a card stopped at a check | `Dialog`, the textarea classes New task uses, `Button` |
 | Settings, Advanced, Checks | Settings' `Group`, `TextField` and `SettingsButton` |
+
+## Spec 043 US3, the pull request group (2026-12-10)
+
+Review's verdict bar gained a Pull request group: its read line, checks, review threads, Send, Draft,
+Create and Merge. The design draws no verdict bar, so it is composed from the bar's own Button, text
+and `pre` styles, inside `VerdictBar.tsx`. Not seen in the real window; jsdom holds it
+(`pullrequest.dom.test.tsx`).

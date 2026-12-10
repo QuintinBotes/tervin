@@ -350,6 +350,97 @@ async fn approve_squashes_before_removing_the_worktree_and_its_nonancestor_branc
     assert_eq!(f.board.verdicts(&task.id).unwrap().len(), 1);
 }
 
+/// Record what GitHub would have said about `task`'s branch.
+fn github_has(f: &Fixture, task: &Task, state: tervin_work::PullRequestState) {
+    let seen = tervin_work::TaskPullRequest {
+        number: 7,
+        url: "https://github.com/owner/repo/pull/7".into(),
+        state,
+    };
+    f.board.note_pull_request(&task.id, Some(&seen)).unwrap();
+}
+
+#[tokio::test]
+async fn approving_a_task_with_an_open_pull_request_records_the_head_and_does_not_squash_locally() {
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let task = f.task(true);
+    let branch = task.branch.clone().unwrap();
+    let tip = f.git.resolve_commit(&f.root(), &branch).unwrap();
+    github_has(&f, &task, tervin_work::PullRequestState::Open);
+    let main = git(&f.root(), &["rev-parse", "HEAD"]);
+
+    let approve = |head: Option<String>| {
+        let id = task.id.clone();
+        let host = f.host();
+        async move {
+            work::give_verdict_on(host, &id, None, Verdict::Approve, None, head.as_deref()).await
+        }
+    };
+    assert!(approve(None).await.is_err(), "no commit was named");
+    assert!(
+        approve(Some(main.clone())).await.is_err(),
+        "not the branch's commit"
+    );
+    assert!(f.board.verdicts(&task.id).unwrap().is_empty());
+
+    let result = approve(Some(tip.clone())).await.unwrap();
+    assert_eq!(result.status, TaskStatus::InReview);
+    let records = f.board.verdicts(&task.id).unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].verdict, Verdict::Approve);
+    assert_eq!(records[0].head.as_deref(), Some(tip.as_str()));
+    assert_eq!(git(&f.root(), &["rev-parse", "HEAD"]), main);
+    assert_eq!(f.git.resolve_commit(&f.root(), &branch).unwrap(), tip);
+    assert!(Path::new(task.worktree.as_ref().unwrap()).exists());
+}
+
+#[tokio::test]
+async fn approving_a_task_with_no_pull_request_squashes_as_before() {
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let task = f.task(true);
+    github_has(&f, &task, tervin_work::PullRequestState::Closed);
+    let refused = work::give_verdict_on(
+        f.host(),
+        &task.id,
+        None,
+        Verdict::Approve,
+        None,
+        Some("abc"),
+    )
+    .await;
+    assert!(
+        refused.is_err(),
+        "a person who pressed Approve beside an open pull request must not get a squash"
+    );
+    let result = f.decide(&task, Verdict::Approve, None).await.unwrap();
+    assert_eq!(result.status, TaskStatus::Done);
+    assert_eq!(
+        std::fs::read_to_string(f.root().join("source")).unwrap(),
+        "agent change\n"
+    );
+    assert_eq!(f.board.verdicts(&task.id).unwrap()[0].head, None);
+}
+
+#[tokio::test]
+async fn approving_a_task_github_already_merged_finishes_it_and_merges_nothing_here() {
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let task = f.task(true);
+    github_has(&f, &task, tervin_work::PullRequestState::Merged);
+    let result = f.decide(&task, Verdict::Approve, None).await.unwrap();
+    assert_eq!(result.status, TaskStatus::Done);
+    assert_eq!(
+        std::fs::read_to_string(f.root().join("source")).unwrap(),
+        "base\n"
+    );
+    assert!(Path::new(task.worktree.as_ref().unwrap()).exists());
+}
+
 #[tokio::test]
 async fn blank_notes_are_refused_before_any_decision_or_cleanup() {
     let Some(f) = Fixture::new() else {

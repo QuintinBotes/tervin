@@ -57,8 +57,8 @@ pub mod store;
 pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
     mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateResult, GateWaits, MoveActor,
-    ProjectGate, Role, Spec, SpecQuestion, Task, TaskGate, TaskTransition, VerdictCounts,
-    VerdictRecord,
+    ProjectGate, PullRequestState, Role, Spec, SpecQuestion, Task, TaskGate, TaskPullRequest,
+    TaskTransition, VerdictCounts, VerdictRecord,
 };
 pub use status::{
     can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,
