@@ -9334,7 +9334,7 @@ pub async fn triggers_list(state: State<'_, Arc<AppState>>) -> Result<TriggerSet
     let reading = Arc::clone(&state);
     // A database read, and for the answer a walk of `.tervin/`, so off the UI thread.
     let (stored, unreadable, consent) = blocking(move || {
-        let (stored, unreadable) = crate::state::read_triggers(&reading.store);
+        let (stored, unreadable) = crate::state::read_triggers(&reading.store)?;
         Ok((stored, unreadable, reading.project_consent()))
     })
     .await?;

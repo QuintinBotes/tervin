@@ -134,7 +134,7 @@ fn a_trigger_set_survives_a_restart_unchanged() {
 
     // A different `Store`, the same file — which is what a restart is from here.
     let store = db.open();
-    let (read_back, unreadable) = state::read_triggers(&store);
+    let (read_back, unreadable) = state::read_triggers(&store).unwrap();
     assert!(unreadable.is_none(), "{unreadable:?}");
     assert_eq!(
         read_back, written,
@@ -153,7 +153,7 @@ fn a_stored_set_that_cannot_be_read_says_so_rather_than_reading_as_no_triggers()
         .kv_set(state::TRIGGERS_KEY, "[{\"id\": \"t_1\", \"pattern\"")
         .expect("the settings table takes any string");
 
-    let (triggers, unreadable) = state::read_triggers(&store);
+    let (triggers, unreadable) = state::read_triggers(&store).unwrap();
     assert!(triggers.is_empty(), "{triggers:?}");
     let sentence = unreadable.expect("an unreadable set has a reason");
     assert!(
@@ -166,6 +166,27 @@ fn a_stored_set_that_cannot_be_read_says_so_rather_than_reading_as_no_triggers()
         sentence.contains("replaces the stored set"),
         "the sentence does not say what happens next: {sentence}"
     );
+}
+
+#[test]
+fn a_read_of_the_saved_set_that_fails_is_not_an_empty_set() {
+    // #473. An empty set is what the panel would draw, and its next save would put that
+    // in place of the triggers the read could not reach.
+    let db = Db::new();
+    let store = db.open();
+    state::write_triggers(&store, &[named("t_1", "Build failed", "^error:")]).expect("a write");
+    // A value of a type the read does not take, which SQLite refuses as it would a page
+    // it could not read.
+    let other = rusqlite::Connection::open(&db.path).expect("a second connection");
+    other
+        .execute(
+            "UPDATE kv SET value = x'ff' WHERE key = ?1",
+            [state::TRIGGERS_KEY],
+        )
+        .expect("an update");
+
+    let read = state::read_triggers(&store);
+    assert!(read.is_err(), "a failed read came back as {read:?}");
 }
 
 #[test]
@@ -209,7 +230,7 @@ fn a_bad_pattern_saved_beside_a_good_one_is_named_and_leaves_the_good_one_runnin
 
     // And the text of the broken trigger is kept, because the user is in the middle of
     // fixing it. A save that dropped it would delete what they were typing.
-    let (stored, unreadable) = state::read_triggers(&state.store);
+    let (stored, unreadable) = state::read_triggers(&state.store).unwrap();
     assert!(unreadable.is_none(), "{unreadable:?}");
     assert_eq!(stored, vec![good, bad]);
 }

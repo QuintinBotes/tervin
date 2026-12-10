@@ -1250,7 +1250,11 @@ impl AppState {
         // become a trigger that silently stopped firing, which is indistinguishable from
         // a trigger whose output never arrived. Settings reports the same list when the
         // set is saved; this is for the run where nobody opens Settings.
-        let (stored_triggers, unreadable) = read_triggers(&store);
+        let (stored_triggers, unreadable) = read_triggers(&store).unwrap_or_else(|e| {
+            let sentence =
+                format!("Your saved triggers could not be read, so none are running: {e}.");
+            (Vec::new(), Some(sentence))
+        });
         if let Some(sentence) = unreadable {
             notices.push(sentence);
         }
@@ -1854,7 +1858,7 @@ impl AppState {
         // The answer belongs to the directory, and the directory has just been read
         // again; keeping the previous one would answer for bytes nobody looked at.
         *self.project_consent.lock() = None;
-        let (stored, _) = read_triggers(&self.store);
+        let (stored, _) = read_triggers(&self.store).unwrap_or_default();
         *self.project_triggers.write() = Arc::new(project.clone());
         self.put_in_force(&stored, &project)
     }
@@ -2011,11 +2015,14 @@ pub struct ActiveTriggers {
 /// error, for the reason `agents.toml` does: a database written by a later version, or
 /// truncated, must not stop Tervin from opening. It must also not be reported as "you
 /// have no triggers" — which is why the reason comes back rather than being logged.
-pub fn read_triggers(store: &Store) -> (Vec<Trigger>, Option<String>) {
-    let Some(raw) = store.kv_get(TRIGGERS_KEY).ok().flatten() else {
-        return (Vec::new(), None);
+///
+/// A read the database refused is the error, and not an empty set: the set is still
+/// there, and a panel that drew none would save none over it (#473).
+pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), StoreError> {
+    let Some(raw) = store.kv_get(TRIGGERS_KEY)? else {
+        return Ok((Vec::new(), None));
     };
-    match serde_json::from_str::<Vec<Trigger>>(&raw) {
+    Ok(match serde_json::from_str::<Vec<Trigger>>(&raw) {
         Ok(triggers) => (triggers, None),
         Err(e) => (
             Vec::new(),
@@ -2026,7 +2033,7 @@ pub fn read_triggers(store: &Store) -> (Vec<Trigger>, Option<String>) {
                  Saving in Settings replaces the stored set."
             )),
         ),
-    }
+    })
 }
 
 /// Store a trigger set, replacing whatever was there.
