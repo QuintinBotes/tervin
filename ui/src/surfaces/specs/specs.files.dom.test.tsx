@@ -365,6 +365,25 @@ describe("the spec files a project holds", () => {
     for (const row of rows()) expect(row.querySelector("input, button")).not.toBeNull();
   });
 
+  it("draws_one_row_for_each_question_and_keeps_a_draft_with_the_question_it_answers", async () => {
+    // #452. Two rows under one React key left a third on screen once they parted, with a
+    // draft in a box no question was behind.
+    const { rows, readAgain } = await opened([asked("specq_1", "Q?")]);
+    fireEvent.change(rows()[0]!.querySelector("input")!, { target: { value: "Redis" } });
+
+    await readAgain([asked("specq_1", "Q?"), asked("specq_1", "Q?")]);
+    await readAgain([asked("specq_2", "R?"), asked("specq_1", "Q?")]);
+
+    const drawn = rows().map((row) => [
+      row.querySelector("span")!.textContent,
+      row.querySelector("input")!.value,
+    ]);
+    expect(drawn).toEqual([
+      ["R?", ""],
+      ["Q?", "Redis"],
+    ]);
+  });
+
   it("draws_no_control_to_file_a_plan_when_no_thread_has_proposed_one", async () => {
     // Ruling R10 read the way round it is usually read. The gate is built now, so the
     // sentence names what fills the absence rather than saying the command is missing,

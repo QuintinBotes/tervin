@@ -310,9 +310,10 @@ function SpecDetailPanel({
       {detail.questions.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
           <div className={`${LABEL} ${LINE_INSET}`}>open questions</div>
-          {detail.questions.map((question) => (
+          {detail.questions.map((question, i) => (
             <Question
-              key={question.id}
+              // The second of two bullets with one text has the first one's id.
+              key={`${question.id} ${detail.questions.slice(0, i).filter((q) => q.id === question.id).length}`}
               question={question}
               doubled={detail.questions.some((q) => q !== question && q.text === question.text)}
               busy={specs.busy}
