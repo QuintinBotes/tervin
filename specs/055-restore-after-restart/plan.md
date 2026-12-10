@@ -170,7 +170,7 @@ or ledger code differs from `v3-p4-models`.
 | Schema S11: Settings can claim a deleted key exists | No | No key |
 | Keychain K7, K8, K9 and the invalid key value | No | No key, and no output key |
 
-Found while checking, introduced by what merges, and fixed with it: T042 to T045 (tasks.md).
+Found while checking, introduced by what merges, and fixed with it: T042 to T044 (tasks.md).
 
 ## Technical Context
 

@@ -574,6 +574,9 @@ describe("A Claude Code session offered back after a restart", () => {
 
     await waitFor(() => expect(resumeOffer()).toBeDefined());
     expect(resumeOffer()!.text).toContain("api");
+    // Drawn as it will be typed, last in the sentence, as a stored command is (#416).
+    expect(resumeOffer()!.parts).toContainEqual({ untrusted: RESUME, ltr: true });
+    expect(resumeOffer()!.text).toMatch(new RegExp(`The command: ${RESUME}$`));
     // Offered, and nothing typed until the press.
     expect(typed()).toEqual([]);
 

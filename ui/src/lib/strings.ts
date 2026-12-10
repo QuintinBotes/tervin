@@ -175,7 +175,7 @@ export const STRINGS = {
     "“{title}” was saved with a command. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. The command: {command}",
   "app.toast.storedCommand.type": "Type it",
   "app.toast.resumeAgent":
-    "A Claude Code session was running in “{title}” before Tervin restarted: {command} continues it. Type it puts that at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens.",
+    "A Claude Code session was seen in “{title}” before Tervin restarted. Type it puts the command that continues it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens. The command: {command}",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
