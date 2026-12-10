@@ -58,8 +58,10 @@
 //! ```
 //!
 //! A question with no such line has [`Question::resolution`] as `None`, which is the
-//! unresolved state; there is no separate flag to fall out of sync with it.
+//! unresolved state; there is no separate flag to fall out of sync with it. A `resolution:`
+//! inside a code fence is an example, and answers nothing.
 
+use crate::notebook::{closes, open_fence, Fence};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -286,6 +288,7 @@ fn read_body(lines: &[&str], spec: &mut ParsedSpec) {
     // every heading and every non-question line, so a resolution cannot drift onto the
     // wrong question across a paragraph break.
     let mut open_question: Option<usize> = None;
+    let mut fence: Option<Fence> = None;
 
     for line in lines {
         if let Some(text) = heading_text(line) {
@@ -295,6 +298,7 @@ fn read_body(lines: &[&str], spec: &mut ParsedSpec) {
                 spec.raw.push((*line).to_string());
             }
             open_question = None;
+            fence = None;
             continue;
         }
 
@@ -303,7 +307,23 @@ fn read_body(lines: &[&str], spec: &mut ParsedSpec) {
             Some(Section::Constraints) => constraints.push(line),
             Some(Section::Decisions) => decisions.push(line),
             Some(Section::Criteria) => read_criterion_line(line, spec),
-            Some(Section::Questions) => read_question_line(line, spec, &mut open_question),
+            Some(Section::Questions) => {
+                // Indented under its question, a fence can be further in than at the margin.
+                let trimmed = line.trim_start();
+                let fenced = fence.is_some();
+                match &fence {
+                    Some(open) if closes(trimmed, open) => fence = None,
+                    Some(_) => {}
+                    None => fence = open_fence(trimmed),
+                }
+                // An example answers nothing (#469). A list item in one is still a question,
+                // or a fence nobody closed would hide the real ones below it.
+                if fenced {
+                    read_question_line(line, spec, &mut None);
+                } else {
+                    read_question_line(line, spec, &mut open_question);
+                }
+            }
             None => {
                 if !line.trim().is_empty() {
                     spec.raw.push((*line).to_string());
@@ -572,6 +592,43 @@ mod tests {
         let open = &parsed.questions[1];
         assert!(!open.is_resolved());
         assert_eq!(open.resolution, None);
+    }
+
+    #[test]
+    fn a_resolution_inside_a_code_fence_answers_nothing() {
+        // #469: an example of the convention is not an answer to the question above it.
+        for (open, close) in [("```text", "```"), ("~~~", "~~~"), ("  ````", "  ````")] {
+            let source = format!(
+                "## Open questions\n\n- Which store?\n{open}\n\
+                 resolution: X\n{close}\n- Which port?\n{open}\nresolution: Y\n{close}\n  \
+                 resolution: 4445\n"
+            );
+            let dir = TempDir::new().expect("a temporary directory");
+            let parsed = parse(&write(&dir, "fenced.md", &source));
+
+            assert_eq!(parsed.questions.len(), 2, "{:?}", parsed.questions);
+            assert_eq!(parsed.questions[0].resolution, None, "{open}");
+            // The answer after the example is the answer.
+            assert_eq!(parsed.questions[1].resolution.as_deref(), Some("4445"));
+            assert!(parsed.raw.iter().any(|line| line == "resolution: X"));
+        }
+    }
+
+    #[test]
+    fn a_fence_that_never_closes_hides_no_question_and_ends_at_the_next_heading() {
+        let source = "## Open questions\n\n- One?\n```\nresolution: X\n- Two?\n\
+            \n## Decisions\n\nNone.\n\n## Open questions\n\n- Three?\n  resolution: Z\n";
+        let dir = TempDir::new().expect("a temporary directory");
+        let parsed = parse(&write(&dir, "unclosed.md", source));
+        let answers: Vec<_> = parsed
+            .questions
+            .iter()
+            .map(|q| (q.text.as_str(), q.resolution.as_deref()))
+            .collect();
+        assert_eq!(
+            answers,
+            [("One?", None), ("Two?", None), ("Three?", Some("Z"))]
+        );
     }
 
     #[test]

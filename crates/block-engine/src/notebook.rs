@@ -574,7 +574,7 @@ fn non_empty(value: &str) -> Option<String> {
 }
 
 /// An opening fence line.
-struct Fence {
+pub(crate) struct Fence {
     marker: char,
     width: usize,
     info: String,
@@ -585,7 +585,7 @@ struct Fence {
 /// The same rules `ui/src/lib/markdown.ts` applies, deliberately: the notebook is read
 /// here and rendered there, and two readings of what a fence is would eventually disagree
 /// about which lines are a command.
-fn open_fence(line: &str) -> Option<Fence> {
+pub(crate) fn open_fence(line: &str) -> Option<Fence> {
     let indent = line.len() - line.trim_start_matches(' ').len();
     if indent > 3 {
         return None;
@@ -613,7 +613,7 @@ fn open_fence(line: &str) -> Option<Fence> {
 }
 
 /// Whether a line closes `fence`: the same character, at least as long, nothing after it.
-fn closes(line: &str, fence: &Fence) -> bool {
+pub(crate) fn closes(line: &str, fence: &Fence) -> bool {
     let indent = line.len() - line.trim_start_matches(' ').len();
     if indent > 3 {
         return false;
