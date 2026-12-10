@@ -720,6 +720,36 @@ describe("the command inspector", () => {
     expect(container.querySelector('[data-testid="inspector-line-tier"]')).toBeNull();
   });
 
+  it("shows_the_line_tier_where_the_only_command_is_not_the_whole_line", async () => {
+    // `echo |` is one low command and a line that is not all there (#366).
+    vi.mocked(api.commandInspect).mockResolvedValue({
+      ...COMMIT_PARSE,
+      line: { ...COMMIT_PARSE.line, level: "moderate" },
+    });
+    const { container } = await atACommitPrompt();
+
+    pressKey(paneInput(container), "e", { meta: true });
+
+    await waitFor(() => expect(inspected(container)).toHaveLength(1));
+    expect(container.querySelector('[data-testid="inspector-line-tier"]')?.textContent).toBe("moderate");
+  });
+
+  it("shows_the_line_tier_where_there_is_no_command_row", async () => {
+    // `X=1 &&` (#366).
+    vi.mocked(api.commandInspect).mockResolvedValue({
+      ...COMMIT_PARSE,
+      commands: [],
+      line: { ...COMMIT_PARSE.line, level: "moderate" },
+    });
+    const { container } = await atACommitPrompt();
+
+    pressKey(paneInput(container), "e", { meta: true });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="inspector-line-tier"]')?.textContent).toBe("moderate"),
+    );
+  });
+
   it("discloses_an_alias_table_it_could_not_read", async () => {
     // The strip classifies the expanded line, so an alias table that could not be read
     // means it classified the typed word instead — `deploy` is an unknown program and

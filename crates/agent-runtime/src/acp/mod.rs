@@ -2049,11 +2049,13 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     }
 }
 
-/// Whether Tervin can read `line` as the commands it runs: every part tokenised, and at
-/// least one naming a program.
+/// Whether Tervin can read `line` as the commands it runs: every part tokenised, at least
+/// one naming a program, and none still to come.
 fn reads_as_a_command(line: &str) -> bool {
     let segments = rules_engine::split_segments(line);
-    segments.iter().all(|s| !s.unparsed) && segments.iter().any(|s| !s.program.is_empty())
+    segments.iter().all(|s| !s.unparsed)
+        && segments.iter().any(|s| !s.program.is_empty())
+        && !rules_engine::owes_a_command(line)
 }
 
 // ----------------------------------------------------------------- filesystem
@@ -3060,6 +3062,15 @@ pub fn declared_mcp_servers(names: &[String]) -> Vec<McpServerState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_with_a_command_still_to_come_is_not_read_as_a_command() {
+        // #366: Tervin Rules answers an agent's request only where its line reads whole.
+        assert!(reads_as_a_command("echo hi | cat"));
+        for line in ["echo hi |", "echo hi &&", "echo 'hi", "X=1"] {
+            assert!(!reads_as_a_command(line), "{line}");
+        }
+    }
 
     fn spec() -> AcpAgentSpec {
         AcpAgentSpec {
