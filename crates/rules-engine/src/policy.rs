@@ -2568,13 +2568,10 @@ mod tests {
     fn a_built_in_rule_switched_off_lets_nothing_past_a_role_or_a_token_limit() {
         let e = engine();
         let line = "rm -rf build";
-        let off: Result<(), ()> = e.edit_rules(|rules| {
-            rules
-                .iter_mut()
-                .for_each(|r| r.enabled &= !r.can_be_switched());
-            Ok(())
-        });
-        off.unwrap();
+        for mut rule in default_rules() {
+            rule.enabled &= !rule.can_be_switched();
+            e.add_rule(rule);
+        }
         let ran = e.evaluate(line, ActionKind::Command, &ctx());
         assert!(matches!(ran, Decision::Allow { .. }), "{ran:?}");
 
