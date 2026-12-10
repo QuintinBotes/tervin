@@ -470,9 +470,12 @@ the caller's to mint and reusing one is a defect rather than a retry. The narrow
 what the unique indexes on `specs.slug` and `roles.name` always said, which `INSERT OR REPLACE`
 had been overriding by deleting whichever row a new one collided with.
 
-Six tables of section 8.3 are absent, and the absence is the point. `notifications`,
-`knowledge_chunks`, `knowledge_vectors`, `memory_notes`, `identity` and `integrations` belong to
-phase 8; a table with no reader looks like a feature that exists. What is present beyond the
+Five tables of section 8.3 are absent, and the absence is the point. `notifications`,
+`identity` and `integrations` have no reader, and a table with no reader looks like a feature that
+exists; `knowledge_chunks` and `knowledge_vectors` are spec 014's, whose index of a project's text
+is a file of its own. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
+rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
 the same shape the ledger's `runs` uses, because decision 25 makes `spec_approve` a writer of
 transition rows and a row recording those as a person's own drag would put an action in the
