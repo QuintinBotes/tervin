@@ -3472,6 +3472,9 @@ pub struct AgentsOverview {
     /// A configured Claude profile before any Thread reads `Supported` here because the
     /// adapter says it can take a model, not because a launch showed it.
     pub model_selection: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
+    /// start one (#434). `None` is "cannot say", and the window then runs no saved program.
+    pub agent_programs: Option<Vec<String>>,
     /// Where the files the UI mentions actually are.
     ///
     /// Resolved rather than written into the interface, because the location differs by
@@ -3502,6 +3505,26 @@ pub fn model_selection_by_runtime(
         .collect()
 }
 
+/// Every agent program Tervin ships an integration for, and every one a profile names.
+///
+/// `None` where the profile file is there and cannot be read: the profiles held then are the
+/// bootstrap's, and an agent only that file names would be missing from the list.
+fn agent_programs_for_restore(profiles: &[AgentProfile], file: &Path) -> Option<Vec<String>> {
+    if !matches!(file.try_exists(), Ok(false)) && ProfileConfig::read(file).is_err() {
+        return None;
+    }
+    let own = profiles
+        .iter()
+        .filter_map(|profile| Path::new(&profile.binary).file_name())
+        .map(|name| name.to_string_lossy().into_owned());
+    Some(
+        agent_runtime::agent_programs()
+            .into_iter()
+            .chain(own)
+            .collect(),
+    )
+}
+
 /// The user's own configuration. Cheap, local, and cannot fail on a missing binary.
 #[tauri::command]
 pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOverview> {
@@ -3520,6 +3543,7 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
     let model_selection = model_selection_by_runtime(&adapters);
 
     Ok(AgentsOverview {
+        agent_programs: agent_programs_for_restore(&profiles.profiles, &ProfileConfig::path()),
         default_profile: profiles.default_profile,
         profiles: profiles.profiles,
         launch_options,
@@ -12965,6 +12989,23 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
         path.to_path_buf()
+    }
+
+    #[test]
+    fn a_profile_file_that_cannot_be_read_names_no_agent_programs() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("agents.toml");
+        let mut own = AgentProfile::default_claude();
+        own.binary = "/opt/tools/Review Assistant".into();
+
+        // No file is the first run, where the shipped list is the whole of it.
+        let names = agent_programs_for_restore(&[own.clone()], &file).unwrap();
+        for name in ["claude", "codex", "gemini", "Review Assistant"] {
+            assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
+        }
+
+        std::fs::write(&file, "[[profile]\nid = ").unwrap();
+        assert_eq!(agent_programs_for_restore(&[own], &file), None);
     }
 
     #[test]

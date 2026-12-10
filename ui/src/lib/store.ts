@@ -62,7 +62,9 @@ import {
   parseSnapshot,
   planRestore,
   SESSION_ID,
+  startsAgent,
   type AgentSession,
+  type HeldCommand,
   type SavedPane,
 } from "./session";
 import {
@@ -428,6 +430,14 @@ export interface Pane {
    * about the pane before the restart, and this pane's own shell is not that session.
    */
   restoredAgent?: AgentSession;
+  /**
+   * The program this pane was opened with, which the restore that made it did not run (#434).
+   *
+   * Kept for the life of the pane, so the next restart holds it too. `offerHeld` is set only
+   * while restoring: the command can start an agent, so it is offered at the prompt.
+   */
+  heldCommand?: HeldCommand;
+  offerHeld?: boolean;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -5622,7 +5632,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           .scrollbackSave(
             saved.id,
             state.panes[saved.id]?.backendId ?? null,
-            saved.program ?? null,
+            saved.program ?? saved.heldCommand?.program ?? null,
             saved.cwd || null,
             body,
           )
@@ -5831,12 +5841,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
     if (!snapshot) return false;
 
+    // Which saved programs can start an agent. Where the host cannot say, any might, so none
+    // of them is run (#434).
+    const agents = snapshot.panes.some((pane) => pane.program || pane.heldCommand)
+      ? await api
+          .agentsOverview()
+          .then((overview) => overview.agent_programs)
+          .catch(() => null)
+      : [];
     const created: Pane[] = [];
-    const plan = planRestore(snapshot, (saved) => {
-      const pane = freshPane(saved);
-      created.push(pane);
-      return pane.id;
-    });
+    const plan = planRestore(
+      snapshot,
+      (saved) => {
+        const pane = freshPane(saved);
+        created.push(pane);
+        return pane.id;
+      },
+      (command) => !Array.isArray(agents) || startsAgent(command, agents),
+    );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
     if (plan.tabs.length === 0) return false;
 
@@ -5857,6 +5879,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         restoreKey: planned.restoreKey,
         ...(planned.backendId ? { attachId: planned.backendId } : {}),
         ...(planned.agentSession ? { restoredAgent: planned.agentSession } : {}),
+        ...(planned.heldCommand ? { heldCommand: planned.heldCommand } : {}),
+        ...(planned.offerHeld ? { offerHeld: true } : {}),
       };
     }
 
@@ -7851,8 +7875,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   clearPendingCommand: (paneId) =>
     set((s) => {
       const pane = s.panes[paneId];
-      if (!pane?.pendingCommand && !pane?.restoredAgent) return {};
-      const { pendingCommand: _typed, restoredAgent: _said, ...rest } = pane;
+      if (!pane?.pendingCommand && !pane?.restoredAgent && !pane?.offerHeld) return {};
+      const { pendingCommand: _typed, restoredAgent: _said, offerHeld: _offered, ...rest } = pane;
       return { panes: { ...s.panes, [paneId]: rest } };
     }),
 

@@ -119,6 +119,27 @@ pub const GENERIC_AGENTS: [GenericAgent; 4] = [
     },
 ];
 
+/// The program name of every agent Tervin knows, built from the lists that name them.
+///
+/// For telling a saved pane that can start an agent (#434), so one missing here is one a
+/// restore runs: `every_adapter_that_starts_a_program_is_in_the_list` holds it whole.
+pub fn agent_programs() -> Vec<String> {
+    let mut programs: Vec<String> = GENERIC_AGENTS
+        .iter()
+        .map(|agent| agent.binary.to_string())
+        .chain(known_acp_agents().into_iter().map(|spec| spec.binary))
+        .chain([
+            "claude".to_string(),
+            crate::claude::default_binary(),
+            crate::codex::runtime::DEFAULT_BINARY.to_string(),
+            crate::muse::BINARY.to_string(),
+        ])
+        .collect();
+    programs.sort();
+    programs.dedup();
+    programs
+}
+
 /// Adapters and discovery.
 pub struct RuntimeRegistry {
     runtimes: Vec<Arc<dyn AgentRuntime>>,
@@ -550,6 +571,31 @@ mod tests {
                  this one only guesses at",
                 agent.runtime_id
             );
+        }
+    }
+
+    #[test]
+    fn every_adapter_that_starts_a_program_is_in_the_list() {
+        let programs = agent_programs();
+        for adapter in RuntimeRegistry::new(None).adapters() {
+            let id = adapter.runtime_id().to_string();
+            let program = match id.as_str() {
+                "claude-code" => "claude".to_string(),
+                "codex" => "codex".to_string(),
+                "muse" => "muse".to_string(),
+                _ if known_local_endpoints().iter().any(|e| e.runtime_id == id) => continue,
+                _ => known_acp_agents()
+                    .into_iter()
+                    .find(|spec| spec.runtime_id == id)
+                    .map(|spec| spec.binary)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "`{id}` is a new adapter: name the program it starts in \
+                             `agent_programs` and here, or a restore will run it"
+                        )
+                    }),
+            };
+            assert!(programs.contains(&program), "{program} is not listed");
         }
     }
 

@@ -199,7 +199,7 @@ import {
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
-import type { AgentSession } from "../lib/session";
+import { heldCommandLine, type AgentSession } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -3995,7 +3995,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       try {
         // The backend refuses to return output saved against a different program, so a
         // local shell's history cannot reappear inside an SSH session.
-        const saved = await api.scrollbackLoad(restoreKey, program ?? null);
+        // A command held back at this restore is what the saved output was filed under.
+        const wroteIt =
+          program ?? useWorkspace.getState().panes[paneId]?.heldCommand?.program ?? null;
+        const saved = await api.scrollbackLoad(restoreKey, wroteIt);
         if (saved && !handles.disposed) {
           // One card at the first prompt, named for where it came from (spec 049, Q2's default).
           handles.history.markSource("restore");
@@ -4020,11 +4023,23 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           ? `claude --resume ${restoredAgent.sessionId}`
           : null;
       if (restoredAgent) term.write(restoredAgentBanner(restoredAgent, resume));
+      // The session's own resume comes first: the pane has one prompt, and the saved command
+      // would start the same agent again from its beginning.
+      const held =
+        !resume && restored?.offerHeld && restored.heldCommand
+          ? heldCommandLine(restored.heldCommand)
+          : null;
+      if (held) {
+        term.write(
+          paneNote("what this pane was opened with may start an agent, so it was not started again"),
+        );
+      }
+      const offer = resume ?? held;
       // Offered at the new shell's prompt and typed only on a press (#334): a resume starts a
       // process and can spend tokens. Only here, so a pane handed back, where the agent may
       // still be reading its input, is never offered it.
-      if (resume) {
-        useWorkspace.getState().setPendingCommand(paneId, resume);
+      if (offer) {
+        useWorkspace.getState().setPendingCommand(paneId, offer);
         promptWait ??= setTimeout(() => {
           promptWait = null;
           offerStoredCommand();
@@ -5386,15 +5401,19 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const state = useWorkspace.getState();
       state.clearPendingCommand(paneId);
       const title = state.panes[paneId]?.title ?? paneId;
-      const resume = state.panes[paneId]?.restoredAgent;
+      const pane = state.panes[paneId];
+      const says = (vars?: { title: string; command: string }) =>
+        pane?.heldCommand && stored === heldCommandLine(pane.heldCommand)
+          ? t("app.toast.heldCommand", vars)
+          : pane?.restoredAgent
+            ? t("app.toast.resumeAgent", vars)
+            : t("app.toast.storedCommand", vars);
       handles.offer = state.pushToast({
         // The person is asked to judge a command, so it is not taken away unread (#429).
         stays: true,
-        text: resume
-          ? t("app.toast.resumeAgent", { title, command: stored })
-          : t("app.toast.storedCommand", { title, command: stored }),
+        text: says({ title, command: stored }),
         // What the person consents to by pressing Type it, so it is drawn as it will be typed.
-        parts: (resume ? t("app.toast.resumeAgent") : t("app.toast.storedCommand"))
+        parts: says()
           .split(/\{(title|command)\}/)
           .map((part) =>
             part === "title"

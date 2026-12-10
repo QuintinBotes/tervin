@@ -410,7 +410,7 @@ function hex(codePoint: number): string {
  */
 describe("A committed layout opens nothing it names to run (T040, T041)", () => {
   const ROOT = "/repos/shop";
-  const FORBIDDEN = ["agentSession", "args", "backendId", "env", "profileId", "program", "remote"];
+  const FORBIDDEN = ["agentSession", "args", "backendId", "env", "heldCommand", "profileId", "program", "remote"];
 
   /** A split of `ids` side by side, as `panes.serialise` writes one. */
   function rowOf(ids: string[]): string {
@@ -457,6 +457,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
           remote: true,
           backendId: "pane_live",
           agentSession: { runtimeId: "claude-code", sessionId: "s1" },
+          heldCommand: { program: "/usr/bin/touch", args: ["/tmp/ran"] },
         },
       ]),
       ROOT,
@@ -478,7 +479,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
     // parsed first could not say the file tried.
     const review = fromCommitted(
       committedText([
-        { id: "p", cwd: "", program: 7, args: "x", env: "evil", profileId: "", remote: false, backendId: null, agentSession: "x" },
+        { id: "p", cwd: "", program: 7, args: "x", env: "evil", profileId: "", remote: false, backendId: null, agentSession: "x", heldCommand: "x" },
       ]),
       ROOT,
     );
@@ -503,6 +504,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
       remote: true,
       backendId: "b",
       agentSession: { runtimeId: "claude-code", sessionId: "s" },
+      heldCommand: { program: "x", args: [] },
     };
     const table: Record<string, string> = COMMITTED_PANE_FIELDS;
     expect(Object.keys(table).sort()).toEqual(Object.keys(every).sort());

@@ -31,6 +31,7 @@
  * survive being wrong.
  */
 
+import { shellQuote } from "./filedrop";
 import { deserialise, listPanes, serialise, type PaneNode } from "./panes";
 
 /** The current snapshot format. Bumped when a change would misread an old file. */
@@ -175,6 +176,20 @@ export interface SavedPane {
    * `SESSION_VERSION` does not move.
    */
   agentSession?: AgentSession;
+  /**
+   * The program this pane was opened with, where no restore runs it: an agent was seen in the
+   * pane, or the program can start one (#434).
+   *
+   * Apart from `program` so that nothing which starts a pane reads it. It runs only when a
+   * person types it at the prompt or presses Reconnect on a pane that reached another host.
+   */
+  heldCommand?: HeldCommand;
+}
+
+/** A command a restore kept and did not run. */
+export interface HeldCommand {
+  program: string;
+  args: string[];
 }
 
 /** An agent session seen in a pane: which agent, and the id its own resume command takes. */
@@ -255,6 +270,7 @@ export interface SnapshotSource {
       remote?: boolean;
       backendId?: string;
       threadId: string | null;
+      heldCommand?: HeldCommand;
       /** Present on a tmux control-mode pane, which a snapshot never keeps. */
       tmuxCc?: { connectionId: string };
     }
@@ -336,6 +352,13 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       const agentSeen = Boolean(pane.threadId && state.threads);
       if (pane.program && !agentSeen) saved.program = pane.program;
       if (pane.args?.length && !agentSeen) saved.args = pane.args;
+      // Not in a layout, which has no restore to hold anything back from.
+      if (state.threads && !saved.program) {
+        const held = pane.program
+          ? { program: pane.program, args: pane.args ?? [] }
+          : pane.heldCommand;
+        if (held) saved.heldCommand = held;
+      }
       if (pane.env?.length) saved.env = pane.env;
       if (pane.profileId) saved.profileId = pane.profileId;
       if (pane.remote) saved.remote = true;
@@ -413,6 +436,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         // meaning here and dropping it costs a replay rather than a session.
         ...(typeof p.backendId === "string" && p.backendId ? { backendId: p.backendId } : {}),
         ...agentSessionFrom(p.agentSession),
+        ...heldCommandFrom(p.heldCommand),
       });
     }
   }
@@ -461,12 +485,23 @@ function agentSessionFrom(raw: unknown): { agentSession?: AgentSession } {
   return agent ? { agentSession: agent } : {};
 }
 
+/** `heldCommand` as read from disk: kept only where it names a program. */
+function heldCommandFrom(raw: unknown): { heldCommand?: HeldCommand } {
+  if (!raw || typeof raw !== "object") return {};
+  const { program, args } = raw as Record<string, unknown>;
+  if (typeof program !== "string" || !program) return {};
+  const words = Array.isArray(args) ? args.filter((a): a is string => typeof a === "string") : [];
+  return { heldCommand: { program, args: words } };
+}
+
 /** A pane to create while restoring, carrying the saved id it stands in for. */
 export interface RestoredPane extends SavedPane {
   /** The new id. */
   newId: string;
   /** The saved id, used to fetch that pane's stored output. */
   restoreKey: string;
+  /** Whether `heldCommand` can start an agent, and so is offered in place of being run. */
+  offerHeld?: boolean;
 }
 
 export interface RestoredTab {
@@ -485,8 +520,71 @@ export interface RestorePlan {
   activeTabIndex: number;
 }
 
+/** Options of `ssh` that take the next word as their value. */
+const SSH_VALUE_OPTIONS = "BbcDEeFIiJLlmOoPpQRSWw";
+
+/**
+ * The words of an `ssh` command line that can name a program to run on the host: every `-o`
+ * value, for `RemoteCommand`, and all that follows the destination. The destination and the
+ * other options are names, so a host called `claude` is not the agent.
+ */
+function sshCommandWords(args: string[]): string[] {
+  const words: string[] = [];
+  let at = 0;
+  for (; at < args.length; at++) {
+    const arg = args[at]!;
+    if (arg === "--") {
+      at++;
+      break;
+    }
+    if (!arg.startsWith("-")) break;
+    const letters = [...arg.slice(1)];
+    const taking = letters.findIndex((letter) => SSH_VALUE_OPTIONS.includes(letter));
+    if (taking === -1) continue;
+    const attached = letters.slice(taking + 1).join("");
+    const value = attached || (args[++at] ?? "");
+    if (letters[taking] === "o") words.push(value);
+  }
+  return [...words, ...args.slice(at + 1)];
+}
+
+/**
+ * Whether running this command can start one of `agents`, the program names the host gave
+ * (#434).
+ *
+ * Asked of every word and not only of the program, because `env`, `npx` and `sh -c` reach an
+ * agent through their arguments. A match that was no agent costs a press; a miss runs one.
+ *
+ * shortcut: reads only the command's own words, so an agent behind a script, an alias, a
+ * variable or `~/.ssh/config` is missed. Stop running any saved program if that is not enough.
+ */
+export function startsAgent({ program, args }: HeldCommand, agents: string[]): boolean {
+  const names = agents.map((name) => name.toLowerCase());
+  const file = (word: string) => word.slice(word.lastIndexOf("/") + 1).toLowerCase();
+  const words = file(program) === "ssh" ? sshCommandWords(args) : [program, ...args];
+  return words.some((word) => {
+    const plain = word.replace(/["'\\]/g, "").toLowerCase();
+    const parts = plain.split(/[^a-z0-9._-]+/);
+    return names.some(
+      (name) =>
+        file(word) === name ||
+        parts.some((part) => part === name || part.startsWith(`${name}-`)) ||
+        // A name the split above cuts apart, such as one holding a space.
+        (/[^a-z0-9._-]/.test(name) && plain.includes(name)),
+    );
+  });
+}
+
+/** A held command as one line a shell reads back as the same words. */
+export function heldCommandLine({ program, args }: HeldCommand): string {
+  return [program, ...args].map(shellQuote).join(" ");
+}
+
 /**
  * Turn a snapshot into the tabs and panes to create.
+ *
+ * `holds` says which saved programs can start an agent: those come back as a shell with the
+ * program in `heldCommand`. A layout passes nothing, because it opens on a press.
  *
  * `freshId` supplies a new pane id per saved pane, because the old ones belong to
  * processes that no longer exist. Tabs whose panes have all been dropped are left out
@@ -495,6 +593,7 @@ export interface RestorePlan {
 export function planRestore(
   snapshot: SessionSnapshot,
   freshId: (savedPane: SavedPane) => string,
+  holds: (command: HeldCommand) => boolean = () => false,
 ): RestorePlan {
   const bySavedId = new Map(snapshot.panes.map((p) => [p.id, p]));
   const created = new Map<string, RestoredPane>();
@@ -514,9 +613,18 @@ export function planRestore(
       // The read side of the rule in `buildSnapshot`, for a file that names a program anyway:
       // a pane an agent was seen in comes back as a plain shell (spec 055, T040). Live handback
       // is untouched, since `backendId` is kept.
-      const { program: _program, args: _args, ...plain } = saved;
-      const base = saved.agentSession ? plain : saved;
-      const pane: RestoredPane = { ...base, newId: freshId(base), restoreKey: savedId };
+      // So does one whose program can start an agent, seen or not (#434).
+      const { program, args, ...plain } = saved;
+      const command = program ? { program, args: args ?? [] } : saved.heldCommand;
+      const offerHeld = command !== undefined && holds(command);
+      const held = saved.agentSession || (program && offerHeld);
+      const base = held ? { ...plain, ...(command ? { heldCommand: command } : {}) } : saved;
+      const pane: RestoredPane = {
+        ...base,
+        newId: freshId(base),
+        restoreKey: savedId,
+        ...(offerHeld ? { offerHeld } : {}),
+      };
       created.set(savedId, pane);
       idsInTab.push(pane.newId);
       return pane.newId;
