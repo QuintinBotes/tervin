@@ -1028,6 +1028,8 @@ export const STRINGS = {
   // rename reuse the Deck's keys above, because the words did not change with the place;
   // what is new here is the card's own readings.
   "threads.column.label": "Threads",
+  "threads.feedLost": "This window is not hearing Thread updates, so what it shows may be out of date.",
+  "threads.feedLost.reload": "Reload",
   "threads.rate": "{rate} tok/s",
   "threads.rate.why":
     "Measured between the last two usage snapshots this runtime sent. Not an average of the run.",

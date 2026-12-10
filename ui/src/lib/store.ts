@@ -4201,8 +4201,9 @@ interface WorkspaceActions {
   openStoredThread: (threadId: string) => Promise<void>;
   /**
    * Read a stored row's events into it without making it the active Thread (spec 010 T046):
-   * what the Graph surface's track draws a relaunched window's Threads from. A row that already
-   * has events is left alone, and it stays a record (`storedOnly`).
+   * what the Graph surface's track draws a relaunched window's Threads from. A row whose
+   * history is already read ({@link historyRead}) is left alone, live events heard before the
+   * read are kept after it, and it stays a record (`storedOnly`).
    */
   loadThreadEvents: (threadId: string) => Promise<void>;
   /**
@@ -4880,6 +4881,15 @@ function storedDeckState(stored: api.ThreadState): api.ThreadState {
   return group === "done" || group === "failed" ? stored : "idle";
 }
 
+/**
+ * A delivered bucket in front of the row's events, less what the row already holds: an open's
+ * history read can install a held event before the registration delivers it (#414).
+ */
+function withHeldFirst(held: HeldThreadEvents | null, events: api.TervinEvent[]): api.TervinEvent[] {
+  const on = new Set(events.map((e) => e.id));
+  return [...(held?.events ?? []).filter((e) => !on.has(e.id)), ...events];
+}
+
 /** The held map without one id, for a bucket that has just been delivered. */
 function withoutHeld(
   map: Record<string, HeldThreadEvents>,
@@ -4989,6 +4999,15 @@ function withEvent(events: api.TervinEvent[], event: api.TervinEvent): api.Tervi
  * in memory.
  */
 export const STORED_THREAD_EVENTS = 5000;
+
+/**
+ * Whether a row's stored events are in memory. A row this window started has seen every
+ * event since; a read-back row's live events are only the newest, so it counts once a read
+ * has set `eventsCut` (#395). The open path and the Graph's preload both ask this.
+ */
+export function historyRead(thread: ThreadView): boolean {
+  return !thread.storedOnly || thread.eventsCut !== undefined;
+}
 
 /**
  * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
@@ -7974,6 +7993,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         [thread.id]: {
           ...s.threads[thread.id],
           ...thread,
+          // A registry answer is newer than a second registration of the same launch (#397).
+          ...(s.threads[thread.id]?.info
+            ? {
+                info: s.threads[thread.id]!.info,
+                capabilities: s.threads[thread.id]!.capabilities,
+                permissions: s.threads[thread.id]!.permissions,
+              }
+            : {}),
           // The host announcement and the composer's response both register a
           // launch. Any live state already observed is newer than their `starting`;
           // a duplicate registration must not restart a completed Thread. A disk
@@ -7989,11 +8016,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // spelled out rather than left to the spread, which is what made this the
           // second half of the defect: every caller passes `events: []`, so the merge
           // wrote an empty array over anything that had already landed.
-          events: [
-            ...(held?.events ?? []),
-            ...(s.threads[thread.id]?.events ?? []),
-            ...thread.events,
-          ],
+          events: withHeldFirst(held, [...(s.threads[thread.id]?.events ?? []), ...thread.events]),
         },
       },
       heldThreadEvents: withoutHeld(s.heldThreadEvents, thread.id),
@@ -8043,7 +8066,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             state: thread.state,
             // Held first, for `upsertThread`'s reason: the bucket holds this Thread's
             // earliest events, so they belong in front of whatever the record already had.
-            events: [...(held?.events ?? []), ...(existing?.events ?? [])],
+            events: withHeldFirst(held, existing?.events ?? []),
             // Null on purpose: there is no session to ask, and inventing them would
             // put controls on screen that cannot work.
             capabilities: null,
@@ -8078,6 +8101,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // {@link WorkspaceState.heldThreadEvents}: what does not fit is reported, and what
       // fits is delivered by the registration that follows.
       if (!existing) return holdThreadEvent(s, event.thread_id, event);
+      // Persisted before it is broadcast, so a history read can have installed it first (#394).
+      if (existing.events.some((e) => e.id === event.id)) return {};
 
       // A proposed plan stops the agent and waits on a person, so it is said out
       // loud rather than left to be noticed. Deliberately a notice and a badge
@@ -8304,11 +8329,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => {
       const was = s.threads[threadId];
       // Gone, or loaded by somebody else while this read was out: theirs stands.
-      if (!was || was.events.length > 0) return {};
+      if (!was || historyRead(was)) return {};
+      // Live events heard before the read go after it, unless the read already has them.
+      const read = new Set(events.map((e) => e.id));
       return {
         threads: {
           ...s.threads,
-          [threadId]: { ...was, events, eventsCut: events.length >= STORED_THREAD_EVENTS },
+          [threadId]: {
+            ...was,
+            events: [...events, ...was.events.filter((e) => !read.has(e.id))],
+            eventsCut: events.length >= STORED_THREAD_EVENTS,
+          },
         },
       };
     });
@@ -8325,6 +8356,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (existing && existing.events.length > 0) {
       set({ activeThreadId: threadId });
       ask();
+      // A failed read leaves the live events on screen, as before; the next open asks again.
+      if (!historyRead(existing)) await get().loadThreadEvents(threadId).catch(() => {});
       return;
     }
 
@@ -8356,13 +8389,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         threads: {
           ...s.threads,
           [threadId]: {
+            // What the disk read does not carry (role, storedOnly, hasPlan, …) stays as the row has it (#393).
+            ...now,
             id: threadId,
             profileId: now?.profileId ?? "",
             runtimeId: started?.agent.runtime_id ?? now?.runtimeId ?? "",
             title: now?.title ?? title,
             // A cut read is the oldest events, so its last state is not the Thread's (#357);
-            // the row's own state is what the Graph-preloaded open keeps too.
-            state: (eventsCut ? now?.state : lastThreadState(events)) ?? "completed",
+            // the row's own state is what the Graph-preloaded open keeps too. Nor is it on a
+            // row a restart cut off: only the registry's answer takes that back (#413).
+            state: (eventsCut || now?.interruptedByRestart ? now?.state : lastThreadState(events)) ?? "completed",
             events,
             eventsCut,
             capabilities: now?.capabilities ?? null,
@@ -8376,8 +8412,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
               (started?.links.find((l) => "pane_id" in l) as { pane_id?: string } | undefined)
                 ?.pane_id ??
               null,
-            // A stop's kept checkout outlives the session, and its cleanup is offered from here.
-            keptWorktree: now?.keptWorktree,
           },
         },
       };

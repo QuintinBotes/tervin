@@ -66,11 +66,14 @@ function showAppearance(): void {
 
 /** What a group draws once it is open. */
 function GroupBody({ id }: { id: string }) {
+  // Both read the project's rows once and save to whichever project the window is in when
+  // Save is pressed, so a form opened in one project would land in the next (#402).
+  const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
   switch (id) {
     case "roles":
-      return <RolesSection />;
+      return <RolesSection key={projectRoot} />;
     case "boardRules":
-      return <BoardRulesSection />;
+      return <BoardRulesSection key={projectRoot} />;
     case "terminals":
       return <TerminalProfilesSection />;
     case "triggers":

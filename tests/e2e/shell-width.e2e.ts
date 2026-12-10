@@ -106,8 +106,8 @@ interface Reading {
   readonly surfaceArea: Box;
   /** The waiting slot: its accessible name, whether it says something is waiting, its text. */
   readonly waiting: { readonly name: string; readonly waiting: boolean; readonly text: string };
-  /** The dock, the first box outside the run timeline's track; null where it is not drawn. */
-  readonly dock: Box | null;
+  /** The Graph's track section, the first box outside the run timeline's track; null where it is not drawn. */
+  readonly timeline: Box | null;
   /** Whether the run timeline's playhead is at the present, which is its worst case. */
   readonly scrubber: string;
 }
@@ -154,42 +154,9 @@ function readTheWindow(): Reading {
       waiting: slot.hasAttribute("data-waiting"),
       text: slot.textContent ?? "",
     },
-    dock: boxOrNull('[data-testid="dock"]'),
+    timeline: boxOrNull('[data-slot="dock-track"]'),
     scrubber: (document.querySelector("[data-slot=\"timeline-live\"]") as HTMLElement | null)?.textContent ?? "",
   };
-}
-
-/**
- * Run one palette row by its label, and wait for the palette to close.
- *
- * ⌘K, which reaches the palette with a pane holding the keyboard since spec 048 moved Clear
- * terminal to ⌘⇧K. The row is required to be the only one left before Return is pressed,
- * because the palette runs whichever row is highlighted: `selectAgentProfile` in
- * `agents.ts` makes the same check for the same reason.
- */
-async function fromThePalette(label: string): Promise<void> {
-  await browser.keys([Key.Command, "k"]);
-  const input = $('[data-testid="palette-input"]');
-  await input.waitForDisplayed({ timeout: 20_000, timeoutMsg: "⌘K did not open the palette" });
-  await input.setValue(label);
-  let rows: string[] = [];
-  await browser
-    .waitUntil(
-      async () => {
-        rows = await browser.execute(() =>
-          Array.from(document.querySelectorAll('[data-testid="palette-result"]')).map(
-            (row) => row.textContent ?? "",
-          ),
-        );
-        return rows.length === 1 && rows[0]!.includes(label);
-      },
-      { timeout: 10_000 },
-    )
-    .catch(() => {
-      throw new Error(`the palette did not narrow to "${label}" alone; it showed: ${rows.join(" | ")}`);
-    });
-  await browser.keys([Key.Enter]);
-  await input.waitForDisplayed({ reverse: true, timeoutMsg: "the palette stayed open" });
 }
 
 /** Put the window at a width and read it once it has settled there. */
@@ -364,22 +331,36 @@ describe("The shell, in a window it may not be wider than", () => {
   });
 
   it("keeps the run timeline's playhead layer out of every box outside the track", async () => {
-    await openTerminalSurface();
-    // The dock is closed when the Terminal opens since spec 048 (seen.md, T054), and the
-    // palette row is its one route in. The choice is remembered, so it is put back below:
-    // every spec after this one measures a window without it.
-    const opened = !(await $('[data-testid="dock"]').isExisting());
-    if (opened) await fromThePalette("Show the agent graph dock");
+    // The run timeline has been the Graph surface's since spec 010 T069 (2026-11-16); the
+    // Terminal's dock is a preview of the graph and draws no timeline. Graph is under More,
+    // and opening it lands on the present, because leaving the surface unmounts it.
+    await browser.execute(() => {
+      const more = [...document.querySelectorAll<HTMLElement>('[data-testid="sidebar"] button')].find((b) =>
+        (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith("More"),
+      );
+      more?.click();
+    });
+    await settle();
+    await browser.execute(() => {
+      [...document.querySelectorAll<HTMLElement>('[data-testid="more-place"]')]
+        .find((item) => (item.textContent ?? "").startsWith("Graph"))
+        ?.click();
+    });
     let reading: Reading;
     try {
+      await $('[data-testid="graph-surface"]').waitForExist({
+        timeout: 20_000,
+        timeoutMsg: "More, then Graph, did not open the Graph surface",
+      });
       reading = await readAt(STANDARD);
     } finally {
-      if (opened) await fromThePalette("Hide the agent graph dock");
+      // Every spec after this one measures the Terminal, and Tervin restores the last surface.
+      await openTerminalSurface();
     }
 
     claim(
-      reading.dock !== null,
-      "the terminal surface is not drawing its dock, so the run timeline is not on screen " +
+      reading.timeline !== null,
+      "the Graph surface is not drawing its track, so the run timeline is not on screen " +
         "and this scenario measured nothing",
     );
     // At Live, which is where the playhead is worst: the carriage is translated by a whole
@@ -390,11 +371,11 @@ describe("The shell, in a window it may not be wider than", () => {
         `present and the layer is not as far right as it goes`,
     );
     claim(
-      reading.dock!.scrollWidth === reading.dock!.clientWidth,
-      `the dock's box is ${reading.dock!.clientWidth}px and its scrolling area is ` +
-        `${reading.dock!.scrollWidth}px. The playhead's carriage is as wide as the track and ` +
+      reading.timeline!.scrollWidth === reading.timeline!.clientWidth,
+      `the track section's box is ${reading.timeline!.clientWidth}px and its scrolling area is ` +
+        `${reading.timeline!.scrollWidth}px. The playhead's carriage is as wide as the track and ` +
         `is translated by a track width at Live, so without the track's clip it is a second ` +
-        `track's worth of scrollable area in a column 360px wide.`,
+        `track's worth of scrollable area.`,
     );
     theShellIsInsideItsWindow(reading, `the timeline at Live at ${STANDARD}`);
   });

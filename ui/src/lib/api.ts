@@ -5723,7 +5723,12 @@ export function onFileDrag(handler: (event: FileDragEvent) => void): Promise<Unl
     );
 }
 
-export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
+/** `onFailed` is how a caller whose window depends on the feed says so on screen (#396). */
+export function on<T>(
+  event: string,
+  handler: (payload: T) => void,
+  onFailed?: () => void,
+): Promise<UnlistenFn> {
   return listen<T>(event, (e) => handler(e.payload)).then(
     (unlisten) => releasable(unlisten, event),
     (error: unknown) => {
@@ -5732,6 +5737,7 @@ export function on<T>(event: string, handler: (payload: T) => void): Promise<Unl
         `Could not subscribe to "${event}"`,
         `${String(error)}\n\nIf this mentions an ACL, the window capability file is missing a permission.`,
       );
+      onFailed?.();
       // A no-op unsubscribe, so callers' cleanup paths stay uniform.
       return () => {};
     },

@@ -18,7 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_COLOUR_THRESHOLD,
   compare,
@@ -105,8 +105,17 @@ function changedPair(): { before: Image; after: Image } {
   return { before, after: repainted(before, CHANGED, [200, 40, 40, 255]) };
 }
 
+const scratch: string[] = [];
+
+afterEach(() => {
+  while (scratch.length > 0) fs.rmSync(scratch.pop()!, { recursive: true, force: true });
+});
+
+/** Removed after the case that asked for it, so runs do not pile up in `$TMPDIR` (#400). */
 function tempDir(name: string): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `tervin-image-${name}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tervin-image-${name}-`));
+  scratch.push(dir);
+  return dir;
 }
 
 describe("A PNG that goes through this module", () => {
