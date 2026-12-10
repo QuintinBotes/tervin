@@ -2669,6 +2669,63 @@ impl Store {
         .map_err(StoreError::from)
     }
 
+    /// Write settings and the audit row each one is recorded by, all of them or none (spec 006).
+    ///
+    /// One transaction, so a rule never comes back at the next launch, or fails to, without a
+    /// row that says a person did it.
+    pub fn record_settings(&self, changes: &[RecordedSetting]) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        for c in changes {
+            match &c.value {
+                Some(value) => tx.execute(
+                    "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, ?2)",
+                    params![c.key, value],
+                )?,
+                None => tx.execute("DELETE FROM kv WHERE key = ?1", params![c.key])?,
+            };
+            tx.execute(
+                "INSERT INTO audit (id, ts, actor, action, phase, decision, authority, detail)
+                 VALUES (?1, ?2, 'user', ?3, ?4, ?5, 'tervin', ?6)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    rfc3339(&tervin_core::now()),
+                    c.action,
+                    c.phase,
+                    c.decision,
+                    c.detail,
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Every key under `prefix` and its value, in the order they were first stored. A row that
+    /// is not text is an error of its own, and the others are still read.
+    pub fn kv_under(
+        &self,
+        prefix: &str,
+    ) -> Result<Vec<std::result::Result<(String, String), String>>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT CAST(key AS BLOB), CAST(value AS BLOB) FROM kv
+             WHERE substr(CAST(key AS BLOB), 1, length(?1)) = ?1 ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map(params![prefix.as_bytes()], |r| {
+            let (key, value): (Vec<u8>, Vec<u8>) = (r.get(0)?, r.get(1)?);
+            let text = |bytes: Vec<u8>| {
+                String::from_utf8(bytes)
+                    .map_err(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+            };
+            Ok(text(key).and_then(|key| match text(value) {
+                Ok(value) => Ok((key, value)),
+                Err(_) => Err(key),
+            }))
+        })?;
+        rows.map(|row| row.map_err(StoreError::from)).collect()
+    }
+
     /// Remove a key, whether or not it was there.
     ///
     /// Deleting rather than writing a "no" is what a withdrawal of consent needs: a
@@ -2680,6 +2737,18 @@ impl Store {
         conn.execute("DELETE FROM kv WHERE key = ?1", params![key])?;
         Ok(())
     }
+}
+
+/// One setting a person changed, for [`Store::record_settings`], and what the audit says of it.
+#[derive(Debug, Clone)]
+pub struct RecordedSetting {
+    pub key: String,
+    /// `None` removes the key.
+    pub value: Option<String>,
+    pub action: String,
+    pub phase: &'static str,
+    pub decision: &'static str,
+    pub detail: String,
 }
 
 /// One row of the audit log.

@@ -4151,6 +4151,8 @@ interface WorkspaceActions {
     requestId: string,
     outcome: Record<string, unknown>,
   ) => Promise<boolean>;
+  /** Refuse a request, and add a rule that refuses exactly its line from now on. */
+  alwaysDeny: (request: api.ApprovalRequest) => Promise<boolean>;
   /**
    * Take in a decision this window did not make.
    *
@@ -8020,6 +8022,25 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           `not on screen. Nothing was decided and no action was let through. ${describeError(e)}`,
       );
     }
+  },
+
+  alwaysDeny: async (request) => {
+    try {
+      await api.rulesAdd({
+        name: t("approval.alwaysDeny.name"),
+        pattern: { match: "exact", command: request.action },
+        effect: "deny",
+        reason: t("approval.alwaysDeny.reason"),
+      });
+    } catch (e) {
+      // No rule, so no answer either: the request stays, and the person sees why.
+      get().pushNotice(describeError(e));
+      return false;
+    }
+    return get().resolveApproval(request.id, {
+      outcome: "deny",
+      reason: t("approval.alwaysDeny.reason"),
+    });
   },
 
   resolveApproval: async (requestId, outcome) => {

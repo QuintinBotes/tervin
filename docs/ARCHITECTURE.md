@@ -813,21 +813,28 @@ directory, resolved through links; a task grant keys on the text, the actor and 
 approving `rm -rf build` never licenses `rm -rf /`, nor `rm -rf build` in another project or from
 another runtime.
 
-### A rule added in Settings only denies, and is recorded before it decides anything
+### A rule is changed in the window, and is recorded before it decides anything
 
-Spec 006 lets a person add rules from the window, and narrows what that can do to the one
-direction that cannot let anything through: `rules_add` takes a `RuleDraft` (no id, no source;
-`deny_unknown_fields` refuses one that carries either) and refuses every effect but `deny`, because
-a deny rule decides before grants and holds nothing, while an ask rule can seed a standing grant that
-outlives it and an allow rule answers before the classifier. `rules_remove` takes only a rule whose
-`RuleSource` is `user`; the six in `default_rules()` are `built_in` and cannot be removed or switched
-off from the window. `RulesEngine::edit_rules` is the order: the change is recorded (`rule_added` or
-`rule_removed`, the rule's JSON in `detail`) under a mutex of its own, and swapped into the set under
-the rules lock only once the record returned, so no evaluation sees a rule without its row and none
-waits on the write. A failed record refuses the change. Two things are not built, each deferred at
-review round 3 with its finding: keeping a rule across a restart (a rule added here is in force until
-Tervin quits, and Settings says so) and the dry run. `ApprovalOutcome::AddRule`, which added a rule
-unvalidated and unaudited from an answer nothing in the window sent, was deleted.
+Spec 006 lets a person add rules from the window, and narrows that to the one direction that cannot
+let anything through: `rules_add` takes a `RuleDraft` (no id, no source; `deny_unknown_fields`
+refuses one that carries either) and refuses every effect but `deny`, because a deny rule decides
+before grants and holds nothing, while an ask rule can seed a standing grant that outlives it and an
+allow rule answers before the classifier. `rules_remove` takes only a rule whose `RuleSource` is
+`user`.
+
+`rules_switch` takes only a built-in rule that asks (`PolicyRule::can_be_switched`). The classifier
+asks about what the built-in rules match, on purpose, so a switch over the rule alone would change
+nothing: each rule names the classifier's `checks` it stands for, and with it off the line is
+classified again without them (`classify_without`). Everything else found still asks, the c1a352a
+floor included, unless each of its reasons was found again by a reading where the check has a name.
+The rating a person is shown stays the whole one.
+
+`RulesEngine::edit_rules` is the order of every change: the `kv` row and its audit row are one
+transaction (`Store::record_settings`), under a mutex of its own, and the set is swapped in only
+once that returned, so no evaluation sees a change without its row and none waits on the write. A
+rule is one row whose key is its id, `rules.user:<id>` or `rules.switch:<id>`; `stored_rules` puts
+back at launch only what Settings could have written, and says what it left out. `settings_set`
+refuses both prefixes, and `rules_remove` and `rules_switch` refuse any window but the main one.
 
 ### Git is read as an allowlist
 

@@ -2,8 +2,8 @@
  * @vitest-environment jsdom
  *
  * Tervin Rules edited from Settings (spec 006): the list says whose each rule is, the form
- * adds a deny rule and nothing else, Remove is offered only on the person's own, and the
- * page says how long a rule added here lasts. "Try a command" is deferred (review round 3).
+ * adds a deny rule and nothing else, Remove is offered only on the person's own, and a built-in
+ * rule that asks is switched off only past a warning. "Try a command" is deferred.
  *
  * The surface and the store are the real ones; the host is mocked here, so what is held is
  * what the window sends and draws. What the host does with it is
@@ -25,7 +25,27 @@ const BUILT_IN: api.PolicyRule = {
   reason: "Runs with elevated privileges and can affect the whole system.",
   enabled: true,
   source: "built_in",
+  category: "sudo",
 };
+
+const CLEAN: api.PolicyRule = {
+  ...BUILT_IN,
+  id: "b2",
+  name: "Git clean",
+  pattern: { match: "regex", pattern: "git clean" },
+  category: "deleting_files",
+};
+
+const DELETE: api.PolicyRule = {
+  ...CLEAN,
+  id: "b3",
+  name: "Recursive or forced delete",
+  pattern: { match: "classified" },
+};
+
+const BLOCKS: api.PolicyRule = { ...BUILT_IN, id: "b4", name: "Never this", effect: "deny" };
+
+const ALL = [BUILT_IN, CLEAN, DELETE, BLOCKS];
 
 const MINE: api.PolicyRule = {
   id: "u1",
@@ -40,7 +60,7 @@ const MINE: api.PolicyRule = {
 beforeEach(() => {
   useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE } });
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
-  vi.spyOn(api, "rulesList").mockResolvedValue([BUILT_IN, MINE]);
+  vi.spyOn(api, "rulesList").mockResolvedValue([...ALL, MINE]);
   vi.spyOn(api, "auditRecent").mockResolvedValue([]);
   vi.spyOn(api, "agentsDiscovery").mockResolvedValue({ discovered: [], import_candidates: [] });
 });
@@ -73,12 +93,76 @@ describe("your rules", () => {
     expect(view.getByTestId("settings-rule-u1-whose").textContent).toBe("Yours");
   });
 
-  it("a_built_in_rule_offers_no_remove_and_no_switch", async () => {
+  it("a_built_in_rule_that_asks_offers_a_switch_and_one_that_blocks_offers_nothing", async () => {
     const view = await open();
     const builtIn = view.getByTestId("settings-rule-b1");
     expect(within(builtIn).queryAllByRole("button")).toEqual([]);
-    expect(within(builtIn).queryAllByRole("switch")).toEqual([]);
-    expect(within(view.getByTestId("settings-rule-u1")).getAllByRole("button")).toHaveLength(1);
+    expect(within(builtIn).getAllByRole("switch")).toHaveLength(1);
+    const blocks = view.getByTestId("settings-rule-b4");
+    expect(within(blocks).queryAllByRole("button")).toEqual([]);
+    expect(within(blocks).queryAllByRole("switch")).toEqual([]);
+    const mine = view.getByTestId("settings-rule-u1");
+    expect(within(mine).getAllByRole("button")).toHaveLength(1);
+    expect(within(mine).queryAllByRole("switch")).toEqual([]);
+  });
+
+  it("switching_a_rule_off_warns_first_and_keeping_it_changes_nothing", async () => {
+    const send = vi.spyOn(api, "rulesSwitch").mockResolvedValue(undefined);
+    const view = await open();
+    fireEvent.click(view.getByTestId("settings-rule-b1-switch"));
+    const warning = await view.findByTestId("settings-rules-off");
+    expect(warning.textContent).toContain(
+      "Tervin will let these run without asking you: Privilege escalation.",
+    );
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(within(warning).getByText("Keep asking"));
+    await waitFor(() => expect(view.queryByTestId("settings-rules-off")).toBeNull());
+    expect(send).not.toHaveBeenCalled();
+
+    fireEvent.click(view.getByTestId("settings-rule-b1-switch"));
+    await view.findByTestId("settings-rules-off");
+    vi.mocked(api.rulesList).mockResolvedValue([{ ...BUILT_IN, enabled: false }]);
+    await act(async () => {
+      fireEvent.click(view.getByTestId("settings-rules-off-confirm"));
+    });
+    expect(send).toHaveBeenCalledWith(["b1"], false);
+    await waitFor(() =>
+      expect(view.getByTestId("settings-rule-b1").textContent).toContain("Switched off"),
+    );
+  });
+
+  it("a_category_switches_every_rule_in_it_and_back_on_without_a_warning", async () => {
+    const send = vi.spyOn(api, "rulesSwitch").mockResolvedValue(undefined);
+    const view = await open();
+    // Only a category with a rule to switch is drawn.
+    expect(view.queryByTestId("settings-rules-category-network")).toBeNull();
+    fireEvent.click(view.getByTestId("settings-rules-category-deleting_files"));
+    await view.findByTestId("settings-rules-off");
+    vi.mocked(api.rulesList).mockResolvedValue([{ ...CLEAN, enabled: false }, DELETE]);
+    await act(async () => {
+      fireEvent.click(view.getByTestId("settings-rules-off-confirm"));
+    });
+    expect(send).toHaveBeenLastCalledWith(["b2", "b3"], false);
+
+    const some = view.getByTestId("settings-rules-category-deleting_files");
+    expect(some.getAttribute("aria-checked")).toBe("false");
+    expect(view.container.textContent).toContain("Some of these are switched off below.");
+    await act(async () => {
+      fireEvent.click(some);
+    });
+    expect(send).toHaveBeenLastCalledWith(["b2", "b3"], true);
+    expect(view.queryByTestId("settings-rules-off")).toBeNull();
+  });
+
+  it("a_change_is_drawn_in_both_lists_of_rules", async () => {
+    vi.spyOn(api, "rulesRemove").mockResolvedValue(true);
+    const view = await open();
+    expect(view.getAllByText("No recursive deletes")).toHaveLength(2);
+    vi.mocked(api.rulesList).mockResolvedValue([BUILT_IN]);
+    await act(async () => {
+      fireEvent.click(view.getByTestId("settings-rule-u1-remove"));
+    });
+    await waitFor(() => expect(view.queryByText("No recursive deletes")).toBeNull());
   });
 
   it("add_rule_sends_a_deny_draft_with_no_id_and_no_source", async () => {
@@ -87,7 +171,6 @@ describe("your rules", () => {
     type(view, "settings-rule-name", "No shred");
     fireEvent.click(within(view.getByTestId("settings-rule-kind")).getByText("Program"));
     type(view, "settings-rule-pattern", "shred");
-    const reads = vi.mocked(api.rulesList).mock.calls.length;
     await act(async () => {
       fireEvent.click(view.getByTestId("settings-rule-add"));
     });
@@ -101,8 +184,6 @@ describe("your rules", () => {
     const sent = add.mock.calls[0]?.[0] as unknown as Record<string, unknown>;
     expect("id" in sent).toBe(false);
     expect("source" in sent).toBe(false);
-    // The list is read again rather than appended to by the form.
-    expect(vi.mocked(api.rulesList).mock.calls.length).toBe(reads + 1);
   });
 
   it("the_form_says_it_only_denies_and_offers_no_effect_to_choose", async () => {
@@ -155,8 +236,7 @@ describe("your rules", () => {
   it("the_contract_is_said_beside_the_form", async () => {
     const view = await open();
     const said = view.getByTestId("settings-rules-contract").textContent ?? "";
-    expect(said).toContain("in force in this Tervin until it quits");
-    expect(said).toContain("keeping rules across a restart is not built yet");
+    expect(said).toContain("Another Tervin that is already open reads the change when it next starts");
     expect(said).toContain("a request already waiting for you is still yours to answer");
   });
 });

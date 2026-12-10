@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 60 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 61 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 61 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-60 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 60 are below: 59 controls and, as in §1's `.catch` count, one comment
+61 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 61 are below: 60 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -344,7 +344,7 @@ settles it, and nobody has done that hover.
 
 | Control | Why it is dim | Says so by | Verdict |
 |---|---|---|---|
-| `ApprovalSheet` · all six decision buttons | a decision is on its way to the rules engine | an adjacent "Recording your decision…" | fixed here |
+| `ApprovalSheet` · all seven decision buttons | a decision is on its way to the rules engine | an adjacent "Recording your decision…" | fixed here |
 | `ContextInspector` · Deny, Approve once | the same decision, the same window | the same sentence | fixed here |
 | `TerminalPane` · context menu Copy | nothing is selected in the pane | "nothing selected", drawn in the row itself | fixed here |
 | `surfaces/diagnostics/DebugSurface.tsx` · the diagnostic's path | the parser named a file Tervin has not seen on disk, so there is nowhere to send the reader | `no route`, a word in the row's own route column, plus a `title` saying what was not found. The control is `disabled` rather than replaced by a `<span>` for the reason written at the site: a path drawn with nothing beside it reads as a dock that does not route to files at all. One expression is here: this control, written `disabled={true}` and not as the bare attribute, which this table's own grep cannot see. Spec 048 phase 7 drew the reason beside it as text rather than in a hidden span | added by the redesign, with the diagnostics dock |

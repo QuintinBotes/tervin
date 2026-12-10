@@ -748,18 +748,29 @@ outside the project the window names, or one reached through a link that lands o
 not offered "for this workspace" at all: it can be approved once, or, inside a Thread, for the
 task.
 
-### Rules you add in Settings
+### Rules you change in Settings
 
 Settings, Approvals lists the rules in force, each marked built in or yours, and adds a rule of your
 own: a name, how it matches (starts with, exact, program, or a regular expression), the text, and
 the reason an agent is told when it is refused. A rule you add **denies**; asking and allowing are
 not added from the window, because a rule that asks can leave a standing approval behind it and a
-rule that allows answers before Tervin reads the line. It applies to everything put to Tervin
-Rules after it is listed: an agent Tervin gates, a workflow step, a trigger and `tervin ctl
-send-text --submit`. A request already waiting for you when you add it is still yours to answer.
-Each addition and removal is in the audit log before it takes effect. **A rule you add lasts until
-Tervin quits**: keeping rules across a restart is not built yet, and Settings says so beside the
-form. The built-in rules cannot be removed or switched off here.
+rule that allows answers before Tervin reads the line. **Always deny this** on an approval adds one
+for exactly that line and refuses the request.
+
+**A built-in rule that asks can be switched off**, one at a time or by the switch over what it is
+about, after a warning, and switched on again. Switched off, it lets its own kind of line through
+for everything put to Tervin Rules; anything else found on the same line is still asked about, so
+`sudo rm -rf build` still asks for the `rm`. Two ship switched off, installing packages and network
+requests, and ask once you switch them on. The force push switch covers every `git push`, because a
+push does not always say what it overwrites. `rm` of `/`, of your home folder or of the whole
+project, written as such, always asks.
+
+Every change applies to what is asked after it: an agent Tervin gates, a workflow step, a trigger
+and `tervin ctl send-text --submit`. A request already waiting for you is still yours to answer. It
+lasts across a restart, is in the audit log before it takes effect, and is made only in this window:
+an agent, a Role, a script and the control socket have no way to ask for it. With Touch ID required
+for high-risk approvals, removing a rule or switching one off asks for it too. Another Tervin that
+is already open reads the change when it next starts.
 
 ### What the hook gate cannot do
 

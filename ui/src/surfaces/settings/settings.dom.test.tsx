@@ -258,13 +258,12 @@ describe("the rows the design draws", () => {
     const view = render(<SettingsSurface />);
     const approvals = view.getByTestId("settings-section-approvals");
     await view.findByTestId("settings-rules");
-    // Spec 006 adds deny rules and removes your own (settings.rules.dom.test.tsx). Still not
-    // drawn: a select on a rule, since no effect is changed in place, and the design's five
-    // category switches, because no rule carries a category. These rules are all built in,
-    // so not one offers Remove.
+    // Spec 006 adds deny rules, removes your own and switches a built-in one that asks
+    // (settings.rules.dom.test.tsx). Still not drawn: a select on a rule, since no effect is
+    // changed in place. These rules are all built in, so not one offers Remove.
     expect(within(approvals).queryByText(/Add deny rule/)).not.toBeNull();
     expect(within(view.getByTestId("settings-rules")).queryAllByRole("combobox")).toEqual([]);
-    expect(within(view.getByTestId("settings-rules")).queryAllByRole("switch")).toEqual([]);
+    expect(within(view.getByTestId("settings-rules")).queryAllByRole("switch")).toHaveLength(1);
     expect(within(view.getByTestId("settings-rules")).queryAllByRole("button")).toEqual([]);
     // No account exists, so nothing signs out of one.
     expect(view.queryByText(/Sign out/)).toBeNull();

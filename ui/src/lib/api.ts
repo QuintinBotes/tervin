@@ -518,12 +518,25 @@ export type Decision =
   | { decision: "require_approval"; request: ApprovalRequest }
   | { decision: "deny"; reason: string; matched_rule?: string };
 
-/** How a rule matches a line, tagged as `rules_engine::Pattern` serialises. */
-export type RulePattern =
+/** How a rule a person writes matches a line, tagged as `rules_engine::Pattern` serialises. */
+export type DraftPattern =
   | { match: "exact"; command: string }
   | { match: "prefix"; prefix: string }
   | { match: "program"; program: string }
   | { match: "regex"; pattern: string };
+
+/** A built-in rule may instead be the classifier's own checks, with no pattern to show. */
+export type RulePattern = DraftPattern | { match: "classified" };
+
+/** What a built-in rule is about, one Settings switch each (`rules_engine::RuleCategory`). */
+export type RuleCategory =
+  | "deleting_files"
+  | "git_history"
+  | "installing_packages"
+  | "publishing_packages"
+  | "sudo"
+  | "ssh_keys"
+  | "network";
 
 export interface PolicyRule {
   id: string;
@@ -534,6 +547,8 @@ export interface PolicyRule {
   enabled: boolean;
   /** Who may take it away: the person's own, or shipped with Tervin. */
   source: "user" | "built_in";
+  /** Absent on a person's own rule. */
+  category?: RuleCategory;
 }
 
 /**
@@ -542,7 +557,7 @@ export interface PolicyRule {
  */
 export interface RuleDraft {
   name: string;
-  pattern: RulePattern;
+  pattern: DraftPattern;
   effect: "deny";
   reason: string | null;
 }
@@ -2358,6 +2373,8 @@ export const rulesList = () => invoke<PolicyRule[]>("rules_list");
 export const rulesAdd = (draft: RuleDraft) => invoke<PolicyRule>("rules_add", { draft });
 /** Remove a rule you added: false when this Tervin does not hold it. */
 export const rulesRemove = (id: string) => invoke<boolean>("rules_remove", { id });
+/** Switch built-in rules that ask off or on, all of them or none. */
+export const rulesSwitch = (ids: string[], on: boolean) => invoke<void>("rules_switch", { ids, on });
 export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
 
 /**

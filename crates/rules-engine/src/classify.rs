@@ -375,6 +375,8 @@ pub(crate) struct LineText<'a> {
     pub(crate) bash: bool,
     /// Whether bash's reading took an input out of the line, which a shell on it may run.
     pub(crate) fed: bool,
+    /// The checks a person switched off (spec 006 T028): [`read`] leaves their findings out.
+    pub(crate) off: &'a [&'static str],
 }
 
 /// [`split_segments`], `depth` substitutions in.
@@ -854,6 +856,7 @@ fn expand_reading(command: &str, shell_argv: bool, bash: bool) -> Expanded {
         shell_argv,
         bash,
         fed: bash && feeds_a_shell(command),
+        off: &[],
     };
     expand(split_line(&text), &line, &Lookup::NotAsked)
 }
@@ -2548,8 +2551,25 @@ pub fn classify(command: &str, cwd: &str) -> RiskAssessment {
     classify_with(command, cwd, &Lookup::NotAsked)
 }
 
+/// [`classify`] with the checks in `off` left out, for the one question of whether policy still
+/// asks once a person has switched a built-in rule off (spec 006 T028). Everything else found
+/// still counts, so `sudo rm -rf ~` is the `rm` with sudo's own check off. Never a level to
+/// show: what a person is shown is [`classify`]'s, whatever is switched off.
+pub(crate) fn classify_without(command: &str, cwd: &str, off: &[&'static str]) -> RiskAssessment {
+    classify_line(command, cwd, &Lookup::NotAsked, off)
+}
+
 /// [`classify`] with D4's answer already in hand: the one place it reaches `assess`.
 pub(crate) fn classify_with(command: &str, cwd: &str, lookup: &Lookup) -> RiskAssessment {
+    classify_line(command, cwd, lookup, &[])
+}
+
+fn classify_line(
+    command: &str,
+    cwd: &str,
+    lookup: &Lookup,
+    off: &[&'static str],
+) -> RiskAssessment {
     let rewritten = message_bodies(command);
     let line = LineText {
         typed: command,
@@ -2558,6 +2578,7 @@ pub(crate) fn classify_with(command: &str, cwd: &str, lookup: &Lookup) -> RiskAs
         shell_argv: false,
         bash: false,
         fed: false,
+        off: off,
     };
     assess(&split_line(command), &line, cwd, lookup)
 }
@@ -2652,6 +2673,22 @@ fn assess(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> 
     if before.level <= now.level {
         return now;
     }
+    // The floor knows no check by name, so a switched-off one is taken out of it only where
+    // everything it found was found again above, where the check was left out by name.
+    if !line.off.is_empty() {
+        let whole = LineText { off: &[], ..*line };
+        let found: HashSet<String> = [
+            read(segments, &whole, cwd, lookup),
+            read_as_the_shells_do(segments, &whole, cwd, lookup),
+            read_as_bash_does(&whole, cwd, lookup),
+        ]
+        .into_iter()
+        .flat_map(|reading| reading.reasons)
+        .collect();
+        if before.reasons.iter().all(|reason| found.contains(reason)) {
+            return now;
+        }
+    }
     let mut kept = before;
     kept.reasons.push(FLOOR_REASON.to_string());
     kept
@@ -2685,6 +2722,7 @@ fn read_as_the_shells_do(
         shell_argv: true,
         bash: false,
         fed: false,
+        off: line.off,
     };
     read(&split_line(&argv_text), &text, cwd, lookup)
 }
@@ -2703,6 +2741,7 @@ fn read_as_bash_does(line: &LineText, cwd: &str, lookup: &Lookup) -> RiskAssessm
         shell_argv: true,
         bash: true,
         fed: feeds_a_shell(line.typed),
+        off: line.off,
     };
     read(&split_line(&words), &text, cwd, lookup)
 }
@@ -2729,6 +2768,16 @@ fn read(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> Ri
     // strip a user reads before pressing Return — has to reach the same verdict, and a
     // check bolted onto one caller is a second classifier however short it is.
     findings.extend(classify_pipeline(segments));
+    // Every push is asked about because the line does not say what it overwrites (D38), so
+    // force push switched off leaves that out too, or it would change nothing.
+    findings.retain(|f| {
+        let check = if f.reason == git::PUSH_REASON {
+            "git.push"
+        } else {
+            f.rule
+        };
+        !line.off.contains(&check)
+    });
     // The most dangerous first, and at one level a form the rules recognised before what
     // was not read, so the first reason is the one most worth saying (FR-025): `git push
     // origin :main` is the deletion before it is a push Tervin did not read.
@@ -2898,6 +2947,7 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
         shell_argv: false,
         bash: false,
         fed: false,
+        off: &[],
     };
     let read_segments = split_line(command);
     let segments: Vec<Segment> = read_segments
@@ -2949,6 +2999,7 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
                         shell_argv: false,
                         bash: false,
                         fed: false,
+                        off: &[],
                     },
                     cwd,
                     if read_segments.first() == Some(seg) {
@@ -2982,6 +3033,29 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
     parse
 }
 
+/// Whether an elevating command names what it runs, so that the rules read that command too.
+/// `sudo` and `doas` are looked through and `su` and `pkexec` are not, and `sudo -s`, `sudo -i`
+/// and a `sudo` given its words by `xargs` run what is on no line. Those carry a check of their
+/// own, which no switch takes out: with it gone, nothing would be left to ask about them.
+fn runs_a_command_it_names(seg: &Segment) -> bool {
+    let Some(wrapper) = wrapper(&seg.name, true) else {
+        return false;
+    };
+    // The furthest a reading puts the command, so every word that may be sudo's own is read.
+    let Some(shortest) = wrapper
+        .commands(&seg.args, true, true)
+        .iter()
+        .map(Vec::len)
+        .min()
+    else {
+        return false;
+    };
+    !seg.continues_from_input
+        && !seg.args[..seg.args.len() - shortest].iter().any(|a| {
+            a.starts_with("--") && a.len() > 2 || a.starts_with('-') && a.contains(['s', 'i', 'e'])
+        })
+}
+
 fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     let mut out: Vec<Finding> = Vec::new();
     let program = seg.name.as_str();
@@ -2989,7 +3063,11 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     // --- privilege escalation -------------------------------------------
     if matches!(program, "sudo" | "doas" | "su" | "pkexec") {
         out.push(Finding {
-            rule: "privilege.escalation",
+            rule: if runs_a_command_it_names(seg) {
+                "privilege.escalation"
+            } else {
+                "privilege.shell"
+            },
             level: RiskLevel::Critical,
             categories: &[RiskCategory::Privilege],
             reason: format!("Runs with elevated privileges via `{program}`."),
@@ -3186,8 +3264,16 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
             ],
         });
     }
-    if matches!(program, "ssh-keygen" | "ssh-add")
-        || (program == "security" && seg.text_contains("find-generic-password"))
+    if matches!(program, "ssh-keygen" | "ssh-add") {
+        out.push(Finding {
+            rule: "credentials.ssh_keys",
+            level: RiskLevel::High,
+            categories: &[RiskCategory::Credentials],
+            reason: format!("`{program}` reads or modifies key material."),
+            side_effects: vec!["Can change how this machine authenticates.".to_string()],
+        });
+    }
+    if (program == "security" && seg.text_contains("find-generic-password"))
         || (program == "gpg" && seg.text_contains("export-secret"))
     {
         out.push(Finding {
@@ -3806,6 +3892,7 @@ mod tests {
             shell_argv: false,
             bash: false,
             fed: false,
+            off: &[],
         };
         super::read(segments, &line, cwd, &Lookup::NotAsked)
     }

@@ -4,11 +4,6 @@
 //! A real `AppState` with the real SQLite database under a redirected `HOME`, the real
 //! rules engine, and the real gate a workflow step and an agent's hook go through.
 //!
-//! A rule added here lasts as long as the process: keeping rules across a restart, and the
-//! dry run ("try a command"), were deferred at review round 3 (spec 006, plan.md "After
-//! round 3"). `a_rule_added_here_is_not_kept_across_a_restart` holds the sentence Settings
-//! says about that, so it cannot quietly become false in either direction.
-//!
 //! What is not here, said plainly: nothing in this file draws Settings or presses a
 //! button in it. The window's half is `settings.rules.dom.test.tsx`, against a mocked
 //! host; what is asserted here is everything from the command's body inwards. The ctl
@@ -20,7 +15,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use block_engine::AuditRecord;
 use rules_engine::{Decision, Effect, Pattern, PolicyRule, RuleSource};
 use tervin_app::commands::{
-    add_user_rule, evaluate_action, remove_user_rule, Asker, CommandError, RuleDraft,
+    add_user_rule, evaluate_action, remove_user_rule, switch_built_in_rules, Asker, CommandError,
+    RuleDraft,
 };
 use tervin_app::state::AppState;
 
@@ -170,23 +166,179 @@ fn the_rule_is_audited_before_it_decides_anything() {
 }
 
 #[test]
-fn a_rule_added_here_is_not_kept_across_a_restart() {
+fn a_restart_lists_each_rule_added_and_each_default_once_and_the_rule_still_denies() {
     let _lock = one_at_a_time();
-    let ws = Workspace::open();
-    add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+    let mut ws = Workspace::open();
+    let rule = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
 
-    let relaunched = ws.relaunch();
-    let rules = relaunched.rules.rules();
-    assert!(
-        user_rules(&rules).is_empty(),
-        "a rule outlived its process: {rules:#?}"
-    );
+    ws.state = ws.relaunch();
+    let rules = ws.state.rules.rules();
+    assert_eq!(user_rules(&rules), [&rule]);
     let defaults: Vec<_> = rules_engine::default_rules()
         .into_iter()
-        .map(|r| r.name)
+        .map(|r| r.id)
         .collect();
-    let in_force: Vec<_> = rules.into_iter().map(|r| r.name).collect();
-    assert_eq!(in_force, defaults, "each default exactly once");
+    let built_in: Vec<_> = rules
+        .iter()
+        .filter(|r| r.source == RuleSource::BuiltIn)
+        .map(|r| r.id.clone())
+        .collect();
+    assert_eq!(built_in, defaults, "each default exactly once");
+    assert!(matches!(
+        ws.as_a_step("rm -rf ui-dist"),
+        Decision::Deny { .. }
+    ));
+
+    // And one removed is not there at the launch after.
+    assert!(remove_user_rule(&ws.state, &rule.id).is_ok_and(|removed| removed));
+    assert!(user_rules(&ws.relaunch().rules.rules()).is_empty());
+}
+
+#[test]
+fn a_rule_switched_off_stays_off_across_a_restart_until_it_is_switched_on() {
+    let _lock = one_at_a_time();
+    let mut ws = Workspace::open();
+    let sudo = vec!["built_in.sudo".to_string()];
+    assert!(matches!(
+        ws.as_a_step("sudo ls"),
+        Decision::RequireApproval { .. }
+    ));
+
+    switch_built_in_rules(&ws.state, &sudo, false).expect("the switch was refused");
+    assert!(matches!(ws.as_a_step("sudo ls"), Decision::Allow { .. }));
+    ws.state = ws.relaunch();
+    assert!(matches!(ws.as_a_step("sudo ls"), Decision::Allow { .. }));
+    // Only its own: everything else that asks still does.
+    assert!(matches!(
+        ws.as_a_step("sudo rm -rf x"),
+        Decision::RequireApproval { .. }
+    ));
+
+    switch_built_in_rules(&ws.state, &sudo, true).expect("the switch was refused");
+    ws.state = ws.relaunch();
+    assert!(matches!(
+        ws.as_a_step("sudo ls"),
+        Decision::RequireApproval { .. }
+    ));
+
+    let switched: Vec<_> = ws
+        .audit()
+        .into_iter()
+        .filter(|r| r.phase.starts_with("rule_"))
+        .collect();
+    assert_eq!(
+        phases(&switched),
+        ["rule_switched_off/ask", "rule_switched_on/ask"]
+    );
+    assert!(switched.iter().all(|r| r.actor == "user"));
+}
+
+#[test]
+fn only_a_built_in_rule_that_asks_is_switched_and_one_refusal_switches_none() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mine = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+    let mut blocks = rules_engine::default_rules().remove(0);
+    blocks.id = "built_in.always_blocks".to_string();
+    blocks.effect = Effect::Deny;
+    ws.state.rules.add_rule(blocks.clone());
+    let before = ws.state.rules.rules();
+    let audited = ws.audit().len();
+
+    for id in [&mine.id, &blocks.id, &"no-such-rule".to_string()] {
+        let ids = ["built_in.sudo".to_string(), id.clone()];
+        let e = switch_built_in_rules(&ws.state, &ids, false).expect_err("it was switched");
+        assert_eq!(e.code, "not_switchable", "{id}");
+    }
+    assert_eq!(ws.state.rules.rules(), before);
+    assert_eq!(ws.audit().len(), audited);
+}
+
+/// Review round 3, findings 1 to 3: what is stored is put in force only as Settings writes it,
+/// a row that cannot be read stops no other, and removing a rule removes its own row.
+#[test]
+fn a_stored_row_settings_could_not_have_written_is_said_and_hides_no_other() {
+    let _lock = one_at_a_time();
+    let mut ws = Workspace::open();
+    let rule = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
+    let json = serde_json::to_string(&rule).unwrap();
+    let allow = json.replace("\"deny\"", "\"allow\"");
+    let built_in = json.replace("\"source\":\"user\"", "\"source\":\"built_in\"");
+    let off = json.replace("\"enabled\":true", "\"enabled\":false");
+    let conn = rusqlite::Connection::open(ws.database()).unwrap();
+    for (key, value) in [
+        ("rules.user:!", json.as_str()),
+        ("rules.user:a", &allow.replace(&rule.id, "a")),
+        ("rules.user:b", &built_in.replace(&rule.id, "b")),
+        ("rules.user:c", &off.replace(&rule.id, "c")),
+        ("rules.user:d", "{}"),
+        ("rules.switch:built_in.sudo", "no"),
+        ("rules.switch:built_in.gone", "off"),
+    ] {
+        conn.execute("INSERT INTO kv (key, value) VALUES (?1, ?2)", [key, value])
+            .unwrap();
+    }
+    conn.execute_batch(
+        "INSERT INTO kv (key, value) VALUES (CAST(x'72756C65732E757365723AFF' AS TEXT), '{}');
+         INSERT INTO kv (key, value) VALUES ('rules.user:e', x'FF');",
+    )
+    .unwrap();
+
+    ws.state = ws.relaunch();
+    assert_eq!(user_rules(&ws.state.rules.rules()), [&rule]);
+    assert!(matches!(
+        ws.as_a_step("sudo ls"),
+        Decision::RequireApproval { .. }
+    ));
+    let said = ws.state.startup_notices.read().clone();
+    let unread = said
+        .iter()
+        .filter(|n| n.starts_with("A saved rule"))
+        .count();
+    assert_eq!(unread, 9, "{said:#?}");
+
+    assert!(remove_user_rule(&ws.state, &rule.id).is_ok_and(|removed| removed));
+    assert!(user_rules(&ws.relaunch().rules.rules()).is_empty());
+}
+
+/// Nothing but the window's own commands can reach what takes a rule away or switches one off:
+/// no verb of the control socket, no MCP tool, no trigger and no Role names either function.
+#[test]
+fn only_the_windows_commands_can_loosen_the_rules() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![src];
+    let mut named = Vec::new();
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for line in text.lines().map(str::trim) {
+            if ["remove_user_rule(", "switch_built_in_rules(", "edit_rules("]
+                .iter()
+                .any(|f| line.contains(f))
+                && !line.starts_with("//")
+            {
+                named.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+    }
+    named.sort();
+    named.dedup();
+    assert_eq!(named, ["commands.rs"]);
+    // And both commands check which window called.
+    let commands = include_str!("../src/commands.rs");
+    for command in ["rules_remove", "rules_switch"] {
+        let body = commands
+            .split(&format!("pub async fn {command}("))
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("no such command");
+        assert!(body.contains("from_the_main_window(&window)?"), "{command}");
+    }
 }
 
 #[test]
@@ -370,12 +522,17 @@ fn refuse_writes_to(ws: &Workspace, table: &str) {
 fn a_failed_audit_write_refuses_the_change_and_the_engine_is_unchanged() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
+    let mine = add_user_rule(&ws.state, no_rm_rf()).expect("the rule was refused");
     refuse_writes_to(&ws, "audit");
     let before = ws.state.rules.rules();
+    assert!(remove_user_rule(&ws.state, &mine.id).is_err());
+    assert!(switch_built_in_rules(&ws.state, &["built_in.sudo".to_string()], false).is_err());
 
     let e = refused(add_user_rule(&ws.state, no_rm_rf()));
     assert!(e.message.contains("refused for the test"), "{}", e.message);
     assert_eq!(ws.state.rules.rules(), before);
+    // Nor is any of it there at the next launch: the row and its record are one write.
+    assert_eq!(ws.relaunch().rules.rules(), before);
 }
 
 // ---------------------------------------------------------------- the agent's gate

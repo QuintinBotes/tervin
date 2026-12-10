@@ -364,3 +364,29 @@ decision.
 level (`a9e58292`, round 2's F6 closed), and the ctl refusal no longer recommending an allow rule
 (`8ed9852c`, round 1's P2 8 closed). `settings_set` writing any key, consent records included, is
 pre-existing and filed as #261.
+
+## The 2026-12-10 build
+
+The owner asked for the editor back with a rule that lasts, "Always deny this" on an approval, and
+the built-in rules' switches. It replaces "After round 3" above, whose findings are answered so:
+
+| Round 3 | Answer |
+|---|---|
+| 1, 2: stored identity; removing another row | The key is the rule's id and nothing else (`rules.user:<id>`), so a row loads only under its own rule's key and a removal deletes that key. |
+| 3: one malformed key hides the rest | `Store::kv_under` reads bytes and decodes each row on its own. |
+| 4, and the stale answer in 5 | "Try a command" is not built. |
+| 5: the second list keeps a removed rule | It is drawn again on every change. |
+| 6 | #260, closed. |
+| 7 | Not in the tree. |
+
+**Switching off (T028).** The classifier asks about everything the six built-in rules match, so a
+switch over the rule alone would change nothing. Each rule names the classifier's checks it stands
+for and the line is classified again without them; everything else found on the line still asks.
+What a check hid is why three are narrower than their names: `su`, `pkexec` and a `sudo` whose
+command is not on the line keep asking (`privilege.shell`), and so do the key readers beside
+`ssh-keygen`. `git push` goes with force push, since every push asks for the same reason (D38).
+
+**Categories (T030).** Seven, in `RuleCategory`. The design's five, with two changes of name so that
+each says what it does (deletes inside the project count; no list of hosts is kept), and one each
+for the two built-in rules the design drew no switch for. Installing packages and network requests
+have no rule today, so each gets one that ships switched off: nobody is asked more than yesterday.

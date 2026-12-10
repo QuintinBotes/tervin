@@ -14,7 +14,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import * as api from "./lib/api";
 import { overlayOpen, useWorkspace } from "./lib/store";
@@ -215,6 +215,20 @@ describe("an approval drawn in its pane", () => {
     expect(resolve).toHaveBeenCalledWith("req_two", { outcome: "deny", reason: "Denied by the user." });
   });
 
+  it("always_deny_on_the_card_adds_the_rule_and_refuses", async () => {
+    const add = vi.spyOn(api, "rulesAdd").mockResolvedValue({} as api.PolicyRule);
+    const resolve = vi
+      .spyOn(api, "rulesResolve")
+      .mockResolvedValue({ result: "denied", command: null });
+    await paneWithAgent();
+    ask(request());
+    await act(async () => {
+      fireEvent.click(within(card()!).getByText("Always deny this"));
+    });
+    expect(add.mock.calls[0]?.[0].pattern).toEqual({ match: "exact", command: request().action });
+    expect(resolve.mock.calls[0]?.[1]).toMatchObject({ outcome: "deny" });
+  });
+
   it("a_request_tervin_cannot_stop_says_observed_and_offers_no_allow", async () => {
     await paneWithAgent();
     ask(request({ interceptable: false }));
@@ -253,11 +267,11 @@ describe("an approval drawn in its pane", () => {
     expect(card()!.textContent).not.toContain("rm -rf build");
   });
 
-  it("a_once_only_request_offers_two_answers", async () => {
+  it("a_once_only_request_offers_one_yes_and_the_two_refusals", async () => {
     await paneWithAgent();
     ask(request({ once_only: true, available_scopes: [{ scope: "once" }] }));
     expect(card()!.querySelector('[data-testid="approval-card-more"]')).toBeNull();
-    expect(card()!.querySelectorAll("button")).toHaveLength(2);
+    expect(card()!.querySelectorAll("button")).toHaveLength(3);
   });
 
   it("the_wider_scopes_a_request_offers_are_all_reachable", async () => {

@@ -759,6 +759,11 @@ export const STRINGS = {
   "approval.workspace.why": "Applies to this exact action only, not to similar ones",
   "approval.dontRun": "Don't run it",
   "approval.recordRefusal": "Record a refusal",
+  "approval.alwaysDeny": "Always deny this",
+  "approval.alwaysDeny.why":
+    "Refuses this and adds a rule that refuses exactly this line from now on, whoever asks. You can remove it in Settings.",
+  "approval.alwaysDeny.name": "Always denied from an approval",
+  "approval.alwaysDeny.reason": "The user always denies this.",
 
   /* ------------------------------------------------------------------ the Deck
    *
@@ -1844,13 +1849,13 @@ export const STRINGS = {
   "settings.off": "Off",
   "settings.rules.title": "Your rules",
   "settings.rules.readOnly":
-    "Rules you add here deny a command whenever it is put to Tervin Rules: by an agent Tervin gates, a workflow step, a trigger or tervin ctl. Built-in rules ship with Tervin and cannot be removed.",
+    "Rules you add here deny a command whenever it is put to Tervin Rules: by an agent Tervin gates, a workflow step, a trigger or tervin ctl. Built-in rules ship with Tervin and cannot be removed; one that asks can be switched off.",
   "settings.rules.none": "No rules are configured.",
   "settings.rules.whose.builtIn": "Built in",
   "settings.rules.whose.yours": "Yours",
   "settings.rules.remove": "Remove",
   "settings.rules.add": "Add deny rule",
-  "settings.rules.form.name": "Name",
+  "settings.rules.form.name": "Rule name",
   "settings.rules.form.match": "Matches",
   "settings.rules.form.pattern": "Pattern",
   "settings.rules.form.reason": "Reason the agent is told",
@@ -1862,7 +1867,32 @@ export const STRINGS = {
   "settings.rules.kind.program": "Program",
   "settings.rules.kind.regex": "Regex",
   "settings.rules.contract":
-    "A rule you add is in force in this Tervin until it quits: keeping rules across a restart is not built yet. A rule decides what is asked after it is added; a request already waiting for you is still yours to answer.",
+    "A change here decides what is asked after it is made; a request already waiting for you is still yours to answer. Another Tervin that is already open reads the change when it next starts.",
+  "settings.rules.category.deleting": "Deleting files",
+  "settings.rules.category.deleting.line":
+    "rm with -r or -f, find -delete and git clean, in the project or outside it.",
+  "settings.rules.category.git": "Force push or hard reset",
+  "settings.rules.category.git.line":
+    "Every git push, because the command does not always say what it overwrites, and git reset --hard.",
+  "settings.rules.category.installing": "Installing packages",
+  "settings.rules.category.installing.line": "npm install, pip install, brew install and commands like them.",
+  "settings.rules.category.publishing": "Publishing packages",
+  "settings.rules.category.publishing.line": "npm publish, cargo publish, docker push and commands like them.",
+  "settings.rules.category.sudo": "Commands that use sudo",
+  "settings.rules.category.sudo.line": "sudo and doas, when the command they run is on the line.",
+  "settings.rules.category.ssh": "Changing SSH keys",
+  "settings.rules.category.ssh.line": "ssh-keygen and ssh-add.",
+  "settings.rules.category.network": "Network requests",
+  "settings.rules.category.network.line": "curl, wget, ssh, scp and commands like them, to any host.",
+  "settings.rules.category.some": "Some of these are switched off below.",
+  "settings.rules.switch": "Ask about {name}",
+  "settings.rules.off.title": "Stop asking about this?",
+  "settings.rules.off.warning":
+    "Tervin will let these run without asking you: {names}. That includes an agent, a workflow step, a trigger and tervin ctl. What they change may not be possible to undo.",
+  "settings.rules.off.rest":
+    "Rules that deny still refuse, and Tervin still asks about anything else it finds risky on the same line. You can switch this back on here.",
+  "settings.rules.off.keep": "Keep asking",
+  "settings.rules.off.confirm": "Stop asking",
   "settings.rules.unread":
     "Tervin could not read its rules, so none are listed. The engine still applies its own copy. {reason}",
   "settings.rules.effect.allow": "Allow",

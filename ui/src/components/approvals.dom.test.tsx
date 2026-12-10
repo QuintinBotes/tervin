@@ -141,6 +141,46 @@ describe("Answering a permission request", () => {
     await waitFor(() => expect(useWorkspace.getState().pendingApprovals).toHaveLength(0));
   });
 
+  it("always_deny_adds_a_rule_for_exactly_this_line_and_then_refuses_it", async () => {
+    const add = vi.spyOn(api, "rulesAdd").mockResolvedValue({} as api.PolicyRule);
+    const { container } = render(<ApprovalSheet />);
+    await act(async () => {
+      fireEvent.click(button(container, "Always deny this"));
+    });
+
+    expect(add).toHaveBeenCalledWith({
+      name: "Always denied from an approval",
+      pattern: { match: "exact", command: pendingRequest().action },
+      effect: "deny",
+      reason: "The user always denies this.",
+    });
+    expect(api.rulesResolve).toHaveBeenCalledTimes(1);
+    expect(api.rulesResolve).toHaveBeenCalledWith("req-1", {
+      outcome: "deny",
+      reason: "The user always denies this.",
+    });
+    expect(add.mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(api.rulesResolve).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("a_rule_that_could_not_be_added_leaves_the_request_waiting_and_says_why", async () => {
+    vi.spyOn(api, "rulesAdd").mockRejectedValue({ code: "store", message: "database is locked" });
+    const { container } = render(<ApprovalSheet />);
+    await act(async () => {
+      fireEvent.click(button(container, "Always deny this"));
+    });
+    expect(api.rulesResolve).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().pendingApprovals).toHaveLength(1);
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain("database is locked");
+  });
+
+  it("always_deny_is_not_offered_over_an_action_tervin_only_watched", () => {
+    useWorkspace.setState({ pendingApprovals: [{ ...pendingRequest(), interceptable: false }] });
+    const { container } = render(<ApprovalSheet />);
+    expect(container.querySelector('[data-testid="approval-always-deny"]')).toBeNull();
+  });
+
   it("a_decision_made_without_the_sheet_produces_the_identical_call", async () => {
     // The claim spec 15.4 rests on. The inspector's permission card is a second
     // rendering of this request, and what it will call is this — no component mounted,

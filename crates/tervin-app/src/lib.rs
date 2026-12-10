@@ -1204,6 +1204,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::rules_resolve,
             commands::rules_add,
             commands::rules_remove,
+            commands::rules_switch,
             commands::audit_recent,
             // agents
             commands::agents_overview,

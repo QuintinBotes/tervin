@@ -12,6 +12,14 @@
 import { useState, type ReactNode } from "react";
 import { ChevronRight, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -183,6 +191,8 @@ export interface DrawnRule {
   whose: string;
   /** Present only on a rule the person added, which is the only kind they can remove. */
   onRemove?: () => void;
+  /** Present only on a built-in rule that asks, which is the only kind they can switch. */
+  onSwitch?: (on: boolean) => void;
 }
 
 /** The rules the engine holds: the pattern in mono, the effect as a word, and whose it is. */
@@ -199,7 +209,7 @@ export function RulesTable({ rules }: { rules: DrawnRule[] }) {
           className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t px-3 py-2.5 first:border-t-0"
         >
           <span className="flex min-w-0 flex-col">
-            <code className="font-mono text-[13px] break-all">{rule.pattern}</code>
+            {rule.pattern && <code className="font-mono text-[13px] break-all">{rule.pattern}</code>}
             {rule.name && <span className="text-xs text-muted-foreground">{rule.name}</span>}
           </span>
           <span className="inline-flex items-center gap-3 text-xs">
@@ -212,6 +222,14 @@ export function RulesTable({ rules }: { rules: DrawnRule[] }) {
             <span className="text-muted-foreground" data-testid={`settings-rule-${rule.id}-whose`}>
               {rule.whose}
             </span>
+            {rule.onSwitch && (
+              <Switch
+                checked={rule.enabled}
+                onCheckedChange={rule.onSwitch}
+                aria-label={t("settings.rules.switch", { name: rule.name || rule.pattern })}
+                data-testid={`settings-rule-${rule.id}-switch`}
+              />
+            )}
             {rule.onRemove && (
               <Button
                 variant="outline"
@@ -226,6 +244,39 @@ export function RulesTable({ rules }: { rules: DrawnRule[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * The plain warning before Tervin stops asking about something. The safe answer is the
+ * primary one and comes first, as it does on the approval.
+ */
+export function StopAskingDialog({
+  names,
+  onKeep,
+  onStop,
+}: {
+  /** What would no longer be asked about, or null when nothing is being switched off. */
+  names: string | null;
+  onKeep: () => void;
+  onStop: () => void;
+}) {
+  return (
+    <Dialog open={names !== null} onOpenChange={(open) => !open && onKeep()}>
+      <DialogContent aria-modal="true" showCloseButton={false} data-testid="settings-rules-off">
+        <DialogHeader>
+          <DialogTitle>{t("settings.rules.off.title")}</DialogTitle>
+          <DialogDescription>{t("settings.rules.off.warning", { names: names ?? "" })}</DialogDescription>
+        </DialogHeader>
+        <p className="m-0 text-xs text-muted-foreground">{t("settings.rules.off.rest")}</p>
+        <DialogFooter>
+          <Button onClick={onKeep}>{t("settings.rules.off.keep")}</Button>
+          <Button variant="destructive" data-testid="settings-rules-off-confirm" onClick={onStop}>
+            {t("settings.rules.off.confirm")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
