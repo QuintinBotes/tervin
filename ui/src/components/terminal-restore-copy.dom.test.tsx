@@ -405,6 +405,33 @@ describe("A pane restored with a new shell after a restart", () => {
     expect(screenOf(gone)).not.toContain("a new shell");
   });
 
+  it.each([
+    ["shell", undefined],
+    ["program", "/opt/gone/tool"],
+  ])("claims_no_start_for_a_%s_that_did_not_start", async (_what, program) => {
+    vi.mocked(api.ptySpawn).mockRejectedValue(new Error("No such file or directory"));
+    useWorkspace.setState({ panes: { [FRESH]: restoredPane(FRESH, { program }) } });
+    const gone = document.createElement("div");
+    document.body.append(gone);
+    render(<TerminalPane paneId={FRESH} active={false} onFocus={() => {}} />, { container: gone });
+    await waitFor(() => expect(screenOf(gone)).toContain("Could not start a shell"));
+    expect(carries(screenOf(gone), NEW_SHELL) || carries(screenOf(gone), NEW_PROCESS)).toBe(false);
+  });
+
+  it("says_it_is_a_new_shell_above_output_that_beats_the_spawns_own_answer", async () => {
+    vi.mocked(api.ptySpawn).mockImplementation(async (_config, onOutput) => {
+      onOutput(new TextEncoder().encode("EARLYPROMPT $ "));
+      return new Promise(() => {});
+    });
+    const gone = document.createElement("div");
+    document.body.append(gone);
+    render(<TerminalPane paneId={FRESH} active={false} onFocus={() => {}} />, { container: gone });
+    await waitFor(() => expect(screenOf(gone)).toContain("EARLYPROMPT"));
+    const at = Math.max(...atEitherMinute(NEW_SHELL).map((line) => screenOf(gone).indexOf(line)));
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(screenOf(gone).indexOf("EARLYPROMPT"));
+  });
+
   it("draws_no_new_shell_line_on_a_pane_a_supervisor_handed_back", async () => {
     const held = await mount(HELD);
     const fresh = await mount(FRESH);
@@ -736,7 +763,7 @@ describe("A saved program that can start an agent", () => {
     const { config, host, id } = await restoreOne({ program: "claude", args: ["--resume", "s1", "carry on"] });
     expect(config.program ?? null).toBeNull();
     expect(config.args ?? []).toEqual([]);
-    await waitFor(() => expect(screenOf(host)).toContain("was not started again"));
+    await waitFor(() => expect(screenOf(host)).toContain("so Tervin did not start it"));
     // Its own saved output still comes back: the row is under the program that wrote it.
     expect(api.scrollbackLoad).toHaveBeenCalledWith("saved-one", "claude");
 
@@ -759,7 +786,7 @@ describe("A saved program that can start an agent", () => {
   it("is_not_offered_where_no_one_line_is_the_same_words_in_every_shell", async () => {
     const { config, host } = await restoreOne({ program: "claude", args: ["-p", "don't deploy"] });
     expect(config.program ?? null).toBeNull();
-    await waitFor(() => expect(screenOf(host)).toContain("was not started again"));
+    await waitFor(() => expect(screenOf(host)).toContain("so Tervin did not start it"));
     prompt();
     await new Promise((r) => setTimeout(r, 20));
     expect(offers()).toEqual([]);

@@ -76,7 +76,7 @@ landed; the access mode and the protocol step it needs are kept unmerged on the 
 ## Phase 6: User Story 4 - An MCP tool only for a verb that argued for it (Priority: P3)
 
 - [x] T024 **Built**: `tools_list_names_no_acting_tool_that_extensibility_md_does_not_record` in `mcp_server.rs`, reading the record line added to `docs/EXTENSIBILITY.md` ("Acting MCP tools recorded here: none."). It passes today and holds the line. Was: [US4] Failing test in `crates/tervin-app/src/mcp_server.rs` tests: `tools_list_names_no_acting_tool_that_extensibility_md_does_not_record` (reads `docs/EXTENSIBILITY.md` and `tools()`); passes today with no acting tool and holds the line.
-- [ ] T025 [BLOCKED: owner] T030's default is no acting MCP tools, and none is built. Was: [REVIEW] [US4] [BLOCKED: owner] After T030: `an_acting_tool_call_is_evaluated_by_the_same_function_as_its_ctl_verb`, `acting_tools_are_absent_while_their_switch_is_off`; then an acting-tools switch, default off, separate from `ctl.enabled` and from `tervin mcp`'s own switch, and each acting tool calling its verb's function under `ActionContext::external` with the client's self-reported name.
+- [x] T025 **Decided 2026-12-10 by the owner: no.** [was BLOCKED: owner] T030's default is no acting MCP tools, and none is built. Was: [REVIEW] [US4] [BLOCKED: owner] After T030: `an_acting_tool_call_is_evaluated_by_the_same_function_as_its_ctl_verb`, `acting_tools_are_absent_while_their_switch_is_off`; then an acting-tools switch, default off, separate from `ctl.enabled` and from `tervin mcp`'s own switch, and each acting tool calling its verb's function under `ActionContext::external` with the client's self-reported name.
 
 ---
 
@@ -89,12 +89,12 @@ landed; the access mode and the protocol step it needs are kept unmerged on the 
 
 ## Phase 8: Owner questions
 
-- [ ] T028 [BLOCKED: owner] `read-screen`: declined, or allowed through a per-request attach at the window? Default: declined and recorded.
-- [ ] T029 [BLOCKED: owner] May an agent in a Tervin pane ask `launch-task`? Default: only under a rule the person wrote; default policy holds it, and the socket refuses a hold.
-- [ ] T030 [BLOCKED: owner] Are acting MCP tools wanted before spec 041 needs them? Default: no.
-- [ ] T031 [BLOCKED: owner] Does the access mode govern the AppleScript `new tab` and `run workflow`? Default: yes, by the sender's process id from the Apple event, walked the same way.
-- [ ] T032 [BLOCKED: owner] `read-block` serves `Block.output.inline`, the head of command output, which the module and `SECURITY.md` say the socket never serves. Keep, or withhold and name it in `disclosure`? Default: withhold `output.inline` and `spill_path`, serve `total_bytes` and `truncated`, and add the field to `disclosure`'s withheld list; the change goes through T003's review as a change to what the socket serves.
-- [ ] T033 [BLOCKED: owner] How does a spec 041 sidecar, the app's child and not a pane's, pass `spawned`? Default: a live sidecar nonce is a fourth origin, "started by Tervin as sidecar <name>", admitted under `spawned`; built in spec 041 T012.
+- [ ] T028 **Decided 2026-12-10 by the owner: allowed, only when the person attaches that pane, once each time.** [was BLOCKED: owner] `read-screen`: declined, or allowed through a per-request attach at the window? Default: declined and recorded.
+- [x] T029 **Decided 2026-12-10 by the owner: only under a rule the person wrote.** [was BLOCKED: owner] May an agent in a Tervin pane ask `launch-task`? Default: only under a rule the person wrote; default policy holds it, and the socket refuses a hold.
+- [x] T030 **Decided 2026-12-10 by the owner: no.** [was BLOCKED: owner] Are acting MCP tools wanted before spec 041 needs them? Default: no.
+- [x] T031 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Does the access mode govern the AppleScript `new tab` and `run workflow`? Default: yes, by the sender's process id from the Apple event, walked the same way.
+- [ ] T032 **Decided 2026-12-10 by the owner: withhold it.** [was BLOCKED: owner] `read-block` serves `Block.output.inline`, the head of command output, which the module and `SECURITY.md` say the socket never serves. Keep, or withhold and name it in `disclosure`? Default: withhold `output.inline` and `spill_path`, serve `total_bytes` and `truncated`, and add the field to `disclosure`'s withheld list; the change goes through T003's review as a change to what the socket serves.
+- [x] T033 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] How does a spec 041 sidecar, the app's child and not a pane's, pass `spawned`? Default: a live sidecar nonce is a fourth origin, "started by Tervin as sidecar <name>", admitted under `spawned`; built in spec 041 T012.
 
 ---
 

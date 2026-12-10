@@ -998,7 +998,7 @@ stage Muse's own rules did not pass. The answer is one of Muse's own `availableC
 matched on the exact words `approved` and `once`, or `denied`; no code path sends a session or
 policy grant, and with neither on offer nothing is sent. A request that is not a shell command
 with a command line is rated from its kind by `classify_subject`, never by reading its JSON as
-a shell line (`RulesEngine::evaluate_subject`). **At quit nothing is decided**: an open request
+a shell line (`RulesEngine::evaluate_waiting`). **At quit nothing is decided**: an open request
 stays parked in Muse's durable session, and its row says so without promising it comes back,
 because no session has shown the re-issue the schema describes. Muse is not beside Codex in
 `RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
@@ -2557,6 +2557,19 @@ confirmation asked after that point would already have destroyed the thing a ref
 standing. Putting it in the sheet would also make the banner and the menu bar extra two ways around
 it, so both inherit it instead; the prompt blocks on the thread that draws every window, so the menu
 handler hops off it before calling in.
+
+**A denial does not wait to be recorded; an approval waits for its row** (the owner's
+decision, 2026-12-10). A Claude Code hook older than 2.1.295 lets the tool run once its five seconds
+are up, and one audit row can wait that long behind another process's lock on the database. So the
+arbiter and `resolve_request` write nothing themselves: they queue their rows on
+`tervin-app/src/recorder.rs`, one thread and one queue, which is also what keeps a request's rows in
+the order they were decided. A denial, a rule's or a person's, and a hold that ran out go to the
+agent without waiting for any of it. That is this path's half only: other work that keeps a Tokio
+worker busy can still delay the reply. An allow waits for its own row to be *attempted*, and an
+approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said and
+changes no answer: whether it should is not decided. The agent's waiter is registered, and its
+`held` row queued, in `RulesEngine::evaluate_waiting`'s callback, before the request is where
+anything can answer it.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not

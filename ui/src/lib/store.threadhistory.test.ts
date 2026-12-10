@@ -409,6 +409,57 @@ describe("an event that arrives while a stored Thread's record is read (#425)", 
   });
 });
 
+describe("a Thread heard from and never announced (#356)", () => {
+  const heard = (thread_id: string) =>
+    useWorkspace.getState().appendThreadEvent({
+      id: `e-${thread_id}`, seq: 1, thread_id, ts: "2026-12-10T10:00:00Z", payload: { type: "user.prompted", text: "hi" },
+    } as unknown as api.TervinEvent);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    useWorkspace.setState({ threads: {}, heldThreadEvents: {}, activeThreadId: null });
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    useWorkspace.setState({ threads: {}, heldThreadEvents: {} });
+  });
+
+  it("is_read_from_the_history_with_what_was_heard_of_it", async () => {
+    vi.spyOn(api, "threadsRecent").mockResolvedValue([stored("late", "starting")]);
+    heard("late");
+    useWorkspace.getState().setThreadState("late", "executing");
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const s = useWorkspace.getState();
+    expect(s.threads.late).toMatchObject({ title: "work on late", state: "executing", storedOnly: true });
+    expect(s.threads.late!.interruptedByRestart).toBeUndefined();
+    expect(s.threads.late!.events.map((e) => e.id)).toEqual(["e-late"]);
+    expect(s.heldThreadEvents).toEqual({});
+    expect(s.activeThreadId).toBeNull();
+  });
+
+  it("is_left_to_this_windows_own_start_until_that_is_answered", async () => {
+    const recent = vi.spyOn(api, "threadsRecent").mockResolvedValue([]);
+    const starting = vi.spyOn(api, "threadStartsUnanswered").mockReturnValue(1);
+    heard("own");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(recent).not.toHaveBeenCalled();
+    starting.mockReturnValue(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(recent).toHaveBeenCalledTimes(1);
+  });
+
+  it("is_asked_about_once_where_the_history_has_no_row_for_it", async () => {
+    const recent = vi.spyOn(api, "threadsRecent").mockResolvedValue([]);
+    for (let i = 0; i < 3; i++) {
+      heard("forgotten");
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(recent).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the registry's answers, in the order they were asked", () => {
   const info = { thread_id: "t1", running: true, accepts_input: true } as unknown as api.ThreadInfo;
   const row = () => ({ id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle" as const,

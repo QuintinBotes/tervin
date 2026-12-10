@@ -76,9 +76,9 @@ All tests below are in `crates/tervin-app/tests/menu_bar_extra.rs` unless a file
 
 ## Phase 7: Decisions for the owner
 
-- [ ] T020 [BLOCKED: owner] Sleepy Mode and Start Profiling: what they should mean in Tervin, if anything. Not built behind borrowed names; their meaning in cmux was not observed. BLOCKED: owner decision, spec "Decisions for the owner"
-- [ ] T021 [BLOCKED: owner] The row wording, "From programs in your panes", "Go to the Pane Waiting on You", "Show Agents", chosen without the owner; each is one constant in `macos::menu_bar`. Default built on: as written. BLOCKED: owner decision, spec "Decisions for the owner"
-- [ ] T022 [BLOCKED: owner] Whether Keep Mac Awake also holds the display awake, which is a second assertion type. Default built on: idle system sleep only, as cmux's does. BLOCKED: owner decision, spec "Decisions for the owner"
+- [ ] T020 **Decided 2026-12-10 by the owner: Sleepy Mode: a full-screen animated screensaver that keeps the Mac awake. Start Profiling: no.** [was BLOCKED: owner] Sleepy Mode and Start Profiling: what they should mean in Tervin, if anything. Not built behind borrowed names; their meaning in cmux was not observed. BLOCKED: owner decision, spec "Decisions for the owner"
+- [x] T021 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] The row wording, "From programs in your panes", "Go to the Pane Waiting on You", "Show Agents", chosen without the owner; each is one constant in `macos::menu_bar`. Default built on: as written. BLOCKED: owner decision, spec "Decisions for the owner"
+- [x] T022 **Decided 2026-12-10 by the owner: no, the screen may sleep.** [was BLOCKED: owner] Whether Keep Mac Awake also holds the display awake, which is a second assertion type. Default built on: idle system sleep only, as cmux's does. BLOCKED: owner decision, spec "Decisions for the owner"
 
 ---
 

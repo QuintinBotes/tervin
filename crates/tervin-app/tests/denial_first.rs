@@ -1,0 +1,374 @@
+//! A denial does not wait for the database, and an approval does.
+//!
+//! The owner's rule of 2026-12-10: a denial may reach the agent before it is recorded, and
+//! an approval waits for its audit row to be attempted. A Claude Code older than 2.1.295
+//! runs the tool once its hook's five seconds are up, so a denial that waits for SQLite is
+//! one that can be too late.
+//!
+//! Real state, the real arbiter and resolver, the real hook gate over its real socket, and
+//! a second connection holding the database's write lock the way `tervin mcp` can. One
+//! Tokio worker, so anything that blocks one shows.
+//!
+//! Not asserted: Claude Code itself. What is, is the bytes its hook reads.
+
+mod throwaway_home;
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use agent_runtime::claude::hooks::{start_gate, ArbiterHandler, HookGate, REGISTERED_EVENTS};
+use agent_runtime::runtime::{ArbiterDecision, ArbiterRequest};
+use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope, Effect, Pattern, PolicyRule};
+use tervin_app::commands::resolve_request;
+use tervin_app::state::AppState;
+use tervin_core::ThreadId;
+
+/// Held by the default rules: a person is asked.
+const ASKED: &str = "rm -rf build/";
+/// Refused by the rule each workspace here adds.
+const REFUSED: &str = "make deploy";
+/// Neither.
+const ALLOWED: &str = "ls -la";
+
+/// Well short of SQLite's five-second busy timeout, so an answer inside it did not wait for
+/// one, and well past anything a loaded machine does to a lock and a socket write.
+const AT_ONCE: Duration = Duration::from_secs(3);
+
+struct Workspace {
+    state: Arc<AppState>,
+    thread: ThreadId,
+    runtime: tokio::runtime::Runtime,
+    _home: throwaway_home::ThrowawayHome,
+    /// `HOME` is the process's, and it is what names the database.
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Workspace {
+    fn open() -> Self {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let alone = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let home = throwaway_home::ThrowawayHome::new();
+        std::env::set_var("HOME", home.path());
+        let state = AppState::new().expect("could not build application state");
+        state.rules.add_rule(PolicyRule::new(
+            "No deploys",
+            Pattern::Exact {
+                command: REFUSED.into(),
+            },
+            Effect::Deny,
+        ));
+        Self {
+            state,
+            thread: ThreadId::new(),
+            runtime: tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .unwrap(),
+            _home: home,
+            _alone: alone,
+        }
+    }
+
+    /// Take the database's write lock, as another process does. Dropping it lets go.
+    fn hold_the_database(&self) -> rusqlite::Connection {
+        let other = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+        other.busy_timeout(Duration::from_secs(5)).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        other
+    }
+
+    /// Ask the arbiter on the runtime's one worker, held for `wait`.
+    fn ask(
+        &self,
+        command: &str,
+        wait: Option<Duration>,
+    ) -> tokio::task::JoinHandle<ArbiterDecision> {
+        let arbiter = self.state.arbiter().expect("no arbiter");
+        let thread = self.thread.clone();
+        let input = serde_json::json!({ "command": command });
+        self.runtime.spawn(async move {
+            arbiter
+                .decide(ArbiterRequest {
+                    thread_id: &thread,
+                    runtime_id: "claude-code",
+                    tool_name: "Bash",
+                    input: &input,
+                    cwd: "/tmp",
+                    wait,
+                    answering: tervin_core::Answering::Policy,
+                })
+                .await
+        })
+    }
+
+    /// The answer, if it comes within `within`.
+    fn answer(
+        &self,
+        asked: &mut tokio::task::JoinHandle<ArbiterDecision>,
+        within: Duration,
+    ) -> Option<ArbiterDecision> {
+        self.runtime
+            .block_on(async { tokio::time::timeout(within, asked).await })
+            .ok()
+            .map(|decision| decision.unwrap())
+    }
+
+    fn gate(&self, hold: Duration) -> (HookGate, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let handler = ArbiterHandler::new(
+            self.state.arbiter().expect("no arbiter"),
+            self.thread.clone(),
+        )
+        .holding(hold);
+        let gate = self
+            .runtime
+            .block_on(start_gate(
+                dir.path(),
+                &self.thread,
+                std::path::Path::new("/Apps/Tervin"),
+                Arc::new(handler),
+                false,
+                REGISTERED_EVENTS,
+            ))
+            .unwrap();
+        (gate, dir)
+    }
+
+    fn held(&self) -> ApprovalRequest {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(request) = self.state.rules.pending_requests().pop() {
+                return request;
+            }
+            assert!(Instant::now() < until, "nothing was held");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Press a button on another thread, as the window's own call is made.
+    fn press(
+        &self,
+        request: &ApprovalRequest,
+        outcome: ApprovalOutcome,
+    ) -> std::thread::JoinHandle<serde_json::Value> {
+        let (state, id) = (Arc::clone(&self.state), request.id.clone());
+        std::thread::spawn(move || resolve_request(&state, id.as_str(), outcome, "user"))
+    }
+
+    /// The Audit log, oldest first.
+    fn recorded(&self) -> Vec<String> {
+        assert!(self.state.recorder.settle(Duration::from_secs(60)));
+        let mut rows: Vec<String> = self
+            .state
+            .store
+            .recent_audit(100)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.decision.unwrap_or(row.phase))
+            .collect();
+        rows.reverse();
+        rows
+    }
+}
+
+fn deny() -> ApprovalOutcome {
+    ApprovalOutcome::Deny {
+        reason: Some("Not on this machine.".into()),
+    }
+}
+
+fn approve() -> ApprovalOutcome {
+    ApprovalOutcome::Approve {
+        scope: ApprovalScope::Once,
+    }
+}
+
+/// What the hook's own process does: one line in, one line out.
+fn call_the_hook(gate: &HookGate, command: &str) -> serde_json::Value {
+    let mut stream = UnixStream::connect(gate.socket_path()).unwrap();
+    stream.set_read_timeout(Some(AT_ONCE)).unwrap();
+    let call = serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": command },
+        "cwd": "/tmp",
+    });
+    writeln!(stream, "{call}").unwrap();
+    let mut reply = String::new();
+    BufReader::new(stream)
+        .read_line(&mut reply)
+        .expect("the hook was not answered in time");
+    serde_json::from_str(&reply).unwrap()
+}
+
+mod denial_first {
+    use super::*;
+
+    #[test]
+    fn a_rules_denial_reaches_its_hook_while_another_process_holds_the_database() {
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+        let held = ws.hold_the_database();
+
+        let reply = call_the_hook(&gate, REFUSED);
+
+        assert_eq!(reply["exit_code"], 2, "{reply}");
+        drop(held);
+        assert_eq!(ws.recorded(), ["requested", "denied"]);
+        let runs = ws.state.store.recent_runs(10).unwrap();
+        assert_eq!(runs.len(), 1, "the ledger's half of the refusal: {runs:?}");
+        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+    }
+
+    #[test]
+    fn an_expired_hold_reaches_its_hook_while_another_process_holds_the_database() {
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_millis(300));
+        let held = ws.hold_the_database();
+
+        let reply = call_the_hook(&gate, ASKED);
+
+        assert_eq!(reply["exit_code"], 2, "{reply}");
+        drop(held);
+        assert_eq!(ws.recorded(), ["requested", "held", "unanswered"]);
+    }
+
+    #[test]
+    fn a_persons_denial_reaches_its_hook_while_another_process_holds_the_database() {
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+        let held = ws.hold_the_database();
+
+        let reply = std::thread::scope(|scope| {
+            let hook = scope.spawn(|| call_the_hook(&gate, ASKED));
+            let pressed = ws.press(&ws.held(), deny());
+            let reply = hook.join().unwrap();
+            drop(held);
+            assert_eq!(pressed.join().unwrap()["result"], "denied");
+            reply
+        });
+
+        assert_eq!(reply["exit_code"], 2, "{reply}");
+        assert!(
+            reply.to_string().contains("Not on this machine."),
+            "{reply}"
+        );
+        assert_eq!(ws.recorded(), ["requested", "held", "denied"]);
+    }
+
+    #[test]
+    fn calls_waiting_to_record_an_allow_do_not_keep_a_denial_from_its_hook() {
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let reply = std::thread::scope(|scope| {
+            let hook = scope.spawn(|| call_the_hook(&gate, ASKED));
+            let request = ws.held();
+            let held = ws.hold_the_database();
+            // More than the runtime has workers.
+            let allowed: Vec<_> = (0..3).map(|_| ws.ask(ALLOWED, None)).collect();
+            std::thread::sleep(Duration::from_millis(200));
+            let pressed = ws.press(&request, deny());
+            let reply = hook.join().unwrap();
+            drop(held);
+            pressed.join().unwrap();
+            for call in allowed {
+                assert!(matches!(
+                    ws.runtime.block_on(call).unwrap(),
+                    ArbiterDecision::Allow
+                ));
+            }
+            reply
+        });
+
+        assert_eq!(reply["exit_code"], 2, "{reply}");
+    }
+
+    #[test]
+    fn an_approval_reaches_its_agent_only_after_its_row_was_attempted() {
+        let ws = Workspace::open();
+        let held = ws.hold_the_database();
+        let mut asked = ws.ask(ASKED, None);
+        let pressed = ws.press(&ws.held(), approve());
+
+        let early = ws.answer(&mut asked, Duration::from_secs(1));
+        assert!(
+            early.is_none(),
+            "answered before it was recorded: {early:?}"
+        );
+
+        drop(held);
+        let answer = ws.answer(&mut asked, Duration::from_secs(30));
+        assert!(matches!(answer, Some(ArbiterDecision::Allow)), "{answer:?}");
+        assert_eq!(pressed.join().unwrap()["result"], "approved");
+        assert_eq!(ws.recorded(), ["requested", "held", "approved"]);
+    }
+
+    #[test]
+    fn a_rules_allow_reaches_its_agent_only_after_its_row_was_attempted() {
+        let ws = Workspace::open();
+        let held = ws.hold_the_database();
+        let mut asked = ws.ask(ALLOWED, None);
+
+        let early = ws.answer(&mut asked, Duration::from_secs(1));
+        assert!(
+            early.is_none(),
+            "answered before it was recorded: {early:?}"
+        );
+
+        drop(held);
+        let answer = ws.answer(&mut asked, Duration::from_secs(30));
+        assert!(matches!(answer, Some(ArbiterDecision::Allow)), "{answer:?}");
+        assert_eq!(ws.recorded(), ["requested", "allowed"]);
+    }
+
+    #[test]
+    fn an_approval_that_lost_to_the_end_of_its_hold_is_not_the_last_word() {
+        // #439: the agent was told nobody answered, so that is what the log ends on.
+        let ws = Workspace::open();
+        let mut asked = ws.ask(ASKED, Some(Duration::from_secs(1)));
+        let request = ws.held();
+        assert!(ws.state.recorder.settle(Duration::from_secs(10)));
+        let held = ws.hold_the_database();
+        let pressed = ws.press(&request, approve());
+
+        let answer = ws.answer(&mut asked, AT_ONCE);
+        assert!(
+            matches!(answer, Some(ArbiterDecision::Unanswered { .. })),
+            "{answer:?}"
+        );
+        drop(held);
+        pressed.join().unwrap();
+        assert_eq!(
+            ws.recorded(),
+            ["requested", "held", "approved", "unanswered"]
+        );
+    }
+
+    #[test]
+    fn a_decision_sqlite_will_not_take_is_kept_to_be_shown_and_still_stands() {
+        // #441. A trigger rather than a lock, so it fails at once and every time.
+        let ws = Workspace::open();
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON audit WHEN NEW.phase = 'decided'
+                 BEGIN SELECT RAISE(ABORT, 'no room'); END",
+            )
+            .unwrap();
+        let mut asked = ws.ask(ALLOWED, None);
+
+        let answer = ws.answer(&mut asked, Duration::from_secs(10));
+        assert!(matches!(answer, Some(ArbiterDecision::Allow)), "{answer:?}");
+        assert_eq!(ws.recorded(), ["requested"]);
+        let unrecorded = ws.state.recorder.rows().unrecorded();
+        assert_eq!(unrecorded.len(), 1, "{unrecorded:?}");
+        assert_eq!(unrecorded[0].decision.as_deref(), Some("allowed"));
+        assert_eq!(unrecorded[0].action, ALLOWED);
+        let why = unrecorded[0].unrecorded.as_deref().unwrap();
+        assert!(why.contains("no room"), "{why}");
+    }
+}

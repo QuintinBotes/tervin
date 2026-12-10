@@ -230,16 +230,15 @@ jobs:
 
       - name: Advisories against the shipped npm tree
         # `--prod`, and that is a decision about the subject rather than about the
-        # threshold. The full tree is red today: five advisories, four high and one
-        # moderate, every one of them in a package that only ever runs on a developer's
-        # machine or a runner — the WebdriverIO harness and vite's own postcss. None of
-        # them is in anything a user installs, because what ships is a bundle built from
-        # `dependencies`.
+        # threshold. The full tree is red: every advisory in it is in a package that only
+        # ever runs on a developer's machine or a runner. None of them is in
+        # anything a user installs, because what ships is a bundle built from `dependencies`.
         #
-        # So this narrows what is audited and says which packages were left out.
-        # `--audit-level=critical` over the whole tree would also go green, and would be
-        # the dishonest version of the same line: green by lowering the bar rather than
-        # by naming the subject. The five are written down in SECURITY.md, and
+        # So this narrows what is audited and says which packages were left out. A
+        # threshold would be the dishonest version of the same line: `--audit-level=critical`
+        # over the whole tree goes green or red by what was filed that week, and green by
+        # lowering the bar rather than by naming the subject. What is left out is written
+        # down in SECURITY.md, with the date it was read, and
         # `ui/src/lib/ci.supplychain.test.ts` fails if a threshold flag appears here.
         run: pnpm audit --prod
 
