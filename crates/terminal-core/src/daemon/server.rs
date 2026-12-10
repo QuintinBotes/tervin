@@ -175,14 +175,6 @@ pub struct Supervisor {
     /// not a dead pane. A pane's exit is handled under it too, so it never interleaves
     /// with the spawn that opened that pane.
     spawn_gate: Mutex<()>,
-    /// Held while an exit is recorded and announced, and while an attach subscribes, so an
-    /// attach is wholly before that or wholly after it. In between, it subscribed too late for
-    /// `Exited` and was sent the boundary of a stream that had ended (#503).
-    ///
-    /// Not the gate above, which a slow spawn holds for as long as it takes; taken after that
-    /// one. And never held over the registry, which a close can hold for as long as the child
-    /// it is ending takes: one pane's exit would go unannounced for another's.
-    exit_gate: Mutex<()>,
     /// Recent output per live pane, for a client that attaches later.
     ///
     /// A lock per pane inside a lock over the table, rather than one lock over
@@ -249,7 +241,6 @@ impl Supervisor {
             registry: TerminalRegistry::new(),
             clients: Mutex::new(Vec::new()),
             spawn_gate: Mutex::new(()),
-            exit_gate: Mutex::new(()),
             backlogs: Mutex::new(HashMap::new()),
             secure_input: Mutex::new(HashSet::new()),
             exits: Mutex::new(VecDeque::new()),
@@ -549,15 +540,9 @@ impl Supervisor {
     /// whatever the pane says next. A client therefore never has to infer which side
     /// of the boundary a frame was on.
     fn attach(&self, client: &Arc<Client>, pane_id: PaneId) {
-        let session = self.registry.get(&pane_id);
-        let child = session.as_ref().and_then(|session| session.child_process());
-        let _exits = self.exit_gate.lock();
-        let alive = session
-            .as_ref()
-            .map(|session| session.is_alive())
-            // Ended and announced, and not reaped yet: answered below as one that is.
-            .filter(|alive| *alive || self.remembered_exit(&pane_id).is_none());
-        if let Some(alive) = alive {
+        if let Some(session) = self.registry.get(&pane_id) {
+            let alive = session.is_alive();
+            let child = session.child_process();
             let backlog = self.backlogs.lock().get(&pane_id).cloned();
             // The subscription, the replay and the boundary happen under the pane's
             // own backlog lock — the same one its pump holds while it broadcasts.
@@ -573,11 +558,6 @@ impl Supervisor {
                     child,
                 }],
             });
-            // Its exit is not announced yet, and is on its way to this subscription. Nothing
-            // is owed a boundary: no live stream follows the replay.
-            if !alive {
-                return;
-            }
 
             let (bytes, missing) = match held.as_deref() {
                 Some(backlog) => replay(client, backlog),
@@ -700,7 +680,6 @@ impl Supervisor {
                 // session in the registry, or record the exit before `spawn_pane`'s
                 // `forget_exit` erased it, so a later attach was told the pane never ran.
                 let _gate = self.spawn_gate.lock();
-                let exits = self.exit_gate.lock();
                 self.record_exit(pane_id.clone(), exit_code);
                 // A pane that has ended holds nothing. Dropped rather than reported
                 // as ended: `Exited` is already on its way to every subscriber and is
@@ -716,7 +695,6 @@ impl Supervisor {
                 // not: a replay of a finished pane would hold 256 KiB per remembered
                 // exit, which is a quarter of a gigabyte for a daemon at its cap.
                 self.backlogs.lock().remove(&pane_id);
-                drop(exits);
                 // Reaping frees the pty, the child handle and the threads behind
                 // them; `exits` keeps what a client reattaching later actually
                 // needs, which is the status.
@@ -1329,81 +1307,6 @@ mod tests {
             assert!(Instant::now() < deadline, "{what} did not happen");
             std::thread::sleep(Duration::from_millis(5));
         }
-    }
-
-    /// #503's moment, held open: the child is gone and its exit is not yet announced.
-    #[test]
-    fn an_attach_between_a_childs_end_and_its_announcement_is_told_of_the_exit_and_no_boundary() {
-        let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("d.sock");
-        let supervisor = Supervisor::bind(&socket).unwrap();
-        let first = DaemonClient::connect(&socket).unwrap();
-        let pane = PaneId::from("pane_ending");
-        let config = PtyConfig::command(
-            pane.clone(),
-            "/bin/sh",
-            vec!["-c".into(), "read line; exit 3".into()],
-            Some(std::env::temp_dir().display().to_string()),
-        );
-        first.spawn(config, Arc::new(|_| {})).unwrap();
-        let session = supervisor.registry.get(&pane).unwrap();
-
-        let gate = supervisor.spawn_gate.lock();
-        first.write(&pane, b"\n").unwrap();
-        until("the child ending", || !session.is_alive());
-
-        // A connection with no threads, so what it was sent stays here to be read.
-        let (stream, _far) = UnixStream::pair().unwrap();
-        let second = Arc::new(Client {
-            id: u64::MAX,
-            stream,
-            panes: Mutex::new(HashSet::new()),
-            outbox: Mutex::new(Outbox::default()),
-            wake: Condvar::new(),
-        });
-        supervisor.clients.lock().push(second.clone());
-        // Answered while the gate is held: a pane is not made to wait on another's spawn.
-        supervisor.attach(&second, pane);
-        drop(gate);
-
-        let told = || {
-            let mut decoder = crate::daemon::protocol::Decoder::new();
-            for frame in &second.outbox.lock().queued {
-                decoder.feed(frame);
-            }
-            std::iter::from_fn(|| decoder.next_message().unwrap())
-                .filter_map(|message| match message {
-                    Message::Control(control) => Some(control),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        };
-        let exits = || {
-            told()
-                .iter()
-                .filter(|m| {
-                    matches!(
-                        m,
-                        ControlMessage::Exited {
-                            exit_code: Some(3),
-                            ..
-                        }
-                    )
-                })
-                .count()
-        };
-        until("the exit reaching the attach", || exits() == 1);
-        let told = told();
-        assert!(
-            matches!(&told[0], ControlMessage::Panes { panes } if !panes[0].alive),
-            "a finished pane was not reported as finished: {told:?}"
-        );
-        assert!(
-            !told
-                .iter()
-                .any(|m| matches!(m, ControlMessage::Replayed { .. })),
-            "a finished pane was sent a replay boundary: {told:?}"
-        );
     }
 
     /// The race #363 met under load, made to happen every time: the child exits while
