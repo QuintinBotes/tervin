@@ -233,10 +233,8 @@ through the same transaction-scoped move a person's does, with every refusal it 
 and a creation fire nothing. The guard is ten moves per rule per change, counted in that
 transaction: a second window's change is a second transaction with its own count, so no count
 held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
-is the loop it exists for. The table is in the batch with no step yet: the board's next schema
-number is fixed when the first of specs 012, 030 and 031 lands, so until then a file stamped 5
-by an earlier build holds no `board_rules`, and the store reads that as a board with no rules
-and refuses a save to it by name. Settings, Advanced, Board rules reads and writes them through
+is the loop it exists for. The table is in the batch with no step of its own, so a file stamped 5
+without it gains it when the stamp rises to 6. Settings, Advanced, Board rules reads and writes them through
 `board_rule_list` and `board_rule_save`, whose draft is not the row: the project, the times
 and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
 trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
@@ -1699,6 +1697,19 @@ its number, because two directories may share one. `crates/tervin-app/src/specki
 it lists the features beside Tervin's own Specs, under the id `speckit:<directory>`, opening each
 directory below the project by descriptor with no link followed. A feature has no board row, and
 every command that writes a Spec refuses that id.
+
+A person may import its `tasks.md`, which files a Task for each unticked line in one transaction
+and starts none. The board's step 6 is the `speckit_tasks` table that remembers which line each
+came from: the feature, the T-id, the line as written and what it waits on. It is a table and not
+columns on `tasks`, so it needs no entry in `UPGRADES`; the step's other two tables,
+`project_gates` and `task_gates`, hold a project's checks and what a Task's last run of them said. The guard is in the store, under the
+write lock, in the launch's claim and in every move into In progress that is not a verdict's Send
+back, and it says "T014 waits on T012, T013." Only a Task that is done settles a wait. A tick in
+the file settles one only where the board holds no Task for that line, because an agent ticks its
+own lines and would otherwise release the next Task before a person had looked. Where the file and
+the board differ the panel says both and merges neither. The one write is a person's press, which
+ticks a line only while it is still the line that was imported, and is refused if the file changed
+under it.
 
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
 do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`

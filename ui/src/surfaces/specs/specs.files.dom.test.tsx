@@ -194,6 +194,53 @@ describe("a spec-kit feature in the list", () => {
       "Check the file again",
     ]);
   });
+
+  it("imports_its_tasks_and_says_what_was_filed_and_what_was_not", async () => {
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({
+        summary: FEATURE,
+        tasks_md: {
+          lines: 4,
+          unreadable: 1,
+          imported: 1,
+          differences: ["T002 (TERV-4): tasks.md says [ ], board says done."],
+          to_tick: 1,
+        },
+      }),
+    );
+    const run = vi.spyOn(api, "speckitImport").mockResolvedValue({
+      created: 2,
+      already: 1,
+      done_in_file: 1,
+      not_imported: 1,
+      replayed: false,
+    });
+    const notices: string[] = [];
+    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
+    const { container } = await mount([FEATURE]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    const tasks = container.querySelector('[data-testid="feature-tasks"]')!;
+    expect(tasks.textContent).toContain("4 tasks, 1 on the Board. 1 line not imported");
+    expect(tasks.textContent).toContain("T002 (TERV-4): tasks.md says [ ], board says done.");
+
+    await act(async () => {
+      fireEvent.click(tasks.querySelector("button")!);
+    });
+    expect(run).toHaveBeenCalledWith("/proj", "speckit:002-payments");
+    expect(notices).toEqual([
+      "Filed 2 Tasks. 1 already on the Board. 1 already ticked in the file. 1 line not imported.",
+    ]);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    const save = vi.spyOn(api, "speckitSaveTicks").mockResolvedValue(1);
+    await act(async () => {
+      fireEvent.click(tasks.querySelectorAll("button")[1]!);
+    });
+    expect(save).toHaveBeenCalledWith("/proj", "speckit:002-payments");
+    expect(notices.at(-1)).toBe("Ticked 1 line in tasks.md.");
+  });
 });
 
 describe("the spec files a project holds", () => {

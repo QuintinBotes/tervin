@@ -1503,3 +1503,5 @@ running Tervin; jsdom holds them.
 | --- | --- |
 | New task, from the Board's header | `Dialog`, `Input`, `Picker` (the launch dialog's own), the textarea classes `Triggers` uses |
 | A spec-kit feature's row and its panel, in Specs | the Spec row and its facts line, the Spec panel's question and document blocks, read only |
+| A feature's `tasks.md`, below its document in Specs: the count, where it and the Board differ, Import and Save | the Spec panel's label, note and `Button` |
+| What a card waits on | one muted line under the card's facts |

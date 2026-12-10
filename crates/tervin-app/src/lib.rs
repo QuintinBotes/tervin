@@ -1267,6 +1267,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_launch,
             work::isolation_probe,
             work::isolation_defaults_save,
+            work::speckit_import,
+            work::speckit_save_ticks,
             work::task_create,
             work::task_update,
             work::task_move,

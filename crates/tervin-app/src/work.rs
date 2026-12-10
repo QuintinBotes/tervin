@@ -83,6 +83,9 @@
 //! over the board's database and nothing else, which is why they are one line here rather
 //! than eight. What bounds them instead is the project scope below: the id they take
 //! names a row, and a row on another project's board is not found.
+//! [`speckit_import`] reads one `specs/NNN-*/tasks.md` under `crate::speckit`'s rules, files a
+//! Task for each line the board holds none for, and writes no file. [`speckit_save_ticks`] ticks
+//! that file's lines for the Tasks that are done.
 //! [`task_archive`] also retires a rejected Task's registered Git checkout without
 //! forcing worktree removal or branch deletion; uncommitted work remains on disk.
 //!
@@ -524,6 +527,8 @@ pub struct SpecDetail {
     /// in task 6 creates a Task at all, and the surface draws that as an absence with
     /// the sentence naming what fills it rather than as a control that does nothing.
     pub task_count: usize,
+    /// The `tasks.md` of a spec-kit feature that has one. `None` for Tervin's own Specs.
+    pub tasks_md: Option<crate::speckit::TasksMd>,
 }
 
 /// Something validation found, and whether it stands between this Spec and approval.
@@ -580,6 +585,9 @@ pub struct TaskCard {
     pub task: Task,
     /// Every criterion, in the order they were written.
     pub criteria: Vec<Criterion>,
+    /// What it waits on, as a sentence, where it was imported from a `tasks.md` whose
+    /// earlier Tasks are not done. A launch of it is refused with the same sentence.
+    pub waits_on: Option<String>,
 }
 
 /// Which cards a listing is asking for.
@@ -1154,8 +1162,46 @@ pub async fn spec_read(state: State<'_, Arc<AppState>>, spec_id: String) -> Resu
     let board = state.work.clone();
     let root = state.project_root();
     blocking(move || match crate::speckit::feature_of(&spec_id) {
-        Some(feature) => crate::speckit::read(&root, &feature),
+        Some(feature) => crate::speckit::read(&board, &root, &feature),
         None => read_spec(&board, &root, &SpecId::from_external(spec_id)),
+    })
+    .await
+}
+
+/// File a Task for every line of a spec-kit feature's `tasks.md` the board holds none for.
+///
+/// `expected_project` is checked as [`task_create`] checks it. Nothing is started: each Task
+/// says what it waits on, and a launch of one that waits is refused.
+#[tauri::command]
+pub async fn speckit_import(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+) -> Result<crate::speckit::Imported> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || {
+        let feature = crate::speckit::feature_of(&spec_id)
+            .ok_or_else(|| CommandError::new("no_such_spec", "That is not a spec-kit feature."))?;
+        crate::speckit::import(&board, &root, &expected_project, &feature)
+    })
+    .await
+}
+
+/// Tick the lines of a spec-kit feature's `tasks.md` whose Tasks are done on the board, and
+/// answer how many. `expected_project` is checked as [`task_create`] checks it.
+#[tauri::command]
+pub async fn speckit_save_ticks(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+) -> Result<usize> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || {
+        let feature = crate::speckit::feature_of(&spec_id)
+            .ok_or_else(|| CommandError::new("no_such_spec", "That is not a spec-kit feature."))?;
+        crate::speckit::save_ticks(&board, &root, &expected_project, &feature)
     })
     .await
 }
@@ -2772,6 +2818,7 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
         frontmatter_problem: parsed.frontmatter_problem.clone(),
         findings,
         task_count,
+        tasks_md: None,
     })
 }
 
@@ -3166,7 +3213,14 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
     let criteria = board
         .criteria(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    Ok(TaskCard { task, criteria })
+    let waits_on = board
+        .waits_on(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(TaskCard {
+        task,
+        criteria,
+        waits_on,
+    })
 }
 
 /// The prefix this project's Task keys carry.
@@ -4811,6 +4865,8 @@ pub fn preview_launch(
         unmet = Some("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into());
     } else if !tervin_work::status::can_transition(task.status, TaskStatus::InProgress) {
         unmet = Some("This Task cannot move to In progress from its current status.".into());
+    } else if let Some(said) = board.waits_on(&task.id)? {
+        unmet = Some(said);
     } else if spec.as_ref().is_some_and(|s| {
         s.approved_at.is_none()
             || s.spec_hash.is_none()

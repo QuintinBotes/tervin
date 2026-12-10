@@ -1,7 +1,9 @@
 //! Spec-kit's features, read beside Tervin's own Specs (spec 001).
 //!
-//! `specs/NNN-*/` belongs to spec-kit and arrives with the clone. Nothing here writes it, and
-//! a feature has no row on the board: what is listed is what is on disk when it is asked for.
+//! `specs/NNN-*/` belongs to spec-kit and arrives with the clone. A
+//! feature has no row on the board: what is listed is what is on disk when it is asked for.
+//! A person may import a feature's `tasks.md`, which files a Task for each of its lines and
+//! starts none of them. [`save_ticks`] is the one writer, and it ticks lines of that file.
 //! The grammar is `block_engine::speckit`'s; this composes the paths and holds them, each
 //! directory opened below the project by descriptor with no link followed, each file opened
 //! in its directory the same way and bounded by `work::read_snapshot`. The feature's name is
@@ -10,15 +12,21 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use block_engine::speckit::{feature_key, parse_spec, SpeckitSpec};
+use block_engine::speckit::{
+    feature_key, parse_spec, parse_tasks, SpeckitSpec, TaskLine, TasksFile,
+};
 use block_engine::workspace_dir::MAX_MEMBERS;
 use serde::Serialize;
 use tervin_core::paths::CheckedDir;
-use tervin_work::{ExecutionMode, SpecId, SpecStatus};
+use tervin_work::{
+    ExecutionMode, SpecId, SpecStatus, SpeckitImport, SpeckitLine, SpeckitTask, Store as Board,
+    TaskStatus,
+};
 
 use crate::commands::{CommandError, Result};
 use crate::work::{
-    project_key, read_snapshot, Finding, SpecCriterion, SpecDetail, SpecQuestionView, SpecSummary,
+    expected_project, key_prefix, project_key, read_snapshot, Finding, SpecCriterion, SpecDetail,
+    SpecQuestionView, SpecSummary,
 };
 
 /// What a feature's id in a listing begins with. No board id does: those are minted.
@@ -33,6 +41,35 @@ pub struct Facts {
     pub plan: bool,
     pub tasks: bool,
     pub checklists: bool,
+}
+
+/// A feature's `tasks.md` beside the Tasks imported from it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct TasksMd {
+    /// How many Tasks the file describes.
+    pub lines: usize,
+    /// Lines that look like a Task's and could not be read, so no Task is made of them.
+    pub unreadable: usize,
+    /// How many of its lines the board holds a Task for.
+    pub imported: usize,
+    /// Where the file and the board say different things, a sentence each.
+    pub differences: Vec<String>,
+    /// How many lines [`save_ticks`] would tick.
+    pub to_tick: usize,
+}
+
+/// What an import did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Imported {
+    pub created: usize,
+    /// Lines the board already held a Task for.
+    pub already: usize,
+    /// Lines ticked in the file, which became no Task.
+    pub done_in_file: usize,
+    /// Lines that could not be read.
+    pub not_imported: usize,
+    /// Whether the board already held everything, so this filed nothing.
+    pub replayed: bool,
 }
 
 /// The feature an id names, where it names one.
@@ -69,14 +106,16 @@ pub fn list(root: &Path) -> Vec<SpecSummary> {
         .collect()
 }
 
-/// One feature in full.
-pub fn read(root: &Path, feature: &str) -> Result<SpecDetail> {
-    let feature = Feature::open(&project_key(root), feature).ok_or_else(|| {
-        CommandError::new(
-            "no_such_spec",
-            format!("There is no specs/{feature}/spec.md in this project."),
-        )
-    })?;
+/// One feature in full, and what the board holds of it.
+pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
+    let project = project_key(root);
+    let feature = Feature::named(&project, feature)?;
+    let held = feature.held(board)?;
+    let (tasks_md, unread) = match feature.tasks_text() {
+        Ok(text) => (Some(compare(&parse_tasks(&text), &held)), None),
+        Err(_) if !feature.facts.tasks => (None, None),
+        Err(problem) => (None, Some(problem.message)),
+    };
     let mut findings = Vec::new();
     if feature.spec.template {
         findings.push(Finding {
@@ -121,12 +160,148 @@ pub fn read(root: &Path, feature: &str) -> Result<SpecDetail> {
         constraints: String::new(),
         decisions: String::new(),
         raw: Vec::new(),
-        read_problem: feature.problem.clone(),
+        read_problem: feature.problem.clone().or(unread),
         frontmatter_problem: None,
         findings,
-        task_count: 0,
+        task_count: held.len(),
+        tasks_md,
         text: feature.text,
     })
+}
+
+/// Make a Task of every line of a feature's `tasks.md` the board does not hold yet.
+///
+/// The file is read once and everything filed comes from that reading, in one transaction.
+/// `expected` is the project the window was drawn for, as `task_create` takes it.
+pub fn import(board: &Board, root: &Path, expected: &str, feature: &str) -> Result<Imported> {
+    let project = expected_project(root, expected)?;
+    let feature = Feature::named(&project, feature)?;
+    let file = parse_tasks(&feature.tasks_text()?);
+    let lines: Vec<SpeckitLine> = file
+        .tasks
+        .iter()
+        .map(|task| feature.line(&file, task))
+        .collect();
+    let imported = board
+        .import_speckit(&SpeckitImport {
+            project_root: &project,
+            feature: &feature.name,
+            key_prefix: &key_prefix(&project),
+            at: tervin_core::now(),
+            lines: &lines,
+        })
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    Ok(Imported {
+        created: imported.created.len(),
+        already: imported.already,
+        done_in_file: imported.done_in_file,
+        not_imported: file.unreadable.len(),
+        replayed: imported.created.is_empty() && imported.already > 0,
+    })
+}
+
+/// Where the file and the board differ, line by line. Nothing is merged: a person reads the
+/// two and changes whichever is wrong.
+fn compare(file: &TasksFile, held: &[SpeckitTask]) -> TasksMd {
+    let mut differences = Vec::new();
+    let mut imported = 0;
+    for task in held {
+        let named = format!("{} ({})", task.t_id, task.key);
+        let Some(line) = file.tasks.iter().find(|line| line.t_id == task.t_id) else {
+            differences.push(format!("{named} is no longer in tasks.md."));
+            continue;
+        };
+        imported += 1;
+        let done = task.status == TaskStatus::Done;
+        if line.ticked != done {
+            let tick = if line.ticked { "[x]" } else { "[ ]" };
+            differences.push(format!(
+                "{named}: tasks.md says {tick}, board says {}.",
+                task.status.as_str().replace('_', " ")
+            ));
+        }
+        if unticked(&line.line) != unticked(&task.line) {
+            differences.push(format!(
+                "{named}: its line changed since it was imported. It was: {}",
+                task.line.trim()
+            ));
+        }
+    }
+    TasksMd {
+        lines: file.tasks.len(),
+        unreadable: file.unreadable.len(),
+        imported,
+        differences,
+        to_tick: tickable(file, held).len(),
+    }
+}
+
+/// Which lines a save would tick, by their place in the file: the line of a Task that is
+/// done on the board, where it is still the line that was imported. One rewritten under the
+/// same T-id is other work, and nothing here knows whether that is done.
+fn tickable(file: &TasksFile, held: &[SpeckitTask]) -> Vec<usize> {
+    file.tasks
+        .iter()
+        .filter(|line| {
+            !line.ticked
+                && held.iter().any(|task| {
+                    task.t_id == line.t_id
+                        && task.status == TaskStatus::Done
+                        && task.line == line.line
+                })
+        })
+        .map(|line| line.index)
+        .collect()
+}
+
+/// Tick the lines of a feature's `tasks.md` whose Tasks are done on the board, and answer
+/// how many. Every other byte is left as it was.
+///
+/// It runs on a person's press and at no other time. A file that changed while this worked
+/// is refused and left alone, as any project file saved from a stale reading is.
+pub fn save_ticks(board: &Board, root: &Path, expected: &str, feature: &str) -> Result<usize> {
+    let project = expected_project(root, expected)?;
+    let feature = Feature::named(&project, feature)?;
+    let text = feature.tasks_text()?;
+    let ticks = tickable(&parse_tasks(&text), &feature.held(board)?);
+    if ticks.is_empty() {
+        return Ok(0);
+    }
+    let ticked: String = text
+        .split_inclusive('\n')
+        .enumerate()
+        .map(|(at, line)| match ticks.contains(&at) {
+            true => line.replacen("- [ ]", "- [x]", 1),
+            false => line.to_string(),
+        })
+        .collect();
+    let permissions = feature
+        .dir
+        .open_file(OsStr::new("tasks.md"))
+        .and_then(|file| file.metadata())
+        .map_err(|e| CommandError::new("tasks_unreadable", e))?
+        .permissions();
+    crate::commands::replace_beside(
+        &feature.path.with_file_name("tasks.md"),
+        &ticked,
+        Some(permissions),
+        Some(text.as_bytes()),
+        &|_, held| {
+            crate::commands::is_directory_below(
+                Path::new(&project),
+                &["specs", &feature.name],
+                held,
+            )
+        },
+    )?;
+    Ok(ticks.len())
+}
+
+/// A task line without its tick, so a ticked line is the same line.
+fn unticked(line: &str) -> String {
+    line.trim_end()
+        .replacen("- [x] ", "- [ ] ", 1)
+        .replacen("- [X] ", "- [ ] ", 1)
 }
 
 /// One feature's directory and its `spec.md`, read once.
@@ -138,10 +313,81 @@ struct Feature {
     problem: Option<String>,
     spec: SpeckitSpec,
     facts: Facts,
+    dir: CheckedDir,
     read_at: tervin_core::Timestamp,
 }
 
 impl Feature {
+    fn named(project: &str, name: &str) -> Result<Self> {
+        // The name as the directory spells it: on a volume that ignores case another spelling
+        // opens the same feature, and would file every one of its Tasks a second time.
+        let listed = CheckedDir::open(Path::new(project), &Path::new(project).join("specs"))
+            .and_then(|dir| dir.names())
+            .is_ok_and(|names| names.iter().any(|listed| listed == name));
+        let feature = listed.then(|| Self::open(project, name)).flatten();
+        feature.ok_or_else(|| {
+            CommandError::new(
+                "no_such_spec",
+                format!("There is no specs/{name}/spec.md in this project."),
+            )
+        })
+    }
+
+    /// The Tasks the board holds of it.
+    fn held(&self, board: &Board) -> Result<Vec<SpeckitTask>> {
+        Ok(board
+            .speckit_tasks(&self.project)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .into_iter()
+            .filter(|task| task.feature == self.name)
+            .collect())
+    }
+
+    /// What its `tasks.md` says.
+    fn tasks_text(&self) -> Result<String> {
+        if !self.facts.tasks {
+            return Err(CommandError::new(
+                "no_tasks",
+                format!("specs/{} has no tasks.md.", self.name),
+            ));
+        }
+        let read = read_snapshot(Some(&self.dir), &self.path.with_file_name("tasks.md"));
+        read.text.ok_or_else(|| {
+            let problem = read.problem.unwrap_or_default();
+            CommandError::new("tasks_unreadable", format!("tasks.md: {problem}"))
+        })
+    }
+
+    /// The Task one line becomes.
+    ///
+    /// The title carries the whole line, because a launch sends an agent the title and not
+    /// the body.
+    fn line(&self, file: &TasksFile, task: &TaskLine) -> SpeckitLine {
+        let story = task
+            .story
+            .map_or(String::new(), |story| format!(" [US{story}]"));
+        let number = self.name.split('-').next().unwrap_or_default();
+        let opening = format!("[{number}] {}{story}", task.t_id);
+        let mut body = vec![opening.clone(), task.line.trim().to_string()];
+        if let Some(phase) = &task.phase {
+            body.push(phase.clone());
+        }
+        if let Some(story) = task.story.and_then(|story| self.spec.story(story)) {
+            body.push(format!("User Story {}: {}", story.number, story.title));
+            if let Some(test) = &story.independent_test {
+                body.push(format!("Independent Test: {test}"));
+            }
+        }
+        SpeckitLine {
+            t_id: task.t_id.clone(),
+            title: format!("{opening} {}", task.description),
+            body: body.join("\n\n"),
+            line: task.line.clone(),
+            ticked: task.ticked,
+            depends_on: file.dependencies(&task.t_id),
+        }
+    }
+
     /// `None` where there is no such directory or it has no regular `spec.md`. A `spec.md`
     /// that is there and cannot be read is a row that says why.
     fn open(project: &str, name: &str) -> Option<Self> {
@@ -173,6 +419,7 @@ impl Feature {
             text,
             problem: read.problem,
             spec,
+            dir,
             read_at: tervin_core::now(),
         })
     }

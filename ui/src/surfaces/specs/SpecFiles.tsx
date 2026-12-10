@@ -291,6 +291,10 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
           ))}
         </div>
       )}
+      {detail.tasks_md && <TasksMd specs={specs} file={detail.tasks_md} />}
+      {detail.read_problem !== null && (
+        <span className={`${LINE_INSET} ${NOTE}`}>{detail.read_problem}</span>
+      )}
       <div className="flex min-w-0 flex-col gap-2">
         <div className={`${LABEL} ${LINE_INSET}`}>the file as it is on disk</div>
         <pre data-testid="feature-document" className={DOCUMENT}>
@@ -301,6 +305,43 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
         <Button variant="outline" onClick={() => specs.revalidate()}>
           Check the file again
         </Button>
+      </div>
+    </div>
+  );
+}
+
+/** A feature's `tasks.md`: what it describes, the import, and where it and the board differ. */
+function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
+  return (
+    <div data-testid="feature-tasks" className={`flex min-w-0 flex-col gap-2 ${LINE_INSET}`}>
+      <div className={LABEL}>tasks.md</div>
+      <span className={NOTE}>
+        {`${file.lines === 1 ? "1 task" : `${file.lines} tasks`}, ${file.imported} on the Board.`}
+        {file.unreadable > 0 &&
+          ` ${file.unreadable === 1 ? "1 line" : `${file.unreadable} lines`} not imported: it starts like a task and could not be read.`}
+      </span>
+      {file.differences.map((said) => (
+        <span key={said} className="max-w-[76ch] text-xs select-text [text-wrap:pretty]">
+          {said}
+        </span>
+      ))}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Button
+          disabled={specs.busy}
+          onClick={() => specs.importTasks()}
+          title="Files a Task for each line the Board holds none for. A ticked line is done and files nothing. Nothing is started."
+        >
+          Import tasks.md
+        </Button>
+        {file.to_tick > 0 && (
+          <Button
+            disabled={specs.busy}
+            onClick={() => specs.saveTicks()}
+            title="Writes [x] on the lines of tasks.md whose Tasks are done on the Board, and changes nothing else in it."
+          >
+            {`Save ${file.to_tick === 1 ? "1 tick" : `${file.to_tick} ticks`} to tasks.md`}
+          </Button>
+        )}
       </div>
     </div>
   );

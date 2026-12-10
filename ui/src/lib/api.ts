@@ -4971,6 +4971,8 @@ export interface SpecDetail {
   findings: SpecFinding[];
   /** How many Tasks the board holds under this Spec. The rows are the Board's. */
   task_count: number;
+  /** The `tasks.md` of a spec-kit feature that has one. Absent for Tervin's own Specs. */
+  tasks_md?: TasksMd | null;
 }
 
 /** What `specApprove` did, or why it did nothing. */
@@ -4992,6 +4994,29 @@ export interface SpecApproval {
  * the database follows them rather than the other way round.
  */
 export const specList = () => invoke<SpecSummary[]>("spec_list");
+
+/** A spec-kit feature's `tasks.md` beside the Tasks imported from it. */
+export interface TasksMd {
+  lines: number;
+  /** Lines that look like a Task's and could not be read. */
+  unreadable: number;
+  /** How many of its lines the board holds a Task for. */
+  imported: number;
+  /** Where the file and the board say different things, a sentence each. */
+  differences: string[];
+  /** How many of its lines `speckitSaveTicks` would tick. */
+  to_tick: number;
+}
+
+/** What importing a `tasks.md` did. */
+export interface SpeckitImported {
+  created: number;
+  already: number;
+  done_in_file: number;
+  not_imported: number;
+  /** Whether the board already held everything, so nothing was filed. */
+  replayed: boolean;
+}
 
 /** One Spec in full, including everything validation has to say about it. */
 export const specRead = (specId: string) => invoke<SpecDetail>("spec_read", { specId });
@@ -5395,6 +5420,11 @@ export interface Criterion {
 export interface TaskCard {
   task: Task;
   criteria: Criterion[];
+  /**
+   * What it waits on, as the host's sentence, where it came from a `tasks.md` whose earlier
+   * Tasks are not done. A launch of it is refused with the same words.
+   */
+  waits_on?: string | null;
 }
 
 /**
@@ -5493,6 +5523,18 @@ export interface PlanGateResult {
  * whole machine, so a listing that was not scoped would draw every project's cards.
  */
 export const taskList = (filter?: TaskQuery) => invoke<TaskCard[]>("task_list", { filter });
+
+/**
+ * File a Task for every line of a spec-kit feature's `tasks.md` the board holds none for.
+ *
+ * Nothing is started. `expectedProject` is checked as `taskCreate` checks it.
+ */
+export const speckitImport = (expectedProject: string, specId: string) =>
+  invoke<SpeckitImported>("speckit_import", { expectedProject, specId });
+
+/** Tick the lines of a feature's `tasks.md` whose Tasks are done, and answer how many. */
+export const speckitSaveTicks = (expectedProject: string, specId: string) =>
+  invoke<number>("speckit_save_ticks", { expectedProject, specId });
 
 /**
  * File a new card and its criteria, in one write: both, or neither.

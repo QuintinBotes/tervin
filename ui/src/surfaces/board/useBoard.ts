@@ -91,6 +91,8 @@ export interface BoardCardView {
    * same thing with its denominator in words.
    */
   criteria: string | null;
+  /** What it waits on, in the host's words, or null where it may start. */
+  waitsOn: string | null;
   /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
   port: string | null;
   /**
@@ -732,6 +734,7 @@ export function useBoard(): BoardView {
         entry.criteria.length === 0
           ? null
           : `${met} of ${entry.criteria.length} criteria met`,
+      waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
       port: task.port === null ? null : `Port ${task.port}`,
       shared: shared[task.id] ?? [],
       agent:

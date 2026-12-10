@@ -137,6 +137,16 @@ describe("the four columns", () => {
 });
 
 describe("the card", () => {
+  it("says_what_it_waits_on_until_it_is_settled", async () => {
+    const said = "T014 waits on T012, T013.";
+    const waiting = card("a", "ready_for_agent");
+    const done = card("b", "done");
+    waiting.waits_on = said;
+    done.waits_on = said;
+    await open([waiting, done]);
+    expect(screen.getAllByTestId("board-card-waits").map((el) => el.textContent)).toEqual([said]);
+  });
+
   it("says_criteria_met_as_a_count_only_where_somebody_wrote_criteria", async () => {
     const measured = card("a", "backlog");
     measured.criteria = [

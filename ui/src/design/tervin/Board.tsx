@@ -154,6 +154,14 @@ function BoardCard({
             {card.statusWord}
           </Badge>
         )}
+        {card.waitsOn && (
+          <span
+            className="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+            data-testid="board-card-waits"
+          >
+            {card.waitsOn}
+          </span>
+        )}
         {card.criteria && (
           <span className="text-xs text-muted-foreground" data-testid="board-card-facts">
             {card.criteria}

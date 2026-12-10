@@ -530,17 +530,18 @@ fn the_rules_and_their_cascade_name_no_gate_verdict_or_launch_function() {
 }
 
 #[test]
-fn a_board_file_stamped_before_board_rules_still_moves_its_cards() {
-    // The stamp stays at 5 until the first of 012, 030 and 031 lands, so a file an
-    // earlier build stamped 5 never runs the batch and holds no `board_rules`.
+fn a_board_file_stamped_5_before_board_rules_gains_them_when_it_is_opened() {
     let (dir, store) = board();
     let task = a_task(&store, "T-1", TaskStatus::Backlog);
     drop(store);
-    Connection::open(file_of(&dir))
-        .expect("the board")
-        .execute_batch("DROP TABLE board_rules;")
+    let conn = Connection::open(file_of(&dir)).expect("the board");
+    conn.execute_batch("DROP TABLE board_rules;")
         .expect("the file an earlier build made");
+    conn.pragma_update(None, "user_version", 5)
+        .expect("stamped");
+    drop(conn);
     let store = Store::open(&file_of(&dir)).expect("the board again");
+    a_rule(&store, TaskStatus::Ready, TaskStatus::ReadyForAgent);
     let moved = store
         .move_task(
             &task.id,
@@ -550,7 +551,7 @@ fn a_board_file_stamped_before_board_rules_still_moves_its_cards() {
             tervin_core::now(),
         )
         .expect("the move");
-    assert_eq!(moved.status, TaskStatus::Ready);
+    assert_eq!(moved.status, TaskStatus::ReadyForAgent);
 }
 
 #[test]
@@ -785,35 +786,4 @@ fn an_open_handle_refuses_board_rule_reads_and_writes_once_a_later_build_has_sta
         )
         .expect("the rules");
     assert_eq!(stored, (1, "blocked".to_string()), "nothing was written");
-}
-
-#[test]
-fn a_rule_saved_on_a_file_made_before_board_rules_is_refused_and_says_why() {
-    // While the stamp stays at 5 such a file has no table, and this build adds none to a
-    // file it did not create: the save says so rather than failing on a missing table.
-    let (dir, store) = board();
-    drop(store);
-    Connection::open(file_of(&dir))
-        .expect("the board")
-        .execute_batch("DROP TABLE board_rules;")
-        .expect("the file an earlier build made");
-    let store = Store::open(&file_of(&dir)).expect("the board again");
-    match store.save_board_rule(
-        PROJECT,
-        &BoardRuleDraft {
-            id: None,
-            when_status: TaskStatus::Ready,
-            move_to: TaskStatus::Blocked,
-            enabled: true,
-            seen_tripped_at: None,
-        },
-        tervin_core::now(),
-    ) {
-        Err(WorkError::Invalid(why)) => assert!(why.contains("before board rules"), "{why}"),
-        other => panic!("the save was not refused by name: {other:?}"),
-    }
-    assert_eq!(
-        store.board_rules(PROJECT).expect("a board with no rules"),
-        []
-    );
 }
