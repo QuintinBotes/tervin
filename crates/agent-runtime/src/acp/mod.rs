@@ -2216,25 +2216,13 @@ const NO_LINKS: i32 = libc::O_NOFOLLOW_ANY;
 #[cfg(not(target_os = "macos"))]
 const NO_LINKS: i32 = libc::O_NOFOLLOW;
 
-/// Open a file [`resolve_file`] allowed, without waiting for a FIFO's other end.
+/// Open a file [`resolve_file`] allowed.
 fn open_resolved(
     path: &Path,
     options: &mut std::fs::OpenOptions,
 ) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    let options = options.custom_flags(NO_LINKS | libc::O_NONBLOCK);
-    // No FIFO says it would block: another program holds a lease on the file, and has been told
-    // to give it up. An open that waits would wait for that, a minute at most on macOS.
-    let mut tries = 6000;
-    loop {
-        match options.open(path) {
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && tries > 0 => {
-                tries -= 1;
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            opened => return opened,
-        }
-    }
+    options.custom_flags(NO_LINKS).open(path)
 }
 
 /// Why a file Tervin looked at, or has open, is not `done` ("read", "written"), if it is not.
@@ -2258,8 +2246,8 @@ fn unfit(path: &Path, meta: &std::fs::Metadata, done: &str) -> Option<String> {
 /// The answer to a file request that failed, as an error code and a message.
 fn failed(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, String) {
     match e.raw_os_error() {
-        // A link, or a FIFO nobody reads.
-        Some(libc::ELOOP | libc::ENXIO) => replaced(path, done),
+        // A link.
+        Some(libc::ELOOP) => replaced(path, done),
         _ => (code, format!("{}: {e}", path.display())),
     }
 }
@@ -2411,17 +2399,13 @@ fn write_resolved(
         (Err(_), None) => {}
     }
     let mut options = std::fs::File::options();
-    options.write(true);
-    if asked_about.is_none() {
-        // Making a directory follows a link to it, so where the path leads is asked again.
-        if !follow_links(path, 32).is_ok_and(|now| now.starts_with(root)) {
-            return Err(replaced(path, "written"));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| failed(parent, &e, ERR_INTERNAL, "written"))?;
-        }
-        options.create_new(true);
+    options.write(true).create_new(asked_about.is_none());
+    // Making a directory follows a link to it, so where the path leads is asked again.
+    if asked_about.is_none() && !follow_links(path, 32).is_ok_and(|now| now.starts_with(root)) {
+        return Err(replaced(path, "written"));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| failed(parent, &e, ERR_INTERNAL, "written"))?;
     }
     let mut file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
         ErrorKind::AlreadyExists => changed(path),
@@ -3358,11 +3342,9 @@ mod tests {
         assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
         assert!(!outside.path().join("new").exists());
         // What the checks on the descriptor are for, had the path looked right a moment before.
-        for name in ["second.md", "pipe"] {
-            let file = open_resolved(&root.join(name), std::fs::File::options().read(true));
-            let meta = file.unwrap().metadata().unwrap();
-            assert!(unfit(&root.join(name), &meta, "read").is_some(), "{name}");
-        }
+        let second = root.join("second.md");
+        let file = open_resolved(&second, std::fs::File::options().read(true)).unwrap();
+        assert!(unfit(&second, &file.metadata().unwrap(), "read").is_some());
         for name in ["f.md", "linked.md", "second.md"] {
             let kept = std::fs::read_to_string(outside.path().join(name)).unwrap();
             assert_eq!(kept, "outside\n", "{name}");

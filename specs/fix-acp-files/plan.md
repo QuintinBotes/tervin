@@ -18,7 +18,7 @@ writing beside the file and renaming. Each brought something the code did not ha
 directory that is moved out takes the write with it, and a rename can replace a file a write could
 not open.
 
-**Change (#464, #214), revision 3.** Still by path and still in place, with no descriptor held
+**Change (#464, #214), revision 4.** Still by path and still in place, with no descriptor held
 across a check:
 
 - A resolved path has no link in it, so it is opened with `O_NOFOLLOW_ANY`, which makes macOS refuse
@@ -26,16 +26,21 @@ across a check:
   `O_NOFOLLOW` covers the last part only; macOS is the one platform claimed.
 - What was opened is then checked again through its descriptor, before it is emptied: a regular
   file, one name, under the read limit, and for a write the same file with the same size and
-  modification time as when the request came. `O_NONBLOCK` keeps a FIFO from being waited on.
+  modification time as when the request came.
 - A file that was not there is made with `O_EXCL`. Making its directories follows links, so where
   the path leads is asked again first.
 - The checks before the open stay, because opening a FIFO lets its other end go on.
 
-**What is left, as before and over less time.** Whatever happens between the last check and the
-write: the file or its directory moved out of the project, a second name given to the file, or an
-edit. The check was of the path and the next call opened and emptied the file; now it is of the open
-file and the next call empties it. No call on macOS ties a write to a place or to a revision. A
-directory swapped for a link between the last look and the making of one gets an empty directory.
+**Taken out: a FIFO put there after the look.** Not waiting for it (`O_NONBLOCK`) also means not
+waiting for a program that holds a lease on the file, and waiting for that by hand is not the same
+wait. It drew a finding in each of the three rounds. It is waited on, as before.
+
+**What is left, as before.** Whatever happens between the last check and the write: a second name
+given to the file, or an edit, over less time; the file or its directory moved out of the project
+once it is open, over a few calls more. No call on macOS ties a write to a place or to a revision.
+A directory swapped for a link between the last look and the making of one gets an empty directory.
+Of a file that was not there, the empty one the first writer makes can be asked about and written by
+a second before the first has its turn.
 
 **Change (#463).**
 
