@@ -60,58 +60,47 @@ macro_rules! define_id {
 
 define_id!(
     /// A structured command/output unit — one Tervin Block.
-    BlockId,
-    "blk"
+    BlockId, "blk"
 );
 define_id!(
     /// A provider-independent coding-agent task — one Tervin Thread.
-    ThreadId,
-    "thr"
+    ThreadId, "thr"
 );
 define_id!(
     /// One entry in a Thread's append-only event stream.
-    EventId,
-    "evt"
+    EventId, "evt"
 );
 define_id!(
     /// A terminal pane inside the terminal canvas.
-    PaneId,
-    "pane"
+    PaneId, "pane"
 );
 define_id!(
     /// A terminal canvas tab, which owns a pane tree.
-    TabId,
-    "tab"
+    TabId, "tab"
 );
 define_id!(
     /// A persistent project/session/pane arrangement.
-    WorkspaceId,
-    "wsp"
+    WorkspaceId, "wsp"
 );
 define_id!(
     /// A project root, keyed by canonical path.
-    ProjectId,
-    "prj"
+    ProjectId, "prj"
 );
 define_id!(
     /// A shell, SSH, tmux, or agent-hosted session.
-    SessionId,
-    "ses"
+    SessionId, "ses"
 );
 define_id!(
     /// An approval request awaiting a decision.
-    RequestId,
-    "req"
+    RequestId, "req"
 );
 define_id!(
     /// A grouped compiler error, test failure, lint warning, or stack trace.
-    DiagnosticId,
-    "dgn"
+    DiagnosticId, "dgn"
 );
 define_id!(
     /// An exported or agent-produced file.
-    ArtifactId,
-    "art"
+    ArtifactId, "art"
 );
 define_id!(
     /// One record in the session's own registry of background work: an index walk, a
@@ -125,8 +114,7 @@ define_id!(
     /// for the work, since both arrive either way, but what the record is for: this one is
     /// a progress row the window draws and forgets, and a board Task is a unit of work
     /// that is tracked, approved, launched and answered with a verdict.
-    BackgroundTaskId,
-    "tsk"
+    BackgroundTaskId, "tsk"
 );
 define_id!(
     /// One thing that ran: a command, or an agent's turn.
@@ -135,6 +123,5 @@ define_id!(
     /// output* — a terminal object with scrollback attached, which retention may one day
     /// have an opinion about — while a Run is the durable record that it happened, who
     /// asked, and whether a gate was real. One points at the other; neither is the other.
-    RunId,
-    "run"
+    RunId, "run"
 );
