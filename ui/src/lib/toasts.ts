@@ -66,6 +66,8 @@ export interface ToastRecord {
   parts?: ReviewText;
   tone: ToastTone;
   action?: ToastAction;
+  /** See {@link ToastInput.stays}. */
+  stays?: boolean;
   /** True while the exit animation is running and the host must keep drawing it. */
   leaving: boolean;
 }
@@ -76,6 +78,11 @@ export interface ToastInput {
   parts?: ReviewText;
   tone: ToastTone;
   action?: ToastAction;
+  /**
+   * Stays until it is dismissed rather than for a reading time: it asks the person for an
+   * answer, so no clock takes it away unread (#429).
+   */
+  stays?: boolean;
 }
 
 /** The state and the actions this slice contributes to the store. */
@@ -131,10 +138,12 @@ export function pushToast(set: ToastSet, input: ToastInput): string {
   counter += 1;
   const id = `toast-${counter}`;
   set((state) => ({ toasts: [...state.toasts, { ...input, id, leaving: false }] }));
-  timers.set(
-    id,
-    setTimeout(() => beginExit(set, id), dwellFor(input.text)),
-  );
+  if (!input.stays) {
+    timers.set(
+      id,
+      setTimeout(() => beginExit(set, id), dwellFor(input.text)),
+    );
+  }
   return id;
 }
 
@@ -181,7 +190,7 @@ export function createToastSlice(set: ToastSet, get: ToastGet): ToastSlice {
     },
     releaseToast: (id) => {
       const toast = get().toasts.find((candidate) => candidate.id === id);
-      if (!toast || toast.leaving) return;
+      if (!toast || toast.leaving || toast.stays) return;
       clear(id);
       timers.set(
         id,

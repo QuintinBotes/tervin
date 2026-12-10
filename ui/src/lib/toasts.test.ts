@@ -61,6 +61,21 @@ describe("the toast slice", () => {
     expect(new Set(box.state.toasts.map((toast) => toast.id)).size).toBe(2);
   });
 
+  it("keeps_a_toast_that_asks_for_an_answer_until_it_is_dismissed", () => {
+    const box = store();
+    const id = box.state.pushToast({ text: LAUNCHED, tone: "info", stays: true });
+
+    // Neither the clock it would have had nor the pointer leaving it, which starts one.
+    box.state.holdToast(id);
+    box.state.releaseToast(id);
+    vi.advanceTimersByTime(60 * 60_000);
+    expect(box.state.toasts.map((toast) => toast.leaving)).toEqual([false]);
+
+    box.state.dismissToast(id);
+    vi.advanceTimersByTime(TOAST_EXIT_MS);
+    expect(box.state.toasts).toEqual([]);
+  });
+
   it("takes_itself_away_after_the_dwell_the_product_gives_a_sentence_of_that_length", () => {
     const box = store();
     box.state.pushToast({ text: LAUNCHED, tone: "info" });

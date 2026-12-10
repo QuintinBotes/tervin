@@ -655,6 +655,8 @@ interface Handles {
    * mount and always points at the terminal the pane is actually using.
    */
   respawn: (() => void) | null;
+  /** The toast offering this pane's stored command, which stays until answered or the pane goes. */
+  offer: string | null;
   /**
    * This pane's history has been written and its shell asked for.
    *
@@ -3742,6 +3744,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         supervisorLost: null,
         reattach: null,
         respawn: null,
+        offer: null,
         started: false,
         disposed: false,
         scrollback: null,
@@ -5360,7 +5363,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       state.clearPendingCommand(paneId);
       const title = state.panes[paneId]?.title ?? paneId;
       const resume = state.panes[paneId]?.restoredAgent;
-      state.pushToast({
+      handles.offer = state.pushToast({
+        // The person is asked to judge a command, so it is not taken away unread (#429).
+        stays: true,
         text: resume
           ? t("app.toast.resumeAgent", { title, command: stored })
           : t("app.toast.storedCommand", { title, command: stored }),
@@ -5379,7 +5384,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           label: t("app.toast.storedCommand.type"),
           onSelect: () => {
             const wrote = writeToPane(paneId, stored);
-            if (wrote !== "written") {
+            if (wrote === "written") withdrawOffer();
+            else {
               useWorkspace
                 .getState()
                 .pushNotice(paneWriteRefusal(wrote, t("app.notice.storedCommandNoShell")));
@@ -5387,6 +5393,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           },
         },
       });
+    }
+
+    function withdrawOffer() {
+      if (handles.offer) useWorkspace.getState().dismissToast(handles.offer);
+      handles.offer = null;
     }
 
     // A program in this pane asking to write the system clipboard, through OSC 52.
@@ -5628,6 +5639,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
 
       handles.disposed = true;
+      withdrawOffer();
       // The cards and the path spans go with the pane and not with the mount. A pane that
       // is only moving keeps its terminal, its scrollback and its markers, so it keeps its
       // cards too; this is the branch where the terminal itself is about to be disposed.

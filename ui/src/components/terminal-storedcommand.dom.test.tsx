@@ -145,6 +145,29 @@ describe("a command stored with a launch configuration", () => {
     expect(useWorkspace.getState().panes[PANE]?.pendingCommand).toBeUndefined();
   });
 
+  it("is_offered_until_it_is_answered_however_long_that_takes", async () => {
+    // #429: a command with few spaces was given the five-second floor, and went unread.
+    paneWith("npm run dev");
+    await openPane();
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(offer()).toBeDefined());
+    expect(offer()!.stays).toBe(true);
+
+    offer()!.action!.onSelect();
+    expect(written()).toEqual(["npm run dev"]);
+    expect(offer()?.leaving ?? true).toBe(true);
+  });
+
+  it("is_withdrawn_when_its_pane_is_closed", async () => {
+    paneWith("npm run dev");
+    await openPane();
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(offer()).toBeDefined());
+
+    cleanup();
+    expect(offer()?.leaving ?? true).toBe(true);
+  });
+
   it("a_prompt_mark_the_shell_did_not_write_types_nothing", async () => {
     // #317's input: a motd catted by `.zshrc` carries the mark, and `ssh-add` asks for a
     // passphrase next. Whatever the mark, nothing reaches what is reading the terminal.

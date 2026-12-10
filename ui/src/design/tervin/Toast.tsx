@@ -1,5 +1,6 @@
 /**
- * One toast on the new system: a glyph for its tone, the sentence, and at most one action.
+ * One toast on the new system: a glyph for its tone, the sentence, at most one action, and, where no
+ * clock takes it away, a Dismiss.
  *
  * The Glow toast said its tone with a coloured dot alone. Here the tone is a glyph, so it
  * is never colour alone, and the sentence is still the statement: the glyph is hidden from
@@ -27,6 +28,8 @@ export interface ToastProps {
   /** True while it leaves; the host keeps drawing it for `TOAST_EXIT_MS`. */
   leaving?: boolean;
   action?: ToastAction;
+  /** Set on a toast no clock takes away ({@link ToastRecord.stays}): how it is put down. */
+  onDismiss?: () => void;
   onHold?: () => void;
   onRelease?: () => void;
   /** Whether a long sentence wraps rather than staying on one line. */
@@ -35,7 +38,7 @@ export interface ToastProps {
   parts?: ReviewText;
 }
 
-export function Toast({ tone, text, leaving, action, onHold, onRelease, wrap, parts }: ToastProps) {
+export function Toast({ tone, text, leaving, action, onDismiss, onHold, onRelease, wrap, parts }: ToastProps) {
   const { icon: Icon, ink } = GLYPH[tone];
   return (
     <div
@@ -59,6 +62,11 @@ export function Toast({ tone, text, leaving, action, onHold, onRelease, wrap, pa
       {action ? (
         <Button variant="outline" size="sm" data-testid={action.testId} onClick={action.onSelect}>
           {action.label}
+        </Button>
+      ) : null}
+      {onDismiss ? (
+        <Button variant="ghost" size="sm" onClick={onDismiss}>
+          Dismiss
         </Button>
       ) : null}
     </div>
