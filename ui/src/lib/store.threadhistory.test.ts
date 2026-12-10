@@ -246,6 +246,27 @@ describe("a worktree a stop kept (#360)", () => {
   });
 });
 
+describe("opening a row read back from history (#393)", () => {
+  it("keeps_the_fields_the_disk_read_does_not_carry", async () => {
+    // Rebuilt from the read alone, the row lost its Role and `storedOnly`, and with the last
+    // stored row gone Clear history went too.
+    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "completed", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true,
+          hasPlan: true, role: { id: "r1", name: "Reviewer", glyph: null, colour: "teal" } },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    const t1 = useWorkspace.getState().threads.t1!;
+    expect(t1.storedOnly).toBe(true);
+    expect(t1.hasPlan).toBe(true);
+    expect(t1.role?.id).toBe("r1");
+  });
+});
+
 describe("the registry's answers, in the order they were asked", () => {
   const info = { thread_id: "t1", running: true, accepts_input: true } as unknown as api.ThreadInfo;
   const row = () => ({ id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle" as const,

@@ -8325,6 +8325,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         threads: {
           ...s.threads,
           [threadId]: {
+            // What the disk read does not carry (role, storedOnly, hasPlan, …) stays as the row has it (#393).
+            ...now,
             id: threadId,
             profileId: now?.profileId ?? "",
             runtimeId: started?.agent.runtime_id ?? now?.runtimeId ?? "",
@@ -8345,8 +8347,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
               (started?.links.find((l) => "pane_id" in l) as { pane_id?: string } | undefined)
                 ?.pane_id ??
               null,
-            // A stop's kept checkout outlives the session, and its cleanup is offered from here.
-            keptWorktree: now?.keptWorktree,
           },
         },
       };
