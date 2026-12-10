@@ -1661,6 +1661,8 @@ export const STRINGS = {
     "Saved layout and terminal output have been deleted.",
   "settings.notice.sessionNotDeleted":
     "Saved layout and terminal output were not all deleted, so some may still be on this Mac. Tervin tries again whenever it would have saved. The reason: {reason}",
+  "settings.notice.reopenNotStored":
+    "Reopen last session could not be saved, so the next launch may go by its earlier setting. If that was off, the launch deletes the saved layout and terminal output. Switch it again to retry. The reason: {reason}",
   "settings.profile.loginShell": "your login shell",
   "settings.profile.needsName": "A terminal profile needs a name. It is what the picker shows.",
   "settings.profile.unreadable":
@@ -2985,6 +2987,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // not an absence it established.
   "settings.notice.sessionDeleted",
   "settings.notice.sessionNotDeleted",
+  "settings.notice.reopenNotStored",
   "settings.notice.pasteHistoryEmptied",
   "settings.notice.fallbackCleared",
   "settings.renderer.webgl.why",
