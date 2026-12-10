@@ -2528,9 +2528,10 @@ the operating system's own refusal would not say that the holder is Tervin.
 Spec 034. `tervin preview open <address>` is answered by `tervin-app/src/preview.rs` before the
 app starts, and the process it runs in never holds a Tauri context: a `tao` window and a `wry`
 web view, with no IPC handler and no custom protocol registered. That is the answer to the finding
-that stopped the in-process design twice. Tauri's Channel transport hands a reply to any webview
-of the process that asks for it by number, with no capability check, and terminal bytes travel on
-it; a page in a process with no Tauri has no such transport to ask.
+that stopped the in-process design twice. Up to 2.11.5, Tauri's Channel transport handed a reply to
+any webview of the process that asked for it by number, with no capability check, and terminal bytes
+travel on it; a page in a process with no Tauri has no such transport to ask. Tauri 2.11.6 keeps each
+reply to the webview it was made for, and the design has not been revisited since.
 
 What the process holds: navigation to `localhost`, `127.0.0.1` and `[::1]` only, asked for every
 frame (`may_navigate`); a non-persistent data store; `window.open` and downloads refused; a title

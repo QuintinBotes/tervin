@@ -331,7 +331,7 @@ pub const TAO_APP_DELEGATE: &str = "TaoAppDelegateParent";
 /// bump any of the three and the suite fails, asking for the check to be made again
 /// rather than letting a stale sentence go on being shown.
 pub const DOCK_MENU_TOOLKIT: [(&str, &str); 3] =
-    [("tauri", "2.11.5"), ("muda", "0.19.3"), ("tao", "0.35.3")];
+    [("tauri", "2.11.6"), ("muda", "0.19.3"), ("tao", "0.35.3")];
 
 /// `crate` at `version`, for each of [`DOCK_MENU_TOOLKIT`], in a sentence.
 fn toolkit_versions() -> String {

@@ -877,7 +877,7 @@ transitive `unsafe-libyaml-norway` is a machine translation of libyaml, reached 
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
 - **Five known advisories sit in dependencies the green audit step does not read.** `cargo audit`
-runs over the 603 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
+runs over the 602 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
 `pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Four of the five are
 in the WebdriverIO harness that drives the desktop suite and the fifth is under `vite`, so none is
 in `dependencies` and none is in what a user installs: the lane narrows its *subject* rather than
