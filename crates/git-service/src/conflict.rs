@@ -17,7 +17,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{check_write, GitError, GitService, StageState};
+use crate::{check_write, contained, GitError, GitService, StageState, GIT_LIMIT};
 
 /// One `<<<<<<<` … `>>>>>>>` region, with each side's lines as git wrote them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -326,6 +326,8 @@ pub struct Operation {
     /// What Continue and Abort must name: an id of everything they would keep or discard.
     /// `None` for an operation Tervin does not finish (a cherry-pick, a revert, a bisect).
     pub token: Option<String>,
+    /// The commands a rebase's remaining steps name, which Continue runs.
+    pub runs: Vec<String>,
 }
 
 /// What is unmerged in one checkout.
@@ -348,11 +350,11 @@ fn refused(why: impl Into<String>) -> GitError {
     GitError::Refused(why.into())
 }
 
-/// The bytes of `path` under `root`, or `None` where nothing is there. No link is followed,
-/// at the file or at any directory above it, so a link cannot have another file read as
-/// this one.
-fn read_in(root: &Path, path: &str) -> std::result::Result<Option<Vec<u8>>, String> {
+/// What is at `path` under `root`, or `None` where nothing is. No link is followed, at the
+/// file or at any directory above it.
+fn lstat_in(root: &Path, path: &str) -> std::result::Result<Option<std::fs::Metadata>, String> {
     let mut at = root.to_path_buf();
+    let mut found = None;
     for part in Path::new(path).components() {
         let Component::Normal(part) = part else {
             return Err(format!("{path} is not a path inside this checkout."));
@@ -364,34 +366,180 @@ fn read_in(root: &Path, path: &str) -> std::result::Result<Option<Vec<u8>>, Stri
                     "{path} is, or is reached through, a symbolic link; resolve it with git."
                 ))
             }
-            Ok(_) => {}
+            Ok(m) => found = Some(m),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(format!("{path} cannot be read: {e}")),
         }
     }
-    std::fs::read(&at)
-        .map(Some)
-        .map_err(|e| format!("{path} cannot be read: {e}"))
+    Ok(found)
 }
 
-/// Whether some line could be a conflict marker of any length git can be set to write.
+/// The bytes of `path` under `root`, or `None` where nothing is there. The file opened is
+/// checked against the one that is there afterwards, so a link put in the way meanwhile
+/// cannot have another file read as this one.
+fn read_in(root: &Path, path: &str) -> std::result::Result<Option<Vec<u8>>, String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::MetadataExt as _;
+    if lstat_in(root, path)?.is_none() {
+        return Ok(None);
+    }
+    let unread = |e: std::io::Error| format!("{path} cannot be read: {e}");
+    let mut file = std::fs::File::open(root.join(path)).map_err(unread)?;
+    let id = |m: &std::fs::Metadata| (m.dev(), m.ino());
+    if lstat_in(root, path)?.map(|m| id(&m)) != Some(id(&file.metadata().map_err(unread)?)) {
+        return Err(format!("{path} moved while it was being read."));
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(unread)?;
+    Ok(Some(bytes))
+}
+
+/// `root`'s index under git's own lock, so that no other git changes it between a check
+/// and the write that follows: a pane's `git add` is either seen by the check or refused.
+struct HeldIndex<'a> {
+    git: &'a GitService,
+    root: &'a Path,
+    index: PathBuf,
+    lock: Option<PathBuf>,
+}
+
+impl<'a> HeldIndex<'a> {
+    fn take(git: &'a GitService, root: &'a Path) -> crate::Result<Self> {
+        let index = git.run(root, &["rev-parse", "--git-path", "index"])?;
+        let index = root.join(index.trim_end_matches('\n'));
+        let lock = index.with_extension("lock");
+        match std::fs::File::create_new(&lock) {
+            Ok(_) => Ok(Self {
+                git,
+                root,
+                index,
+                lock: Some(lock),
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(refused(
+                "Another git command is writing in this checkout. Try again once it is done.",
+            )),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// `git update-index` with `args`, as the one change made under the lock.
+    fn update(mut self, args: &[&str]) -> crate::Result<()> {
+        let next = self.index.with_extension("tervin");
+        let written = std::fs::copy(&self.index, &next)
+            .map_err(GitError::from)
+            .and_then(|_| {
+                let args = [&["update-index"], args].concat();
+                let mut contained = contained(self.root, &args, &[self.root], GIT_LIMIT)?;
+                contained.command.env("GIT_INDEX_FILE", &next);
+                self.git
+                    .answer(self.root, &args, contained, None, GIT_LIMIT)
+            });
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&next);
+            return Err(e);
+        }
+        // Through the lock's own name, so it is held until the index is the new one.
+        if let Some(lock) = &self.lock {
+            std::fs::rename(&next, lock)?;
+            std::fs::rename(lock, &self.index)?;
+        }
+        // Another git may hold a lock of its own by now.
+        self.lock = None;
+        Ok(())
+    }
+}
+
+impl Drop for HeldIndex<'_> {
+    fn drop(&mut self) {
+        if let Some(lock) = &self.lock {
+            let _ = std::fs::remove_file(lock);
+        }
+    }
+}
+
+/// A file moved out of the way of what replaces it, until it is known to hold only what
+/// the person saw.
+struct SetAside<'a> {
+    at: PathBuf,
+    aside: PathBuf,
+    expected: &'a [u8],
+}
+
+impl<'a> SetAside<'a> {
+    fn take(at: PathBuf, expected: &'a [u8]) -> crate::Result<Self> {
+        let mut name = at.file_name().unwrap_or_default().to_os_string();
+        name.push(".before-tervin");
+        let aside = at.with_file_name(name);
+        if aside.symlink_metadata().is_ok() {
+            return Err(refused(format!("{} is in the way.", aside.display())));
+        }
+        std::fs::rename(&at, &aside)?;
+        let taken = Self {
+            at,
+            aside,
+            expected,
+        };
+        if !taken.unchanged() {
+            taken.put_back();
+            return Err(refused(
+                "The file changed since its conflicts were shown. Read them again.",
+            ));
+        }
+        Ok(taken)
+    }
+
+    fn unchanged(&self) -> bool {
+        std::fs::read(&self.aside).is_ok_and(|bytes| bytes == self.expected)
+    }
+
+    /// Never over a file written in its place since; then it stays where it is.
+    fn put_back(&self) {
+        if std::fs::hard_link(&self.aside, &self.at).is_ok() {
+            let _ = std::fs::remove_file(&self.aside);
+        }
+    }
+
+    /// Gone, unless an editor that had it open has written to it since.
+    fn discard(self) -> crate::Result<()> {
+        if !self.unchanged() {
+            return Err(refused(format!(
+                "The file was edited while it was being replaced. That edit is in {}.",
+                self.aside.display()
+            )));
+        }
+        Ok(std::fs::remove_file(&self.aside)?)
+    }
+}
+
+/// Whether some line could be a conflict marker. Of one character is not asked about: git
+/// can be set to write it, and a `<` on a line of its own is in files of every kind.
 fn may_hold_a_marker(bytes: &[u8]) -> bool {
     bytes.split(|b| *b == b'\n').any(|line| {
         let rest = line.trim_ascii_end();
         let n = rest.iter().take_while(|b| **b == b'<').count();
-        n >= 3 && matches!(rest.get(n), None | Some(b' '))
+        n >= 2 && matches!(rest.get(n), None | Some(b' '))
     })
 }
 
 impl GitService {
     /// What is unmerged in `root`, file by file, and the operation that left it so.
+    ///
+    /// Read again where something moved during the read, because what the token lets Abort
+    /// discard has to be what the rest of the answer names.
     pub fn conflicts(&self, root: &Path) -> crate::Result<Conflicts> {
-        let status = self.status(root)?;
-        let (unmerged, changed): (Vec<_>, Vec<_>) = status
-            .files
-            .into_iter()
-            .filter(|f| !matches!(f.stage, StageState::Untracked | StageState::Ignored))
-            .partition(|f| f.stage == StageState::Conflicted);
+        for _ in 0..3 {
+            let found = self.conflicts_once(root)?;
+            let token = found.operation.as_ref().and_then(|o| o.token.as_ref());
+            if token.is_none_or(|token| self.operation_token(root).is_ok_and(|now| now == *token)) {
+                return Ok(found);
+            }
+        }
+        Err(refused(
+            "This checkout kept changing while it was being read.",
+        ))
+    }
+
+    fn conflicts_once(&self, root: &Path) -> crate::Result<Conflicts> {
         let operation = match self.operation(root) {
             None => None,
             Some((command, label)) => Some(Operation {
@@ -400,8 +548,15 @@ impl GitService {
                     "merge" | "rebase" => Some(self.operation_token(root)?),
                     _ => None,
                 },
+                runs: self.commands_to_come(root)?,
             }),
         };
+        let status = self.status(root)?;
+        let (unmerged, changed): (Vec<_>, Vec<_>) = status
+            .files
+            .into_iter()
+            .filter(|f| !matches!(f.stage, StageState::Untracked | StageState::Ignored))
+            .partition(|f| f.stage == StageState::Conflicted);
         Ok(Conflicts {
             operation,
             files: unmerged
@@ -410,6 +565,22 @@ impl GitService {
                 .collect::<crate::Result<_>>()?,
             changed: changed.into_iter().map(|f| f.path).collect(),
         })
+    }
+
+    fn commands_to_come(&self, root: &Path) -> crate::Result<Vec<String>> {
+        let todo = self.git_dir(root)?.join("rebase-merge/git-rebase-todo");
+        let todo = std::fs::read(todo).unwrap_or_default();
+        Ok(String::from_utf8_lossy(&todo)
+            .lines()
+            .filter_map(|line| line.trim_start().split_once([' ', '\t']))
+            .filter(|(verb, _)| matches!(*verb, "exec" | "x"))
+            .map(|(_, command)| command.trim().to_string())
+            .collect())
+    }
+
+    fn git_dir(&self, root: &Path) -> crate::Result<PathBuf> {
+        let dir = self.run(root, &["rev-parse", "--absolute-git-dir"])?;
+        Ok(PathBuf::from(dir.trim_end_matches('\n')))
     }
 
     /// One unmerged path and the bytes it was read from, or a refusal for a path that is
@@ -467,7 +638,10 @@ impl GitService {
             file.problem = Some(why);
         } else {
             match parse(&bytes) {
-                Ok(Parsed::Binary) => file.binary = true,
+                Ok(Parsed::Binary) => {
+                    file.binary = true;
+                    file.settled = !may_hold_a_marker(&bytes);
+                }
                 Ok(Parsed::Text(blocks)) => {
                     let opened = bytes
                         .split(|b| *b == b'\n')
@@ -568,6 +742,7 @@ impl GitService {
         resolution: &Resolution,
     ) -> crate::Result<bool> {
         self.refuse_partial_clone(root)?;
+        let held = HeldIndex::take(self, root)?;
         let (file, bytes) = self.conflicted_file(root, path)?;
         if file.snapshot != snapshot {
             return Err(refused(format!(
@@ -579,41 +754,61 @@ impl GitService {
                 if let Some(problem) = file.problem {
                     return Err(refused(problem));
                 }
-                self.resolve_in(root, path, &file.snapshot, &bytes, *index, choice)
+                self.resolve_in(held, path, &bytes, *index, choice)
             }
             Resolution::Ours | Resolution::Theirs if !file.whole => Err(refused(
                 file.problem
                     .unwrap_or_else(|| format!("{path} is resolved with git.")),
             )),
             Resolution::Ours => {
-                self.take_side(root, &file, &bytes, 2)?;
+                self.take_side(held, &file, &bytes, 2)?;
                 Ok(true)
             }
             Resolution::Theirs => {
-                self.take_side(root, &file, &bytes, 3)?;
+                self.take_side(held, &file, &bytes, 3)?;
                 Ok(true)
             }
             Resolution::AsItStands => {
-                if file.problem.is_some() || !(file.settled || file.binary) {
+                if file.problem.is_some() || !file.settled {
                     return Err(refused(format!(
                         "{path} still has something in it that may be a conflict marker."
                     )));
                 }
-                self.run_exact(root, &["add", "--", path])?;
+                // The bytes that were shown, so one saved since is left as a change.
+                let as_path = format!("--path={path}");
+                self.stage_bytes(held, path, &bytes, &as_path)?;
                 Ok(true)
             }
         }
     }
 
+    /// `path` resolved as `bytes`, with the mode our side of it has.
+    fn stage_bytes(
+        &self,
+        held: HeldIndex,
+        path: &str,
+        bytes: &[u8],
+        filters: &str,
+    ) -> crate::Result<()> {
+        let stages = self.stages(held.root, path)?;
+        let mode = stages
+            .iter()
+            .find(|s| s.stage == 2)
+            .map_or("100644", |s| s.mode.as_str());
+        let id = self.run_input(held.root, &["hash-object", "-w", filters, "--stdin"], bytes)?;
+        let id = String::from_utf8_lossy(&id);
+        held.update(&["--cacheinfo", &format!("{mode},{},{path}", id.trim())])
+    }
+
     fn resolve_in(
         &self,
-        root: &Path,
+        held: HeldIndex,
         path: &str,
-        snapshot: &str,
         bytes: &[u8],
         index: usize,
         choice: &Choice,
     ) -> crate::Result<bool> {
+        let root = held.root;
         let old = text_of(bytes)
             .ok_or_else(|| refused("This file is binary: choose ours or theirs for all of it."))?;
         let new = resolve(bytes, index, choice).map_err(refused)?;
@@ -633,62 +828,66 @@ impl GitService {
         if may_hold_a_marker(new.as_bytes()) {
             return Ok(false);
         }
-        // Read again: what is staged is the file as the person chose it, or nothing is. A
-        // pane that staged its own resolution since keeps it.
-        let (now, on_disk) = self.conflicted_file(root, path)?;
-        let stages = |s: &str| s.split_once(' ').map(|(_, stages)| stages.to_string());
-        if on_disk != new.as_bytes() || stages(&now.snapshot) != stages(snapshot) {
+        // Read again: what is staged is the file as the person chose it, or nothing is.
+        let (_, on_disk) = self.conflicted_file(root, path)?;
+        if on_disk != new.as_bytes() {
             return Err(refused(format!(
                 "{path} changed while it was being resolved, so it was not marked resolved. Read the conflicts again."
             )));
         }
-        let stages = self.stages(root, path)?;
-        let mode = stages
-            .iter()
-            .find(|s| s.stage == 2)
-            .map_or("100644", |s| s.mode.as_str());
-        self.run_input(
-            root,
-            &["hash-object", "-w", "--no-filters", "--stdin"],
-            new.as_bytes(),
-        )?;
-        let entry = format!("{mode},{stored},{path}");
-        self.run_bytes(root, &["update-index", "--cacheinfo", &entry], &[root])?;
+        self.stage_bytes(held, path, new.as_bytes(), "--no-filters")?;
         Ok(true)
     }
 
     /// The whole file from index stage `side`, or its deletion where that side deleted it.
     fn take_side(
         &self,
-        root: &Path,
+        held: HeldIndex,
         file: &ConflictedFile,
         bytes: &[u8],
         side: u8,
     ) -> crate::Result<()> {
-        let path = file.path.as_str();
+        let (root, path) = (held.root, file.path.as_str());
         let stages = self.stages(root, path)?;
-        if stages.iter().any(|s| s.stage == side) {
-            let flag = if side == 2 { "--ours" } else { "--theirs" };
-            self.run_exact(root, &["checkout", flag, "--", path])?;
-            self.run_exact(root, &["add", "--", path])?;
-            return Ok(());
-        }
+        let absent = file.snapshot.starts_with("absent ");
+        let taken = stages.iter().find(|s| s.stage == side);
         // The other side's file is about to go: only as git wrote it, so an edit made to it
         // since, which is in no commit, is never deleted with it.
-        let on_disk = self.blob_id(root, bytes, Some(path))?;
-        if file.snapshot.starts_with("absent ") || stages.iter().any(|s| s.oid == on_disk) {
-            self.run_exact(root, &["rm", "-q", "--", path])?;
-            return Ok(());
+        if taken.is_none() && !absent {
+            let on_disk = self.blob_id(root, bytes, Some(path))?;
+            if !stages.iter().any(|s| s.oid == on_disk) {
+                return Err(refused(format!(
+                    "{path} was edited after the conflict, so Tervin does not delete it. Delete it with git if that is meant."
+                )));
+            }
         }
-        Err(refused(format!(
-            "{path} was edited after the conflict, so Tervin does not delete it. Delete it with git if that is meant."
-        )))
+        let aside = match absent {
+            true => None,
+            false => Some(SetAside::take(root.join(path), bytes)?),
+        };
+        if taken.is_some() {
+            // Without `--force`, so a file saved there meanwhile is not written over.
+            let stage = format!("--stage={side}");
+            if let Err(e) = self.run_exact(root, &["checkout-index", &stage, "--", path]) {
+                if let Some(aside) = &aside {
+                    aside.put_back();
+                }
+                return Err(e);
+            }
+        }
+        if let Some(aside) = aside {
+            aside.discard()?;
+        }
+        match taken {
+            Some(s) => held.update(&["--cacheinfo", &format!("{},{},{path}", s.mode, s.oid)]),
+            None => held.update(&["--force-remove", "--", path]),
+        }
     }
 
     /// An id of everything Continue would commit and Abort would throw away: the operation's
     /// own record, HEAD, the index, and the content of every tracked file that differs.
     fn operation_token(&self, root: &Path) -> crate::Result<String> {
-        let git_dir = PathBuf::from(self.run(root, &["rev-parse", "--absolute-git-dir"])?.trim());
+        let git_dir = self.git_dir(root)?;
         let mut held = Vec::new();
         for name in [
             "MERGE_HEAD",
@@ -745,6 +944,17 @@ impl GitService {
     /// takes that message unedited: there is no terminal here for an editor to open in.
     pub fn operation_continue(&self, root: &Path, shown: &str) -> crate::Result<()> {
         let args = [self.still(root, shown)?, "--continue"];
+        let record = |name: &str| {
+            let at = self.git_dir(root).ok()?.join("rebase-merge").join(name);
+            let id = std::fs::read_to_string(at).ok()?;
+            Some(id.trim().to_string())
+        };
+        if let (Some(onto), Some(tip)) = (record("onto"), record("orig-head")) {
+            let range = format!("{onto}..{tip}");
+            let list = ["rev-list", "--no-merges", "--end-of-options", &range, "--"];
+            let replayed = self.run_exact(root, &list)?;
+            self.refuse_overwriting(root, &self.touched_by(root, &replayed)?)?;
+        }
         check_write(
             &args,
             self.run_write_env(root, &args, &[("GIT_EDITOR", "true")])?,
@@ -753,7 +963,18 @@ impl GitService {
 
     /// `git rebase --abort` or `git merge --abort`.
     pub fn operation_abort(&self, root: &Path, shown: &str) -> crate::Result<()> {
-        let args = [self.still(root, shown)?, "--abort"];
+        let command = self.still(root, shown)?;
+        let git_dir = self.git_dir(root)?;
+        let back_to = match command {
+            "rebase" => ["rebase-merge/orig-head", "rebase-apply/orig-head"]
+                .iter()
+                .find_map(|name| std::fs::read_to_string(git_dir.join(name)).ok()),
+            _ => None,
+        };
+        let tree = self.resolve_commit(root, back_to.as_deref().map_or("HEAD", str::trim))?;
+        let list = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", &tree];
+        self.refuse_overwriting(root, &self.run_exact(root, &list)?)?;
+        let args = [command, "--abort"];
         check_write(&args, self.run_write(root, &args)?)
     }
 }
@@ -867,5 +1088,30 @@ mod tests {
         );
         assert!(whole_file_patch("q\"t", "a\n", "b\n")
             .starts_with("diff --git \"a/q\\\"t\" \"b/q\\\"t\"\n"));
+    }
+
+    #[test]
+    fn a_file_set_aside_comes_back_whole_and_is_never_put_over_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("a.txt");
+        let aside = dir.path().join("a.txt.before-tervin");
+        // Saved after its conflicts were read.
+        std::fs::write(&at, "saved since").unwrap();
+        assert!(SetAside::take(at.clone(), b"shown").is_err());
+        assert_eq!(std::fs::read(&at).unwrap(), b"saved since");
+        assert!(!aside.exists());
+        // Saved in its place while it was aside.
+        let taken = SetAside::take(at.clone(), b"saved since").unwrap();
+        std::fs::write(&at, "newer").unwrap();
+        taken.put_back();
+        assert_eq!(std::fs::read(&at).unwrap(), b"newer");
+        assert_eq!(std::fs::read(&aside).unwrap(), b"saved since");
+        // Edited by a program that already had it open.
+        std::fs::write(&aside, "edited").unwrap();
+        assert!(taken.discard().is_err());
+        assert_eq!(std::fs::read(&aside).unwrap(), b"edited");
+        // And one left over is never replaced.
+        assert!(SetAside::take(at.clone(), b"newer").is_err());
+        assert_eq!(std::fs::read(&aside).unwrap(), b"edited");
     }
 }

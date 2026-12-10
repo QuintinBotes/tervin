@@ -214,6 +214,17 @@ describe("Rebase", () => {
     expect(view.queryByRole("button", { name: "Run the rebase" })).toBeNull();
   });
 
+  it("a_choice_answered_for_another_branch_cannot_be_run", async () => {
+    vi.spyOn(api, "gitRebasePlan").mockImplementation(async (_, steps) =>
+      (steps ? { ...plan(steps), branch: "refs/heads/scratch" } : plan(steps)));
+    const view = render(<ReviewSurface />);
+    const rows = await view.findAllByTestId("rebase-row");
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: "Drop" }));
+    await view.findByText(/has moved since these commits were read/);
+    expect(view.queryByRole("button", { name: "Run the rebase" })).toBeNull();
+    expect(view.queryByTestId("rebase-command")).toBeNull();
+  });
+
   it("run_on_a_conflict_opens_conflicts", async () => {
     vi.spyOn(api, "gitRebaseRun").mockResolvedValue({ before: "f".repeat(40), stopped: "CONFLICT (content): a.txt" });
     vi.spyOn(api, "gitDiff").mockResolvedValue([]);
@@ -223,7 +234,7 @@ describe("Rebase", () => {
     vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: "2026-12-10T10:42:00Z", rows: [], unread: [] });
     vi.spyOn(api, "gitConflicts").mockResolvedValue({
       unread: [],
-      checkouts: [{ checkout: THERE, conflicts: { operation: { label: "Rebase in progress", token: "t" }, files: [], changed: [] } }],
+      checkouts: [{ checkout: THERE, conflicts: { operation: { label: "Rebase in progress", token: "t", runs: [] }, files: [], changed: [] } }],
     });
     const view = render(<ReviewSurface />);
     fireEvent.click(await view.findByRole("button", { name: "Run the rebase" }));

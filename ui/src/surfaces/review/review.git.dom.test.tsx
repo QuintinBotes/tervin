@@ -90,7 +90,7 @@ const merge = (over: Partial<api.Conflicts> = {}): api.ConflictReport => ({
   checkouts: [{
     checkout: checkout("TERV-2", { runtime_name: "Codex" }),
     conflicts: {
-      operation: { label: "Merge in progress", token: "tok" },
+      operation: { label: "Merge in progress", token: "tok", runs: [] },
       changed: ["notes.txt"],
       files: [{
         path: "src/chain.rs", snapshot: "snap", binary: false, problem: null, whole: true,
@@ -168,6 +168,42 @@ describe("Conflicts", () => {
     fireEvent.click(view.getByRole("button", { name: "Abort the merge" }));
     fireEvent.click(within(view.getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Abort the merge" }));
     await waitFor(() => expect(abort).toHaveBeenCalledWith("/wt/TERV-2", "tok"));
+  });
+
+  it("what_was_typed_is_kept_when_the_file_changes_under_it_and_when_another_press_is_done", async () => {
+    const report = vi.spyOn(api, "gitConflicts").mockResolvedValue(merge());
+    vi.spyOn(api, "gitResolveConflict").mockRejectedValue({ code: "error", message: "src/chain.rs changed since its conflicts were shown." });
+    const view = render(<ReviewSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "Edit" }));
+    fireEvent.change(view.getByRole("textbox"), { target: { value: "an hour of work" } });
+    const later = merge();
+    later.checkouts[0]!.conflicts.files[0]!.snapshot = "another";
+    report.mockResolvedValue(later);
+    fireEvent.click(view.getByRole("button", { name: "Use this" }));
+    await view.findByText(/which has changed since/);
+    expect((view.getByRole("textbox") as HTMLTextAreaElement).value).toBe("an hour of work");
+    vi.spyOn(api, "gitResolveConflict").mockResolvedValue(true);
+    fireEvent.click(view.getByRole("button", { name: "Take ours" }));
+    await view.findByText("src/chain.rs is marked resolved.");
+    expect((view.getByRole("textbox") as HTMLTextAreaElement).value).toBe("an hour of work");
+    fireEvent.click(view.getByRole("button", { name: "Discard it" }));
+    expect(view.queryByRole("textbox")).toBeNull();
+  });
+
+  it("a_question_about_what_abort_discards_is_asked_again_when_that_changed", async () => {
+    const report = vi.spyOn(api, "gitConflicts").mockResolvedValue(merge());
+    const view = render(<ReviewSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "Abort the merge" }));
+    report.mockResolvedValue(merge({ operation: { label: "Merge in progress", token: "later", runs: [] }, changed: ["notes.txt", "late.txt"] }));
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(view.queryByRole("group", { name: "Confirm" })).toBeNull());
+  });
+
+  it("continue_names_the_commands_a_rebase_would_go_on_to_run", async () => {
+    vi.spyOn(api, "gitConflicts").mockResolvedValue(merge({ operation: { label: "Rebase in progress", token: "t", runs: ["make fmt"] } }));
+    const view = render(<ReviewSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "Continue the rebase" }));
+    expect(view.getByRole("group", { name: "Confirm" }).textContent).toContain("It then runs: make fmt");
   });
 
   it("a_conflict_no_operation_left_offers_nothing_to_continue", async () => {

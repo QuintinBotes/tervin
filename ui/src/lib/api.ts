@@ -2327,8 +2327,8 @@ export interface ConflictedFile {
 
 /** What is unmerged in one checkout. Mirrors `Conflicts`. */
 export interface Conflicts {
-  /** `token` is null for an operation Tervin does not finish. */
-  operation: { label: string; token: string | null } | null;
+  /** `token` is null for an operation Tervin does not finish; `runs` is what Continue would run. */
+  operation: { label: string; token: string | null; runs: string[] } | null;
   files: ConflictedFile[];
   /** Every other tracked path that differs from HEAD. */
   changed: string[];

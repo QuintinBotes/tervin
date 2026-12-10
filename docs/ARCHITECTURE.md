@@ -1295,7 +1295,7 @@ project, and a command that takes a root takes exactly one of those and never a 
 one. **Overlap** (`overlap_report`, which takes no argument) is the paths more than one of them
 changed: a worktree's since it forked, committed or not, and the project's uncommitted ones. It is
 read from git rather than from recorded events, so an edit an agent made through a shell counts,
-and a checkout git could not read is named rather than dropped. The Board card, Review and the
+and a Task's checkout git could not read is named rather than dropped. The Board card, Review and the
 Thread panel draw that one report. 
 
 **Conflicts** are read and settled by `git-service/src/conflict.rs`, one block and one choice at a
@@ -1304,7 +1304,10 @@ stages, the patch is built from those same bytes with every line as context so `
 it if one moved, and Continue and Abort name a token over the operation, HEAD, the index and the
 content of everything tracked that differs. A file git could convert on its way to the index, or
 whose markers are not the default seven characters, is not resolved by block; taking one whole side
-of it is left to git. Only a press in the window reaches any of it: the control socket and the
+of it is left to git. A resolution holds git's own index lock from its first read to its last
+write, so a `git add` in a pane is either seen or refused, and a file that a side replaces is moved
+aside and compared before it goes. Where a rebase's remaining steps name commands, Continue says
+them. Only a press in the window reaches any of it: the control socket and the
 agents' tools have no such command.
 
 **The commit graph and Blame** are `git-service/src/history.rs`. Both read objects as they are
@@ -1316,12 +1319,13 @@ and the Run offered is that Task's newest, because a Run records no commit.
 
 **Stashes and Rebase**, `git-service/src/rewrite.rs`, are the two that can lose work, and refuse
 rather than guess. A stash is named by its commit, never by its position; git drops by position
-alone, so what it says it dropped is compared with what was asked and put back where it differs.
+alone, so the list is read again afterwards and whatever went that was not asked for is put back.
 A rebase runs only the command line that was on screen: that line holds the target, the branch, its
 tip and every step, and it is worked out again and compared before it runs. Its steps are a shell
 function in `GIT_SEQUENCE_EDITOR` rather than a file, and that function checks the tip and branch
 git itself recorded once it holds its own lock, so a commit made in between ends the rebase before
-anything is replayed. The target is the commit the project's checkout stands on, which the host
+anything is replayed. A file on disk that git ignores and would write over refuses a rebase, a
+Continue and an Abort, because git does not. The target is the commit the project's checkout stands on, which the host
 finds; only a worktree Tervin holds is rebased, never with uncommitted changes, and never while its
 agent says it is mid-turn (not every runtime says). What was replaced stays reachable by the id the
 answer carries.

@@ -94,6 +94,13 @@ export function ConflictsSection({ conflicts }: { conflicts: ReturnType<typeof u
     <Section title="Conflicts" className="max-h-[45vh]">
       {conflicts.problem && <Problem>{conflicts.problem}</Problem>}
       {conflicts.done && <p role="status" className="m-0">{conflicts.done}</p>}
+      {conflicts.kept && (
+        <div className="flex flex-col gap-1.5">
+          <span>{conflicts.kept.label}</span>
+          <EditBox label={conflicts.kept.label} text={conflicts.kept.text} onText={conflicts.kept.onText} />
+          <div><Button variant="outline" size="sm" onClick={conflicts.kept.onClose}>Discard it</Button></div>
+        </div>
+      )}
       {conflicts.sentence && <p className="m-0 text-muted-foreground">{conflicts.sentence}</p>}
       {conflicts.unread.map((line) => <p key={line} className="m-0 text-muted-foreground">{line}</p>)}
       {conflicts.rows.map((row) => (

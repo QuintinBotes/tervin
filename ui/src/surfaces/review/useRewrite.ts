@@ -85,7 +85,10 @@ export function useRebase() {
   const steps: api.RebaseStep[] = chosen
     ?? (plan?.rows ?? []).map((row) => ({ sha: row.sha, verb: "pick", message: row.message }));
   const now = chosen ? preview.value : plan;
-  const command = now?.command_line ?? null;
+  // What a choice came to can be about another branch by then, and what is drawn is not.
+  const moved = plan !== null && now !== null
+    && (now.branch !== plan.branch || now.head_sha !== plan.head_sha || now.target_sha !== plan.target_sha);
+  const command = moved ? null : now?.command_line ?? null;
 
   function choose(sha: string, change: Partial<api.RebaseStep>) {
     if (!plan) return;
@@ -127,10 +130,10 @@ export function useRebase() {
         },
       },
     })),
-    cannot: now?.problem ?? null,
+    cannot: moved ? "This copy of the repo, or your project directory, has moved since these commits were read. Refresh to read them again." : now?.problem ?? null,
     command,
-    run: !plan || !root || command === null ? null : asks("run", "Run the rebase",
-      `This rewrites ${branch}${dropped.length > 0 ? ` and leaves out ${dropped.join(", ")}` : ""}. Run it when no agent is working in this copy of the repo. git branch <name> ${plan.head_sha.slice(0, 12)} brings back what it replaced.`,
+    run: !plan || !root || command === null ? null : asks(`run\u0000${command}`, "Run the rebase",
+      `This rewrites ${branch}${dropped.length > 0 ? ` and leaves out ${dropped.join(", ")}` : ""}. Run it when no agent is working in this copy of the repo. git branch <name> ${plan.head_sha.slice(0, 12)} brings back what it replaced.${steps.some((step) => step.verb === "reword") ? " Tervin stores each new message in git first; the command names it by its id." : ""}`,
       async () => {
         const ran = await api.gitRebaseRun(root, steps, command);
         if (ran.stopped !== null) {

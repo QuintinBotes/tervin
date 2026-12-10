@@ -191,6 +191,16 @@ fn a_worktree_the_registry_does_not_hold_or_that_is_another_repositorys_is_never
 
     let report = f.overlap();
     assert!(report.rows.is_empty(), "{:?}", report.rows);
+    let unread: Vec<_> = report
+        .unread
+        .iter()
+        .map(|u| u.checkout.path.clone())
+        .collect();
+    assert_eq!(
+        unread,
+        std::slice::from_ref(&moved),
+        "a copy left out is named"
+    );
     let shown = moved.display().to_string();
     assert!(
         review_git::checkout(&f.git, &f.board, &f.root(), &f.seen, Some(&shown)).is_err(),
@@ -208,6 +218,13 @@ fn a_worktree_the_registry_does_not_hold_or_that_is_another_repositorys_is_never
         )
         .is_err());
     }
+
+    // The project's own configuration, pointed at another directory.
+    git(
+        &f.root(),
+        &["config", "core.worktree", other.to_str().unwrap()],
+    );
+    assert!(review_git::checkout(&f.git, &f.board, &f.root(), &f.seen, None).is_err());
 }
 
 #[test]

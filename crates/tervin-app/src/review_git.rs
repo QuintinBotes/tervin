@@ -108,9 +108,27 @@ pub fn checkouts(
     project_root: &Path,
     seen: &Seen,
 ) -> Result<Vec<Checkout>> {
-    let Some(repo) = git.repo_root(project_root) else {
-        return Ok(Vec::new());
+    Ok(survey(git, board, project_root, seen)?.0)
+}
+
+/// [`checkouts`], and this project's Tasks whose worktree is not one, so a report that
+/// leaves one out says so.
+fn survey(
+    git: &GitService,
+    board: &Board,
+    project_root: &Path,
+    seen: &Seen,
+) -> Result<(Vec<Checkout>, Vec<Unread>)> {
+    // Around the project, because `core.worktree` can have git name a directory elsewhere.
+    let Some(repo) = git.repo_root(project_root).filter(|repo| {
+        matches!(
+            (project_root.canonicalize(), repo.canonicalize()),
+            (Ok(project), Ok(repo)) if project.starts_with(&repo)
+        )
+    }) else {
+        return Ok((Vec::new(), Vec::new()));
     };
+    let mut unread = Vec::new();
     let (tasks, roles) = board_of(board, project_root)?;
     let mut out = vec![Checkout {
         root: None,
@@ -125,14 +143,11 @@ pub fn checkouts(
         busy: false,
     }];
     for (thread, path) in &seen.worktrees {
-        if !git.is_checkout_of(path, &repo) {
-            continue;
-        }
         let shown = path.display().to_string();
         let task = tasks.iter().find(|t| {
             t.worktree.as_deref() == Some(shown.as_str()) || t.thread_id.as_ref() == Some(thread)
         });
-        out.push(Checkout {
+        let found = Checkout {
             task_key: task.map(|t| t.key.clone()),
             task_id: task.map(|t| t.id.to_string()),
             role_name: task
@@ -146,11 +161,19 @@ pub fn checkouts(
             busy: seen.busy.contains(thread),
             ended: task.is_some_and(|t| t.status.is_terminal()),
             root: Some(shown),
-        });
+        };
+        if git.is_checkout_of(path, &repo) {
+            out.push(found);
+        } else if task.is_some() && !found.ended {
+            unread.push(Unread {
+                checkout: found,
+                why: "Git does not read it as a copy of this project's repo.".into(),
+            });
+        }
     }
     // A registry is a hash map; the list a person reads keeps one order.
     out[1..].sort_by(|a, b| (&a.task_key, &a.root).cmp(&(&b.task_key, &b.root)));
-    Ok(out)
+    Ok((out, unread))
 }
 
 /// The checkout `root` names exactly, or a refusal. A directory inside one is not one.
@@ -218,11 +241,12 @@ pub fn conflicts(
     project_root: &Path,
     seen: &Seen,
 ) -> Result<ConflictReport> {
+    let (found, unread) = survey(git, board, project_root, seen)?;
     let mut report = ConflictReport {
         checkouts: Vec::new(),
-        unread: Vec::new(),
+        unread,
     };
-    for checkout in checkouts(git, board, project_root, seen)? {
+    for checkout in found {
         match git.conflicts(&checkout.path) {
             Ok(found) if found.files.is_empty() && found.operation.is_none() => {}
             Ok(conflicts) => report.checkouts.push(ConflictRow {
@@ -474,11 +498,12 @@ pub fn rebase_run(
 /// are all there.
 pub fn stash_apply(git: &GitService, checkout: &Checkout, sha: &str, pop: bool) -> Result<()> {
     not_mid_turn(checkout)?;
-    Ok(if pop {
-        git.stash_pop(&checkout.path, sha)?
+    if pop {
+        git.stash_pop(&checkout.path, sha)?;
     } else {
-        git.stash_apply(&checkout.path, sha)?
-    })
+        git.stash_apply(&checkout.path, sha)?;
+    }
+    Ok(())
 }
 
 /// Take a stash off the list, where the person was asked and said yes.
@@ -503,8 +528,7 @@ pub fn overlap(
     seen: &Seen,
 ) -> Result<OverlapReport> {
     let mut by_path: BTreeMap<String, Vec<Checkout>> = BTreeMap::new();
-    let mut unread = Vec::new();
-    let found = checkouts(git, board, project_root, seen)?;
+    let (found, mut unread) = survey(git, board, project_root, seen)?;
     let project = found.first().map(|c| c.path.clone());
     for checkout in found.into_iter().filter(|c| !c.ended) {
         let base = match (&checkout.root, &project) {

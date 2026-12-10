@@ -21,6 +21,15 @@ function asLines(typed: string, block: string): string {
   return block.includes("\r\n") ? lines.replace(/\r?\n/g, "\r\n") : lines;
 }
 
+/** What is being typed for one block. The snapshot says whether the file moved since. */
+interface Draft {
+  root: string | null;
+  path: string;
+  index: number;
+  snapshot: string;
+  text: string;
+}
+
 /**
  * The Conflicts section: what is unmerged in each checkout, settled one block at a time
  * (spec 013 US1). Every press names the snapshot it was drawn from, so the host refuses one
@@ -28,15 +37,16 @@ function asLines(typed: string, block: string): string {
  */
 export function useConflicts(onWritten: () => void) {
   const report = useHostRead(api.gitConflicts);
-  const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<Draft | null>(null);
   const { busy, done, problem, act, asks } = usePresses(() => { report.again(); onWritten(); });
 
   function fileRow(checkout: api.Checkout, file: api.ConflictedFile) {
     const key = `${checkout.root ?? ""}\u0000${file.path}\u0000${file.snapshot}`;
-    const settle = (resolution: api.Resolution) => async () => {
+    const draft = editing?.root === checkout.root && editing.path === file.path ? editing : null;
+    const settle = (resolution: api.Resolution, typed = false) => async () => {
       const settled = await api.gitResolveConflict(checkout.root, file.path, file.snapshot, resolution);
-      // Not before: what was typed outlives a refusal.
-      setEditing(null);
+      // What was typed outlives a refusal, and a press on anything else.
+      if (typed) setEditing(null);
       return settled ? `${file.path} is marked resolved.` : `Written. ${file.path} still has something to settle.`;
     };
     const side = (kind: "ours" | "theirs") => {
@@ -47,7 +57,7 @@ export function useConflicts(onWritten: () => void) {
         settle({ kind }));
     };
     const whole: Press[] = file.whole ? [side("ours"), side("theirs")] : [];
-    if (file.problem === null && (file.settled || file.binary)) {
+    if (file.problem === null && file.settled) {
       whole.push(asks(`${key}\u0000stands`, "Mark resolved as it is",
         `This takes ${file.path} as it is on disk now.`, settle({ kind: "as_it_stands" })));
     }
@@ -58,7 +68,11 @@ export function useConflicts(onWritten: () => void) {
       whole,
       blocks: file.blocks.map((block) => {
         const at = `${key}\u0000${block.index}`;
-        const take = (choice: api.Choice) => () => { void act(settle({ kind: "block", index: block.index, choice })); };
+        const take = (choice: api.Choice, typed = false) => () => {
+          void act(settle({ kind: "block", index: block.index, choice }, typed));
+        };
+        const type = (text: string) =>
+          setEditing({ root: checkout.root, path: file.path, index: block.index, snapshot: file.snapshot, text });
         return {
           key: at,
           title: `Block ${block.index + 1} of ${file.blocks.length}`,
@@ -71,13 +85,13 @@ export function useConflicts(onWritten: () => void) {
             { label: "Take ours", onPress: take({ kind: "ours" }) },
             { label: "Take theirs", onPress: take({ kind: "theirs" }) },
             { label: "Take both", onPress: take({ kind: "both" }) },
-            { label: "Edit", onPress: () => setEditing({ key: at, text: block.ours + block.theirs }) },
+            { label: "Edit", onPress: () => type(block.ours + block.theirs) },
           ],
-          edit: editing?.key !== at ? null : {
+          edit: draft === null || draft.index !== block.index || draft.snapshot !== file.snapshot ? null : {
             label: `What ${file.path} holds in place of block ${block.index + 1}`,
-            text: editing.text,
-            onText: (text: string) => setEditing({ key: at, text }),
-            onSave: take({ kind: "edited", text: asLines(editing.text, block.ours + block.theirs) }),
+            text: draft.text,
+            onText: type,
+            onSave: take({ kind: "edited", text: asLines(draft.text, block.ours + block.theirs) }, true),
             onCancel: () => setEditing(null),
           },
         };
@@ -89,6 +103,7 @@ export function useConflicts(onWritten: () => void) {
     const { operation, files, changed } = conflicts;
     const word = operation?.label.startsWith("Rebase") ? "rebase" : "merge";
     const token = operation?.token ?? null;
+    const runs = operation?.runs ?? [];
     const key = checkout.root ?? "";
     const lost = [...files.map((f) => f.path), ...changed];
     return {
@@ -103,10 +118,11 @@ export function useConflicts(onWritten: () => void) {
       ],
       files: files.map((file) => fileRow(checkout, file)),
       presses: token === null ? [] : [
-        asks(`${key}\u0000continue`, `Continue the ${word}`,
-          `Git goes on with the ${word} and commits what is resolved here, with the message it prepared.`,
+        asks(`${key}\u0000${token}\u0000continue`, `Continue the ${word}`,
+          `Git goes on with the ${word} and commits what is resolved here, with the message it prepared.`
+            + (runs.length > 0 ? ` It then runs: ${runs.join("; ")}` : ""),
           async () => { await api.gitOperationContinue(checkout.root, token); return `The ${word} went on.`; }),
-        asks(`${key}\u0000abort`, `Abort the ${word}`,
+        asks(`${key}\u0000${token}\u0000abort`, `Abort the ${word}`,
           `This puts ${placeOf(checkout)} back to before the ${word}. Every resolution is lost`
             + (lost.length > 0 ? `, and so is anything uncommitted in ${named(lost)}.` : "."),
           async () => { await api.gitOperationAbort(checkout.root, token); return `The ${word} was aborted.`; }),
@@ -115,7 +131,17 @@ export function useConflicts(onWritten: () => void) {
   }
 
   const found = report.value;
+  const drawn = editing && found?.checkouts.some(({ checkout, conflicts }) => checkout.root === editing.root
+    && conflicts.files.some((f) => f.path === editing.path && f.snapshot === editing.snapshot
+      && f.blocks.some((block) => block.index === editing.index)));
   return {
+    // Its block moved or went: the words are the person's, so they stay until put away.
+    kept: !editing || !found || drawn ? null : {
+      label: `What you typed for ${editing.path}, which has changed since. Copy it to use it.`,
+      text: editing.text,
+      onText: (text: string) => setEditing({ ...editing, text }),
+      onClose: () => setEditing(null),
+    },
     again: report.again,
     busy,
     done,

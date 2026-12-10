@@ -10,6 +10,7 @@
 //! carries.
 
 use std::collections::HashSet;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -159,12 +160,38 @@ impl GitService {
     }
 
     /// The patch a stash holds, its untracked files included.
+    ///
+    /// Read from the stash's commits: `git stash show` given a prefix prints freed memory
+    /// in the paths (git 2.54).
     pub fn stash_show(&self, root: &Path, sha: &str) -> Result<Vec<crate::FileDiff>> {
         self.stash_at(root, sha)?;
-        let mut args = vec!["stash", "show", "-p", "--include-untracked"];
-        args.extend(&DIFF[1..]);
-        args.push(sha);
-        crate::parse_unified_diff(&self.run_exact(root, &args)?)
+        let (base, staged) = (format!("{sha}^1"), format!("{sha}^2"));
+        let between = |from: &str, to: &str| {
+            let mut args = DIFF.to_vec();
+            args.extend(["--find-renames", "--end-of-options", from, to, "--"]);
+            crate::parse_unified_diff(&self.run_exact(root, &args)?)
+        };
+        let mut files = between(&base, sha)?;
+        let untracked = format!("{sha}^3");
+        if self
+            .run_exact(root, &["rev-parse", "--verify", "-q", &untracked])
+            .is_ok()
+        {
+            let empty = self.run_input(root, &["hash-object", "-t", "tree", "--stdin"], b"")?;
+            files.extend(between(String::from_utf8_lossy(&empty).trim(), &untracked)?);
+        }
+        // Apply stages what was staged, so what that holds beyond the files is shown too.
+        let unlike: HashSet<String> = between(&staged, sha)?.into_iter().map(|f| f.path).collect();
+        files.extend(
+            between(&base, &staged)?
+                .into_iter()
+                .filter(|file| unlike.contains(&file.path))
+                .map(|mut file| {
+                    file.path.push_str(" (as staged)");
+                    file
+                }),
+        );
+        Ok(files)
     }
 
     /// `git stash apply --index`, so what was staged is staged again. The stash stays.
@@ -189,36 +216,127 @@ impl GitService {
     }
 
     /// git drops a stash by position alone, so one pushed or dropped in another pane since
-    /// the list was read would have it drop a different one. Which it dropped is read from
-    /// its answer, and a stash that was not the one asked for is put straight back.
+    /// the list was read would have it drop a different one. What it says it dropped is
+    /// what stood there before it took its lock, so the list is read again instead, and
+    /// whatever is gone that was not asked for is put back.
     fn stash_drop_at(&self, root: &Path, at: usize, sha: &str) -> Result<()> {
+        let since = std::time::SystemTime::now();
         let before = self.stash_list(root)?;
         let args = ["stash", "drop", &format!("stash@{{{at}}}")];
         let output = self.run_write(root, &args)?;
-        let said = String::from_utf8_lossy(&output.stdout).into_owned();
-        check_write(&args, output)?;
-        // `Dropped stash@{0} (<sha>)`, in whatever language.
-        let dropped = said
-            .rsplit_once('(')
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(dropped, _)| dropped);
-        match dropped {
-            Some(dropped) if dropped == sha => Ok(()),
-            Some(dropped) => {
-                let subject = before
-                    .iter()
-                    .find(|s| s.sha == dropped)
-                    .map_or("put back by Tervin", |s| s.subject.as_str());
-                let store = ["stash", "store", "-m", subject, dropped];
-                check_write(&store, self.run_write(root, &store)?)?;
-                Err(refused(
-                    "The stashes changed while this one was being dropped, so it was not. Read them again.",
-                ))
-            }
-            None => Err(refused(format!(
-                "git dropped a stash and did not say which. If one is missing, `git stash store {sha}` in a pane brings this one back."
-            ))),
+        let after: HashSet<String> = self.stash_list(root)?.into_iter().map(|s| s.sha).collect();
+        let mut lost: Vec<(String, String)> = before
+            .into_iter()
+            .filter(|s| s.sha != sha && !after.contains(&s.sha))
+            .map(|s| (s.sha, s.subject))
+            .collect();
+        let dropped = !after.contains(sha);
+        if output.status.success() && !dropped && lost.is_empty() {
+            // One pushed after the list was read, so only its commit is left to find.
+            lost = self.unlisted_stashes(root, since)?;
         }
+        for (lost, subject) in &lost {
+            let store = ["stash", "store", "-m", subject, lost];
+            check_write(&store, self.run_write(root, &store)?)?;
+        }
+        check_write(&args, output)?;
+        if dropped {
+            return Ok(());
+        }
+        Err(refused(
+            "The stashes changed while this one was being dropped, so it was not. Read them again.",
+        ))
+    }
+
+    /// The stashes made from `since` on that nothing refers to any more.
+    fn unlisted_stashes(
+        &self,
+        root: &Path,
+        since: std::time::SystemTime,
+    ) -> Result<Vec<(String, String)>> {
+        let since = since
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let fsck = [
+            "fsck",
+            "--unreachable",
+            "--connectivity-only",
+            "--no-progress",
+        ];
+        let found = self.run_exact(root, &fsck)?;
+        let commits: String = String::from_utf8_lossy(&found)
+            .lines()
+            .filter_map(|line| line.strip_prefix("unreachable commit "))
+            .map(|sha| format!("{sha}\n"))
+            .collect();
+        if commits.is_empty() {
+            return Ok(Vec::new());
+        }
+        let format = "--format=%H%x00%P%x00%ct%x00%s";
+        let args = ["log", "-z", "--no-walk=unsorted", format, "--stdin"];
+        let raw = self.run_input(root, &args, commits.as_bytes())?;
+        let text = String::from_utf8_lossy(&raw);
+        let fields: Vec<&str> = text.split('\0').collect();
+        Ok(fields
+            .as_chunks::<4>()
+            .0
+            .iter()
+            // A stash is a commit of two parents or three, its second the index's.
+            .filter(|[_, parents, made, _]| {
+                parents.contains(' ') && made.parse().is_ok_and(|made: u64| made >= since)
+            })
+            .map(|[sha, _, _, subject]| (sha.to_string(), subject.to_string()))
+            .collect())
+    }
+
+    /// Every path the commits listed in `shas` change, separated by NUL.
+    pub(crate) fn touched_by(&self, root: &Path, shas: &[u8]) -> Result<Vec<u8>> {
+        let args = [
+            "diff-tree",
+            "--stdin",
+            "-r",
+            "-z",
+            "--name-only",
+            "--no-commit-id",
+            "--no-renames",
+        ];
+        self.run_input(root, &args, shas)
+    }
+
+    /// Refused where one of `paths` (NUL between them) is on disk and in no index: git
+    /// takes a file it was told to ignore for one it may overwrite, and the one on disk is
+    /// the only copy.
+    pub(crate) fn refuse_overwriting(&self, root: &Path, paths: &[u8]) -> Result<()> {
+        let tracked = self.run_exact(root, &["ls-files", "-z"])?;
+        let tracked: HashSet<&[u8]> = tracked.split(|b| *b == 0).collect();
+        for path in paths.split(|b| *b == 0) {
+            if path.is_empty() || tracked.contains(path) {
+                continue;
+            }
+            let ends = path
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| **b == b'/')
+                .map(|(at, _)| at)
+                .chain([path.len()]);
+            for end in ends {
+                let part = &path[..end];
+                let on_disk = root.join(std::ffi::OsStr::from_bytes(part));
+                match on_disk.symlink_metadata() {
+                    Err(_) => break,
+                    // Git's own to replace.
+                    Ok(_) if tracked.contains(part) => break,
+                    Ok(found) if end < path.len() && found.is_dir() => {}
+                    Ok(_) => {
+                        return Err(refused(format!(
+                            "{} is on disk and not in git here, and this would write over it. Move it aside first.",
+                            String::from_utf8_lossy(part)
+                        )))
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// What rebasing `root`'s branch onto `target` (a full id) would replay, and the
@@ -298,6 +416,22 @@ impl GitService {
                 rows.len()
             )));
         }
+        let shas: String = rows.iter().map(|row| format!("{}\n", row.sha)).collect();
+        let mut written = self.touched_by(root, shas.as_bytes())?;
+        written.extend(self.run_exact(
+            root,
+            &[
+                "diff-tree",
+                "-r",
+                "-z",
+                "--name-only",
+                "--no-renames",
+                "--end-of-options",
+                &head_sha,
+                target,
+            ],
+        )?);
+        self.refuse_overwriting(root, &written)?;
         let picks: Vec<RebaseStep>;
         let steps = match steps {
             Some(steps) => steps,
@@ -364,16 +498,18 @@ impl GitService {
                 }
                 // Not git's `reword`, whose editor would have to outlive a conflict. The
                 // messages are objects, so the step needs no file; and it checks that HEAD
-                // is the commit it was written for, because git drops a pick the target
-                // already has and an amend would then rewrite whatever came before it.
+                // is the pick, one commit past the label before it and with its message,
+                // because git drops a pick the target already has and an amend would then
+                // rewrite whatever came before it.
                 RebaseVerb::Reword => {
                     let mut show = MESSAGE.to_vec();
                     show.push(sha);
                     let was = self.blob_id(root, &self.run_exact(root, &show)?, None)?;
                     let now = self.blob_id(root, step.message.as_bytes(), None)?;
+                    todo.push(format!("label tervin-{sha}"));
                     todo.push(format!("pick {sha}"));
                     todo.push(format!(
-                        "exec git {} HEAD | git hash-object --stdin | grep -qx {was} && git cat-file blob {now} | git commit --amend --cleanup=whitespace -qF -",
+                        "exec git rev-parse HEAD^ refs/rewritten/tervin-{sha} | uniq -d | grep -q . && git {} HEAD | git hash-object --stdin | grep -qx {was} && git cat-file blob {now} | git commit --amend --cleanup=whitespace -qF -",
                         MESSAGE.join(" ")
                     ));
                 }
@@ -416,7 +552,12 @@ impl GitService {
         let output = self.run_write_env(
             root,
             &args,
-            &[("GIT_SEQUENCE_EDITOR", &editor), ("GIT_EDITOR", "true")],
+            &[
+                AS_STORED[0],
+                AS_STORED[1],
+                ("GIT_SEQUENCE_EDITOR", &editor),
+                ("GIT_EDITOR", "true"),
+            ],
         )?;
         let before = plan.head_sha;
         match check_write(&args, output) {
@@ -867,5 +1008,85 @@ mod tests {
         let ran = svc().rebase_run(&tree, &main, &steps, &line).unwrap();
         assert!(ran.stopped.is_some(), "it stops rather than guesses");
         assert_eq!(out(&tree, &["rev-parse", "HEAD"]), main);
+    }
+
+    #[test]
+    fn a_reworded_commit_the_target_has_word_for_word_never_rewords_the_targets_own() {
+        if !have_git() {
+            return;
+        }
+        let (repo, _dir, tree) = three_ahead();
+        repo.commit_file("main.txt", "x\n", "main moved");
+        repo.git(&["cherry-pick", "agent~2"]);
+        let main = target(&repo);
+        let (steps, line) = shown(&repo, &tree, &[Reword, Pick, Pick]);
+        let ran = svc().rebase_run(&tree, &main, &steps, &line).unwrap();
+        assert!(ran.stopped.is_some(), "it stops rather than guesses");
+        assert_eq!(out(&tree, &["rev-parse", "HEAD"]), main);
+    }
+
+    #[test]
+    fn a_rebase_never_writes_over_an_ignored_file() {
+        if !have_git() {
+            return;
+        }
+        // What the target tracks, and what the branch once did.
+        for on_target in [true, false] {
+            let (repo, _dir, tree) = three_ahead();
+            if on_target {
+                repo.commit_file("local.env", "tracked\n", "tracks it");
+            } else {
+                std::fs::write(tree.join("local.env"), "tracked\n").unwrap();
+                git_in(&tree, &["add", "."]);
+                git_in(&tree, &["commit", "-qm", "tracks it"]);
+                git_in(&tree, &["rm", "-q", "local.env"]);
+                git_in(&tree, &["commit", "-qm", "untracks it"]);
+            }
+            let plan = svc().rebase_plan(&tree, &target(&repo), None).unwrap();
+            let steps = steps(&plan, &vec![Pick; plan.rows.len()]);
+            std::fs::write(repo.path().join(".git/info/exclude"), "local.env\n").unwrap();
+            std::fs::write(tree.join("local.env"), "the only copy\n").unwrap();
+            let err = svc()
+                .rebase_run(&tree, &target(&repo), &steps, &plan.command_line.unwrap())
+                .unwrap_err();
+            assert!(err.to_string().contains("local.env"), "{err}");
+            assert_eq!(read(&tree, "local.env"), "the only copy\n");
+        }
+    }
+
+    #[test]
+    fn a_stash_shows_what_was_staged_where_the_files_say_otherwise() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "base\n", "base");
+        repo.write("a.txt", "staged\n");
+        repo.git(&["add", "a.txt"]);
+        repo.write("a.txt", "base\n");
+        repo.write("b.txt", "new\n");
+        repo.git(&["stash", "push", "-q", "-u"]);
+        let shown = svc().stash_show(repo.path(), &shas(&repo)[0]).unwrap();
+        let staged = shown
+            .iter()
+            .find(|f| f.path == "a.txt (as staged)")
+            .unwrap();
+        assert!(staged.hunks[0].lines.iter().any(|l| l.content == "staged"));
+    }
+
+    #[test]
+    fn a_stash_nothing_lists_any_more_is_found_by_its_commit() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "base\n", "base");
+        let since = std::time::SystemTime::now();
+        push(&repo, "two\n");
+        let sha = shas(&repo).remove(0);
+        repo.git(&["stash", "drop", "-q"]);
+        let found = svc().unlisted_stashes(repo.path(), since).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, sha);
     }
 }

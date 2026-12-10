@@ -114,6 +114,9 @@ impl GitService {
             "blame",
             "--porcelain",
             "--no-textconv",
+            // Emptied, or a commit the person's configuration lists is passed over for an
+            // older one.
+            "--ignore-revs-file=",
             &lines,
             "HEAD",
             "--",
@@ -324,5 +327,20 @@ mod tests {
         assert!(empty.groups.is_empty() && !empty.binary);
         assert!(svc().blame(repo.path(), "bin", 9).unwrap().binary);
         assert!(svc().blame(repo.path(), "not-there", 9).is_err());
+    }
+
+    #[test]
+    fn blame_names_the_last_change_whatever_is_configured_to_be_passed_over() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one two\n", "wrote it");
+        repo.commit_file("a.txt", "one  two\n", "spaced it");
+        let last = repo.read_git(&["rev-parse", "HEAD"]);
+        std::fs::write(repo.path().join(".git/ignored"), format!("{last}\n")).unwrap();
+        repo.git(&["config", "blame.ignoreRevsFile", ".git/ignored"]);
+        let blame = svc().blame(repo.path(), "a.txt", 10).unwrap();
+        assert_eq!(blame.groups[0].commit.subject, "spaced it");
     }
 }

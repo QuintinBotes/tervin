@@ -340,7 +340,7 @@ const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|hook\..+\.comm
 
 /// The commands here that read or write a file's content, where a filter runs, or write
 /// the index or a ref, where a hook runs. Only these pay for reading [`PROGRAM_KEYS`].
-const RUNS_PROGRAMS: [&str; 9] = [
+const RUNS_PROGRAMS: [&str; 10] = [
     "status",
     "diff",
     "add",
@@ -348,8 +348,9 @@ const RUNS_PROGRAMS: [&str; 9] = [
     "restore",
     "worktree",
     "branch",
-    "checkout",
+    "checkout-index",
     "hash-object",
+    "update-index",
 ];
 
 /// A `git` started on Tervin's own behalf, and the filter drivers it emptied.
@@ -931,6 +932,9 @@ impl GitService {
         let mut args = DIFF.to_vec();
         args.extend(["--name-only", "--no-renames", "-z", &since, "--"]);
         let mut raw = self.run_bytes(root, &args, &[root])?;
+        // What is staged and then undone on disk is in neither the files nor a commit.
+        args.insert(1, "--cached");
+        raw.extend(self.run_bytes(root, &args, &[root])?);
         raw.extend(self.run_bytes(
             root,
             &[
@@ -962,7 +966,9 @@ impl GitService {
         let top = self
             .repo_root(checkout)
             .and_then(|top| top.canonicalize().ok());
+        // A link in the place of a worktree is another checkout by this one's name.
         top.is_some()
+            && checkout.symlink_metadata().is_ok_and(|m| m.is_dir())
             && top == checkout.canonicalize().ok()
             && common(checkout).is_some()
             && common(checkout) == common(root)
@@ -1355,7 +1361,9 @@ impl GitService {
     ) -> Result<()> {
         // `nowarn` over whatever `apply.whitespace` says: `fix` would stage bytes other than
         // the ones Review drew.
-        let mut args: Vec<&str> = vec!["apply", "--whitespace=nowarn"];
+        // `--no-ignore-whitespace` over `apply.ignoreWhitespace`, which would match lines
+        // that are not the ones it is asked to replace.
+        let mut args: Vec<&str> = vec!["apply", "--whitespace=nowarn", "--no-ignore-whitespace"];
         if reverse {
             args.push("--reverse");
         }
@@ -4027,7 +4035,7 @@ mod tests {
         if !have_git() {
             return;
         }
-        for mark in ["<<<", "<<<<<<<<<"] {
+        for mark in ["<<", "<<<", "<<<<<<<<<"] {
             let repo = conflicted_repo("a.txt");
             let text = read(&repo, "a.txt");
             repo.write("a.txt", &format!("{text}{mark} HEAD\nx\n"));
@@ -4307,5 +4315,157 @@ mod tests {
             .map(|f| f.path.as_str())
             .collect();
         assert_eq!(conflicted, vec!["my notes.txt"]);
+    }
+
+    #[test]
+    fn a_press_while_another_git_writes_the_index_changes_nothing() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        let before = read(&repo, "a.txt");
+        // A pane's `git add`, between its check of the index and its write of it.
+        let lock = repo.path().join(".git/index.lock");
+        std::fs::write(&lock, "theirs").unwrap();
+        for how in [block(0, Choice::Ours), Resolution::Theirs] {
+            let err = svc()
+                .resolve(repo.path(), "a.txt", &file.snapshot, &how)
+                .unwrap_err();
+            assert!(err.to_string().contains("Another git"), "{err}");
+        }
+        assert_eq!(read(&repo, "a.txt"), before);
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), "theirs");
+        std::fs::remove_file(&lock).unwrap();
+        svc()
+            .resolve(repo.path(), "a.txt", &file.snapshot, &Resolution::Theirs)
+            .unwrap();
+        assert!(unmerged(&repo).is_empty());
+        assert!(read(&repo, "a.txt").contains("THEIRS"));
+        for left in [
+            ".git/index.lock",
+            ".git/index.tervin",
+            "a.txt.before-tervin",
+        ] {
+            assert!(!repo.path().join(left).exists(), "{left}");
+        }
+    }
+
+    #[test]
+    fn text_that_is_not_utf8_and_still_holds_a_marker_is_not_marked_resolved() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let mut bytes = read(&repo, "a.txt").into_bytes();
+        bytes.push(0xff);
+        std::fs::write(repo.path().join("a.txt"), bytes).unwrap();
+        let file = svc().conflicts(repo.path()).unwrap().files.remove(0);
+        assert!(file.binary && !file.settled);
+        assert!(svc()
+            .resolve(
+                repo.path(),
+                "a.txt",
+                &file.snapshot,
+                &Resolution::AsItStands
+            )
+            .is_err());
+        assert_eq!(unmerged(&repo), ["a.txt"]);
+    }
+
+    #[test]
+    fn a_patch_replaces_only_the_bytes_it_was_drawn_from() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "base");
+        repo.git(&["config", "apply.ignoreWhitespace", "change"]);
+        repo.write("a.txt", "one \t\n");
+        let patch = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one \n+two\n";
+        assert!(svc()
+            .apply_patch(repo.path(), patch.as_bytes(), false, false)
+            .is_err());
+        assert_eq!(read(&repo, "a.txt"), "one \t\n");
+    }
+
+    #[test]
+    fn a_change_that_is_only_staged_is_a_changed_path() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "base");
+        repo.write("a.txt", "two\n");
+        repo.git(&["add", "a.txt"]);
+        repo.write("a.txt", "one\n");
+        assert_eq!(svc().changed_paths(repo.path(), None).unwrap(), ["a.txt"]);
+    }
+
+    #[test]
+    fn a_link_in_the_place_of_a_worktree_is_not_that_worktree() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "base");
+        let (dir, tree) = agent_worktree(&repo);
+        assert!(svc().is_checkout_of(&tree, repo.path()));
+        let link = dir.path().join("another");
+        std::os::unix::fs::symlink(&tree, &link).unwrap();
+        assert!(!svc().is_checkout_of(&link, repo.path()));
+    }
+
+    #[test]
+    fn a_stopped_rebase_names_the_commands_continue_would_run() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        repo.git(&["merge", "--abort"]);
+        let rebase = Command::new("git")
+            .current_dir(repo.path())
+            .args(["rebase", "-q", "--exec", "make fmt", "other"])
+            .output()
+            .unwrap();
+        assert!(!rebase.status.success());
+        let operation = svc().conflicts(repo.path()).unwrap().operation.unwrap();
+        assert_eq!(operation.runs, ["make fmt"]);
+    }
+
+    #[test]
+    fn abort_is_refused_over_an_ignored_file_it_would_replace() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "base");
+        repo.commit_file("local.env", "tracked\n", "tracks it");
+        repo.git(&["checkout", "-q", "-b", "other", "HEAD~1"]);
+        repo.commit_file("a.txt", "theirs\n", "theirs");
+        repo.git(&["checkout", "-q", "main"]);
+        repo.commit_file("a.txt", "ours\n", "ours");
+        repo.git(&["rm", "-q", "local.env"]);
+        repo.git(&["commit", "-qm", "untracks it"]);
+        repo.git(&["checkout", "-q", "-b", "task", "main~1"]);
+        let rebase = Command::new("git")
+            .current_dir(repo.path())
+            .args(["rebase", "-q", "--onto", "other", "HEAD~1"])
+            .output()
+            .unwrap();
+        assert!(!rebase.status.success());
+        std::fs::write(repo.path().join(".git/info/exclude"), "local.env\n").unwrap();
+        repo.write("local.env", "the only copy\n");
+        let token = svc()
+            .conflicts(repo.path())
+            .unwrap()
+            .operation
+            .unwrap()
+            .token;
+        let err = svc()
+            .operation_abort(repo.path(), &token.unwrap())
+            .unwrap_err();
+        assert!(err.to_string().contains("local.env"), "{err}");
+        assert_eq!(read(&repo, "local.env"), "the only copy\n");
     }
 }
