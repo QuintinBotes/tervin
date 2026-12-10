@@ -78,10 +78,6 @@ use tokio::sync::{mpsc, oneshot};
 /// read buffer without limit.
 const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
 
-/// The longest text a request may have for an id. Each one waits in memory to be sent back until
-/// the agent reads it, and a name or a UUID is far shorter.
-const MAX_ID_BYTES: usize = 256;
-
 /// How long to wait for a handshake-class request.
 ///
 /// Deliberately not applied to `session/prompt`, which legitimately runs for many
@@ -1708,15 +1704,19 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
             }
             Incoming::Request { id, method, params } => {
                 let negotiated = conn.shared.negotiated.load(Ordering::SeqCst);
-                // Only a plain number was an id before #448, and this still is not: an answer the
-                // agent may not be reading yet, or with as much in it as the agent likes, and an
-                // update, which needs none.
-                let long = id.as_str().is_some_and(|text| text.len() > MAX_ID_BYTES);
+                // An update needs no answer. Before the version is agreed the agent may not be
+                // reading one, so only a number is an id then, as it was before #448.
                 let update = method == client_method::SESSION_UPDATE;
-                if !id.is_u64() && (!negotiated || long || update) {
+                let id = if negotiated {
+                    Some(id).filter(|id| id.is_u64() || !update)
+                } else {
+                    let number = id.as_u64().or_else(|| id.as_str()?.parse().ok());
+                    number.map(Value::from)
+                };
+                let Some(id) = id else {
                     handle_notification(&conn, &method, &params);
                     continue;
-                }
+                };
                 if !negotiated {
                     conn.respond_error(
                         &id,
@@ -1730,8 +1730,10 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 // `terminal/wait_for_exit` can take arbitrarily long, and blocking
                 // here would stall the whole session.
                 let conn = conn.clone();
+                // Not in the task, which can start after the agent has said what its session is.
+                let elsewhere = names_another_session(&conn.shared, &params);
                 tokio::spawn(async move {
-                    handle_request(conn, id, method, params).await;
+                    handle_request(conn, id, method, params, elsewhere).await;
                 });
             }
         }
@@ -1746,7 +1748,8 @@ fn discarded(conn: &Arc<Conn>, start: &[u8]) {
         MAX_LINE_BYTES / (1024 * 1024)
     );
     match classify_cut(start) {
-        Cut::Request { id } => {
+        // Not before the version is agreed, when the agent may not be reading answers.
+        Cut::Request { id } if conn.shared.negotiated.load(Ordering::SeqCst) => {
             // Off the reader, as any other answer: the agent may not be reading yet.
             let conn = conn.clone();
             tokio::spawn(async move {
@@ -1763,7 +1766,7 @@ fn discarded(conn: &Arc<Conn>, start: &[u8]) {
                 }));
             }
         }
-        Cut::Other => {}
+        Cut::Request { .. } | Cut::Other => {}
     }
 }
 
@@ -1835,7 +1838,13 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
 }
 
 /// Answer a request the agent made of Tervin.
-async fn handle_request(conn: Arc<Conn>, id: Value, method: String, params: Value) {
+async fn handle_request(
+    conn: Arc<Conn>,
+    id: Value,
+    method: String,
+    params: Value,
+    elsewhere: bool,
+) {
     match method.as_str() {
         client_method::REQUEST_PERMISSION => handle_permission(conn, id, params).await,
         // Before the gate and any filesystem call, as `handle_terminal_create` refuses.
@@ -1844,9 +1853,7 @@ async fn handle_request(conn: Arc<Conn>, id: Value, method: String, params: Valu
         {
             conn.respond_error(&id, ERR_REFUSED, CONTAINED_FILES).await
         }
-        client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE
-            if names_another_session(&conn.shared, &params) =>
-        {
+        client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE if elsewhere => {
             conn.respond_error(
                 &id,
                 ERR_INVALID_PARAMS,

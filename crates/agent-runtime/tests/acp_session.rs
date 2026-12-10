@@ -1660,6 +1660,7 @@ async fn a_directory_swapped_for_a_link_while_a_command_is_approved_runs_nothing
         return;
     };
     let _ = session.session.shutdown_and_wait().await;
+    assert!(dir.is_symlink(), "it was approved: {replies:?}");
     assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
     assert_eq!(replies[0]["error"]["code"], json!(-32000), "{replies:?}");
 }

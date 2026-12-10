@@ -29,6 +29,10 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// the ACP v2 draft's negotiation rules, which a v1 client still has to recognise.
 pub const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
+/// The longest text a request may have for an id. Each one waits in memory to be sent back until
+/// the agent reads it, and a name or a UUID is far shorter.
+const MAX_ID_BYTES: usize = 256;
+
 // ---------------------------------------------------------------- envelopes
 
 /// A JSON-RPC request or notification Tervin sends.
@@ -100,6 +104,9 @@ pub fn classify(value: &Value) -> Option<Incoming> {
         let method = method.to_string();
         let params = value.get("params").cloned().unwrap_or(Value::Null);
         let id = match value.get("id") {
+            Some(Value::String(text)) if text.len() > MAX_ID_BYTES => {
+                text.parse::<u64>().ok().map(Value::from)
+            }
             Some(id @ Value::String(_)) => Some(id.clone()),
             Some(id @ Value::Number(number)) => whole(number).map(|_| id.clone()),
             _ => None,
@@ -132,13 +139,12 @@ pub fn classify(value: &Value) -> Option<Incoming> {
 }
 
 /// The whole number this is, however it is spelled: JSON has one kind of number, and `1e0` is 1
-/// (#465). Not one so large that the next one reads the same.
+/// (#465).
 pub fn whole(number: &serde_json::Number) -> Option<u64> {
-    const LARGEST: f64 = 9_007_199_254_740_991.0;
     let float = || {
         number
             .as_f64()
-            .filter(|n| n.fract() == 0.0 && (0.0..=LARGEST).contains(n))
+            .filter(|n| n.fract() == 0.0 && (0.0..u64::MAX as f64).contains(n))
     };
     number.as_u64().or_else(|| float().map(|n| n as u64))
 }
@@ -204,11 +210,13 @@ impl<'de> serde::de::Visitor<'de> for &mut Seen {
                     continue;
                 }
                 "method" | "params" => self.asks = true,
-                "result" | "error" => self.answers = true,
+                // Not "error", which is never this long, and which a diagnostic may have too.
+                "result" => self.answers = true,
                 _ => {}
             }
             map.next_value::<serde::de::IgnoredAny>()?;
         }
+        self.id = id;
         Ok(())
     }
 }
@@ -619,6 +627,7 @@ mod tests {
         for (spelled, read) in [
             ("1e0", Some(1)),
             ("42", Some(42)),
+            ("1e16", Some(10_000_000_000_000_000)),
             ("1.5", None),
             ("-1", None),
             ("18446744073709551616", None),
@@ -639,12 +648,13 @@ mod tests {
         assert_eq!(cut(r#"{"id":7,"params":{"result":"x"#), request);
         let answer = Cut::Answer { id: 7 };
         assert_eq!(cut(r#"{"id":7,"result":{"method":"x"#), answer);
-        assert_eq!(cut(r#"{"error":{},"id":7,"x":"y"#), answer);
+        assert_eq!(cut(r#"{"result":{},"id":7,"x":"y"#), answer);
+        assert_eq!(cut(r#"{"result":{},"id":7}   "#), answer);
         for other in [
             r#"{"result":{"id":8,"a":"x"#,
             r#"{"result":{},"id":7"#,
             r#"{"result":{},"id":"7","x":"y"#,
-            r#"{"error":"a diagnostic"#,
+            r#"{"id":7,"level":"warn","error":"a diagnostic"#,
             r#"{"jsonrpc":"2.0","method":"m","params":{"a":"x"#,
             r#"{"id":[1,1,1,1,1"#,
             r#"{"id":null,"method":"m","params":"x"#,
@@ -721,6 +731,14 @@ mod tests {
                 other => panic!("expected a request, got {other:?}"),
             }
         }
+        // One too long to send back is the number it spells, as it was, or no id.
+        let long = |id: String| match classify(&json!({"id":id,"method":"m"})) {
+            Some(Incoming::Request { id, .. }) => Some(id),
+            _ => None,
+        };
+        assert_eq!(long("a".repeat(256)), Some(json!("a".repeat(256))));
+        assert_eq!(long("a".repeat(257)), None);
+        assert_eq!(long(format!("{}7", "0".repeat(256))), Some(json!(7)));
         // An answer to Tervin's own request is found by its number either way.
         let value = json!({"jsonrpc":"2.0","id":"42","result":{}});
         assert!(matches!(
