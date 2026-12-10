@@ -3130,7 +3130,7 @@ mod tests {
                 agent_runtime::muse::RUNTIME_ID,
                 "file",
                 serde_json::json!({"kind": "file", "access": "write", "path": "/tmp/a"}),
-                ["ran", "held", "denied"],
+                ["held", "held", "denied"],
             ),
         ];
         for (at, level) in [AsRules, Ask, Plan].into_iter().enumerate() {
@@ -3206,7 +3206,10 @@ mod tests {
             ["tervin-app/src/state.rs"]
         );
         assert_eq!(naming("ActionContext::agent("), ["tervin-app/src/state.rs"]);
-        assert_eq!(naming("Decision::Allow {"), ["rules-engine/src/policy.rs"]);
+        assert_eq!(
+            naming("return Decision::Allow {"),
+            ["rules-engine/src/policy.rs"]
+        );
 
         let policy = &all
             .iter()

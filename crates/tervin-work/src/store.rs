@@ -31,7 +31,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
 use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
-    ToolKind, Verdict,
+    Verdict,
 };
 
 /// The schema this build writes, and the highest one it will open.
@@ -3998,7 +3998,7 @@ fn gate_from_row(row: &Row<'_>) -> Result<GateRequest> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
-    use tervin_core::{ExecutionMode, Isolation, PermissionLevel};
+    use tervin_core::{ExecutionMode, Isolation, PermissionLevel, ToolKind};
 
     /// A real database in a real directory.
     ///

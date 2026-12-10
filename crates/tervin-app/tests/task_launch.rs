@@ -3095,7 +3095,8 @@ fn a_task_launched_under_a_role_carries_that_role_on_its_stored_thread() {
     let read = stored.list_threads(10).unwrap();
     assert_eq!(
         serde_json::to_value(&read[0].role).unwrap(),
-        serde_json::json!({"id": role, "name": "tester", "glyph": "tester", "colour": "#4ADE80"})
+        serde_json::json!({"id": role, "name": "tester", "glyph": "tester", "colour": "#4ADE80",
+            "permission": "as_rules"})
     );
 }
 
