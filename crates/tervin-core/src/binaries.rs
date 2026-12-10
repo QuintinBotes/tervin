@@ -747,8 +747,7 @@ pub fn run_briefly_for_status(
 pub enum RunFailure {
     /// The program could not be started, with the system's reason.
     NotStarted(String),
-    /// It ran past its time and was killed, or its output did not end in time after it
-    /// exited.
+    /// It ran past its time and was killed.
     TimedOut,
     /// It printed more than `limit` bytes; the read stopped there and it was killed.
     Overflow { limit: u64 },
@@ -756,12 +755,15 @@ pub enum RunFailure {
 
 /// Run a command with a bound on its time and on the standard output Tervin holds.
 ///
-/// The output bound is enforced by the read, not checked after it: the drain reads
-/// through `take(max_bytes + 1)`, and one byte past the bound ends the read, kills the
-/// child and answers `Overflow`. A check after collecting bounds nothing, because the
-/// collecting is the allocation, and a child that never stops printing (`yes`, or a
-/// manifest's `[package.metadata]` repeated by `cargo metadata`) would otherwise be held
-/// whole until the deadline. `u64::MAX` is no bound, which is [`run_briefly_for_status`].
+/// The output bound is enforced by the read, not checked after it: `drain` stops one byte
+/// past the bound, which kills the child and answers `Overflow`. A check after collecting
+/// bounds nothing, because the collecting is the allocation, and a child that never stops
+/// printing (`yes`, or a manifest's `[package.metadata]` repeated by `cargo metadata`) would
+/// otherwise be held whole until the deadline. `u64::MAX` is no bound, which is
+/// [`run_briefly_for_status`].
+///
+/// A child that has exited is answered with what was read, even where something else holds
+/// its pipe open: that costs a second `limit` and is not a timeout.
 ///
 /// Standard error is discarded; a caller that needs to know whether the command
 /// succeeded reads the status.
@@ -790,29 +792,15 @@ pub fn run_bounded(
             RunFailure::NotStarted("no standard output".to_string()),
         );
     };
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = std::io::Read::read_to_end(
-            &mut std::io::Read::take(pipe, max_bytes.saturating_add(1)),
-            &mut buf,
-        );
-        let _ = tx.send(buf);
-    });
-    let past = |buf: &Vec<u8>| buf.len() as u64 > max_bytes;
+    let (read, ended) = drain(pipe, max_bytes);
+    let past = || lock(&read).len() as u64 > max_bytes;
 
     let deadline = std::time::Instant::now() + limit;
-    let mut drained: Option<Vec<u8>> = None;
     let status = loop {
         // Read while it runs, so a child still printing past the bound is stopped now
         // rather than at the deadline.
-        if drained.is_none() {
-            if let Ok(buf) = rx.try_recv() {
-                if past(&buf) {
-                    return stop(&mut child, RunFailure::Overflow { limit: max_bytes });
-                }
-                drained = Some(buf);
-            }
+        if past() {
+            return stop(&mut child, RunFailure::Overflow { limit: max_bytes });
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -827,17 +815,56 @@ pub fn run_bounded(
 
     // A second `limit`, so the worst case here is twice it. The exit is not the end of the
     // output: a grandchild that inherited the pipe holds it open past its parent, which is
-    // exactly what a version-manager shim that backgrounds work does, and the reader thread
-    // ends at EOF rather than at the exit. A reader that died without sending is folded in
-    // here too: either way no output arrived to answer with.
-    let stdout = match drained {
-        Some(buf) => buf,
-        None => rx.recv_timeout(limit).map_err(|_| RunFailure::TimedOut)?,
-    };
-    if past(&stdout) {
+    // exactly what a version-manager shim that backgrounds work does. So can a child another
+    // thread started while the pipe was being made, because macOS marks it close-on-exec in
+    // a second step (#423). Neither is this child running late, so what was read by then is
+    // the answer.
+    let _ = ended.recv_timeout(limit);
+    if past() {
         return Err(RunFailure::Overflow { limit: max_bytes });
     }
+    let stdout = std::mem::take(&mut *lock(&read));
     Ok((status, stdout))
+}
+
+/// Read `pipe` on a thread of its own until it ends or is one byte past `max_bytes`.
+///
+/// What was read so far is shared rather than handed over at the end, so it is there for a
+/// caller that stops waiting for a pipe something else still holds open. The channel hears
+/// the read end.
+fn drain(
+    mut pipe: std::process::ChildStdout,
+    max_bytes: u64,
+) -> (
+    std::sync::Arc<Mutex<Vec<u8>>>,
+    std::sync::mpsc::Receiver<()>,
+) {
+    let read = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let (finished, ended) = std::sync::mpsc::channel();
+    let into = read.clone();
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 8192];
+        loop {
+            match std::io::Read::read(&mut pipe, &mut chunk) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let mut buf = lock(&into);
+                    let room = max_bytes.saturating_add(1) - buf.len() as u64;
+                    buf.extend_from_slice(&chunk[..(n as u64).min(room) as usize]);
+                    if buf.len() as u64 > max_bytes {
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = finished.send(());
+    });
+    (read, ended)
+}
+
+fn lock(read: &Mutex<Vec<u8>>) -> std::sync::MutexGuard<'_, Vec<u8>> {
+    read.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// How much a login shell asked for one variable may print before Tervin stops reading.
@@ -1020,41 +1047,18 @@ pub fn run_briefly_bounded(
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("could not be started: {e}"))?;
-    let Some(mut pipe) = child.stdout.take() else {
+    let Some(pipe) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
         return Err("could not be started: no output pipe".to_string());
     };
 
-    // Shared rather than handed over at EOF, so what was read is there at the deadline even
-    // when a grandchild keeps the pipe open past it.
-    let read = std::sync::Arc::new(Mutex::new(Vec::new()));
-    let (finished, ended) = std::sync::mpsc::channel::<()>();
-    {
-        let read = read.clone();
-        std::thread::spawn(move || {
-            let mut chunk = [0u8; 8192];
-            loop {
-                match std::io::Read::read(&mut pipe, &mut chunk) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        let mut buf = read.lock().unwrap_or_else(|e| e.into_inner());
-                        let room = (max_bytes + 1).saturating_sub(buf.len());
-                        buf.extend_from_slice(&chunk[..n.min(room)]);
-                        if buf.len() > max_bytes {
-                            break;
-                        }
-                    }
-                }
-            }
-            let _ = finished.send(());
-        });
-    }
-    let taken = || std::mem::take(&mut *read.lock().unwrap_or_else(|e| e.into_inner()));
+    let (read, ended) = drain(pipe, max_bytes as u64);
+    let taken = || std::mem::take(&mut *lock(&read));
 
     let mut exited = None;
     loop {
-        if read.lock().unwrap_or_else(|e| e.into_inner()).len() > max_bytes {
+        if lock(&read).len() > max_bytes {
             let _ = child.kill();
             let _ = child.wait();
             return Err(format!("printed more than {} KiB", max_bytes / 1024));
@@ -1478,7 +1482,7 @@ mod tests {
         let mut failing = std::process::Command::new("/bin/sh");
         failing.args(["-c", "printf '20.11.0\n'; exit 1"]);
         let (status, stdout) =
-            run_briefly_for_status(&mut failing, limit).expect("the command should have run");
+            run_bounded(&mut failing, limit, u64::MAX).expect("the command should have run");
         assert!(!status.success(), "a non-zero exit was reported as success");
         assert_eq!(
             String::from_utf8_lossy(&stdout).trim(),
@@ -1749,6 +1753,37 @@ mod tests {
             run_bounded(&mut command, Duration::from_secs(10), 6).expect("an answer");
         assert_eq!(status.code(), Some(3));
         assert_eq!(stdout, b"within", "exactly the bound is within it");
+    }
+
+    /// Something else holding the pipe open says nothing about the child (#423). The holder
+    /// here is a grandchild. Another thread's child is one as well where macOS starts it
+    /// between a pipe being made and being marked close-on-exec.
+    #[test]
+    fn a_child_that_exited_is_answered_though_something_still_holds_its_pipe() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "sleep 30 & printf '20.11.0\n'; exit 1"]);
+        let (status, stdout) =
+            run_bounded(&mut command, Duration::from_secs(3), 1024).expect("it exited and printed");
+        assert_eq!(status.code(), Some(1));
+        assert_eq!(stdout, b"20.11.0\n");
+    }
+
+    /// What a pipe's holder prints is still under the bound (#423).
+    #[test]
+    fn a_holder_that_prints_past_the_bound_after_the_child_exits_is_still_an_overflow() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "(sleep 0.3; printf 'past the bound'; sleep 30) & exit 0",
+        ]);
+        let answer = run_bounded(&mut command, Duration::from_secs(5), 4);
+        assert_eq!(answer, Err(RunFailure::Overflow { limit: 4 }));
     }
 
     #[test]

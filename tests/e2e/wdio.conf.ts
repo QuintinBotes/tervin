@@ -19,6 +19,7 @@ import {
   appStderrLog,
   appStdoutLog,
   artifactDir,
+  freePort,
   launchEnv,
   logDir,
   pinWindow,
@@ -59,6 +60,11 @@ const profileHome =
   process.env.TERVIN_E2E_HOME ??
   fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tervin-e2e-")));
 process.env.TERVIN_E2E_HOME = profileHome;
+
+// A port of this run's own, unless one was set by hand, so that two runs on one machine
+// cannot drive each other's window (#424). The service, the app and every worker read it
+// from here, and their own default is one port for all of them.
+process.env.TAURI_WEBDRIVER_PORT ??= String(await freePort());
 
 /**
  * The specs to run, in the order they are run in.

@@ -18,7 +18,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { startAppOnce } from "./app";
+import { freePort, startAppOnce } from "./app";
 
 /** Where this file's throwaway launchers and pid files live. */
 let scratch: string;
@@ -42,18 +42,6 @@ afterEach(async () => {
 afterAll(() => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
-
-/** A port nothing is using, from the kernel rather than from a guess. */
-async function freePort(): Promise<number> {
-  const probe = net.createServer();
-  const port = await new Promise<number>((resolve) => {
-    probe.listen({ host: "127.0.0.1", port: 0 }, () => {
-      resolve((probe.address() as net.AddressInfo).port);
-    });
-  });
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
-}
 
 /**
  * An executable launcher that runs `source` under this Node, in the shape of the

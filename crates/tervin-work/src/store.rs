@@ -424,8 +424,8 @@ pub enum WorkError {
         expected: i64,
         message: String,
     },
-    /// The write lock [`Store::migrate`] takes was still held when the busy timeout ran
-    /// out, so nothing was run.
+    /// A lock [`Store::open`] needs was still held when the busy timeout ran out, so nothing
+    /// was run, or what was run was rolled back.
     ///
     /// A connection rather than a Tervin process or a migration, for `block-engine`'s
     /// reason: SQLite's single-writer lock says neither who holds it nor why, and an older
@@ -569,8 +569,9 @@ impl Store {
     ///
     /// Fails with [`WorkError::FutureSchema`] when the file was written by a newer
     /// Tervin, and with [`WorkError::Busy`] when another connection held its write lock
-    /// past the busy timeout. Either way the migration wrote nothing: no step, no table,
-    /// index or column, no stamp. That is the migration's guarantee and not the whole
+    /// past the busy timeout, or a reader held its commit past it where SQLite declined
+    /// WAL. Either way the migration wrote nothing: no step, no table, index or column, no
+    /// stamp. That is the migration's guarantee and not the whole
     /// open's: `configure` runs before the lock is taken and can switch the file to WAL,
     /// which persists, so a `Busy`, or a newer stamp found after `configure`, can follow a
     /// journal-mode change. Only a newer stamp seen before `configure` leaves the file
@@ -583,8 +584,9 @@ impl Store {
         // Before `configure`, not after: switching the journal mode rewrites the
         // database header, and a file this build has decided it must not write to is one
         // it must not write to for its own convenience either.
-        Self::refuse_a_future_schema(&conn, Some(path))?;
-        Self::configure(&conn)?;
+        Self::refuse_a_future_schema(&conn, Some(path))
+            .map_err(|err| Self::busy_by_name(err, Some(path)))?;
+        Self::configure(&conn, Some(path))?;
         Self::migrate(&mut conn, Some(path), UPGRADES)?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
@@ -599,7 +601,7 @@ impl Store {
     /// existed.
     pub fn open_in_memory() -> Result<Self> {
         let mut conn = Connection::open_in_memory()?;
-        Self::configure(&conn)?;
+        Self::configure(&conn, None)?;
         Self::migrate(&mut conn, None, UPGRADES)?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
@@ -674,10 +676,20 @@ impl Store {
         }
     }
 
-    fn configure(conn: &Connection) -> Result<()> {
+    fn configure(conn: &Connection, path: Option<&Path>) -> Result<()> {
         // WAL for the reason `block-engine` gives: a read does not block while something
-        // is being written, and the board reads on every event.
-        conn.pragma_update(None, "journal_mode", "WAL")?;
+        // is being written, and the board reads on every event. A busy switch is named and
+        // a declined one is said, as that crate does (#311, #371).
+        let mode: String = conn
+            .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))
+            .map_err(|err| Self::named_if_busy(err, path))?;
+        if let Some(path) = path.filter(|_| mode != "wal") {
+            tracing::warn!(
+                path = %path.display(),
+                mode,
+                "SQLite declined WAL, so reads and writes of this database wait for each other"
+            );
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         // Load-bearing here rather than merely tidy: every `ON DELETE CASCADE` below is
         // a promise that a Task's criteria and transitions go with it, and SQLite
@@ -700,7 +712,7 @@ impl Store {
     /// this function's atomicity exists for, which is a step that fails partway through a
     /// migration. Every caller outside the tests passes `UPGRADES`.
     fn migrate(conn: &mut Connection, path: Option<&Path>, steps: &[(i64, Upgrade)]) -> Result<()> {
-        Self::refuse_a_future_schema(conn, path)?;
+        Self::refuse_a_future_schema(conn, path).map_err(|err| Self::busy_by_name(err, path))?;
 
         // Above the batch rather than below it, which is what the batch and the stamp
         // being one transaction buys. A file stamped current certainly holds every table,
@@ -708,7 +720,9 @@ impl Store {
         // EXISTS` pass runs on every launch for no reason. Re-stamping a version that has
         // not changed would write a header page for no reason either. Unlocked, because it
         // writes nothing: a current stamp cannot be made stale by another opener.
-        if Self::schema_version(conn)? == SCHEMA_VERSION {
+        if Self::schema_version(conn).map_err(|err| Self::busy_by_name(err, path))?
+            == SCHEMA_VERSION
+        {
             return Ok(());
         }
 
@@ -733,22 +747,7 @@ impl Store {
         // statement has run.
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|err| match err {
-                rusqlite::Error::SqliteFailure(e, _)
-                    if e.code == rusqlite::ErrorCode::DatabaseBusy =>
-                {
-                    WorkError::Busy {
-                        // An in-memory board has one connection, so this arm is
-                        // unreachable for it; SQLite's own name for one is what it would
-                        // be called.
-                        path: path.map_or_else(
-                            || std::path::PathBuf::from(":memory:"),
-                            Path::to_path_buf,
-                        ),
-                    }
-                }
-                other => other.into(),
-            })?;
+            .map_err(|err| Self::named_if_busy(err, path))?;
         Self::refuse_a_future_schema(&tx, path)?;
         // Another opener may have finished the migration while this one waited. Returning
         // drops the transaction, which rolls back nothing, since nothing was written.
@@ -1043,8 +1042,33 @@ impl Store {
         // earns it is a database that will never be offered that step again, and a shape
         // recorded without its version is the file described above.
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        tx.commit()?;
+        // Where WAL was declined, a commit waits for every reader as well (#371).
+        tx.commit().map_err(|err| Self::named_if_busy(err, path))?;
         Ok(())
+    }
+
+    /// [`Self::named_if_busy`], for an error already converted.
+    fn busy_by_name(err: WorkError, path: Option<&Path>) -> WorkError {
+        match err {
+            WorkError::Sqlite(err) => Self::named_if_busy(err, path),
+            other => other,
+        }
+    }
+
+    /// [`WorkError::Busy`] for a lock still held when the busy timeout ran out, and the
+    /// error as it came for anything else.
+    fn named_if_busy(err: rusqlite::Error, path: Option<&Path>) -> WorkError {
+        match err {
+            rusqlite::Error::SqliteFailure(e, _) if e.code == rusqlite::ErrorCode::DatabaseBusy => {
+                WorkError::Busy {
+                    // An in-memory board has one connection, so this arm is unreachable
+                    // for it; SQLite's own name for one is what it would be called.
+                    path: path
+                        .map_or_else(|| std::path::PathBuf::from(":memory:"), Path::to_path_buf),
+                }
+            }
+            other => other.into(),
+        }
     }
 
     /// Run the steps a database at `from` has not had, in slice order.
@@ -7306,7 +7330,7 @@ mod tests {
             ),
         )];
         let mut conn = Connection::open(&path).expect("open it again");
-        Store::configure(&conn).expect("the pragmas");
+        Store::configure(&conn, Some(&path)).expect("the pragmas");
         Store::migrate(&mut conn, Some(&path), doomed).expect_err("the step is nonsense");
         drop(conn);
 
@@ -7498,7 +7522,7 @@ mod tests {
         let dir = TempDir::new().expect("a temporary directory");
         let path = dir.path().join("work.sqlite3");
         let mut conn = Connection::open(&path).expect("a database");
-        Store::configure(&conn).expect("configured");
+        Store::configure(&conn, Some(&path)).expect("configured");
 
         // A step above the current version, so a fresh file is behind it: `from` is
         // `SCHEMA_VERSION` for a file at 0, and a step numbered at or below that has
@@ -8520,7 +8544,7 @@ mod migration_lock_tests {
     /// retries.
     fn open_waiting(path: &Path, patience: i32, steps: &[(i64, Upgrade)]) -> Result<()> {
         let mut conn = Connection::open(path)?;
-        Store::configure(&conn)?;
+        Store::configure(&conn, Some(path))?;
         PATIENCE.with(|p| p.set(patience));
         conn.busy_handler(Some(note_the_wait))?;
         Store::migrate(&mut conn, Some(path), steps)
@@ -8655,6 +8679,71 @@ mod migration_lock_tests {
         assert_eq!(before, tables(&path), "the board's tables changed");
     }
 
+    /// A file not yet in WAL, a reader that outlasts the wait for the switch (#428).
+    #[test]
+    fn a_board_opener_whose_switch_to_wal_is_outlasted_fails_by_name() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        let reader = Connection::open(&path).expect("the file");
+        reader
+            .execute_batch("CREATE TABLE held (x); BEGIN; SELECT count(*) FROM held;")
+            .expect("a held read");
+        let err = Store::open(&path)
+            .map(|_| ())
+            .expect_err("the switch got past a reader");
+        assert!(
+            matches!(&err, WorkError::Busy { path: named } if *named == path),
+            "a held read came back as something other than the named error: {err}"
+        );
+        let mode: String = reader
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .expect("the mode");
+        assert_ne!(mode.to_lowercase(), "wal", "the header changed");
+    }
+
+    /// A writer that outlasts the wait before the first read (#428).
+    #[test]
+    fn a_board_opener_whose_first_read_is_outlasted_fails_by_name() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        let holder = Connection::open(&path).expect("the file");
+        holder
+            .execute_batch("CREATE TABLE held (x); BEGIN EXCLUSIVE; INSERT INTO held VALUES (1);")
+            .expect("the lock");
+        let err = Store::open(&path)
+            .map(|_| ())
+            .expect_err("an opener read past an exclusive lock");
+        assert!(
+            matches!(&err, WorkError::Busy { path: named } if *named == path),
+            "a held lock came back as something other than the named error: {err}"
+        );
+    }
+
+    /// Where SQLite declines WAL, a reader blocks only the migration's commit (#428).
+    #[test]
+    fn a_board_migration_whose_commit_is_outlasted_in_rollback_mode_fails_by_name() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+        let reader = Connection::open(&path).expect("the board");
+        reader
+            .execute_batch("PRAGMA journal_mode = DELETE; BEGIN; SELECT count(*) FROM marks;")
+            .expect("a held read");
+
+        // Not `configure`d, so it stays in the mode a volume that declines WAL leaves it in.
+        let mut conn = Connection::open(&path).expect("the board");
+        conn.busy_timeout(std::time::Duration::from_millis(20))
+            .expect("a short wait");
+        let err =
+            Store::migrate(&mut conn, Some(&path), STEP).expect_err("a commit got past a reader");
+        assert!(
+            matches!(&err, WorkError::Busy { path: named } if *named == path),
+            "a held read came back as something other than the named error: {err}"
+        );
+        drop(reader);
+        assert_eq!(stamped(&path), SCHEMA_VERSION - 1, "the board was stamped");
+        assert!(marks(&path).is_empty(), "the step ran");
+    }
+
     #[test]
     fn two_openers_of_a_board_one_version_behind_run_its_step_once() {
         let dir = TempDir::new().expect("a temporary directory");
@@ -8735,7 +8824,7 @@ mod migration_lock_tests {
                     let (path, barrier) = (path.clone(), barrier.clone());
                     std::thread::spawn(move || {
                         let mut conn = Connection::open(&path)?;
-                        Store::configure(&conn)?;
+                        Store::configure(&conn, Some(&path))?;
                         barrier.wait();
                         Store::migrate(&mut conn, Some(&path), STEP)
                     })

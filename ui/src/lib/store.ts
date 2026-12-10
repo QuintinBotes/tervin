@@ -62,6 +62,7 @@ import {
   parseSnapshot,
   planRestore,
   SESSION_ID,
+  type AgentSession,
   type SavedPane,
 } from "./session";
 import {
@@ -417,6 +418,16 @@ export interface Pane {
    * file, and `backendId` names a session this process has been told is running.
    */
   attachId?: string;
+  /**
+   * The agent session seen in the pane this one replaces, before Tervin restarted.
+   *
+   * Set only while restoring, as {@link Pane.restoreKey} is, and read by
+   * `TerminalPane` on the path where no supervisor handed the pane back, to say which
+   * session was not continued and what continues it (spec 055, US6). Cleared once that is
+   * said and offered, or once a supervisor hands the pane back. Never saved: it is
+   * about the pane before the restart, and this pane's own shell is not that session.
+   */
+  restoredAgent?: AgentSession;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -2978,6 +2989,11 @@ export interface ThreadView {
    */
   windowPaneId?: string | null;
   /**
+   * The agent's own session id, for a session observed in a pane: what `claude --resume`
+   * takes. Kept so a session snapshot can name it on the pane it ran in (spec 055).
+   */
+  resumeId?: string | null;
+  /**
    * Set when this row is the memory of a Thread rather than a Thread.
    *
    * A restarted window cannot re-attach to an agent process that died with the window
@@ -3490,6 +3506,8 @@ interface WorkspaceActions {
    * with a session in it is one this window can see, however it got there.
    */
   markPaneRunning: (paneId: string) => void;
+  /** A shell on this machine started in a pane saved as remote (#409): it is remote no longer. */
+  markPaneLocal: (paneId: string) => void;
   /**
    * Record which session the supervisor is running in this pane, or that none is.
    *
@@ -4034,8 +4052,14 @@ interface WorkspaceActions {
    * reason.
    */
   openLayout: (config: LaunchConfiguration) => void;
-  /** Forget a pane's stored command, once it has been typed or given up on. */
+  /** Forget a pane's stored command and the agent it came from, once offered or given up on. */
   clearPendingCommand: (paneId: string) => void;
+  /**
+   * Give a pane a command to offer at its prompt, as a launch configuration's is offered.
+   * Used for the resume of an agent seen in a restored pane that no supervisor handed back
+   * (#334); offered and typed only on a press, never submitted.
+   */
+  setPendingCommand: (paneId: string, command: string) => void;
 
   refreshApprovals: () => Promise<void>;
   /**
@@ -5782,6 +5806,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ...pane,
         restoreKey: planned.restoreKey,
         ...(planned.backendId ? { attachId: planned.backendId } : {}),
+        ...(planned.agentSession ? { restoredAgent: planned.agentSession } : {}),
       };
     }
 
@@ -6564,6 +6589,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           [paneId]: { ...rest, exited: false, exitCode: null, connecting: false },
         },
       };
+    }),
+
+  markPaneLocal: (paneId) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane?.remote) return {};
+      const { remote: _was, ...rest } = pane;
+      return { panes: { ...s.panes, [paneId]: rest } };
     }),
 
   setPaneBackend: (paneId, backendId) =>
@@ -7760,9 +7793,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   clearPendingCommand: (paneId) =>
     set((s) => {
       const pane = s.panes[paneId];
-      if (!pane?.pendingCommand) return {};
-      const { pendingCommand: _typed, ...rest } = pane;
+      if (!pane?.pendingCommand && !pane?.restoredAgent) return {};
+      const { pendingCommand: _typed, restoredAgent: _said, ...rest } = pane;
       return { panes: { ...s.panes, [paneId]: rest } };
+    }),
+
+  setPendingCommand: (paneId, command) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane) return {};
+      return { panes: { ...s.panes, [paneId]: { ...pane, pendingCommand: command } } };
     }),
 
   refreshAgentProfiles: async () => {
@@ -8049,6 +8089,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // — a pane mid-remount, a handle not yet registered — must not retract a
             // route that was already established for the same session.
             windowPaneId: windowPaneId ?? existing?.windowPaneId ?? null,
+            // Kept from the last observation that carried one, for the reason the pane is.
+            resumeId: thread.resume_id ?? existing?.resumeId ?? null,
           },
         },
         heldThreadEvents: withoutHeld(s.heldThreadEvents, thread.id),
@@ -8330,19 +8372,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    const events = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
+    const recorded = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
     // field, and a missing title is better than a crash reading history.
-    const prompt = events.find((e) => e.payload.type === "user.prompted");
+    const prompt = recorded.find((e) => e.payload.type === "user.prompted");
     const promptText =
       typeof prompt?.payload.text === "string" ? prompt.payload.text : null;
     // 80 characters cut mid-word produced titles like "Repo conventions and traps -
     // Comments explai", which is unreadable in a narrow list and worse in a
     // sentence. Shorter, and cut at a word boundary.
     const title = promptText ? summarise(promptText, 48) : "Thread";
-    const started = events.find((e) => e.payload.type === "thread.started");
+    const started = recorded.find((e) => e.payload.type === "thread.started");
 
     // Capabilities and permissions are left null on purpose: this Thread is not running,
     // so there is no session to report them, and inventing them would put controls on
@@ -8350,9 +8392,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // The row as it is now rather than as it was before the read: a registry answer
     // written while the events were on their way, a `null` after a stop included, is
     // newer than anything captured before the await.
-    const eventsCut = events.length >= STORED_THREAD_EVENTS;
+    const eventsCut = recorded.length >= STORED_THREAD_EVENTS;
+    const read = new Set(recorded.map((e) => e.id));
     set((s) => {
       const now = s.threads[threadId];
+      // What was heard while the read was out goes after it, as `loadThreadEvents` puts it (#425):
+      // on the row, or in the bucket where there was no row to hear it.
+      const heard = withHeldFirst(s.heldThreadEvents[threadId] ?? null, now?.events ?? []);
+      const events = [...recorded, ...heard.filter((e) => !read.has(e.id))];
       return {
         activeThreadId: threadId,
         threads: {
@@ -8367,7 +8414,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // A cut read is the oldest events, so its last state is not the Thread's (#357);
             // the row's own state is what the Graph-preloaded open keeps too. Nor is it on a
             // row a restart cut off: only the registry's answer takes that back (#413).
-            state: (eventsCut || now?.interruptedByRestart ? now?.state : lastThreadState(events)) ?? "completed",
+            // And a record with no state in it says nothing about the row's (#426).
+            state:
+              (eventsCut || now?.interruptedByRestart ? null : lastThreadState(events)) ??
+              now?.state ??
+              "completed",
             events,
             eventsCut,
             capabilities: now?.capabilities ?? null,

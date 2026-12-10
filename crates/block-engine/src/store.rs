@@ -2042,7 +2042,8 @@ impl Store {
     /// timeout fails the append with nothing written, as any write past it does.
     ///
     /// Returns the sealed row, so a caller can show the position and the seal without
-    /// reading back what it just wrote.
+    /// reading back what it just wrote. Its id is the caller's with a mark on the end
+    /// ([`crate::run::Run::marked_id`]), and is the one the row is found by.
     pub fn append_run(&self, run: &crate::run::Run) -> Result<crate::run::SealedRun> {
         // Before the lock and before the seal, because the row must not exist. `None`
         // and `Some("")` are the same sentence to a reader and different bytes to the
@@ -2055,6 +2056,14 @@ impl Store {
         if let Some(refused) = run.refused_cause() {
             return Err(StoreError::Invalid(refused.to_string()));
         }
+        if run.has_mark() {
+            return Err(StoreError::Invalid(format!(
+                "{} is the id of a run already in the ledger",
+                run.id.as_str()
+            )));
+        }
+        let mut run = run.clone();
+        run.id = run.marked_id();
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         // `ORDER BY seq DESC LIMIT 1` rather than `MAX(seq)`, so the hash comes from the
@@ -2107,7 +2116,7 @@ impl Store {
         tx.commit()?;
 
         Ok(crate::run::SealedRun {
-            run: run.clone(),
+            run,
             seq,
             prev_hash,
             hash,
@@ -3360,6 +3369,49 @@ mod ledger_tests {
     }
 
     #[test]
+    fn an_absent_column_made_empty_is_named_when_the_ledger_is_checked() {
+        for column in [
+            "parent_id",
+            "repo_root",
+            "worktree",
+            "branch",
+            "thread_id",
+            "block_id",
+            "cost",
+        ] {
+            let (store, _dir) = store();
+            let mut sparse = run("ls");
+            sparse.repo_root = None;
+            sparse.worktree = None;
+            sparse.branch = None;
+            let sealed = store.append_run(&sparse).unwrap();
+            assert!(
+                store.append_run(&sealed.run).is_err(),
+                "one run went in twice"
+            );
+            let conn = store.conn.lock();
+            let edited = conn
+                .execute_batch("DROP TRIGGER runs_refuse_update;")
+                .and_then(|()| {
+                    conn.execute(
+                        &format!("UPDATE runs SET {column} = '' WHERE {column} IS NULL"),
+                        [],
+                    )
+                })
+                .unwrap();
+            assert_eq!(edited, 1, "{column} was not absent to begin with");
+            drop(conn);
+            assert!(
+                matches!(
+                    store.verify_ledger().unwrap(),
+                    Verification::Broken { at_seq: 1, .. }
+                ),
+                "an edit to {column} verified"
+            );
+        }
+    }
+
+    #[test]
     fn a_refusal_is_in_the_ledger_rather_than_missing_from_it() {
         // A record only of what executed would be a record with the refusals edited out,
         // and "an agent asked to do this and was told no" is exactly what somebody opens
@@ -3400,8 +3452,9 @@ mod ledger_tests {
         full.block_id = Some(tervin_core::BlockId::new());
         full.cost_json = Some(r#"{"total_cost_usd":0.12}"#.to_string());
         store.append_run(&full).unwrap();
+        full.id = full.marked_id();
 
-        let sparse = Run {
+        let mut sparse = Run {
             parent_id: None,
             repo_root: None,
             worktree: None,
@@ -3414,6 +3467,7 @@ mod ledger_tests {
             ..run("a shell that went away")
         };
         store.append_run(&sparse).unwrap();
+        sparse.id = sparse.marked_id();
 
         let back = store.recent_runs(10).unwrap();
         // Newest first.
@@ -3567,6 +3621,7 @@ mod ledger_tests {
         caused.task_id = Some(tervin_core::TaskId::from_external("task_0c3f"));
         caused.spec_hash = Some("bd1f".repeat(16));
         let sealed = store.append_run(&caused).unwrap();
+        caused.id = caused.marked_id();
 
         let back = store.recent_runs(1).unwrap();
         assert_eq!(back[0].run, caused, "a field landed in the wrong column");
@@ -3781,6 +3836,7 @@ mod ledger_tests {
         // preserve the bytes its seal covers, even if another program wrote the row.
         selected.task_id = Some(tervin_core::TaskId::from_external(""));
         selected.spec_hash = Some(String::new());
+        selected.id = sealed.run.id.clone();
         sealed.run = selected;
         sealed.hash = sealed.run.seal(&sealed.prev_hash);
         {

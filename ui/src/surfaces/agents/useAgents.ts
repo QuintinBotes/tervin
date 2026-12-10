@@ -548,6 +548,9 @@ export function useAgents() {
         view.hasPlan === true || view.events.some((e) => e.payload.type === "plan.proposed");
       // Started in a pane by a person rather than by Tervin: `paneId` is set only for those.
       const outside = view.paneId != null;
+      // Read back from disk with no session behind it. One the registry still holds after a
+      // webview reload is a running Thread, opened or not (#427).
+      const record = view.storedOnly === true && view.info === null;
       const lastTs = view.events[view.events.length - 1]?.ts;
       const lastAt = lastTs ? Date.parse(lastTs) : null;
 
@@ -584,7 +587,7 @@ export function useAgents() {
         // Forgetting one Thread, offered only on a row that is only a record. A live Thread
         // is ended from its own header, where the worktree question is asked; deleting the
         // record of something still running would leave a process nothing accounts for.
-        ...(view.storedOnly
+        ...(record
           ? [
               {
                 label: t("deck.forget"),
@@ -599,7 +602,7 @@ export function useAgents() {
       const stoppable =
         group === "working" &&
         !outside &&
-        view.storedOnly !== true &&
+        !record &&
         (interrupt?.level === "supported" || interrupt?.level === "partial");
 
       return {
