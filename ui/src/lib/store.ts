@@ -8360,8 +8360,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             runtimeId: started?.agent.runtime_id ?? now?.runtimeId ?? "",
             title: now?.title ?? title,
             // A cut read is the oldest events, so its last state is not the Thread's (#357);
-            // the row's own state is what the Graph-preloaded open keeps too.
-            state: (eventsCut ? now?.state : lastThreadState(events)) ?? "completed",
+            // the row's own state is what the Graph-preloaded open keeps too. Nor is it on a
+            // row a restart cut off: only the registry's answer takes that back (#413).
+            state: (eventsCut || now?.interruptedByRestart ? now?.state : lastThreadState(events)) ?? "completed",
             events,
             eventsCut,
             capabilities: now?.capabilities ?? null,

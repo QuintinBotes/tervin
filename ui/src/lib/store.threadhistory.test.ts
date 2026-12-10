@@ -230,6 +230,42 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
   });
 });
 
+describe("opening a row a restart cut off (#413)", () => {
+  it("keeps_its_deck_state_when_the_registry_does_not_hold_the_session", async () => {
+    // Its last stored state says `executing`, and nothing is executing.
+    const working = { id: "e1", payload: { type: "thread.state", state: "executing" }, links: [] };
+    vi.spyOn(api, "threadEvents").mockResolvedValue([working] as unknown as api.TervinEvent[]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true,
+          interruptedByRestart: { wasDoing: "executing", cwd: "/repo" } },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    await vi.waitFor(() => expect(api.threadInfo).toHaveBeenCalled());
+    const t1 = useWorkspace.getState().threads.t1!;
+    expect(t1.state).toBe("idle");
+    expect(t1.interruptedByRestart).toEqual({ wasDoing: "executing", cwd: "/repo" });
+  });
+
+  it("takes_its_stored_state_back_when_the_registry_holds_the_session", async () => {
+    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue({ thread_id: "t1", running: true } as unknown as api.ThreadInfo);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true,
+          interruptedByRestart: { wasDoing: "executing", cwd: "/repo" } },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    await vi.waitFor(() => expect(useWorkspace.getState().threads.t1!.state).toBe("executing"));
+    expect(useWorkspace.getState().threads.t1!.interruptedByRestart).toBeUndefined();
+  });
+});
+
 describe("a worktree a stop kept (#360)", () => {
   it("is_still_on_the_row_after_its_history_is_read", async () => {
     vi.spyOn(api, "threadEvents").mockResolvedValue([]);
