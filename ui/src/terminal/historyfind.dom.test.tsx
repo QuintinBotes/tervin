@@ -82,11 +82,11 @@ describe("spec 049: find over cards and the grid", () => {
     vi.spyOn(api, "on").mockResolvedValue(() => {});
     const pane = await released([{ cmd: "npm test", out: ["FAIL checkout needle", ...numbered(41)] }]);
     render(<HistoryColumn paneId={pane} columnRef={() => {}} onEscape={() => {}} />);
-    // The prompt row and 42 lines of output, so 39 are folded, and the match is the first.
-    expect(screen.getByRole("button", { name: "Show 39 more lines" })).toBeTruthy();
+    // The prompt row and 42 lines of output, so 33 are folded, and the match is the first.
+    expect(screen.getByRole("button", { name: "Show 33 more lines" })).toBeTruthy();
     const card = historyCards(pane)[0]!;
     const [match] = cardMatches([card], "needle", {});
-    expect(match!.line).toBeLessThan(39);
+    expect(match!.line).toBeLessThan(33);
     act(() => setCurrentFind(pane, match!));
     expect(screen.getByRole("button", { name: "Show fewer lines" }).getAttribute("aria-expanded")).toBe("true");
     expect(document.querySelector('[data-match="current"]')?.textContent).toBe("FAIL checkout needle");

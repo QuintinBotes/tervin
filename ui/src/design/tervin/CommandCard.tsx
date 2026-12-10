@@ -21,11 +21,10 @@ import type { CardRow, CellRun } from "@/terminal/wellc";
 import { StateGlyph } from "./StateGlyph";
 
 /**
- * Lines a folded card shows: the design's four (`Main.png`, "Show 41 more lines"). The spec's
- * Q1 default was ten, and the owner's instruction for this build was the design's; it is the
- * last lines, because a runner's summary and its first failure are at the end.
+ * Lines a folded card shows: ten, the owner's answer to the spec's Q1 (the design draws four).
+ * It is the last lines, because a runner's summary and its first failure are at the end.
  */
-export const FOLD_ROWS = 4;
+export const FOLD_ROWS = 10;
 
 /** A control that reveals one or two lines costs more than the lines, so those just show. */
 export const FOLD_MIN_HIDDEN = 3;
