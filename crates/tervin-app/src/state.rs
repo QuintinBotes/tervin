@@ -1176,8 +1176,9 @@ impl AppState {
         // migration is what `open` does and a migration that ran on a keystroke would
         // happen while somebody was waiting for a list.
         let work = Arc::new(tervin_work::Store::open(&tervin_core::paths::board_db())?);
+        let mut notices = Vec::new();
         let rules = Arc::new(RulesEngine::new());
-        for rule in rules_engine::default_rules() {
+        for rule in stored_rules(&store, &mut notices) {
             rules.add_rule(rule);
         }
 
@@ -1190,7 +1191,6 @@ impl AppState {
         //
         // Blocks are deliberately exempt: a command and its output are small and stay
         // useful for years, while a transcript is large and stops being useful quickly.
-        let mut notices = Vec::new();
         // A window that cannot be read may be "for ever", so nothing is deleted on a guess (#482).
         let retention = store
             .kv_get(RETENTION_KEY)
@@ -2067,10 +2067,11 @@ pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), St
         Err(e) => (
             Vec::new(),
             // Says what will happen to the unreadable value, because the next save
-            // overwrites it and a user who wanted it recovered has until then.
+            // overwrites it.
             Some(format!(
                 "Your saved triggers could not be read, so none are running: {e}. \
-                 Saving in Settings replaces the stored set."
+                 Saving in Settings replaces the stored set, and keeps a copy of it in \
+                 Tervin's database."
             )),
         ),
     })
@@ -2081,8 +2082,16 @@ pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), St
 /// The whole set at once rather than a row per trigger: it is read as a whole, ordered
 /// as the user ordered it, and small enough that rewriting it costs less than keeping
 /// two representations in step would.
+///
+/// A set that is there and cannot be decoded is copied to a key of its own first: it may be
+/// the only one, and written by a later version (#494).
 pub fn write_triggers(store: &Store, triggers: &[Trigger]) -> Result<(), StoreError> {
     let json = serde_json::to_string(triggers)?;
+    let stored = store.kv_get(TRIGGERS_KEY).ok().flatten();
+    if let Some(raw) = stored.filter(|raw| serde_json::from_str::<Vec<Trigger>>(raw).is_err()) {
+        let at = chrono::Utc::now().to_rfc3339();
+        store.kv_set(&format!("{TRIGGERS_KEY}.unreadable.{at}"), &raw)?;
+    }
     store.kv_set(TRIGGERS_KEY, &json)
 }
 
@@ -2113,6 +2122,68 @@ fn compile_composed(
 /// about the next one, and a single "yes, use committed workflows" setting would turn
 /// one decision into a standing grant over every repository the user ever opens.
 pub const WORKSPACE_CONSENT_PREFIX: &str = "workspace_dir.consent:";
+
+/// The `kv` key a rule a person added is stored under, before its id, and the one a built-in
+/// rule's switch is stored under, before the built-in rule's id (spec 006). One row a rule, so
+/// two Tervins never overwrite each other's, and the id is all of the key after the prefix, so
+/// removing a rule can only ever remove the row it was loaded from.
+pub const USER_RULE_PREFIX: &str = "rules.user:";
+pub const RULE_SWITCH_PREFIX: &str = "rules.switch:";
+
+/// The rules in force at launch: the built-in ones, switched as the person left them, and the
+/// deny rules they added. A row that is not one Settings could have written is said in
+/// `notices` and left out, with the rest still read.
+fn stored_rules(store: &Store, notices: &mut Vec<String>) -> Vec<rules_engine::PolicyRule> {
+    let mut rules = rules_engine::default_rules();
+    let mut read = |prefix: &str| {
+        store.kv_under(prefix).unwrap_or_else(|e| {
+            notices.push(format!("Could not read the rules saved in Settings: {e}."));
+            Vec::new()
+        })
+    };
+    let switches = read(RULE_SWITCH_PREFIX);
+    let added = read(USER_RULE_PREFIX);
+
+    for row in switches {
+        let set = row.as_ref().ok().and_then(|(key, value)| {
+            let id = key.strip_prefix(RULE_SWITCH_PREFIX)?;
+            let rule = rules
+                .iter_mut()
+                .find(|r| r.id == id && r.can_be_switched())?;
+            rule.enabled = match value.as_str() {
+                "on" => true,
+                "off" => false,
+                _ => return None,
+            };
+            Some(())
+        });
+        if set.is_none() {
+            notices.push(format!(
+                "A saved rule switch could not be read, so that rule is as Tervin ships it: {}.",
+                row.map_or_else(|key| key, |(key, _)| key)
+            ));
+        }
+    }
+    for row in added {
+        let rule = row.as_ref().ok().and_then(|(key, value)| {
+            let id = key.strip_prefix(USER_RULE_PREFIX)?;
+            let rule: rules_engine::PolicyRule = serde_json::from_str(value).ok()?;
+            (rule.id == id
+                && rule.enabled
+                && rule.source == rules_engine::RuleSource::User
+                && crate::commands::rule_refusal(&rule).is_none())
+            .then_some(rule)
+        });
+        match rule {
+            Some(rule) => rules.push(rule),
+            None => notices.push(format!(
+                "A saved rule could not be read, so it denies nothing: {}.",
+                row.map_or_else(|key| key, |(key, _)| key)
+            )),
+        }
+    }
+    rules
+}
 
 /// What the user has said about this project's `.tervin/`, if anything.
 ///
