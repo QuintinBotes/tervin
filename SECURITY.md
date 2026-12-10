@@ -185,10 +185,25 @@ your data directory. Raw payloads are stored unredacted so an audit is faithful 
 runtime said; redaction happens at export, and an export states that it redacted rather than
 implying the original was clean.
 
+**A pane's recent output is stored unencrypted on this Mac.** While *Reopen last session* is on
+in Settings, which is the default, Tervin saves each pane's newest output, up to 2,000 lines and 256
+KiB, to `workspace.sqlite3` in your data directory: **every 30 seconds for a pane that printed
+anything since the last save of that kind**, and whenever the tabs, the splits or a pane's directory
+change and when the window hides or closes. Whatever a command printed is in it, a token included.
+The one screen it leaves out is a pane's at a password prompt, as the passage on passwords below
+says. There is no key, in the Keychain or anywhere else: any process running as you, and any copy or
+backup of that file, can read it. A pane's copy is replaced by its next save, the
+copy it was restored from stays until the next launch, and a later save deletes both once the pane
+is gone. At launch Tervin tries to delete copies older than your history retention; while the
+setting is off every save tries to delete them all, and a copy already being written can outlast one
+try. Each of those deletes rows: the bytes can stay in the file and in its write-ahead log until
+SQLite reuses the space.
+
 **Secrets are named, never read.** Tervin identifies credential files to *refuse* them. Under
 ACP, `fs/read_text_file` and `fs/write_text_file` are confined to the session's project root,
-enforced after symlink resolution, and files matching credential shapes (`.env*`, `id_rsa`,
-`id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
+enforced after symlink resolution, a regular file that has a second name (a hard link) when Tervin
+looks is refused because that name may be outside it, and files matching credential shapes
+(`.env*`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
 refused even inside the root. If such a file is genuinely needed, the user attaches it explicitly.
 A session launched in a container is offered neither, and one it asks for anyway is refused
 before Tervin Rules with the reason: Tervin opens host paths, and a file in the mounted checkout
@@ -813,7 +828,9 @@ presses; it does pass through ordinary memory (the shell's, a pipe, the HTTP cli
 which is not scrubbed afterwards, and nothing here says it is. SSH passphrases stay refused for a different reason:
 `ssh-agent` with `--apple-use-keychain` already owns them, and a second copy would only be a
 second thing worth stealing. A signed release removes the first objection and nothing else, and
-this document will not describe a Keychain Tervin does not write to.
+this document will not describe a Keychain Tervin does not write to. Sealing the saved pane output
+with a key held there was designed (spec 055) and, by the owner's decision of 2026-12-10, is not
+built: that output is unencrypted, as [Data handling](#data-handling) says.
 
 **Never do this**, and nothing Tervin ships will ever tell you to:
 

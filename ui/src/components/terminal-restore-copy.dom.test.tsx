@@ -28,8 +28,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { beginPaneMove } from "../lib/panemove";
+import { leaf, serialise, splitPane } from "../lib/panes";
+import { SESSION_VERSION } from "../lib/session";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
-import { TerminalPane } from "./TerminalPane";
+import { checkpointSerialiser, TerminalPane } from "./TerminalPane";
 
 /** The pane whose session the daemon still has. */
 const LIVE = "pane_live";
@@ -67,6 +69,8 @@ let attaches: string[];
 let closed: string[];
 /** The directory each spawn was asked for, which is how a spawn is attributed to a pane. */
 let spawnedIn: Array<string | null>;
+/** The output channel of each spawn, by the directory it was asked for: the new shell's voice. */
+let shellOutput: Map<string, (bytes: Uint8Array) => void>;
 
 beforeAll(() => {
   // jsdom gaps, not product behaviour: both exist in the WebView Tervin ships.
@@ -112,6 +116,7 @@ beforeEach(() => {
   attaches = [];
   closed = [];
   spawnedIn = [];
+  shellOutput = new Map();
   // jsdom has no GPU and no 2D canvas; pinning the renderer keeps this about what the
   // pane wrote rather than about which addon threw first.
   window.localStorage.setItem("tervin.renderer.force", "dom");
@@ -126,8 +131,9 @@ beforeEach(() => {
   vi.spyOn(api, "scrollbackLoad").mockImplementation(async (key) =>
     key === `old_${LIVE}` ? SAVED_LIVE : key === `old_${GONE}` ? SAVED_GONE : null,
   );
-  vi.spyOn(api, "ptySpawn").mockImplementation(async (config) => {
+  vi.spyOn(api, "ptySpawn").mockImplementation(async (config, onOutput) => {
     spawnedIn.push(config.cwd ?? null);
+    shellOutput.set(config.cwd ?? "", onOutput);
     return {
       pane_id: NEW_SESSION,
       shell: "zsh",
@@ -311,5 +317,447 @@ describe("A window on its way out", () => {
     view.unmount();
 
     expect(closed).toEqual([]);
+  });
+});
+
+/**
+ * Spec 055: what a pane that got a new shell says, and how its old output reads.
+ *
+ * The clock is not faked: a faked `Date` stops jsdom's animation frames, and a pane that
+ * never lays itself out never starts. The time on the line is checked against the real clock
+ * instead, as the minute the test began or the minute it was read in, written out with the
+ * same 24-hour format History uses rather than imported from it. The sentences are written
+ * out for the reason given at the top.
+ */
+describe("A pane restored with a new shell after a restart", () => {
+  const SESSION = "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77";
+  /**
+   * Ids of this block's own. The last test above leaves `pane_gone` marked as moving, and a
+   * moving pane keeps its terminal, so mounting that id again would reuse it and start nothing.
+   */
+  const FRESH = "pane_fresh";
+  const HELD = "pane_held";
+  let began: Date;
+
+  const clock = (at: Date) =>
+    at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  /** Either sentence a pane started in this test could truthfully carry. */
+  const atEitherMinute = (sentence: (time: string) => string) =>
+    [clock(began), clock(new Date())].map(sentence);
+  const NEW_SHELL = (time: string) => `a new shell, started ${time} after Tervin restarted`;
+  const NEW_PROCESS = (time: string) =>
+    `started again at ${time} after Tervin restarted, as a new process`;
+  /** Whether the screen carries one of the sentences. */
+  const carries = (screen: string, sentence: (time: string) => string) =>
+    atEitherMinute(sentence).some((line) => screen.includes(line));
+
+  beforeEach(() => {
+    began = new Date();
+    vi.spyOn(api, "scrollbackLoad").mockImplementation(async (key) =>
+      key === `old_${FRESH}` ? SAVED_GONE : null,
+    );
+    useWorkspace.setState({
+      panes: {
+        [FRESH]: restoredPane(FRESH, { attachId: GONE_SESSION }),
+        [HELD]: restoredPane(HELD, { attachId: LIVE_SESSION }),
+      },
+    });
+  });
+
+  /** Mount one pane in its own element and hand back the element. */
+  async function mount(id: string) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(<TerminalPane paneId={id} active={false} onFocus={() => {}} />, { container: host });
+    await waitFor(() => expect(attaches.length + spawnedIn.length).toBeGreaterThan(0));
+    return host;
+  }
+
+  /** Every drawn run of cells whose text contains `word`, with the classes xterm gave it. */
+  function runsHolding(host: HTMLElement, word: string): HTMLElement[] {
+    return [...host.querySelectorAll<HTMLElement>(".xterm-rows span")].filter((span) =>
+      (span.textContent ?? "").includes(word),
+    );
+  }
+
+  it("says_it_is_a_new_shell_with_the_time_it_started_under_the_unchanged_line", async () => {
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    // Below the old line, which is kept word for word.
+    const at = Math.max(...atEitherMinute(NEW_SHELL).map((line) => screenOf(gone).indexOf(line)));
+    expect(screenOf(gone).indexOf(REPLAYED)).toBeLessThan(at);
+  });
+
+  it("says_it_is_a_new_shell_even_when_nothing_was_saved_for_it", async () => {
+    vi.spyOn(api, "scrollbackLoad").mockResolvedValue(null);
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    // Nothing is above it, so nothing above it is described.
+    expect(screenOf(gone)).not.toContain(REPLAYED);
+  });
+
+  it("says_a_program_was_started_again_rather_than_calling_it_a_shell", async () => {
+    useWorkspace.setState({
+      panes: { [FRESH]: restoredPane(FRESH, { program: "ssh", args: ["build-box"] }) },
+    });
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_PROCESS)).toBe(true));
+    expect(screenOf(gone)).not.toContain("a new shell");
+  });
+
+  it("draws_no_new_shell_line_on_a_pane_a_supervisor_handed_back", async () => {
+    const held = await mount(HELD);
+    const fresh = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(fresh), NEW_SHELL)).toBe(true));
+    await waitFor(() => expect(screenOf(held)).toContain(REATTACHED));
+    expect(screenOf(held)).not.toContain("a new shell");
+  });
+
+  it("draws_restored_output_faint_even_where_it_reset_its_own_colours", async () => {
+    // Red, then a full reset, then bold and its own end: each would end a dim that was
+    // only written once in front of the output.
+    vi.spyOn(api, "scrollbackLoad").mockResolvedValue(
+      "\x1b[31mREDWORD\x1b[0m PLAINWORD \x1b[1mBOLDWORD\x1b[22m AFTERWORD\r\n",
+    );
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    for (const word of ["REDWORD", "PLAINWORD", "BOLDWORD", "AFTERWORD"]) {
+      const runs = runsHolding(gone, word);
+      expect(runs.length, word).toBeGreaterThan(0);
+      for (const run of runs) expect(run.classList.contains("xterm-dim"), word).toBe(true);
+    }
+    // The colour is kept under the dim: the red word is still drawn in palette colour 1.
+    expect(runsHolding(gone, "REDWORD").some((run) => run.classList.contains("xterm-fg-1"))).toBe(true);
+
+    // And the new shell's own output is not faint.
+    await waitFor(() => expect(shellOutput.has(`/fixture/${FRESH}`)).toBe(true));
+    act(() => shellOutput.get(`/fixture/${FRESH}`)!(new TextEncoder().encode("FRESHPROMPT $ ")));
+    await waitFor(() => expect(screenOf(gone)).toContain("FRESHPROMPT"));
+    for (const run of runsHolding(gone, "FRESHPROMPT")) {
+      expect(run.classList.contains("xterm-dim")).toBe(false);
+    }
+  });
+
+  it("names_the_claude_code_session_seen_in_the_pane_and_the_command_that_continues_it", async () => {
+    useWorkspace.setState({
+      panes: {
+        [FRESH]: restoredPane(FRESH, {
+          restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+        }),
+      },
+    });
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    expect(screenOf(gone)).toContain(
+      "a Claude Code session was seen in this pane before Tervin restarted; it was not continued",
+    );
+    expect(screenOf(gone)).toContain(`claude --resume ${SESSION} continues it`);
+    // Named, never typed: nothing reaches the new shell's input.
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
+  it("names_another_agents_session_without_a_command_nobody_has_observed", async () => {
+    useWorkspace.setState({
+      panes: {
+        [FRESH]: restoredPane(FRESH, { restoredAgent: { runtimeId: "codex", sessionId: SESSION } }),
+      },
+    });
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    expect(screenOf(gone)).toContain(
+      `a codex session (${SESSION}) was seen in this pane before Tervin restarted; it was not continued`,
+    );
+    expect(screenOf(gone)).not.toContain("--resume");
+  });
+
+  it("says_nothing_about_an_agent_in_a_pane_a_supervisor_handed_back", async () => {
+    // The agent may still be running there, so "was not continued" would be invented.
+    useWorkspace.setState({
+      panes: {
+        [HELD]: restoredPane(HELD, {
+          attachId: LIVE_SESSION,
+          restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+        }),
+      },
+    });
+    const live = await mount(HELD);
+    await waitFor(() => expect(screenOf(live)).toContain(REATTACHED));
+    expect(screenOf(live)).not.toContain("was not continued");
+  });
+
+  it("does_not_run_again_the_program_a_pane_an_agent_was_seen_in_was_opened_with", async () => {
+    // Spec 055, T040 (IPC review round 3, I9): a profile that runs `claude --resume <id>` with
+    // a prompt, run again on a restore, starts a turn before anyone types. The snapshot goes
+    // through `restoreSession` with the fields the window's pane factory copies, then the pane
+    // mounts, asks the supervisor, is refused, and starts what it starts.
+    const saved = JSON.stringify({
+      version: SESSION_VERSION,
+      savedAt: "2026-11-17T00:00:00.000Z",
+      tabs: [{ title: "agent", tree: serialise(leaf("saved-agent")), activePaneId: "saved-agent" }],
+      panes: [
+        {
+          id: "saved-agent",
+          title: "claude",
+          cwd: "/fixture/agent",
+          program: "claude",
+          args: ["--resume", SESSION, "carry on"],
+          backendId: GONE_SESSION,
+          agentSession: { runtimeId: "claude-code", sessionId: SESSION },
+        },
+      ],
+      activeTabIndex: 0,
+    });
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(saved);
+    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null });
+    const restored = await useWorkspace.getState().restoreSession((p) => ({
+      ...restoredPane(`restored_${p.id}`, { cwd: p.cwd, title: p.title }),
+      program: p.program,
+      args: p.args,
+    }));
+    expect(restored).toBe(true);
+    const id = Object.keys(useWorkspace.getState().panes)[0]!;
+
+    const host = await mount(id);
+    // Live handback is still asked for first.
+    await waitFor(() => expect(attaches).toContain(GONE_SESSION));
+    await waitFor(() => expect(api.ptySpawn).toHaveBeenCalled());
+    const [config] = vi.mocked(api.ptySpawn).mock.calls[0]!;
+    expect(config.program ?? null).toBeNull();
+    expect(config.args ?? []).toEqual([]);
+    // And it says what it is: a shell, not the program started again.
+    await waitFor(() => expect(carries(screenOf(host), NEW_SHELL)).toBe(true));
+    expect(screenOf(host)).toContain(`claude --resume ${SESSION} continues it`);
+  });
+});
+
+/**
+ * #334: a Claude Code session seen in a pane is offered back after a restart, never resumed
+ * on its own. A resume starts a process and can spend tokens, so the offer types the CLI's
+ * own resume command at the new shell's prompt only when pressed, with no Return.
+ */
+describe("A Claude Code session offered back after a restart", () => {
+  const SESSION = "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77";
+  const RESUME = `claude --resume ${SESSION}`;
+  const OFFERED = "pane_offered";
+  const KEPT = "pane_kept";
+  const resumeOffer = () =>
+    useWorkspace.getState().toasts.find((toast) => toast.text.includes(RESUME));
+  const typed = () =>
+    vi.mocked(api.ptyWrite).mock.calls.map(([, bytes]) => new TextDecoder().decode(bytes as Uint8Array));
+
+  beforeEach(() => {
+    vi.spyOn(api, "scrollbackLoad").mockResolvedValue(null);
+    useWorkspace.setState({ toasts: [] });
+  });
+
+  async function mount(id: string) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(<TerminalPane paneId={id} active={false} onFocus={() => {}} />, { container: host });
+    await waitFor(() => expect(attaches.length + spawnedIn.length).toBeGreaterThan(0));
+    return host;
+  }
+
+  it("offers_the_resume_command_at_the_new_shells_prompt_and_types_it_only_when_pressed", async () => {
+    useWorkspace.setState({
+      panes: {
+        [OFFERED]: restoredPane(OFFERED, {
+          title: "api",
+          attachId: GONE_SESSION,
+          restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+        }),
+      },
+    });
+    await mount(OFFERED);
+    await waitFor(() => expect(shellOutput.has(`/fixture/${OFFERED}`)).toBe(true));
+    act(() => shellOutput.get(`/fixture/${OFFERED}`)!(new TextEncoder().encode("$ \x1b]133;B\x07")));
+
+    await waitFor(() => expect(resumeOffer()).toBeDefined());
+    expect(resumeOffer()!.text).toContain("api");
+    // Drawn as it will be typed, last in the sentence, as a stored command is (#416).
+    expect(resumeOffer()!.parts).toContainEqual({ untrusted: RESUME, ltr: true });
+    expect(resumeOffer()!.text).toMatch(new RegExp(`The command: ${RESUME}$`));
+    // Offered, and nothing typed until the press.
+    expect(typed()).toEqual([]);
+
+    resumeOffer()!.action!.onSelect();
+    expect(typed()).toEqual([RESUME]);
+
+    // Spent with the offer, so a later stored command is not called a Claude Code session (#409).
+    expect(useWorkspace.getState().panes[OFFERED]!.restoredAgent).toBeUndefined();
+    act(() => useWorkspace.getState().setPendingCommand(OFFERED, "make serve"));
+    act(() => shellOutput.get(`/fixture/${OFFERED}`)!(new TextEncoder().encode("$ \x1b]133;B\x07")));
+    await waitFor(() =>
+      expect(useWorkspace.getState().toasts.some((x) => x.text.includes("make serve"))).toBe(true),
+    );
+    const later = useWorkspace.getState().toasts.find((x) => x.text.includes("make serve"))!;
+    expect(later.text).not.toContain("Claude Code");
+  });
+
+  it("offers_nothing_for_a_pane_a_supervisor_handed_back", async () => {
+    // The agent may still be running there; typing its resume into it would be input to it.
+    useWorkspace.setState({
+      panes: {
+        [KEPT]: restoredPane(KEPT, {
+          attachId: LIVE_SESSION,
+          restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+        }),
+      },
+    });
+    const live = await mount(KEPT);
+    await waitFor(() => expect(screenOf(live)).toContain(REATTACHED));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(useWorkspace.getState().panes[KEPT]?.pendingCommand).toBeUndefined();
+    expect(resumeOffer()).toBeUndefined();
+  });
+
+  it("offers_no_command_for_an_agent_whose_resume_nobody_has_observed", async () => {
+    useWorkspace.setState({
+      panes: {
+        [OFFERED]: restoredPane(OFFERED, {
+          attachId: GONE_SESSION,
+          restoredAgent: { runtimeId: "codex", sessionId: SESSION },
+        }),
+      },
+    });
+    await mount(OFFERED);
+    await waitFor(() => expect(shellOutput.has(`/fixture/${OFFERED}`)).toBe(true));
+    expect(useWorkspace.getState().panes[OFFERED]?.pendingCommand).toBeUndefined();
+  });
+});
+
+/**
+ * #409: an ssh pane an agent was seen in comes back as a shell on this machine (T040), so it
+ * stops saying it is remote once that shell has started, and not before.
+ */
+describe("A remote pane that came back as a local shell", () => {
+  const SESSION = "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77";
+  const REMOTE = "pane_remote";
+  const pane = () => useWorkspace.getState().panes[REMOTE]!;
+
+  async function restoreRemote(over: Partial<Pane>) {
+    useWorkspace.setState({
+      toasts: [],
+      panes: { [REMOTE]: restoredPane(REMOTE, { remote: true, ...over }) },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(<TerminalPane paneId={REMOTE} active={false} onFocus={() => {}} />, { container: host });
+    await waitFor(() => expect(pane().backendId).toBeDefined());
+    return host;
+  }
+
+  it("is_not_remote_once_the_local_shell_started", async () => {
+    await restoreRemote({ restoredAgent: { runtimeId: "codex", sessionId: SESSION } });
+    expect(pane().remote).toBeUndefined();
+  });
+
+  it("is_still_remote_when_its_ssh_command_was_started_again", async () => {
+    await restoreRemote({ program: "ssh", args: ["build-box"] });
+    expect(pane().remote).toBe(true);
+  });
+
+  it("is_still_remote_when_a_supervisor_handed_the_session_back", async () => {
+    await restoreRemote({
+      attachId: LIVE_SESSION,
+      restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+    });
+    expect(pane().remote).toBe(true);
+    // Spent either way: nothing later in this pane is about that session.
+    await waitFor(() => expect(pane().restoredAgent).toBeUndefined());
+  });
+
+  it("names_the_session_and_offers_no_command_because_the_session_is_on_the_other_machine", async () => {
+    const host = await restoreRemote({
+      restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+    });
+    await waitFor(() => expect(screenOf(host)).toContain(SESSION));
+    expect(screenOf(host)).not.toContain("--resume");
+    expect(pane().pendingCommand).toBeUndefined();
+  });
+});
+
+/**
+ * Spec 055, US2: output is saved while it flows, not only when the layout changes.
+ *
+ * The real pane and the real store's `saveSession`; `scrollback_save` is the boundary.
+ * What is not held here is the timer in `App.tsx` that calls this every 30 seconds.
+ */
+describe("The checkpoint", () => {
+  /** Ids of this block's own, for the reason the block above gives. */
+  const QUIET = "pane_quiet";
+  const BUSY = "pane_busy";
+  let saved: Array<{ key: string; body: string }>;
+
+  beforeEach(() => {
+    saved = [];
+    vi.spyOn(api, "scrollbackLoad").mockResolvedValue(null);
+    vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    vi.spyOn(api, "scrollbackRetain").mockResolvedValue(0);
+    vi.spyOn(api, "scrollbackSave").mockImplementation(async (key, _pane, _program, _cwd, body) => {
+      saved.push({ key, body });
+    });
+    useWorkspace.setState({
+      bootstrapped: true,
+      tabs: [
+        {
+          id: "t1",
+          title: "work",
+          titlePinned: false,
+          root: splitPane(leaf(QUIET), QUIET, "row", BUSY),
+          activePaneId: BUSY,
+          zoomedPaneId: null,
+        },
+      ],
+      activeTabId: "t1",
+      panes: { [QUIET]: restoredPane(QUIET), [BUSY]: restoredPane(BUSY) },
+    });
+    // Whatever an earlier test left marked is not this test's output.
+    checkpointSerialiser();
+  });
+
+  async function twoShells() {
+    const a = document.createElement("div");
+    const b = document.createElement("div");
+    document.body.append(a, b);
+    render(<TerminalPane paneId={QUIET} active={false} onFocus={() => {}} />, { container: a });
+    render(<TerminalPane paneId={BUSY} active={false} onFocus={() => {}} />, { container: b });
+    await waitFor(() => expect(shellOutput.size).toBe(2));
+    checkpointSerialiser();
+    return { gone: b };
+  }
+
+  it("saves_output_written_since_the_last_checkpoint_without_a_layout_change", async () => {
+    const { gone } = await twoShells();
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("BUILD STEP 41\r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("BUILD STEP 41"));
+
+    const serialise = checkpointSerialiser();
+    expect(serialise).not.toBeNull();
+    await useWorkspace.getState().saveSession(serialise!);
+
+    expect(saved.map((row) => row.key)).toEqual([BUSY]);
+    expect(saved[0]!.body).toContain("BUILD STEP 41");
+  });
+
+  it("does_not_rewrite_a_pane_that_wrote_nothing_since_the_last_checkpoint", async () => {
+    const { gone } = await twoShells();
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("once\r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("once"));
+    await useWorkspace.getState().saveSession(checkpointSerialiser()!);
+    saved = [];
+
+    // Nothing printed since: there is nothing to save, and no call that would save it.
+    expect(checkpointSerialiser()).toBeNull();
+  });
+
+  it("saves_nothing_for_a_pane_at_a_password_prompt", async () => {
+    const { gone } = await twoShells();
+    useWorkspace.setState((s) => ({ panes: { ...s.panes, [BUSY]: { ...s.panes[BUSY]!, secureInput: true } } }));
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("Password: \r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("Password:"));
+
+    await useWorkspace.getState().saveSession(checkpointSerialiser()!);
+    expect(saved).toEqual([]);
   });
 });

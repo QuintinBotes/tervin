@@ -165,7 +165,7 @@ so.
 
 | Action | While it runs | On failure | Verdict |
 |---|---|---|---|
-| `saveSession` | nothing — it is a debounced background write, never user-initiated | swallowed, with the reason at the call site: a failed save costs the next restore, not this session | present |
+| `saveSession` | nothing — it is a background write, debounced on a layout change and every 30 seconds while a pane prints, never user-initiated | swallowed, with the reason at the call site: a failed save costs the next restore, not this session | present |
 | `restoreSession` | the panes appear as they are built | returns `false`; the workspace opens empty, which is what a fresh start looks like | present |
 | `loadAppearance` | nothing — startup | a refused theme is named on the rail; a stored disclosure level that is not one of the three is named there too, with the value quoted back and the level actually in force said out loud; an unreadable system appearance is stored as `"unreadable"` and Settings says so rather than offering a switch that cannot move | present |
 | `setDisclosure` | nothing — the level is in force in the store before the write is attempted, and the picker and the status rail both redraw from it | swallowed, with the reason at the call site: the level on screen is the level in force, and a refused write costs the memory of it after a restart rather than the choice itself | present |
@@ -430,7 +430,8 @@ names are these:
 > `.proxy_command` and `.request_tty` · `ShellAliases.global_aliases` ·
 > `Branch.last_commit_date` and `.last_commit_sha` · `FileDiff.old_path` and
 > `.raw_header` · `ContextBundle.origin` · `Expansion.original` · `ThreadWorktree.repo` ·
-> `resume_id`, on its three interfaces · `TestSummary.runner` ·
+> `resume_id`, on its three interfaces (since spec 055 one of them, `ObservedThread.resume_id`,
+> is read: a session snapshot names it on the pane it was seen in) · `TestSummary.runner` ·
 > `IntegrationStatus.script_written` · `WorkflowView.source_url` ·
 > `TriggerHit.trigger_id`, `.trigger_index` and `.trigger_name`
 

@@ -162,6 +162,7 @@ def scenario_fs():
     allowed = call("fs/read_text_file",
                    {"sessionId": SESSION, "path": os.environ["ALLOWED_FILE"]})
     say("ALLOWED=%s" % (allowed or {}).get("result", {}).get("content"))
+    say("ALLOWED_ERROR=%s" % (allowed or {}).get("error"))
 
     outside = call("fs/read_text_file", {"sessionId": SESSION, "path": "/etc/hosts"})
     say("OUTSIDE=%s" % ("error" if "error" in (outside or {}) else "read"))
@@ -1211,6 +1212,44 @@ async fn an_approved_write_to_a_file_hard_linked_outside_the_project_changes_not
         "an approved write changed a file outside the project: {said}"
     );
     assert!(said.contains("WROTE=error"), "{said}");
+}
+
+#[tokio::test]
+async fn a_read_of_a_file_hard_linked_outside_the_project_returns_nothing_of_it() {
+    // #405: the read side of #376. `notes.md` is a second name of a file outside the
+    // project, so confinement saw only the name inside and returned the outside contents.
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let outside = tempfile::tempdir().unwrap();
+    let elsewhere = outside.path().join("secret.md");
+    std::fs::write(&elsewhere, "outside secret").unwrap();
+    let shared = root.join("notes.md");
+    std::fs::hard_link(&elsewhere, &shared).unwrap();
+    std::fs::write(root.join(".env"), "TOKEN=x").unwrap();
+    let env = vec![
+        ("ALLOWED_FILE".to_string(), shared.display().to_string()),
+        (
+            "SECRET_FILE".to_string(),
+            root.join(".env").display().to_string(),
+        ),
+        (
+            "WRITE_FILE".to_string(),
+            root.join("out.txt").display().to_string(),
+        ),
+    ];
+    let Some((events, session)) = run_scenario(&fixture, "fs", env, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    assert!(
+        !said.contains("outside secret"),
+        "a read returned a file outside the project: {said}"
+    );
+    assert!(
+        said.contains("-32000") && said.contains("has another name (a hard link)"),
+        "the read was not refused: {said}"
+    );
 }
 
 #[tokio::test]

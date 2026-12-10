@@ -1,0 +1,116 @@
+This review is a safeguard the owner of this repository wrote for their own project. CLAUDE.md
+requires a written plan and a review before the IPC command surface in tervin-app changes, so
+that a new route between the window and the host, and what it may start, is checked before any
+code exists. The feature under review is the owner's own: spec 055, restore after a restart. You
+are reviewing, read-only, a design in the repository in the current directory. Change no file.
+This is a design and correctness review before code is written.
+
+This is round 2 of at most three. Round 1 ran on 2026-11-19 with
+docs/superpowers/plans/2026-11-17-055-review-brief-ipc.txt and said NO-GO; its record is
+specs/055-restore-after-restart/reviews/ipc-round1.md. The owner's decision D2 (agent Threads
+resume automatically after a restart) is not under review, as round 1 also said. The owner's rule
+for converging is to take a feature out rather than add mechanism, so most answers narrow which
+Threads qualify instead of adding machinery. Judge each answer against what the documents now
+claim and do.
+
+Read the head of branch spec-055-restore-after-restart; every line cited here is its line. Read
+CLAUDE.md first (the honesty rule; the consent rule for anything sent to a pane or an agent; "A
+pane may say its session is live only if a supervisor handed that pane back"). Then:
+- specs/055-restore-after-restart/plan.md lines 31-42 (round 1 findings I1-I8 and their
+  answers), 55-69 (what 055 no longer does), 204-259 (section 7, the resume) and 261-263
+  (section 8, scrollback_load's answer).
+- specs/055-restore-after-restart/spec.md lines 15-17 (D2 and how 055 builds it), 92-118 (US4 and
+  US5), 160-163 (FR-008 to FR-011), 167-173 (Key Entities), 180 (SC-004) and 182-201 (Not
+  claimed).
+- crates/tervin-app/src/commands.rs lines 4774-4789 (thread_forget, threads_forget_all),
+  4957-4994 (ThreadStartRequest, ThreadStartResponse), 4998-5011 (thread_start), 5024-5089
+  (resolve_launch), 5092-5127 (launch_thread, the composer's and the handoff's path), 5140-5206
+  (start_thread_agent), 5214-5250 (thread_launch_config, which sets no container), 5258-5444
+  (register_launched_thread, including the event drain at 5334-5428), 5484-5494
+  (thread_set_permission_mode), 6247-6272 (thread_stop, which takes state.verdicts at 6252) and
+  8141-8153 (scrollback_load).
+- crates/tervin-app/src/state.rs lines 970 (verdicts) and 1475-1481 (profile lookup by id);
+  crates/tervin-app/src/work.rs lines 4703 (the only place a container is set) and 5181 (the
+  Board's own call to register_launched_thread).
+- crates/tervin-core/src/thread.rs lines 146-174 (Thread); crates/tervin-core/src/events.rs lines
+  250-260 (thread.started carries resume_id) and 650-668 (announces_state);
+  crates/block-engine/src/store.rs lines 1703-1716 (upsert_thread writes the JSON and the
+  resume_id column together) and 1813 (set_thread_state).
+- crates/agent-runtime/src/claude/mod.rs lines 455-466 (--resume), 508 (start), 565 (the
+  PreToolUse gate on every start), 733-747 (initialize, then a user message only for
+  Some(prompt)) and 852-853 (resume); crates/agent-runtime/src/claude/normalize.rs lines 445-468
+  (thread.started with the session id) and 1735-1748 (a finished turn is ThreadCompleted).
+- ui/src/App.tsx lines 582 (loadRecentThreads at startup) and 680 (the thread://launched
+  listener); ui/src/lib/store.ts lines 5586-5650 (loadRecentThreads); ui/src/lib/api.ts lines
+  3090-3091; ui/src/components/TerminalPane.tsx lines 3973-3990; tests/e2e/persistence.e2e.ts
+  lines 167 and 441; ui/src/lib/ipc.registered.test.ts line 121.
+
+THE REVISED DESIGN, IN SHORT (plan.md section 7 and section 8 are the authority):
+1. Which Threads qualify. Only a Claude Code Thread launched through launch_thread (composer or
+   handoff; never a container, never a Board Task), whose last recorded state is idle or
+   completed, with a recorded session id, under its exact recorded profile unchanged, in its
+   recorded directory unchanged. Codex, ACP, local-model and Muse Threads, Task Threads, Threads
+   from builds before this one, and mid-turn Threads come back as rows, as today.
+2. What a launch records. Thread gains launch: Option<LaunchRecord { profile_id, profile_digest,
+   model, effort, cwd_canonical }>, a JSON field with a serde default (the threads table's columns
+   do not change), written only for the launches in point 1. Registration writes the resolved
+   permission mode into the existing permission_mode; thread_set_permission_mode writes a mode the
+   adapter confirmed; the drain writes a short-token resume_id from thread.started through
+   upsert_thread; the drain clears launch when the event stream ends; thread_stop clears it before
+   it answers.
+3. One new command, threads_resume_after_restart() -> Vec<ResumeOutcome { thread_id, resumed,
+   refused }>, which replaces round 1's thread_resume(thread_id) and SessionSnapshot.threads. It
+   reads every row with a launch record (not the 60-row page), and per row, in plan.md 232-243's
+   order: skip if live; clear and say nothing if mid-turn; refuse (and clear) with a sentence for
+   no session id, a profile gone, on another runtime, or with a different digest, a resolve_launch
+   refusal, a directory gone or now resolving elsewhere, or a worktree Git no longer lists on its
+   branch; else thread_launch_config with the stored ThreadId and cwd and prompt None, then
+   runtime.resume, then register_launched_thread given the stored row, which updates it and
+   registers Idle.
+4. It holds state.verdicts for its whole run; thread_forget and threads_forget_all take it too.
+5. The window calls it once after loadRecentThreads, only while restore is on, and draws a first
+   timeline line for a resumed Thread (plan.md 253) and the sentence for a refused one. The
+   timeline from before the restart is not merged into the live view.
+6. No boot time and no booted_at.
+7. scrollback_load answers { body, saved_at, unreadable }, with the program filter kept and
+   saved_at returned even when the row could not be opened.
+
+ROUND 1 FINDINGS. For each, answer CLOSED or OPEN against the revised design. OPEN needs a
+concrete input: a stored Thread row, a runtime, a profile edit, a directory state, a sequence of
+launches, stops, saves, quits and relaunches, and what follows from it in the revised design as
+written.
+- I1 (P1): a container Task's Thread resumed on the host. Narrowed; plan.md line 35.
+- I2 (P1): ACP session/load lets an agent read files before the person types. Narrowed; line 36.
+- I3 (P2): the launch path leaves nothing true for a resume to read. Changed; line 37.
+- I4 (P2): a default profile substitutes another identity. Changed and narrowed; line 38.
+- I5 (P2): a listed worktree can still lead to the wrong directory. Changed and narrowed; line 39.
+- I6 (P2): stop, resume and a verdict disagree about who owns a session. Changed and narrowed;
+  line 40.
+- I7 (P2): the Deck's state cannot establish eligibility, idle readiness or history. Changed and
+  narrowed; line 41.
+- I8 (P2): kern.boottime can announce a reboot that did not happen. Narrowed; line 42.
+
+QUESTIONS:
+1. With prompt None, does anything in the Claude Code adapter send a user message, or anything
+   but initialize, before the person types? Is plan.md 259's account of SessionStart hooks and of
+   a deferred tool (none, because a mid-turn Thread is not resumed) correct?
+2. Can a Thread qualify (point 1) while its Claude Code process had in fact ended, or fail to
+   qualify while it was open, given that ThreadCompleted is persisted after every turn and that
+   the drain clears launch only on a stream end it observes?
+3. Is the profile digest (plan.md 208-222) enough to refuse a resume under settings the Thread
+   did not start with, given that resolve_launch then runs again and the model, effort and mode
+   come from the row?
+4. Is the canonical-directory check, with the worktree listing, enough for a composer Thread in
+   a shared tree and in its own worktree?
+5. Is holding state.verdicts across the adapter's resume a correct way to order the resume with
+   thread_stop, thread_forget and threads_forget_all, and does it hold anything else up that
+   matters at startup?
+6. Does registering a resumed Thread as Idle, with the first line in plan.md 253, claim more than
+   is known? Is any sentence in plan.md 232-243 or 253 stronger than the check behind it?
+7. Is anything in the window (the launch listener at App.tsx:680, storedOnly, the Deck's grouping)
+   left in a state that says something untrue about a resumed or a refused Thread?
+
+A P1 or a P2 must name a concrete input and what follows from it in the design as written. Only
+an OPEN round 1 finding, or a new P1 or P2, with a concrete input blocks GO. Anything without one
+is a P3, which is recorded and does not block. End with GO or NO-GO for starting code on this
+design and, for NO-GO, the smallest change that would make it GO.

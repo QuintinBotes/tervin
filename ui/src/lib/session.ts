@@ -69,8 +69,9 @@ export function restoreClaim(owner: PaneOwner | null): string {
   const shape =
     "Tabs, splits, each pane's directory and its recent output come back on launch.";
   const storage =
-    "Recent output is held in the same local database as Blocks, ages out on the same " +
-    "retention window, and is deleted as soon as this is switched off.";
+    "Recent output is saved unencrypted, every 30 seconds while a pane prints, in the same " +
+    "local database as Blocks, ages out on the same retention window, and is deleted as " +
+    "soon as this is switched off.";
   const processes =
     owner === "daemon"
       ? "A pane whose session the daemon still holds comes back running, under a line " +
@@ -161,6 +162,41 @@ export interface SavedPane {
    * cannot happen.
    */
   backendId?: string;
+  /**
+   * The agent session that was seen in this pane, when one was (spec 055, US6).
+   *
+   * Not the agent: the pane comes back as what it was opened as, and its new shell is not
+   * bound to the old Thread. This is only what the restored pane can say about what ran
+   * there before, and the id that continues it. Both strings arrived in an OSC payload
+   * from a program in the pane and are written into a terminal again on restore, so each
+   * is kept only while it is a short token (see `agentToken`), here and in `parseSnapshot`.
+   *
+   * Optional and written only when set, under the reading `backendId` was added under, so
+   * `SESSION_VERSION` does not move.
+   */
+  agentSession?: AgentSession;
+}
+
+/** An agent session seen in a pane: which agent, and the id its own resume command takes. */
+export interface AgentSession {
+  runtimeId: string;
+  sessionId: string;
+}
+
+/**
+ * A runtime id or a session id that is safe to keep and to write into a terminal again.
+ *
+ * A Claude Code or Codex session id is a UUID, and every runtime id Tervin names is a
+ * lowercase slug, so this refuses nothing real. It refuses an escape sequence, a space, a
+ * shell metacharacter and anything long, which is what an OSC payload can carry. A leading
+ * hyphen too: `claude --resume --some-flag` would hand the CLI a flag the payload chose.
+ */
+function agentToken(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9._][A-Za-z0-9._-]{0,127}$/.test(value);
+}
+
+function agentSessionOf(runtimeId: unknown, sessionId: unknown): AgentSession | null {
+  return agentToken(runtimeId) && agentToken(sessionId) ? { runtimeId, sessionId } : null;
 }
 
 export interface SavedTab {
@@ -223,6 +259,8 @@ export interface SnapshotSource {
       tmuxCc?: { connectionId: string };
     }
   >;
+  /** The Threads a pane's `threadId` can name, for the session id an agent reported. */
+  threads?: Record<string, { runtimeId: string; resumeId?: string | null }>;
 }
 
 /**
@@ -239,14 +277,16 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
     if (!tab.root) continue;
     const ids = listPanes(tab.root).filter((id) => {
       const pane = state.panes[id];
-      // A pane hosting an agent Tervin launched is not restorable: the session is
-      // gone, and reopening it as a bare shell would be a different thing wearing its
-      // title. Those Threads are on disk and reachable from History instead. A tmux
-      // control-mode pane is excluded for the same shape of reason — its connection
-      // dies with this process while the session lives on under tmux, so the honest
-      // restore is the Connections row it can be attached from, not a local shell
-      // wearing its title.
-      return pane && !pane.threadId && !pane.tmuxCc;
+      // A tmux control-mode pane is left out: its connection dies with this process
+      // while the session lives on under tmux, so the honest restore is the Connections
+      // row it can be attached from, not a local shell wearing its title.
+      //
+      // A pane an agent was seen in is kept (spec 055, G2). `threadId` is written only
+      // when an agent somebody started themselves is observed in the pane, and is never
+      // cleared, so leaving such panes out lost every pane `claude` had ever run in. The
+      // pane was a shell or a program and comes back as one; `agentSession` below is what
+      // it can say about the session.
+      return pane && !pane.tmuxCc;
     });
     if (ids.length === 0) continue;
 
@@ -288,12 +328,21 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       const saved: SavedPane = { id, title: pane.title, cwd: pane.cwd };
       // Written only when set, so a snapshot of plain shells stays small and readable.
       if (pane.name) saved.name = pane.name;
-      if (pane.program) saved.program = pane.program;
-      if (pane.args?.length) saved.args = pane.args;
+      // A session never records the program of a pane an agent was seen in (T040, IPC round 3
+      // I9): it can be `claude --resume <id> "<prompt>"`, and a restore would run it with no
+      // press. Asked of `threadId` and not of `agentSession` below, which is absent when the
+      // Thread was forgotten or its id refused, and the program is the same one. A source with
+      // no Threads is a layout, which opens on a press.
+      const agentSeen = Boolean(pane.threadId && state.threads);
+      if (pane.program && !agentSeen) saved.program = pane.program;
+      if (pane.args?.length && !agentSeen) saved.args = pane.args;
       if (pane.env?.length) saved.env = pane.env;
       if (pane.profileId) saved.profileId = pane.profileId;
       if (pane.remote) saved.remote = true;
       if (pane.backendId) saved.backendId = pane.backendId;
+      const thread = pane.threadId ? state.threads?.[pane.threadId] : undefined;
+      const agent = thread ? agentSessionOf(thread.runtimeId, thread.resumeId) : null;
+      if (agent) saved.agentSession = agent;
       return [saved];
     }),
     // Clamped: the index is into the *kept* tabs, and a tab may have been dropped.
@@ -363,6 +412,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         // which asks a supervisor about it — so a value that is not text has no
         // meaning here and dropping it costs a replay rather than a session.
         ...(typeof p.backendId === "string" && p.backendId ? { backendId: p.backendId } : {}),
+        ...agentSessionFrom(p.agentSession),
       });
     }
   }
@@ -401,6 +451,14 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         ? Math.min(obj.activeTabIndex, tabs.length - 1)
         : 0,
   };
+}
+
+/** `agentSession` as read from disk: kept whole or not at all. */
+function agentSessionFrom(raw: unknown): { agentSession?: AgentSession } {
+  if (!raw || typeof raw !== "object") return {};
+  const r = raw as Record<string, unknown>;
+  const agent = agentSessionOf(r.runtimeId, r.sessionId);
+  return agent ? { agentSession: agent } : {};
 }
 
 /** A pane to create while restoring, carrying the saved id it stands in for. */
@@ -453,7 +511,12 @@ export function planRestore(
       // in this tab or another, collapses as a missing pane's does. A pane drawn in two tabs
       // is one terminal mounted twice (spec 051 review round 1, finding 26).
       if (created.has(savedId)) return null;
-      const pane: RestoredPane = { ...saved, newId: freshId(saved), restoreKey: savedId };
+      // The read side of the rule in `buildSnapshot`, for a file that names a program anyway:
+      // a pane an agent was seen in comes back as a plain shell (spec 055, T040). Live handback
+      // is untouched, since `backendId` is kept.
+      const { program: _program, args: _args, ...plain } = saved;
+      const base = saved.agentSession ? plain : saved;
+      const pane: RestoredPane = { ...base, newId: freshId(base), restoreKey: savedId };
       created.set(savedId, pane);
       idsInTab.push(pane.newId);
       return pane.newId;
