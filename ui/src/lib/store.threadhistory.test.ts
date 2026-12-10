@@ -285,6 +285,28 @@ describe("a live event the history read already installed (#394)", () => {
   });
 });
 
+describe("opening a read-back row that holds only live events (#395)", () => {
+  it("reads_its_history_once_and_keeps_the_live_events_after_it", async () => {
+    const ev = (id: string) => ({ id, thread_id: "t1", payload: { type: "agent.message" }, links: [] }) as unknown as api.TervinEvent;
+    const read = vi.spyOn(api, "threadEvents").mockResolvedValue([ev("e1"), ev("e2")]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      activeThreadId: null,
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: [ev("e2"), ev("e3")],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    await useWorkspace.getState().openStoredThread("t1");
+    const t1 = useWorkspace.getState().threads.t1!;
+    expect(t1.events.map((e) => e.id)).toEqual(["e1", "e2", "e3"]);
+    expect(t1.state).toBe("executing");
+    expect(useWorkspace.getState().activeThreadId).toBe("t1");
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the registry's answers, in the order they were asked", () => {
   const info = { thread_id: "t1", running: true, accepts_input: true } as unknown as api.ThreadInfo;
   const row = () => ({ id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle" as const,

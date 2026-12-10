@@ -4180,8 +4180,9 @@ interface WorkspaceActions {
   openStoredThread: (threadId: string) => Promise<void>;
   /**
    * Read a stored row's events into it without making it the active Thread (spec 010 T046):
-   * what the Graph surface's track draws a relaunched window's Threads from. A row that already
-   * has events is left alone, and it stays a record (`storedOnly`).
+   * what the Graph surface's track draws a relaunched window's Threads from. A row whose
+   * history is already read ({@link historyRead}) is left alone, live events heard before the
+   * read are kept after it, and it stays a record (`storedOnly`).
    */
   loadThreadEvents: (threadId: string) => Promise<void>;
   /**
@@ -4968,6 +4969,15 @@ function withEvent(events: api.TervinEvent[], event: api.TervinEvent): api.Tervi
  * in memory.
  */
 export const STORED_THREAD_EVENTS = 5000;
+
+/**
+ * Whether a row's stored events are in memory. A row this window started has seen every
+ * event since; a read-back row's live events are only the newest, so it counts once a read
+ * has set `eventsCut` (#395). The open path and the Graph's preload both ask this.
+ */
+export function historyRead(thread: ThreadView): boolean {
+  return !thread.storedOnly || thread.eventsCut !== undefined;
+}
 
 /**
  * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
@@ -8275,11 +8285,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => {
       const was = s.threads[threadId];
       // Gone, or loaded by somebody else while this read was out: theirs stands.
-      if (!was || was.events.length > 0) return {};
+      if (!was || historyRead(was)) return {};
+      // Live events heard before the read go after it, unless the read already has them.
+      const read = new Set(events.map((e) => e.id));
       return {
         threads: {
           ...s.threads,
-          [threadId]: { ...was, events, eventsCut: events.length >= STORED_THREAD_EVENTS },
+          [threadId]: {
+            ...was,
+            events: [...events, ...was.events.filter((e) => !read.has(e.id))],
+            eventsCut: events.length >= STORED_THREAD_EVENTS,
+          },
         },
       };
     });
@@ -8296,6 +8312,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (existing && existing.events.length > 0) {
       set({ activeThreadId: threadId });
       ask();
+      // A failed read leaves the live events on screen, as before; the next open asks again.
+      if (!historyRead(existing)) await get().loadThreadEvents(threadId).catch(() => {});
       return;
     }
 
