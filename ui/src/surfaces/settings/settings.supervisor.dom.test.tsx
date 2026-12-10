@@ -36,6 +36,7 @@ function environment(supervisor: api.SupervisorStatus): api.ShellEnvironment {
       enumerated: true,
     },
     project_root: "/Users/dev/Projects/tervin",
+    project_key: "/Users/dev/Projects/tervin",
     home: "/Users/dev",
     notices: [],
     completion: null,

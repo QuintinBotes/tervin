@@ -537,12 +537,11 @@ describe("duplicating a card", () => {
     return made;
   }
 
-  it("copies_the_acceptance_criteria_with_it_with_fresh_ids_and_none_met", async () => {
+  it("copies_the_acceptance_criteria_with_it_in_the_one_write_and_claims_none_met", async () => {
     // The criteria meter is the one fraction this product allows on a card, on the grounds
     // that a person wrote the denominator. A copy that quietly lost them would draw no bar,
     // and a card with no bar is how this board says nobody wrote criteria for this one.
     const create = vi.spyOn(api, "taskCreate").mockResolvedValue(copyOf("copy"));
-    const setCriteria = vi.spyOn(api, "taskCriteriaSet").mockResolvedValue(copyOf("copy"));
     const source = card("a", "backlog");
     source.criteria = [criterion("a", true), criterion("a", false)];
     source.criteria[0]!.text = "The scanner is off its per-read buffer";
@@ -555,9 +554,9 @@ describe("duplicating a card", () => {
     });
 
     expect(create).toHaveBeenCalledTimes(1);
-    expect(setCriteria).toHaveBeenCalledTimes(1);
-    const [taskId, drafts] = setCriteria.mock.calls[0]!;
-    expect(taskId).toBe("copy");
+    const [project, , drafts] = create.mock.calls[0]!;
+    // The card's own project, so the host can refuse a copy of one it has moved away from.
+    expect(project).toBe(source.task.project_root);
     expect(drafts).toEqual([
       {
         text: "The scanner is off its per-read buffer",
@@ -565,63 +564,12 @@ describe("duplicating a card", () => {
       },
       { text: "It works", testName: undefined },
     ]);
-    // Fresh ids and nothing met, both by omission: the host mints an id for a draft that
-    // carries none and leaves `met_at` null for one that does not say it was met. A copy
-    // inheriting the moment somebody met the original would claim work done on another Task.
-    for (const draft of drafts) {
-      expect(draft).not.toHaveProperty("id");
-      expect(draft.met).toBeUndefined();
-    }
   });
 
-  it("files_no_half_copy_when_the_criteria_cannot_be_written", async () => {
-    // No host command files a Task and its criteria in one transaction, so the
-    // compensation is here: the new card goes back, and the notice says the copy was not
-    // filed rather than reporting a success that is half a card.
-    vi.spyOn(api, "taskCreate").mockResolvedValue(copyOf("copy"));
-    vi.spyOn(api, "taskCriteriaSet").mockRejectedValue(new Error("board.db is locked"));
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+  it("says_the_hosts_own_words_when_the_copy_is_refused", async () => {
+    vi.spyOn(api, "taskCreate").mockRejectedValue(new Error("board.db is locked"));
     const notices: string[] = [];
     useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
-    const source = card("a", "backlog");
-    source.criteria = [criterion("a", false)];
-    const view = await board([source]);
-
-    await act(async () => {
-      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Duplicate")!
-        .onSelect();
-    });
-
-    expect(remove).toHaveBeenCalledWith("copy");
-    expect(notices.join(" ")).toContain("was not copied");
-    expect(notices.join(" ")).toContain("board.db is locked");
-  });
-
-  it("says_the_half_copy_is_on_the_board_when_it_could_not_be_taken_back", async () => {
-    // The one case where the compensation itself fails. A card on the board without the
-    // criteria it was supposed to carry is a fact the reader has to know, so the sentence
-    // names it rather than reporting the first failure and going quiet about the second.
-    vi.spyOn(api, "taskCreate").mockResolvedValue(copyOf("copy"));
-    vi.spyOn(api, "taskCriteriaSet").mockRejectedValue(new Error("criteria refused"));
-    vi.spyOn(api, "taskDelete").mockRejectedValue(new Error("and the removal too"));
-    const notices: string[] = [];
-    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
-    const source = card("a", "backlog");
-    source.criteria = [criterion("a", false)];
-    const view = await board([source]);
-
-    await act(async () => {
-      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Duplicate")!
-        .onSelect();
-    });
-
-    expect(notices.join(" ")).toContain("is on the board without");
-    expect(notices.join(" ")).toContain("and the removal too");
-  });
-
-  it("writes_no_criteria_call_at_all_for_a_card_that_has_none", async () => {
-    const create = vi.spyOn(api, "taskCreate").mockResolvedValue(copyOf("copy"));
-    const setCriteria = vi.spyOn(api, "taskCriteriaSet");
     const view = await board([card("a", "backlog")]);
 
     await act(async () => {
@@ -629,8 +577,7 @@ describe("duplicating a card", () => {
         .onSelect();
     });
 
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(setCriteria).not.toHaveBeenCalled();
+    expect(notices).toEqual(["board.db is locked"]);
   });
 });
 

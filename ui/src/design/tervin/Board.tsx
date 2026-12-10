@@ -154,6 +154,14 @@ function BoardCard({
             {card.statusWord}
           </Badge>
         )}
+        {card.waitsOn && (
+          <span
+            className="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+            data-testid="board-card-waits"
+          >
+            {card.waitsOn}
+          </span>
+        )}
         {card.criteria && (
           <span className="text-xs text-muted-foreground" data-testid="board-card-facts">
             {card.criteria}
@@ -172,6 +180,34 @@ function BoardCard({
             {card.shared.map((line) => (
               <span key={line}>{line}</span>
             ))}
+          </div>
+        )}
+        {card.checks && (
+          <div
+            className="flex flex-col gap-1 rounded-md border p-2 text-xs text-muted-foreground"
+            data-testid="board-card-checks"
+          >
+            {card.checks.lines.map((line, at) => (
+              <span key={at} className="[overflow-wrap:anywhere]">
+                {line}
+              </span>
+            ))}
+            {card.checks.running && <span>Checks running</span>}
+            {card.checks.stoppedAt && (
+              <span className="font-medium text-foreground">Stopped at {card.checks.stoppedAt}</span>
+            )}
+            <div className="flex flex-wrap gap-2 empty:hidden">
+              {card.checks.sendBack && (
+                <Button variant="outline" size="sm" onClick={card.checks.sendBack} data-testid="board-send-back">
+                  Send back
+                </Button>
+              )}
+              {card.checks.runAgain && (
+                <Button variant="ghost" size="sm" onClick={card.checks.runAgain} data-testid="board-run-checks">
+                  Run checks again
+                </Button>
+              )}
+            </div>
           </div>
         )}
         <AgentLine card={card} />

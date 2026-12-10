@@ -87,6 +87,11 @@
 //! over the board's database and nothing else, which is why they are one line here rather
 //! than eight. What bounds them instead is the project scope below: the id they take
 //! names a row, and a row on another project's board is not found.
+//! [`speckit_import`] reads one `specs/NNN-*/tasks.md` under `crate::speckit`'s rules, files a
+//! Task for each line the board holds none for, and writes no file. [`speckit_save_ticks`] ticks
+//! that file's lines for the Tasks that are done.
+//! [`project_gates_list`], [`project_gates_save`] and [`task_gates_run`] take no path: a check
+//! runs where its Task's row says the launch cut a worktree, under `crate::gates`' rules.
 //! [`task_archive`] also retires a rejected Task's registered Git checkout without
 //! forcing worktree removal or branch deletion; uncommitted work remains on disk.
 //!
@@ -309,8 +314,9 @@ use tauri::State;
 use tervin_core::{ThreadId, Timestamp, ToolKind, Verdict};
 use tervin_work::{
     Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
-    MoveActor, NewCard, PullRequestState, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion,
-    SpecStatus, Store as Board, Task, TaskEdit, TaskFilter, TaskId, TaskStatus, VerdictCounts,
+    MoveActor, NewCard, ProjectGate, PullRequestState, Role, RoleGlyph, RoleId, Spec, SpecId,
+    SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit, TaskFilter, TaskId, TaskStatus,
+    VerdictCounts,
 };
 
 /// The directory a Spec's file lives in, under the project's `.tervin/`.
@@ -474,6 +480,9 @@ pub struct SpecSummary {
     pub approved_hash: Option<String>,
     pub updated_at: Timestamp,
     pub approved_at: Option<Timestamp>,
+    /// What spec-kit's directory holds, for a Spec that is one of its features and not a
+    /// file under `.tervin/specs/`. Such a Spec has no board row and nothing writes it.
+    pub speckit: Option<crate::speckit::Facts>,
 }
 
 /// One acceptance criterion, as the checklist item the file holds.
@@ -529,6 +538,8 @@ pub struct SpecDetail {
     /// in task 6 creates a Task at all, and the surface draws that as an absence with
     /// the sentence naming what fills it rather than as a control that does nothing.
     pub task_count: usize,
+    /// The `tasks.md` of a spec-kit feature that has one. `None` for Tervin's own Specs.
+    pub tasks_md: Option<crate::speckit::TasksMd>,
 }
 
 /// Something validation found, and whether it stands between this Spec and approval.
@@ -585,6 +596,13 @@ pub struct TaskCard {
     pub task: Task,
     /// Every criterion, in the order they were written.
     pub criteria: Vec<Criterion>,
+    /// What it waits on, as a sentence, where it was imported from a `tasks.md` whose
+    /// earlier Tasks are not done. A launch of it is refused with the same sentence.
+    pub waits_on: Option<String>,
+    /// What its last run of the project's checks said, to the first that did not pass.
+    pub gates: Vec<tervin_work::TaskGate>,
+    /// Whether this process is running them now.
+    pub gates_running: bool,
 }
 
 /// Which cards a listing is asking for.
@@ -1345,7 +1363,12 @@ async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
 pub async fn spec_list(state: State<'_, Arc<AppState>>) -> Result<Vec<SpecSummary>> {
     let board = state.work.clone();
     let root = state.project_root();
-    blocking(move || list_specs(&board, &root)).await
+    blocking(move || {
+        let mut specs = list_specs(&board, &root)?;
+        specs.extend(crate::speckit::list(&root));
+        Ok(specs)
+    })
+    .await
 }
 
 /// One Spec in full: its row, its file, and everything validation has to say.
@@ -1353,8 +1376,49 @@ pub async fn spec_list(state: State<'_, Arc<AppState>>) -> Result<Vec<SpecSummar
 pub async fn spec_read(state: State<'_, Arc<AppState>>, spec_id: String) -> Result<SpecDetail> {
     let board = state.work.clone();
     let root = state.project_root();
-    let id = SpecId::from_external(spec_id);
-    blocking(move || read_spec(&board, &root, &id)).await
+    blocking(move || match crate::speckit::feature_of(&spec_id) {
+        Some(feature) => crate::speckit::read(&board, &root, &feature),
+        None => read_spec(&board, &root, &SpecId::from_external(spec_id)),
+    })
+    .await
+}
+
+/// File a Task for every line of a spec-kit feature's `tasks.md` the board holds none for.
+///
+/// `expected_project` is checked as [`task_create`] checks it. Nothing is started: each Task
+/// says what it waits on, and a launch of one that waits is refused.
+#[tauri::command]
+pub async fn speckit_import(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+) -> Result<crate::speckit::Imported> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || {
+        let feature = crate::speckit::feature_of(&spec_id)
+            .ok_or_else(|| CommandError::new("no_such_spec", "That is not a spec-kit feature."))?;
+        crate::speckit::import(&board, &root, &expected_project, &feature)
+    })
+    .await
+}
+
+/// Tick the lines of a spec-kit feature's `tasks.md` whose Tasks are done on the board, and
+/// answer how many. `expected_project` is checked as [`task_create`] checks it.
+#[tauri::command]
+pub async fn speckit_save_ticks(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+) -> Result<usize> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || {
+        let feature = crate::speckit::feature_of(&spec_id)
+            .ok_or_else(|| CommandError::new("no_such_spec", "That is not a spec-kit feature."))?;
+        crate::speckit::save_ticks(&board, &root, &expected_project, &feature)
+    })
+    .await
 }
 
 /// Write a Spec's file back, and send it for review again.
@@ -1425,12 +1489,25 @@ pub async fn task_list(
     blocking(move || list_tasks(&board, &project, &filter)).await
 }
 
-/// File a new card on this project's board.
+/// File a new card and its criteria on this project's board.
+///
+/// `expected_project` is the key the window was drawn with, and a card is filed only while
+/// that is still the open project: a draft carries content rather than an id, so a filing
+/// on the wrong side of a switch would succeed on somebody else's board.
 #[tauri::command]
-pub async fn task_create(state: State<'_, Arc<AppState>>, draft: TaskDraft) -> Result<TaskCard> {
+pub async fn task_create(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    draft: TaskDraft,
+    criteria: Vec<CriterionDraft>,
+) -> Result<TaskCard> {
     let board = state.work.clone();
-    let project = project_key(&state.project_root());
-    blocking(move || create_task(&board, &project, &draft)).await
+    let root = state.project_root();
+    blocking(move || {
+        let project = self::expected_project(&root, &expected_project)?;
+        file_task(&board, &project, &draft, &criteria)
+    })
+    .await
 }
 
 /// Edit a card, without moving it.
@@ -1793,6 +1870,128 @@ pub async fn board_rule_save(
     let board = state.work.clone();
     let project = project_key(&state.project_root());
     blocking(move || save_board_rule(&board, &project, &draft, chrono::Utc::now())).await
+}
+
+// ============================================================ checks (spec 001)
+
+/// One of a project's checks, and whether the program it starts with was found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProjectGateRow {
+    #[serde(flatten)]
+    pub gate: ProjectGate,
+    /// Why the program was not found where Tervin looks, or `None` where it was, or where
+    /// the line does not start with a program's name.
+    pub note: Option<String>,
+}
+
+/// This project's checks, in the order they run. `expected_project` is compared as
+/// [`task_create`] does.
+#[tauri::command]
+pub async fn project_gates_list(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+) -> Result<Vec<ProjectGateRow>> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || list_gates(&board, &self::expected_project(&root, &expected_project)?)).await
+}
+
+/// Replace this project's checks, where they are still `was`, which the form was drawn from.
+#[tauri::command]
+pub async fn project_gates_save(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    was: Vec<ProjectGate>,
+    gates: Vec<ProjectGate>,
+) -> Result<Vec<ProjectGateRow>> {
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || save_gates(&board, &root, &expected_project, &was, gates)).await
+}
+
+/// Run a Task's checks now. It answers once they are started; `board://checks` says when
+/// the card has something new.
+#[tauri::command]
+pub async fn task_gates_run(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<()> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let project = project_key(&state.project_root());
+        let task = task_row(&state.work, &project, &TaskId::from_external(task_id))?;
+        if list_gates(&state.work, &project)?.is_empty() {
+            return Err(CommandError::new(
+                "no_checks",
+                "This project has no checks. Settings, Advanced, Checks is where they are written.",
+            ));
+        }
+        crate::gates::start(&state, &app, task.id);
+        Ok(())
+    })
+    .await
+}
+
+pub fn list_gates(board: &Board, project: &str) -> Result<Vec<ProjectGateRow>> {
+    Ok(board
+        .project_gates(project)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .map(|gate| ProjectGateRow {
+            note: missing_program(&gate.command),
+            gate,
+        })
+        .collect())
+}
+
+/// Why the program a check starts with was not found, where its first word is one's name. A
+/// word the shell itself runs is not looked for, and neither is anything quoted or assigned.
+fn missing_program(command: &str) -> Option<String> {
+    const THE_SHELLS_OWN: [&str; 24] = [
+        "cd", "test", "echo", "export", "set", "unset", "exec", "eval", "exit", "if", "for",
+        "while", "case", "command", "read", "printf", "true", "false", ".", "until", "trap",
+        "ulimit", "umask", "wait",
+    ];
+    let program = command.split_whitespace().next()?;
+    let a_name = program
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c));
+    if !a_name || THE_SHELLS_OWN.contains(&program) {
+        return None;
+    }
+    tervin_core::binaries::locate_without_probe(program).note(program)
+}
+
+pub fn save_gates(
+    board: &Board,
+    root: &Path,
+    expected: &str,
+    was: &[ProjectGate],
+    gates: Vec<ProjectGate>,
+) -> Result<Vec<ProjectGateRow>> {
+    let project = expected_project(root, expected)?;
+    let gates: Vec<ProjectGate> = gates
+        .into_iter()
+        .map(|gate| ProjectGate {
+            name: gate.name.trim().to_string(),
+            command: gate.command.trim().to_string(),
+        })
+        .collect();
+    for gate in &gates {
+        // One line, because one line is what Rules reads and what the approval sheet draws.
+        let one_line = |text: &str| !text.is_empty() && !text.contains(['\n', '\r', '\0']);
+        if !one_line(&gate.name) || !one_line(&gate.command) {
+            return Err(CommandError::new(
+                "bad_check",
+                "A check needs a name and a command, each on one line. Nothing was saved.",
+            ));
+        }
+    }
+    board
+        .save_project_gates(&project, was, &gates)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    list_gates(board, &project)
 }
 
 // ============================================================ insights (spec 011)
@@ -2538,11 +2737,11 @@ fn held_specs(project: &str) -> Result<Option<tervin_core::paths::CheckedDir>> {
 /// sections are derived from the same bytes, so a file being edited cannot be shown as
 /// one document and parsed as another, and an approval can be bound to the thing that
 /// was displayed.
-struct Snapshot {
+pub(crate) struct Snapshot {
     /// The bytes, where there were bytes this module was willing to read.
-    text: Option<String>,
+    pub(crate) text: Option<String>,
     /// Why there were not, in a sentence. `None` is "nothing went wrong".
-    problem: Option<String>,
+    pub(crate) problem: Option<String>,
 }
 
 impl Snapshot {
@@ -2565,7 +2764,7 @@ impl Snapshot {
 
 /// Read `path`'s file from `dir`, where it lives, never by `path`: `path` is what the
 /// sentences name. `dir` is `None` when there is no `.tervin/specs` at all.
-fn read_snapshot(dir: Option<&tervin_core::paths::CheckedDir>, path: &Path) -> Snapshot {
+pub(crate) fn read_snapshot(dir: Option<&tervin_core::paths::CheckedDir>, path: &Path) -> Snapshot {
     use std::io::Read;
     let refused = |problem: String| Snapshot {
         text: None,
@@ -2992,11 +3191,19 @@ fn summarise(
         approved_hash: spec.spec_hash.clone(),
         updated_at: spec.updated_at,
         approved_at: spec.approved_at,
+        speckit: None,
     }
 }
 
 /// The row for one id, or the error naming it.
 fn row(board: &Board, root: &Path, id: &SpecId) -> Result<Spec> {
+    if id.as_str().starts_with(crate::speckit::ID_PREFIX) {
+        return Err(CommandError::new(
+            "speckit_spec",
+            "This is spec-kit's file under specs/. Tervin reads it, and does not save, approve \
+             or answer anything in it.",
+        ));
+    }
     board
         .spec(id)
         .map_err(|e| CommandError::new("board_unreadable", e))?
@@ -3072,6 +3279,7 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
         frontmatter_problem: parsed.frontmatter_problem.clone(),
         findings,
         task_count,
+        tasks_md: None,
     })
 }
 
@@ -3484,7 +3692,19 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
     let criteria = board
         .criteria(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    Ok(TaskCard { task, criteria })
+    let waits_on = board
+        .waits_on(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let gates = board
+        .task_gates(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(TaskCard {
+        gates_running: crate::gates::is_running(&task.id),
+        task,
+        criteria,
+        waits_on,
+        gates,
+    })
 }
 
 /// The prefix this project's Task keys carry.
@@ -3541,7 +3761,40 @@ fn new_card(title: String, body: &str, draft: &TaskDraft) -> NewCard {
         // tier task 12 cuts. `Container` and `Gvisor` are refused at the launch, per R10,
         // and not here.
         isolation: draft.isolation.unwrap_or(Isolation::Worktree),
+        criteria: Vec::new(),
     }
+}
+
+/// A criterion's words, or the refusal.
+fn checked_criterion(text: &str) -> Result<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(CommandError::new(
+            "empty_criterion",
+            "A criterion cannot be blank. Delete it rather than leaving a line that \
+             counts towards the bar and says nothing.",
+        ));
+    }
+    Ok(text.to_string())
+}
+
+/// The open project's key, or a refusal where it is not the one a window drew its form for.
+///
+/// `expected` is compared and never written. The whole key rather than the root it came
+/// from, because a root that is a link can be pointed at another project while its own
+/// spelling stays the same.
+pub fn expected_project(root: &Path, expected: &str) -> Result<String> {
+    let open = project_key(root);
+    if open == expected {
+        return Ok(open);
+    }
+    Err(CommandError::new(
+        "project_moved",
+        format!(
+            "This was drawn for {expected}, and the open project is now {open}. Nothing \
+             was done."
+        ),
+    ))
 }
 
 /// Turn a filing's `WorkError` into the sentence and the code the surface reads.
@@ -3595,9 +3848,34 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
 /// The Spec is named and never read here: `Store::file` reads its status inside the write,
 /// so no approval can be granted or withdrawn between the decision and the row.
 pub fn create_task(board: &Board, project: &str, draft: &TaskDraft) -> Result<TaskCard> {
+    file_task(board, project, draft, &[])
+}
+
+/// File a new card with the criteria it is judged by, in one write.
+///
+/// A draft criterion's `id` and `met` are not read: the card is new, so the store mints
+/// each id and nothing has been met yet.
+pub fn file_task(
+    board: &Board,
+    project: &str,
+    draft: &TaskDraft,
+    criteria: &[CriterionDraft],
+) -> Result<TaskCard> {
     let title = checked_title(&draft.title)?;
+    let criteria = criteria
+        .iter()
+        .map(|criterion| {
+            Ok(tervin_work::NewCriterion {
+                text: checked_criterion(&criterion.text)?,
+                test_name: criterion.test_name.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let spec = draft.spec_id.as_deref().map(SpecId::from_external);
-    let cards = [new_card(title, &draft.body, draft)];
+    let cards = [NewCard {
+        criteria,
+        ..new_card(title, &draft.body, draft)
+    }];
     let filed = board
         .file(&Filing {
             project_root: project,
@@ -3748,14 +4026,7 @@ pub fn set_task_criteria(
 
     let mut rows = Vec::with_capacity(drafts.len());
     for draft in drafts {
-        let text = draft.text.trim();
-        if text.is_empty() {
-            return Err(CommandError::new(
-                "empty_criterion",
-                "A criterion cannot be blank. Delete it rather than leaving a line that \
-                 counts towards the bar and says nothing.",
-            ));
-        }
+        let text = checked_criterion(&draft.text)?;
         let row_id = draft
             .id
             .clone()
@@ -3770,7 +4041,7 @@ pub fn set_task_criteria(
         rows.push(Criterion {
             id: row_id,
             task_id: task.id.clone(),
-            text: text.to_string(),
+            text,
             test_name: draft.test_name.clone(),
             met_at,
         });
@@ -5078,6 +5349,8 @@ pub fn preview_launch(
         unmet = Some("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into());
     } else if !tervin_work::status::can_transition(task.status, TaskStatus::InProgress) {
         unmet = Some("This Task cannot move to In progress from its current status.".into());
+    } else if let Some(said) = board.waits_on(&task.id)? {
+        unmet = Some(said);
     } else if spec.as_ref().is_some_and(|s| {
         s.approved_at.is_none()
             || s.spec_hash.is_none()
@@ -6150,6 +6423,7 @@ mod tests {
                     role_id: None,
                     execution_mode: None,
                     isolation: Isolation::Worktree,
+                    criteria: Vec::new(),
                 }],
             })
             .unwrap()
@@ -6387,11 +6661,12 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            35,
+            40,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             seven board Task commands, the plan gate, two launch commands, two isolation \
-             commands, three verdict commands, three Role commands, two board rule commands, \
-             three Run read commands, insights_series, pr_compose and four pull request commands"
+             two spec-kit commands, the three check commands, the seven board Task \
+             commands, the plan gate, two launch commands, two isolation commands, three \
+             verdict commands, three Role commands, two board rule commands, three Run read \
+             commands, insights_series, pr_compose and four pull request commands"
         );
 
         let missing: Vec<&String> = commands

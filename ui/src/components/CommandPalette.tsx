@@ -933,6 +933,17 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // had, opening the view it became. A search for "ledger" or "runs" still finds it.
     out.push({ id: "view.specs", label: "Specs", category: "Surface", hint: "on the Board", typedOnly: true, run: () => s.showBoard("specs") });
     out.push({ id: "view.runs", label: "Runs", category: "Surface", hint: "in History", typedOnly: true, run: () => s.showHistory("runs") });
+    out.push({ id: "view.review.graph", label: "Commit graph", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("graph") });
+    out.push({
+      id: "view.review.blame",
+      label: "Blame a file",
+      category: "Surface",
+      hint: "in Review",
+      typedOnly: true,
+      run: () => s.showReview("blame", { root: null, path: s.reviewFile }),
+    });
+    out.push({ id: "view.review.stashes", label: "Stashes", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("stashes") });
+    out.push({ id: "view.review.rebase", label: "Rebase a branch", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("rebase") });
     out.push({
       id: "view.decisions",
       label: "Decisions, the Ledger",

@@ -1212,6 +1212,8 @@ export interface ShellEnvironment {
   integration: IntegrationStatus[];
   aliases: ShellAliases;
   project_root: string;
+  /** What the board calls this project. Sent back with a new Task (`taskCreate`). */
+  project_key: string;
   home: string | null;
   notices: string[];
   /**
@@ -2306,6 +2308,200 @@ export interface PathAttribution {
  */
 export const reviewAttribution = (root?: string) =>
   invoke<PathAttribution[]>("review_attribution", { root: root ?? null });
+
+// ------------------------------------------------------------------ Review's git views
+
+/** One checkout of this project, and whose it is. Mirrors `Checkout` in `review_git.rs`. */
+export interface Checkout {
+  /** The path that names it to the host; null is the project's own checkout. */
+  root: string | null;
+  task_key: string | null;
+  task_id: string | null;
+  role_name: string | null;
+  thread_id: string | null;
+  /** Null where this window does not hold the Thread. */
+  runtime_name: string | null;
+  /** Whether its session can take another prompt, as observed in this window. */
+  live: boolean;
+}
+
+/** Mirrors `OverlapReport`. */
+export interface OverlapReport {
+  /** RFC3339, when git was asked. */
+  observed_at: string;
+  rows: { path: string; changed_in: Checkout[] }[];
+  /** Checkouts git could not be asked about, in git's words. */
+  unread: { checkout: Checkout; why: string }[];
+}
+
+/** Which files more than one live checkout of this project changed, per git. */
+export const overlapReport = () => invoke<OverlapReport>("overlap_report");
+
+/** One conflicted region, each side's lines as git wrote them. `base` is null where git
+ * wrote none, which is not "empty". */
+export interface ConflictBlock {
+  index: number;
+  ours: string;
+  base: string | null;
+  theirs: string;
+}
+
+/** Mirrors `ConflictedFile` in `crates/git-service/src/conflict.rs`. */
+export interface ConflictedFile {
+  path: string;
+  /** Handed back with a resolution, so one made after the file moved is refused. */
+  snapshot: string;
+  binary: boolean;
+  blocks: ConflictBlock[];
+  /** Why its blocks cannot be resolved one at a time, when they cannot. */
+  problem: string | null;
+  /** Whether taking one whole side is offered. */
+  whole: boolean;
+  ours_exists: boolean;
+  theirs_exists: boolean;
+  /** Nothing in it reads as a conflict any more. */
+  settled: boolean;
+}
+
+/** What is unmerged in one checkout. Mirrors `Conflicts`. */
+export interface Conflicts {
+  /** `token` is null for an operation Tervin does not finish; `runs` is what Continue would run. */
+  operation: { label: string; token: string | null; runs: string[] } | null;
+  files: ConflictedFile[];
+  /** Every other tracked path that differs from HEAD. */
+  changed: string[];
+}
+
+export type Choice =
+  | { kind: "ours" }
+  | { kind: "theirs" }
+  | { kind: "both" }
+  | { kind: "edited"; text: string };
+
+/** Mirrors `Resolution`. */
+export type Resolution =
+  | { kind: "block"; index: number; choice: Choice }
+  | { kind: "ours" }
+  | { kind: "theirs" }
+  | { kind: "as_it_stands" };
+
+export interface ConflictReport {
+  /** Only checkouts with something to settle. */
+  checkouts: { checkout: Checkout; conflicts: Conflicts }[];
+  unread: { checkout: Checkout; why: string }[];
+}
+
+/** What is unmerged in every checkout of this project. */
+export const gitConflicts = () => invoke<ConflictReport>("git_conflicts");
+
+/** Settle one block or a whole file; true once git has the file marked resolved. */
+export const gitResolveConflict = (root: string | null, path: string, snapshot: string, resolution: Resolution) =>
+  invoke<boolean>("git_resolve_conflict", { root, path, snapshot, resolution });
+
+/** `git merge --continue` or `git rebase --continue`, as drawn under `token`. */
+export const gitOperationContinue = (root: string | null, token: string) =>
+  invoke<void>("git_operation_continue", { root, token });
+
+export const gitOperationAbort = (root: string | null, token: string) =>
+  invoke<void>("git_operation_abort", { root, token });
+
+/** Every checkout of this project Review's git views may name, the project's own first. */
+export const gitCheckouts = () => invoke<Checkout[]>("git_checkouts");
+
+/** Mirrors `GraphCommit` in `crates/git-service/src/history.rs`. */
+export interface GraphCommit {
+  sha: string;
+  parents: string[];
+  author: string;
+  date: string;
+  subject: string;
+  /** From a trailer in the message, which anyone can type. */
+  runtime_id: string | null;
+}
+
+/** A Task on this board that a commit's own message names. Mirrors `CommitRecord`. */
+export interface CommitRecord {
+  task_key: string;
+  /** The Role that Task holds now. */
+  role_name: string | null;
+  runtime_id: string;
+  /** The newest Run recorded for that Task. */
+  run_id: string | null;
+}
+
+export interface GraphReport {
+  tips: { sha: string; checkout: Checkout }[];
+  rows: (GraphCommit & { record: CommitRecord | null })[];
+  capped: boolean;
+}
+
+/** The commits behind the project and every live Task. */
+export const gitGraph = () => invoke<GraphReport>("git_graph");
+
+export interface BlameReport {
+  /** Consecutive lines one commit last changed; `start` counts from 1. */
+  rows: { commit: GraphCommit; record: CommitRecord | null; start: number; lines: string[] }[];
+  binary: boolean;
+  capped: boolean;
+}
+
+/** Who last changed each line of `path`, as last committed in that checkout. */
+export const gitBlame = (root: string | null, path: string) =>
+  invoke<BlameReport>("git_blame_with_agent", { root, path });
+
+/** One stash, newest first. Mirrors `Stash` in `crates/git-service/src/rewrite.rs`. */
+export interface Stash {
+  sha: string;
+  date: string;
+  subject: string;
+}
+
+export const gitStashList = () => invoke<Stash[]>("git_stash_list");
+
+export const gitStashShow = (sha: string) => invoke<FileDiff[]>("git_stash_show", { sha });
+
+/** Put a stash's changes into one checkout, and keep it. */
+export const gitStashApply = (root: string | null, sha: string) => invoke<void>("git_stash_apply", { root, sha });
+
+/** The same, and drop it once all of it has applied. */
+export const gitStashPop = (root: string | null, sha: string) => invoke<void>("git_stash_pop", { root, sha });
+
+/** Refused without `confirm`. */
+export const gitStashDrop = (sha: string, confirm: boolean) => invoke<void>("git_stash_drop", { sha, confirm });
+
+/** What becomes of one commit. `message` is read for `reword` alone. */
+export interface RebaseStep {
+  sha: string;
+  verb: "pick" | "squash" | "reword" | "drop";
+  message: string;
+}
+
+/** Mirrors `RebasePlan`: the commits a rebase would replay, oldest first. */
+export interface RebasePlan {
+  branch: string;
+  head_sha: string;
+  target_sha: string;
+  rows: { sha: string; subject: string; message: string }[];
+  /** The one command that runs these steps; null where `problem` says why none does. */
+  command_line: string | null;
+  problem: string | null;
+}
+
+export interface Rebased {
+  /** The branch's tip before it ran. */
+  before: string;
+  /** git's words where it stopped partway. */
+  stopped: string | null;
+}
+
+/** What rebasing one agent's branch onto the project would replay; every commit picked where
+ * `steps` is null. */
+export const gitRebasePlan = (root: string, steps: RebaseStep[] | null) =>
+  invoke<RebasePlan>("git_rebase_plan", { root, steps });
+
+/** Run `steps`, refused unless they still come to the command line `shown`. */
+export const gitRebaseRun = (root: string, steps: RebaseStep[], shown: string) =>
+  invoke<Rebased>("git_rebase_run", { root, steps, shown });
 
 // ------------------------------------------------------------------ code map
 
@@ -4897,6 +5093,15 @@ export type SpecStatus = "draft" | "clarifying" | "approved" | "executing" | "do
 /** How many agents a Task launched under a Spec runs with. */
 export type ExecutionMode = "single_agent" | "supervised_multi_agent";
 
+/** What a spec-kit feature's directory holds (spec 001). */
+export interface SpeckitFacts {
+  /** The `Status` in the file's own header, as written. Not a `SpecStatus`. */
+  status: string | null;
+  plan: boolean;
+  tasks: boolean;
+  checklists: boolean;
+}
+
 /**
  * One Spec, as a row in the list.
  *
@@ -4959,6 +5164,12 @@ export interface SpecSummary {
   approved_hash: string | null;
   updated_at: string;
   approved_at: string | null;
+  /**
+   * What spec-kit's directory holds, for a row that is one of its features under `specs/`
+   * rather than a file under `.tervin/specs/`. Absent or null is Tervin's own Spec. A
+   * feature is read and never written: every command that writes a Spec refuses its id.
+   */
+  speckit?: SpeckitFacts | null;
 }
 
 /** One acceptance criterion, as the checklist item the file holds. */
@@ -5014,6 +5225,8 @@ export interface SpecDetail {
   findings: SpecFinding[];
   /** How many Tasks the board holds under this Spec. The rows are the Board's. */
   task_count: number;
+  /** The `tasks.md` of a spec-kit feature that has one. Absent for Tervin's own Specs. */
+  tasks_md?: TasksMd | null;
 }
 
 /** What `specApprove` did, or why it did nothing. */
@@ -5035,6 +5248,56 @@ export interface SpecApproval {
  * the database follows them rather than the other way round.
  */
 export const specList = () => invoke<SpecSummary[]>("spec_list");
+
+/** One check of a Task's last run. */
+export interface TaskGate {
+  position: number;
+  name: string;
+  command: string;
+  /** `unverified` is every ending that is not an exit code: refused, stopped, not started. */
+  result: "pass" | "fail" | "unverified";
+  /** What Tervin observed, in words: "exit 1". */
+  said: string;
+  /** The end of what it printed. */
+  output: string;
+  at: string;
+}
+
+/** One of a project's checks, run on a Task's branch when its Thread finishes. */
+export interface ProjectGate {
+  name: string;
+  command: string;
+}
+
+export interface ProjectGateRow extends ProjectGate {
+  /** Why the program it starts with was not found, or null. */
+  note: string | null;
+}
+
+/** A spec-kit feature's `tasks.md` beside the Tasks imported from it. */
+export interface TasksMd {
+  lines: number;
+  /** Lines that look like a Task's and could not be read. */
+  unreadable: number;
+  /** How many of its lines the board holds a Task for. */
+  imported: number;
+  /** Where the file and the board say different things, a sentence each. */
+  differences: string[];
+  /** How many of its lines `speckitSaveTicks` would tick. */
+  to_tick: number;
+}
+
+/** What importing a `tasks.md` did. */
+export interface SpeckitImported {
+  created: number;
+  already: number;
+  /** How many of those are no longer the line that was imported. */
+  changed: number;
+  done_in_file: number;
+  not_imported: number;
+  /** Whether the board already held everything, so nothing was filed. */
+  replayed: boolean;
+}
 
 /** One Spec in full, including everything validation has to say about it. */
 export const specRead = (specId: string) => invoke<SpecDetail>("spec_read", { specId });
@@ -5510,6 +5773,15 @@ export interface Criterion {
 export interface TaskCard {
   task: Task;
   criteria: Criterion[];
+  /**
+   * What it waits on, as the host's sentence, where it came from a `tasks.md` whose earlier
+   * Tasks are not done. A launch of it is refused with the same words.
+   */
+  waits_on?: string | null;
+  /** What its last run of the project's checks said, to the first that did not pass. */
+  gates?: TaskGate[];
+  /** Whether Tervin is running them now. */
+  gates_running?: boolean;
 }
 
 /**
@@ -5609,13 +5881,47 @@ export interface PlanGateResult {
  */
 export const taskList = (filter?: TaskQuery) => invoke<TaskCard[]>("task_list", { filter });
 
+/** The open project's checks, in the order they run. */
+export const projectGatesList = (expectedProject: string) =>
+  invoke<ProjectGateRow[]>("project_gates_list", { expectedProject });
+
 /**
- * File a new card.
+ * Replace them, where they are still `was`. `expectedProject` is checked as `taskCreate`
+ * checks it.
+ */
+export const projectGatesSave = (
+  expectedProject: string,
+  was: ProjectGate[],
+  gates: ProjectGate[],
+) => invoke<ProjectGateRow[]>("project_gates_save", { expectedProject, was, gates });
+
+/** Run a Task's checks now. `board://checks` says when the card has something new. */
+export const taskGatesRun = (taskId: string) => invoke<void>("task_gates_run", { taskId });
+
+/**
+ * File a Task for every line of a spec-kit feature's `tasks.md` the board holds none for.
  *
- * The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
+ * Nothing is started. `expectedProject` is checked as `taskCreate` checks it.
+ */
+export const speckitImport = (expectedProject: string, specId: string) =>
+  invoke<SpeckitImported>("speckit_import", { expectedProject, specId });
+
+/** Tick the lines of a feature's `tasks.md` whose Tasks are done, and answer how many. */
+export const speckitSaveTicks = (expectedProject: string, specId: string) =>
+  invoke<number>("speckit_save_ticks", { expectedProject, specId });
+
+/**
+ * File a new card and its criteria, in one write: both, or neither.
+ *
+ * `expectedProject` is the `project_key` of the environment the form was drawn for. The
+ * host files nothing once another project is open. The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
  * an approved Spec or under no Spec at all, `backlog` under a Spec nobody has approved.
  */
-export const taskCreate = (draft: TaskDraft) => invoke<TaskCard>("task_create", { draft });
+export const taskCreate = (
+  expectedProject: string,
+  draft: TaskDraft,
+  criteria: Pick<CriterionDraft, "text" | "testName">[] = [],
+) => invoke<TaskCard>("task_create", { expectedProject, draft, criteria });
 
 /** Edit a card, without moving it. */
 export const taskUpdate = (taskId: string, patch: TaskPatch) =>
