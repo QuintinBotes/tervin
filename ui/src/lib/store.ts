@@ -8330,19 +8330,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    const events = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
+    const recorded = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
     // field, and a missing title is better than a crash reading history.
-    const prompt = events.find((e) => e.payload.type === "user.prompted");
+    const prompt = recorded.find((e) => e.payload.type === "user.prompted");
     const promptText =
       typeof prompt?.payload.text === "string" ? prompt.payload.text : null;
     // 80 characters cut mid-word produced titles like "Repo conventions and traps -
     // Comments explai", which is unreadable in a narrow list and worse in a
     // sentence. Shorter, and cut at a word boundary.
     const title = promptText ? summarise(promptText, 48) : "Thread";
-    const started = events.find((e) => e.payload.type === "thread.started");
+    const started = recorded.find((e) => e.payload.type === "thread.started");
 
     // Capabilities and permissions are left null on purpose: this Thread is not running,
     // so there is no session to report them, and inventing them would put controls on
@@ -8350,9 +8350,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // The row as it is now rather than as it was before the read: a registry answer
     // written while the events were on their way, a `null` after a stop included, is
     // newer than anything captured before the await.
-    const eventsCut = events.length >= STORED_THREAD_EVENTS;
+    const eventsCut = recorded.length >= STORED_THREAD_EVENTS;
+    const read = new Set(recorded.map((e) => e.id));
     set((s) => {
       const now = s.threads[threadId];
+      // What was heard while the read was out goes after it, as `loadThreadEvents` puts it (#425):
+      // on the row, or in the bucket where there was no row to hear it.
+      const heard = withHeldFirst(s.heldThreadEvents[threadId] ?? null, now?.events ?? []);
+      const events = [...recorded, ...heard.filter((e) => !read.has(e.id))];
       return {
         activeThreadId: threadId,
         threads: {

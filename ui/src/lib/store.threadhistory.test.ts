@@ -343,6 +343,56 @@ describe("opening a read-back row that holds only live events (#395)", () => {
   });
 });
 
+describe("an event that arrives while a stored Thread's record is read (#425)", () => {
+  const ev = (id: string, payload: object = { type: "agent.message" }) =>
+    ({ id, thread_id: "t1", payload, links: [] }) as unknown as api.TervinEvent;
+  /** Open `t1`, let `meanwhile` happen while its read is out, then answer with `record`. */
+  async function openDuring(meanwhile: () => void, record: api.TervinEvent[]) {
+    let answer!: (events: api.TervinEvent[]) => void;
+    vi.spyOn(api, "threadEvents").mockReturnValue(new Promise((done) => (answer = done)));
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    const opening = useWorkspace.getState().openStoredThread("t1");
+    meanwhile();
+    answer(record);
+    await opening;
+    return useWorkspace.getState().threads.t1!;
+  }
+  const row = () =>
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "executing", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+  const live = (event: api.TervinEvent) => useWorkspace.getState().appendThreadEvent(event);
+
+  it("stays_on_the_timeline_after_the_record_and_once", async () => {
+    row();
+    const t1 = await openDuring(() => {
+      live(ev("e2"));
+      live(ev("e3"));
+    }, [ev("e1"), ev("e2")]);
+    expect(t1.events.map((e) => e.id)).toEqual(["e1", "e2", "e3"]);
+  });
+
+  it("is_there_when_the_window_had_no_row_to_hear_it_on", async () => {
+    // Opened from a search before the history landed: what it says meanwhile is held.
+    useWorkspace.setState({ threads: {}, heldThreadEvents: {} });
+    const t1 = await openDuring(() => live(ev("e2")), [ev("e1")]);
+    expect(t1.events.map((e) => e.id)).toEqual(["e1", "e2"]);
+    useWorkspace.setState({ heldThreadEvents: {} });
+  });
+
+  it("is_the_state_the_thread_is_drawn_in_when_it_is_the_newest_to_carry_one", async () => {
+    row();
+    const t1 = await openDuring(
+      () => live(ev("e2", { type: "thread.completed" })),
+      [ev("e1", { type: "thread.state", state: "executing" })],
+    );
+    expect(t1.state).toBe("completed");
+  });
+});
+
 describe("the registry's answers, in the order they were asked", () => {
   const info = { thread_id: "t1", running: true, accepts_input: true } as unknown as api.ThreadInfo;
   const row = () => ({ id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle" as const,
