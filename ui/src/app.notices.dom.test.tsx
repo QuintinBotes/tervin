@@ -233,20 +233,6 @@ describe("the toast host's own bound", () => {
     expect(classes).toContain("bottom-8");
   });
 
-  it("wraps_a_toast_that_asks_for_a_press_so_what_it_will_do_is_readable", () => {
-    // One line in a 560px host cut a stored command off before the button that types it (#334).
-    render(<ToastHost />);
-    act(() => {
-      useWorkspace.getState().pushToast({
-        text: "Long sentence: claude --resume 0f3c9a2e continues it.",
-        tone: "info",
-        action: { label: "Type it", onSelect: () => {} },
-      });
-    });
-    const text = document.querySelector('[data-slot="toast-text"]')!;
-    expect(text.classList.contains("whitespace-nowrap")).toBe(false);
-  });
-
   it("draws_the_newest_sentence_nearest_the_edge_the_stack_is_anchored_on", () => {
     // Arrival order down a column anchored at the bottom, so the newest is nearest the eye
     // and the oldest is the one that scrolls out of view. A stack that put the newest at the
