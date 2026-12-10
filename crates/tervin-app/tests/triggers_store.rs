@@ -414,6 +414,25 @@ fn a_set_that_cannot_be_reported_per_trigger_is_refused_whole_and_by_name() {
         refused.message
     );
 
+    // A trigger of the user's own wearing the id of a project's. It is marked as the
+    // user's, so the refusal above does not see it, and the project's consent would not
+    // be asked about it (#472).
+    let refused = commands::trigger_set_refusal(&[named(
+        &format!(
+            "{}0",
+            block_engine::workspace_dir::PROJECT_TRIGGER_ID_PREFIX
+        ),
+        "Under its id",
+        "^error:",
+    )])
+    .expect("a project trigger's id is not stored here");
+    assert_eq!(refused.code, "project_trigger_id");
+    assert!(
+        refused.message.contains("Under its id"),
+        "{}",
+        refused.message
+    );
+
     // And a set that is merely large is not refused: the cap is on storage, and the
     // fifty-first *enabled* trigger is a problem on that trigger rather than on the set.
     let allowed: Vec<Trigger> = (0..commands::MAX_STORED_TRIGGERS)

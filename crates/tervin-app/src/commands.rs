@@ -9390,6 +9390,21 @@ pub fn trigger_set_refusal(triggers: &[block_engine::Trigger]) -> Option<Command
             ),
         ));
     }
+    // The ids a project's own triggers are given by their place in its file. One set
+    // answers for both, so a trigger stored under one of those would be told apart from
+    // the project's by nothing that goes by id (#472).
+    if let Some(taken) = triggers.iter().find(|t| {
+        t.id.starts_with(block_engine::workspace_dir::PROJECT_TRIGGER_ID_PREFIX)
+    }) {
+        return Some(CommandError::new(
+            "project_trigger_id",
+            format!(
+                "`{}` has the id of one of the project's own triggers, which Tervin reads \
+                 from its .tervin/. Nothing was saved.",
+                taken.name
+            ),
+        ));
+    }
     // Provenance, and it is the one refusal here with a consequence beyond the panel.
     // `TriggerSource` is what says whether a trigger was written on this machine or
     // arrived with a `git clone`, and that is the question consent to a `.tervin/` is
