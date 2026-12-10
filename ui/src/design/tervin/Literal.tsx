@@ -25,10 +25,10 @@ function Escape({ code }: { code: string }) {
 }
 
 /** Text from the file or the host, as {@link visibleRuns} says to draw it, as React text. */
-export function Runs({ text }: { text: string }) {
+export function Runs({ text, preserveNewlines }: { text: string; preserveNewlines?: boolean }) {
   return (
     <>
-      {visibleRuns(text).map((run, i) =>
+      {visibleRuns(text, preserveNewlines).map((run, i) =>
         typeof run === "string" ? <Fragment key={i}>{run}</Fragment> : <Escape key={i} code={run.escape} />,
       )}
     </>
@@ -39,10 +39,20 @@ export function Runs({ text }: { text: string }) {
  * A directory, a command or a host's sentence: an isolate of its own, left to right, every
  * space kept. Nothing in it can reorder the words outside it.
  */
-export function Literal({ text, testId, mono = true }: { text: string; testId?: string; mono?: boolean }) {
+export function Literal({
+  text,
+  testId,
+  mono = true,
+  preserveNewlines,
+}: {
+  text: string;
+  testId?: string;
+  mono?: boolean;
+  preserveNewlines?: boolean;
+}) {
   return (
     <bdi dir="ltr" data-testid={testId} className={mono ? "min-w-0 select-text font-mono" : undefined} style={KEEP_SPACES}>
-      <Runs text={text} />
+      <Runs text={text} preserveNewlines={preserveNewlines} />
     </bdi>
   );
 }

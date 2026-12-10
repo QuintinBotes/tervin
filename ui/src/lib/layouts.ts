@@ -422,13 +422,14 @@ export type Run = string | { escape: string };
 /**
  * Text from a committed layout or the host as the review draws it: the stretches drawn as
  * themselves, and one escape per code point of {@link ESCAPED}. Nothing is removed or
- * replaced, so what is typed is what the file wrote.
+ * replaced, so what is typed is what the file wrote. A workflow step keeps its line breaks:
+ * its preview draws one line per command line.
  */
-export function visibleRuns(text: string): Run[] {
+export function visibleRuns(text: string, preserveNewlines = false): Run[] {
   const runs: Run[] = [];
   let plain = "";
   for (const ch of text) {
-    if (!ESCAPED.test(ch)) {
+    if ((preserveNewlines && ch === "\n") || !ESCAPED.test(ch)) {
       plain += ch;
       continue;
     }
