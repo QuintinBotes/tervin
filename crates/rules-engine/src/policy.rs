@@ -85,7 +85,8 @@ pub enum Pattern {
     /// The whole command, after whitespace normalisation. Byte for byte in an
     /// [`Effect::Allow`] rule.
     Exact { command: String },
-    /// The command begins with this text.
+    /// The command begins with this text, after whitespace normalisation. Byte for byte in an
+    /// [`Effect::Allow`] rule.
     Prefix { prefix: String },
     /// The program being run, ignoring its path.
     Program { program: String },
@@ -111,6 +112,22 @@ impl Pattern {
                 .map(|re| re.is_match(command))
                 .unwrap_or(false),
         }
+    }
+
+    /// [`Self::matches`], for a rule that holds something back: one naming a program also
+    /// matches where only a later reading of the line runs it (#279). `rm</dev/null -rf ~`
+    /// runs `rm`, which a rule denying `rm` let past to a question.
+    fn holds_back(&self, command: &str) -> bool {
+        self.matches(command)
+            || match self {
+                Self::Program { program } => [
+                    crate::classify::expand_shells_line(command),
+                    crate::classify::expand_bash_line(command),
+                ]
+                .iter()
+                .any(|reading| reading.segments.iter().any(|s| &s.program == program)),
+                _ => false,
+            }
     }
 }
 
@@ -146,7 +163,20 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     // that can match every segment of a line it does not match itself, so asking only
     // about segments would let `^…setup\.sh$|^sh$` allow `curl … | sh` — a loosening
     // arriving through the check written to tighten.
-    if !pattern.matches(action) {
+    //
+    // A prefix is held to every byte: `rm "a  b"` begins with `rm "a b"` once its spaces are
+    // collapsed, and removes another file (#504).
+    let covers = |text: &str| {
+        pattern.matches(text)
+            && match pattern {
+                // White space as a shell has it: a no-break space is part of a name.
+                Pattern::Prefix { prefix } => {
+                    text.trim_ascii_start().starts_with(prefix.trim_ascii())
+                }
+                _ => true,
+            }
+    };
+    if !covers(action) {
         return false;
     }
     if let Pattern::Exact { command } = pattern {
@@ -156,25 +186,30 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     // read the `rm -rf` its `-c` carries, and a line that runs something Tervin could
     // not read is one no rule can claim to cover.
     let expanded = crate::classify::expand_line(action);
-    if !expanded.fully_read() {
+    if !expanded.fully_read() || crate::classify::owes_a_command(action) {
         return false;
     }
     let segments = expanded.segments;
     // No segments is not "every segment": an empty line, or one that is nothing but
     // `VAR=value` assignments, gives the rule nothing to have read. Such a line falls
     // through to the classifier, which is where a line with no command in it belongs.
-    if segments.is_empty() || !segments.iter().all(|s| pattern.matches(&s.raw)) {
+    if segments.is_empty() || !segments.iter().all(|s| covers(&s.raw)) {
         return false;
     }
     // And as the shells hand each program its words (#269, #272), which the classifier reads
     // beside the reading above: a rule allowing `git` has not read `exec -la git rm -rf ~`,
-    // whose program is `rm`.
-    let shells = crate::classify::expand_shells_line(action);
-    if !shells.fully_read()
-        || shells.segments.is_empty()
-        || !shells.segments.iter().all(|s| pattern.matches(&s.raw))
-    {
-        return false;
+    // whose program is `rm`. And as bash reads it (#282): one allowing `echo` has not read the
+    // line after `echo hi # it's`.
+    for reading in [
+        crate::classify::expand_shells_line(action),
+        crate::classify::expand_bash_line(action),
+    ] {
+        if !reading.fully_read()
+            || reading.segments.is_empty()
+            || !reading.segments.iter().all(|s| covers(&s.raw))
+        {
+            return false;
+        }
     }
     // And as the reading at c1a352a had it (review round 4, C1). The classifier's floor
     // holds the level, but an allow rule answers before the classifier runs, so a rule
@@ -183,7 +218,7 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
         Pattern::Program { program } => {
             crate::classify::programs_at_c1a352a(text).contains(program)
         }
-        _ => pattern.matches(text),
+        _ => covers(text),
     };
     at_c1a352a(action)
         && crate::classify::commands_at_c1a352a(action)
@@ -628,7 +663,7 @@ impl RulesEngine {
         if let Some(rule) = rules
             .iter()
             .filter(|r| r.enabled && r.effect == Effect::Deny)
-            .find(|r| r.pattern.matches(action))
+            .find(|r| r.pattern.holds_back(action))
         {
             return Decision::Deny {
                 reason: rule.reason.clone(),
@@ -640,7 +675,7 @@ impl RulesEngine {
         let forced_prompt = rules
             .iter()
             .filter(|r| r.enabled && r.effect == Effect::RequireApproval)
-            .find(|r| r.pattern.matches(action))
+            .find(|r| r.pattern.holds_back(action))
             .cloned();
         drop(rules);
 
@@ -1694,6 +1729,40 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_that_holds_a_program_back_matches_every_reading_that_runs_it() {
+        // #279. Each line ran past a rule denying `rm` to a question, or to no question.
+        for (effect, denied) in [(Effect::Deny, true), (Effect::RequireApproval, false)] {
+            let e = engine();
+            e.add_rule(PolicyRule::new(
+                "No rm",
+                Pattern::Program {
+                    program: "rm".to_string(),
+                },
+                effect,
+            ));
+            for line in [
+                "rm x",
+                "rm</dev/null x",
+                "exec -la custom rm x",
+                "echo hi # it's\nrm x",
+                "ionice --class 3 rm x",
+            ] {
+                let decision = e.evaluate(line, ActionKind::Command, &ctx());
+                let held = match &decision {
+                    Decision::Deny { .. } => denied,
+                    Decision::RequireApproval { .. } => !denied,
+                    Decision::Allow { .. } => false,
+                };
+                assert!(held, "{effect:?} {line:?}: {decision:?}");
+            }
+            assert!(matches!(
+                e.evaluate("echo rm # rm x", ActionKind::Command, &ctx()),
+                Decision::Allow { .. }
+            ));
+        }
+    }
+
+    #[test]
     fn an_exact_allow_matches_no_other_command_a_difference_in_spacing_makes() {
         // #461. Each pair is two different things to a shell, or to a tool, and the risk of
         // the second was never rated because the rule answered first.
@@ -1749,6 +1818,35 @@ mod tests {
                 e.evaluate("echo\npwd", ActionKind::Command, &ctx()),
                 Decision::Allow { .. }
             ));
+        }
+    }
+
+    #[test]
+    fn a_prefix_allow_matches_no_other_command_a_difference_in_spacing_makes() {
+        // #504, as #461 for an exact rule.
+        let prefix = |text: &str| Pattern::Prefix {
+            prefix: text.to_string(),
+        };
+        for (rule, line) in [
+            ("rm \"a b\"", "rm \"a  b\""),
+            ("rm 'a b'", "rm 'a\tb' c"),
+            ("rm a\\ b", "rm a\\  b"),
+            ("rm 'a b'", "rm 'a b' && rm 'a  b'"),
+            ("printf", "\u{a0}printf x"),
+        ] {
+            assert!(!covers_everything_that_runs(&prefix(rule), line), "{line}");
+            assert!(prefix(rule).matches(line), "a rule that denies {line}");
+        }
+        for (rule, line) in [
+            ("rm \"a b\"", "rm \"a b\" c"),
+            ("npm run", "npm run a && npm run b"),
+            ("npm run", "  npm run a"),
+            ("cat ", "cat <notes.md"),
+            ("cat ", "cat <'notes (1).md'"),
+            ("cat ", "cat <notes'$(printf draft)'.txt"),
+            ("cat\t", "cat\t<notes.md"),
+        ] {
+            assert!(covers_everything_that_runs(&prefix(rule), line), "{line}");
         }
     }
 
