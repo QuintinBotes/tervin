@@ -2116,6 +2116,14 @@ a row carrying a `task_id` without that field in its canonical form, find a dige
 match, and tell its user the ledger had been tampered with. Refusing to open the file names the real
 problem instead, which is that this build is older than the one that wrote it.
 
+**A row says which of its optional fields were present, and says it inside the seal (#382).**
+`parent_id`, `repo_root`, `worktree`, `branch`, `thread_id`, `block_id` and `cost` each seal NULL and
+`''` to the same bytes, and changing those bytes would have every Tervin still running from before the
+change call each new row tampered with. So `append_run` puts the seven on the end of the row's id,
+with a digest of them and it: `run_4f1c…~0110100-9c2e51ab`, which is sealed as it stands. `verify`
+compares them with the row once the seal agrees. A row sealed before this has no mark and verifies as
+it did then, blind spot included; taking the mark off a newer one changes its id and breaks its seal.
+
 The gate on a command Run is read back out of the `audit` table rather than kept in a second place
 that could disagree. With no audit row the Run says `Ungated`, "no rule asked", which is exactly
 true for a command a person typed and the weakest thing that can be said about anything else. A
