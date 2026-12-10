@@ -310,10 +310,12 @@ function SpecDetailPanel({
       {detail.questions.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
           <div className={`${LABEL} ${LINE_INSET}`}>open questions</div>
-          {detail.questions.map((question) => (
+          {detail.questions.map((question, i) => (
             <Question
-              key={question.id}
+              // The second of two bullets with one text has the first one's id.
+              key={`${question.id} ${detail.questions.slice(0, i).filter((q) => q.id === question.id).length}`}
               question={question}
+              doubled={detail.questions.some((q) => q !== question && q.text === question.text)}
               busy={specs.busy}
               onResolve={(resolution) => specs.resolve(question.id, resolution)}
             />
@@ -449,13 +451,21 @@ function SpecDetailPanel({
   );
 }
 
-/** One open question, with the box that answers it. */
+/**
+ * One open question, with the box that answers it.
+ *
+ * A question the file holds more than once has no box. Both bullets are one row on the board,
+ * so once one is reworded, here or anywhere else, an answer typed beside either lands on
+ * whichever is left (#450).
+ */
 function Question({
   question,
+  doubled,
   busy,
   onResolve,
 }: {
   question: api.SpecQuestion;
+  doubled: boolean;
   busy: boolean;
   onResolve: (resolution: string) => void;
 }) {
@@ -470,6 +480,10 @@ function Question({
       {question.resolution !== null ? (
         <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
           Resolved: {question.resolution}
+        </span>
+      ) : doubled ? (
+        <span className="max-w-[76ch] text-xs text-muted-foreground [text-wrap:pretty]">
+          This question is in the file more than once. Reword one in the file, then answer it.
         </span>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
