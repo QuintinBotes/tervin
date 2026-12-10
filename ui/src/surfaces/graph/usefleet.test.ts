@@ -429,6 +429,22 @@ describe("what the graph reads besides the Threads", () => {
     expect(useWorkspace.getState().threads.thr_old!.storedOnly).toBe(true);
   });
 
+  it("a_stored_thread_holding_only_live_events_still_gets_its_history_read", async () => {
+    // #395. A held session read back after a reload hears its newest events live; counting
+    // any event as history loaded drew a Thread that began at its completion.
+    const live = event("thread.completed", "2026-01-01T00:01:00Z");
+    useWorkspace.setState({
+      threads: { thr_old: thread({ id: "thr_old", state: "completed", events: [live], storedOnly: true }) },
+    });
+    const started = event("thread.started", "2026-01-01T00:00:00Z");
+    const read = vi.spyOn(api, "threadEvents").mockResolvedValue([started]);
+
+    const { result } = renderHook(useFleet);
+    await waitFor(() => expect(result.current.events.map((e) => e.kind)).toEqual(["start", "completion"]));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(useWorkspace.getState().threads.thr_old!.events).toEqual([started, live]);
+  });
+
   it("a_thread_whose_events_hit_the_5000_cap_says_its_later_events_were_not_loaded", async () => {
     // `thread_events` returns the first 5,000 in insertion order, so the beginning is there and
     // the end may not be: the mark is at the track's right edge, naming the Thread.
