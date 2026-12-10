@@ -292,6 +292,16 @@ describe("the handoff window", () => {
     expect(send).toHaveBeenCalledWith("a".repeat(32), PACKET, { kind: "thread", thread_id: OTHER });
   });
 
+  it("offers_a_running_thread_read_back_after_a_reload_that_nobody_has_opened", async () => {
+    // #454: the host holds it and says it takes prompts. One it does not hold has no `info`.
+    const remembered = { ...thread("thr_gone", "an old run", false), storedOnly: true };
+    await openWindow([{ ...thread(OTHER, "the lexer work", true), storedOnly: true }, remembered], false);
+    expect(primary()?.textContent).toBe("Send");
+    await press(primary());
+    expect(send).toHaveBeenCalledWith("a".repeat(32), PACKET, { kind: "thread", thread_id: OTHER });
+    expect(document.body.textContent).not.toContain("an old run");
+  });
+
   it("a_chosen_destination_that_stops_taking_prompts_is_cleared_not_swapped", async () => {
     // A profile is on offer too, so a silent fallback would have somewhere to go.
     await openWindow([thread(OTHER, "the lexer work", true)]);
