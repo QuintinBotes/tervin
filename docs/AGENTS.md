@@ -773,15 +773,16 @@ choose for themselves what to ask about.
 
 A Task has no token limit until you set one, from the menu on its card on the Board. At that many
 tokens its agent's next action waits for you, with how much was used: raise the limit and it goes
-on, or stop it. Raising answers nothing else; an action your rules ask about is then asked as usual.
+on, allow that one action, or stop it. Raising answers nothing else; an action your rules ask about
+is then asked as usual.
 
-Counted is every token the runtime reports for the Task's agents, cached ones included, since the
-Task was filed. **Claude Code** reports as it works and asks about every tool, so its next action
-waits; if you have not answered when the hook has to let go, Tervin ends the turn and the request
-stays. **Codex** and **Muse** do much of their work without asking, so Tervin also ends their turn
-at the next token report past the limit. **ACP agents**, local models and `codex exec` report no
-count Tervin can hold them to, and **Claude Code in a container** has no gate: a launch of a Task
-with a limit says so. A handoff to another agent is a new Thread outside the Task and is not counted.
+Counted is every token the runtime reports for the Task's agents, cached ones included, since Tervin
+began counting them. **Claude Code** reports as it works and asks about every tool, so its next
+action waits; if you have not answered when the hook has to let go, Tervin ends the turn and the
+request stays. **Codex** does much of its work without asking, so Tervin also ends its turn at the
+next token report past the limit. **ACP agents** and `codex exec` are not counted, and **Claude Code
+in a container** has no gate: a launch of a Task with a limit says so. A handoff to another agent is
+a new Thread outside the Task and is not counted.
 
 ### What the hook gate cannot do
 

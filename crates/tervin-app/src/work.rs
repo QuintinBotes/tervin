@@ -1254,7 +1254,12 @@ pub async fn task_token_limit(
 ) -> Result<TaskCard> {
     let id = TaskId::from_external(task_id);
     let app = state.inner().clone();
-    blocking(move || set_token_limit(&app, &id, limit)).await
+    let card = blocking(move || set_token_limit(&app, &id, limit)).await?;
+    // The agents just woken ask the rules again at once, and the window reads what is waiting
+    // when this returns.
+    // shortcut: a moment, not a signal; wait on the decisions themselves if one is ever missed.
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    Ok(card)
 }
 
 /// Move a card, or refuse the move.
@@ -3370,10 +3375,8 @@ pub fn set_token_limit(state: &AppState, id: &TaskId, limit: Option<u64>) -> Res
         _ => task_row(&state.work, &project_key(&state.project_root()), id)?,
     };
     state
-        .work
         .set_token_limit(id, limit)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
-    state.retake_token_limit(id, limit);
     card(&state.work, task)
 }
 
@@ -5123,9 +5126,6 @@ pub fn attempt_launch<T>(
             ),
         ));
     }
-    let now = chrono::Utc::now();
-    // One nested value beside `mounts`, the same the preview carried, and no key at all
-    // for a worktree launch, so its row is the string it always was (review-gate item 7).
     // A Role tightened since the preview holds its next Thread, which is this one.
     if let Some(shown) = &prepared.role {
         let stored = board
@@ -5141,6 +5141,9 @@ pub fn attempt_launch<T>(
             ));
         }
     }
+    let now = chrono::Utc::now();
+    // One nested value beside `mounts`, the same the preview carried, and no key at all
+    // for a worktree launch, so its row is the string it always was (review-gate item 7).
     let intent = |prompt: &str, error: Option<&str>| {
         let mut row = serde_json::json!({"kind":"task_launch", "prompt":prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
         if let Some(detail) = &view.isolation_detail {

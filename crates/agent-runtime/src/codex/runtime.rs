@@ -441,7 +441,7 @@ impl AgentRuntime for CodexRuntime {
             ),
             token_limit: tervin_core::CapabilityLevel::partial(
                 "Codex does most of its work without asking Tervin, so past the limit its turn is \
-                 stopped at its next token report. `codex exec` reports no count that can be held.",
+                 stopped at its next token report. A Thread on `codex exec` is not counted.",
             ),
             models,
             models_absent,

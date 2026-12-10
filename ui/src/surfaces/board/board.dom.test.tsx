@@ -590,9 +590,12 @@ describe("a task's token limit", () => {
     const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const field = await dialog();
-    expect(field.value).toBe("50,000");
-    fireEvent.change(field, { target: { value: "lots" } });
-    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    expect(field.value).toBe("50000");
+    // The second is fifty thousand in some places and fifty in others.
+    for (const unclear of ["lots", "50.000", "1e3"]) {
+      fireEvent.change(field, { target: { value: unclear } });
+      expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    }
     fireEvent.change(field, { target: { value: "75,000" } });
     save();
     await waitFor(() => expect(set).toHaveBeenLastCalledWith("a", 75000));

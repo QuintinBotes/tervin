@@ -19,7 +19,9 @@ import { t } from "@/lib/strings";
 
 /** A whole number of tokens as somebody types one, `50,000` included, or null. */
 function tokensIn(text: string): number | null {
-  const n = Number(text.replace(/[,\s]/g, ""));
+  const digits = text.replace(/[,\s]/g, "");
+  // Digits alone: `Number` reads the `50.000` some places write for fifty thousand as fifty.
+  const n = /^\d+$/.test(digits) ? Number(digits) : 0;
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
@@ -84,7 +86,10 @@ export function RaiseTokenLimit({ request }: { request: api.ApprovalRequest }) {
           onClick={() =>
             void act(async () => {
               await resolveApproval(request.id, { outcome: "deny", reason: t("tokenLimit.stop.reason") });
-              if (request.thread_id) await api.threadInterrupt(request.thread_id);
+              // A request already answered elsewhere says nothing about what runs now.
+              const { lastApprovalAnswer: said } = useWorkspace.getState();
+              const denied = said?.requestId === request.id && said.result === "denied";
+              if (denied && request.thread_id) await api.threadInterrupt(request.thread_id);
             })
           }
         >
@@ -122,7 +127,7 @@ export function TokenLimitDialog({ task, onSave, onClose }: {
 function LimitForm({ task, onSave }: {
   task: { key: string; limit: number | null }; onSave: (limit: number | null) => void;
 }) {
-  const [text, setText] = useState(task.limit === null ? "" : task.limit.toLocaleString());
+  const [text, setText] = useState(task.limit === null ? "" : String(task.limit));
   const off = text.trim() === "";
   const next = tokensIn(text);
   return (

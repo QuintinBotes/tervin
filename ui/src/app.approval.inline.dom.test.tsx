@@ -162,8 +162,16 @@ describe("an approval drawn in its pane", () => {
     await waitFor(() => expect(raise).toHaveBeenCalledWith("task_1", 5000));
 
     ask(request({ id: "req_2", limit: { task_id: "task_1", used: 120, limit: 100 } }));
-    const answer = vi.spyOn(api, "rulesResolve").mockResolvedValue({ result: "denied", command: null });
+    const answer = vi.spyOn(api, "rulesResolve").mockResolvedValue({ result: "unknown", command: null });
     const stop = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
+    // Answered in another window first: what the agent is doing now is not what was asked.
+    fireEvent.click(button("Stop the agent"));
+    await waitFor(() => expect(answer).toHaveBeenCalled());
+    await waitFor(() => expect(card()).toBeNull());
+    expect(stop).not.toHaveBeenCalled();
+
+    ask(request({ id: "req_2", limit: { task_id: "task_1", used: 120, limit: 100 } }));
+    answer.mockResolvedValue({ result: "denied", command: null });
     fireEvent.click(button("Stop the agent"));
     await waitFor(() => expect(stop).toHaveBeenCalledWith(THREAD));
     expect(answer).toHaveBeenCalledWith("req_2", expect.objectContaining({ outcome: "deny" }));

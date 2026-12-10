@@ -919,6 +919,16 @@ struct TestArbiter {
     asked: Mutex<Vec<(String, tervin_core::Answering, String)>>,
     /// The runtime id and the whole input of each request, for the tests that read them.
     seen: Mutex<Vec<(String, serde_json::Value)>>,
+    /// Set once a question nobody answered is no longer being asked.
+    let_go: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Says its question was let go of when it is dropped.
+struct Asking(Arc<std::sync::atomic::AtomicBool>);
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl TestArbiter {
@@ -927,6 +937,7 @@ impl TestArbiter {
             answer,
             asked: Mutex::new(Vec::new()),
             seen: Mutex::new(Vec::new()),
+            let_go: Arc::default(),
         })
     }
     fn asked(&self) -> Vec<(String, tervin_core::Answering, String)> {
@@ -949,7 +960,10 @@ impl PermissionArbiter for TestArbiter {
         match &self.answer {
             Some(answer) => answer.clone(),
             // A person who has not answered yet.
-            None => std::future::pending().await,
+            None => {
+                let _asking = Asking(self.let_go.clone());
+                std::future::pending().await
+            }
         }
     }
 }
@@ -1137,6 +1151,14 @@ async fn interrupting_with_a_question_open_answers_it_cancel() {
     let replies = replies_to(&peer, 600);
     assert_eq!(replies.len(), 1, "{replies:?}");
     assert_eq!(replies[0]["result"]["decision"], "cancel");
+    // And it is not still waiting on a person, who could be there for the next turn.
+    for _ in 0..100 {
+        if arbiter.let_go.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(arbiter.let_go.load(std::sync::atomic::Ordering::SeqCst));
     let _ = launched.session.shutdown_and_wait().await;
 }
 

@@ -183,6 +183,8 @@ struct Shared {
     /// the write that answers one, so the arbiter's answer, Stop and shutdown cannot both
     /// answer it, and shutdown cannot miss one that arrived while it closed.
     requests: tokio::sync::Mutex<ServerRequests>,
+    /// Woken when open requests are answered `cancel`.
+    cancelled: tokio::sync::Notify,
     /// Ids Tervin decided, with an arbiter installed, and delivered.
     decided: Mutex<HashSet<String>>,
     /// Set when Codex says a request Tervin decided was resolved: the evidence the gate
@@ -293,7 +295,22 @@ impl Shared {
         for (_, id) in requests.open.drain() {
             delivered &= self.reply(&id, Decision::Cancel.result()).await;
         }
+        self.cancelled.notify_waiters();
         delivered
+    }
+
+    /// Returns once this request has been answered `cancel` from elsewhere.
+    async fn until_cancelled(&self, id: &Value) {
+        loop {
+            // Taken before the look, so one that comes between the two is not missed.
+            let woken = self.cancelled.notified();
+            let open = self.requests.lock().await;
+            if !open.open.contains_key(&id.to_string()) {
+                return;
+            }
+            drop(open);
+            woken.await;
+        }
     }
 
     /// End the session: close admission and cancel what is open, close stdin, and let the
@@ -337,6 +354,7 @@ impl Shared {
         for (_, id) in requests.open.drain() {
             let _ = self.reply(&id, Decision::Cancel.result()).await;
         }
+        self.cancelled.notify_waiters();
     }
 
     fn emit(&self, events: Vec<TervinEvent>) {
@@ -530,6 +548,7 @@ pub async fn open(
         stopped: AtomicBool::new(false),
         arbiter,
         requests: tokio::sync::Mutex::new(ServerRequests::default()),
+        cancelled: tokio::sync::Notify::new(),
         decided: Mutex::new(HashSet::new()),
         bridge_confirmed: AtomicBool::new(false),
         waiting: AtomicBool::new(false),
@@ -1133,21 +1152,25 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
         return;
     };
     let thread = shared.tervin_thread.clone();
-    let decision = arbiter
-        .decide(ArbiterRequest {
-            thread_id: &thread,
-            runtime_id: "codex",
-            tool_name: "shell",
-            input: &input,
-            cwd: &cwd,
-            // Codex holds the request open until it is answered, so a person may read
-            // whatever they need first.
-            wait: None,
-            // Tervin's answer is Codex's decision here, so nothing answers on a person's
-            // behalf, and nothing standing is made from it.
-            answering: tervin_core::Answering::HumanOnce,
-        })
-        .await;
+    let asked = arbiter.decide(ArbiterRequest {
+        thread_id: &thread,
+        runtime_id: "codex",
+        tool_name: "shell",
+        input: &input,
+        cwd: &cwd,
+        // Codex holds the request open until it is answered, so a person may read
+        // whatever they need first.
+        wait: None,
+        // Tervin's answer is Codex's decision here, so nothing answers on a person's
+        // behalf, and nothing standing is made from it.
+        answering: tervin_core::Answering::HumanOnce,
+    });
+    let decision = tokio::select! {
+        decision = asked => decision,
+        // Nothing waits on the answer once the turn that asked was stopped, and a token
+        // limit tells an agent that waits from one that works on (#111).
+        () = shared.until_cancelled(&id) => return,
+    };
     // An answer nobody gave is not an allowance: it cancels, which also stops the turn.
     let (answer, allowed, said) = match decision {
         ArbiterDecision::Allow => (Decision::Accept, Some(true), String::new()),

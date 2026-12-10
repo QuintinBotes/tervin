@@ -291,6 +291,53 @@ fn an_agent_that_works_without_asking_has_its_turn_stopped_past_the_limit() {
 }
 
 #[test]
+fn a_question_the_agent_stopped_waiting_on_does_not_let_its_next_turn_run_on() {
+    case(|ws| async move {
+        let (thread, session) = ws.agent();
+        ws.limit(Some(100));
+        session.in_a_turn.store(true, Ordering::SeqCst);
+        session.tokens.store(120, Ordering::SeqCst);
+        let held = ws.ask(&thread, "ls", None);
+        ws.waiting(None).await;
+        assert_eq!(ws.state.stop_past_limit(&thread), None, "it is waiting");
+        // Its turn was stopped: the request is still listed, and nothing waits on it.
+        held.abort();
+        let _ = held.await;
+        assert!(ws.state.stop_past_limit(&thread).is_some());
+    });
+}
+
+#[test]
+fn a_count_the_board_would_not_take_is_kept_once_it_will() {
+    case(|ws| async move {
+        let (thread, session) = ws.agent();
+        session.tokens.store(60, Ordering::SeqCst);
+        let board = rusqlite::Connection::open(tervin_core::paths::board_db()).unwrap();
+        let version = |by: i64| {
+            let now: i64 = board
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .unwrap();
+            board.pragma_update(None, "user_version", now + by).unwrap();
+        };
+        // Another build's board, which this one does not write to.
+        version(1);
+        ws.state.at_token_limit(&thread);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        version(-1);
+        for _ in 0..400 {
+            ws.state.at_token_limit(&thread);
+            let kept = ws.state.work.token_use(&ws.task).unwrap().unwrap();
+            if kept.used.is_some() {
+                assert_eq!(kept.used, Some(60));
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the count was lost");
+    });
+}
+
+#[test]
 fn a_limit_of_nothing_and_a_task_on_another_board_are_refused() {
     case(|ws| async move {
         assert_eq!(

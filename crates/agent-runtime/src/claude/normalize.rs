@@ -61,8 +61,9 @@ pub struct Normalizer {
     pub plugins: Vec<String>,
     pub cost: CostSnapshot,
     /// Tokens of each message since the last `result`, by message id: the running total is
-    /// only stated when a turn ends, and a turn can be long (#111).
-    unsettled: HashMap<String, u64>,
+    /// only stated when a turn ends, and a turn can be long (#111). With whether a subagent
+    /// sent it.
+    unsettled: HashMap<String, (u64, bool)>,
     pub denials: Vec<String>,
     /// Raw payloads to persist, keyed by the pointer referenced from events.
     pub raw_sink: Vec<(String, String)>,
@@ -1050,7 +1051,8 @@ impl Normalizer {
             .iter()
             .filter_map(|key| usage.get(key).and_then(Value::as_u64))
             .sum();
-            self.unsettled.insert(id.to_string(), tokens);
+            self.unsettled
+                .insert(id.to_string(), (tokens, parent.is_some()));
         }
 
         // One API call's usage, repeated on each content block of its message. The prompt
@@ -1680,15 +1682,11 @@ impl Normalizer {
         settled
             .into_iter()
             .flatten()
-            .chain(self.unsettled.values().copied())
+            .chain(self.unsettled.values().map(|(tokens, _)| *tokens))
             .reduce(|a, b| a + b)
     }
 
     fn ingest_result(&mut self, value: &Value, out: &mut Vec<TervinEvent>) {
-        // Only where this result states the total: one that does not would lose the turn.
-        if value.get("modelUsage").is_some() || value.get("usage").is_some() {
-            self.unsettled.clear();
-        }
         // A snapshot is the session's running total, which the window's last-turn figure is
         // the difference of. `modelUsage` is that total, subagents included; `usage` is this
         // turn's main thread alone. In the recorded two-turn session the second `usage` is
@@ -1696,6 +1694,7 @@ impl Normalizer {
         // field read the second turn as adding nothing (#194).
         match value.get("modelUsage").and_then(Value::as_object) {
             Some(models) if !models.is_empty() => {
+                self.unsettled.clear();
                 let sum = |key: &str| {
                     models
                         .values()
@@ -1718,6 +1717,7 @@ impl Normalizer {
             // out a subagent's tokens; upgrade if a release is seen sending `usage` alone.
             _ => {
                 if let Some(usage) = value.get("usage") {
+                    self.unsettled.retain(|_, (_, subagent)| *subagent);
                     let cost = &mut self.cost;
                     for (field, key) in [
                         (&mut cost.input_tokens, "input_tokens"),
@@ -2283,6 +2283,13 @@ mod tests {
             n.ingest(&line);
         }
         assert_eq!(n.tokens(), Some(total(&snapshots[1]) + 103 + 105));
+        // A result with the main thread's count alone settles none of a subagent's.
+        let mut subagents = call("c", 7);
+        subagents["parent_tool_use_id"] = "toolu_1".into();
+        n.ingest(&subagents);
+        n.ingest(&serde_json::json!({"type": "result", "modelUsage": {},
+            "usage": {"input_tokens": 4, "output_tokens": 4, "cache_read_input_tokens": 200}}));
+        assert_eq!(n.tokens(), Some(total(&snapshots[1]) + 208 + 109));
         assert_eq!(normalizer().tokens(), None, "nothing reported is not zero");
         // The prompt of the newest main-thread call, not a total: 4 + 19180 + 1249.
         assert_eq!(snapshots[1].context_used, Some(20433));

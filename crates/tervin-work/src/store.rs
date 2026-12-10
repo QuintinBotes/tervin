@@ -2089,23 +2089,29 @@ impl Store {
 
     /// Set a Task's token limit, or take it off.
     pub fn set_token_limit(&self, id: &TaskId, limit: Option<u64>) -> Result<()> {
-        let changed = self.conn.lock().execute(
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
             "UPDATE tasks SET token_limit = ?2 WHERE id = ?1",
             params![id.as_str(), limit.map(stored_count)],
         )?;
         if changed == 0 {
             return Err(WorkError::TaskNotFound(id.clone()));
         }
+        tx.commit()?;
         Ok(())
     }
 
     /// Add tokens an agent on this Task reported since the last time. No row is no error: the
     /// Task was deleted while its agent ran.
     pub fn add_tokens(&self, id: &TaskId, tokens: u64) -> Result<()> {
-        self.conn.lock().execute(
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
             "UPDATE tasks SET tokens_used = COALESCE(tokens_used, 0) + ?2 WHERE id = ?1",
             params![id.as_str(), stored_count(tokens)],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -8524,6 +8530,8 @@ mod tests {
         refused_as_later("archive_task", store.archive_task(&task.id, now));
         refused_as_later("delete_task", store.delete_task(&task.id));
         refused_as_later("set_criteria", store.set_criteria(&task.id, &[]));
+        refused_as_later("set_token_limit", store.set_token_limit(&task.id, Some(1)));
+        refused_as_later("add_tokens", store.add_tokens(&task.id, 1));
         refused_as_later("save_role", store.save_role(&role));
         refused_as_later("delete_role", store.delete_role("/proj", &role.id));
         refused_as_later(
