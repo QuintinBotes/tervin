@@ -694,6 +694,17 @@ export default function App() {
     // for the session, feeding waits that are module state and outlive any component —
     // and tearing it down on unmount would leave a remount holding a dead one.
     void watchFinishedBlocks({ onBlockFinished });
+    // A dead Thread feed leaves the Deck looking live, so it is said once, with the way back.
+    let feedLostSaid = false;
+    const threadFeedLost = () => {
+      if (feedLostSaid) return;
+      feedLostSaid = true;
+      store().pushToast({
+        text: t("threads.feedLost"),
+        tone: "bad",
+        action: { label: t("threads.feedLost.reload"), onSelect: () => window.location.reload() },
+      });
+    };
     const subs = [
       // Task launch returns a board row, so the host announces its managed Thread
       // separately. Register from the running session's facts; loading disk history
@@ -717,7 +728,7 @@ export default function App() {
         });
         for (const notice of thread.attachment_notices) store().pushNotice(notice);
         void store().refreshThreadInfo(thread.thread_id);
-      }),
+      }, threadFeedLost),
       api.on<api.TervinEvent>("thread://event", (event) => {
         store().appendThreadEvent(event);
         // Not subject to the check inside `appendThreadEvent`, which holds an event for
@@ -728,7 +739,7 @@ export default function App() {
         if (event.payload.type === "permission.requested") {
           void store().refreshApprovals();
         }
-      }),
+      }, threadFeedLost),
       // A permission answered from the macOS notification banner or the menu-bar Deck,
       // which are the decisions this window does not take itself. The answer goes to
       // `noteApprovalAnswered`, which re-reads the pending set — what is still pending is
@@ -754,8 +765,10 @@ export default function App() {
         }
         if (p.result) void store().noteApprovalAnswered(p.requestId, p.result, p.command);
       }),
-      api.on<{ threadId: string; state: api.ThreadState }>("thread://state", (p) =>
-        store().setThreadState(p.threadId, p.state),
+      api.on<{ threadId: string; state: api.ThreadState }>(
+        "thread://state",
+        (p) => store().setThreadState(p.threadId, p.state),
+        threadFeedLost,
       ),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
@@ -836,11 +849,11 @@ export default function App() {
       // interchangeably — which is why "Show the pane" was never drawn for any real
       // observed session. Null when no open pane holds that session, and the store keeps
       // it null rather than guessing: see `ThreadView.windowPaneId`.
-      api.on<api.ObservedThread>("thread://observed", (thread) =>
-        store().observeThread(
-          thread,
-          thread.pane_id ? paneIdForBackendPane(thread.pane_id) : null,
-        ),
+      api.on<api.ObservedThread>(
+        "thread://observed",
+        (thread) =>
+          store().observeThread(thread, thread.pane_id ? paneIdForBackendPane(thread.pane_id) : null),
+        threadFeedLost,
       ),
       // Background work starting, and the same task again when it ends. Beside the
       // Thread feed because the Deck draws both: a task is the third thing the

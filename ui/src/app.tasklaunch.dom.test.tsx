@@ -112,6 +112,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("a Thread feed the host refuses to subscribe (#396)", () => {
+  it("says_so_once_and_offers_a_reload", async () => {
+    vi.mocked(api.on).mockImplementation((name, _handler, onFailed) => {
+      if (name.startsWith("thread://")) onFailed?.();
+      return Promise.resolve(() => {});
+    });
+    await mountApp();
+
+    const said = useWorkspace.getState().toasts.filter((toast) => toast.action?.label === "Reload");
+    expect(said).toHaveLength(1);
+    expect(said[0]!.tone).toBe("bad");
+  });
+});
+
 describe("a Task's launched Thread reaching the window", () => {
   it("registers_the_announced_runtime_with_its_capabilities_and_worktree", async () => {
     await mountApp();
