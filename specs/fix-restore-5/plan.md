@@ -8,17 +8,21 @@ No command is added, and the schema, hooks, rules and ledger are not touched.
 
 ## Surface A: what a launch of Tervin starts on its own (#484, #489, #487)
 
+Round 1 was a NO-GO on this plan's first draft (`review-a-round1.md`); its findings are named.
+
 ### #484: three ways past the hold
 
-1. `startsAgent` (`ui/src/lib/session.ts`): a command that names `env` and holds a backslash in
-   any word is held, whatever it spells. `env -S` has its own escapes, and reading them would be
-   a second parser of them.
+1. `startsAgent` (`ui/src/lib/session.ts`): an `env` with a split-string option and a backslash
+   anywhere is held, whatever it spells. `env -S` has its own escapes, and reading them would be a
+   second parser of them. Not every `env` with a backslash (finding 6).
 2. Host: `agent_programs_for_restore` answers an empty list where `agents.toml` is there and cannot
    be read. The window already takes an empty list for no answer and holds every saved program.
    A file that is not there is still nothing, and the programs Tervin ships are answered.
    fix-restore-left took this out because held was then held for good; #489 ends that.
 3. `agent_programs: [""]` is already no answer (`names.every((name) => name && …)`, tested). No
    change.
+
+And an agent whose own program is called `ssh` is held (finding 4).
 
 ### #489: a hold because nobody could be asked is asked about again
 
@@ -27,35 +31,92 @@ the pane then holds a local shell, a daemon can hand that shell back, and the pa
 SSH. So the command stays in `heldCommand`, never in `program`, and gains `unchecked: true`:
 
 - Set by `planRestore` only where the verdict was "could not ask" and the pane was saved with a
-  `program` and no `agentSession`.
-- Saved with the pane, except where an agent was seen in it (`threadId`), whose command no restore
-  runs again (T040).
-- At the next launch the pane asks its supervisor first, as every pane does. Handed back: it is the
-  local shell, and nothing is run. Not handed back, and the host now answers that the command names
-  no agent: `runHeld` moves the command to `program` and `args`, and it runs as any saved program
-  does. Any other answer holds it again.
+  `program` and no `agentSession`; and by #487's hold for the same reason (finding 5).
+- Read back only where it is `true` and the arguments are whole (finding 3), and dropped where an
+  agent was seen in the pane, whose command no restore runs again (T040).
+- At the next launch the pane asks its supervisor first, as every pane does. Handed back: nothing
+  is run. Not handed back, and the host now answers that the command names no agent:
+  `releaseHeld` moves the command to `program` and `args` before the saved output is read, and it
+  runs as any saved program does, under a line naming what was launched (finding 1). Any other
+  answer holds it again.
 
 A `heldCommand` saved before this has no mark and stays held.
+
+Round 2 (`review-a-round2.md`), each taken:
+
+- An answer that it does start an agent takes the mark off for good.
+- A saved program whose arguments were damaged on disk is read as held, and unmarked, so it never
+  becomes a runnable command. (It ran bare before this.)
+- The mark carries the directory the command was to run in, and it runs there: the shell that took
+  its place may have moved.
+- The host is asked again when the pane is first drawn and its supervisor has not handed it back,
+  not only at the restore. Until then the pane's directory does not move the project.
+- `env`'s options are read to where they end, so a word of the program's is not taken for one.
+- A catalog name of blanks is no answer either.
+
+Not taken, there before: a pane's live id is lost where the tab is not looked at between two
+reloads.
+
+A pane a supervisor hands back while its command is held may be that command or the shell that took
+its place. The window does not know which, so the header of a pane holding a command names neither
+(finding 2).
 
 ### #487: a default terminal profile that is an agent waits for a press
 
 `App` opens `makePane()` when nothing was restored, and that takes the default terminal profile's
-program. That one pane, which nobody pressed for, is asked about as a saved pane is: if the profile
-names a program, `agentsOverview` is read first, and a program that can start an agent, or any when
-the host cannot say, is held: a plain shell, the command in `heldCommand`, and the toast of #334
-offering it. ⌘T, splits, the palette, and a tab opened by `ctl` or a link still open the profile:
-each is something somebody asked for.
+program. That one pane, which nobody pressed for, is asked about as a saved pane is
+(`heldIfAgent`): if the profile names a program, `agentsOverview` is read first, and a program that
+can start an agent, or any when the host cannot say, is held: a plain shell, the command in
+`heldCommand`, and the toast of #334 offering it. ⌘T, splits, the palette, and a tab opened by `ctl`
+or a link still open the profile: each is something somebody asked for.
 
 ## Surface B: a pane that runs `ssh` is remote however it was opened (#486)
 
-Where the spawn answers, `TerminalPane` already says "anything but `ssh` is running on this machine"
-(`markPaneLocal`). It says the other half too: a pane whose launched program is `ssh` is marked
-remote there. One place, so it covers a profile, the default profile, the palette, a layout and a
-restored pane alike. With it the strips, Reconnect and New session of #435 apply as they are.
+Where the pane is made, not where its spawn answers (round 1): from the default profile
+(`defaultPaneFields`), from a profile (`launchTerminalProfile`), and from a saved pane whose
+`program` is `ssh` (`parseSnapshot`). `markPaneLocal` still takes the mark off a pane whose spawn
+was anything else. With it the strips, Reconnect and New session of #435 apply as they are.
+
+Round 1 also named: `ssh -G`, which connects nowhere, is marked remote. That is the rule #485
+already has and what #486 asks for (a program named `ssh`), and one profile that only prints its
+configuration is told apart by nothing but a list of options; not taken. The Problems row naming a
+pane by its title is how a saved connection is named there already. Pre-existing and left:
+Duplicate of a handed-back remote pane, and a snapshot from before this whose command is only in
+`heldCommand`.
+
+Round 2: a remote pane whose first spawn is refused is now marked ended, so Reconnect is drawn;
+and a command about to be released does not move the project. The default profile's `ssh` that is
+held while the host cannot be asked (#487) is a local shell that says so, as a restored one is, and
+its New session opens another: what #487 asks for. A layout saved from a handed-back remote pane
+loses its command, as Duplicate does; there before.
 
 ## Surface C: `thread_info` answers a Thread's placement (#427)
 
-`ThreadRuntime` keeps the `ThreadPlacement` it was registered with, and `ThreadInfo` gains
-`placement`. Read only, from memory. `refreshThreadInfo` takes it for a row that has none, so a
-row read back after a reload says where it works without being opened. The path it names is one
-`thread://launched` and `thread_start` already give the window.
+`ThreadRuntime` keeps the `ThreadPlacement` it was registered with, in place of the directory taken
+from it, and `ThreadInfo` gains `placement`. Read only, from memory. `refreshThreadInfo` takes it
+for a row that has none, so a row read back after a reload says where it works without being
+opened. The path it names is one `thread://launched` and `thread_start` already give the window.
+
+Round 1: two sentences drew a placement without asking whether the runtime reports working
+elsewhere. Both now ask (`placementNote`'s shared arm, and Specs' header). Left, pre-existing: Agents
+offers a terminal in a worktree that has been removed, where this window saw the launch.
+
+Round 2: what a row took from the registry goes when the registry no longer holds the session
+(that closes the removed worktree for these rows, and a claim outliving the report against it);
+paths are compared with `..` worked out; the shared note no longer repeats its launch reason where
+the runtime disagrees; and Specs names the shared directory, and says what a worktree leaves out
+rather than what its agent can see.
+
+## Surface D: an attach is wholly before or wholly after a pane's exit (#503)
+
+A lock of its own, `exit_gate`, is held while `on_event(Exited)` announces, forgets and reaps, and
+over `attach`, so an attach cannot land between the announcement and the reap. And a session whose
+child has ended, with the exit not yet announced, is answered as finished and subscribed, with no
+replay and no boundary: the exit follows. No message is added or changed.
+
+Round 1 of this found that sharing `spawn_gate` made an attach wait on an unrelated slow spawn.
+`exit_gate` is taken after `spawn_gate` by the exit, and alone by an attach, so it does not. The
+test now holds the pump before the exit and attaches meanwhile. Left, there before: the last bytes
+of a child flushed after its attach; a reap that takes another pane's ended session; a close that
+waits on a child which has let go of its terminal; an exit that reaches the window before its
+attach answers.
