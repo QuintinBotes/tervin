@@ -2216,11 +2216,15 @@ impl Store {
     }
 
     /// Recent audit records, newest first.
+    ///
+    /// By the order they were written and not by `ts`, which is a clock somebody can set
+    /// back: the newest of two decisions about one request is the one that stood (#440).
+    /// The table is append-only, so its `rowid` is that order.
     pub fn recent_audit(&self, limit: usize) -> Result<Vec<AuditRecord>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             r#"SELECT id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail
-               FROM audit ORDER BY ts DESC, rowid DESC LIMIT ?1"#,
+               FROM audit ORDER BY rowid DESC LIMIT ?1"#,
         )?;
         let rows = stmt.query_map(params![limit as i64], |r| {
             Ok(AuditRecord {
@@ -2642,6 +2646,18 @@ impl Store {
             params![key, value],
         )?;
         Ok(())
+    }
+
+    /// Set a key only if it is there, and say whether it was.
+    ///
+    /// One statement, so no other connection can remove the key in between.
+    pub fn kv_replace(&self, key: &str, value: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        let set = conn.execute(
+            "UPDATE kv SET value = ?2 WHERE key = ?1",
+            params![key, value],
+        )?;
+        Ok(set == 1)
     }
 
     pub fn kv_get(&self, key: &str) -> Result<Option<String>> {

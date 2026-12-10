@@ -189,3 +189,29 @@ describe("Switching off Reopen last session", () => {
     await waitFor(() => expect(stored).toEqual([false, true]));
   });
 });
+
+describe("A switch of Reopen last session that was not stored", () => {
+  it.each([
+    ["on", false, switchOn],
+    ["off", true, switchOff],
+  ])("is_said_when_it_was_switched_%s", async (_to, restoreSession, flip) => {
+    // #483: switched on and not stored, the next launch reads off and deletes what this
+    // window saved meanwhile.
+    useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, restoreSession } });
+    vi.mocked(api.settingsSet).mockRejectedValue({ code: "x", message: "the disk is full" });
+    mountSettings();
+    flip();
+    await waitFor(() =>
+      expect(notices()).toContain(
+        t("settings.notice.reopenNotStored", { reason: "the disk is full" }),
+      ),
+    );
+  });
+
+  it("is_not_said_of_a_setting_that_is_not_this_one", async () => {
+    vi.mocked(api.settingsSet).mockRejectedValue({ code: "x", message: "the disk is full" });
+    await act(async () => useWorkspace.getState().setAppearance({ fontSize: 15, restoreSession: true }));
+    expect(api.settingsSet).toHaveBeenCalled();
+    expect(notices()).toEqual([]);
+  });
+});

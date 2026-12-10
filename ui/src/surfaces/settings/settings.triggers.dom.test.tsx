@@ -79,6 +79,18 @@ async function triggerSection() {
   return view;
 }
 
+describe("a saved set that could not be read", () => {
+  // #473. Drawn as a set with nothing in it, it would be saved over by the next change.
+  it("says_so_and_offers_nothing_to_save", async () => {
+    vi.mocked(api.triggersList).mockRejectedValue(new Error("disk I/O error"));
+    const view = await triggerSection();
+
+    expect(view.getByTestId("trigger-unavailable").textContent).toContain("disk I/O error");
+    expect(view.queryByTestId("trigger-add")).toBeNull();
+    expect(view.queryByTestId("trigger-save")).toBeNull();
+  });
+});
+
 describe("authoring a trigger and trying it out", () => {
   it("shows_what_a_pattern_matches_in_pasted_output_with_no_pane_anywhere", async () => {
     // Colour on the first line, because the engine strips it before matching and the

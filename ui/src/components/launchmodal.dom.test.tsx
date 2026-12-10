@@ -340,3 +340,35 @@ it("a_worktree_preview_draws_no_container_rows", async()=>{
   vi.spyOn(api,"launchPreview").mockResolvedValue(preview()); mount(); await flush();
   expect(screen.getByRole("dialog").textContent).not.toContain("Isolation level");
 });
+
+/** Opened, with the first preview drawn and the read the modal sends on opening still out. */
+async function ready() {
+  const answered=deferred<never>(); vi.spyOn(api,"isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview());
+  const onLaunched=vi.fn();
+  render(<LaunchModal taskId="task-a" returnFocusTo={null} onClose={() => {}} onLaunched={onLaunched} />);
+  await flush();
+  return { answered, onLaunched };
+}
+
+// #453: the board's test of a failed launch lost its alert on a busy machine, and so would a
+// person whose docker answers slowly.
+it.each(["comes_after_it","is_still_being_read_again"])("a_failed_launch_keeps_its_words_when_the_answer_from_docker_%s",async(when)=>{
+  const { answered }=await ready(); const answer=()=>act(async()=>{answered.resolve(undefined as never);});
+  vi.spyOn(api,"taskLaunch").mockRejectedValue(new Error("runtime's exact refusal"));
+  if (when!=="comes_after_it") await answer();
+  fireEvent.click(screen.getByRole("button",{name:"Launch agent"})); await act(async()=>{});
+  expect(screen.getByRole("alert").textContent).toBe("runtime's exact refusal");
+  if (when==="comes_after_it") await answer();
+  await flush(300);
+  expect(screen.getByRole("alert").textContent).toBe("runtime's exact refusal");
+});
+
+it("a_launch_is_answered_though_docker_answered_while_it_was_out",async()=>{
+  const { answered, onLaunched }=await ready();
+  const task=deferred<api.Task>(); vi.spyOn(api,"taskLaunch").mockReturnValue(task.promise);
+  fireEvent.click(screen.getByRole("button",{name:"Launch agent"})); await act(async()=>{});
+  await act(async()=>{answered.resolve(undefined as never);}); await flush(300);
+  await act(async()=>{task.resolve({ id: "task-a" } as api.Task);});
+  expect(onLaunched).toHaveBeenCalledOnce();
+});
