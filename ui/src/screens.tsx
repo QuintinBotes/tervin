@@ -62,8 +62,7 @@ const API_PANE: Transcript = {
     { cmd: "git status --short", out: " M src/checkout/retry.ts\n M tests/checkout.test.ts", exit: 0, ms: 100 },
     {
       cmd: "npm test",
-      // 45 lines, as the design's "Show 41 more lines" implies: the suites that passed,
-      // then the four lines `Main.html` draws.
+      // 45 lines, as the design's card has: the suites that passed, then the four lines `Main.html` draws.
       out: [
         ...Array.from({ length: 41 }, (_, i) => `${GREEN}PASS${OFF} tests/suite-${String(i + 1).padStart(2, "0")}.test.ts`),
         `${RED}FAIL tests/checkout.test.ts${OFF}`,
