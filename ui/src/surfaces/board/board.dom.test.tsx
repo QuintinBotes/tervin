@@ -21,12 +21,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
 import { COLUMNS, TASK_STATUSES } from "../../lib/board";
 import { useWorkspace } from "../../lib/store";
+import { ToastHost } from "../../shell/ToastHost";
 import { BoardSurface } from "./BoardSurface";
 
 /** One card, with everything the board reads and nothing it does not. */
@@ -136,7 +137,128 @@ describe("the four columns", () => {
   });
 });
 
+describe("a card's checks", () => {
+  const gate = (name: string, result: api.TaskGate["result"], said: string): api.TaskGate => ({
+    position: 0,
+    name,
+    command: `run ${name}`,
+    result,
+    said,
+    output: "1 failed, 3 passed",
+    at: "2026-12-10T09:00:00Z",
+  });
+  const checked = (status: api.TaskStatus, over: Partial<api.TaskCard> = {}): api.TaskCard => ({
+    ...card("a", status, { thread_id: "th_1", worktree: "/wt" }),
+    gates: [gate("lint", "pass", "exit 0"), gate("test", "fail", "exit 1")],
+    ...over,
+  });
+
+  it("say_what_was_seen_of_each_and_where_they_stopped", async () => {
+    await open([checked("in_progress")]);
+    const drawn = screen.getByTestId("board-card-checks").textContent;
+    expect(drawn).toContain("lint: exit 0");
+    expect(drawn).toContain("test: exit 1");
+    expect(drawn).toContain("Stopped at test");
+    // What it printed is not said as Tervin's own.
+    expect(drawn).not.toContain("passed");
+  });
+
+  it("claim_no_stop_while_they_run_and_draw_nothing_once_the_task_has_ended", async () => {
+    await open([
+      checked("in_review", { gates_running: true }),
+      { ...checked("done"), task: card("b", "done").task },
+    ]);
+    const drawn = screen.getAllByTestId("board-card-checks");
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]!.textContent).toContain("Checks running");
+    expect(drawn[0]!.textContent).not.toContain("Stopped");
+    expect(screen.queryByTestId("board-send-back")).toBeNull();
+    expect(screen.queryByTestId("board-run-checks")).toBeNull();
+  });
+
+  it("send_the_work_back_with_what_they_found_once_a_person_has_read_it", async () => {
+    const did: unknown[] = [];
+    vi.spyOn(api, "taskMove").mockImplementation(async (...args) => {
+      did.push(args);
+      return checked("in_review");
+    });
+    vi.spyOn(api, "taskVerdict").mockImplementation(async (...args) => {
+      did.push(args);
+      return checked("in_progress").task;
+    });
+    await open([checked("in_progress")]);
+    fireEvent.click(screen.getByTestId("board-send-back"));
+    const note = screen.getByLabelText("Note") as HTMLTextAreaElement;
+    expect(note.value).toBe(
+      'The check "test" did not pass: exit 1\n\nIts command: run test\n\n' +
+        "The end of what it printed:\n1 failed, 3 passed",
+    );
+    expect(did).toEqual([]);
+    fireEvent.change(note, { target: { value: "Fix the test." } });
+    await act(async () => fireEvent.click(screen.getByTestId("board-send-back-confirm")));
+    expect(did).toEqual([
+      ["a", "in_review"],
+      ["a", "send_back", "Fix the test."],
+    ]);
+    expect(screen.queryByLabelText("Note")).toBeNull();
+  });
+
+  it("keep_the_note_somebody_is_writing_and_send_it_to_no_other_agent", async () => {
+    const heard = new Map<string, () => void>();
+    vi.spyOn(api, "on").mockImplementation(async (name, hear) => {
+      heard.set(name, hear as () => void);
+      return () => {};
+    });
+    const move = vi.spyOn(api, "taskMove");
+    const verdict = vi.spyOn(api, "taskVerdict");
+    await open([checked("in_progress")]);
+    fireEvent.click(screen.getByTestId("board-send-back"));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Fix the test." } });
+    const other = checked("in_progress", { gates_running: true });
+    other.task.thread_id = "th_2";
+    vi.mocked(api.taskList).mockResolvedValue([other]);
+    await act(async () => heard.get("board://checks")!());
+    expect(screen.getByTestId("board-card-checks").textContent).toContain("Checks running");
+    await act(async () => fireEvent.click(screen.getByTestId("board-send-back-confirm")));
+    expect(move).not.toHaveBeenCalled();
+    expect(verdict).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Fix the test.");
+    expect(useWorkspace.getState().notices.at(-1)).toContain("has moved on");
+  });
+
+  it("keep_the_note_of_a_send_back_that_was_refused", async () => {
+    vi.spyOn(api, "taskVerdict").mockRejectedValue(new Error("The Task changed."));
+    await open([checked("in_review")]);
+    fireEvent.click(screen.getByTestId("board-send-back"));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Fix the test." } });
+    await act(async () => fireEvent.click(screen.getByTestId("board-send-back-confirm")));
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Fix the test.");
+    expect(useWorkspace.getState().notices).toContain("The Task changed.");
+  });
+
+  it("run_again_on_a_press_and_a_refusal_is_said", async () => {
+    const run = vi.spyOn(api, "taskGatesRun").mockRejectedValue({
+      code: "no_checks",
+      message: "This project has no checks.",
+    });
+    await open([checked("in_review")]);
+    await act(async () => fireEvent.click(screen.getByTestId("board-run-checks")));
+    expect(run).toHaveBeenCalledWith("a");
+    expect(useWorkspace.getState().notices).toContain("This project has no checks.");
+  });
+});
+
 describe("the card", () => {
+  it("says_what_it_waits_on_until_it_is_settled", async () => {
+    const said = "T014 waits on T012, T013.";
+    const waiting = card("a", "ready_for_agent");
+    const done = card("b", "done");
+    waiting.waits_on = said;
+    done.waits_on = said;
+    await open([waiting, done]);
+    expect(screen.getAllByTestId("board-card-waits").map((el) => el.textContent)).toEqual([said]);
+  });
+
   it("says_criteria_met_as_a_count_only_where_somebody_wrote_criteria", async () => {
     const measured = card("a", "backlog");
     measured.criteria = [
@@ -243,7 +365,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
         role: {
           id: "role_7f", project_root: "/p", name: "tester", colour: "#4ADE80", glyph: "tester",
           default_mode: "single_agent", instructions: "", handoff_rules: [], subagent_policy: "",
-          tools: ["read"], created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
+          tools: ["read"], permission: "as_rules", created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
         },
         usage: { live: 1, archived: 0 },
       },
@@ -255,6 +377,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
       return found!;
     });
     expect(avatar.getAttribute("title")).toBe("tester");
+    expect(avatar.style.color).toBe("rgb(74, 222, 128)");
     // The letter is drawn and the name is said, so neither the shape nor a hue is the statement.
     expect(avatar.textContent).toBe("TRole: tester");
   });
@@ -503,6 +626,7 @@ describe("the board reads the pointer gesture", () => {
   it("dropping_in_progress_into_review_calls_the_host_to_create_the_pr_gate", async () => {
     const move = vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_review"));
     await open([card("a", "in_progress")]);
+    const host = render(<ToastHost />).getByTestId("toast-host");
     dragBoxes();
     const column = screen.getByTestId("board-column-review");
     boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector("[data-card-body]")!);
@@ -511,6 +635,7 @@ describe("the board reads the pointer gesture", () => {
     expect(column.hasAttribute("data-drop-hot")).toBe(true);
     boardPointer("pointerup", 250);
     await waitFor(() => expect(move).toHaveBeenCalledWith("a", "in_review"));
+    expect(await within(host).findByText("Verdict requested on Task a")).toBeTruthy();
   });
 
   it("a_kebab_pointerdown_never_picks_up_its_card", async () => {
@@ -556,6 +681,53 @@ describe("the board reads the pointer gesture", () => {
     boardPointer("pointermove", 50);
     boardPointer("pointerup", 50);
     expect(move).not.toHaveBeenCalled();
+  });
+});
+
+describe("a task's token limit", () => {
+  const limited = (limit: number | null, used: number | null) => ({
+    ...card("a", "ready_for_agent"),
+    tokens: { limit, used },
+  });
+
+  it("draws_what_was_used_only_where_a_limit_is_set_and_says_where_nothing_was_reported", async () => {
+    await open([
+      limited(50000, 1200),
+      { ...card("b", "backlog"), tokens: { limit: 50000, used: null } },
+      { ...card("c", "backlog"), tokens: { limit: null, used: 1200 } },
+    ]);
+    const line = (id: string) =>
+      screen.getByTestId(`board-card-${id}`).querySelector('[data-testid="board-card-tokens"]')?.textContent;
+    expect(line("a")).toBe("1,200 of 50,000 tokens used");
+    expect(line("b")).toBe("Limit 50,000 tokens, none reported");
+    expect(line("c")).toBeUndefined();
+  });
+
+  it("is_set_from_the_cards_menu_and_taken_off_by_emptying_it", async () => {
+    await open([limited(50000, 1200)]);
+    const set = vi.spyOn(api, "taskTokenLimit").mockResolvedValue(limited(null, 1200));
+    const dialog = async () => {
+      fireEvent.click(screen.getByTestId("board-card-a").querySelector("button")!);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Token limit" }));
+      return (await screen.findByLabelText("Tokens")) as HTMLInputElement;
+    };
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const field = await dialog();
+    expect(field.value).toBe("50000");
+    // The second is fifty thousand in some places and fifty in others.
+    for (const unclear of ["lots", "50.000", "1e3"]) {
+      fireEvent.change(field, { target: { value: unclear } });
+      expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    }
+    fireEvent.change(field, { target: { value: "75,000" } });
+    save();
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith("a", 75000));
+
+    await waitFor(() => expect(screen.queryByLabelText("Tokens")).toBeNull());
+    fireEvent.change(await dialog(), { target: { value: "" } });
+    save();
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith("a", null));
   });
 });
 
@@ -687,6 +859,7 @@ describe("deleting a card asks first", () => {
   it("deletes_only_once_the_confirmation_is_answered_yes", async () => {
     const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
     const view = await open([card("a", "backlog")]);
+    const host = render(<ToastHost />).getByTestId("toast-host");
 
     choose(view, "a", "Delete");
     await act(async () => {
@@ -694,6 +867,7 @@ describe("deleting a card asks first", () => {
     });
 
     expect(remove).toHaveBeenCalledWith("a");
+    expect(within(host).queryByRole("button", { name: "Undo" })).toBeNull();
   });
 });
 
@@ -985,7 +1159,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], writes: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement Task a.", launch_unmet: null, approval_note: "Merge approval required.",
+    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.",
     pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
   });
   vi.spyOn(api, "taskLaunch").mockImplementation(async () => {
@@ -1001,6 +1175,50 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
   await waitFor(() => expect(document.activeElement).toBe(trigger(view, "a")));
   // The Thread is not in this window, so nothing on the card claims it is running.
   expect(screen.getByTestId("board-card-a").querySelector("[data-live]")).toBeNull();
+});
+
+it("a_launch_answered_by_the_host_raises_agent_launched_with_view", async () => {
+  useWorkspace.setState({ surface: "board", activeThreadId: null, toasts: [] });
+  const task = card("toast-launch", "in_progress", { thread_id: "thread-toast-launch", role_id: "coder" }).task;
+  vi.spyOn(api, "launchPreview").mockResolvedValue({
+    preview_id: "preview-toast", task_id: task.id, task_title: task.title, task_key: task.key,
+    profiles: [], roles: [{ id: "coder", name: "Coder", glyph: "coder", colour: "cyan", default_mode: "single_agent", permission: "as_rules" }],
+    profile_id: "profile-a", model: "model-a", effort: null, role_id: "coder",
+    isolation: "worktree", branch: "task/toast", base_branch: "main", base_sha: "abc123",
+    base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/toast",
+    mounts: [], writes: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
+    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.",
+    pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
+  });
+  let answer!: (task: api.Task) => void;
+  const launch = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  vi.spyOn(api, "threadInfo").mockRejectedValue(new Error("Thread details have not arrived"));
+  const view = await open([card(task.id, "backlog")]);
+  const host = render(<ToastHost />).getByTestId("toast-host");
+  choose(view, task.id, "Start agent run");
+  const button = screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect(launch).toHaveBeenCalledOnce();
+  expect(within(host).queryByRole("button", { name: "View" })).toBeNull();
+
+  await act(async () => {
+    // The host announces the managed Thread separately from the launch reply.
+    useWorkspace.getState().upsertThread({
+      id: "thread-toast-launch", profileId: "profile-a", runtimeId: "codex",
+      title: task.title, state: "starting", events: [], capabilities: null, permissions: null, info: null,
+      role: { id: "coder", name: "Coder", glyph: "coder", colour: "cyan" },
+    });
+    useWorkspace.setState({ activeThreadId: null, threadsColumnOpen: false });
+    answer(task);
+  });
+  const message = within(host).getByText(`Agent launched: Coder on ${task.title}`);
+  expect(message.closest('[data-slot="toast"]')?.getAttribute("data-tone")).toBe("good");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(within(host).getByRole("button", { name: "View" }));
+  expect(useWorkspace.getState()).toMatchObject({
+    surface: "terminal", activeThreadId: task.thread_id, threadsColumnOpen: true,
+  });
 });
 
 it("a_review_card_needs_send_back_rather_than_a_second_launch", async () => {
@@ -1023,7 +1241,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     profiles:[],roles:[],profile_id:"agent",model:"model",effort:null,role_id:null,isolation:"worktree",
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],writes:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
-    prompt:"Implement Task a.",launch_unmet:null,approval_note:"Merge approval required.",
+    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.",
     pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
   });
   vi.spyOn(api,"taskLaunch").mockImplementation(async()=>{
@@ -1157,23 +1375,19 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
   const live = (id: string, over: Partial<api.Task> = {}) =>
     card(id, "in_progress", { thread_id: `thr_${id}`, worktree: `/wt/${id}`, ...over });
 
-  /** The one file each worktree's Thread recorded changing, by runtime name. */
-  function attributed(byRoot: Record<string, { path: string; thread: string; runtime: string }[]>) {
-    vi.spyOn(api, "reviewAttribution").mockImplementation(async (root) =>
-      (byRoot[root ?? ""] ?? []).map(({ path, thread, runtime }) => ({
+  /** The paths git found changed in more than one checkout, by the Tasks they belong to. */
+  function overlapping(rows: { path: string; by: { task: string; role?: string; runtime?: string }[] }[]) {
+    vi.spyOn(api, "overlapReport").mockResolvedValue({
+      observed_at: "2026-12-10T10:42:00Z",
+      unread: [],
+      rows: rows.map(({ path, by }) => ({
         path,
-        author: {
-          thread_id: thread,
-          runtime_id: runtime,
-          runtime_name: runtime,
-          ts: "2026-11-19T09:00:00Z",
-          task_key: null,
-          role_name: null,
-          role_colour: null,
-        },
-        also: [],
+        changed_in: by.map(({ task, role, runtime }) => ({
+          root: `/wt/${task}`, task_id: task, task_key: `TERV-${task}`, thread_id: `thr_${task}`,
+          role_name: role ?? null, runtime_name: runtime ?? null, live: false,
+        })),
       })),
-    );
+    });
   }
 
   /** The Blocks each Thread ran, with the ports their output mentioned. */
@@ -1187,7 +1401,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     container.querySelector(`[data-testid="board-card-${id}"] [data-testid="board-card-shared"]`)?.textContent ?? null;
 
   it("the_card_draws_its_recorded_port_on_its_own_line", async () => {
-    attributed({});
+    overlapping([]);
     blocks({});
     const measured = card("a", "in_progress", { port: 4001 });
     measured.criteria = [{ id: "c1", task_id: "a", text: "x", test_name: null, met_at: null }];
@@ -1197,19 +1411,18 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     expect(body.querySelector('[data-testid="board-card-facts"]')?.textContent).toBe("0 of 1 criteria met");
   });
 
-  it("two_live_tasks_whose_threads_changed_one_file_each_draw_the_overlap_with_the_others_key", async () => {
-    attributed({
-      "/wt/a": [{ path: "src/chain.rs", thread: "thr_a", runtime: "Claude Code" }],
-      "/wt/b": [{ path: "src/chain.rs", thread: "thr_b", runtime: "Codex" }],
-    });
+  it("a_card_draws_n_files_also_changed_by_role_on_key_from_the_same_overlap_report", async () => {
+    overlapping(["src/chain.rs", "src/seal.rs"].map((path) => ({
+      path, by: [{ task: "a", runtime: "Claude Code" }, { task: "b", role: "Builder", runtime: "Codex" }],
+    })));
     blocks({});
     const view = await open([live("a"), live("b")]);
-    await waitFor(() => expect(shared(view.container, "a")).toContain("1 file also changed by Codex on TERV-b"));
-    expect(shared(view.container, "b")).toContain("1 file also changed by Claude Code on TERV-a");
+    await waitFor(() => expect(shared(view.container, "a")).toContain("2 files also changed by Builder on TERV-b"));
+    expect(shared(view.container, "b")).toContain("2 files also changed by Claude Code on TERV-a");
   });
 
   it("two_tasks_recorded_on_one_port_each_say_recorded_and_never_in_use", async () => {
-    attributed({});
+    overlapping([]);
     blocks({});
     const view = await open([live("a", { port: 3001 }), card("b", "ready", { port: 3001 })]);
     await waitFor(() => expect(shared(view.container, "a")).toContain("Port 3001 is also recorded on TERV-b"));
@@ -1218,7 +1431,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
   });
 
   it("a_port_mentioned_in_another_tasks_block_says_mentioned_and_names_the_block", async () => {
-    attributed({});
+    overlapping([]);
     blocks({ thr_b: [{ id: "b17", ports: [3001] }] });
     const view = await open([card("a", "ready", { port: 3001 }), live("b")]);
     await waitFor(() =>
@@ -1229,7 +1442,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
 
   it("a_task_alone_draws_neither_warning", async () => {
     // Its own file and its own port in its own Block are not shared with anybody.
-    attributed({ "/wt/a": [{ path: "src/chain.rs", thread: "thr_a", runtime: "Claude Code" }] });
+    overlapping([]);
     blocks({ thr_a: [{ id: "a1", ports: [3001] }] });
     const view = await open([live("a", { port: 3001 }), card("b", "backlog")]);
     await waitFor(() => expect(api.blocksQuery).toHaveBeenCalled());

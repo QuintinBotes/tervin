@@ -850,6 +850,8 @@ export const STRINGS = {
 
   "agents.role.none": "no role",
   "agents.role.why": "The Role the Task that launched this Thread was given, as it was at launch.",
+  "agents.role.level.why":
+    "The Role this Thread was launched under, and its permission level, which was fixed at launch. The level is stricter than your rules, never looser, and covers the actions this agent asks Tervin about.",
   "agents.role.none.why":
     "This Thread was not launched from a Task with a Role, so none is named. A profile names a configuration and a runtime id a program, and neither is a Role.",
   "agents.spec.none": "no spec",
@@ -1591,7 +1593,7 @@ export const STRINGS = {
   "review.cannot.untracked":
     "git does not track this file yet, so Tervin cannot stage or discard it. Use git add, or delete it, in a shell.",
   "review.cannot.binary": "Tervin cannot stage or discard a binary file. Use git in a shell.",
-  "review.cannot.unmerged": "This file has a merge conflict. Resolve it in a shell.",
+  "review.cannot.unmerged": "This file has a merge conflict. Settle it under Conflicts, above.",
   "review.binary": "{path} is a binary file. Tervin shows that it changed, not how.",
 
   // From the newest Block of this agent's that recorded a test summary, which can be
@@ -2057,6 +2059,8 @@ export const STRINGS = {
     "What a Task can be launched as, defined per project, and what deleting one would cost.",
   "settings.section.boardRules":
     "When a Task moves into one status, move it to another; a rule never launches or ends a Task.",
+  "settings.section.checks":
+    "The commands this project runs on a Task's branch when its agent finishes.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
@@ -2118,10 +2122,16 @@ export const STRINGS = {
   "settings.label.boardRules": "Board rules",
   "settings.boardRules.hint":
     "At most 10 moves per rule after one change. A rule that trips it turns itself off and says so here.",
+  "roles.level.ask": "asks before changes",
+  "roles.level.plan": "plan only",
+  "settings.label.checks": "Checks",
+  "settings.checks.hint":
+    "Run in this order in a Task's worktree each time its agent finishes, to the first that does not pass. Rules reads each command first, and one that needs approval waits for you.",
+  "settings.checks.noproject": "The open project has not been read yet, so its checks cannot be.",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":
-    "The tile is one of the design's five shapes and the accent is yours. Both are drawn beside the name, so neither is the only thing saying which Role this is.",
+    "The tile's shape is one of the design's five and its colour is the Role's accent. It is drawn beside the name, so it is never the only thing saying which Role this is.",
   "settings.roles.held":
     "Held by {live, plural, one {# Task on the board} other {# Tasks on the board}} and {archived, plural, one {# archived Task} other {# archived Tasks}}, counted when this list was read.",
   "settings.roles.unassign":
@@ -2413,6 +2423,18 @@ export const STRINGS = {
   "approvalCard.recorded": "Your answer is recorded in History.",
   "approvalCard.paused": "{agent} is paused until you answer.",
   // The pane refuses typing while its approval is drawn, and says so where the typing went.
+  "tokenLimit.title": "Token limit",
+  "tokenLimit.field": "Tokens",
+  "tokenLimit.hint":
+    "At this many tokens the Task's agent pauses and asks you. Every token its runtime reports is counted, cached ones included, and an agent that reports none is never stopped. Leave it empty for no limit.",
+  "tokenLimit.notANumber": "A whole number above zero, such as 50,000.",
+  "tokenLimit.save": "Save",
+  "tokenLimit.raise": "Raise the limit",
+  "tokenLimit.raise.above": "Set it above the {used} already used.",
+  "tokenLimit.stop": "Stop the agent",
+  "tokenLimit.stop.reason": "Stopped at its Task's token limit.",
+  "tokenLimit.card": "{used} of {limit} tokens used",
+  "tokenLimit.card.none": "Limit {limit} tokens, none reported",
   "approvalCard.keysHeld": "Typing in this pane is held until you answer.",
 
   // The header each terminal pane opens with (spec 048, phase 3).

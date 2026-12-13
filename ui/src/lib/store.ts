@@ -145,6 +145,15 @@ export type BoardView = "tasks" | "specs";
  */
 export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 
+/** What Review is showing: the change sets, or one of the git views inside it (spec 013). */
+export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase";
+
+/** The checkout (null is the project's own) and file a git view was opened on. */
+export interface ReviewAt {
+  root: string | null;
+  path: string | null;
+}
+
 /** What the Graph surface is showing: this window's agents, or the project's code (spec 053). */
 export type GraphSurfaceView = "agents" | "code";
 
@@ -460,6 +469,14 @@ export interface Pane {
    * The status rail shows it, and it changes what a destructive command means.
    */
   remote?: boolean;
+  /**
+   * The SSH profile Tervin launched this pane's `ssh` from: an alias in `~/.ssh/config`, or
+   * the name somebody gave a saved connection or a terminal profile.
+   *
+   * Told to the host for a program's banner (#151), so it is taken at creation and never
+   * from anything a program in the pane writes. Goes when {@link Pane.remote} does.
+   */
+  sshProfile?: string;
   /**
    * Why command boundaries are not being recorded in this pane, when something says
    * they are not. Absent means nothing has said so, which is not the same as a pane
@@ -2104,6 +2121,11 @@ interface WorkspaceState {
   wantedSpec: string | null;
   /** What History is showing. Not persisted: a launch opens on the commands. */
   historyView: HistoryView;
+  /** The Run a commit's line asked the Runs view to open, until that view has selected it. */
+  wantedRun: string | null;
+  /** What Review is showing. Not persisted, and back to the changes whenever Review is opened. */
+  reviewView: ReviewView;
+  reviewAt: ReviewAt;
   /** What the Graph surface is showing. Not persisted: a launch opens on the agents. */
   graphView: GraphSurfaceView;
   /**
@@ -3243,6 +3265,12 @@ interface WorkspaceActions {
   specShown: () => void;
   /** Show History on one of its three views, for the routes that used to name a surface. */
   showHistory: (view: HistoryView) => void;
+  /** Show the Runs view on one Run. */
+  showRun: (runId: string) => void;
+  /** Said by the Runs view once it has selected the Run it was asked for. */
+  runShown: () => void;
+  /** Show Review on one of its views, on one checkout and file where they are named. */
+  showReview: (view: ReviewView, at?: ReviewAt) => void;
   /**
    * Show the Graph surface on one of its views: the Terminal's preview opens it on the
    * agents rather than wherever it was left.
@@ -4791,6 +4819,8 @@ function connectionPane(
     args: spec.args,
     env: spec.env,
     remote,
+    // A connection's title is its alias or the name it was saved under.
+    ...(remote ? { sshProfile: title } : {}),
   };
 }
 
@@ -4815,10 +4845,34 @@ export function defaultPaneFields(
     ...(launch.cwd ? { cwd: launch.cwd } : {}),
     ...(launch.program ? { program: launch.program, args: launch.args } : {}),
     ...(launch.env.length > 0 ? { env: launch.env } : {}),
-    ...(runsSsh(launch.program) ? { remote: true } : {}),
+    ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
     profileId: profile.id,
     ...paneOverrides(profile),
   };
+}
+
+/**
+ * Where every pane with a session sits, as the host is told it for a program's banner (#151).
+ *
+ * Numbered as the window numbers them: a tab's place in the strip, which is what "Go to tab
+ * 2" counts, and a pane's place in its tab, which is its header's "pane 1".
+ */
+export function panePlaces(s: Pick<WorkspaceState, "tabs" | "panes">): api.PanePlace[] {
+  return s.tabs.flatMap((tab, t) =>
+    (tab.root ? listPanes(tab.root) : []).flatMap((id, p) => {
+      const pane = s.panes[id];
+      return pane?.backendId
+        ? [
+            {
+              paneId: pane.backendId,
+              tab: t + 1,
+              pane: p + 1,
+              ...(pane.sshProfile ? { sshProfile: pane.sshProfile } : {}),
+            },
+          ]
+        : [];
+    }),
+  );
 }
 
 /**
@@ -5317,6 +5371,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   boardView: "tasks",
   wantedSpec: null,
   historyView: "commands",
+  wantedRun: null,
+  reviewView: "changes",
+  reviewAt: { root: null, path: null },
   graphView: "agents",
   codeMaps: {},
   codeMapShown: null,
@@ -5430,7 +5487,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // back to a pane still on offer three surfaces later is furniture. The two reveals
     // below go through the same helper and then write their slot, so the clear is the
     // default and keeping it is the deliberate act.
-    set((s) => ({ ...surfaceMove(s, surface), returnPlace: null })),
+    set((s) => ({
+      ...surfaceMove(s, surface),
+      returnPlace: null,
+      // Every route to Review is a route to what changed, except the one that names a view.
+      ...(surface === "review" ? { reviewView: "changes" as const } : {}),
+    })),
 
   setListColumnWidth: (width) => {
     // Clamped so a drag can never leave the list unusable or the detail pane
@@ -5495,6 +5557,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   showHistory: (historyView) => {
     get().setSurface("history");
     set({ historyView });
+  },
+
+  showRun: (wantedRun) => {
+    get().showHistory("runs");
+    set({ wantedRun });
+  },
+
+  runShown: () => set({ wantedRun: null }),
+
+  showReview: (reviewView, reviewAt = { root: null, path: null }) => {
+    get().setSurface("review");
+    set({ reviewView, reviewAt });
   },
 
   showGraph: (graphView) => {
@@ -6753,7 +6827,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => {
       const pane = s.panes[paneId];
       if (!pane?.remote) return {};
-      const { remote: _was, ...rest } = pane;
+      const { remote: _was, sshProfile: _from, ...rest } = pane;
       return { panes: { ...s.panes, [paneId]: rest } };
     }),
 
@@ -7512,7 +7586,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Everything a move means — the three reads, and the line the rail gets when a Thread
     // is running — belongs to the one adoption path, so a root reached by `cd` and a root
     // reached from the picker cannot come to differ in what they do or in what they say.
-    await get().adoptProject(root);
+    //
+    // The host is asked what the board calls this project as well, because the other routes
+    // read the whole environment first and a Task filed under the last project's key is
+    // refused. Its answer is taken only while it is about the root in force.
+    const adopted = get().adoptProject(root);
+    const read = await api.environment().catch(() => null);
+    set((st) =>
+      st.environment && read?.project_root === st.environment.project_root
+        ? { environment: { ...st.environment, project_key: read.project_key } }
+        : {},
+    );
+    await adopted;
   },
 
   withdrawRootMove: () => {
@@ -7812,7 +7897,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // session is built from.
       ...(launch.program ? { program: launch.program, args: launch.args } : {}),
       ...(launch.env.length > 0 ? { env: launch.env } : {}),
-      ...(runsSsh(launch.program) ? { remote: true } : {}),
+      ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
       profileId: profile.id,
       ...paneOverrides(profile),
     });

@@ -38,6 +38,7 @@ pub mod classify;
 pub mod explain;
 mod git;
 pub mod policy;
+mod reads;
 // The one module in this crate that reads the disk, and only what spec 054's FR-030 lists.
 // Private: `classify_in` is its one caller, and nothing else may reach the filesystem.
 mod repository;
@@ -50,6 +51,6 @@ pub use classify::{
 pub use explain::explain;
 pub use policy::{
     default_rules, once_only_refusal, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest,
-    ApprovalScope, Decision, Effect, Pattern, PolicyRule, ResolveResult, RuleCategory, RuleSource,
-    RulesEngine,
+    ApprovalScope, Decision, Effect, LimitReached, Pattern, PolicyRule, ResolveResult,
+    RuleCategory, RuleSource, RulesEngine, Terms,
 };

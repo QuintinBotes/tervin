@@ -971,6 +971,7 @@ fn role(f: &Fixture, name: &str, tools: &[tervin_core::ToolKind], rules: &[&str]
         handoff_rules: rules.iter().map(|r| r.to_string()).collect(),
         subagent_policy: String::new(),
         tools: tools.iter().copied().collect(),
+        permission: tervin_core::PermissionLevel::AsRules,
         created_at: now,
         updated_at: now,
     };
@@ -3031,6 +3032,7 @@ fn role_in(
                 .iter()
                 .map(|w| w.to_string())
                 .collect(),
+            permission: tervin_core::PermissionLevel::AsRules,
         },
         chrono::Utc::now(),
     )
@@ -3093,7 +3095,8 @@ fn a_task_launched_under_a_role_carries_that_role_on_its_stored_thread() {
     let read = stored.list_threads(10).unwrap();
     assert_eq!(
         serde_json::to_value(&read[0].role).unwrap(),
-        serde_json::json!({"id": role, "name": "tester", "glyph": "tester", "colour": "#4ADE80"})
+        serde_json::json!({"id": role, "name": "tester", "glyph": "tester", "colour": "#4ADE80",
+            "permission": "as_rules"})
     );
 }
 
@@ -3127,6 +3130,7 @@ fn a_role_renamed_after_launch_leaves_the_threads_role_as_it_was_launched() {
         handoff_rules: Vec::new(),
         subagent_policy: String::new(),
         tools: vec!["read".into()],
+        permission: tervin_core::PermissionLevel::AsRules,
     };
     tervin_app::work::save_role(
         &f.board,
@@ -3180,6 +3184,133 @@ fn a_profile_id_written_twice_is_offered_once_as_the_first_profile_with_it() {
         .collect();
     assert_eq!(offered, [("shared", "fixture")]);
     assert_eq!(prepared.profile.runtime_id, "fixture");
+}
+
+/// `role`, held to `level`, in a draft launching it.
+fn held_launch(f: &Fixture, level: tervin_core::PermissionLevel) -> LaunchDraft {
+    let id = role(f, "Reviewer", &tervin_core::ToolKind::ALL, &[]);
+    let project = f.root().display().to_string();
+    let mut held = f.board.role(&project, &id.clone().into()).unwrap().unwrap();
+    held.permission = level;
+    f.board.save_role(&held).unwrap();
+    LaunchDraft {
+        role_id: Some(id),
+        ..f.draft()
+    }
+}
+
+#[test]
+fn a_launch_fixes_the_roles_permission_level_on_the_agent_and_on_the_thread() {
+    use tervin_core::PermissionLevel::{AsRules, Plan};
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = held_launch(&f, Plan);
+    let prepared = f.preview(&draft);
+    // The Role is loosened after the person read the preview; what they read is what runs.
+    let project = f.root().display().to_string();
+    let id = draft.role_id.clone().unwrap();
+    let mut loosened = f.board.role(&project, &id.into()).unwrap().unwrap();
+    loosened.permission = AsRules;
+    f.board.save_role(&loosened).unwrap();
+
+    let launched = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |config| Ok(config.permission_level),
+    )
+    .unwrap();
+    assert_eq!(launched.launched, Plan);
+    assert_eq!(launched.role.unwrap().permission, Plan);
+}
+
+#[test]
+fn a_launch_tells_the_agent_whether_its_task_has_a_token_limit() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let limited = |limit| {
+        let f = Fixture::new();
+        let draft = held_launch(&f, tervin_core::PermissionLevel::AsRules);
+        f.board
+            .set_token_limit(&draft.task_id.clone().into(), limit)
+            .unwrap();
+        let prepared = f.preview(&draft);
+        attempt_launch(
+            &f.board,
+            &f.ledger,
+            &git_service::GitService::new(),
+            &prepared,
+            &fixture_options(),
+            &Default::default(),
+            |config| Ok(config.token_limited),
+        )
+        .unwrap()
+        .launched
+    };
+    assert!(!limited(None));
+    assert!(limited(Some(50_000)));
+}
+
+#[test]
+fn a_role_tightened_after_the_preview_is_a_stale_preview() {
+    use tervin_core::PermissionLevel::{Ask, Plan};
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = held_launch(&f, Ask);
+    let prepared = f.preview(&draft);
+    let project = f.root().display().to_string();
+    let id = draft.role_id.clone().unwrap();
+    let mut tightened = f.board.role(&project, &id.into()).unwrap().unwrap();
+    tightened.permission = Plan;
+    f.board.save_role(&tightened).unwrap();
+
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), _> { panic!("an agent was started") },
+    );
+    assert_eq!(refused.err().expect("a refusal").code, "stale_preview");
+}
+
+#[test]
+fn the_preview_of_a_task_with_a_token_limit_says_where_its_runtime_reports_none() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = held_launch(&f, tervin_core::PermissionLevel::AsRules);
+    assert_eq!(f.preview(&draft).view.limit_note, None, "no limit was set");
+    f.board
+        .set_token_limit(&draft.task_id.clone().into(), Some(50_000))
+        .unwrap();
+    let said = f.preview(&draft).view.limit_note.expect("a sentence");
+    assert!(said.contains("reports no token count"), "{said}");
+}
+
+#[test]
+fn the_preview_says_what_a_strict_role_does_not_cover_and_nothing_for_one_held_as_the_rules_say() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let note = |level| {
+        let f = Fixture::new();
+        f.preview(&held_launch(&f, level)).view.permission_note
+    };
+    assert_eq!(note(tervin_core::PermissionLevel::AsRules), None);
+    let said = note(tervin_core::PermissionLevel::Ask).expect("a sentence");
+    assert!(said.contains("without asking"), "{said}");
 }
 
 #[test]

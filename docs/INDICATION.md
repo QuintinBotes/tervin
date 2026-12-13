@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 65 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 64 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 74 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 73 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
 moved the three outward rows of the identity menu into `shell/MoreMenu.tsx` as one
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-65 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 65 are below: 64 controls and, as in §1's `.catch` count, one comment
+74 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 74 are below: 73 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -366,6 +366,10 @@ settles it, and nobody has done that hover.
 | `surfaces/review/VerdictBar.tsx` · the verdict's three endings | a verdict is being sent, or the gate is not waiting on one | the reason drawn as text beside each button and joined to it by `aria-describedby`. Three expressions | added by spec 048 phase 7, which redrew the bar on the stock Button |
 | `surfaces/review/VerdictBar.tsx` · Draft pull request | a draft is being composed | "Composing the draft" drawn as text beside the button by the same `Action`, joined to it by `aria-describedby`. One expression | added by spec 013 T030 |
 | `surfaces/review/VerdictBar.tsx` · Refresh pull request, Create pull request, Merge pull request, Send ticked to the agent | a read, a write or a verdict is in flight, nothing is ticked, or the Task has no Thread to send to | the reason drawn as text beside each button by the same `Action`. Four expressions, and each hands its reason to `Action`. Approve is dimmed by the first read too, "Reading the pull request", because the answer decides which Approve it is | added by spec 043 US3 |
+| `surfaces/board/NewTask.tsx` · the fields, Cancel and File task | the Task is being filed | the label reads "Filing…". Three expressions: the fieldset, so that what is drawn is what is filed, and the two buttons | added by spec 001, `feat-factory` |
+| `surfaces/board/SendBack.tsx` · the note, Cancel and Send back | the note is being sent, or it is empty | the empty field beside it, and nothing while it sends. Three expressions | added by spec 001, `feat-factory` |
+| `surfaces/settings/checks.tsx` · a project's checks | the list is being saved | nothing but the dim, for the length of one write to the board: the fieldset dims what it is saving. One expression | added by spec 001, `feat-factory` |
+| `surfaces/specs/SpecFiles.tsx` · Import tasks.md, Tick what is done in tasks.md | either of them is running | nothing but the dim: the count above them changes when it ends. Two expressions | added by spec 001, `feat-factory` |
 | `surfaces/specs/SpecFiles.tsx` · `Guarded`, the Specs view's guarded button | the action's own precondition, which the caller passes as a reason | the reason drawn beside the control and joined by `aria-describedby`, the rule the old `Button`'s union used to hold | added by spec 048 phase 7 |
 | `settings/controls.tsx` · `ToggleRow`'s Switch, `SettingsButton`, `ChoiceRow`'s ToggleGroup | the caller's condition | a visible reason under the control, joined by `aria-describedby`. Three pass-throughs for the stock Switch, Button and ToggleGroup that replaced Glow's `Toggle`, `Button` and `Segmented` in spec 048 phase 7 | added by spec 048 phase 7 |
 | `settings/terminal.tsx` · Install / Remove | that shell's install is running | the label | fixed here |

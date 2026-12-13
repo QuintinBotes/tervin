@@ -285,9 +285,9 @@ fn notification_rows() -> Vec<MacosRow> {
              program in Tervin asked to notify you\" and the program's words are in the \
              body, with control and text-direction characters removed and each field cut \
              to 80 characters. It carries no buttons, so it cannot ask you to approve \
-             anything, and clicking it goes to the pane. It does not say which tab or SSH \
-             profile the pane belongs to, because the part of Tervin that posts it is not \
-             told. Delivery is observed from the built Tervin.app only. Nobody has \
+             anything, and clicking it goes to the pane. Its first line is Tervin's: the \
+             tab and pane it came from and, for a pane opened from an SSH profile, that \
+             profile's name. Delivery is observed from the built Tervin.app only. Nobody has \
              observed one from the built app.",
         ),
         MacosRow::absent(
@@ -783,6 +783,8 @@ pub mod menu_bar {
     pub const MARK_READ: &str = "tervin.menu.mark-read";
     /// Take or release the idle-sleep assertion. A checkmark.
     pub const KEEP_AWAKE: &str = "tervin.menu.keep-awake";
+    /// Start the full-screen saver without changing the Keep Mac Awake setting.
+    pub const SLEEPY_MODE: &str = "tervin.menu.sleepy-mode";
     /// Run one of [`WINDOW_ACTIONS`] in the window. The keymap action id follows.
     pub const WINDOW: &str = "tervin.menu.window/";
 
@@ -1076,6 +1078,11 @@ pub mod menu_bar {
         }
 
         entries.push(Entry::Separator);
+        entries.push(Entry::Item(Item {
+            id: SLEEPY_MODE.to_string(),
+            label: "Sleepy Mode".to_string(),
+            children: Vec::new(),
+        }));
         entries.push(Entry::Toggle {
             id: KEEP_AWAKE.to_string(),
             label: "Keep Mac Awake".to_string(),
@@ -1293,6 +1300,8 @@ pub mod menu_bar {
         MarkRead,
         /// Take or release the idle-sleep assertion.
         KeepAwake,
+        /// Start the full-screen saver.
+        SleepyMode,
         /// Run one of [`WINDOW_ACTIONS`] in the window.
         Window(&'static str),
         /// Not one of this menu's items.
@@ -1330,6 +1339,9 @@ pub mod menu_bar {
         }
         if item == MARK_READ {
             return MenuAction::MarkRead;
+        }
+        if item == SLEEPY_MODE {
+            return MenuAction::SleepyMode;
         }
         if item == KEEP_AWAKE {
             return MenuAction::KeepAwake;
@@ -1371,6 +1383,8 @@ pub mod menu_bar {
         MarkedRead,
         /// The assertion was taken or released, or why it could not be.
         KeepAwake(Result<(), String>),
+        /// Open the saver on the main thread.
+        SleepyMode,
         /// Bring the window forward and run this keymap action there.
         Window(&'static str),
         /// The decision was put to [`resolve_request`] and not put through, and why.
@@ -1440,6 +1454,7 @@ pub mod menu_bar {
                 state.program_notices.lock().clear();
                 MenuAnswer::MarkedRead
             }
+            MenuAction::SleepyMode => MenuAnswer::SleepyMode,
             MenuAction::KeepAwake => {
                 let held = state.keep_awake.lock().is_some();
                 MenuAnswer::KeepAwake(super::keep_awake::set(state, !held))
@@ -1618,6 +1633,9 @@ pub mod keep_awake {
 
     /// The name `pmset -g assertions` lists it under.
     pub const NAME: &str = "Tervin Keep Mac Awake";
+    const DISPLAY_NAME: &str = "Tervin Sleepy Mode";
+    const IDLE_SYSTEM: &str = "PreventUserIdleSystemSleep";
+    const IDLE_DISPLAY: &str = "PreventUserIdleDisplaySleep";
     /// The settings-table row: `"on"` takes it at launch, anything else does not.
     pub const SETTING: &str = "power.keep_awake";
 
@@ -1628,7 +1646,18 @@ pub mod keep_awake {
     impl Assertion {
         /// Ask the power manager to stop idle system sleep until this is dropped.
         pub fn take() -> Result<Self, String> {
-            platform::create(NAME).map(Self)
+            platform::create(IDLE_SYSTEM, NAME, "keep the Mac awake").map(Self)
+        }
+
+        /// A lit display also prevents idle system sleep, as documented by IOPMLib.
+        /// This assertion has no relationship to the persisted Keep Mac Awake choice.
+        pub fn take_display() -> Result<Self, String> {
+            platform::create(
+                IDLE_DISPLAY,
+                DISPLAY_NAME,
+                "keep the display awake for Sleepy Mode",
+            )
+            .map(Self)
         }
     }
 
@@ -1694,8 +1723,8 @@ pub mod keep_awake {
             fn IOPMAssertionRelease(id: u32) -> i32;
         }
 
-        pub fn create(name: &str) -> Result<u32, String> {
-            let kind = NSString::from_str("PreventUserIdleSystemSleep");
+        pub fn create(kind: &str, name: &str, purpose: &str) -> Result<u32, String> {
+            let kind = NSString::from_str(kind);
             let name = NSString::from_str(name);
             let mut id = 0u32;
             // SAFETY: both strings outlive the call, and `id` is a valid out pointer.
@@ -1711,7 +1740,7 @@ pub mod keep_awake {
                 Ok(id)
             } else {
                 Err(format!(
-                    "macOS refused to keep the Mac awake (IOKit returned {status:#x})."
+                    "macOS refused to {purpose} (IOKit returned {status:#x})."
                 ))
             }
         }
@@ -1727,7 +1756,7 @@ pub mod keep_awake {
 
     #[cfg(not(target_os = "macos"))]
     mod platform {
-        pub fn create(_name: &str) -> Result<u32, String> {
+        pub fn create(_kind: &str, _name: &str, _purpose: &str) -> Result<u32, String> {
             Err("Keep Mac Awake exists only on macOS.".to_string())
         }
 
@@ -2174,14 +2203,42 @@ pub mod notify {
         /// puts them.
         pub const TITLE: &str = "A program in Tervin asked to notify you";
 
+        /// Where a pane sits, as the window last said it.
+        ///
+        /// Two positions and the name of the SSH profile the pane was launched from.
+        /// None of it can be set by the program in the pane, and that is why there is no
+        /// title here: a pane's title and a tab's are the program's own words, through
+        /// OSC 0 and 2.
+        #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct Place {
+            /// The host's own id for the pane's session.
+            pub pane_id: String,
+            /// Counted from 1, as "Go to tab 2" and a pane's "pane 1" count them.
+            pub tab: u32,
+            pub pane: u32,
+            /// The profile Tervin launched the pane's `ssh` from, and only that: absent says
+            /// nothing about where the pane's program runs.
+            pub ssh_profile: Option<String>,
+        }
+
         /// The first line of the body: where it came from, in Tervin's words.
         ///
-        /// Only "a pane", because that is all the host knows about where a pane sits.
-        /// Tabs and their order live in the webview, and the SSH profile a pane was
-        /// launched from is a webview fact the host is never told, so a tab number or a
-        /// profile name here would be a guess. The pane's title is known and is the
-        /// program's own word, which is exactly what this line must not be.
-        pub const PROVENANCE: &str = "From a pane in Tervin. Clicking this goes to that pane.";
+        /// "A pane" where the window has not said, which is the quick terminal's and any
+        /// pane's first moment.
+        pub fn provenance(place: Option<&Place>) -> String {
+            let at = place.map_or_else(
+                || "a pane".to_string(),
+                |p| format!("tab {}, pane {}", p.tab, p.pane),
+            );
+            let launched = place
+                .and_then(|p| p.ssh_profile.as_deref())
+                .map(clean)
+                .filter(|name| !name.is_empty())
+                .map(|name| format!(", launched from the SSH profile `{name}`"))
+                .unwrap_or_default();
+            format!("From {at} in Tervin{launched}. Clicking this goes to that pane.")
+        }
 
         /// How long one pane's banner keeps the next one from that pane on the rail.
         ///
@@ -2256,9 +2313,14 @@ pub mod notify {
             }
         }
 
-        /// The banner for one program notification from `pane`.
-        pub fn banner(pane: &str, title: &str, body: &str) -> super::Notification {
-            let mut lines = vec![PROVENANCE.to_string()];
+        /// The banner for one program notification from `pane`, which sits at `place`.
+        pub fn banner(
+            pane: &str,
+            place: Option<&Place>,
+            title: &str,
+            body: &str,
+        ) -> super::Notification {
+            let mut lines = vec![provenance(place)];
             lines.extend(
                 [clean(title), clean(body)]
                     .into_iter()

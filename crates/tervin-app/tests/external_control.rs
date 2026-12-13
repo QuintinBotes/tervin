@@ -2147,6 +2147,7 @@ fn hold_for(ws: &Workspace, thread: &tervin_core::ThreadId) -> rules_engine::App
         ws.home().display().to_string(),
         thread.clone(),
         true,
+        rules_engine::Terms::default(),
     );
     match ws
         .state

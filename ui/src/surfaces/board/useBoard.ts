@@ -35,8 +35,11 @@ import {
   type TaskStatus,
 } from "../../lib/board";
 import type { BoardDragTarget } from "../../lib/boarddrag";
+import { overlapLines } from "../../lib/overlap";
 import { threadStatus } from "../../lib/threadstate";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
+import { announceVerdictRequest, pushVerbToast } from "../../lib/toastverbs";
+import { t } from "../../lib/strings";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
@@ -61,8 +64,8 @@ export type BoardAgent =
     };
 
 /** A Role's avatar from its name: the first letter, drawn beside the name said in words. */
-function roleOf(name: string | undefined): BoardCardView["role"] {
-  return name ? { name, letter: [...name][0]!.toUpperCase() } : null;
+function roleOf(role: api.Role | undefined): BoardCardView["role"] {
+  return role ? { name: role.name, colour: role.colour, letter: [...role.name][0]!.toUpperCase() } : null;
 }
 
 /** One card, with every word it draws already decided. */
@@ -91,21 +94,35 @@ export interface BoardCardView {
    * same thing with its denominator in words.
    */
   criteria: string | null;
+  /** Its token limit and what was used of it, or null where nobody set one. */
+  tokens: string | null;
+  /** What it waits on, in the host's words, or null where it may start. */
+  waitsOn: string | null;
   /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
   port: string | null;
   /**
-   * What this card shares with another, one sentence each: files two live Tasks' Threads
-   * each recorded changing, a port two Tasks are recorded on, a port another live Task's
+   * What this card shares with another, one sentence each: files another live checkout also
+   * changed per git, a port two Tasks are recorded on, a port another live Task's
    * Block mentioned listening on (spec 012, US7). "Recorded" and "mentioned", never "in
    * use": no socket is probed.
    */
   shared: string[];
+  /** The project's checks on its work, or null where none has run on what it holds now. */
+  checks: {
+    /** One sentence for each that ran, in order: "test: exit 1". */
+    lines: string[];
+    running: boolean;
+    /** The one that stopped the rest, by name, once nothing is running. */
+    stoppedAt: string | null;
+    sendBack: (() => void) | null;
+    runAgain: (() => void) | null;
+  } | null;
   agent: BoardAgent;
   /**
    * The Role the Task holds now, by the name this project's list gives it, or null: none, or
    * one the list does not hold (D:132's letter avatar; never an id as a word).
    */
-  role: { name: string; letter: string } | null;
+  role: { name: string; colour: string; letter: string } | null;
   /** Open the Spec this Task was filed under, or null for a Task filed under none. */
   openSpec: (() => void) | null;
   /** Assign an agent: the launch consent dialog. Null where a launch is not the next step. */
@@ -188,6 +205,15 @@ export interface BoardView {
   reload: () => void;
   /** The delete waiting on a confirmation, or null where none is. */
   pendingDelete: PendingDelete | null;
+  /** The Send back waiting on a note, or null where none is. */
+  pendingSendBack: {
+    key: string;
+    /** What the check found, for a person to read and change before it is sent. */
+    note: string;
+    /** Ends with the dialog closed, or with it open and a notice saying why. */
+    send: (note: string) => Promise<void>;
+    cancel: () => void;
+  } | null;
   pendingLaunch: { id: string; source: "menu" | "card" | "drag" } | null;
   launchCard: (id: string, source: "menu" | "card" | "drag") => void;
   cancelLaunch: () => void;
@@ -195,6 +221,12 @@ export interface BoardView {
   launched: (task: api.Task) => void;
   /** Put the dialog away, writing nothing at all. */
   cancelDelete: () => void;
+  /** The Task whose token limit is being set, or null. */
+  pendingLimit: { id: string; key: string; limit: number | null } | null;
+  /** Put that dialog away, writing nothing. */
+  cancelLimit: () => void;
+  /** Set that limit, or take it off with null. */
+  setLimit: (limit: number | null) => void;
   /** Perform the delete the dialog is about. */
   confirmDelete: () => void;
   /** Where the keyboard should go now, or null where nothing has asked. */
@@ -229,6 +261,26 @@ function refuseColumn(column: Column, source?: TaskStatus): string | null {
   return source === "in_review" && column.id !== "review"
     ? "A verdict is pending. Answer it in the Review verdict bar before moving this card."
     : null;
+}
+
+/** "1,200 of 50,000 tokens used", or null where the Task has no limit. */
+function limitLine(tokens: api.TaskCard["tokens"]): string | null {
+  if (!tokens?.limit) return null;
+  const limit = tokens.limit.toLocaleString();
+  return tokens.used === null
+    ? t("tokenLimit.card.none", { limit })
+    : t("tokenLimit.card", { used: tokens.used.toLocaleString(), limit });
+}
+
+/** What a check that did not pass tells the agent whose work it was. */
+export function findings(gate: api.TaskGate): string {
+  return [
+    `The check "${gate.name}" did not pass: ${gate.said}`,
+    `Its command: ${gate.command}`,
+    gate.output && `The end of what it printed:\n${gate.output}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** A Rust column under the title the board draws it with. */
@@ -267,42 +319,29 @@ const isLive = (task: api.Task): boolean =>
 /**
  * What each card shares with another, by Task id (spec 012, US7).
  *
- * Files: each live Task's worktree is read on its own (`review_attribution`), and only the
- * paths its own Thread recorded changing count. A claim recorded in one worktree is never
- * about another's copy of a file, so two Tasks' Threads never meet in one answer's `also`;
- * the overlap is the repository-relative paths both worktrees' Threads recorded. Ports: a
- * number two Tasks are recorded on, and a number a live Task's Block mentioned listening on.
- * Only recorded or mentioned facts, and the words say which. A read that fails draws no
- * line, which says nothing either way.
+ * Files: the same overlap report Review and the Thread panel draw (spec 013 FR-005). Ports:
+ * a number two Tasks are recorded on, and a number a live Task's Block mentioned listening
+ * on. Only observed, recorded or mentioned facts, and the words say which. A read that
+ * fails draws no line, which says nothing either way.
  */
 async function sharedOn(cards: api.TaskCard[]): Promise<Record<string, string[]>> {
   const live = cards.map((entry) => entry.task).filter(isLive);
-  const read = await Promise.all(
-    live.map(async (task) => {
-      const [attributed, ran] = await Promise.all([
-        api.reviewAttribution(task.worktree!).catch(() => [] as api.PathAttribution[]),
-        api
+  const [report, read] = await Promise.all([
+    live.length > 0 ? api.overlapReport().catch(() => null) : null,
+    Promise.all(
+      live.map(async (task) => ({
+        task,
+        ran: await api
           .blocksQuery({ thread_id: task.thread_id, sort: "newest_first", limit: PORT_BLOCKS_PER_THREAD })
           .catch(() => [] as api.BlockSummary[]),
-      ]);
-      const own = attributed.flatMap((file) =>
-        [file.author, ...file.also]
-          .filter((claim) => claim.thread_id === task.thread_id)
-          .map((claim) => ({ path: file.path, by: claim.runtime_name })),
-      );
-      return { task, paths: new Set(own.map((o) => o.path)), by: own[0]?.by ?? "", ran };
-    }),
-  );
+      })),
+    ),
+  ]);
   const out: Record<string, string[]> = {};
   const say = (id: string, line: string) => (out[id] ??= []).push(line);
-  for (const mine of read) {
-    for (const theirs of read) {
-      if (theirs.task.id === mine.task.id) continue;
-      const both = [...mine.paths].filter((path) => theirs.paths.has(path)).length;
-      if (both > 0) {
-        say(mine.task.id, `${both} ${both === 1 ? "file" : "files"} also changed by ${theirs.by} on ${theirs.task.key}`);
-      }
-    }
+  for (const { task } of cards) {
+    if (!report) break;
+    for (const line of overlapLines(report, (checkout) => checkout.task_id === task.id)) say(task.id, line);
   }
   for (const { task } of cards) {
     if (task.port === null) continue;
@@ -378,11 +417,23 @@ export function useBoard(): BoardView {
   const reading = useRef(0);
   const [cards, setCards] = useState<api.TaskCard[]>([]);
   /** This project's Role names by id, read beside the cards; null where the read failed. */
-  const [roleNames, setRoleNames] = useState<Record<string, string> | null>(null);
+  const [rolesById, setRolesById] = useState<Record<string, api.Role> | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [limitingId, setLimitingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [launching, setLaunching] = useState<BoardView["pendingLaunch"]>(null);
+  /**
+   * The Send back somebody is writing, as it was when they pressed. Not read off the cards
+   * again: a check that runs meanwhile would take the note away from under them.
+   */
+  const [sendingBack, setSendingBack] = useState<{
+    id: string;
+    key: string;
+    thread: string | null;
+    note: string;
+    project: string | null;
+  } | null>(null);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
   /** [`sharedOn`]'s answer for the cards on screen, by Task id. */
   const [shared, setShared] = useState<Record<string, string[]>>({});
@@ -430,7 +481,7 @@ export function useBoard(): BoardView {
     setDeletingId(null);
     setLaunching(null);
     setFocus(null);
-    setRoleNames(null);
+    setRolesById(null);
   }
 
   /**
@@ -460,7 +511,7 @@ export function useBoard(): BoardView {
       const [found, roles] = await Promise.all([api.taskList(), api.roleList().catch(() => null)]);
       if (!wanted()) return;
       setCards(found);
-      setRoleNames(roles && Object.fromEntries(roles.map((view) => [view.role.id, view.role.name])));
+      setRolesById(roles && Object.fromEntries(roles.map((view) => [view.role.id, view.role])));
       setProblem(null);
     } catch (e: unknown) {
       if (!wanted()) return;
@@ -491,6 +542,12 @@ export function useBoard(): BoardView {
     void read();
   }, [read, project, switches]);
 
+
+  // The one change nobody on this board makes: a check ended, or wants a person.
+  useEffect(() => {
+    const listening = api.on("board://checks", () => void read());
+    return () => void listening.then((stop) => stop());
+  }, [read]);
 
   /**
    * Whether the project is still the one this closure was built for.
@@ -557,15 +614,20 @@ export function useBoard(): BoardView {
       launchCard(id, "drag");
       return;
     }
+    let moved: api.TaskCard;
     try {
-      await api.taskMove(id, column.dropStatus);
+      moved = await api.taskMove(id, column.dropStatus);
     } catch (e: unknown) {
       pushNotice(describeError(e));
       return;
     }
     // No optimistic card: the host validates the write. A completion on a project we
     // have since left must not start a read that supersedes the new board's own read.
-    if (sameProject()) await read();
+    if (!sameProject()) return;
+    if (column.id === "review" && moved.task.status === "in_review") {
+      announceVerdictRequest(moved.task, moved.task.updated_at);
+    }
+    await read();
   };
 
   /**
@@ -634,10 +696,19 @@ export function useBoard(): BoardView {
     const task = entry.task;
     return [
       { label: task.status === "in_review" ? "Open verdict bar" : "Start agent run", onSelect: () => launchCard(task.id, "menu") },
+      ...((task.status === "in_progress" || task.status === "in_review") && task.thread_id !== null && task.worktree !== null
+        ? [{ label: "Run checks", onSelect: () => void runChecks(task.id) }]
+        : []),
       {
         label: "Duplicate",
         onSelect: () => {
           void duplicate(entry);
+        },
+      },
+      {
+        label: t("tokenLimit.title"),
+        onSelect: () => {
+          if (stillThisProject()) setLimitingId(task.id);
         },
       },
       {
@@ -669,19 +740,8 @@ export function useBoard(): BoardView {
   /**
    * File a copy of a card, with the acceptance criteria somebody wrote.
    *
-   * **The criteria travel with it and the Task is not filed without them.** Copying the
-   * Task alone produced a card with no meter, and a card with no meter is how this product
-   * says *nobody wrote criteria for this*, which would be a false statement about a copy of
-   * a Task that has three. There is no host command that files both in one transaction, so
-   * the compensation is here: a criteria write that fails takes the new card with it, and
-   * the notice says the copy was not filed rather than reporting a success that is half a
-   * card. Where even the removal fails, the sentence says so, because a half-copy left on
-   * the board is a fact the reader has to know about.
-   *
-   * Fresh ids and nothing met: a `CriterionDraft` with no `id` is minted anew by the host
-   * and `met` left absent is `met_at IS NULL`, so the copy starts at zero of however many
-   * were written. A duplicate that inherited the moments somebody met the originals would
-   * be claiming work that was done on a different Task.
+   * The criteria travel with it in the host's one write: a copy without them would say
+   * nobody wrote any. None is met, because the copy is work nobody has done.
    */
   const duplicate = async (entry: api.TaskCard): Promise<void> => {
     if (!stillThisProject()) return;
@@ -692,43 +752,24 @@ export function useBoard(): BoardView {
       // draft carries no status and no key. So a duplicate of a card in review is filed
       // wherever a new Task under that Spec belongs, and this does not pretend otherwise
       // by copying the status across.
-      copy = await api.taskCreate({
-        specId: task.spec_id ?? undefined,
-        title: task.title,
-        body: task.body,
-        roleId: task.role_id ?? undefined,
-        executionMode: task.execution_mode,
-        isolation: task.isolation,
-      });
+      copy = await api.taskCreate(
+        task.project_root,
+        {
+          specId: task.spec_id ?? undefined,
+          title: task.title,
+          body: task.body,
+          roleId: task.role_id ?? undefined,
+          executionMode: task.execution_mode,
+          isolation: task.isolation,
+        },
+        entry.criteria.map((criterion) => ({
+          text: criterion.text,
+          testName: criterion.test_name ?? undefined,
+        })),
+      );
     } catch (e: unknown) {
       pushNotice(describeError(e));
       return;
-    }
-    if (entry.criteria.length > 0) {
-      try {
-        await api.taskCriteriaSet(
-          copy.task.id,
-          entry.criteria.map((criterion) => ({
-            text: criterion.text,
-            testName: criterion.test_name ?? undefined,
-          })),
-        );
-      } catch (e: unknown) {
-        try {
-          await api.taskDelete(copy.task.id);
-          pushNotice(
-            `${task.key} was not copied: its acceptance criteria could not be written, ` +
-              `and the half-made card was removed. ${describeError(e)}`,
-          );
-        } catch (removal: unknown) {
-          pushNotice(
-            `${copy.task.key} is on the board without ${task.key}'s acceptance criteria ` +
-              `and could not be removed. ${describeError(removal)}`,
-          );
-        }
-        await read();
-        return;
-      }
     }
     pushNotice(
       entry.criteria.length === 0
@@ -737,6 +778,78 @@ export function useBoard(): BoardView {
           `${entry.criteria.length} acceptance criteria, none met.`,
     );
     await read();
+  };
+
+  const runChecks = async (id: string): Promise<void> => {
+    if (!stillThisProject()) return;
+    try {
+      await api.taskGatesRun(id);
+    } catch (e: unknown) {
+      pushNotice(describeError(e));
+    }
+  };
+
+  /**
+   * Send a Task back with a note, through Review as any Send back goes: the verdict is what
+   * reaches the agent, or keeps the note for the next one, and what records it.
+   */
+  const sendBack = async (
+    { id, key, thread }: NonNullable<typeof sendingBack>,
+    note: string,
+  ): Promise<void> => {
+    if (!stillThisProject()) return;
+    try {
+      // Read again, because the note is for the agent whose work it was and no other.
+      const now = (await api.taskList()).find((entry) => entry.task.id === id)?.task;
+      const status = now?.thread_id === thread ? now.status : null;
+      if (status !== "in_progress" && status !== "in_review") {
+        pushNotice(`${key} has moved on since its checks stopped. Nothing was sent.`);
+        return;
+      }
+      if (status === "in_progress") await api.taskMove(id, "in_review");
+      await api.taskVerdict(id, "send_back", note);
+      setSendingBack(null);
+      pushNotice(`${key} is sent back.`);
+    } catch (e: unknown) {
+      pushNotice(describeError(e));
+    }
+    if (sameProject()) await read();
+  };
+
+  /** The check that stopped a card, where its work is still the work that was checked. */
+  const stopped = (entry: api.TaskCard): api.TaskGate | null => {
+    const last = entry.gates?.at(-1);
+    const held = entry.task.status === "in_progress" || entry.task.status === "in_review";
+    return held && last && last.result !== "pass" && !entry.gates_running ? last : null;
+  };
+
+  const checksOf = (entry: api.TaskCard): BoardCardView["checks"] => {
+    const { id, status } = entry.task;
+    const gates = entry.gates ?? [];
+    const running = entry.gates_running ?? false;
+    if ((status !== "in_progress" && status !== "in_review") || (gates.length === 0 && !running)) {
+      return null;
+    }
+    const at = stopped(entry);
+    return {
+      lines: gates.map((gate) => `${gate.name}: ${gate.said}`),
+      running,
+      stoppedAt: at?.name ?? null,
+      sendBack: at
+        ? () => {
+            if (stillThisProject()) {
+              setSendingBack({
+                id,
+                key: entry.task.key,
+                thread: entry.task.thread_id,
+                note: findings(at),
+                project,
+              });
+            }
+          }
+        : null,
+      runAgain: running ? null : () => void runChecks(id),
+    };
   };
 
   const view = (entry: api.TaskCard, column: DrawnColumnId): BoardCardView => {
@@ -754,7 +867,7 @@ export function useBoard(): BoardView {
       status: task.status,
       column,
       repo: repoOf(task.project_root),
-      role: roleOf(task.role_id === null ? undefined : roleNames?.[task.role_id]),
+      role: roleOf(task.role_id === null ? undefined : rolesById?.[task.role_id]),
       // `null` is an answer, "no word": the column title says it.
       statusWord: STATUS_WORD[task.status],
       ended,
@@ -762,8 +875,11 @@ export function useBoard(): BoardView {
         entry.criteria.length === 0
           ? null
           : `${met} of ${entry.criteria.length} criteria met`,
+      tokens: limitLine(entry.tokens),
+      waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
       port: task.port === null ? null : `Port ${task.port}`,
       shared: shared[task.id] ?? [],
+      checks: checksOf(entry),
       agent:
         task.thread_id === null
           ? { kind: "none" }
@@ -839,8 +955,30 @@ export function useBoard(): BoardView {
     ? null
     : cards.find((entry) => entry.task.id === deletingId) ?? null;
 
+  const limiting = cards.find((entry) => entry.task.id === limitingId);
+  const setLimit = async (limit: number | null): Promise<void> => {
+    if (!limiting || !stillThisProject()) return;
+    setLimitingId(null);
+    try {
+      await api.taskTokenLimit(limiting.task.id, limit);
+      // A raise takes back what the old limit held.
+      await useWorkspace.getState().refreshApprovals();
+    } catch (e: unknown) {
+      pushNotice(describeError(e));
+      return;
+    }
+    if (sameProject()) await read();
+  };
+  const returning = sendingBack?.project === project ? sendingBack : null;
+
   return {
     refuseColumn,
+    pendingSendBack: returning && {
+      key: returning.key,
+      note: returning.note,
+      cancel: () => setSendingBack(null),
+      send: (note) => sendBack(returning, note),
+    },
     dropCard: (id, column) => { void dropCard(id, column); },
     refuseCard: (target) => {
       const reason = target.reason ?? "no reason was recorded";
@@ -869,6 +1007,10 @@ export function useBoard(): BoardView {
     cancelLaunch: () => setLaunching(null),
     launched: (task) => {
       if (!sameProject()) return;
+      const thread = task.thread_id ? useWorkspace.getState().threads[task.thread_id] : undefined;
+      const agent = thread?.role?.name ?? thread?.displayName ?? thread?.runtimeId;
+      const text = agent ? `Agent launched: ${agent} on ${task.title}` : `Agent launched on ${task.title}`;
+      pushVerbToast("agentLaunched", text, task.thread_id);
       void read().then(() => {
         if (!sameProject()) return;
         // Moving columns remounts the card, so the modal's old element cannot receive
@@ -882,6 +1024,11 @@ export function useBoard(): BoardView {
       key: deleting.task.key,
       criteria: deleting.criteria.length,
     },
+    pendingLimit: limiting
+      ? { id: limiting.task.id, key: limiting.task.key, limit: limiting.tokens?.limit ?? null }
+      : null,
+    cancelLimit: () => setLimitingId(null),
+    setLimit: (limit) => { void setLimit(limit); },
     cancelDelete: () => setDeletingId(null),
     confirmDelete: () => {
       if (!deleting) return;

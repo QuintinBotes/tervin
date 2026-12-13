@@ -6,13 +6,13 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Six moments, and no others
+//! ## Seven moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. This module owns the first two of the six moments
-//! where an outcome becomes known, and the other four are named here so that this list is
+//! chain cannot survive a mutation. This module owns the first two of the seven moments
+//! where an outcome becomes known, and the other five are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
-//! `append_run` call site on 2026-11-19):
+//! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
 //!
 //!  1. **A pane's Block closes** ([`record_block`]). Something ran and Tervin watched it
 //!     end; a Block that closed without its completion mark says `Unobserved` rather than
@@ -29,12 +29,14 @@
 //!  5. **A pull request is opened or merged** (`pull_request.rs`). One row for each run of `gh`
 //!     that a person's press started, `Unobserved` where Tervin stopped waiting for it. A read
 //!     of GitHub writes nothing.
-//!  6. **A person's press writes a notes file** (`knowledge.rs`). A note approved, added or
+//!  6. **A project's check ends** (`gates.rs`). One that Rules or a person refused, or that
+//!     nobody answered for, is a Run too, and says it was refused.
+//!  7. **A person's press writes a notes file** (`knowledge.rs`). A note approved, added or
 //!     taken back in the window is rendered under `.tervin/`, or an approved one promoted to
 //!     a skill there, and the row names the file. A write that failed has no row: the window
 //!     says so, and no file changed.
 //!
-//! Nothing else writes here; a seventh moment moves this list in the same commit. In
+//! Nothing else writes here; an eighth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that

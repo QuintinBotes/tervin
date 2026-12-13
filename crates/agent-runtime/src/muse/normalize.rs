@@ -50,6 +50,8 @@ pub struct MuseNormalizer {
     approvals: HashMap<String, String>,
     raws: Vec<(String, String)>,
     raw_seq: u64,
+    /// The session's running token count, where Muse has reported one (#111).
+    pub(crate) tokens: Option<u64>,
 }
 
 impl MuseNormalizer {
@@ -70,6 +72,7 @@ impl MuseNormalizer {
             approvals: HashMap::new(),
             raws: Vec::new(),
             raw_seq: 0,
+            tokens: None,
         }
     }
 
@@ -187,6 +190,10 @@ impl MuseNormalizer {
             },
             "session/tokenUsage" => {
                 let usage = &params["usage"];
+                self.tokens = params
+                    .pointer("/cumulative/totalTokens")
+                    .and_then(Value::as_u64)
+                    .or(self.tokens);
                 let snapshot = CostSnapshot {
                     // Whether `inputTokens` includes `cachedTokens` is the provider's
                     // convention, unobserved here (T024), so input stays absent rather
@@ -674,6 +681,7 @@ mod tests {
             "session/tokenUsage",
             json!({"modelId": "m", "usage": {"inputTokens": 900, "outputTokens": 40, "cachedTokens": 800, "reasoningTokens": 0, "cacheWriteTokens": 5}, "promptTokens": 900, "totalTokens": 940, "cumulative": {"promptTokens": 900, "outputTokens": 40, "totalTokens": 940}}),
         );
+        assert_eq!(n.tokens, Some(940));
         let EventPayload::CostUpdated { snapshot } = &events[0].payload else {
             panic!()
         };

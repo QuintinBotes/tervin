@@ -56,21 +56,24 @@ pub mod store;
 
 pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
-    mint_id, note_text, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MemoryNote,
-    MoveActor, NoteAuthor, NoteDecision, NoteState, PullRequestState, Role, Spec, SpecQuestion,
-    Task, TaskPullRequest, TaskTransition, VerdictCounts, VerdictRecord, MAX_NOTE_BYTES,
-    MOST_PROPOSED,
+    mint_id, note_text, Criterion, DeadlineKind, GateAnswer, GateRequest, GateResult, GateWaits,
+    MemoryNote, MoveActor, NoteAuthor, NoteDecision, NoteState, ProjectGate, PullRequestState,
+    Role, Spec, SpecQuestion, Task, TaskGate, TaskPullRequest, TaskTransition, VerdictCounts,
+    VerdictRecord, MAX_NOTE_BYTES, MOST_PROPOSED,
 };
 pub use status::{
     can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,
     REFUSED_DROPS, TASK_STATUS_TRANSITIONS,
 };
-pub use store::{Filed, Filing, NewCard, RoleUsage, Store, TaskEdit, TaskFilter, WorkError};
+pub use store::{
+    unticked, Filed, Filing, NewCard, NewCriterion, RoleUsage, SpeckitImport, SpeckitImported,
+    SpeckitLine, SpeckitTask, Store, TaskEdit, TaskFilter, TokenUse, WorkError,
+};
 
 // Re-exported rather than re-declared: a caller of this crate needs the whole
 // vocabulary, and a second `SpecStatus` defined here would be the drift the one-list
 // rule exists to prevent.
 pub use tervin_core::{
-    ExecutionMode, GateKind, Isolation, RoleGlyph, RoleId, SpecId, SpecStatus, TaskId, ToolKind,
-    Verdict,
+    ExecutionMode, GateKind, Isolation, PermissionLevel, RoleGlyph, RoleId, SpecId, SpecStatus,
+    TaskId, ToolKind, Verdict,
 };

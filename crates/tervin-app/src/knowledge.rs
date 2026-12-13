@@ -387,7 +387,7 @@ fn change(
     })
 }
 
-/// Record a file a person's press wrote: the sixth moment in `ledger.rs`'s header.
+/// Record a file a person's press wrote: the seventh moment in `ledger.rs`'s header.
 fn record_write(ledger: &block_engine::Store, root: &Path, intent: &str) {
     let at = tervin_core::now();
     let run = Run {
