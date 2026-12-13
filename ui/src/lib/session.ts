@@ -37,6 +37,21 @@ import { deserialise, listPanes, serialise, type PaneNode } from "./panes";
 /** The current snapshot format. Bumped when a change would misread an old file. */
 export const SESSION_VERSION = 1;
 
+/**
+ * The colours a tab can be given, named for the ANSI colour each is drawn in (#572).
+ *
+ * Names rather than values, so a tab's colour follows the terminal palette and both themes
+ * instead of being a hex the theme file does not hold. Magenta is left out because the
+ * attention colour is a magenta, and a tab that looks like it is waiting on you is not one.
+ */
+export const TAB_COLOURS = ["red", "yellow", "green", "cyan", "blue"] as const;
+export type TabColour = (typeof TAB_COLOURS)[number];
+
+/** A tab colour read from disk, or undefined for anything that is not one. */
+function tabColourFrom(value: unknown): TabColour | undefined {
+  return TAB_COLOURS.find((c) => c === value);
+}
+
 /** The workspace id the snapshot is stored under. */
 export const SESSION_ID = "last-session";
 
@@ -254,6 +269,8 @@ export interface SavedTab {
    * was added under: a file from before has no zoom, which is what its absence says.
    */
   zoomedPaneId?: string;
+  /** The colour someone gave the tab (#572). Optional and written only when set. */
+  colour?: TabColour;
 }
 
 export interface SessionSnapshot {
@@ -273,6 +290,7 @@ export interface SnapshotSource {
     root: PaneNode | null;
     activePaneId: string | null;
     zoomedPaneId?: string | null;
+    colour?: TabColour;
   }>;
   activeTabId: string | null;
   panes: Record<
@@ -338,6 +356,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       // snapshot of tabs nobody has renamed stays small and readable.
       ...(tab.titlePinned ? { titlePinned: true } : {}),
       tree: serialise(pruned),
+      ...(tab.colour ? { colour: tab.colour } : {}),
       activePaneId:
         tab.activePaneId && ids.includes(tab.activePaneId) ? tab.activePaneId : (ids[0] ?? null),
       // Only a pane the snapshot carries: a zoom on one that is not coming back is no zoom.
@@ -477,6 +496,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         // tab that follows its pane is the recoverable end of that.
         ...(t.titlePinned === true ? { titlePinned: true } : {}),
         tree: t.tree,
+        ...(tabColourFrom(t.colour) ? { colour: tabColourFrom(t.colour) } : {}),
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
         ...(typeof t.zoomedPaneId === "string" && t.zoomedPaneId
           ? { zoomedPaneId: t.zoomedPaneId }
@@ -533,6 +553,7 @@ export interface RestoredTab {
   activePaneId: string | null;
   /** The new id of the pane that was zoomed, or null. */
   zoomedPaneId: string | null;
+  colour?: TabColour;
   paneIds: string[];
 }
 
@@ -683,6 +704,7 @@ export function planRestore(
           : (idsInTab[0] ?? null),
       zoomedPaneId:
         zoomedSaved && idsInTab.includes(zoomedSaved.newId) ? zoomedSaved.newId : null,
+      ...(tab.colour ? { colour: tab.colour } : {}),
       paneIds: idsInTab,
     });
   }

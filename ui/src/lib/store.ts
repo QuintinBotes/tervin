@@ -68,6 +68,7 @@ import {
   type AgentSession,
   type HeldCommand,
   type SavedPane,
+  type TabColour,
 } from "./session";
 import {
   closedPane,
@@ -577,6 +578,8 @@ export interface Tab {
   activePaneId: string | null;
   /** Set when one pane is zoomed to fill the tab. */
   zoomedPaneId: string | null;
+  /** The colour someone gave this tab to tell projects apart (#572). Saved with the session. */
+  colour?: TabColour;
   /**
    * Set when this tab is one tmux window of a control-mode attach, so a
    * `%window-renamed` can find it and a `%window-close` can end it.
@@ -3761,6 +3764,8 @@ interface WorkspaceActions {
    * again, which is otherwise a state with no route out of it.
    */
   renameTab: (tabId: string, title: string) => void;
+  /** Give a tab a colour, or take it away with null (#572). */
+  setTabColour: (tabId: string, colour: TabColour | null) => void;
   /**
    * Name a pane, or give it back its ordinal.
    *
@@ -6114,6 +6119,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       activePaneId: tab.activePaneId,
       // A zoom is part of the arrangement, so it comes back (spec 051, Q8's default).
       zoomedPaneId: tab.zoomedPaneId,
+      ...(tab.colour ? { colour: tab.colour } : {}),
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -7123,6 +7129,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ),
       };
     }),
+
+  setTabColour: (tabId, colour) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) => {
+        if (tab.id !== tabId) return tab;
+        const { colour: _old, ...rest } = tab;
+        return colour ? { ...rest, colour } : rest;
+      }),
+    })),
 
   renamePane: (paneId, name) =>
     set((s) => {

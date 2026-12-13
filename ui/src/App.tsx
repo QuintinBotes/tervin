@@ -61,7 +61,8 @@ import {
   heldIfAgent,
 } from "./lib/store";
 import type { LaunchConfiguration } from "./lib/layouts";
-import type { SavedPane } from "./lib/session";
+import { TAB_COLOURS, type SavedPane, type TabColour } from "./lib/session";
+import { findPalette } from "./design/themes";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { programStatusLabel, t } from "./lib/strings";
@@ -2508,6 +2509,23 @@ export function TabStrip({
               )}
             </span>
             )}
+            {/* The colour someone gave the tab, drawn in the palette's own ANSI hue so it
+                follows the theme, and named for a screen reader and on hover (#572). */}
+            {tab.colour && (
+              <span
+                data-tab-colour={tab.colour}
+                role="img"
+                aria-label={`Colour: ${tab.colour}`}
+                title={`Colour: ${tab.colour}`}
+                style={{
+                  flex: "none",
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  background: findPalette(s.appearance.themeId).ansi[tab.colour],
+                }}
+              />
+            )}
             <span
               className="truncate"
               // Named in full on hover, because the strip truncates and a pinned name is
@@ -2660,6 +2678,11 @@ export function TabStrip({
             requestCloseTab(menu.tabId);
             setMenu(null);
           }}
+          colour={s.tabs.find((t) => t.id === menu.tabId)?.colour}
+          onColour={(colour) => {
+            s.setTabColour(menu.tabId, colour);
+            setMenu(null);
+          }}
           onDismiss={() => setMenu(null)}
         />
       )}
@@ -2693,16 +2716,27 @@ function TabMenu({
   y,
   onRename,
   onClose,
+  colour,
+  onColour,
   onDismiss,
 }: {
   x: number;
   y: number;
   onRename: () => void;
   onClose: () => void;
+  colour: TabColour | undefined;
+  onColour: (colour: TabColour | null) => void;
   onDismiss: () => void;
 }) {
+  // The colours sit between the two, and "No colour" only on a tab that has one (#572).
   const items = [
     { label: "Rename tab", run: onRename },
+    ...TAB_COLOURS.map((c) => ({
+      label: `Colour: ${c}`,
+      run: () => onColour(c),
+      checked: c === colour,
+    })),
+    ...(colour ? [{ label: "No colour", run: () => onColour(null) }] : []),
     { label: "Close tab", run: onClose },
   ];
 
@@ -2737,7 +2771,8 @@ function TabMenu({
       {items.map((item) => (
         <button
           key={item.label}
-          role="menuitem"
+          role={"checked" in item ? "menuitemradio" : "menuitem"}
+          aria-checked={"checked" in item ? item.checked : undefined}
           onClick={item.run}
           className="row truncate"
           style={{
