@@ -305,6 +305,7 @@ mod menu_bar_extra {
             window("search.everywhere"),
             window("surface.agents"),
             window("surface.diagnostics"),
+            "tervin.menu.sleepy-mode".to_string(),
             menu_bar::KEEP_AWAKE.to_string(),
             menu_bar::OPEN.to_string(),
             window("settings.open"),
@@ -1322,6 +1323,64 @@ mod menu_bar_extra {
         };
         assert_eq!(settings.id, window("settings.open"));
         assert_eq!(settings.label, "Settings…");
+    }
+
+    #[test]
+    fn sleepy_mode_is_next_to_keep_awake_and_starts_the_saver() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let menu = menu_bar::deck_menu_for(&ws.state);
+        let id = "tervin.menu.sleepy-mode";
+        assert_eq!(menu.label(id), Some("Sleepy Mode"));
+        assert!(menu
+            .ids()
+            .windows(2)
+            .any(|pair| pair == [id, menu_bar::KEEP_AWAKE]));
+        assert!(matches!(
+            menu_bar::answer(&ws.state, id),
+            MenuAnswer::SleepyMode
+        ));
+    }
+
+    #[test]
+    fn keep_awake_sleepy_mode_releases_the_display_without_changing_the_idle_sleep_choice() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        keep_awake::set(&ws.state, true).unwrap();
+        let listed = |kind: &str, name: &str| {
+            let out = std::process::Command::new("/usr/bin/pmset")
+                .args(["-g", "assertions"])
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            let pid = format!("pid {}(", std::process::id());
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .any(|line| line.contains(&pid) && line.contains(kind) && line.contains(name))
+        };
+        let display = || listed("PreventUserIdleDisplaySleep", "Tervin Sleepy Mode");
+        let system = || listed("PreventUserIdleSystemSleep", keep_awake::NAME);
+        assert!(system());
+        assert!(!display());
+
+        let sleepy = keep_awake::Assertion::take_display().unwrap();
+        assert!(display());
+        drop(sleepy);
+
+        assert!(!display());
+        assert!(system());
+        assert_eq!(
+            ws.state
+                .store
+                .kv_get(keep_awake::SETTING)
+                .unwrap()
+                .as_deref(),
+            Some("on")
+        );
+        assert_eq!(
+            menu_bar::deck_menu_for(&ws.state).toggled(menu_bar::KEEP_AWAKE),
+            Some(true)
+        );
     }
 
     /// The line under the checkmark says what an idle-sleep assertion does not hold.

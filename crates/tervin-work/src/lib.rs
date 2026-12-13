@@ -56,14 +56,18 @@ pub mod store;
 
 pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
-    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role, Spec,
-    SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
+    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateResult, GateWaits, MoveActor,
+    ProjectGate, PullRequestState, Role, Spec, SpecQuestion, Task, TaskGate, TaskPullRequest,
+    TaskTransition, VerdictCounts, VerdictRecord,
 };
 pub use status::{
     can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,
     REFUSED_DROPS, TASK_STATUS_TRANSITIONS,
 };
-pub use store::{Filed, Filing, NewCard, RoleUsage, Store, TaskEdit, TaskFilter, WorkError};
+pub use store::{
+    unticked, Filed, Filing, NewCard, NewCriterion, RoleUsage, SpeckitImport, SpeckitImported,
+    SpeckitLine, SpeckitTask, Store, TaskEdit, TaskFilter, WorkError,
+};
 
 // Re-exported rather than re-declared: a caller of this crate needs the whole
 // vocabulary, and a second `SpecStatus` defined here would be the drift the one-list

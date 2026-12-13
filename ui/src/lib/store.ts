@@ -145,6 +145,15 @@ export type BoardView = "tasks" | "specs";
  */
 export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 
+/** What Review is showing: the change sets, or one of the git views inside it (spec 013). */
+export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase";
+
+/** The checkout (null is the project's own) and file a git view was opened on. */
+export interface ReviewAt {
+  root: string | null;
+  path: string | null;
+}
+
 /** What the Graph surface is showing: this window's agents, or the project's code (spec 053). */
 export type GraphSurfaceView = "agents" | "code";
 
@@ -2104,6 +2113,11 @@ interface WorkspaceState {
   wantedSpec: string | null;
   /** What History is showing. Not persisted: a launch opens on the commands. */
   historyView: HistoryView;
+  /** The Run a commit's line asked the Runs view to open, until that view has selected it. */
+  wantedRun: string | null;
+  /** What Review is showing. Not persisted, and back to the changes whenever Review is opened. */
+  reviewView: ReviewView;
+  reviewAt: ReviewAt;
   /** What the Graph surface is showing. Not persisted: a launch opens on the agents. */
   graphView: GraphSurfaceView;
   /**
@@ -2747,6 +2761,8 @@ interface WorkspaceState {
    * {@link ApprovalAnswer}.
    */
   lastApprovalAnswer: ApprovalAnswer | null;
+  /** Goes up with each rule an approval adds, for Settings to read its list again. */
+  rulesAdded: number;
   /**
    * The multi-step sequence being run in a pane, or the last one that ran.
    *
@@ -3241,6 +3257,12 @@ interface WorkspaceActions {
   specShown: () => void;
   /** Show History on one of its three views, for the routes that used to name a surface. */
   showHistory: (view: HistoryView) => void;
+  /** Show the Runs view on one Run. */
+  showRun: (runId: string) => void;
+  /** Said by the Runs view once it has selected the Run it was asked for. */
+  runShown: () => void;
+  /** Show Review on one of its views, on one checkout and file where they are named. */
+  showReview: (view: ReviewView, at?: ReviewAt) => void;
   /**
    * Show the Graph surface on one of its views: the Terminal's preview opens it on the
    * agents rather than wherever it was left.
@@ -4152,6 +4174,8 @@ interface WorkspaceActions {
     requestId: string,
     outcome: Record<string, unknown>,
   ) => Promise<boolean>;
+  /** Refuse a request, and add a rule that refuses exactly its line from now on. */
+  alwaysDeny: (request: api.ApprovalRequest) => Promise<boolean>;
   /**
    * Take in a decision this window did not make.
    *
@@ -5313,6 +5337,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   boardView: "tasks",
   wantedSpec: null,
   historyView: "commands",
+  wantedRun: null,
+  reviewView: "changes",
+  reviewAt: { root: null, path: null },
   graphView: "agents",
   codeMaps: {},
   codeMapShown: null,
@@ -5403,6 +5430,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   pendingApprovals: [],
   deferredApprovalId: null,
   lastApprovalAnswer: null,
+  rulesAdded: 0,
   stepRun: null,
   workflowRuns: {},
   pendingHandoff: null,
@@ -5425,7 +5453,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // back to a pane still on offer three surfaces later is furniture. The two reveals
     // below go through the same helper and then write their slot, so the clear is the
     // default and keeping it is the deliberate act.
-    set((s) => ({ ...surfaceMove(s, surface), returnPlace: null })),
+    set((s) => ({
+      ...surfaceMove(s, surface),
+      returnPlace: null,
+      // Every route to Review is a route to what changed, except the one that names a view.
+      ...(surface === "review" ? { reviewView: "changes" as const } : {}),
+    })),
 
   setListColumnWidth: (width) => {
     // Clamped so a drag can never leave the list unusable or the detail pane
@@ -5490,6 +5523,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   showHistory: (historyView) => {
     get().setSurface("history");
     set({ historyView });
+  },
+
+  showRun: (wantedRun) => {
+    get().showHistory("runs");
+    set({ wantedRun });
+  },
+
+  runShown: () => set({ wantedRun: null }),
+
+  showReview: (reviewView, reviewAt = { root: null, path: null }) => {
+    get().setSurface("review");
+    set({ reviewView, reviewAt });
   },
 
   showGraph: (graphView) => {
@@ -7507,7 +7552,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Everything a move means — the three reads, and the line the rail gets when a Thread
     // is running — belongs to the one adoption path, so a root reached by `cd` and a root
     // reached from the picker cannot come to differ in what they do or in what they say.
-    await get().adoptProject(root);
+    //
+    // The host is asked what the board calls this project as well, because the other routes
+    // read the whole environment first and a Task filed under the last project's key is
+    // refused. Its answer is taken only while it is about the root in force.
+    const adopted = get().adoptProject(root);
+    const read = await api.environment().catch(() => null);
+    set((st) =>
+      st.environment && read?.project_root === st.environment.project_root
+        ? { environment: { ...st.environment, project_key: read.project_key } }
+        : {},
+    );
+    await adopted;
   },
 
   withdrawRootMove: () => {
@@ -8075,6 +8131,36 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           `not on screen. Nothing was decided and no action was let through. ${describeError(e)}`,
       );
     }
+  },
+
+  alwaysDeny: async (request) => {
+    try {
+      // A press whose answer failed left its rule behind, and a second press needs no second.
+      const denied = (await api.rulesList()).some(
+        (r) =>
+          r.source === "user" &&
+          r.effect === "deny" &&
+          r.pattern.match === "exact" &&
+          r.pattern.command === request.action,
+      );
+      if (!denied) {
+        await api.rulesAdd({
+          name: t("approval.alwaysDeny.name"),
+          pattern: { match: "exact", command: request.action },
+          effect: "deny",
+          reason: t("approval.alwaysDeny.reason"),
+        });
+        set((s) => ({ rulesAdded: s.rulesAdded + 1 }));
+      }
+    } catch (e) {
+      // No rule, so no answer either: the request stays, and the person sees why.
+      get().pushNotice(describeError(e));
+      return false;
+    }
+    return get().resolveApproval(request.id, {
+      outcome: "deny",
+      reason: t("approval.alwaysDeny.reason"),
+    });
   },
 
   resolveApproval: async (requestId, outcome) => {

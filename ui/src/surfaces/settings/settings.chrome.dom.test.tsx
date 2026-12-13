@@ -26,11 +26,11 @@ import { SettingsSurface } from "./SettingsSurface";
 const THEMES: readonly Theme[] = ["dark", "light"];
 
 /**
- * How many renderings the walk below compares: the one page, and each of the fourteen
+ * How many renderings the walk below compares: the one page, and each of the fifteen
  * groups it files opened in turn (Model providers and Isolation defaults joined Agent tools,
- * and Board rules joined Advanced in spec 012).
+ * Board rules joined Advanced in spec 012, and Checks in spec 001).
  */
-const SECTION_COUNT = 15;
+const SECTION_COUNT = 16;
 
 /** The sections a page files under it, read off the page rather than written out here. */
 function groupsOn(dialog: HTMLElement): string[] {
@@ -148,8 +148,9 @@ describe("a choice among alternatives", () => {
 
     // Tab position, the `+` button, the composer's three modes and the renderers in
     // Appearance; the disclosure level and clipboard writes, inline in Approvals since
-    // Settings became one page. The explorer's two sides appear only while it is shown.
-    expect(lists().length, "a choice row on the page lost its control").toBe(6);
+    // Settings became one page, and how a rule you add matches (spec 006). The explorer's
+    // two sides appear only while it is shown.
+    expect(lists().length, "a choice row on the page lost its control").toBe(7);
     for (const list of lists()) {
       const options = [...list.querySelectorAll("[aria-pressed]")];
       expect(options.length, "a choice offers nothing to choose between").toBeGreaterThan(1);
@@ -164,7 +165,7 @@ describe("a choice among alternatives", () => {
         appearance: { ...useWorkspace.getState().appearance, explorerVisible: true },
       });
     });
-    expect(lists().length, "the explorer's two sides do not say which one is current").toBe(7);
+    expect(lists().length, "the explorer's two sides do not say which one is current").toBe(8);
 
     // The theme's three, the terminal colours' two, and the palette grid's previews.
     const pressed = [...dialog.querySelectorAll("[aria-pressed]")].filter(

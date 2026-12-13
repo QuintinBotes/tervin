@@ -62,8 +62,7 @@ const API_PANE: Transcript = {
     { cmd: "git status --short", out: " M src/checkout/retry.ts\n M tests/checkout.test.ts", exit: 0, ms: 100 },
     {
       cmd: "npm test",
-      // 45 lines, as the design's "Show 41 more lines" implies: the suites that passed,
-      // then the four lines `Main.html` draws.
+      // 45 lines, as the design's card has: the suites that passed, then the four lines `Main.html` draws.
       out: [
         ...Array.from({ length: 41 }, (_, i) => `${GREEN}PASS${OFF} tests/suite-${String(i + 1).padStart(2, "0")}.test.ts`),
         `${RED}FAIL tests/checkout.test.ts${OFF}`,
@@ -316,6 +315,7 @@ const ENVIRONMENT: api.ShellEnvironment = {
   integration: [],
   aliases: { aliases: {}, functions: [], global_aliases: {}, shell: "zsh", notes: [], enumerated: true },
   project_root: API,
+  project_key: API,
   home: HOME,
   notices: [],
   completion: null,
@@ -385,9 +385,9 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   git_branches: () => [],
   rules_pending: () => (scenario.waiting ? [APPROVAL] : []),
   rules_list: () => [
-    { id: "r1", name: "git push --force*", pattern: { match: "prefix", prefix: "git push --force" }, effect: "require_approval", reason: "Force push can overwrite commits on the remote branch.", enabled: true },
-    { id: "r2", name: "npm test*", pattern: { match: "prefix", prefix: "npm test" }, effect: "allow", reason: "Tests only read the tree.", enabled: true },
-    { id: "r3", name: "rm -rf /*", pattern: { match: "prefix", prefix: "rm -rf /" }, effect: "deny", reason: "Recursive delete.", enabled: true },
+    { id: "r1", name: "git push --force*", pattern: { match: "prefix", prefix: "git push --force" }, effect: "require_approval", reason: "Force push can overwrite commits on the remote branch.", enabled: true, source: "built_in" },
+    { id: "r2", name: "npm test*", pattern: { match: "prefix", prefix: "npm test" }, effect: "allow", reason: "Tests only read the tree.", enabled: true, source: "built_in" },
+    { id: "r3", name: "rm -rf /*", pattern: { match: "prefix", prefix: "rm -rf /" }, effect: "deny", reason: "Recursive delete.", enabled: true, source: "user" },
   ],
   audit_recent: () => [],
   audit_unrecorded: () => [],

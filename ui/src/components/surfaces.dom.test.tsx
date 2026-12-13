@@ -1507,15 +1507,13 @@ describe("CommandHistory", () => {
       hit({ command: "cargo test", failed_last_time: true }),
     ]);
     render(<CommandHistory />);
-    await new Promise((r) => setTimeout(r, 150));
-    expect(document.body.textContent).toContain("failed last time");
+    await waitFor(() => expect(document.body.textContent).toContain("failed last time"));
   });
 
   it("says nothing about a command that succeeded", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
     render(<CommandHistory />);
-    await new Promise((r) => setTimeout(r, 150));
-    expect(document.body.textContent).toContain("cargo test --workspace");
+    await waitFor(() => expect(document.body.textContent).toContain("cargo test --workspace"));
     expect(document.body.textContent).not.toContain("failed last time");
   });
 
@@ -1553,6 +1551,7 @@ describe("CommandHistory", () => {
           enumerated: true,
         },
         project_root: "/Users/dev/Projects/tervin",
+        project_key: "/Users/dev/Projects/tervin",
         home: "/Users/dev",
         notices: [],
         // A zsh has a driver, so there is no completion degradation to state. Null is
@@ -2666,12 +2665,17 @@ describe("the project's committed .tervin/ directory", () => {
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
       listing({ consent: { state: "stale", at: "2026-08-01T09:00:00Z" } }),
     );
-    const { findByTestId, getAllByText } = render(<WorkspaceDirectory />);
+    const consent = vi.spyOn(api, "workspaceDirConsent").mockResolvedValue(listing());
+    const { findByTestId, getAllByText, getByTestId } = render(<WorkspaceDirectory />);
     expect((await findByTestId("workspace-dir-stale")).textContent).toContain(
       "no longer covers what is above",
     );
     // And the rows go back to reading as not enabled, because they are.
     expect(getAllByText("found · not enabled").length).toBe(3);
+    // The answer is still there, and can still be taken back (#492).
+    expect(getByTestId("workspace-dir-enable")).toBeTruthy();
+    fireEvent.click(getByTestId("workspace-dir-withdraw"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1"));
   });
 
   it("offers to take an answer back once it has been given", async () => {

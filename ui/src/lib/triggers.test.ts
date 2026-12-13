@@ -89,8 +89,8 @@ const ports = (): TriggerRunPorts => ({
       // `writeToPane` in the product, which is this call with the pane's session id
       // looked up in a mounted terminal's registry. The boundary is the same one, which
       // is what makes "nothing was written" assertable here.
-      submit: (_paneId, text) => {
-        void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text));
+      submit: (_paneId, text, origin) => {
+        void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin);
       },
       backendId: () => BACKEND_PANE,
     }),

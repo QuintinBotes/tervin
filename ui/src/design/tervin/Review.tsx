@@ -116,6 +116,13 @@ export function ChangeSetDetail({
           <span className="text-xs text-muted-foreground" data-testid="review-line">
             {detail.line}
           </span>
+          <span className="flex flex-wrap gap-1">
+            {detail.views.map((view) => (
+              <Button key={view.label} variant="link" size="xs" className="h-auto p-0 text-muted-foreground underline" onClick={view.onPress}>
+                {view.label}
+              </Button>
+            ))}
+          </span>
           {detail.tests && (
             <span data-testid="review-tests" className="inline-flex flex-wrap items-center gap-2.5 text-sm">
               <span className={cn("inline-flex items-center gap-1.5", detail.tests.failed ? "text-destructive" : "text-success")}>
@@ -165,6 +172,7 @@ export function ChangeSetDetail({
               </span>
             )}
             {file.accepted && <StateGlyph state="accepted" />}
+            {file.onBlame && <Button variant="ghost" onClick={file.onBlame}>Blame</Button>}
             {file.onReject && (
               <Button variant="outline" disabled={busy} onClick={file.onReject}>
                 {t("review.rejectFile")}

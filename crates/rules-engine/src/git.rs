@@ -142,11 +142,13 @@ const RESET_HARD: Rule = Rule {
     reason: "Discards all uncommitted changes in the working tree.",
     side_effect: "Uncommitted work is unrecoverable.",
 };
+pub(crate) const CLEAN_CHECK: &str = "git.clean";
+pub(crate) const CLEAN_REASON: &str = "Deletes untracked files from the working tree.";
 const CLEAN: Rule = Rule {
-    id: "git.clean",
+    id: CLEAN_CHECK,
     level: RiskLevel::High,
     categories: &[Destructive],
-    reason: "Deletes untracked files from the working tree.",
+    reason: CLEAN_REASON,
     side_effect: "Untracked files were never in Git and cannot be restored.",
 };
 const DISCARD_CHANGES: Rule = Rule {

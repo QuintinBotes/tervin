@@ -148,6 +148,120 @@ afterEach(() => {
   cleanup();
 });
 
+const FEATURE = summary({
+  id: "speckit:002-payments",
+  slug: "002-payments",
+  title: "Payments",
+  open_questions: 1,
+  criteria_total: 2,
+  criteria_met: 0,
+  speckit: { status: "Draft", plan: false, tasks: true, checklists: false },
+});
+
+describe("a spec-kit feature in the list", () => {
+  it("draws_its_path_and_what_its_directory_is_missing", async () => {
+    const { container } = await mount([summary(), FEATURE]);
+    const row = container.querySelector('[data-testid="spec-row-002-payments"]')!;
+    for (const said of ["spec-kit", "specs/002-payments/spec.md", "Draft", "0 of 2 criteria met", "1 open question", "no plan yet"]) {
+      expect(row.textContent).toContain(said);
+    }
+    expect(row.textContent).not.toContain("no tasks yet");
+  });
+
+  it("can_be_read_and_offers_nothing_that_would_write_it", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({
+        summary: FEATURE,
+        text: "# Feature Specification: Payments",
+        questions: [
+          { id: "marker-0", text: "How often?", resolution: null, resolved_at: null },
+          { id: "marker-1", text: "Which card?", resolution: "Either.", resolved_at: null },
+        ],
+        findings: [{ kind: "template", message: "Template not filled in.", blocks_approval: false }],
+      }),
+    );
+    const { container } = await mount([FEATURE]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    const panel = container.querySelector('[data-testid="feature-detail"]')!;
+    expect(panel.textContent).toContain("Template not filled in.");
+    expect(panel.textContent).toContain("Resolved: Either.");
+    expect(panel.querySelector("pre")!.textContent).toBe("# Feature Specification: Payments");
+    expect(panel.querySelectorAll("textarea, input")).toHaveLength(0);
+    expect(container.querySelector('[data-testid="spec-approve"]')).toBeNull();
+    expect([...panel.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Check the file again",
+    ]);
+  });
+
+  it("imports_its_tasks_and_says_what_was_filed_and_what_was_not", async () => {
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({
+        summary: FEATURE,
+        tasks_md: {
+          lines: 4,
+          unreadable: 1,
+          imported: 1,
+          differences: ["T002 (TERV-4): tasks.md says [ ], board says done."],
+          to_tick: 1,
+        },
+      }),
+    );
+    const run = vi.spyOn(api, "speckitImport").mockResolvedValue({
+      created: 2,
+      already: 1,
+      changed: 1,
+      done_in_file: 1,
+      not_imported: 1,
+      replayed: false,
+    });
+    const notices: string[] = [];
+    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
+    const { container } = await mount([FEATURE]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    const tasks = container.querySelector('[data-testid="feature-tasks"]')!;
+    expect(tasks.textContent).toContain("4 tasks, 1 on the Board. 1 line not imported");
+    expect(tasks.textContent).toContain("T002 (TERV-4): tasks.md says [ ], board says done.");
+
+    await act(async () => {
+      fireEvent.click(tasks.querySelector("button")!);
+    });
+    expect(run).toHaveBeenCalledWith("/proj", "speckit:002-payments");
+    expect(notices).toEqual([
+      "Filed 2 Tasks. 1 already on the Board. 1 of them changed in the file since, and left as imported. 1 already ticked in the file. 1 line not imported.",
+    ]);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    const save = vi.spyOn(api, "speckitSaveTicks").mockResolvedValue(1);
+    await act(async () => {
+      fireEvent.click(tasks.querySelectorAll("button")[1]!);
+    });
+    expect(save).toHaveBeenCalledWith("/proj", "speckit:002-payments");
+    expect(notices.at(-1)).toBe("Ticked 1 line in tasks.md.");
+  });
+
+  it("imports_for_the_project_of_the_list_it_was_chosen_from", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({
+        summary: { ...FEATURE, project_root: "/moved" },
+        tasks_md: { lines: 1, unreadable: 0, imported: 0, differences: [], to_tick: 0 },
+      }),
+    );
+    const run = vi.spyOn(api, "speckitImport").mockRejectedValue(new Error("This was drawn for /proj."));
+    const { container } = await mount([FEATURE]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="feature-tasks"] button')!);
+    });
+    expect(run).toHaveBeenCalledWith("/proj", "speckit:002-payments");
+  });
+});
+
 describe("the spec files a project holds", () => {
   it("shows_the_lines_the_parser_could_not_classify_rather_than_leaving_them_out", async () => {
     // Section 6's clause for this surface. The file is somebody's own document and the
