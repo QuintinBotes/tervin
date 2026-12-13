@@ -34,6 +34,7 @@ import {
 } from "../../lib/store";
 import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
+import { pushVerbToast } from "../../lib/toastverbs";
 import { placementNote } from "../../lib/placement";
 import { t } from "../../lib/strings";
 import { formatDuration, formatElapsed, formatWaited } from "../../lib/time";
@@ -775,8 +776,15 @@ export function useAgents() {
         approve: {
           variant: "ghost",
           testId: "approval-inbox-approve",
-          onClick: () =>
-            void s.resolveApproval(request.id, { outcome: "approve", scope: { scope: "once" } }),
+          onClick: () => {
+            void s.resolveApproval(request.id, { outcome: "approve", scope: { scope: "once" } }).then((resolved) => {
+              const { lastApprovalAnswer, projectSwitches } = useWorkspace.getState();
+              if (!resolved || !stoppable || projectSwitches !== s.projectSwitches) return;
+              if (lastApprovalAnswer?.requestId === request.id && lastApprovalAnswer.result === "approved") {
+                pushVerbToast("approved", "Approved.", request.thread_id);
+              }
+            });
+          },
           // "Acknowledge" where a decision could not have stopped anything, and its twin has
           // to move with it: "Don't run it" over an action Tervin already watched go past is
           // a promise about the future of something that is in the past.
