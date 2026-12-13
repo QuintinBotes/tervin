@@ -3202,6 +3202,21 @@ pub fn evaluate_action(
         Asker::Step | Asker::Person => ActionContext::user(cwd),
     }
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
+    // Before the request can be held: a person may answer it at once, and the answer's row
+    // has to come after this one (#502). Who writes it, and why, is said below.
+    if !matches!(asker, Asker::Person) {
+        let _ = store.append_audit(
+            None,
+            &ctx.actor,
+            effective,
+            "requested",
+            None,
+            Some("tervin"),
+            None,
+            None,
+            None,
+        );
+    }
     let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
     let mut origin = None;
@@ -3225,17 +3240,6 @@ pub fn evaluate_action(
     // that point, and `rules_resolve` records it when they make it. A row saying
     // "held" here would be Tervin recording a decision nobody had taken.
     if !matches!(asker, Asker::Person) {
-        let _ = store.append_audit(
-            None,
-            &ctx.actor,
-            effective,
-            "requested",
-            None,
-            Some("tervin"),
-            None,
-            None,
-            None,
-        );
         // The answer, in the words the arbiter uses for an agent's. `recorded` is where it
         // landed, and the ledger reads the gate for this command back out of that row —
         // so the Run says which decision let it through instead of `Ungated`, which is
@@ -14742,6 +14746,42 @@ mod tests {
                 enumerated: true,
                 ..Default::default()
             }
+        }
+
+        #[test]
+        fn a_request_is_recorded_before_anything_can_answer_it() {
+            // #502: a held request can be answered at once, and its answer's row must come
+            // after this one. The database is kept busy, so a row not yet written shows.
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("workspace.sqlite3");
+            let store = block_engine::Store::open(&path).unwrap();
+            let (rules, _, origins) = gate();
+            let other = rusqlite::Connection::open(&path).unwrap();
+            other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            std::thread::scope(|s| {
+                let asked = s.spawn(|| {
+                    evaluate_action(
+                        &rules,
+                        &store,
+                        &origins,
+                        &aliases(),
+                        "rm -rf /",
+                        "/Users/dev/proj",
+                        Asker::Trigger("Rust error"),
+                        rules_engine::Ground::default(),
+                    )
+                });
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let held = rules.pending_count();
+                other.execute_batch("COMMIT").unwrap();
+                assert_eq!(held, 0, "held before its requested row was written");
+                assert!(matches!(
+                    asked.join().unwrap().decision,
+                    Decision::RequireApproval { .. }
+                ));
+            });
+            let audit = store.recent_audit(10).unwrap();
+            assert!(audit.iter().any(|r| r.phase == "requested"));
         }
 
         #[test]
