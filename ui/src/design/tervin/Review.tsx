@@ -5,8 +5,8 @@
  * `surfaces/review`; this lives here because Tailwind reads this folder and not that one.
  *
  * A change set is one tree with uncommitted work: the project directory, or the copy of
- * the repo Tervin cut for an agent. Accept and Reject act on whole files, and on every
- * file of a set; nothing here acts on a single hunk (spec 037, issue #156). Reject asks
+ * the repo Tervin cut for an agent. Accept and Reject act on one hunk, a whole file, or
+ * every file of a set; a hunk goes by its digest, never its index (issue #156). Reject asks
  * first, because what it discards is in no commit and not in the index.
  */
 
@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
 import type { useChanges } from "@/surfaces/review/useChanges";
-import { DiffView } from "./DiffView";
+import { DiffView, hunkHeader } from "./DiffView";
 import { StateGlyph } from "./StateGlyph";
 
 type Review = ReturnType<typeof useChanges>;
@@ -210,7 +210,23 @@ export function ChangeSetDetail({
           {file.binary ? (
             <p className="m-0 px-3.5 py-2 text-sm text-muted-foreground">{file.binary}</p>
           ) : (
-            <DiffView hunks={file.hunks} onLine={file.onLine} />
+            <DiffView hunks={file.hunks} onLine={file.onLine} hunkActions={file.hunk ? (hunk) => {
+              const actions = file.hunk!(hunk);
+              const header = hunkHeader(hunk);
+              return (
+                <>
+                  <Button variant="outline" size="xs" disabled={busy} aria-label={`${t("review.acceptHunk")} ${header}`}
+                    onClick={actions.onAccept}>
+                    {t("review.acceptHunk")}
+                  </Button>
+                  <Button variant="outline" size="xs" disabled={busy} aria-label={`${t("review.rejectHunk")} ${header}`}
+                    onClick={actions.onReject}>
+                    {t("review.rejectHunk")}
+                  </Button>
+                  {actions.confirm && <ConfirmRow confirm={actions.confirm} />}
+                </>
+              );
+            } : undefined} />
           )}
         </article>
       )}

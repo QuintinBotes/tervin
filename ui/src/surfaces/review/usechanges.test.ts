@@ -117,6 +117,19 @@ describe("accept and reject on the IPC wire", () => {
     expect(ipc).toHaveBeenCalledWith("git_apply_hunks", { path: FILE.path, mode: "unstaged", hunks: ["d19"], reverse, cached, root: TREE.path });
   });
 
+  it("a_hunk_the_host_finds_changed_is_reported_as_changed_since_review_read_it", async () => {
+    const { result } = await loaded();
+    await waitFor(() => expect(result.current.detail?.file?.hunk).toBeTruthy());
+    const normal = ipc.getMockImplementation()!;
+    ipc.mockImplementation((command, args) => command === "git_apply_hunks"
+      ? Promise.reject({ code: "diff_changed", message: "The file changed after Review read it, so nothing was applied." })
+      : normal(command, args));
+    await act(async () => result.current.detail!.file!.hunk!(FILE.hunks[0]!).onAccept());
+    expect(result.current.report!.failures).toEqual([
+      "src/lib.rs was not applied: it changed after Review read it. Look at it again before accepting or rejecting it.",
+    ]);
+  });
+
   it("canceling_a_reject_writes_nothing", async () => {
     const { result } = await loaded();
     await waitFor(() => expect(result.current.detail?.file).toBeTruthy());

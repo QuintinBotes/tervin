@@ -4,8 +4,8 @@
  * Review as change sets: what one is, what Accept and Reject send, and what they say back.
  *
  * A change set is one tree with uncommitted work, the project directory or a copy of the
- * repo Tervin cut for an agent. Accept stages and Reject discards a whole file's unstaged
- * changes, or every file's, each through `git_apply_hunks` with the hunks named by
+ * repo Tervin cut for an agent. Accept stages and Reject discards one hunk, a whole file's
+ * unstaged changes, or every file's, each through `git_apply_hunks` with the hunks named by
  * their digests, because an index names a hunk only in the diff it was read from (#156).
  *
  * `git_diff` and `git_apply_hunks` are stubbed at the IPC boundary; the parse and the apply
@@ -240,14 +240,14 @@ describe("accepting and rejecting", () => {
       if (digests.some((d) => !now.includes(d))) throw { code: "diff_changed", message: "changed" };
     });
     const view = await review();
-    fireEvent.click(view.getByRole("button", { name: "Reject file" }));
+    fireEvent.click(view.getByRole("button", { name: "Reject hunk @@ -14 +14 @@" }));
     // An agent writes to the file while the person reads the question.
     repo[""]!.pending[0] = file("src/a.ts", { hunks: [{ ...hunk(14, "const intent = 1;", "const other = 2;"), digest: "d14-later" }] });
     await act(async () => {
       fireEvent.click(view.getByRole("button", { name: "Discard" }));
     });
 
-    expect(applied()).toEqual([["src/a.ts", "unstaged", ["d14", "d20"], true, false]]);
+    expect(applied()).toEqual([["src/a.ts", "unstaged", ["d14"], true, false]]);
     expect(view.getByTestId("review-report").textContent).toContain("src/a.ts was not applied: it changed after Review read it.");
     // Read again, so what is drawn is what the agent left.
     await waitFor(() => expect(view.getByTestId("diff").textContent).toContain("const other = 2;"));
@@ -263,11 +263,51 @@ describe("accepting and rejecting", () => {
     expect(view.getByTestId("review-file").textContent).toContain("git does not track this file yet");
   });
 
-  it("nothing_on_the_surface_acts_on_a_single_hunk", async () => {
+  it("accept_hunk_stages_that_hunk_alone_and_the_diff_redraws", async () => {
+    apply.mockImplementation(async () => {
+      // Staged: the hunk leaves what the index does not hold yet.
+      repo[""]!.pending[0] = file("src/a.ts", { hunks: [hunk(14, "const intent = 1;", "const session = 1;")] });
+    });
     const view = await review();
-    const labels = view.getAllByRole("button").map((b) => b.textContent ?? "");
 
-    for (const label of labels) expect(label).not.toMatch(/hunk|stage|revert/i);
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Accept hunk @@ -20 +20 @@" }));
+    });
+
+    expect(applied()).toEqual([["src/a.ts", "unstaged", ["d20"], false, true]]);
+    await waitFor(() => expect(view.queryByRole("button", { name: "Accept hunk @@ -20 +20 @@" })).toBeNull());
+    expect(view.getByRole("button", { name: "Accept hunk @@ -14 +14 @@" })).toBeTruthy();
+  });
+
+  it("reject_hunk_asks_then_reverts_that_hunk_alone", async () => {
+    const view = await review();
+
+    fireEvent.click(view.getByRole("button", { name: "Reject hunk @@ -14 +14 @@" }));
+    expect(apply).not.toHaveBeenCalled();
+    expect(view.getByText(/Discard this hunk of src\/a.ts\?/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Discard" }));
+    });
+    expect(applied()).toEqual([["src/a.ts", "unstaged", ["d14"], true, false]]);
+  });
+
+  it("a_hunks_answers_are_buttons_the_keyboard_reaches", async () => {
+    const view = await review();
+    for (const name of ["Accept hunk @@ -14 +14 @@", "Reject hunk @@ -14 +14 @@"]) {
+      const button = view.getByRole("button", { name });
+      // A native button: Tab stops on it, and Enter or Space presses it.
+      expect(button.tagName).toBe("BUTTON");
+      expect(button.tabIndex).toBe(0);
+      button.focus();
+      expect(document.activeElement).toBe(button);
+    }
+  });
+
+  it("an_accepted_file_offers_no_hunk_answers", async () => {
+    repo[""]!.pending = [file("src/b.ts")];
+    const view = await review();
+    expect(view.getByTestId("review-file").textContent).toContain("Every change to this file is staged.");
+    expect(view.queryByRole("button", { name: /hunk/ })).toBeNull();
   });
 });
 

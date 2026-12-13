@@ -15,7 +15,7 @@
  * one, the diff is drawn exactly as before.
  */
 
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { DiffLineKind, Hunk } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -39,9 +39,11 @@ export function hunkHeader(hunk: Hunk): string {
 
 export type DiffSide = "new" | "old";
 
-export function DiffView({ hunks, onLine }: {
+export function DiffView({ hunks, onLine, hunkActions }: {
   hunks: Hunk[];
   onLine?: (hunk: Hunk, side: DiffSide, line: number) => void;
+  /** Drawn after each hunk's `@@` line: Review's Accept and Reject for that hunk. */
+  hunkActions?: (hunk: Hunk) => ReactNode;
 }) {
   /** A line's number on its own side, as a button when lines take comments. */
   const cell = (hunk: Hunk, side: DiffSide, n: number | null, own: boolean) =>
@@ -65,7 +67,10 @@ export function DiffView({ hunks, onLine }: {
               <span />
               <span />
               <span />
-              <span className="text-terminal-muted">{hunkHeader(hunk)}</span>
+              <span className="flex flex-wrap items-center gap-2 text-terminal-muted">
+                {hunkHeader(hunk)}
+                {hunkActions?.(hunk)}
+              </span>
             </div>
             {hunk.lines.map((line, i) => (
               <div key={i} data-diff-row={line.kind} className={cn(ROW, TINT[line.kind])}>

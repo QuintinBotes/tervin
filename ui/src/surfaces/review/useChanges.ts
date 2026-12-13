@@ -436,6 +436,19 @@ export function useChanges() {
           onConfirm: () => void apply([{ file: openPending }], false, false),
           onCancel: () => setConfirming(null),
         } : null,
+        // One hunk of the changes not yet accepted: drawn only where the file's can be applied.
+        hunk: openPending && !cannotApply(openPending) ? (hunk: api.Hunk) => {
+          const key = `hunk\u0000${hunk.digest}`;
+          return {
+            onAccept: () => void apply([{ file: openPending, hunks: [hunk] }], true, false),
+            onReject: () => { setReport(null); setConfirming(key); },
+            confirm: confirming === key ? {
+              text: t("review.reject.hunk.confirm", { path: openPending.path }),
+              onConfirm: () => void apply([{ file: openPending, hunks: [hunk] }], false, false),
+              onCancel: () => setConfirming(null),
+            } : null,
+          };
+        } : null,
       } : null,
       others: shown.map((d) => ({
         path: d.path,
