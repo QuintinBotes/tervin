@@ -12,6 +12,7 @@ use std::sync::{Arc, LazyLock};
 
 use git_service::GitService;
 use parking_lot::Mutex;
+use tokio::sync::{Mutex as Gate, OwnedMutexGuard};
 
 /// How many a list shows, newest first.
 pub const LISTED: usize = 50;
@@ -29,9 +30,11 @@ pub fn store(thread: &str) -> Option<PathBuf> {
     store_in(&tervin_core::paths::data_dir(), thread)
 }
 
-/// One write at a time per Thread, so a prompt's checkpoint never lands inside a restore.
-pub fn held(thread: &str) -> Arc<Mutex<()>> {
-    static HELD: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
+/// One per Thread, held from a prompt's checkpoint until the prompt is with the agent, and
+/// by a restore from its check that no agent is running until its last write: a restore
+/// never starts between a checkpoint and the turn it was taken for.
+pub fn held(thread: &str) -> Arc<Gate<()>> {
+    static HELD: LazyLock<Mutex<HashMap<String, Arc<Gate<()>>>>> = LazyLock::new(Default::default);
     HELD.lock().entry(thread.to_string()).or_default().clone()
 }
 
@@ -52,29 +55,34 @@ pub fn before_prompt(
     }
     let taken = match store_in(root, thread) {
         None => Err(format!("{thread} cannot name a checkpoint store.")),
-        Some(store) => {
-            let lock = held(thread);
-            let _held = lock.lock();
-            git.checkpoint(&store, worktree, &format!("Before “{label}”"))
-                .map_err(|e| e.to_string())
-        }
+        Some(store) => git
+            .checkpoint(&store, worktree, &format!("Before “{label}”"))
+            .map_err(|e| e.to_string()),
     };
     taken
         .err()
         .map(|e| format!("No checkpoint was taken before this prompt: {e}"))
 }
 
-/// [`before_prompt`] under Tervin's data directory, off the async runtime.
+/// [`before_prompt`] under Tervin's data directory, off the async runtime, with the Thread's
+/// gate taken first. Keep the guard until the prompt has been handed to the agent.
 pub async fn before_prompt_in_data(
     git: GitService,
-    worktree: PathBuf,
+    worktree: Option<PathBuf>,
     thread: String,
     prompt: String,
-) -> Option<String> {
+) -> (OwnedMutexGuard<()>, Option<String>) {
+    let gate = held(&thread).lock_owned().await;
+    let Some(worktree) = worktree else {
+        return (gate, None);
+    };
     let root = tervin_core::paths::data_dir();
-    tokio::task::spawn_blocking(move || before_prompt(&git, &root, &worktree, &thread, &prompt))
-        .await
-        .unwrap_or_else(|e| Some(format!("No checkpoint was taken before this prompt: {e}")))
+    let said = tokio::task::spawn_blocking(move || {
+        before_prompt(&git, &root, &worktree, &thread, &prompt)
+    })
+    .await
+    .unwrap_or_else(|e| Some(format!("No checkpoint was taken before this prompt: {e}")));
+    (gate, said)
 }
 
 /// Delete `thread`'s checkpoints, once its worktree is gone.
@@ -82,8 +90,6 @@ pub fn forget(root: &Path, thread: &str) {
     let Some(store) = store_in(root, thread) else {
         return;
     };
-    let lock = held(thread);
-    let _held = lock.lock();
     // `remove_dir_all` removes a link as itself; the directory above it is checked by hand.
     if store
         .parent()

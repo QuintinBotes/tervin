@@ -164,7 +164,7 @@ export function useCheckpoints() {
     sentence: !root ? "Choose whose copy of the repo to see the checkpoints of."
       : !list.value ? (list.problem ? null : "Reading the checkpoints.")
       : list.value.length === 0 ? "No checkpoint yet. One is taken before each prompt goes to the agent."
-      : "Taken before each prompt went to the agent, newest first. Files git ignores are not in them, and a restore leaves them alone.",
+      : "Taken before each prompt went to the agent, newest first. Files git ignores are not in them, and a restore leaves them alone. Stop the agent before restoring.",
     rows: (list.value ?? []).map((checkpoint) => ({
       sha: checkpoint.sha,
       short: checkpoint.sha.slice(0, 8),

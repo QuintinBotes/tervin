@@ -481,12 +481,35 @@ pub fn checkpoints(git: &GitService, checkout: &Checkout) -> Result<Vec<git_serv
 }
 
 /// Put `checkout`'s files back as checkpoint `sha` holds them, answering with the checkpoint
-/// of what was there before.
-pub fn checkpoint_restore(git: &GitService, checkout: &Checkout, sha: &str) -> Result<String> {
+/// of what was there before. Refused while `running` says an agent process is alive for the
+/// Thread, asked once its gate is held: not every runtime says when a turn is in flight
+/// (Claude takes a prompt mid-answer), and a process that is not running writes nothing.
+pub fn checkpoint_restore(
+    git: &GitService,
+    checkout: &Checkout,
+    project: &Path,
+    sha: &str,
+    running: impl Fn(&tervin_core::ThreadId) -> bool,
+) -> Result<String> {
     let store = checkpoint_store(checkout)?;
+    // A project opened at a Thread's worktree is the person's directory, whatever cut it.
+    if matches!((checkout.path.canonicalize(), project.canonicalize()), (Ok(a), Ok(b)) if a == b) {
+        return Err(CommandError::new(
+            "outside_project",
+            "This copy of the repo is open as your project, and Tervin does not restore your project directory.",
+        ));
+    }
     not_mid_turn(checkout)?;
-    let lock = crate::checkpoints::held(checkout.thread_id.as_deref().unwrap_or_default());
-    let _held = lock.lock();
+    let thread =
+        tervin_core::ThreadId::from_external(checkout.thread_id.clone().unwrap_or_default());
+    let gate = crate::checkpoints::held(thread.as_str());
+    let _held = gate.blocking_lock();
+    if running(&thread) {
+        return Err(CommandError::new(
+            "thread_busy",
+            "An agent is running in this copy of the repo. Stop it first, so nothing writes there while its files are put back.",
+        ));
+    }
     Ok(git.restore_checkpoint(&store, &checkout.path, sha)?)
 }
 

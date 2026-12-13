@@ -294,4 +294,18 @@ describe("Checkpoints", () => {
     fireEvent.click(within(again.getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Restore" }));
     expect((await again.findByRole("alert")).textContent).toContain("in the middle of a turn");
   });
+
+  it("a_restores_answer_is_not_drawn_once_another_copy_is_chosen", async () => {
+    vi.spyOn(api, "checkpointList").mockResolvedValue(ROWS);
+    vi.spyOn(api, "checkpointRestore").mockResolvedValue("b0".repeat(20));
+    act(() => useWorkspace.getState().showReview("checkpoints", { root: "/wt/2", path: null }));
+    const view = render(<ReviewSurface />);
+    const rows = await view.findAllByTestId("checkpoint-row");
+    fireEvent.click(within(rows[0]!).getByRole("button", { name: "Restore" }));
+    fireEvent.click(within(view.getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Restore" }));
+    await view.findByText(/^Restored\./);
+    act(() => useWorkspace.getState().showReview("checkpoints", { root: "/wt/3", path: null }));
+    await view.findAllByTestId("checkpoint-row");
+    expect(view.queryByText(/^Restored\./)).toBeNull();
+  });
 });

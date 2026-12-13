@@ -1409,25 +1409,31 @@ verdict's cleanup, archive and a failed Task launch all reach it, and
 ### A checkpoint is taken before each prompt, and kept where the project never sees it (spec 017)
 
 Before a prompt reaches an agent working in a worktree of its own (`thread_send`, a launch with
-a first prompt, a Task's launch), `tervin-app/src/checkpoints.rs` records the worktree's files
+a first prompt, a Task's launch, a handoff packet, a Send back note), `tervin-app/src/checkpoints.rs` records the worktree's files
 through `git-service/src/checkpoint.rs`, so the person can put them back as they were before any
 turn. The store is a bare repository at `<data_dir>/checkpoints/<thread>.git`, one per Thread,
 with no alternates: three rounds of review in 2026-11 found that refs, objects or an index written
 into the project reach a mirror push, a configured hook or filter, or a branch through a symbolic
 ref, so nothing is. The only `git` run in the project is a contained `ls-files`, which decides
 what a checkpoint holds: every file git tracks or lists as untracked there, ignored files
-excepted. The store's own `git` reads no global or system configuration and takes its attributes
-from the empty tree, so no filter, hook or line-ending rule runs or changes a byte.
+excepted. The store's own `git` reads no global or system configuration or attributes file and
+takes its attributes from the empty tree, so no filter, hook or line-ending rule runs or changes a
+byte. The checkpoints directory is owner-only, and a store holding anything `git init --bare` did
+not write (a `commondir`, alternates, an attributes file, a hook, another configuration key) is
+refused rather than used.
 
 A restore (`checkpoint_restore`, a press in Review's Checkpoints and nothing else) is refused for
-the project's own directory and while the agent says it is mid-turn. It first takes a checkpoint
-of the worktree as it is, then `git read-tree -m -u` moves the files from that one to the chosen
-one: git writes only inside the worktree and never through a link, refuses before writing when a
-file changed after that checkpoint or an ignored file is in the way, and leaves ignored files and
-commits alone. So the person's own uncommitted work there is the checkpoint the restore answers
-with, and restoring it is the undo. A checkpoint that could not be taken is said beside the
-prompt, which still goes. The store goes with the worktree, in `remove_thread_worktree`, and a
-kept worktree keeps it.
+the project's own directory, and while an agent process runs for the Thread or says it is
+mid-turn: Claude takes a prompt mid-answer and reports no turn, so a running process is the
+test. A per-Thread gate is held from a prompt's checkpoint until the prompt is with the agent, and
+by a restore from that test until its last write. The restore first takes a checkpoint of the
+worktree as it is, refuses when a path it would write is an ignored file (one no checkpoint
+holds), then `git read-tree -m -u` moves the files from that checkpoint to the chosen one: git
+writes only inside the worktree and never through a link, refuses before writing when a file
+changed after that checkpoint, and leaves commits alone. So the person's own uncommitted work
+there is the checkpoint the restore answers with, also when it fails partway, and restoring it is
+the undo. A checkpoint that could not be taken is said beside the prompt, which still goes. The
+store goes with the worktree, in `remove_thread_worktree`, and a kept worktree keeps it.
 
 ### Review's git sections, and which checkouts they touch (spec 013)
 

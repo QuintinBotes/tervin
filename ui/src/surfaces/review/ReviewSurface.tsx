@@ -22,11 +22,13 @@ import { VerdictBar } from "./VerdictBar";
 /** The changes, or the git view the store names: the palette and a change set open one. */
 export function ReviewSurface() {
   const view = useWorkspace((s) => s.reviewView);
+  const root = useWorkspace((s) => s.reviewAt.root);
   if (view === "graph") return <GraphView />;
   if (view === "blame") return <BlameView />;
   if (view === "stashes") return <StashesView />;
   if (view === "rebase") return <RebaseView />;
-  if (view === "checkpoints") return <CheckpointsView />;
+  // Keyed, so a restore's answer about one copy is never drawn under another.
+  if (view === "checkpoints") return <CheckpointsView key={root ?? ""} />;
   return <Changes />;
 }
 

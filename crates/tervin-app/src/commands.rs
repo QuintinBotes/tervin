@@ -2703,8 +2703,16 @@ pub async fn checkpoint_restore(
     root: String,
     sha: String,
 ) -> Result<String> {
+    let host = state.inner().clone();
+    let project = state.project_root();
     in_checkout(&state, Some(root), move |git, checkout| {
-        crate::review_git::checkpoint_restore(git, checkout, &sha)
+        let running = |thread: &ThreadId| {
+            host.threads
+                .read()
+                .get(thread)
+                .is_some_and(|t| t.session.is_running() || t.session.turn_active())
+        };
+        crate::review_git::checkpoint_restore(git, checkout, &project, &sha, running)
     })
     .await
 }
@@ -5956,15 +5964,18 @@ pub async fn start_thread_agent(
         std::mem::take(&mut request.attachments),
         placement.worktree(),
     );
-    if let (Some(worktree), Some(prompt)) = (placement.worktree(), &prompt) {
-        let taken = crate::checkpoints::before_prompt_in_data(
-            state.git.clone(),
-            worktree.path.clone(),
-            thread_id.as_str().to_string(),
-            prompt.clone(),
-        );
-        attachment_notices.extend(taken.await);
-    }
+    // Held until the agent has started, so no restore runs between the two.
+    let (_gate, said) = crate::checkpoints::before_prompt_in_data(
+        state.git.clone(),
+        placement
+            .worktree()
+            .filter(|_| prompt.is_some())
+            .map(|w| w.path.clone()),
+        thread_id.as_str().to_string(),
+        prompt.clone().unwrap_or_default(),
+    )
+    .await;
+    attachment_notices.extend(said);
 
     let config = thread_launch_config(
         profile,
@@ -6314,16 +6325,15 @@ pub async fn thread_send(
     let id = ThreadId::from_external(thread_id);
     let worktree = state.thread_worktree(&id);
     let (attachments, mut notices) = rebase_attachments(attachments, worktree.as_ref());
-    if let Some(worktree) = &worktree {
-        let (git, path) = (state.git.clone(), worktree.path.clone());
-        let taken = crate::checkpoints::before_prompt_in_data(
-            git,
-            path,
-            id.as_str().to_string(),
-            content.clone(),
-        );
-        notices.extend(taken.await);
-    }
+    // Held until the prompt is with the agent, so no restore runs between the two.
+    let (_gate, said) = crate::checkpoints::before_prompt_in_data(
+        state.git.clone(),
+        worktree.as_ref().map(|w| w.path.clone()),
+        id.as_str().to_string(),
+        content.clone(),
+    )
+    .await;
+    notices.extend(said);
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
         .map_err(|e| CommandError::new("send", e))?;
@@ -6793,6 +6803,17 @@ where
         Ready::Running(id, session, identity) => (id, session, identity, false),
     };
 
+    // A packet is a prompt like any other: checkpointed first, and held until it is sent.
+    let (_gate, said) = crate::checkpoints::before_prompt_in_data(
+        state.git.clone(),
+        state.thread_worktree(&to_thread).map(|w| w.path),
+        to_thread.as_str().to_string(),
+        text.clone(),
+    )
+    .await;
+    if let Some(said) = said {
+        tracing::warn!("{said}");
+    }
     let delivered = deliver_handoff(&state.store, taken, &session, &to_thread, identity, text)
         .await
         .map_err(|mut e| {

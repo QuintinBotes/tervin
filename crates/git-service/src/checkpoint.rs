@@ -60,7 +60,7 @@ impl GitService {
     /// The answer is the checkpoint, which is the newest one again when nothing changed since.
     pub fn checkpoint(&self, store: &Path, worktree: &Path, label: &str) -> Result<String> {
         open_store(store)?;
-        let listed = self.run_bytes(
+        let listed = self.run_bytes_within(
             worktree,
             &[
                 "ls-files",
@@ -71,6 +71,7 @@ impl GitService {
                 "--deduplicate",
             ],
             &[worktree],
+            LIMIT,
         )?;
         // A directory here is another repository (a submodule, or one cloned inside); its
         // files are its own git's, and a restore leaves it where it is.
@@ -159,7 +160,8 @@ impl GitService {
     /// Put `worktree`'s files back as checkpoint `sha` holds them. The answer is the
     /// checkpoint taken of them first, which a restore of it puts back.
     pub fn restore_checkpoint(&self, store: &Path, worktree: &Path, sha: &str) -> Result<String> {
-        let ours = held(store)? && newest(self, store)?.is_some() && {
+        let id = matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit());
+        let ours = id && held(store)? && newest(self, store)?.is_some() && {
             let chain = text(shadow(
                 self,
                 store,
@@ -177,27 +179,118 @@ impl GitService {
         }
         let short = sha.get(..8).unwrap_or(sha);
         let before = self.checkpoint(store, worktree, &format!("Before restoring {short}"))?;
-        if before != sha {
-            let args = ["read-tree", "-m", "-u", &before, sha];
-            shadow(self, store, Some(worktree), &args, None, &[])?;
+        if before == sha {
+            return Ok(before);
         }
+        let kept = |e: GitError| {
+            GitError::Refused(format!(
+                "{e} Checkpoint {before} holds the files as they were before this restore, and \
+                 restoring it puts them back."
+            ))
+        };
+        if let Some(path) = in_the_way(self, store, worktree, &before, sha).map_err(kept)? {
+            return Err(GitError::Refused(format!(
+                "Nothing was restored: {path} is in the way, and git ignores it, so no checkpoint \
+                 holds it. Move it, then restore again."
+            )));
+        }
+        let args = ["read-tree", "-m", "-u", &before, sha];
+        shadow(self, store, Some(worktree), &args, None, &[]).map_err(kept)?;
         Ok(before)
     }
 }
 
-/// Whether `store` is there, refusing one that is a link: it could lead into a repository
-/// that is not Tervin's, the project's own among them.
-fn held(store: &Path) -> Result<bool> {
-    for path in [store.parent(), Some(store)].into_iter().flatten() {
-        if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(GitError::Refused(format!(
-                "{} is a link, so Tervin keeps no checkpoint there.",
-                path.display()
-            )));
+/// A path `sha` would write that is on disk and in no checkpoint: an ignored file, which
+/// `read-tree` would overwrite, or an ignored file or link where it needs a directory.
+/// Everything else on disk in the way is in `before`, so the restore can be undone.
+fn in_the_way(
+    service: &GitService,
+    store: &Path,
+    worktree: &Path,
+    before: &str,
+    sha: &str,
+) -> Result<Option<String>> {
+    let names = |rev: &str| -> Result<Vec<u8>> {
+        let args = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", rev];
+        shadow(service, store, None, &args, None, &[])
+    };
+    let (had, wanted) = (names(before)?, names(sha)?);
+    let had: HashSet<&[u8]> = records(&had).collect();
+    for path in records(&wanted).filter(|p| !had.contains(p)) {
+        let path = Path::new(OsStr::from_bytes(path));
+        for (depth, part) in path
+            .ancestors()
+            .filter(|a| !a.as_os_str().is_empty())
+            .enumerate()
+        {
+            let Ok(found) = std::fs::symlink_metadata(worktree.join(part)) else {
+                continue;
+            };
+            let needed_as_directory = depth > 0;
+            if !(needed_as_directory && found.is_dir())
+                && !had.contains(part.as_os_str().as_bytes())
+            {
+                return Ok(Some(part.display().to_string()));
+            }
         }
     }
-    Ok(store.is_dir())
+    Ok(None)
 }
+
+/// Whether `store` is there and is one Tervin made: not a link, which could lead into a
+/// repository that is not Tervin's, the project's own among them, and holding nothing that
+/// points git at other objects, other refs, attributes or a program.
+fn held(store: &Path) -> Result<bool> {
+    let refused =
+        |why: String| GitError::Refused(format!("{why}, so Tervin keeps no checkpoint there."));
+    for path in [store.parent(), Some(store)].into_iter().flatten() {
+        if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(refused(format!("{} is a link", path.display())));
+        }
+    }
+    if !store.is_dir() {
+        return Ok(false);
+    }
+    for planted in [
+        "commondir",
+        "gitdir",
+        "objects/info/alternates",
+        "info/attributes",
+        "hooks",
+    ] {
+        if std::fs::symlink_metadata(store.join(planted)).is_ok() {
+            return Err(refused(format!("{} holds {planted}", store.display())));
+        }
+    }
+    let out = git(store)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .args(["config", "--no-includes", "--name-only", "--list", "--file"])
+        .arg(store.join("config"))
+        .output()
+        .map_err(|e| crate::spawn_failed(store, e))?;
+    let keys = String::from_utf8_lossy(&out.stdout);
+    match keys.lines().find(|key| !STORE_KEYS.contains(key)) {
+        Some(key) => Err(refused(format!(
+            "{}'s configuration sets {key}",
+            store.display()
+        ))),
+        None if out.status.success() => Ok(true),
+        None => Err(refused(format!(
+            "{}'s configuration cannot be read",
+            store.display()
+        ))),
+    }
+}
+
+/// What `git init --bare` writes, and all a store's configuration may hold.
+const STORE_KEYS: [&str; 5] = [
+    "core.repositoryformatversion",
+    "core.filemode",
+    "core.bare",
+    "core.ignorecase",
+    "core.precomposeunicode",
+];
 
 fn open_store(store: &Path) -> Result<()> {
     if held(store)? {
@@ -206,7 +299,15 @@ fn open_store(store: &Path) -> Result<()> {
     let parent = store
         .parent()
         .ok_or_else(|| GitError::Refused("A checkpoint store needs a directory.".into()))?;
-    std::fs::create_dir_all(parent)?;
+    // Owner-only: a checkpoint holds every file of the worktree, whatever its own mode.
+    {
+        use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
+        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+    }
     let out = git(parent)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -234,6 +335,9 @@ fn shadow(
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
         .env("GIT_ATTR_SOURCE", EMPTY_TREE)
+        // The user's own attributes file is read from here when no configuration names one.
+        .env("XDG_CONFIG_HOME", "/dev/null/none")
+        .env("GIT_ATTR_NOSYSTEM", "1")
         .envs(AS_STORED)
         .envs(env.iter().copied());
     if let Some(worktree) = worktree {
@@ -277,7 +381,7 @@ fn text(raw: Vec<u8>) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{agent_worktree, have_git, svc, TempRepo};
+    use crate::tests::{agent_worktree, git_in, have_git, svc, TempRepo};
     use std::process::Command;
 
     /// A project with an ignore rule, a file tracked despite it, and an agent's worktree.
@@ -520,5 +624,153 @@ mod tests {
 
         assert_eq!(std::fs::read(tree.join("a.txt")).unwrap(), b"one\ntwo\n");
         assert!(!marker.exists(), "a configured filter ran");
+    }
+
+    #[test]
+    fn a_restore_refuses_rather_than_overwrite_an_ignored_file_no_checkpoint_holds() {
+        // Review round 1, finding 1: `read-tree -m -u` overwrites ignored paths.
+        if !have_git() {
+            return;
+        }
+        let (repo, _dir, tree, data) = fixture();
+        repo.write(".gitignore", "*.log\nlocal.txt\n");
+        std::fs::write(tree.join(".gitignore"), "*.log\nlocal.txt\n").unwrap();
+        std::fs::write(tree.join("local.txt"), "old\n").unwrap();
+        git_in(&tree, &["add", "-f", "local.txt"]);
+        let start = svc().checkpoint(&store(&data), &tree, "start").unwrap();
+        git_in(&tree, &["rm", "-q", "--cached", "local.txt"]);
+        std::fs::write(tree.join("local.txt"), "mine\n").unwrap();
+
+        let err = svc()
+            .restore_checkpoint(&store(&data), &tree, &start)
+            .unwrap_err();
+
+        assert!(err.to_string().contains("local.txt is in the way"), "{err}");
+        assert_eq!(read(&tree, "local.txt").as_deref(), Some("mine\n"));
+    }
+
+    #[test]
+    fn a_store_whose_configuration_or_layout_was_changed_is_refused() {
+        // Review round 1, finding 2: a named hook in the store's configuration, or a
+        // `commondir` naming another repository.
+        if !have_git() {
+            return;
+        }
+        let (repo, _dir, tree, data) = fixture();
+        svc().checkpoint(&store(&data), &tree, "start").unwrap();
+        let marker = data.path().join("ran");
+        let config = store(&data).join("config");
+        let clean = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(
+            &config,
+            format!(
+                "{clean}[hook \"x\"]\n\tevent = reference-transaction\n\tcommand = touch {}\n",
+                marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(tree.join("a.txt"), "changed\n").unwrap();
+
+        let err = svc().checkpoint(&store(&data), &tree, "x").unwrap_err();
+        assert!(err.to_string().contains("sets hook.x"), "{err}");
+        assert!(!marker.exists());
+
+        std::fs::write(&config, clean).unwrap();
+        std::fs::write(
+            store(&data).join("commondir"),
+            repo.path().join(".git").display().to_string(),
+        )
+        .unwrap();
+        let err = svc().checkpoints(&store(&data), 10).unwrap_err();
+        assert!(err.to_string().contains("holds commondir"), "{err}");
+    }
+
+    #[test]
+    fn a_failed_restore_names_the_checkpoint_that_undoes_it() {
+        // Review round 1, finding 8.
+        if !have_git() {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt as _;
+        let (_repo, _dir, tree, data) = fixture();
+        std::fs::create_dir(tree.join("locked")).unwrap();
+        std::fs::write(tree.join("locked/z.txt"), "z\n").unwrap();
+        let start = svc().checkpoint(&store(&data), &tree, "start").unwrap();
+        std::fs::write(tree.join("a.txt"), "agent\n").unwrap();
+        std::fs::write(tree.join("locked/z.txt"), "agent z\n").unwrap();
+        let mode = |m| {
+            std::fs::set_permissions(tree.join("locked"), std::fs::Permissions::from_mode(m))
+                .unwrap()
+        };
+        mode(0o555);
+
+        let err = svc().restore_checkpoint(&store(&data), &tree, &start);
+        mode(0o755);
+        let err = err.unwrap_err().to_string();
+
+        let undo = svc().checkpoints(&store(&data), 1).unwrap().remove(0).sha;
+        assert!(
+            err.contains(&format!("Checkpoint {undo} holds the files")),
+            "{err}"
+        );
+        svc()
+            .restore_checkpoint(&store(&data), &tree, &undo)
+            .unwrap();
+        assert_eq!(read(&tree, "a.txt").as_deref(), Some("agent\n"));
+        assert_eq!(read(&tree, "locked/z.txt").as_deref(), Some("agent z\n"));
+    }
+
+    #[test]
+    fn the_store_is_the_owners_alone_and_a_restore_names_only_a_whole_id() {
+        // Review round 1, findings 11 and 13.
+        if !have_git() {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt as _;
+        let (_repo, _dir, tree, data) = fixture();
+        let start = svc().checkpoint(&store(&data), &tree, "start").unwrap();
+        let mode = std::fs::metadata(data.path().join("checkpoints"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+        for sha in ["x", &start[..8], "HEAD", &format!("{start}^{{tree}}")] {
+            let err = svc()
+                .restore_checkpoint(&store(&data), &tree, sha)
+                .unwrap_err();
+            assert!(matches!(err, GitError::Refused(_)), "{sha}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn the_users_own_attributes_file_changes_no_byte() {
+        // Review round 1, finding 5: `GIT_ATTR_SOURCE` leaves `$XDG_CONFIG_HOME/git/attributes`.
+        if !have_git() {
+            return;
+        }
+        let (_repo, _dir, tree, data) = fixture();
+        let xdg = tempfile::tempdir().unwrap();
+        std::fs::create_dir(xdg.path().join("git")).unwrap();
+        // Named for this test alone: the variable is the whole test process's.
+        std::fs::write(
+            xdg.path().join("git/attributes"),
+            "xdgprobe.txt text eol=lf\n",
+        )
+        .unwrap();
+        std::env::set_var("XDG_CONFIG_HOME", xdg.path());
+        std::fs::write(tree.join("xdgprobe.txt"), "mine\r\n").unwrap();
+        let start = svc().checkpoint(&store(&data), &tree, "start");
+        std::env::remove_var("XDG_CONFIG_HOME");
+        let start = start.unwrap();
+        std::fs::write(tree.join("xdgprobe.txt"), "agent\n").unwrap();
+
+        svc()
+            .restore_checkpoint(&store(&data), &tree, &start)
+            .unwrap();
+
+        assert_eq!(
+            std::fs::read(tree.join("xdgprobe.txt")).unwrap(),
+            b"mine\r\n"
+        );
     }
 }
