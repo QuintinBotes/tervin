@@ -1,0 +1,30 @@
+# OpenAI Standard tier, US dollars per million tokens.
+# Estimates use short-context prices. A token report cannot identify requests over
+# 272K input tokens that may be charged at higher rates.
+as_of = 2026-12-10
+source = "https://developers.openai.com/api/docs/pricing"
+
+# Local inference has a zero token rate. A model endpoint may proxy remote inference.
+local = [0.00, 0.00, 0.00]
+
+# Each row is fresh input, cached input, output. Usage reads the quoted model
+# key and its three decimal rates from a single line.
+[models]
+"gpt-6.2-astra" = [8.00, 0.40, 40.00]
+"gpt-6.2-sol" = [2.00, 0.10, 10.00]
+"gpt-6-astra" = [10.00, 1.00, 50.00]
+"gpt-6.1-sol" = [2.00, 0.10, 10.00]
+"gpt-6.1-terra" = [1.00, 0.05, 5.00]
+"gpt-6-luna" = [0.10, 0.01, 0.50]
+"gpt-6-sol" = [2.00, 0.20, 10.00]
+"gpt-5.6-sol" = [5.00, 0.50, 30.00]
+"gpt-5.6-terra" = [2.00, 0.20, 12.00]
+"gpt-5.6-luna" = [0.20, 0.02, 1.20]
+"gpt-5.5" = [5.00, 0.50, 30.00]
+"gpt-5.4" = [2.50, 0.25, 15.00]
+"gpt-5.4-mini" = [0.75, 0.075, 4.50]
+"gpt-5.3-codex" = [1.75, 0.175, 14.00]
+"gpt-5.2" = [1.75, 0.175, 14.00]
+"gpt-5.1" = [1.25, 0.125, 10.00]
+"gpt-5" = [1.25, 0.125, 10.00]
+"gpt-5-mini" = [0.25, 0.025, 2.00]

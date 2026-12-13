@@ -1906,7 +1906,7 @@ export const STRINGS = {
   "settings.readout.tokens": "Token use",
   "settings.readout.tokens.line": "Shown in the pane header of the agent it belongs to.",
   "settings.readout.cost": "Cost",
-  "settings.readout.cost.line": "Only where a runtime reports money. Tervin never estimates a price.",
+  "settings.readout.cost.line": "Show money reported by a runtime in the terminal readout. Usage also shows dated estimates for eligible token reports.",
   "settings.readout.load": "Machine load",
   "settings.readout.versions": "Tool versions",
   "settings.tools.unread": "Tervin could not check which agent tools are installed. {reason}",
@@ -2610,19 +2610,18 @@ export const STRINGS = {
   "graph.inspector.handoffs": "Handoffs",
   "graph.inspector.handoffs.none": "none recorded",
   "graph.inspector.handoffs.packet": "began from a packet Tervin built",
-  // Usage (spec 011): what was recorded or reported, and never a rate, a share of nothing
-  // or a projection. Each figure is one report as the runtime sent it: some runtimes
-  // report one turn, others a running total, and a stored report does not say which.
-  "usage.note": "Recorded and reported figures only. Nothing here is estimated.",
+  // Usage (spec 011) shows each estimate with the price list date.
+  "usage.note": "Estimates use short-context rates. Longer requests may cost more.",
   "usage.agents": "Agents in this window",
   "usage.agents.about":
-    "Every usage report each Thread in this window holds is counted. Tokens and cost are each taken from the newest report that carried them, at that report's own time, as the runtime sent it. Some runtimes report one turn and others a running total, and a report does not say which, so nothing is added up or worked out from two reports. A Thread from an earlier launch is counted once its timeline is opened.",
+    "Each Thread shows the latest token and cost figures it holds, with the time of each report. A complete running total for one listed model can be estimated when the runtime reports no money. A Thread from an earlier launch is counted once its timeline is opened.",
   "usage.column.agent": "Agent",
   "usage.column.reports": "Reports",
   "usage.column.tokens": "Tokens",
   "usage.column.cost": "Cost",
   "usage.cell.noTokens": "no tokens reported",
   "usage.cell.noCost": "no cost reported",
+  "usage.cell.estimated": "{usd} estimated at prices as of {date}",
   "usage.reports": "{n, plural, one {# report} other {# reports}}",
   "usage.reports.newest": "the newest {at}",
   "usage.reports.lastLoaded": "the last loaded {at}",
@@ -2630,9 +2629,9 @@ export const STRINGS = {
     "These figures come from the first {n} events loaded; later events were not read, so a newer report may exist.",
   "usage.at": "at {time}",
   "usage.at.untimed": "at a time that did not parse",
-  "usage.cost.none": "No agent in this window has reported a cost. Most runtimes report tokens and no price.",
+  "usage.cost.none": "No agent in this window has reported a cost.",
   "usage.cost.some":
-    "{usd} reported by {priced} of {agents, plural, one {# agent} other {# agents}} in this window. The rest reported tokens and no price.",
+    "{usd} reported by {priced} of {agents, plural, one {# agent} other {# agents}} in this window.",
   "usage.cost.all": "{usd} reported by {agents, plural, one {the one agent} other {all # agents}} in this window.",
   "usage.gates": "Gate results",
   "usage.gates.all":

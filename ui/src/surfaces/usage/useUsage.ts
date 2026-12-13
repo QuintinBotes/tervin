@@ -8,13 +8,13 @@
  * in the ledger (`ledger_recent`). What needs a command that does not exist yet is in
  * `NOT_DRAWN`, said on the surface rather than drawn as a blank where a figure would be.
  *
- * **No rate, no projection, no share of nothing.** A figure is one report as the runtime sent
- * it (ruling R8); a count of runs names the runs it is of; money is only what a runtime priced.
- * Every word is decided here.
+ * A cost estimate applies the checked-in rates to one complete report. The window's sum
+ * uses only money supplied by the runtimes.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { railCost, type RailCost } from "../../App";
+import priceList from "../../../../crates/tervin-core/prices.toml?raw";
 import * as api from "../../lib/api";
 import { describeError, STORED_THREAD_EVENTS, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -37,10 +37,11 @@ export interface AgentRow {
   tokensAt: string | null;
   /** What `tokens` is made of, one field per line, for the cell's title. */
   breakdown: string | null;
-  /** The newest report that carried money, or the sentence for none; never `$0.00` for none. */
+  /** The newest reported money, a dated estimate, or the sentence for none. */
   cost: string;
-  /** When that report arrived, or null where no report carried money. */
+  /** When the report behind the cost arrived. */
   costAt: string | null;
+  /** Reported money alone contributes to the sum. */
   usd: number | null;
 }
 
@@ -48,6 +49,29 @@ export interface AgentRow {
 function reportedAt(ts: string): string {
   const at = Date.parse(ts);
   return Number.isNaN(at) ? t("usage.at.untimed") : t("usage.at", { time: new Date(at).toLocaleTimeString() });
+}
+
+const priceDate = /^as_of = (\d{4}-\d{2}-\d{2})$/m.exec(priceList)?.[1];
+const modelPrices = new Map(
+  [...priceList.matchAll(/^"([^"]+)" = \[(\d+\.\d+), (\d+\.\d+), (\d+\.\d+)\]$/gm)]
+    .map(([, model, input, cached, output]) =>
+      [model, [Number(input), Number(cached), Number(output)] as const] as const),
+);
+
+function estimate(snapshot: unknown): string | null {
+  if (!priceDate || !snapshot || typeof snapshot !== "object") return null;
+  const { token_scope, model, input_tokens, cache_read_tokens, output_tokens, cache_write_tokens } =
+    snapshot as Record<string, unknown>;
+  if (token_scope !== "running_total" || typeof model !== "string") return null;
+  const prices = modelPrices.get(model);
+  // Codex has already removed cache reads from input. An absent bucket is unknown.
+  const count = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  if (!prices || !count(input_tokens) || !count(cache_read_tokens) || !count(output_tokens)
+    || (cache_write_tokens != null && cache_write_tokens !== 0)) return null;
+  const [input, cached, output] = prices;
+  const usd = (input_tokens * input + cache_read_tokens * cached + output_tokens * output) / 1_000_000;
+  return t("usage.cell.estimated", { usd: `$${usd.toFixed(2)}`, date: priceDate });
 }
 
 /**
@@ -58,9 +82,8 @@ function reportedAt(ts: string): string {
  *
  * Tokens and money are each the newest report that carried them, and they need not be the same
  * report: a report can carry money and no token field, or the reverse, and taking both from the
- * newest report would say "none" of whichever it lacked. Nothing is added up or differenced
- * across reports, because a stored report does not say whether it is one turn or a running total
- * (spec 011 review round 3; issue #194).
+ * newest report would say "none" of whichever it lacked. An estimate can only use the
+ * newest report, since a later report may have lost single-model attribution.
  */
 export function agentRows(threads: ThreadView[]): AgentRow[] {
   const rows: AgentRow[] = [];
@@ -77,6 +100,7 @@ export function agentRows(threads: ThreadView[]): AgentRow[] {
       if (!tokens && reading?.tokens != null) tokens = { reading, ts: report.ts };
       if (!money && reading?.usd != null) money = { usd: reading.usd, ts: report.ts };
     }
+    const estimated = money || thread.eventsCut ? null : estimate(newest.payload.snapshot);
     rows.push({
       id: thread.id,
       title: thread.title,
@@ -90,8 +114,8 @@ export function agentRows(threads: ThreadView[]): AgentRow[] {
       tokensAt: tokens ? reportedAt(tokens.ts) : null,
       breakdown: tokens && tokens.reading.breakdown.length > 0 ? tokens.reading.breakdown.join("\n") : null,
       // Two decimals, the resolution money is read at.
-      cost: money ? `$${money.usd.toFixed(2)}` : t("usage.cell.noCost"),
-      costAt: money ? reportedAt(money.ts) : null,
+      cost: money ? `$${money.usd.toFixed(2)}` : estimated ?? t("usage.cell.noCost"),
+      costAt: money ? reportedAt(money.ts) : estimated ? reportedAt(newest.ts) : null,
       usd: money?.usd ?? null,
     });
   }

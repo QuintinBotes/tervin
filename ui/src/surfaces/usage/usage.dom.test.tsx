@@ -60,6 +60,26 @@ function reporting(id: string, snapshot: Record<string, unknown>): ThreadView {
 }
 
 describe("Usage", () => {
+  it("labels_each_estimate_beside_reported_money_and_sums_only_the_reported_money", async () => {
+    const snapshot = {
+      token_scope: "running_total", model: "gpt-5.4",
+      input_tokens: 1_000_000, cache_read_tokens: 1_000_000, output_tokens: 1_000_000,
+    };
+    useWorkspace.setState({ threads: {
+      a: reporting("a", { total_cost_usd: 0.25 }),
+      b: { ...reporting("b", snapshot), runtimeId: "codex" },
+      c: { ...reporting("c", snapshot), runtimeId: "codex" },
+      d: { ...reporting("d", { ...snapshot, total_cost_usd: 0 }), runtimeId: "codex" },
+    } });
+    render(<UsageSurface />);
+    const agents = within(screen.getByTestId("usage-agents"));
+    expect(agents.getAllByText("$17.75 estimated at prices as of 2026-12-10")).toHaveLength(2);
+    expect(agents.getByText("$0.25")).toBeTruthy();
+    expect(agents.getByText("$0.00")).toBeTruthy();
+    expect(agents.getByText("$0.25 reported by 2 of 4 agents in this window.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("usage-gates").textContent).toContain("of 3"));
+  });
+
   it("draws_this_windows_agents_and_the_ledgers_gate_results_from_one_read", async () => {
     useWorkspace.setState({ threads: { a: reporting("a", { input_tokens: 1200, total_cost_usd: 0.25 }) } });
     render(<UsageSurface />);

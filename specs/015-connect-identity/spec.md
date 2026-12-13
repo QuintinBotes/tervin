@@ -20,7 +20,7 @@ Every sentence here is true of the tree at `4a5c3a9`.
 11. **Three tables are named and deliberately absent**: `notifications`, `identity` (with `observed_at`) and `integrations` (v3 section 8.3, `:261-263`); `tervin-work` is at `SCHEMA_VERSION = 5` and says why they are missing (`crates/tervin-work/src/store.rs:16-19,53`; `docs/ARCHITECTURE.md:399-401`). `CLAUDE.md` requires a written plan and an adversarial review before the SQLite schema or the IPC surface changes.
 12. **The capability walk covers runtimes only**: `declared_capability_sets` walks `RuntimeRegistry` into `tervin_core::Capabilities` (`capability_surface.rs:631-649`) and `every_capability_a_runtime_declares_absent_says_why` (`:689`) is what makes `Partial` carry a note. A connector is not a runtime and is in no walk today.
 13. **Live tests return early**: `TERVIN_LIVE_CLAUDE` (`crates/agent-runtime/src/claude/hooks.rs:987`), `TERVIN_LIVE_CODEX` (`crates/agent-runtime/src/codex/runtime.rs:1349`). No `TERVIN_LIVE_GITHUB` exists.
-14. **The Codex adapter refuses a price list**: "Codex reports token counts, never money. Tervin shows the tokens rather than deriving a price from a list that changes." (`codex/runtime.rs:243-245`). v3 decision 34's `prices.toml` (`glow-design.md:77`) is that list; the file does not exist (`find . -name prices.toml`), `TODO.md:351`.
+14. **Codex reports tokens.** Usage can estimate the cost of a complete app-server running total for one explicitly selected, listed model. The checked-in price list is `crates/tervin-core/prices.toml`.
 15. `gh` 2.100.0 is on this machine (`gh --version`) and nothing in the tree calls it. `open_path(path, confirmed)` is the one route to a URL (`api.ts:3620`; `SECURITY.md:305-307`, destinations outside `http`, `https`, `mailto` refused by name).
 
 ## Design authority
@@ -114,7 +114,7 @@ Each an adapter in `tervin-connect` with `test()`, a state row and the list of w
 - **FR-010**: the MCP connectors row counts distinct names across `McpConfigFile.servers`, names each file, never writes "local", and adds a session's `mcp_servers.status` while observed.
 - **FR-011**: GitHub events for 030 US2 and 016 E4 arrive by `integration_sync_now` and a timer whose interval is a named constant with its reason; the row says "polled, last 09:41"; no webhook is ever opened.
 - **FR-012**: identity per US4, blocked by Decision 1; SCIM `Unsupported` with the port reason in every case.
-- **FR-013**: `prices.toml`, blocked by Decision 2. If kept: `crates/tervin-core/prices.toml` with `as_of`, a test failing past ninety days with the reason at the constant, local models priced zero, and its only reader 011's cost rows, which draw a derived figure as "estimated at prices as of <date>" and never beside a reported figure without that label.
+- **FR-013**: `crates/tervin-core/prices.toml` records dated rates with a test that fails after ninety days. Local inference has a zero token rate. Usage (011) prices the newest complete running total for a known, listed model and labels the figure “estimated at prices as of <date>”. The window sum includes reported money only. Reports with unknown coverage or model attribution remain tokens only. Sealed ledger rows retain their original bytes.
 
 **Key Entities**: Connector (id, hosts, sends, test); Observation (words, at); ConnectorState; Integration row; the notification matrix (event by channel); Delivery record; Identity record.
 
@@ -141,6 +141,6 @@ A GitHub token or App installation on the owner's account, a Slack incoming webh
 ## Decisions for the owner
 
 1. **Identity scope (US4, FR-012).** The product refuses an account (`Identity.tsx:24-27`) and no build listens (`SECURITY.md:250`); the design draws Team (D:1456). (a) Build OIDC sign-in with a loopback callback and declare SCIM unsupported, which amends `SECURITY.md:250`'s no-listening-port promise to "none but a loopback port for the length of one sign-in"; (b) keep Team as the honest empty panel and retire `TODO.md:353`. Blocks FR-012.
-2. **`prices.toml` (FR-013).** Decision 34 against `codex/runtime.rs:243-245`, which refuses a price list by name. Keep the file with the "estimated" label, or retire decision 34 and let 009:66 and 011 draw tokens where money is not reported. Blocks FR-013.
+2. **`prices.toml` (FR-013), decided 2026-12-10.** The owner approved cost in money from a price list. Codex app-server totals carry their accounting scope and retain a model only while the whole total can be attributed to an explicit fresh launch model.
 3. **GitHub token source.** A variable name (decision 29) first and the App second; or `gh auth token` as the source, a CLI read under Constitution V that reuses the owner's existing login. Does not block.
 4. **"Include the command text" default off** per channel (FR-008): confirm.

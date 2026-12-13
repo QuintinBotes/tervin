@@ -490,6 +490,9 @@ pub async fn open(
 
     let (events_tx, events_rx) = mpsc::unbounded_channel();
     let (raws_tx, raws_rx) = mpsc::unbounded_channel();
+    let launch_model = config.model.as_deref().filter(|m| !m.trim().is_empty());
+    // A resume or fork can inherit usage from a model this process never saw.
+    let cost_model = launch_model.filter(|_| resume.is_none()).map(str::to_owned);
     let shared = Arc::new(Shared {
         tervin_thread: config.thread_id.clone(),
         cwd: config.cwd.clone(),
@@ -505,6 +508,7 @@ pub async fn open(
                 config.cwd.clone(),
                 config.project_name(),
             )
+            .with_app_server_cost_model(cost_model)
             // Drained by `Shared::emit`, on every batch of events.
             .keeping_raw(),
         ),
@@ -669,7 +673,7 @@ pub async fn open(
         "sandbox": sandbox.wire(),
         "serviceName": "tervin",
     });
-    if let Some(model) = config.model.as_deref().filter(|m| !m.trim().is_empty()) {
+    if let Some(model) = launch_model {
         params["model"] = json!(model);
     }
     if let Some(effort) = config.effort.as_deref().filter(|e| !e.trim().is_empty()) {

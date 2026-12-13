@@ -56,7 +56,7 @@ export function Readouts({ paneId }: { paneId: string | null }) {
   // nothing, which is not the same as free: there is no `$0.00` anywhere here.
   const cost = railCost(thread);
   const tokens = on.tokens && cost?.tokens != null ? `${formatTokens(cost.tokens)} tok` : null;
-  // Money only where a runtime reported it; Tervin never prices tokens itself.
+  // The terminal readout uses reported money. Dated estimates appear in Usage.
   const usd = on.cost && cost?.usd != null ? formatUsd(cost.usd) : null;
 
   return (
