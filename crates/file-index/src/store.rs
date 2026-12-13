@@ -170,8 +170,14 @@ impl Knowledge {
                 return Err(KnowledgeError::Replaced);
             }
             let held = before.remove(&entry.path);
+            // One whose name the walk could only spell lossily would be opened as another
+            // file, perhaps an ignored one, so it is left out like one that cannot be opened.
+            let opened = entry
+                .spelled_as_on_disk
+                .then(|| open(&walked.root, &entry.path))
+                .flatten();
             // One that cannot be opened is left out like one that has gone.
-            let Some((mut file, size, mtime)) = open(&walked.root, &entry.path) else {
+            let Some((mut file, size, mtime)) = opened else {
                 if let Some((id, ..)) = held {
                     tx.execute("DELETE FROM files WHERE id = ?1", params![id])?;
                 }
@@ -593,6 +599,22 @@ mod tests {
         let replaced = f.knowledge.index("/proj", &walked, current);
         assert!(matches!(replaced, Err(KnowledgeError::Replaced)));
         assert_eq!(f.paths("walrus badger"), ["a.txt"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_with_a_backslash_never_opens_the_file_its_display_form_names() {
+        let mut f = Fixture::new();
+        f.write("docs/report.txt", "SECRET walrus\n");
+        f.write(".gitignore", "docs/report.txt\n");
+        f.write("docs\\report.txt", "visible walrus\n");
+        std::fs::create_dir(f.root().join(".git")).expect("a repository");
+        f.index();
+        let found = f.knowledge.search("/proj", "walrus", 10).expect("a search");
+        assert!(
+            found.iter().all(|p| !p.text.contains("SECRET")),
+            "{found:?}"
+        );
     }
 
     #[cfg(unix)]

@@ -424,6 +424,7 @@ fn a_project_index_that_was_cut_short_says_so_beside_its_matches() {
         entries: vec![file_index::Entry {
             path: "src/parser.rs".to_string(),
             is_dir: false,
+            spelled_as_on_disk: true,
         }],
         truncated: true,
         duration_ms: 0,
@@ -1086,6 +1087,7 @@ fn wide_index(root: &Path, count: usize) -> Arc<file_index::Snapshot> {
                 if i % 3 == 0 { "rs" } else { "tsx" }
             ),
             is_dir: false,
+            spelled_as_on_disk: true,
         })
         .collect();
     Arc::new(file_index::Snapshot {

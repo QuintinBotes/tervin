@@ -76,6 +76,11 @@ pub struct Entry {
     /// Path relative to the index root, always with `/` separators.
     pub path: String,
     pub is_dir: bool,
+    /// Whether `path` names this file on disk. It does not where the name held a `\` or
+    /// was not UTF-8: the display form then names another file, or none, so nothing may
+    /// open the file by it. Not sent, since only this process opens files by it.
+    #[serde(skip)]
+    pub spelled_as_on_disk: bool,
 }
 
 /// An immutable snapshot of a project's files.
@@ -441,8 +446,15 @@ fn walk_bounded(root: &Path, max_entries: usize, max_depth: usize) -> Snapshot {
         // Lossy is acceptable: a path that is not valid UTF-8 cannot be typed into
         // a completion box anyway, and dropping it silently would be worse than
         // showing its lossy form.
-        let path = relative.to_string_lossy().replace('\\', "/");
-        entries.push(Entry { path, is_dir });
+        let lossy = relative.to_string_lossy();
+        let spelled_as_on_disk = relative.to_str().is_some()
+            && (std::path::MAIN_SEPARATOR == '\\' || !lossy.contains('\\'));
+        let path = lossy.replace('\\', "/");
+        entries.push(Entry {
+            path,
+            is_dir,
+            spelled_as_on_disk,
+        });
     }
 
     // Sorted so the snapshot is deterministic and directory listing scans
