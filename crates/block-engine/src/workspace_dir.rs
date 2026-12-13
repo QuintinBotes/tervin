@@ -1177,7 +1177,8 @@ fn read_bounded(handle: OwnedFd) -> Result<Vec<u8>, Trouble> {
     Ok(bytes)
 }
 
-/// `.tervin/Dockerfile` as it was read: where, how large, and what its bytes hash to.
+/// `.tervin/Dockerfile` as it was read: where, how large, what it says and what its bytes
+/// hash to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dockerfile {
     pub path: PathBuf,
@@ -1186,11 +1187,13 @@ pub struct Dockerfile {
     /// this file is consent to these bytes, so whoever records it records this and
     /// asks again when it differs.
     pub digest: String,
+    /// The same bytes, as the text a person reads before consenting to them.
+    pub text: String,
 }
 
 /// Read `.tervin/Dockerfile` under `project_root`, or `None` when there is none.
 ///
-/// The bytes are hashed and nothing else is done with them. Nothing here parses an
+/// The bytes are hashed and returned, and nothing else is done with them. Nothing here parses an
 /// instruction, and nothing in this module can build an image: that is a `docker
 /// build` line the user runs at their own prompt.
 pub fn dockerfile(project_root: &Path) -> Option<Result<Dockerfile, Problem>> {
@@ -1208,19 +1211,25 @@ pub fn dockerfile(project_root: &Path) -> Option<Result<Dockerfile, Problem>> {
                 member: Member::Dockerfile,
                 trouble,
             };
-            // Through the same handle and bound as every member, so a FIFO is answered
-            // rather than waited on and a file that grows is not read to its end.
-            let read = open_read_only(None, &path, Kind::File, Link::Follow)
-                .map_err(|e| {
-                    problem(Trouble::Unreadable {
-                        detail: e.to_string(),
-                    })
+            // Its text is shown for consent, so it is reached as a layout is, from the held
+            // root with no link followed: a file swapped for a link after admission would
+            // otherwise put another file's words under this name. Bounded as every member.
+            let read = hold_root(project_root, &mut |_| {})
+                .and_then(|held| open_without_links(held.as_fd(), &root, &path, &mut |_| {}))
+                .and_then(read_bounded)
+                .map_err(problem)?;
+            let digest = hex(Sha256::digest(&read));
+            // Bytes that are not text cannot be read by the person asked to consent to them.
+            let text = String::from_utf8(read).map_err(|_| {
+                problem(Trouble::Unreadable {
+                    detail: "it is not UTF-8 text".into(),
                 })
-                .and_then(|handle| read_bounded(handle).map_err(problem))?;
+            })?;
             Ok(Dockerfile {
                 path: path.clone(),
                 bytes,
-                digest: hex(Sha256::digest(&read)),
+                digest,
+                text,
             })
         }),
     )
@@ -1366,6 +1375,7 @@ steps:
         assert_eq!(read.path, path);
         assert_eq!(read.bytes, body.len() as u64);
         assert_eq!(read.digest, hex(Sha256::digest(body.as_bytes())));
+        assert_eq!(read.text, body);
         assert!(!marker.exists(), "reading a Dockerfile builds nothing");
 
         // Consent to an image is its own answer, recorded against this digest. The
@@ -1375,6 +1385,12 @@ steps:
         p.write(".tervin/Dockerfile", "FROM alpine:3.20\n");
         let rewritten = dockerfile(p.root()).unwrap().unwrap();
         assert_ne!(rewritten.digest, read.digest);
+
+        fs::write(&path, b"FROM alpine\n# \xff\n").unwrap();
+        assert!(
+            dockerfile(p.root()).unwrap().is_err(),
+            "bytes nobody can read are not offered for consent"
+        );
     }
 
     #[test]
@@ -1387,6 +1403,16 @@ steps:
         let problem = dockerfile(p.root()).unwrap().unwrap_err();
         assert_eq!(problem.member, Member::Dockerfile);
         assert_eq!(problem.trouble, Trouble::OutsideDirectory);
+    }
+
+    #[test]
+    fn a_dockerfile_that_is_a_link_is_never_followed_even_to_a_file_inside_the_directory() {
+        let p = Project::new();
+        p.write(".tervin/notes.txt", "not the Dockerfile\n");
+        std::os::unix::fs::symlink("notes.txt", p.root().join(".tervin/Dockerfile")).unwrap();
+        let problem = dockerfile(p.root()).unwrap().unwrap_err();
+        assert_eq!(problem.member, Member::Dockerfile);
+        assert_eq!(problem.trouble, Trouble::Linked);
     }
 
     fn full_project() -> Project {

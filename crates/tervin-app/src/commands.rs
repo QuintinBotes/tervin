@@ -65,6 +65,12 @@
 //!   only way the surface says anything true while isolated worktrees are the default.
 //!   The `path` arguments beside it stay bounded by git, as below.
 //!
+//! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
+//!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`] and
+//!   [`git_blame_with_agent`]: their `root` is exactly one of the checkouts
+//!   `crate::review_git` lists. The `path` of the first is one git lists as unmerged
+//!   there, and of the last one HEAD holds, so neither reaches a file outside it.
+//!
 //! The second root exists because a Thread's edits are outside the project on
 //! purpose — [`place_thread`] checks each one out under
 //! `tervin_core::paths::worktrees_dir()`, so a confinement that knew only the project
@@ -1169,6 +1175,18 @@ fn notify_thread_end(
     });
 }
 
+/// Where every open pane of the main window sits, sent whenever that changes (#151).
+///
+/// The whole list each time, so a closed pane leaves it and no attach path has to carry a
+/// place of its own. Its one reader is [`notify_program`].
+#[tauri::command]
+pub fn pane_places(
+    state: State<'_, Arc<AppState>>,
+    places: Vec<crate::macos::notify::program::Place>,
+) {
+    *state.pane_places.lock() = places;
+}
+
 /// Raise a program's notification as a banner, when the person switched that on.
 ///
 /// The rule is [`crate::macos::notify::program::should_notify_program`] and the banner
@@ -1196,7 +1214,19 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     }
     last.insert(pane_id.clone(), std::time::Instant::now());
     drop(last);
-    let _ = notify::post(&program::banner(pane_id.as_str(), title, body));
+    let place = {
+        let places = state.pane_places.lock();
+        places
+            .iter()
+            .find(|p| p.pane_id == pane_id.as_str())
+            .cloned()
+    };
+    let _ = notify::post(&program::banner(
+        pane_id.as_str(),
+        place.as_ref(),
+        title,
+        body,
+    ));
 }
 
 /// Persist finished Blocks and forward Block activity to the UI.
@@ -2379,6 +2409,210 @@ pub async fn review_attribution(
             .map_err(|e| CommandError::new("board_unreadable", e))?;
         name_claims_by_task(&mut claims, &tasks, &roles);
         Ok(claims)
+    })
+    .await
+}
+
+/// Which files more than one live checkout of this project changed (spec 013 US1). It takes
+/// no path: the host's project and the worktrees it holds are all it reads.
+#[tauri::command]
+pub async fn overlap_report(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::review_git::OverlapReport> {
+    let seen = crate::review_git::Seen::of(&state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    blocking(move || crate::review_git::overlap(&git, &board, &project, &seen)).await
+}
+
+/// What is unmerged in every checkout of this project, and every merge or rebase left
+/// partway in one (spec 013 US1).
+#[tauri::command]
+pub async fn git_conflicts(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::review_git::ConflictReport> {
+    let seen = crate::review_git::Seen::of(&state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    blocking(move || crate::review_git::conflicts(&git, &board, &project, &seen)).await
+}
+
+/// Run `work` in the one checkout `root` names exactly ([`crate::review_git::checkout`]).
+///
+/// The verdict lock is held throughout, so no squash, launch or worktree removal of
+/// Tervin's own runs in the middle of it. These are Tauri commands and nothing else: the
+/// control socket and the agents' tools have no way to them, so only a press in the window
+/// settles a conflict.
+async fn in_checkout<T: Send + 'static>(
+    state: &AppState,
+    root: Option<String>,
+    work: impl FnOnce(&git_service::GitService, &crate::review_git::Checkout) -> Result<T>
+        + Send
+        + 'static,
+) -> Result<T> {
+    let _held = state.verdicts.lock().await;
+    let seen = crate::review_git::Seen::of(state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    blocking(move || {
+        let checkout = crate::review_git::checkout(&git, &board, &project, &seen, root.as_deref())?;
+        work(&git, &checkout)
+    })
+    .await
+}
+
+/// Settle one block of a conflicted file, or the whole file. True once git has the file
+/// marked resolved.
+#[tauri::command]
+pub async fn git_resolve_conflict(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    path: String,
+    snapshot: String,
+    resolution: git_service::Resolution,
+) -> Result<bool> {
+    in_checkout(&state, root, move |git, checkout| {
+        Ok(git.resolve(&checkout.path, &path, &snapshot, &resolution)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_operation_continue(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    token: String,
+) -> Result<()> {
+    in_checkout(&state, root, move |git, checkout| {
+        Ok(git.operation_continue(&checkout.path, &token)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_operation_abort(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    token: String,
+) -> Result<()> {
+    in_checkout(&state, root, move |git, checkout| {
+        Ok(git.operation_abort(&checkout.path, &token)?)
+    })
+    .await
+}
+
+/// Every checkout of this project Review's git views may name, the project's own first.
+#[tauri::command]
+pub async fn git_checkouts(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::review_git::Checkout>> {
+    let seen = crate::review_git::Seen::of(&state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    blocking(move || crate::review_git::checkouts(&git, &board, &project, &seen)).await
+}
+
+/// The commits behind the project and every live Task (spec 013 US3).
+#[tauri::command]
+pub async fn git_graph(state: State<'_, Arc<AppState>>) -> Result<crate::review_git::GraphReport> {
+    let seen = crate::review_git::Seen::of(&state);
+    let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
+    let runs = state.store.clone();
+    blocking(move || crate::review_git::graph(&git, &board, &runs, &project, &seen)).await
+}
+
+/// Who last changed each line of `path` in one checkout, as last committed there.
+#[tauri::command]
+pub async fn git_blame_with_agent(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    path: String,
+) -> Result<crate::review_git::BlameReport> {
+    let (board, project) = (state.work.clone(), state.project_root());
+    let runs = state.store.clone();
+    in_checkout(&state, root, move |git, checkout| {
+        crate::review_git::blame(git, &board, &runs, &project, checkout, &path)
+    })
+    .await
+}
+
+/// Every stash in this repository, newest first: they belong to it and not to a checkout.
+#[tauri::command]
+pub async fn git_stash_list(state: State<'_, Arc<AppState>>) -> Result<Vec<git_service::Stash>> {
+    in_checkout(&state, None, |git, checkout| {
+        Ok(git.stash_list(&checkout.path)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_stash_show(state: State<'_, Arc<AppState>>, sha: String) -> Result<Vec<FileDiff>> {
+    in_checkout(&state, None, move |git, checkout| {
+        Ok(git.stash_show(&checkout.path, &sha)?)
+    })
+    .await
+}
+
+/// Put a stash's changes into one checkout, and keep it.
+#[tauri::command]
+pub async fn git_stash_apply(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    sha: String,
+) -> Result<()> {
+    in_checkout(&state, root, move |git, checkout| {
+        crate::review_git::stash_apply(git, checkout, &sha, false)
+    })
+    .await
+}
+
+/// [`git_stash_apply`], and drop it once all of it has applied.
+#[tauri::command]
+pub async fn git_stash_pop(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    sha: String,
+) -> Result<()> {
+    in_checkout(&state, root, move |git, checkout| {
+        crate::review_git::stash_apply(git, checkout, &sha, true)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_stash_drop(
+    state: State<'_, Arc<AppState>>,
+    sha: String,
+    confirm: bool,
+) -> Result<()> {
+    in_checkout(&state, None, move |git, checkout| {
+        crate::review_git::stash_drop(git, checkout, &sha, confirm)
+    })
+    .await
+}
+
+/// What rebasing one agent's branch onto the project would replay, and the command that
+/// would do it (spec 013 US4).
+#[tauri::command]
+pub async fn git_rebase_plan(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    steps: Option<Vec<git_service::RebaseStep>>,
+) -> Result<git_service::RebasePlan> {
+    let project = state.project_root();
+    in_checkout(&state, Some(root), move |git, checkout| {
+        crate::review_git::rebase_plan(git, &project, checkout, steps.as_deref())
+    })
+    .await
+}
+
+/// Run the rebase that was shown, and no other.
+#[tauri::command]
+pub async fn git_rebase_run(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    steps: Vec<git_service::RebaseStep>,
+    shown: String,
+) -> Result<git_service::Rebased> {
+    let project = state.project_root();
+    in_checkout(&state, Some(root), move |git, checkout| {
+        crate::review_git::rebase_run(git, &project, checkout, &steps, &shown)
     })
     .await
 }
@@ -5682,14 +5916,6 @@ pub(crate) async fn register_launched_thread(
     // worktree came from. Both fields already existed and were never filled.
     thread.worktree = placement.worktree().map(|w| w.path.display().to_string());
     thread.git_branch = placement.worktree().map(|w| w.branch.clone());
-    let persistence_problem = {
-        let store = state.store.clone();
-        let saved = thread.clone();
-        blocking(move || store.upsert_thread(&saved).map_err(CommandError::from))
-            .await
-            .err()
-    };
-
     let capabilities = launched.session.capabilities();
     let permissions = launched.session.permissions();
 
@@ -5698,7 +5924,9 @@ pub(crate) async fn register_launched_thread(
     let mut raw_rx = launched.session.take_raw_stream();
 
     // A window can ask for runtime metadata as soon as the launch announcement
-    // arrives. Own the session before publishing it or draining its first event.
+    // arrives. Own the session before publishing it or draining its first event, and before
+    // the wait on the database: what it has reported is looked up here to hold it to its
+    // Task's token limit.
     state.threads.write().insert(
         thread_id.clone(),
         ThreadRuntime {
@@ -5710,6 +5938,14 @@ pub(crate) async fn register_launched_thread(
             placement: placement.clone(),
         },
     );
+
+    let persistence_problem = {
+        let store = state.store.clone();
+        let saved = thread.clone();
+        blocking(move || store.upsert_thread(&saved).map_err(CommandError::from))
+            .await
+            .err()
+    };
 
     if announce || persistence_problem.is_some() {
         // Even a composer launch must be announced when its response will be an
@@ -5794,9 +6030,41 @@ pub(crate) async fn register_launched_thread(
                             Some(&task_title),
                             app_state.notification_prefs(),
                         );
+                        if state == tervin_core::ThreadState::Completed {
+                            crate::gates::thread_finished(&app_state, &app, &thread_id);
+                        }
                     })
                     .await;
                 }
+                let past_limit = match &event.payload {
+                    tervin_core::EventPayload::CostUpdated { .. } => {
+                        app_state.stop_past_limit(&thread_id)
+                    }
+                    _ => None,
+                };
+                if let Some(reason) = past_limit {
+                    let said = tervin_core::TervinEvent::new(
+                        event.agent.clone(),
+                        format!("{reason} Tervin told it to stop."),
+                        tervin_core::EventPayload::DiagnosticDetected {
+                            diagnostic_id: tervin_core::DiagnosticId::new(),
+                            severity: tervin_core::events::Severity::Warning,
+                            message: format!(
+                                "{reason} Tervin told it to stop. Raise the limit on the \
+                                 Task's card, then tell it to go on."
+                            ),
+                            path: None,
+                            line: None,
+                            source: Some("tervin/token-limit".to_string()),
+                        },
+                    )
+                    .with_thread(thread_id.clone());
+                    let _ = app.emit("thread://event", &said);
+                    let store = store.clone();
+                    let _ =
+                        tokio::task::spawn_blocking(move || store.append_event(&said, None)).await;
+                }
+
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
                 // question asked of a surprising event — what did the runtime
@@ -5874,6 +6142,7 @@ pub async fn thread_send(
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
         .map_err(|e| CommandError::new("send", e))?;
+    crate::gates::thread_sent(&state, &id);
     Ok(notices)
 }
 
@@ -6695,6 +6964,9 @@ pub struct ShellEnvironment {
     pub integration: Vec<IntegrationStatus>,
     pub aliases: ShellAliases,
     pub project_root: String,
+    /// What the board calls this project: `project_root` with its links resolved. A window
+    /// sends it back with a Task, so one filed after a switch is refused.
+    pub project_key: String,
     pub home: Option<String>,
     pub notices: Vec<String>,
     /// The shell there is no completion driver for, when the user runs one.
@@ -6744,6 +7016,7 @@ pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnviron
             shell: Shell::from_env(),
             integration,
             aliases: crate::aliases_snapshot(),
+            project_key: crate::work::project_key(Path::new(&project_root)),
             project_root,
             home: dirs::home_dir().map(|p| p.display().to_string()),
             notices: app.startup_notices.read().clone(),
@@ -8491,7 +8764,21 @@ pub async fn settings_set(
     value: String,
 ) -> Result<()> {
     let store = state.store.clone();
-    blocking(move || write_setting(&store, &key, &value)).await
+    blocking(move || {
+        if !crate::settings_file::mirrors(&key) {
+            return write_setting(&store, &key, &value);
+        }
+        // Into `settings.toml` as well (#333), under the lock its reload takes, so the row
+        // and the file change in one order. An unreadable old row only means every field
+        // is written back.
+        let _guard = crate::settings_file::lock();
+        let before = store.kv_get(&key).ok().flatten();
+        write_setting(&store, &key, &value)?;
+        let path = crate::settings_file::path();
+        crate::settings_file::write_back(&store, &path, &key, before.as_deref(), &value);
+        Ok(())
+    })
+    .await
 }
 
 /// Keys [`settings_set`] refuses, each with the writer that owns it (#261).

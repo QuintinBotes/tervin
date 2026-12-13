@@ -32,7 +32,9 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tervin_core::events::{DecisionAuthority, Severity};
-use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, EventPayload, TervinEvent, Tier};
+use tervin_core::{
+    AgentIdentity, Capabilities, CapabilityLevel, EventPayload, PermissionLevel, TervinEvent, Tier,
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
@@ -156,6 +158,7 @@ struct Shared {
     /// The sandbox in force: the one the thread started in, until a turn carrying
     /// another has started.
     sandbox: Mutex<SandboxMode>,
+    permission_level: PermissionLevel,
     /// A sandbox asked for mid-session, which the next `turn/start` carries.
     pending_mode: Mutex<Option<SandboxMode>>,
     /// The one a `turn/start` now in flight carries; in force once that turn starts.
@@ -180,6 +183,8 @@ struct Shared {
     /// the write that answers one, so the arbiter's answer, Stop and shutdown cannot both
     /// answer it, and shutdown cannot miss one that arrived while it closed.
     requests: tokio::sync::Mutex<ServerRequests>,
+    /// Woken when open requests are answered `cancel`.
+    cancelled: tokio::sync::Notify,
     /// Ids Tervin decided, with an arbiter installed, and delivered.
     decided: Mutex<HashSet<String>>,
     /// Set when Codex says a request Tervin decided was resolved: the evidence the gate
@@ -290,7 +295,22 @@ impl Shared {
         for (_, id) in requests.open.drain() {
             delivered &= self.reply(&id, Decision::Cancel.result()).await;
         }
+        self.cancelled.notify_waiters();
         delivered
+    }
+
+    /// Returns once this request has been answered `cancel` from elsewhere.
+    async fn until_cancelled(&self, id: &Value) {
+        loop {
+            // Taken before the look, so one that comes between the two is not missed.
+            let woken = self.cancelled.notified();
+            let open = self.requests.lock().await;
+            if !open.open.contains_key(&id.to_string()) {
+                return;
+            }
+            drop(open);
+            woken.await;
+        }
     }
 
     /// End the session: close admission and cancel what is open, close stdin, and let the
@@ -334,6 +354,7 @@ impl Shared {
         for (_, id) in requests.open.drain() {
             let _ = self.reply(&id, Decision::Cancel.result()).await;
         }
+        self.cancelled.notify_waiters();
     }
 
     fn emit(&self, events: Vec<TervinEvent>) {
@@ -454,7 +475,13 @@ pub async fn open(
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     resume: Option<&str>,
 ) -> Result<Opened> {
-    let sandbox = SandboxMode::from_mode(config.permission_mode.as_deref())?;
+    let chosen = SandboxMode::from_mode(config.permission_mode.as_deref())?;
+    // Inside `workspace-write` Codex edits files without asking, so a Role that asks or only
+    // plans is launched where a change has to be asked for, and stays there.
+    let sandbox = match config.permission_level {
+        PermissionLevel::AsRules => chosen,
+        PermissionLevel::Ask | PermissionLevel::Plan => SandboxMode::ReadOnly,
+    };
 
     let mut command = tokio::process::Command::new(program);
     crate::runtime::apply_env(&mut command, &config.env);
@@ -497,6 +524,7 @@ pub async fn open(
         tervin_thread: config.thread_id.clone(),
         cwd: config.cwd.clone(),
         sandbox: Mutex::new(sandbox),
+        permission_level: config.permission_level,
         pending_mode: Mutex::new(None),
         applying_mode: Mutex::new(None),
         events: events_tx,
@@ -524,6 +552,7 @@ pub async fn open(
         stopped: AtomicBool::new(false),
         arbiter,
         requests: tokio::sync::Mutex::new(ServerRequests::default()),
+        cancelled: tokio::sync::Notify::new(),
         decided: Mutex::new(HashSet::new()),
         bridge_confirmed: AtomicBool::new(false),
         waiting: AtomicBool::new(false),
@@ -1127,21 +1156,25 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
         return;
     };
     let thread = shared.tervin_thread.clone();
-    let decision = arbiter
-        .decide(ArbiterRequest {
-            thread_id: &thread,
-            runtime_id: "codex",
-            tool_name: "shell",
-            input: &input,
-            cwd: &cwd,
-            // Codex holds the request open until it is answered, so a person may read
-            // whatever they need first.
-            wait: None,
-            // Tervin's answer is Codex's decision here, so nothing answers on a person's
-            // behalf, and nothing standing is made from it.
-            answering: tervin_core::Answering::HumanOnce,
-        })
-        .await;
+    let asked = arbiter.decide(ArbiterRequest {
+        thread_id: &thread,
+        runtime_id: "codex",
+        tool_name: "shell",
+        input: &input,
+        cwd: &cwd,
+        // Codex holds the request open until it is answered, so a person may read
+        // whatever they need first.
+        wait: None,
+        // Tervin's answer is Codex's decision here, so nothing answers on a person's
+        // behalf, and nothing standing is made from it.
+        answering: tervin_core::Answering::HumanOnce,
+    });
+    let decision = tokio::select! {
+        decision = asked => decision,
+        // Nothing waits on the answer once the turn that asked was stopped, and a token
+        // limit tells an agent that waits from one that works on (#111).
+        () = shared.until_cancelled(&id) => return,
+    };
     // An answer nobody gave is not an allowance: it cancels, which also stops the turn.
     let (answer, allowed, said) = match decision {
         ArbiterDecision::Allow => (Decision::Accept, Some(true), String::new()),
@@ -1558,6 +1591,15 @@ impl AgentSession for AppServerSession {
             });
         }
         let mode = SandboxMode::from_mode(Some(mode))?;
+        if mode != SandboxMode::ReadOnly && self.shared.permission_level != PermissionLevel::AsRules
+        {
+            return Err(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "a wider sandbox on this Thread: its Role asks or only plans, which \
+                          was fixed when it was launched"
+                    .into(),
+            });
+        }
         let in_force = *self.shared.sandbox.lock();
         *self.shared.pending_mode.lock() = Some(mode).filter(|m| *m != in_force);
         Ok(())
@@ -1628,6 +1670,10 @@ impl AgentSession for AppServerSession {
 
     fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {
         self.raws.lock().take()
+    }
+
+    fn tokens_used(&self) -> Option<u64> {
+        self.shared.normalizer.lock().tokens
     }
 
     fn is_running(&self) -> bool {

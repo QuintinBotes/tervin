@@ -1,0 +1,49 @@
+/**
+ * The git views inside Review: each is a hook's words drawn by `design/tervin/ReviewHistory.tsx`
+ * or `ReviewRewrite.tsx` under one header, whose way back is to the changes.
+ */
+
+import type { ReactNode } from "react";
+import { Button } from "../../components/ui/button";
+import { PageHeader } from "../../design/tervin/PageHeader";
+import { BlameRows, GitPage, GraphRows } from "../../design/tervin/ReviewHistory";
+import { RebaseRows, StashRows } from "../../design/tervin/ReviewRewrite";
+import { useWorkspace } from "../../lib/store";
+import { useBlame, useGraph } from "./useGitHistory";
+import { useRebase, useStashes } from "./useRewrite";
+
+function View({ title, onRefresh, children }: { title: string; onRefresh: () => void; children: ReactNode }) {
+  const showReview = useWorkspace((s) => s.showReview);
+  return (
+    <GitPage
+      header={
+        <PageHeader title={title}>
+          <Button variant="ghost" onClick={() => showReview("changes")}>Back to changes</Button>
+          <Button variant="ghost" onClick={onRefresh}>Refresh</Button>
+        </PageHeader>
+      }
+    >
+      {children}
+    </GitPage>
+  );
+}
+
+export function GraphView() {
+  const graph = useGraph();
+  return <View title="Commit graph" onRefresh={graph.again}><GraphRows graph={graph} /></View>;
+}
+
+export function BlameView() {
+  const blame = useBlame();
+  return <View title="Blame" onRefresh={blame.again}><BlameRows blame={blame} /></View>;
+}
+
+export function StashesView() {
+  const stashes = useStashes();
+  return <View title="Stashes" onRefresh={stashes.again}><StashRows stashes={stashes} /></View>;
+}
+
+export function RebaseView() {
+  const rebase = useRebase();
+  return <View title="Rebase" onRefresh={rebase.again}><RebaseRows rebase={rebase} /></View>;
+}

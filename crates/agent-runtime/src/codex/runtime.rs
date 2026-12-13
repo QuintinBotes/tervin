@@ -433,6 +433,16 @@ impl AgentRuntime for CodexRuntime {
             // Observed in tests/shutdown_wait.rs:
             // `codex_shutdown_reaps_the_active_turn_and_stops_its_writes_before_returning`.
             observed_termination: tervin_core::CapabilityLevel::Supported,
+            permission_level: tervin_core::CapabilityLevel::partial(
+                "Under a Role that asks or only plans, Codex runs in its read-only sandbox and \
+                 asks Tervin before it leaves it, so it cannot edit files with its own patch \
+                 tool. Tools from your own MCP servers run outside that sandbox and are not \
+                 held.",
+            ),
+            token_limit: tervin_core::CapabilityLevel::partial(
+                "Codex does most of its work without asking Tervin, so past the limit its turn is \
+                 stopped at its next token report. A Thread on `codex exec` is not counted.",
+            ),
             models,
             models_absent,
             // Empty is the true statement here rather than a missing control: Codex's
@@ -515,6 +525,12 @@ async fn start(
             super::app_server::Opened::Session(launched) => return Ok(launched),
             super::app_server::Opened::Unavailable(why) => fell_back = Some(why),
         }
+    }
+    if config.permission_level != tervin_core::PermissionLevel::AsRules {
+        return Err(crate::runtime::no_gate_for_the_role(
+            "Codex",
+            "this Thread would run on `codex exec`, which asks Tervin nothing.",
+        ));
     }
     let binary = program;
 

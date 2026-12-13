@@ -85,6 +85,7 @@ impl Fixture {
             handoff_rules: Vec::new(),
             subagent_policy: String::new(),
             tools: ToolKind::ALL.into_iter().collect(),
+            permission: tervin_core::PermissionLevel::AsRules,
             created_at: now,
             updated_at: now,
         };
@@ -125,6 +126,76 @@ fn draft_under(title: &str, spec: &SpecId) -> TaskDraft {
 /// Nothing is running. Every claim but the delete refusal uses this.
 fn nothing_running() -> HashSet<ThreadId> {
     HashSet::new()
+}
+
+/// A criterion as the New task sheet sends one.
+fn criterion(text: &str) -> CriterionDraft {
+    CriterionDraft {
+        id: None,
+        text: text.to_string(),
+        test_name: None,
+        met: true,
+    }
+}
+
+#[test]
+fn a_task_is_filed_with_its_criteria_and_none_of_them_is_met() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let filed = work::file_task(
+        &f.board,
+        &project,
+        &draft("A"),
+        &[criterion(" first "), criterion("second")],
+    )
+    .expect("filed");
+
+    let read = work::list_tasks(&f.board, &project, &TaskQuery::default()).expect("listed");
+    assert_eq!(read[0].criteria, filed.criteria);
+    let said: Vec<_> = read[0]
+        .criteria
+        .iter()
+        .map(|c| (c.text.as_str(), c.met_at))
+        .collect();
+    assert_eq!(said, [("first", None), ("second", None)]);
+}
+
+#[test]
+fn a_blank_criterion_files_no_task() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let refused = work::file_task(
+        &f.board,
+        &project,
+        &draft("A"),
+        &[criterion("ok"), criterion(" ")],
+    );
+    assert_eq!(refused.unwrap_err().code, "empty_criterion");
+    assert!(work::list_tasks(&f.board, &project, &TaskQuery::default())
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_project_other_than_the_one_the_form_was_drawn_for_is_refused() {
+    let f = Fixture::new();
+    let (mine, mine_key) = f.project("mine");
+    let (theirs, theirs_key) = f.project("theirs");
+    assert_eq!(work::expected_project(&mine, &mine_key).unwrap(), mine_key);
+    let refused = work::expected_project(&theirs, &mine_key).unwrap_err();
+    assert_eq!(refused.code, "project_moved");
+
+    // A root that is a link keeps its spelling while what it names changes.
+    let link = mine.parent().unwrap().join("link");
+    std::os::unix::fs::symlink(&mine, &link).unwrap();
+    assert!(work::expected_project(&link, &mine_key).is_ok());
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&theirs, &link).unwrap();
+    assert_eq!(
+        work::expected_project(&link, &mine_key).unwrap_err().code,
+        "project_moved"
+    );
+    assert!(work::expected_project(&link, &theirs_key).is_ok());
 }
 
 #[test]

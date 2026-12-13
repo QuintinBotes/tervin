@@ -63,6 +63,8 @@ dirs = "6.0.0"
 sha2 = "0.11.0"
 # 128 random bits for a prepared packet's id; already locked through Tauri.
 getrandom = "0.3.4"
+# The preview's guard asks for its password the way every proxy does, in base64.
+base64.workspace = true
 # The code map's `node` arm (spec 053). `serde_norway` reads `pnpm-workspace.yaml`, the
 # same crate and version `block-engine` reads `.tervin/` YAML with, and with the same
 # caveat its line there records: it pulls in `unsafe-libyaml-norway`, a machine
@@ -76,6 +78,10 @@ globset = "0.4.19"
 # version agent-runtime, block-engine and session-manager already use, so the lock file gains
 # an edge and no crate.
 toml = "1.1.4"
+# `src/settings_file.rs` writes a change made in the window back into `settings.toml` without
+# losing the person's comments or order (#333), which `toml` cannot. Already locked at this
+# version, so the lock file gains an edge and no crate.
+toml_edit = "0.25.13"
 
 # The embedded W3C WebDriver server that drives the app in E2E tests. Optional and
 # off by default: a shipped Tervin must not carry a socket that can script the
@@ -123,6 +129,9 @@ libc = "0.2"
 # this names two edges and compiles nothing new.
 tao = { version = "0.35.3", default-features = false, features = ["rwh_06"] }
 wry = { version = "0.55.1", default-features = false, features = ["os-webview"] }
+# The view's own delegates, proxy and content rules, which wry has no way to set. wry's
+# crate already, at wry's version: this names the edge.
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
 # `objc2::runtime::Bool`, which is the first argument of the authorisation callback.
 objc2 = "0.6.4"
 # `default-features = false` and named features rather than the default set: the default
@@ -131,7 +140,7 @@ objc2 = "0.6.4"
 # `NSScriptCommand` and `NSDictionary` are slice 32.2's: the AppleScript verbs arrive
 # as command objects whose arguments are a dictionary, and both classes were already in
 # the linked Foundation — this names them, it does not add a framework.
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSScriptCommand", "NSSet", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop"] }
 # The Services menu of slice 18.5b. `NSApplication` is where `setServicesProvider:`
 # lives, `NSResponder` is the header the services category hangs off, and `NSPasteboard`
 # is how the folder Finder was pointing at arrives. Nothing here draws anything: Tervin's
@@ -183,8 +192,6 @@ tempfile = "3.27.0"
 # The throwaway sshd for `tests/blocks_over_ssh.rs`. The feature only adds the
 # fixture module; the crate is already a regular dependency above.
 session-manager = { workspace = true, features = ["sshd-fixture"] }
-# The shell hook base64-encodes the command; a Block test has to do the same.
-base64.workspace = true
 # `tests/insights_series.rs` writes values no board writer produces, and drops a table, on
 # the board's own file. The version and features `tervin-work` already locks.
 rusqlite = { version = "0.43.0", features = ["bundled"] }

@@ -953,6 +953,12 @@ pub struct AppState {
     /// cleared when a pane closes: one entry per pane that ever raised a banner in this
     /// process is the whole of what it can grow to.
     pub program_banners: Mutex<HashMap<PaneId, Instant>>,
+    /// Where each open pane sits, for the first line of a program's banner (#151).
+    ///
+    /// The window's whole list, replaced whole by `commands::pane_places`, and not a field
+    /// of [`PaneState`]: an attach replaces that record, and a place is the window's fact
+    /// about its own layout, whichever path the pane's session arrived by.
+    pub pane_places: Mutex<Vec<crate::macos::notify::program::Place>>,
     /// Spec 050: each pane's latest program notification, for the menu bar extra.
     ///
     /// Written by `macos::menu_bar::note_program_notification`, emptied by the menu's
@@ -1007,6 +1013,11 @@ pub struct AppState {
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
     /// The agents blocked on a person right now. See [`Holds`].
     pub holds: Arc<Holds>,
+    /// What each Thread launched for a Task is held to. See [`LaunchTerms`].
+    launch_terms: Arc<RwLock<LaunchTerms>>,
+    /// Held while a Task's limit moves between the board and `launch_terms`, so the two
+    /// cannot be left saying different things. Never taken on the way to a decision.
+    token_limits: Mutex<()>,
     /// Where a permission decision's rows are written. See [`crate::recorder`].
     pub recorder: Arc<Recorder>,
     /// The agent profiles in force.
@@ -1256,6 +1267,12 @@ impl AppState {
             notices.push(error);
         }
 
+        // `settings.toml` over the rows the window reads, before the window reads them, so a
+        // file copied onto a fresh profile is what the first paint shows (#333).
+        if let Some(notice) = crate::settings_file::load(&store, &crate::settings_file::path()) {
+            notices.push(notice);
+        }
+
         // Triggers, compiled once here rather than per pane or per read.
         //
         // Every trigger that did not compile becomes a notice, for the reason a profile
@@ -1316,11 +1333,14 @@ impl AppState {
         crate::containers::start(containers.clone());
         let state = Arc::new(Self {
             holds: Arc::default(),
+            launch_terms: Arc::default(),
+            token_limits: Mutex::default(),
             recorder: Arc::new(Recorder::new(Arc::clone(&store))?),
             terminals,
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
             program_banners: Mutex::new(HashMap::new()),
+            pane_places: Mutex::new(Vec::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
             proofmesh: crate::proofmesh::Proofmesh::default(),
@@ -1408,10 +1428,18 @@ impl AppState {
         // application state alive for the life of the process — including the database
         // handle and every open pane — and nothing would ever say so.
         let for_ground = Arc::downgrade(&state);
+        let (for_limit, for_pause) = (for_ground.clone(), for_ground.clone());
         let arbiter: Arc<dyn PermissionArbiter> = Arc::new(TervinArbiter {
             rules,
             recorder: Arc::clone(&state.recorder),
             holds: Arc::clone(&state.holds),
+            terms: Arc::clone(&state.launch_terms),
+            limit: Arc::new(move |thread_id| for_limit.upgrade()?.at_token_limit(thread_id)),
+            pause: Arc::new(move |thread_id| {
+                if let Some(state) = for_pause.upgrade() {
+                    state.pause(thread_id);
+                }
+            }),
             ground: Arc::new(move |thread_id, cwd| match for_ground.upgrade() {
                 Some(state) => state.ground_for(thread_id, cwd),
                 // The application is going away. Nothing is known about the ground, and
@@ -1505,6 +1533,143 @@ impl AppState {
 
     pub fn project_root(&self) -> PathBuf {
         self.project_root.lock().clone()
+    }
+
+    /// Hold every action of this Thread to its Role's level, and to its Task's token limit,
+    /// from now on.
+    pub fn hold_to(
+        &self,
+        thread_id: &ThreadId,
+        level: tervin_core::PermissionLevel,
+        task: tervin_core::TaskId,
+    ) -> Result<(), tervin_work::WorkError> {
+        let _moving = self.token_limits.lock();
+        let tokens = self.work.token_use(&task)?.unwrap_or_default();
+        let mut terms = self.launch_terms.write();
+        terms.tasks.entry(task.clone()).or_insert(tokens);
+        let launched = Launched {
+            level,
+            task: Some(task),
+            counted: 0,
+        };
+        terms.threads.insert(thread_id.clone(), launched);
+        Ok(())
+    }
+
+    /// The token limit this Thread's Task has reached, counting first what its runtime has
+    /// reported since the last look.
+    ///
+    /// From memory, and the board is written to elsewhere: this is asked on the way to every
+    /// answer an agent is given, and a refusal must not wait on a database (#442).
+    pub fn at_token_limit(&self, thread_id: &ThreadId) -> Option<rules_engine::LimitReached> {
+        let reported = self
+            .threads
+            .read()
+            .get(thread_id)
+            .and_then(|thread| thread.session.tokens_used());
+        let mut terms = self.launch_terms.write();
+        let LaunchTerms {
+            threads,
+            tasks,
+            unkept,
+        } = &mut *terms;
+        let launched = threads.get_mut(thread_id)?;
+        let task = launched.task.as_ref()?;
+        let tokens = tasks.get_mut(task)?;
+        // A total that went down is a runtime recounting, not tokens given back.
+        let new = reported.unwrap_or(0).saturating_sub(launched.counted);
+        if new > 0 {
+            launched.counted += new;
+            tokens.used = Some(tokens.used.unwrap_or(0) + new);
+        }
+        let owed = new + unkept.remove(task).unwrap_or(0);
+        if owed > 0 {
+            let (work, task) = (Arc::clone(&self.work), task.clone());
+            let terms = Arc::clone(&self.launch_terms);
+            tokio::task::spawn_blocking(move || {
+                if let Err(e) = work.add_tokens(&task, owed) {
+                    tracing::warn!("a Task's tokens could not be kept yet: {e}");
+                    *terms.write().unkept.entry(task).or_default() += owed;
+                }
+            });
+        }
+        match *tokens {
+            tervin_work::TokenUse {
+                limit: Some(limit),
+                used: Some(used),
+            } if used >= limit => Some(rules_engine::LimitReached {
+                task_id: task.to_string(),
+                used,
+                limit,
+            }),
+            _ => None,
+        }
+    }
+
+    /// End this Thread's turn, so an agent nobody answered stops rather than trying the next
+    /// thing.
+    pub fn pause(&self, thread_id: &ThreadId) {
+        let session = self
+            .threads
+            .read()
+            .get(thread_id)
+            .map(|thread| thread.session.clone());
+        if let Some(session) = session {
+            tokio::spawn(async move {
+                if let Err(e) = session.interrupt().await {
+                    tracing::warn!("an agent at its token limit could not be paused: {e}");
+                }
+            });
+        }
+    }
+
+    /// End the turn of an agent past its Task's token limit, and say why.
+    ///
+    /// For a runtime that does most of its work without asking: holding what it asks about
+    /// would let it run on. One with no turn to report asks about everything instead.
+    pub fn stop_past_limit(&self, thread_id: &ThreadId) -> Option<String> {
+        let reached = self.at_token_limit(thread_id)?;
+        let running = self
+            .threads
+            .read()
+            .get(thread_id)
+            .is_some_and(|thread| thread.session.turn_active());
+        // One already waiting on a person is stopped.
+        let asked = self.rules.pending_requests().iter().any(|request| {
+            request.thread_id.as_ref() == Some(thread_id)
+                && request.limit.is_some()
+                && self.holds.is_waiting(&request.id)
+        });
+        if !running || asked {
+            return None;
+        }
+        self.pause(thread_id);
+        Some(reached.to_string())
+    }
+
+    /// Set a Task's limit, hold its agents to it from now on, and put every request the old
+    /// one held to the rules again.
+    pub fn set_token_limit(
+        &self,
+        task: &tervin_core::TaskId,
+        limit: Option<u64>,
+    ) -> Result<(), tervin_work::WorkError> {
+        let moving = self.token_limits.lock();
+        self.work.set_token_limit(task, limit)?;
+        if let Some(tokens) = self.launch_terms.write().tasks.get_mut(task) {
+            tokens.limit = limit;
+        }
+        drop(moving);
+        for request in self.rules.pending_requests() {
+            let held = request
+                .limit
+                .as_ref()
+                .is_some_and(|l| l.task_id == task.as_str());
+            if held && self.rules.withdraw(&request.id) {
+                self.holds.release(&request.id, HeldAnswer::AskAgain);
+            }
+        }
+        Ok(())
     }
 
     /// Where an action is standing, so the paths it names can be placed.
@@ -2542,6 +2707,29 @@ fn default_project_root() -> PathBuf {
 /// sheet shows and the classifier reads the command rather than a summary of its JSON.
 const SHELL_TOOLS: [&str; 3] = ["Bash", "execute", "shell"];
 
+/// Claude Code's own tools that change nothing outside its conversation, for a Role's
+/// permission level. Claude Code's alone: an ACP agent names its tools as it likes, so its
+/// word that one reads is not evidence. A name missing here is held, never let through.
+const CLAUDE_TOOLS_THAT_READ: [&str; 17] = [
+    "Read",
+    "Grep",
+    "Glob",
+    "LS",
+    "NotebookRead",
+    "BashOutput",
+    "ToolSearch",
+    "AskUserQuestion",
+    "EnterPlanMode",
+    "ExitPlanMode",
+    "TodoRead",
+    "TodoWrite",
+    "TaskCreate",
+    "TaskGet",
+    "TaskList",
+    "TaskOutput",
+    "TaskUpdate",
+];
+
 fn is_shell_tool(tool_name: &str) -> bool {
     SHELL_TOOLS.contains(&tool_name)
 }
@@ -2567,7 +2755,11 @@ fn shell_command<'a>(tool_name: &str, input: &'a serde_json::Value) -> Option<&'
 #[derive(Debug, Clone)]
 pub enum HeldAnswer {
     Approved,
-    Denied { reason: String },
+    Denied {
+        reason: String,
+    },
+    /// What held it has changed, so it is decided afresh.
+    AskAgain,
 }
 
 /// The agents currently blocked on a person, and how to wake each one.
@@ -2635,7 +2827,7 @@ impl Holds {
         let late = waiter
             .until
             .is_some_and(|until| tokio::time::Instant::now() >= until);
-        if late && matches!(answer, HeldAnswer::Approved) {
+        if late && !matches!(answer, HeldAnswer::Denied { .. }) {
             return;
         }
         let _ = waiter.tx.send(answer);
@@ -2667,6 +2859,32 @@ impl Holds {
     }
 }
 
+/// What each Thread launched for a Task is held to beyond the rules.
+///
+/// In memory only, because a Thread's session does not outlive the application either; and
+/// nothing removes an entry, so a request arriving as its Thread ends is still held.
+///
+/// shortcut: a limit set from another running Tervin is not seen until a restart; reread
+/// the board if two are ever open on one.
+#[derive(Default)]
+struct LaunchTerms {
+    threads: HashMap<ThreadId, Launched>,
+    /// Each of those Tasks' tokens, the running count of which is here.
+    tasks: HashMap<tervin_core::TaskId, tervin_work::TokenUse>,
+    /// Tokens of theirs the board would not take, for the next look to try again.
+    unkept: HashMap<tervin_core::TaskId, u64>,
+}
+
+#[derive(Default)]
+struct Launched {
+    /// Its Role's level, fixed at launch (#100).
+    level: tervin_core::PermissionLevel,
+    /// The Task whose token limit it shares (#111).
+    task: Option<tervin_core::TaskId>,
+    /// How many of its session's tokens the Task already has.
+    counted: u64,
+}
+
 /// Tervin Rules acting as an agent runtime's permission arbiter.
 ///
 /// Reached only when a runtime asks Tervin before acting. Every decision is
@@ -2678,6 +2896,14 @@ struct TervinArbiter {
     /// Shared with the application, because the thing that wakes a hold is
     /// `commands::resolve_request` and that runs nowhere near here.
     holds: Arc<Holds>,
+    /// What each Thread's Role holds it to, looked up here rather than carried by each
+    /// request, so an adapter cannot leave it out.
+    terms: Arc<RwLock<LaunchTerms>>,
+    /// Whether the Thread's Task has used all its tokens, asked for at the moment of the
+    /// decision and, like `ground`, through a closure.
+    limit: LimitReader,
+    /// Ends a Thread's turn.
+    pause: Arc<dyn Fn(&ThreadId) + Send + Sync>,
     /// Where the action is standing, asked for at the moment of the decision.
     ///
     /// A closure rather than a reference to [`AppState`], for the reason
@@ -2700,6 +2926,9 @@ struct TervinArbiter {
 /// reader meeting `Arc<dyn Fn(Option<&ThreadId>, &str) -> …>` in a field list learns
 /// nothing from it that this name does not say.
 type GroundReader = Arc<dyn Fn(Option<&ThreadId>, &str) -> rules_engine::Ground + Send + Sync>;
+
+/// Why a Thread's next action waits for a person, where a token limit says so.
+type LimitReader = Arc<dyn Fn(&ThreadId) -> Option<rules_engine::LimitReached> + Send + Sync>;
 
 /// Put a refusal in the ledger, and say so in the log if it could not go in.
 ///
@@ -2776,11 +3005,39 @@ impl PermissionArbiter for TervinArbiter {
         // Gemini session asking to `rm -rf` a directory must not be presented to the
         // user as Claude Code asking.
         let ground = (self.ground)(Some(thread_id), cwd);
-        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true).standing_in(
-            ground.worktree_root.clone(),
-            ground.project_root.clone(),
-            ground.home.clone(),
-        );
+        // On its own, because counting takes this lock to write.
+        let level = self
+            .terms
+            .read()
+            .threads
+            .get(thread_id)
+            .map(|launched| launched.level)
+            .unwrap_or_default();
+        let terms = rules_engine::Terms {
+            level,
+            limit: (self.limit)(thread_id),
+            fetches: runtime_id == agent_runtime::claude::RUNTIME_ID
+                && matches!(tool_name, "WebFetch" | "WebSearch"),
+            reads: match &subject {
+                Some(subject) => matches!(
+                    subject,
+                    Subject::File {
+                        access: Some("read"),
+                        ..
+                    }
+                ),
+                None => {
+                    runtime_id == agent_runtime::claude::RUNTIME_ID
+                        && CLAUDE_TOOLS_THAT_READ.contains(&tool_name)
+                }
+            },
+        };
+        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true, terms)
+            .standing_in(
+                ground.worktree_root.clone(),
+                ground.project_root.clone(),
+                ground.home.clone(),
+            );
 
         // Every row below is queued and none is written here. The recorder keeps the order,
         // so this one goes ahead of the evaluation: the request can be answered from inside
@@ -2858,6 +3115,14 @@ impl PermissionArbiter for TervinArbiter {
             // the attempt is held open for as long as the caller said it could be, and
             // an answer that arrives inside that window is the answer the runtime gets.
             Decision::RequireApproval { request } => {
+                // A limit raised after it was read above, and before this was held, found
+                // nothing to put to the rules again.
+                if request.limit.is_some()
+                    && (self.limit)(thread_id).is_none()
+                    && self.rules.withdraw(&request.id)
+                {
+                    self.holds.release(&request.id, HeldAnswer::AskAgain);
+                }
                 // The one notification that is a question. An agent stopped waiting on
                 // a person is the product's central object, and until slice 18.1c it
                 // was visible only while Tervin was on screen — the case a permission
@@ -2900,10 +3165,29 @@ impl PermissionArbiter for TervinArbiter {
                     // Sent only after its row was attempted: see `resolve_request`.
                     Some(HeldAnswer::Approved) => ArbiterDecision::Allow,
                     Some(HeldAnswer::Denied { reason }) => ArbiterDecision::Deny { reason },
+                    // From the top, so a raised limit answers nothing the rules would ask.
+                    Some(HeldAnswer::AskAgain) => {
+                        let left = until.map(|until| {
+                            until.saturating_duration_since(tokio::time::Instant::now())
+                        });
+                        self.decide(ArbiterRequest {
+                            thread_id,
+                            runtime_id,
+                            tool_name,
+                            input,
+                            cwd,
+                            wait: left.or(wait),
+                            answering,
+                        })
+                        .await
+                    }
                     None => {
                         // Stop waiting, so the registry does not keep an entry per
                         // request nobody got to.
                         self.holds.abandon(&request.id);
+                        if request.limit.is_some() {
+                            (self.pause)(thread_id);
+                        }
                         // Written here rather than beside the hold, because it is a
                         // sentence about what did *not* happen and it has to be true at
                         // the moment it is said: the request is still pending, so
@@ -2958,6 +3242,9 @@ mod tests {
                 rules: Arc::new(rules),
                 recorder: Arc::new(Recorder::new(Arc::new(store)).unwrap()),
                 holds: Arc::default(),
+                terms: Arc::default(),
+                limit: Arc::new(|_| None),
+                pause: Arc::new(|_| ()),
                 // A fixed project with no worktree, which is what a Thread that was not
                 // given one of its own actually has. Written out rather than defaulted so
                 // the blast radius in these tests is placed against something real.
@@ -3001,6 +3288,227 @@ mod tests {
             wait: Some(A_MOMENT),
             answering: tervin_core::Answering::Policy,
         }
+    }
+
+    /// What the arbiter said of one request, from each runtime's own name for a tool.
+    async fn answered(arbiter: &TervinArbiter, request: ArbiterRequest<'_>) -> &'static str {
+        match arbiter.decide(request).await {
+            ArbiterDecision::Allow => "ran",
+            ArbiterDecision::Deny { .. } => "denied",
+            ArbiterDecision::Unanswered { .. } => "held",
+        }
+    }
+
+    #[tokio::test]
+    async fn a_limit_raised_as_a_request_is_being_held_does_not_leave_it_held() {
+        let (mut arbiter, _dir) = arbiter();
+        // Reached at the first look, raised by the second, with nothing yet to take back.
+        let looks = std::sync::atomic::AtomicUsize::new(0);
+        arbiter.limit = Arc::new(move |_| {
+            (looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0).then(|| {
+                rules_engine::LimitReached {
+                    task_id: "task_1".into(),
+                    used: 12,
+                    limit: 10,
+                }
+            })
+        });
+        let (thread, input) = (ThreadId::new(), serde_json::json!({"command": "ls"}));
+        let asked = ask(&thread, "execute", &input);
+        assert_eq!(answered(&arbiter, asked).await, "ran");
+        assert_eq!(arbiter.rules.pending_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_thread_is_held_to_the_level_its_role_was_launched_with_whatever_agent_asks() {
+        use tervin_core::PermissionLevel::{AsRules, Ask, Plan};
+        let (arbiter, _dir) = arbiter();
+        let asked = [
+            // Runtime, tool, input, then what each level makes of it.
+            (
+                "claude-code",
+                "Read",
+                serde_json::json!({"file_path": "/tmp/a"}),
+                ["ran", "ran", "ran"],
+            ),
+            (
+                "claude-code",
+                "Bash",
+                serde_json::json!({"command": "ls -la"}),
+                ["ran", "ran", "ran"],
+            ),
+            (
+                "claude-code",
+                "Bash",
+                serde_json::json!({"command": "mkdir a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                "claude-code",
+                "Edit",
+                serde_json::json!({"file_path": "/tmp/a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                "claude-code",
+                "mcp__x__y",
+                serde_json::json!({}),
+                ["ran", "held", "denied"],
+            ),
+            // Another agent's word that a tool reads is not evidence that it does.
+            (
+                "gemini-acp",
+                "Read",
+                serde_json::json!({"file_path": "/tmp/a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                "gemini-acp",
+                "execute",
+                serde_json::json!({"command": "mkdir a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                "codex",
+                "shell",
+                serde_json::json!({"command": "mkdir a"}),
+                ["ran", "held", "denied"],
+            ),
+            (
+                agent_runtime::muse::RUNTIME_ID,
+                "file",
+                serde_json::json!({"kind": "file", "access": "write", "path": "/tmp/a"}),
+                ["held", "held", "denied"],
+            ),
+            (
+                "claude-code",
+                "WebFetch",
+                serde_json::json!({"url": "https://a.b"}),
+                ["ran", "held", "held"],
+            ),
+            // A host and no more: as well somewhere to send something.
+            (
+                agent_runtime::muse::RUNTIME_ID,
+                "network",
+                serde_json::json!({"kind": "network", "host": "a.b"}),
+                ["ran", "held", "denied"],
+            ),
+        ];
+        for (at, level) in [AsRules, Ask, Plan].into_iter().enumerate() {
+            let thread = ThreadId::new();
+            if level != AsRules {
+                hold(&arbiter, &thread, level);
+            }
+            for (runtime_id, tool, input, expected) in &asked {
+                let request = ArbiterRequest {
+                    runtime_id,
+                    ..ask(&thread, tool, input)
+                };
+                let said = answered(&arbiter, request).await;
+                assert_eq!(
+                    said, expected[at],
+                    "{runtime_id} {tool} {input} under {level:?}"
+                );
+            }
+        }
+    }
+
+    fn hold(arbiter: &TervinArbiter, thread: &ThreadId, level: tervin_core::PermissionLevel) {
+        let launched = Launched {
+            level,
+            ..Launched::default()
+        };
+        arbiter
+            .terms
+            .write()
+            .threads
+            .insert(thread.clone(), launched);
+    }
+
+    #[tokio::test]
+    async fn one_threads_role_holds_no_other_thread() {
+        let (arbiter, _dir) = arbiter();
+        let held = ThreadId::new();
+        hold(&arbiter, &held, tervin_core::PermissionLevel::Plan);
+        let input = serde_json::json!({"command": "mkdir a"});
+        let other = ThreadId::new();
+        assert_eq!(
+            answered(&arbiter, ask(&other, "execute", &input)).await,
+            "ran"
+        );
+    }
+
+    #[test]
+    fn every_answer_to_an_agent_comes_from_the_one_place_that_holds_it_to_its_role_and_its_limit() {
+        // A second arbiter, a second way out of the engine, or an agent's action judged
+        // anywhere else would each be an action its Role's level or its Task's token limit
+        // never saw (#100, #111).
+        fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let shipped = text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+                    out.push((path.display().to_string(), shipped.to_string()));
+                }
+            }
+        }
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut all = Vec::new();
+        for krate in std::fs::read_dir(crates).unwrap() {
+            let src = krate.unwrap().path().join("src");
+            if src.is_dir() {
+                sources(&src, &mut all);
+            }
+        }
+        let naming = |what: &str| -> Vec<&str> {
+            all.iter()
+                .filter(|(_, text)| {
+                    text.lines()
+                        .any(|l| !l.trim_start().starts_with("//") && l.contains(what))
+                })
+                .map(|(path, _)| path.rsplit("/crates/").next().unwrap())
+                .collect()
+        };
+        assert_eq!(
+            naming("PermissionArbiter for "),
+            ["tervin-app/src/state.rs"]
+        );
+        assert_eq!(naming("ActionContext::agent("), ["tervin-app/src/state.rs"]);
+        assert_eq!(
+            naming("return Decision::Allow {"),
+            ["rules-engine/src/policy.rs"]
+        );
+
+        let policy = &all
+            .iter()
+            .find(|(path, _)| path.ends_with("rules-engine/src/policy.rs"))
+            .unwrap()
+            .1;
+        // The engine answers from one body, and that body applies both terms before it allows.
+        let body = policy.find("    fn decide(").expect("the one body");
+        let level = policy
+            .find("ctx.terms.level")
+            .expect("the level is applied");
+        let allows = policy.find("return Decision::Allow {").expect("an allow");
+        let limit = policy
+            .find("ctx.terms.limit")
+            .expect("the limit is applied");
+        assert!(
+            body < level && level < limit && limit < allows,
+            "something is allowed before the level or the limit"
+        );
+
+        // And a launch says what its Thread is held to before there is an agent to hold.
+        let work = &all
+            .iter()
+            .find(|(path, _)| path.ends_with("tervin-app/src/work.rs"))
+            .unwrap()
+            .1;
+        let held = work.find("host.hold_to(").expect("a launch holds");
+        assert!(held < work.find("runtime.launch(").expect("a launch"));
     }
 
     /// A project on disk with a `.tervin/` in it, and a database beside it.

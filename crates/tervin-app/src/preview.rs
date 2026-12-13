@@ -8,18 +8,14 @@
 //! transport on any version: this one registers no IPC handler and no custom protocol, so
 //! the page has nothing of Tervin's to call.
 //!
-//! What it holds, and what it does not. Navigation is to this machine only, in every
-//! frame. Nothing is kept: the data store is non-persistent and there is no import.
-//! `window.open` and downloads are refused. What it does not hold is traffic: a page
-//! here may still load an image or a script from the internet, and the window's title
-//! says so rather than claiming "loopback only" of more than navigation.
+//! What it holds. A page reaches the address its window was opened for, and any other on
+//! this machine only where the person named it with `--also`: every frame, every load, by
+//! whatever route (`preview_window.rs`, spec 044). Nothing is kept: the data store is
+//! non-persistent and there is no import. `window.open`, downloads, uploads, the camera,
+//! the microphone and sign-in prompts are refused, and nobody is asked. On a macOS before
+//! 14 the loads are not held, and the window's title says so.
 
 use tauri::Url;
-
-/// The first frame. Wide enough for a desktop layout's first breakpoint (1024) with a
-/// scrollbar, and short enough to sit on a 13-inch screen beside the Dock.
-#[cfg(target_os = "macos")]
-const FIRST_SIZE: (f64, f64) = (1100.0, 760.0);
 
 /// Turn what was typed into the address to open, or the sentence that refuses it.
 ///
@@ -52,42 +48,116 @@ pub fn on_this_machine(url: &Url) -> bool {
         && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
+/// One address a window may reach: a host as the URL wrote it, and a port.
+///
+/// The exact one. Two dev servers on one machine are two sites, because a form posted to
+/// the second changes things there; and `127.0.0.1:3000` and `[::1]:3000` may be two
+/// programs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Site {
+    pub host: String,
+    pub port: u16,
+}
+
+impl Site {
+    pub fn of(url: &Url) -> Option<Site> {
+        on_this_machine(url).then_some(())?;
+        Some(Site {
+            host: url.host_str()?.to_string(),
+            port: url.port_or_known_default()?,
+        })
+    }
+
+    /// The start of every URL on this site, in the spelling of WebKit's content rules. A
+    /// URL leaves out the port its scheme implies, so each scheme has a filter of its own.
+    pub fn filters(&self) -> impl Iterator<Item = String> + '_ {
+        let host = self
+            .host
+            .replace('.', "\\.")
+            .replace('[', "\\[")
+            .replace(']', "\\]");
+        [("http", 80), ("https", 443), ("ws", 80), ("wss", 443)]
+            .into_iter()
+            .map(move |(scheme, implied)| match self.port {
+                port if port == implied => format!("^{scheme}://{host}/"),
+                port => format!("^{scheme}://{host}:{port}/"),
+            })
+    }
+}
+
+impl std::fmt::Display for Site {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", self.host, self.port)
+    }
+}
+
 /// Whether the page may go there, asked for every frame.
 ///
 /// `about:` is a step a frame takes on its way somewhere and not a destination. `file:`,
-/// `data:` and every host that is not this machine are refused.
-pub fn may_navigate(to: &str) -> bool {
-    Url::parse(to).is_ok_and(|url| url.scheme() == "about" || on_this_machine(&url))
+/// `data:` and every address this window was not opened for are refused.
+pub fn may_navigate(to: &str, sites: &[Site]) -> bool {
+    Url::parse(to).is_ok_and(|url| {
+        url.scheme() == "about" || Site::of(&url).is_some_and(|site| sites.contains(&site))
+    })
 }
 
 /// The window's title: Tervin's words and the address, never the page's own title.
 ///
 /// A page writes its title, so showing it here would let a page name the window it is
 /// in. The address is the one thing in this bar the page cannot choose freely.
-pub fn title(shown: &Url, refused: Option<&str>) -> String {
+pub fn title(shown: &Url, refused: Option<&str>, guarded: bool) -> String {
     let place = match shown.port() {
         Some(port) => format!("{}:{port}", shown.host_str().unwrap_or_default()),
         None => shown.host_str().unwrap_or_default().to_string(),
     };
-    let mut title = format!(
-        "Tervin preview · {place}{} · nothing is kept · this page may load from the internet",
-        shown.path()
-    );
+    let mut title = format!("Tervin preview · {place}{} · nothing is kept", shown.path());
+    if !guarded {
+        title.push_str(" · this page may load from the internet");
+    }
     if let Some(refused) = refused {
-        title.push_str(&format!(" · refused: {refused} is not on this machine"));
+        title.push_str(&format!(" · refused: {refused}"));
     }
     title
 }
 
-/// What a refused address is called in the title: its host, or the scheme when it has none.
-fn name_of(to: &str) -> String {
-    match Url::parse(to) {
-        Ok(url) => url
+/// What was refused and why: its host, or its scheme when it has none. Never the rest of
+/// the address, where a page or a person may have put a secret.
+pub fn refusal(to: &str) -> String {
+    let url = Url::parse(to).ok();
+    if let Some(site) = url.as_ref().and_then(Site::of) {
+        return format!("{site} was not opened with this window (--also {site} allows it)");
+    }
+    let name = match &url {
+        Some(url) => url
             .host_str()
             .map(str::to_string)
             .unwrap_or_else(|| format!("a {}: address", url.scheme())),
-        Err(_) => "that address".to_string(),
+        None => "that address".to_string(),
+    };
+    format!("{name} is not on this machine")
+}
+
+/// The address to open and every site the window may reach, from what was typed after
+/// `open`. `None` is a line that does not read, which is answered with the usage.
+fn opened(typed: &[String]) -> Option<Result<(Url, Vec<Site>), String>> {
+    let (mut page, mut also) = (None, Vec::new());
+    let mut words = typed.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::ALSO_FLAG {
+            also.push(words.next()?);
+        } else if word.starts_with('-') || page.replace(word).is_some() {
+            return None;
+        }
     }
+    let page = page?;
+    Some((|| {
+        let url = address(page)?;
+        let mut sites = Vec::new();
+        for url in std::iter::once(Ok(url.clone())).chain(also.into_iter().map(|a| address(a))) {
+            sites.extend(Site::of(&url?));
+        }
+        Ok((url, sites))
+    })())
 }
 
 /// `tervin preview open <address>`. Answers before the app starts, for `ctl`'s reason
@@ -97,111 +167,31 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if first != crate::cli::WORD_PREVIEW {
         return None;
     }
-    let typed = match rest {
-        [verb, typed] if verb == crate::cli::VERB_PREVIEW_OPEN => typed,
-        _ => {
-            eprint!("{}", crate::cli::word_usage(&crate::cli::PREVIEW));
-            return Some(crate::cli::EXIT_USAGE);
-        }
+    let opened = match rest.split_first() {
+        Some((verb, typed)) if verb == crate::cli::VERB_PREVIEW_OPEN => opened(typed),
+        _ => None,
     };
-    match address(typed) {
-        Ok(url) => Some(show(url)),
-        Err(problem) => {
+    match opened {
+        Some(Ok((url, sites))) => Some(show(url, sites)),
+        Some(Err(problem)) => {
             eprintln!("tervin preview: {problem}");
             Some(crate::cli::EXIT_FAILED)
+        }
+        None => {
+            eprint!("{}", crate::cli::word_usage(&crate::cli::PREVIEW));
+            Some(crate::cli::EXIT_USAGE)
         }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn show(_url: Url) -> i32 {
+fn show(_url: Url, _sites: Vec<Site>) -> i32 {
     eprintln!("tervin preview: built for macOS only so far.");
     crate::cli::EXIT_FAILED
 }
 
-/// What a webview callback tells the window, which owns the title.
 #[cfg(target_os = "macos")]
-enum Told {
-    /// The top frame is now showing this address.
-    At(String),
-    /// Some frame asked to go here and was refused.
-    Refused(String),
-}
-
-#[cfg(target_os = "macos")]
-fn show(url: Url) -> i32 {
-    use tao::event::{Event, WindowEvent};
-    use tao::event_loop::{ControlFlow, EventLoopBuilder};
-
-    let event_loop = EventLoopBuilder::<Told>::with_user_event().build();
-    let window = match tao::window::WindowBuilder::new()
-        .with_title(title(&url, None))
-        .with_inner_size(tao::dpi::LogicalSize::new(FIRST_SIZE.0, FIRST_SIZE.1))
-        .build(&event_loop)
-    {
-        Ok(window) => window,
-        Err(e) => {
-            eprintln!("tervin preview: could not open a window: {e}");
-            return crate::cli::EXIT_FAILED;
-        }
-    };
-
-    let refusals = event_loop.create_proxy();
-    let loads = event_loop.create_proxy();
-    // No `with_ipc_handler` and no custom protocol, on purpose: see the module's head.
-    let webview = wry::WebViewBuilder::new()
-        .with_url(url.as_str())
-        .with_incognito(true)
-        .with_navigation_handler(move |to| {
-            let allowed = may_navigate(&to);
-            if !allowed {
-                eprintln!("tervin preview: refused {to}: not on this machine");
-                // The loop has gone only when the window has, and then nobody reads it.
-                let _ = refusals.send_event(Told::Refused(to));
-            }
-            allowed
-        })
-        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
-        .with_download_started_handler(|_, _| false)
-        // The top frame's own address, which the navigation handler cannot tell from a
-        // frame's: it is asked about every frame and is not told which.
-        .with_on_page_load_handler(move |_, at| {
-            let _ = loads.send_event(Told::At(at));
-        })
-        .build(&window);
-    let webview = match webview {
-        Ok(webview) => webview,
-        Err(e) => {
-            eprintln!("tervin preview: could not make the page's view: {e}");
-            return crate::cli::EXIT_FAILED;
-        }
-    };
-
-    let mut shown = url;
-    event_loop.run(move |event, _, control_flow| {
-        // Held by the loop so the view lives as long as the window does.
-        let _ = &webview;
-        *control_flow = ControlFlow::Wait;
-        match event {
-            Event::WindowEvent {
-                event: WindowEvent::CloseRequested,
-                ..
-            } => *control_flow = ControlFlow::Exit,
-            Event::UserEvent(Told::At(at)) => {
-                if let Ok(at) = Url::parse(&at) {
-                    if on_this_machine(&at) {
-                        shown = at;
-                        window.set_title(&title(&shown, None));
-                    }
-                }
-            }
-            Event::UserEvent(Told::Refused(to)) => {
-                window.set_title(&title(&shown, Some(&name_of(&to))));
-            }
-            _ => {}
-        }
-    })
-}
+use crate::preview_window::show;
 
 #[cfg(test)]
 mod tests {
@@ -224,7 +214,7 @@ mod tests {
         // the title shows the host and never the user name, so it cannot pass as another.
         let dressed = address("http://example.com:80@localhost:3000/").unwrap();
         assert_eq!(dressed.host_str(), Some("localhost"));
-        assert!(!title(&dressed, None).contains("example.com"));
+        assert!(!title(&dressed, None, true).contains("example.com"));
     }
 
     #[test]
@@ -241,11 +231,16 @@ mod tests {
         }
     }
 
+    fn site(typed: &str) -> Site {
+        Site::of(&address(typed).unwrap()).unwrap()
+    }
+
     #[test]
     fn a_page_may_go_only_to_this_machine_in_any_frame() {
-        assert!(may_navigate("http://localhost:3000/next"));
-        assert!(may_navigate("http://[::1]:3000/"));
-        assert!(may_navigate("about:blank"));
+        let sites = [site("3000"), site("[::1]:3000")];
+        assert!(may_navigate("http://localhost:3000/next", &sites));
+        assert!(may_navigate("http://[::1]:3000/", &sites));
+        assert!(may_navigate("about:blank", &sites));
         for to in [
             "https://example.com/",
             "file:///etc/passwd",
@@ -255,7 +250,40 @@ mod tests {
             "ipc://localhost/pty_write",
             "not an address",
         ] {
-            assert!(!may_navigate(to), "{to:?} was allowed");
+            assert!(!may_navigate(to, &sites), "{to:?} was allowed");
+        }
+    }
+
+    #[test]
+    fn a_page_may_go_to_another_port_only_where_the_person_named_it() {
+        let reach = |line: &[&str]| {
+            let typed: Vec<String> = line.iter().map(|w| w.to_string()).collect();
+            opened(&typed).map(|read| read.map(|(url, sites)| (url.to_string(), sites)))
+        };
+        let (url, sites) = reach(&["3000"]).unwrap().unwrap();
+        assert_eq!(url, "http://localhost:3000/");
+        assert!(!may_navigate("http://localhost:4000/", &sites));
+        // Another name for this machine is another site, and so is another scheme's port.
+        assert!(!may_navigate("http://127.0.0.1:3000/", &sites));
+        assert!(!may_navigate("http://localhost/", &sites));
+
+        let (_, sites) = reach(&["3000", "--also", "4000"]).unwrap().unwrap();
+        assert!(may_navigate("http://localhost:4000/", &sites));
+        assert_eq!(
+            reach(&["--also", "4000", "3000"]).unwrap().unwrap().1,
+            sites
+        );
+
+        // Allowing an address off this machine is refused as opening one is.
+        assert!(reach(&["3000", "--also", "example.com"]).unwrap().is_err());
+        for line in [
+            &["3000", "--also"][..],
+            &["3000", "4000"],
+            &["3000", "--other"],
+            &["--also", "4000"],
+            &[],
+        ] {
+            assert!(reach(line).is_none(), "{line:?} was read");
         }
     }
 
@@ -263,12 +291,19 @@ mod tests {
     fn the_title_is_tervins_words_and_the_address_and_names_a_refusal() {
         let shown = address("3000").unwrap();
         assert_eq!(
-            title(&shown, None),
-            "Tervin preview · localhost:3000/ · nothing is kept · this page may load from the internet"
+            title(&shown, None, true),
+            "Tervin preview · localhost:3000/ · nothing is kept"
         );
-        assert!(title(&shown, Some(&name_of("https://example.com/x")))
+        // Where no guard could be put up, the window says what that leaves.
+        assert!(title(&shown, None, false).ends_with("this page may load from the internet"));
+        let refused = |to: &str| title(&shown, Some(&refusal(to)), true);
+        assert!(refused("https://example.com/x?secret")
             .ends_with("refused: example.com is not on this machine"));
-        assert!(title(&shown, Some(&name_of("file:///etc/passwd")))
+        assert!(refused("file:///etc/passwd")
             .ends_with("refused: a file: address is not on this machine"));
+        assert!(refused("http://localhost:4000/x?secret").ends_with(
+            "refused: localhost:4000 was not opened with this window \
+             (--also localhost:4000 allows it)"
+        ));
     }
 }

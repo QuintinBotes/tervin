@@ -40,6 +40,7 @@ import {
   inspectorVisible,
   keyContextFor,
   newPaneCwd,
+  panePlaces,
   profileAppearance,
   runningInPanes,
   tabDisplayTitle,
@@ -680,6 +681,8 @@ export default function App() {
         fontSize: undefined,
         ...profileAppearance(useWorkspace.getState().terminalProfiles, saved.profileId),
         remote: saved.remote,
+        // No SSH profile: a banner's "launched from" is only what Tervin opened in this run,
+        // and a session file is one any program run as the person can write (#151).
       }));
       if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
 
@@ -783,6 +786,11 @@ export default function App() {
         (p) => store().setThreadState(p.threadId, p.state),
         threadFeedLost,
       ),
+      // A check may be waiting on a person, whichever surface is open.
+      api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
+        void store().refreshApprovals();
+        if (p.problem) store().pushNotice(p.problem);
+      }),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
       // pane as having lost its connection — never as exited, because no exit was
@@ -880,6 +888,8 @@ export default function App() {
         if (p.notice) store().pushNotice(p.notice);
         if (p.file === "profiles" && p.applied) void store().refreshAgentProfiles();
         if (p.file === "terminals" && p.applied) void store().refreshTerminalProfiles();
+        // The host has written the file's values into the rows; read them as at launch.
+        if (p.file === "settings" && p.applied) void store().loadAppearance();
       }),
       api.on<{ paneId: string; title: string; body: string }>("pane://notification", (p) => {
         // Always shown in Tervin's own notice rail, under Tervin's own words so the
@@ -913,6 +923,7 @@ export default function App() {
         const s = store();
         runAction(p.action, s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null);
       }),
+      api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
       api.on<void>(api.ATTENTION_CLEARED_EVENT, () => store().clearPaneBells()),
       // A Stop from the menu bar extra: the registry's answer, as after the Deck's own (#358).
@@ -1246,6 +1257,15 @@ export default function App() {
   useEffect(() => {
     void api.dockBadgeSet(waiting.length).catch(() => {});
   }, [waiting.length]);
+
+  // Where each pane sits, for the line a program's banner starts with. Sent from here rather
+  // than with each spawn and attach, because a pane also moves: a place told once is wrong
+  // after the first drag. Best-effort for the reason above, and a pane the host has not been
+  // told of is "a pane".
+  const places = JSON.stringify(panePlaces(s));
+  useEffect(() => {
+    void api.panePlacesSet(JSON.parse(places) as api.PanePlace[]).catch(() => {});
+  }, [places]);
 
   return (
     <>
@@ -3361,6 +3381,7 @@ function duplicateOf(source: Pane): Pane {
     fontFamily: source.fontFamily,
     fontSize: source.fontSize,
     remote: source.remote,
+    sshProfile: source.sshProfile,
   };
 }
 

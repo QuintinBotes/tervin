@@ -16,8 +16,8 @@ use crate::status::TaskStatus;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use tervin_core::{
-    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
-    ToolKind, Verdict,
+    ExecutionMode, GateKind, Isolation, PermissionLevel, RoleId, SpecId, SpecStatus, TaskId,
+    ThreadId, Timestamp, ToolKind, Verdict,
 };
 // In `tervin-core` since spec 005, so a Thread's record can name it; kept reachable here.
 pub use tervin_core::RoleGlyph;
@@ -194,6 +194,39 @@ pub struct Criterion {
     /// The test that proves it, where the checklist item named one.
     pub test_name: Option<String>,
     pub met_at: Option<Timestamp>,
+}
+
+/// One of a project's checks: a line a person wrote, run on a Task's branch when its Thread
+/// ends (spec 001). Its place in the list is its place in the project's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectGate {
+    pub name: String,
+    pub command: String,
+}
+
+/// What came of one check. `Unverified` is every ending that is not an exit code: it was
+/// refused, stopped, or never started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GateResult {
+    Pass,
+    Fail,
+    Unverified,
+}
+
+/// One check of a Task's last run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskGate {
+    pub position: i64,
+    /// The check as it was when it ran; the project's list may have changed since.
+    pub name: String,
+    pub command: String,
+    pub result: GateResult,
+    /// What Tervin observed, in words: "exit 1".
+    pub said: String,
+    /// The end of what it printed.
+    pub output: String,
+    pub at: Timestamp,
 }
 
 /// Who moved a Task.
@@ -379,6 +412,8 @@ pub struct Role {
     /// outside this set was deferred at spec 012's review cap (plan.md D17), so nothing in
     /// this build reads it to decide anything, and every surface that draws it says so.
     pub tools: BTreeSet<ToolKind>,
+    /// How much stricter than the rules a Thread launched with this Role is held.
+    pub permission: PermissionLevel,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

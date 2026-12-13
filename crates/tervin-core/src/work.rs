@@ -73,7 +73,8 @@ define_id!(
     /// A Spec: `.tervin/specs/<slug>.md` plus the review state SQLite holds for
     /// it. The id is minted when the file is created and lives in its
     /// frontmatter, so it is stable across a rename of the slug.
-    SpecId, "spec"
+    SpecId,
+    "spec"
 );
 define_id!(
     /// A card on the board: work that is tracked, approved, launched into a
@@ -86,14 +87,16 @@ define_id!(
     /// window closes. Neither is a rename of the other. A `TaskId` is durable,
     /// has a status with legal transitions, and can be launched; a
     /// `BackgroundTaskId` is none of those.
-    TaskId, "task"
+    TaskId,
+    "task"
 );
 define_id!(
     /// A Role: the name, colour, default execution mode, and instructions a
     /// Task is launched with. Modelled in `tervin-work::model` (phase 3, task
     /// 5); this crate only owns the id, the same way it owns `ProjectId`
     /// without owning a project's file tree.
-    RoleId, "role"
+    RoleId,
+    "role"
 );
 
 /// Where a Spec is in its own lifecycle: a file under review, not yet a board.
@@ -260,6 +263,22 @@ pub enum RoleGlyph {
     Custom,
 }
 
+/// What a Thread launched under a Role may do, beyond what the rules decide (spec 005, T027).
+///
+/// **Applied after the rules and only ever stricter**: a deny rule still denies, and no level
+/// allows anything the rules would have held. Declared loosest first, which is its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionLevel {
+    /// What the rules say, and nothing more.
+    #[default]
+    AsRules,
+    /// A person answers for everything that is not a read.
+    Ask,
+    /// Reads only: every change is denied.
+    Plan,
+}
+
 /// The Role a Thread was launched under, as it was at that moment (spec 005, FR-001).
 ///
 /// A snapshot and never a link: written once by the launch and not updated, so a Role renamed,
@@ -272,6 +291,9 @@ pub struct ThreadRole {
     /// `None` for a Role written before glyphs were kept, which draws its name and no tile.
     pub glyph: Option<RoleGlyph>,
     pub colour: String,
+    /// The level the launch fixed. A Thread stored before levels ran as the rules say.
+    #[serde(default)]
+    pub permission: PermissionLevel,
 }
 
 #[cfg(test)]
@@ -344,13 +366,25 @@ mod tests {
             name: "Tester".into(),
             glyph: None,
             colour: "#4ADE80".into(),
+            permission: PermissionLevel::Plan,
         };
         let wire = serde_json::to_value(&role).unwrap();
         assert_eq!(
             wire,
-            serde_json::json!({"id":"role_x","name":"Tester","glyph":null,"colour":"#4ADE80"})
+            serde_json::json!({
+                "id": "role_x", "name": "Tester", "glyph": null, "colour": "#4ADE80",
+                "permission": "plan",
+            })
         );
         assert_eq!(serde_json::from_value::<ThreadRole>(wire).unwrap(), role);
+    }
+
+    #[test]
+    fn a_thread_role_stored_before_levels_ran_as_the_rules_say() {
+        let stored =
+            serde_json::json!({"id":"role_x","name":"Tester","glyph":null,"colour":"#4ADE80"});
+        let role = serde_json::from_value::<ThreadRole>(stored).unwrap();
+        assert_eq!(role.permission, PermissionLevel::AsRules);
     }
 
     #[test]

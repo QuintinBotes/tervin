@@ -12,7 +12,7 @@
 //! chain cannot survive a mutation. This module owns the first two of the five moments
 //! where an outcome becomes known, and the other three are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
-//! `append_run` call site on 2026-11-19):
+//! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
 //!
 //!  1. **A pane's Block closes** ([`record_block`]). Something ran and Tervin watched it
 //!     end; a Block that closed without its completion mark says `Unobserved` rather than
@@ -29,8 +29,10 @@
 //!  5. **A pull request is opened or merged** (`pull_request.rs`). One row for each run of `gh`
 //!     that a person's press started, `Unobserved` where Tervin stopped waiting for it. A read
 //!     of GitHub writes nothing.
+//!  6. **A project's check ends** (`gates.rs`). One that Rules or a person refused, or that
+//!     nobody answered for, is a Run too, and says it was refused.
 //!
-//! Nothing else writes here; a sixth moment moves this list in the same commit. In
+//! Nothing else writes here; a seventh moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that

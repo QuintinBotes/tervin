@@ -50,6 +50,8 @@ beforeEach(() => {
   vi.spyOn(api, "gitDiff").mockResolvedValue([]);
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
+  vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: "2026-12-10T10:42:00Z", rows: [], unread: [] });
+  vi.spyOn(api, "gitConflicts").mockResolvedValue({ checkouts: [], unread: [] });
   vi.mocked(api.prStatus).mockResolvedValue(noPullRequest());
   vi.mocked(api.gateList).mockResolvedValue([reviewTask()]);
   vi.mocked(api.gateAnswer).mockResolvedValue(task());

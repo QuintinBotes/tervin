@@ -102,7 +102,9 @@ title and body go in the body under a line Tervin wrote, with control characters
 isolates, and line separators removed and each field cut to 80 characters; the banner has no
 category, so no buttons, so a program can never draw an Approve; and one pane raises at most one
 every 10 seconds. A click focuses the pane, through the emitted event `pane://focus-request`. The
-banner does not name the tab or the SSH profile, because the host is not told either.
+banner's first line, which Tervin writes, names the tab and pane and the SSH profile Tervin opened
+the pane from in this run; the window tells the host both (`pane_places`), and no title, directory
+or session file reaches it.
 `crates/tervin-app/tests/notification_policy.rs` holds the rule and the text; nobody has watched one
 arrive from the built app.
 
@@ -136,8 +138,8 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Thirteen, as of this writing, and the test above fails when a fourteenth appears. Nine reach
-something. One starts a program on this machine that is not asked to reach anything, and the last
+Fourteen, as of this writing, and the test above fails when a fifteenth appears. Ten reach
+something, one of them only ever on this machine. One starts a program on this machine that is not asked to reach anything, and the last
 three rows are files that hold one of git's network verbs as a word to recognise, listed because the
 scan reads text and cannot tell a word matched from a word run.
 
@@ -151,6 +153,7 @@ scan reads text and cannot tell a word matched from a word run.
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
 | `tervin-app/src/proofmesh.rs` | Nowhere. Your own `proofmesh`, if you have installed it, started as a local stdio child when something in Tervin asks it about a project. It opens no connection, by its documentation, and reads the code graph it built when you indexed that project. Tervin calls five of its read tools and refuses every other before anything is sent (`a_tool_off_the_allowlist_is_refused_before_anything_is_started`). | Over a pipe: paths, lines and symbol names in that project. Its environment is cleared down to `PATH` and `PROOFMESH_DATA_DIR` (`the_child_is_given_a_path_and_the_data_directory_and_nothing_else`). |
 | `tervin-app/src/pull_request.rs` | github.com, through your own `gh` and the sign-in it already has, about the one repository your `origin` names. It reads when you choose a Task in Review whose `origin` is on github.com, when the window regains focus with one chosen, on Refresh, and when you tick a failed check. Create and Merge each run once, on their own press, after Tervin Rules has read the command. Nothing at startup, nothing on a timer, and Create and Merge are reached only from the window (`tervins_own_create_and_merge_are_reached_only_from_the_window`). That is about these two buttons: a `gh` run in a shell, yours or an agent's, is a command Tervin Rules decides. | On a read: the repository's name, the Task's branch name, and a pull request or job number. On Create: the title, body, base and branch on screen when you pressed, and nothing else (`the_recording_gh_sees_no_argument_and_no_stdin_the_draft_did_not_hold`). On Merge: the number, and the commit you approved, which GitHub is told to refuse any other than. `gh` adds the token you signed in with, which Tervin never reads; a `GH_TOKEN` or `GITHUB_TOKEN` in Tervin's own environment is kept from it. Tervin pushes nothing. `gh`'s usage reports and update check are switched off. |
+| `tervin-app/src/preview_guard.rs` | This machine only: the address you opened a browser preview on, and any you named with `--also`. It is the proxy that preview's page is given, and it refuses every other address. | What the page sends to the dev server it came from. Nothing of Tervin's. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 | `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
 | `rules-engine/src/classify.rs` | Nowhere. The classifier reads a command somebody else is about to run and matches `fetch` and `push` in it (`gem push`, `docker push`, the `fetch` downloader) to rate the risk; git's own verbs are the next row's since spec 054. It spawns nothing. | Nothing. |
@@ -292,9 +295,12 @@ session ending kills anything it started. A session launched in a container is o
 terminal, and one it asks for anyway is refused with the reason: Tervin would start it on the
 host, outside the container and its mounts.
 
-**No listening network port in any build you can download.** The gate uses a Unix socket
-specifically to avoid opening one. There is exactly one way to get a Tervin that listens and you
-have to compile it yourself: the **E2E WebDriver server**, an HTTP server compiled *inside* the
+**One listening network port in a build you can download, and only while a browser preview is
+open.** It is the preview's guard, the next paragraph's subject: on `127.0.0.1`, at a port macOS
+picks, in the preview's own process, and it answers nobody without a random password made for that
+window and kept in memory. A program running as you that gets past that reaches the dev server it
+could have reached anyway. The gate uses a Unix socket specifically to avoid opening one. There is
+one other way to get a Tervin that listens and you have to compile it yourself: the **E2E WebDriver server**, an HTTP server compiled *inside* the
 app that can click, type, read the DOM and evaluate script in the webview, bound to
 `TAURI_WEBDRIVER_PORT`. In a terminal emulator that is a shell on a port, and the app would look
 no different. It exists only behind the `e2e` Cargo feature, not in `default` and not enabled by
@@ -303,6 +309,28 @@ no different. It exists only behind the `e2e` Cargo feature, not in `default` an
 what a build resolves to and one reading the manifest so the failure names the edit. All of
 those read the source; **nothing yet inspects a published `.app` and confirms the plugin is not
 in it**, which is the stronger claim and is not being made here.
+
+**A page in a browser preview reaches the address it was opened on, and nothing else.** `tervin
+preview open` loads a page that may be hostile, so three things are put round it, and no window
+opens unless all three are in. A proxy, the guard, refuses every name and every address but that
+one. WebKit's own content rules refuse the rest of this Mac, because macOS sends an address that
+belongs to this Mac round any proxy. And WebRTC is turned off, because it asks neither. If the
+guard stops, the window closes, from the guard's own thread. A server's certificate is checked
+with fetching turned off, so no issuer or revocation address it names is asked. The camera, the
+microphone, the file chooser, files dropped on the page, link previews, downloads, new windows
+and sign-in prompts are refused, and nobody is asked.
+`a_local_window_loads_nothing_from_off_this_machine`,
+`a_local_page_cannot_reach_another_port_until_it_is_allowed`,
+`with_the_guard_gone_the_page_loads_nothing` and
+`a_page_asking_for_the_camera_or_a_file_is_refused_and_nobody_is_asked` watch a real window. Six
+limits. On macOS 13 and earlier there is no proxy to give a window, so a page may load from the
+internet there, and the window's title says so; from 14 on, a guard that cannot be put up is no
+window. What macOS sends round a proxy is Apple's choice and is written down nowhere; it was
+watched on macOS 27 only. The dev server itself can reach whatever it likes, and that includes
+telling the view, with `Alt-Svc`, to carry the page's own requests to it over HTTP/3 on another
+port, which no rule sees. A file the person pastes into the page reaches it. The rule list is seen
+compiled and handed to the view, and is not read back from WebKit's own processes; the tests above
+are what show it working. And a hole in WebKit is a hole in the preview.
 
 **The desktop lane runs in CI, and that is observed rather than hoped.** On 2026-08-24 the first run
 opened a window on `macos-14` and executed 49 scenarios, including the permission gate against the
@@ -676,6 +704,22 @@ inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` i
 outside the project by a save that reports success and names nothing it left. The confined write is
 built for macOS and Linux; on any other platform the save is refused rather than made by path, and
 Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
+
+### `settings.toml`, which a dotfiles repository can write
+
+`config_dir()/settings.toml` (#333) holds preferences a person keeps in their dotfiles, and any
+program running as you, or a dotfiles repository you clone and link, can write it. So it reaches the
+store only through two lists in `crates/tervin-app/src/settings_file.rs`: the appearance record's
+fields, keybinding overrides and the disclosure level. Nothing that
+loosens a guard is on them: the rules and their switches, Touch ID, the Bridge, consent to a project,
+what may leave the machine, agents' permissions, the clipboard grants and whether a program may ask
+to write the clipboard, the paste history, whether pane output is saved to disk, and the notification
+switches, among them the banner for an agent's waiting request. A font family that could close the
+stylesheet the DOM renderer writes it into is refused. Naming one of those, or anything else, is refused by name and line, and then nothing in the
+file is applied (`a_consent_or_grant_key_in_the_file_is_ignored_and_said_to_be`). A keybinding from
+the file can move a built-in action to another chord, except the two that answer or change what an
+agent may do; it cannot add a custom binding that types text.
+The file is written owner-only, and a link at its name is followed and stays a link.
 
 ### Triggers, which act with nobody at the keyboard
 
