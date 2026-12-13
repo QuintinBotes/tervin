@@ -2421,6 +2421,12 @@ pub async fn git_apply_hunks(
                 )
             }
         })?;
+        // A Reject edits the working tree, which the unstaged and whole diffs end at (#589).
+        if reverse && !cached && mode != DiffMode::Staged {
+            return git
+                .reject_hunks(&repo, &diff, &selected, &patch)
+                .map_err(CommandError::from);
+        }
         git.apply_patch(&repo, &patch, reverse, cached)
             .map_err(CommandError::from)
     })
@@ -3278,7 +3284,7 @@ pub fn evaluate_action(
             None,
         );
     }
-    let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
+    let mut decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
     let mut origin = None;
 
@@ -3325,6 +3331,13 @@ pub fn evaluate_action(
                 )
                 .ok()
         });
+        // Tervin sends this itself, so not unrecorded (#587).
+        if matches!(decision, Decision::Allow { .. }) && recorded.is_none() {
+            decision = Decision::Deny {
+                reason: crate::recorder::NOT_RECORDED.to_string(),
+                matched_rule: None,
+            };
+        }
 
         // The other half of the record, and the half the ledger reads. The audit rows say
         // who asked and what they were told; this says which command *may* be about to be
@@ -3727,10 +3740,11 @@ pub fn resolve_request(
             // row: an approval waits for its row to be attempted (the owner's rule of
             // 2026-12-10), so nothing may run on one Tervin has not tried to record.
             let recorded = state.recorder.start(move |rows| {
-                rows.audit(row);
+                let recorded = rows.record(row);
                 holds.release(&id, crate::state::HeldAnswer::Approved);
+                recorded
             });
-            recorded.wait();
+            let recorded = recorded.wait();
             // After the row, so no watcher hears of a decision Tervin has not tried to record.
             state.blocks.events.approval_answered(
                 request_id,
@@ -3738,6 +3752,15 @@ pub fn resolve_request(
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
+            // A person's own decision stands unrecorded, and they are told (#587): a scope
+            // wider than once is already granted, and refusing would overrule them.
+            if let Err(why) = recorded {
+                return serde_json::json!({
+                    "result": "approved",
+                    "command": command,
+                    "notice": crate::recorder::approval_not_recorded(&why),
+                });
+            }
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
@@ -15181,6 +15204,30 @@ mod tests {
             });
             let audit = store.recent_audit(10).unwrap();
             assert!(audit.iter().any(|r| r.phase == "requested"));
+        }
+
+        #[test]
+        fn a_trigger_or_step_allow_tervin_could_not_record_is_refused() {
+            // #587: Tervin sends these itself, so not unrecorded.
+            let (rules, _, origins) = gate();
+            let (store, _dir) = crate::recorder::will_not_record();
+            for asker in [Asker::Trigger("Rust error"), Asker::Step] {
+                let result = evaluate_action(
+                    &rules,
+                    &store,
+                    &origins,
+                    &aliases(),
+                    "ls",
+                    "/Users/dev/proj",
+                    asker,
+                    rules_engine::Ground::default(),
+                );
+                match &result.decision {
+                    Decision::Deny { reason, .. } => assert!(reason.contains("audit log")),
+                    other => panic!("an unrecorded allow went ahead: {other:?}"),
+                }
+                assert_eq!(result.origin, None);
+            }
         }
 
         #[test]

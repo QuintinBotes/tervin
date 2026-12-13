@@ -2662,7 +2662,8 @@ export const rulesEvaluate = (
 ) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger, sequence });
 
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
-  invoke<{ result: string; command: string | null }>("rules_resolve", {
+  // `notice`: an approval that stood but could not be written to the audit log (#587).
+  invoke<{ result: string; command: string | null; notice?: string | null }>("rules_resolve", {
     requestId,
     outcome,
   });

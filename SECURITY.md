@@ -500,7 +500,11 @@ does not serve and cannot rate, and `ctrl-d` ends input and can end the shell, s
 the person through the same once-only request a held command takes; the rest edit or move and run
 nothing. A rule about one key holds inside a sequence too: a deny for `send-key ctrl-z`, or a rule
 that asks about it, refuses `up ctrl-z` whole (`a_key_a_rule_denies_is_not_sent_inside_a_sequence_either`).
-Every send leaves the two audit rows, naming the pane, and a deny means no byte reaches the pty. A
+Every send leaves the two audit rows, naming the pane, and a deny means no byte reaches the pty.
+The `decided` row is written before the key is sent, or a pane or tab verb handed to the window,
+whether at once or on approval, and one Tervin cannot write is not carried out (#587;
+`an_allowed_key_tervin_could_not_record_is_not_sent`,
+`an_approved_held_key_tervin_could_not_record_is_not_sent`). A
 held key is not sent once the shell has moved directory since it was asked
 (`a_held_return_is_not_sent_once_the_shell_has_moved`); that is the one change of prompt Tervin can
 see, and a line edited in place is not. At a pane reading a password only a sequence of stopping
@@ -973,6 +977,12 @@ model and the local attack surface, not by more tests.
 a path Tervin does not mediate, through a command that spawns another process for instance, is
 limited by your OS. *Closed by* an actual sandbox, which is a different product. In the meantime,
 use the OS mechanisms you would use for any untrusted program.
+- **An agent outside a container can approve its own project note.** A note an agent proposes
+reaches other agents only once a person approves it in Diagnostics, but the approval is a row in
+`board.sqlite3`, and an agent launched in a Worktree runs as you and can write that file. Settings
+and Diagnostics say the promise holds against agents in a Container or gVisor, which cannot reach
+it unless an extra mount saved for the project includes Tervin's data directory. *Closed by* an approval bound to something such a process cannot write or read, which an
+unsigned application running as you does not have.
 - **Linux is not built, not tested and not claimed.** It left the v1.0 order by decision on
 2026-08-16, and on 2026-09-01 the CI jobs, the packaging and the platform module went with it. The
 code is written for Unix generally and some of it would very likely run, which is exactly the

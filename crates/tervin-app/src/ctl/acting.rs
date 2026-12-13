@@ -352,20 +352,23 @@ pub(super) fn acted(
         act.on_approval(pane),
     );
     match decision {
-        Decision::Allow { reason, .. } => match carry_out(deps, &pane.id, tool, &act) {
-            Ok(()) => {
-                audit_pair(deps, &ctx.actor, action, "allowed", &at(&reason, &pane.id));
-                json!({ "ok": true, "done": true, "detail": said })
+        // Recorded before it is done, and not done unrecorded (#587): this is Tervin acting.
+        Decision::Allow { reason, .. } => {
+            if audit_pair(deps, &ctx.actor, action, "allowed", &at(&reason, &pane.id)).is_none() {
+                return error(crate::recorder::NOT_RECORDED);
             }
-            // Allowed and not done: the rows say so, so the audit does not show nothing asked.
-            Err(e) => {
-                let why = format!(
-                    "Tervin Rules allowed it, but it could not be done: {e}. Nothing was sent."
-                );
-                audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
-                error(why)
+            match carry_out(deps, &pane.id, tool, &act) {
+                Ok(()) => json!({ "ok": true, "done": true, "detail": said }),
+                // Allowed and not done: the rows say so, so the audit does not show nothing asked.
+                Err(e) => {
+                    let why = format!(
+                        "Tervin Rules allowed it, but it could not be done: {e}. Nothing was sent."
+                    );
+                    audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
+                    error(why)
+                }
             }
-        },
+        }
         Decision::Deny { reason, .. } => {
             audit(deps, &ctx.actor, action, "denied", &at(&reason, &pane.id));
             error(reason)

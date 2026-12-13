@@ -10,7 +10,9 @@
 //!
 //! **No agent is shown a note before a person approved it.** [`approved`] is the only
 //! reader the renderer has, and nothing but the window's `memory_decide` and
-//! `memory_append` make a row it returns.
+//! `memory_append` make a row it returns. Nothing in Tervin, that is: an agent running as the
+//! person, as a Worktree launch does, can write `board.sqlite3` itself, and there is no key
+//! it could not also read (#588), so the surfaces say the promise holds in a container.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
