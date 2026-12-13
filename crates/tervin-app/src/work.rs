@@ -6478,8 +6478,15 @@ pub async fn task_launch(
                 // Before the agent exists, so there is no action it can ask about unheld.
                 host.hold_to(&config.thread_id, config.permission_level, task_id.clone())
                     .map_err(|e| CommandError::new("board_unreadable", e))?;
+                let chosen = (
+                    config.model.clone(),
+                    config.effort.clone(),
+                    config.permission_mode.clone(),
+                    config.project.clone(),
+                );
                 bridge
                     .block_on(runtime.launch(config))
+                    .map(|launched| (launched, chosen))
                     .map_err(launch_error)
             },
         )
@@ -6496,21 +6503,35 @@ pub async fn task_launch(
     let attempt = attempt?;
     let problem = attempt.problem.clone();
     let role = attempt.role.clone();
+    let (launched, (model, effort, permission_mode, project)) = attempt.launched;
     let placement = crate::commands::ThreadPlacement::Isolated {
         worktree: attempt.worktree,
         tier: attempt.tier,
     };
+    let mut thread = crate::commands::launched_thread(identity, thread_id, String::new(), title, role);
+    // A container's Thread is not resumed on the host, where its checkout may still be
+    // written by a container whose removal nothing has confirmed (055 review I1).
+    if attempt.tier == Isolation::Worktree {
+        thread.launch = Some(tervin_core::thread::LaunchRecord {
+            profile_id: profile.id.clone(),
+            model,
+            effort,
+            permission_mode,
+            project,
+            repo: placement.worktree().map(|w| w.repo.display().to_string()),
+            tier: attempt.tier,
+            task_id: Some(attempt.task.id.clone()),
+            port: attempt.task.port,
+        });
+    }
     let registration = crate::commands::register_launched_thread(
         &state,
         &app,
         profile,
-        identity,
-        thread_id,
-        title,
+        thread,
         placement,
-        attempt.launched,
+        launched,
         true,
-        role,
     )
     .await;
     if let Some(problem) = problem {

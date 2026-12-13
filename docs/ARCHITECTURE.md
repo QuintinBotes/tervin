@@ -672,7 +672,11 @@ again.
 
 - **A Thread the app started is not in it.** Only pseudo-terminals moved. An agent Tervin launched is a
   child of the window, is never written to a session snapshot, and cannot be reattached to;
-  `pty_attach` deliberately builds its pane with no thread id.
+  `pty_attach` deliberately builds its pane with no thread id. What survives is its row: the launch
+  record and the session id its runtime reported. `thread_resume`, on a press in its menu, starts
+  it again with the runtime's own resume, as the same Thread, in its own worktree, under the profile,
+  mode, Role and token limit it ran with; it sends nothing, and refuses with a sentence where any of
+  those cannot be established (`crates/tervin-app/tests/thread_resume.rs`).
 - **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never fed to a fresh
   `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The line under the replay states that.
