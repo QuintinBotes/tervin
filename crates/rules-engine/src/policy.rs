@@ -193,9 +193,17 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     let covers = |text: &str| {
         pattern.matches(text)
             && match pattern {
-                // White space as a shell has it: a no-break space is part of a name.
+                // White space as a shell has it: a no-break space is part of a name. A prefix
+                // written to end in a blank ends a word: `cat ` does not cover `catalog` (#520).
                 Pattern::Prefix { prefix } => {
-                    text.trim_ascii_start().starts_with(prefix.trim_ascii())
+                    let text = text.trim_ascii_start();
+                    let word = prefix.trim_ascii();
+                    text.starts_with(word)
+                        && (prefix.len() == prefix.trim_ascii_end().len()
+                            || text[word.len()..]
+                                .chars()
+                                .next()
+                                .is_none_or(|c| c.is_ascii_whitespace()))
                 }
                 _ => true,
             }
@@ -2091,6 +2099,9 @@ mod tests {
             ("rm a\\ b", "rm a\\  b"),
             ("rm 'a b'", "rm 'a b' && rm 'a  b'"),
             ("printf", "\u{a0}printf x"),
+            // #520: the blank a prefix ends with ends the word.
+            ("cat ", "catalog .env.example"),
+            ("cat\t", "catalog .env.example"),
         ] {
             assert!(!covers_everything_that_runs(&prefix(rule), line), "{line}");
             assert!(prefix(rule).matches(line), "a rule that denies {line}");

@@ -449,6 +449,12 @@ export interface Pane {
   heldCommand?: HeldCommand;
   offerHeld?: boolean;
   /**
+   * The folder an `ssh` in this pane was started in. `cwd` follows what the far side
+   * reports, and starting `ssh` again there would let a relative `-F` config in that folder
+   * decide which host it reaches (#531).
+   */
+  launchCwd?: string;
+  /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
    *
@@ -7430,10 +7436,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   answerWorkspaceDir: async (granted) => {
-    const digest = get().workspaceDir?.digest;
-    if (digest === undefined) return;
+    const listed = get().workspaceDir;
+    if (!listed) return;
     try {
-      await api.workspaceDirConsent(granted, digest);
+      // The project the listing was about, which the host answers for (#492).
+      await api.workspaceDirConsent(granted, listed.digest, listed.consent_key);
     } catch (e) {
       // The host refuses to enable a directory that changed while it was being read.
       // Re-reading is the whole answer: what is on screen becomes what is on disk, and

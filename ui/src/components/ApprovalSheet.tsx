@@ -26,6 +26,7 @@ import {
   wideningSentence,
 } from "../lib/api";
 import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
+import { unseenIn } from "../lib/steprunner";
 import { t } from "../lib/strings";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
 
@@ -324,6 +325,14 @@ export function ApprovalSheet() {
               rows={Math.min(6, command.split("\n").length + 1)}
             />
           </div>
+
+          {/* Characters that draw nothing make the line above read as another one (#530). */}
+          {unseenIn(command).length > 0 && (
+            <Notice testId="approval-unseen" role="alert">
+              This line holds characters that draw nothing, so it is not exactly what it looks
+              like: {unseenIn(command).join(", ")}.
+            </Notice>
+          )}
 
           {/*
             The four facts: who asked, what it reaches, whether it can be stopped, and what

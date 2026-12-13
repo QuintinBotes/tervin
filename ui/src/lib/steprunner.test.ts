@@ -62,9 +62,8 @@ const ports = (): StepPorts =>
     // `writeToPane` in the product, which is this call with the pane's session id
     // looked up in a mounted terminal's registry. The boundary is the same one, which
     // is what makes "nothing was written" assertable here.
-    submit: (_paneId, text, origin) => {
-      void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin);
-    },
+    submit: (_paneId, text, origin, match) =>
+        api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin, match),
     backendId: () => BACKEND_PANE,
   });
 
@@ -525,6 +524,20 @@ describe("running a sequence of steps in a pane", () => {
     expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("U+000D");
   });
 
+  it("a_write_that_never_answers_does_not_hold_up_a_cancel", async () => {
+    // A pane whose supervisor stopped reading: the run is still called off when asked.
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(new Promise(() => {}));
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true")] },
+      ports(),
+    );
+    await settle();
+    expect(api.ptyWrite).toHaveBeenCalled();
+
+    handle.cancel();
+    expect(await handle.outcome).toEqual({ kind: "cancelled", at: 0 });
+  });
+
   it("an_abandoned_run_resolves_every_approval_it_created", async () => {
     verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
 
@@ -631,7 +644,7 @@ describe("running a sequence of steps in a pane", () => {
     startStepRun({ name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true")] }, ports());
     await settle();
 
-    expect(api.ptyWrite).toHaveBeenCalledWith(BACKEND_PANE, expect.anything(), 0);
+    expect(api.ptyWrite).toHaveBeenCalledWith(BACKEND_PANE, expect.anything(), 0, null);
   });
 
   it("a_step_is_not_submitted_until_the_one_before_it_has_finished", async () => {

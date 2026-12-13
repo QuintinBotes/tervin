@@ -68,7 +68,7 @@ impl McpConfig {
         match Self::read(&path) {
             Ok(config) => (config, None),
             // No file yet is not a fault: the first run writes the example.
-            Err(_) if !path.exists() => (Self::default(), None),
+            Err(_) if path.symlink_metadata().is_err() => (Self::default(), None),
             Err(e) => (Self::default(), Some(e)),
         }
     }

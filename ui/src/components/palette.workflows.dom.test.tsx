@@ -134,6 +134,7 @@ function directory(): api.WorkspaceDirectory {
     command_count: 4,
     consent,
     digest: "fixture-digest",
+    consent_key: "workspace_dir.consent:/fixture",
   };
 }
 

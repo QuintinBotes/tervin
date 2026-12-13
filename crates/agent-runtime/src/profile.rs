@@ -426,8 +426,9 @@ impl ProfileConfig {
         let path = Self::path();
         match Self::read(&path) {
             Ok(config) => (config, None),
-            // No file yet is not a fault: the first run writes one.
-            Err(_) if !path.exists() => (Self::bootstrap(), None),
+            // No file yet is not a fault: the first run writes one. A link whose target is
+            // missing is a file that cannot be read, and is said (#532).
+            Err(_) if path.symlink_metadata().is_err() => (Self::bootstrap(), None),
             Err(e) => (Self::bootstrap(), Some(e)),
         }
     }

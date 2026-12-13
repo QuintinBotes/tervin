@@ -1601,9 +1601,16 @@ export interface PaneProgramStatusEvent {
   change: ProgramStatusChange;
 }
 
-/** `origin` is the dispatch these bytes are, from {@link EvaluationResult.origin}. */
-export const ptyWrite = (paneId: string, data: Uint8Array, origin: number | null = null) =>
-  invoke<void>("pty_write", { paneId, data: Array.from(data), origin });
+/**
+ * `origin` is the dispatch these bytes are, from {@link EvaluationResult.origin}, and
+ * `triggerMatch` the match that asked for them, from {@link TriggerFired.match}.
+ */
+export const ptyWrite = (
+  paneId: string,
+  data: Uint8Array,
+  origin: number | null = null,
+  triggerMatch: number | null = null,
+) => invoke<void>("pty_write", { paneId, data: Array.from(data), origin, triggerMatch });
 
 export const ptyResize = (paneId: string, cols: number, rows: number) =>
   invoke<void>("pty_resize", { paneId, cols, rows });
@@ -2972,6 +2979,8 @@ export interface ThreadStartRequest {
    * for per Thread because it costs that guarantee.
    */
   share_worktree?: boolean;
+  /** {@link TriggerFired.match}, for a Thread a trigger's match asked for. */
+  trigger_match?: number | null;
 }
 
 /** The git worktree Tervin cut for one Thread. */
@@ -3696,6 +3705,8 @@ export interface WorkspaceDirectory {
   trigger_problems: TriggerProblem[];
   /** The fingerprint this listing was read at, handed back with an answer. */
   digest: string;
+  /** Where the answer about this project is stored, handed back with an answer (#492). */
+  consent_key: string;
 }
 
 /**
@@ -3713,10 +3724,12 @@ export const workspaceDir = () => invoke<WorkspaceDirectory>("workspace_dir");
  *
  * `digest` is the fingerprint of the listing the user was looking at. Granting is
  * refused with code `workspace_changed` if the directory has changed since it was read,
- * so an answer cannot land on files that arrived after it was given.
+ * so an answer cannot land on files that arrived after it was given. `project` is the
+ * listing's `consent_key`: a withdrawal goes there, and a grant is refused with code
+ * `project_changed` if another project is open by then.
  */
-export const workspaceDirConsent = (granted: boolean, digest: string) =>
-  invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest });
+export const workspaceDirConsent = (granted: boolean, digest: string, project: string) =>
+  invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest, project });
 
 /** A committed layout's text, the root it was read under and the digest consent covered. */
 export interface CommittedLayout {
@@ -3928,6 +3941,18 @@ export interface TriggerFired {
    * themselves are in the `.tervin/` panel, beside the pattern that fires them.
    */
   withheld: TriggerWithheld | null;
+  /**
+   * The number the host kept this match under, handed back with the write or the launch
+   * that carries it out so the host can refuse one that may not run any more (#470).
+   * Null when there is nothing to run.
+   */
+  match: number | null;
+  /**
+   * Where the answer about the project this trigger came from is stored, for a trigger
+   * out of a `.tervin/`; null for one from Settings. Beside `triggerId` because a project
+   * trigger's id is its place in a file, which every project's first trigger shares.
+   */
+  project: string | null;
 }
 
 /** Why a committed trigger's `run` and `start_thread` did not travel with a match. */

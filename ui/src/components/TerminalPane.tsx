@@ -1689,16 +1689,21 @@ export function paneWriteRefusal(
  *
  * Answers whether the bytes were handed to a session.
  */
-export function submitToPane(
+export function submitToPane(paneId: string, text: string): boolean {
+  return submitStep(paneId, text) !== undefined;
+}
+
+/** {@link submitToPane}, for a step: settles with the host's answer to the write. */
+function submitStep(
   paneId: string,
   text: string,
   origin: number | null = null,
-): boolean {
+  triggerMatch: number | null = null,
+): Promise<void> | undefined {
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
-  if (!target) return false;
-  void api.ptyWrite(target, new TextEncoder().encode(text), origin);
-  return true;
+  if (!target) return undefined;
+  return api.ptyWrite(target, new TextEncoder().encode(text), origin, triggerMatch);
 }
 
 /**
@@ -1824,12 +1829,12 @@ export function paneFramesPaste(paneId: string): boolean {
  * would be gating commands against a shell that never sees them. Assembled here, where
  * all three come from one map.
  *
- * `submit` is `submitToPane`, and `lib/steprunner.ts` appends the carriage return — see
+ * `submit` is `submitStep`, and `lib/steprunner.ts` appends the carriage return — see
  * that file's header, and `submitToPane` above.
  */
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,
-  submit: submitToPane,
+  submit: submitStep,
   backendId: backendPaneId,
 };
 
@@ -4271,6 +4276,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const runs = pane?.program ?? program;
       const held = again && !runs && pane?.remote ? hostCommand(pane) : null;
       const launched = runs ?? held?.program ?? null;
+      // An `ssh` starts again where it first started, not where the far side reports (#531).
+      const ssh = launched !== null && hostCommand({ program: launched }) !== null;
+      const startIn = (ssh ? pane?.launchCwd : undefined) ?? pane?.cwd ?? cwd ?? null;
+      if (ssh && startIn !== null && pane && pane.launchCwd !== startIn) {
+        useWorkspace.setState((s) => {
+          const now = s.panes[paneId];
+          return now ? { panes: { ...s.panes, [paneId]: { ...now, launchCwd: startIn } } } : {};
+        });
+      }
 
       if (again) {
         setPaneConnecting(paneId, true);
@@ -4298,7 +4312,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       void api
       .ptySpawn(
         {
-          cwd: pane?.cwd ?? cwd ?? null,
+          cwd: startIn,
           cols: term.cols,
           rows: term.rows,
           // Absent for a plain shell; set for SSH, tmux and agent panes.

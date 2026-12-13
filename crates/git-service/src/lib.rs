@@ -14,7 +14,9 @@
 //! person stages is a `git` Tervin starts without anyone asking for whatever program a
 //! repository's configuration names, which an agent working in it can write. Those run
 //! [`contained`]: no fsmonitor, no hook, no signature check, no textconv, and no filter
-//! whose program the repository's own configuration names. The person's own global and
+//! whose program the repository's own configuration names. Nor do they look inside a
+//! submodule, whose configuration the same agent can write: it is reported once it is at
+//! another commit, and an edit inside it is not. The person's own global and
 //! system filters still run, so git-lfs keeps working. Nor does such a `git` fetch an
 //! object a partial clone lacks from its remote. A squash or a launch the person approved
 //! runs with everything in force (`run_write`).
@@ -428,7 +430,16 @@ fn contained(
             )
             .env(format!("GIT_CONFIG_VALUE_{i}"), value);
     }
-    command.args(args);
+    match args.split_first() {
+        // Each would run `git status` inside a checked-out submodule, as that submodule's own
+        // configuration has it: git hands none of the variables above to that child.
+        Some((verb @ (&"status" | &"diff"), rest)) => {
+            command.args([verb, "--ignore-submodules=dirty"]).args(rest);
+        }
+        _ => {
+            command.args(args);
+        }
+    }
     Ok(Contained { command, emptied })
 }
 
@@ -1338,9 +1349,27 @@ impl GitService {
     }
 
     pub fn stage(&self, root: &Path, paths: &[String]) -> Result<()> {
-        let mut args = vec!["add", "--"];
-        args.extend(paths.iter().map(|s| s.as_str()));
-        self.run(root, &args)?;
+        // `add` runs a submodule's own programs to see whether it changed (see [`contained`]);
+        // `update-index` only reads which commit it is at.
+        let top = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let (links, files): (Vec<&str>, Vec<&str>) = paths
+            .iter()
+            // `status` names an embedded repository `sub/`, which `update-index` ignores.
+            .map(|path| path.trim_end_matches('/'))
+            // The repository's own top, `.` included, is not a submodule of itself.
+            .partition(|path| {
+                let at = root.join(path);
+                at.join(".git").exists()
+                    && at.canonicalize().map_or(true, |at| at != top)
+            });
+        for (verb, paths) in [
+            (&["add", "--"][..], files),
+            (&["update-index", "--add", "--"], links),
+        ] {
+            if !paths.is_empty() {
+                self.run(root, &[verb, &paths].concat())?;
+            }
+        }
         Ok(())
     }
 
@@ -3400,6 +3429,96 @@ mod tests {
             String::from_utf8_lossy(&child.stderr)
         );
         assert!(ran(marks.path(), "clean"), "the global filter did not run");
+    }
+
+    #[test]
+    fn staging_the_top_of_the_repository_stages_what_changed_in_it() {
+        // The top has a `.git` too, and is not a submodule of itself (#549's review).
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        std::fs::write(repo.path().join("a.txt"), "two\n").unwrap();
+        svc().stage(repo.path(), &[".".to_string()]).unwrap();
+        assert_eq!(
+            svc().status(repo.path()).unwrap().files[0].stage,
+            StageState::Staged
+        );
+    }
+
+    /// `.gitmodules` is not needed: a directory with its own repository in it, recorded in
+    /// the index as a commit, is what git looks into.
+    #[cfg(unix)]
+    #[test]
+    fn nothing_tervin_reads_or_stages_runs_a_program_a_submodule_configures() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let sub = repo.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let in_sub = |args: &[&str]| {
+            let mut all = vec!["-C", "sub"];
+            all.extend(args);
+            repo.git(&all);
+        };
+        in_sub(&["init", "-q"]);
+        std::fs::write(sub.join("b.txt"), "one\n").unwrap();
+        std::fs::write(sub.join(".gitattributes"), "b.txt filter=mark\n").unwrap();
+        in_sub(&["add", "."]);
+        let commit = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "sub",
+        ];
+        in_sub(&commit);
+        in_sub(&commit);
+        repo.git(&["add", "sub"]);
+        repo.git(&commit);
+
+        let marks = scratch();
+        let clean = marking_program(marks.path(), "clean", "exec cat");
+        let monitor = marking_program(marks.path(), "monitor", "exit 1");
+        in_sub(&["config", "filter.mark.clean", &clean]);
+        in_sub(&["config", "core.fsmonitor", &monitor]);
+        std::fs::write(sub.join("b.txt"), "two\n").unwrap();
+
+        let no_program_ran = |after: &str| {
+            for mark in ["clean", "monitor"] {
+                assert!(
+                    !ran(marks.path(), mark),
+                    "{after} ran the submodule's {mark}"
+                );
+            }
+        };
+        svc().status(repo.path()).unwrap();
+        no_program_ran("status");
+        for mode in [DiffMode::Unstaged, DiffMode::Staged, DiffMode::WorkingTree] {
+            svc().diff(repo.path(), mode).unwrap();
+            svc().diff_file(repo.path(), mode, "sub").unwrap();
+        }
+        svc().changed_paths(repo.path(), None).unwrap();
+        no_program_ran("diff");
+        let all = ["sub/".to_string(), "a.txt".to_string()];
+        svc().stage(repo.path(), &all).unwrap();
+        no_program_ran("stage");
+        svc().unstage(repo.path(), &all).unwrap();
+        no_program_ran("unstage");
+
+        // A submodule at another commit is still a change, and can still be staged.
+        in_sub(&["update-ref", "HEAD", "HEAD~1"]);
+        let stage = || svc().status(repo.path()).unwrap().files[0].stage;
+        assert_eq!(stage(), StageState::Unstaged);
+        svc().stage(repo.path(), &["sub/".to_string()]).unwrap();
+        assert_eq!(stage(), StageState::Staged);
+        no_program_ran("staging the submodule's new commit");
     }
 
     #[cfg(unix)]
