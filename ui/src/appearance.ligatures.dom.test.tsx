@@ -61,27 +61,29 @@ describe("the ligature setting", () => {
     expect(monoLigatures()).toBe("none");
   });
 
-  it("leaves the terminal font preview unligated even when it is on", () => {
+  it("previews the terminal font with the grid's switch, not the interface's", () => {
     useWorkspace.setState({
       appearance: { ...useWorkspace.getState().appearance, ligatures: true },
     });
     const view = render(<SettingsSurface />);
 
-    // The preview carries `className="mono"`, so `base.css` would otherwise give it
-    // ligatures from the variable above. It is pinned off inline instead: xterm
-    // draws the grid one cell at a time and shapes nothing, so a preview showing
-    // `=>` as a single glyph would be a promise the terminal cannot keep.
+    // The interface switch alone leaves the grid unligated (#564), so its preview too.
     expect(view.getByTestId("terminal-font-preview").style.fontVariantLigatures).toBe(
       "none",
     );
+    act(() => useWorkspace.getState().setAppearance({ gridLigatures: true }));
+    expect(view.getByTestId("terminal-font-preview").style.fontVariantLigatures).toBe(
+      "common-ligatures",
+    );
+    expect(view.getByTestId("grid-ligatures").textContent).toContain("On in the terminal grid");
   });
 
-  it("says which text it reaches, rather than naming the terminal", () => {
+  it("says which text it reaches, and where the grid's stops", () => {
     const view = render(<SettingsSurface />);
     const text = view.getByTestId("settings-surface").textContent ?? "";
 
     expect(text).toContain("Ligatures in the interface");
-    expect(text).toContain("does not reach the terminal grid");
+    expect(text).toContain("a ligature your font has for anything else is not drawn");
     // The old label. It named no surface at all, which is what let it read as a
     // terminal setting while sitting between "Blinking cursor" and "Copy on select".
     expect(text).not.toContain("Font ligatures");

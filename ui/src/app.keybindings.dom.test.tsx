@@ -207,7 +207,7 @@ function composerInput(container: HTMLElement): Element {
  * another's answer, and the suite would be measuring its own order.
  *
  * A fresh workspace also has the one pane `mountApp` opens, which matters for the
- * actions that decline when there is nothing to act on — ⇧⌘T with no pane reaches the
+ * actions that decline when there is nothing to act on — ⌥⇧⌘T with no pane reaches the
  * program rather than duplicating nothing, and would read here as unimplemented.
  */
 async function pressWhereItApplies(binding: KeyBinding): Promise<boolean> {
