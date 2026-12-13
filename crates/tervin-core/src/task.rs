@@ -167,7 +167,10 @@ mod tests {
         task.progress = Some(TaskProgress::new(42, "chunks"));
         let json = serde_json::to_value(&task).expect("task should serialise");
         assert_eq!(json["kind"], serde_json::json!("knowledge_index"));
-        assert_eq!(json["progress"], serde_json::json!({"done": 42, "unit": "chunks"}));
+        assert_eq!(
+            json["progress"],
+            serde_json::json!({"done": 42, "unit": "chunks"})
+        );
     }
 
     #[test]

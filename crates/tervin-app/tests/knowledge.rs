@@ -180,3 +180,162 @@ fn the_notes_file_leaves_the_checkout_clean() {
     assert!(f.file().exists());
     assert_eq!(git(&f.root, &["status", "--porcelain"]).unwrap(), "");
 }
+
+// ------------------------------------------------------------------ text search
+
+mod text {
+    use std::path::{Path, PathBuf};
+
+    use tervin_app::knowledge::{index_text, save_switch, search, status, Indexing, SWITCHED_OFF};
+    use tervin_app::tasks::Tasks;
+    use tervin_core::task::{TaskKind, TaskState};
+
+    struct Text {
+        dir: tempfile::TempDir,
+        root: PathBuf,
+        settings: block_engine::Store,
+        tasks: Tasks,
+        indexing: Indexing,
+    }
+
+    impl Text {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap().join("proj");
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join("notes.md"), "The walrus sleeps at noon.\n").unwrap();
+            std::fs::write(root.join("blob.bin"), b"walrus\0walrus").unwrap();
+            std::fs::write(root.join("big.txt"), "walrus ".repeat(100_000)).unwrap();
+            Self {
+                root,
+                settings: block_engine::Store::open_in_memory().unwrap(),
+                tasks: Tasks::new(),
+                indexing: Indexing::default(),
+                dir,
+            }
+        }
+
+        fn db(&self) -> PathBuf {
+            self.dir.path().join("knowledge.sqlite3")
+        }
+
+        fn key(&self) -> String {
+            self.root.display().to_string()
+        }
+
+        fn switch(&self, on: bool) {
+            save_switch(&self.settings, &self.indexing, &self.db(), &self.key(), on).unwrap();
+        }
+
+        fn index(
+            &self,
+        ) -> Result<Option<file_index::store::Indexed>, tervin_app::commands::CommandError>
+        {
+            index_text(
+                &self.settings,
+                &self.tasks,
+                &self.indexing,
+                &self.db(),
+                &self.root,
+            )
+        }
+
+        fn found(&self, query: &str) -> Vec<String> {
+            search(&self.settings, &self.db(), &self.root, query)
+                .unwrap()
+                .into_iter()
+                .map(|p| p.path)
+                .collect()
+        }
+    }
+
+    fn no_file(path: &Path) -> bool {
+        !path.exists()
+    }
+
+    #[test]
+    fn with_indexing_off_no_file_content_is_read() {
+        let t = Text::new();
+        let refused = t.index().unwrap_err();
+        assert_eq!(refused.message, SWITCHED_OFF);
+        assert!(
+            no_file(&t.db()),
+            "a database was made for a project switched off"
+        );
+        assert!(
+            t.tasks.list().is_empty(),
+            "a run started for a project switched off"
+        );
+        let searched = search(&t.settings, &t.db(), &t.root, "walrus").unwrap_err();
+        assert_eq!(searched.message, SWITCHED_OFF);
+        assert!(!status(&t.settings, &t.db(), &t.root).on);
+    }
+
+    #[test]
+    fn a_reindex_reports_chunks_as_a_count_on_task_changed_and_counts_what_it_skipped() {
+        let t = Text::new();
+        t.switch(true);
+        let indexed = t.index().unwrap().expect("a run that finished");
+        assert_eq!((indexed.files, indexed.chunks, indexed.skipped), (1, 1, 2));
+        let task = &t.tasks.list()[0];
+        assert_eq!(task.kind, TaskKind::KnowledgeIndex);
+        assert_eq!(task.state, TaskState::Succeeded);
+        let progress = task.progress.as_ref().expect("a count");
+        assert_eq!((progress.done, progress.unit.as_str()), (1, "chunks"));
+        assert_eq!(t.found("walrus noon"), ["notes.md"]);
+        let shown = status(&t.settings, &t.db(), &t.root);
+        assert!(shown.on);
+        assert_eq!(shown.indexed, Some(indexed));
+    }
+
+    #[test]
+    fn switching_off_forgets_the_projects_text_and_another_project_stays_off() {
+        let t = Text::new();
+        t.switch(true);
+        t.index().unwrap();
+        let other = t.dir.path().canonicalize().unwrap().join("other");
+        std::fs::create_dir(&other).unwrap();
+        let refused = index_text(&t.settings, &t.tasks, &t.indexing, &t.db(), &other).unwrap_err();
+        assert_eq!(refused.message, SWITCHED_OFF);
+
+        t.switch(false);
+        t.switch(true);
+        assert!(t.found("walrus").is_empty(), "switching off kept the text");
+        assert_eq!(status(&t.settings, &t.db(), &t.root).indexed, None);
+    }
+
+    #[test]
+    fn a_reindex_asked_while_one_runs_is_the_one_that_finishes() {
+        let t = Text::new();
+        t.switch(true);
+        for n in 0..400 {
+            std::fs::write(t.root.join(format!("f{n}.txt")), format!("badger {n}\n")).unwrap();
+        }
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| t.index());
+            let second = scope.spawn(|| t.index());
+            let results = [
+                first.join().unwrap().unwrap(),
+                second.join().unwrap().unwrap(),
+            ];
+            // Whichever was asked last finishes; one asked earlier may finish first or
+            // stand down, and never overwrites a later one.
+            assert!(results.iter().any(Option::is_some));
+        });
+        // A run that stood down says so, and is never a failure.
+        let states: Vec<TaskState> = t.tasks.list().iter().map(|task| task.state).collect();
+        assert!(states.contains(&TaskState::Succeeded), "{states:?}");
+        assert!(!states.contains(&TaskState::Failed), "{states:?}");
+        assert_eq!(t.found("badger").len(), 20);
+    }
+
+    #[test]
+    fn a_project_root_that_is_gone_says_not_indexed() {
+        let t = Text::new();
+        t.switch(true);
+        std::fs::remove_dir_all(&t.root).unwrap();
+        let said = t.index().unwrap_err();
+        assert_eq!(said.code, "not_indexed");
+        assert!(said.message.contains("not indexed"), "{}", said.message);
+    }
+}

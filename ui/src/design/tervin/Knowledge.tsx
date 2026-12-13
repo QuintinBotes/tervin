@@ -9,10 +9,12 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import type { MemoryNote } from "@/lib/api";
 import { t } from "@/lib/strings";
 import { dayLabel, formatClock } from "@/lib/time";
 import type { useKnowledge } from "@/surfaces/diagnostics/useKnowledge";
+import type { useTextSearch } from "@/surfaces/diagnostics/useTextSearch";
 
 type Knowledge = ReturnType<typeof useKnowledge>;
 
@@ -138,6 +140,76 @@ export function KnowledgeCard({ knowledge }: { knowledge: Knowledge }) {
           <Button type="submit" variant="outline" size="sm">{t("diagnostics.knowledge.add")}</Button>
         </form>
       )}
+    </section>
+  );
+}
+
+type TextSearch = ReturnType<typeof useTextSearch>;
+
+/** The open project's text search: its switch, what the last run read, and a query. */
+export function TextSearchCard({ search }: { search: TextSearch }) {
+  const [query, setQuery] = useState("");
+  const { status, found } = search;
+  const indexed = status?.indexed ?? null;
+  return (
+    <section data-testid="diagnostics-search" aria-label={t("diagnostics.search")}
+      className="flex min-w-0 flex-none flex-col gap-3 rounded-xl border bg-card px-4 py-3 text-sm">
+      <div className="flex flex-col gap-1">
+        <h2 className="m-0 text-sm font-semibold">{t("diagnostics.search")}</h2>
+        <p className={SENTENCE}>{t("diagnostics.search.line")}</p>
+      </div>
+      {status === null ? (
+        <p className={SENTENCE}>{search.problem === null ? t("diagnostics.search.reading") : t("diagnostics.search.unread", { detail: search.problem })}</p>
+      ) : (
+        <>
+          <label className="flex items-center gap-2 text-xs">
+            <Switch checked={status.on} onCheckedChange={(on) => void search.switchTo(on)}
+              aria-label={t("diagnostics.search.switch", { project: status.project })} />
+            <span className="[overflow-wrap:anywhere]">{t("diagnostics.search.switch", { project: status.project })}</span>
+            <span data-testid="search-switch-word" className="font-medium">
+              {status.on ? t("diagnostics.search.on") : t("diagnostics.search.off")}
+            </span>
+          </label>
+          {status.on && (
+            <>
+              <p className={SENTENCE} data-testid="search-indexed">
+                {search.running ? t("diagnostics.search.running")
+                  : indexed === null ? t("diagnostics.search.never")
+                    : t("diagnostics.search.indexed", {
+                      files: indexed.files, chunks: indexed.chunks, skipped: indexed.skipped,
+                      when: `${dayLabel(indexed.at)} ${formatClock(indexed.at)}`,
+                    })}
+              </p>
+              {indexed?.truncated && <p className={SENTENCE} data-testid="search-truncated">{t("diagnostics.search.truncated")}</p>}
+              {status.problem && <p className={SENTENCE}>{t("diagnostics.search.unread", { detail: status.problem })}</p>}
+              <div>
+                <Button variant="outline" size="sm" disabled={search.running} onClick={() => void search.reindex()}>
+                  {t("diagnostics.search.reindex")}
+                </Button>
+              </div>
+              <form className="flex flex-wrap items-center gap-2"
+                onSubmit={(event) => { event.preventDefault(); void search.search(query); }}>
+                <Input aria-label={t("diagnostics.search.query")} placeholder={t("diagnostics.search.query")}
+                  value={query} onChange={(event) => setQuery(event.target.value)} className="max-w-[420px] flex-1" />
+                <Button type="submit" variant="outline" size="sm">{t("diagnostics.search.find")}</Button>
+              </form>
+              {found !== null && (found.length === 0 ? <p className={SENTENCE}>{t("diagnostics.search.none")}</p> : (
+                <ul className="m-0 list-none p-0" data-testid="search-results">
+                  {found.map((passage) => (
+                    <li key={`${passage.path}:${passage.start_line}`} className="flex min-w-0 flex-col gap-1 border-t py-2 first:border-t-0">
+                      <p className="m-0 font-mono text-xs [overflow-wrap:anywhere]">
+                        {t("diagnostics.search.lines", { path: passage.path, start: passage.start_line, end: passage.end_line })}
+                      </p>
+                      <pre className="m-0 max-h-32 overflow-auto whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">{passage.text}</pre>
+                    </li>
+                  ))}
+                </ul>
+              ))}
+            </>
+          )}
+        </>
+      )}
+      {search.said && <p role="status" className="m-0 text-xs" data-testid="search-said">{search.said}</p>}
     </section>
   );
 }

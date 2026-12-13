@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace } from "../../lib/store";
+
+type Read = { value: api.KnowledgeStatus } | { problem: string } | null;
+
+/**
+ * The open project's text search (spec 014): whether it is switched on, what the last run
+ * read, and a query over it.
+ *
+ * Read again when the project moves and whenever a `knowledge_index` task changes, which is
+ * how a run the startup walk began, or a press, reaches this section.
+ */
+export function useTextSearch() {
+  const project = useWorkspace((s) => s.environment?.project_root ?? null);
+  const run = useWorkspace((s) => {
+    const task = s.tasks.find((each) => each.kind === "knowledge_index");
+    return task ? `${task.id}:${task.state}` : null;
+  });
+  const [read, setRead] = useState<Read>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const [found, setFound] = useState<api.KnowledgePassage[] | null>(null);
+  const turn = useRef(0);
+
+  const reread = useCallback(() => {
+    const mine = ++turn.current;
+    const keep = (value: Read) => { if (mine === turn.current) setRead(value); };
+    api.knowledgeStatus().then((value) => keep({ value }), (error: unknown) => keep({ problem: describeError(error) }));
+  }, []);
+
+  useEffect(() => {
+    setSaid(null);
+    setFound(null);
+  }, [project]);
+
+  useEffect(() => {
+    reread();
+    return () => { turn.current += 1; };
+  }, [project, run, reread]);
+
+  const held = read !== null && "value" in read ? read.value : null;
+
+  async function press(change: Promise<unknown>) {
+    try {
+      await change;
+      setSaid(null);
+    } catch (error) {
+      setSaid(describeError(error));
+    } finally {
+      reread();
+    }
+  }
+
+  return {
+    status: held,
+    problem: read !== null && "problem" in read ? read.problem : held?.problem ?? null,
+    said,
+    found,
+    running: useWorkspace((s) => s.tasks.some((each) => each.kind === "knowledge_index" && each.state === "running")),
+    switchTo: (on: boolean) => {
+      if (!on) setFound(null);
+      return press(api.knowledgeSettingsSave(held?.project ?? "", on));
+    },
+    reindex: () => press(api.knowledgeReindex()),
+    search: async (query: string) => {
+      if (query.trim() === "") return setFound(null);
+      try {
+        setFound(await api.knowledgeSearch(query));
+        setSaid(null);
+      } catch (error) {
+        setSaid(describeError(error));
+      }
+    },
+  };
+}

@@ -19,13 +19,22 @@ const note = (over: Partial<api.MemoryNote>): api.MemoryNote => ({
 let notes: api.MemoryNote[];
 let change: () => Promise<api.NoteChange>;
 let calls: [string, Record<string, unknown>][];
+let searchStatus: api.KnowledgeStatus;
+let passages: api.KnowledgePassage[];
 beforeEach(() => {
   notes = [];
   calls = [];
+  searchStatus = { project: "/proj", on: false, indexed: null, problem: null };
+  passages = [];
   change = () => Promise.resolve({ note: note({}), written: ".tervin/memory/proj.md", problem: null });
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: (command: string, args: Record<string, unknown>) => {
       if (command === "memory_list") return Promise.resolve({ project: "/proj", path: ".tervin/memory/proj.md", notes });
+      if (command === "knowledge_status") return Promise.resolve(searchStatus);
+      if (command.startsWith("knowledge_")) {
+        calls.push([command, args]);
+        return Promise.resolve(command === "knowledge_search" ? passages : null);
+      }
       if (command.startsWith("memory_")) {
         calls.push([command, args]);
         return change();
@@ -109,5 +118,53 @@ describe("Project notes", () => {
     const count = within(await screen.findByTestId("notes-proposed")).getByTestId("note-count");
     expect(count.textContent).toBe("2");
     expect(count.className).not.toMatch(/destructive|primary|warning|animate/);
+  });
+});
+
+const indexed: api.KnowledgeIndexed = { files: 12, chunks: 40, skipped: 2, truncated: false, at: "2026-12-10T09:00:00Z" };
+
+async function openSearch(): Promise<HTMLElement> {
+  render(<DebugSurface />);
+  await screen.findByTestId("search-switch-word");
+  return screen.getByTestId("diagnostics-search");
+}
+
+describe("Project search", () => {
+  it("the_per_project_switch_says_which_project_and_on_or_off_in_a_word", async () => {
+    const card = await openSearch();
+    expect(within(card).getByTestId("search-switch-word").textContent).toBe("Off");
+    expect(within(card).getByRole("switch", { name: "Search /proj" })).toBeTruthy();
+    // Off, nothing is offered that would read a file.
+    expect(within(card).queryByRole("button", { name: "Reindex" })).toBeNull();
+    expect(within(card).queryByLabelText("Words to find in this project")).toBeNull();
+
+    searchStatus = { ...searchStatus, on: true };
+    await act(async () => { fireEvent.click(within(card).getByRole("switch")); });
+    expect(calls).toEqual([["knowledge_settings_save", { project: "/proj", on: true }]]);
+    await waitFor(() => expect(within(card).getByTestId("search-switch-word").textContent).toBe("On"));
+  });
+
+  it("indexing_is_a_count_and_a_unit_and_never_a_bar_and_a_truncated_walk_says_so", async () => {
+    searchStatus = { ...searchStatus, on: true, indexed: { ...indexed, truncated: true } };
+    const card = await openSearch();
+    const line = await within(card).findByTestId("search-indexed");
+    expect(line.textContent).toContain("12 files, 40 passages, 2 skipped as binary or too large.");
+    expect(within(card).getByTestId("search-truncated").textContent).toContain("part of the project is not in the index");
+    expect(card.querySelector("[role=progressbar], progress")).toBeNull();
+  });
+
+  it("reindex_starts_one_task_and_a_search_names_its_path_and_lines", async () => {
+    searchStatus = { ...searchStatus, on: true, indexed };
+    passages = [{ path: "docs/fox.md", start_line: 3, end_line: 9, text: "The quick brown fox." }];
+    const card = await openSearch();
+    await press(card, "Reindex");
+    expect(calls).toEqual([["knowledge_reindex", {}]]);
+
+    fireEvent.change(within(card).getByLabelText("Words to find in this project"), { target: { value: "brown fox" } });
+    await press(card, "Search");
+    expect(calls[1]).toEqual(["knowledge_search", { query: "brown fox" }]);
+    const results = await within(card).findByTestId("search-results");
+    expect(results.textContent).toContain("docs/fox.md:3–9");
+    expect(results.textContent).toContain("The quick brown fox.");
   });
 });

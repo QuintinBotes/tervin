@@ -1,19 +1,26 @@
-//! What a project knows about itself: the notes about it (spec 014).
+//! What a project knows about itself: its text, searched in words, and the notes about it
+//! (spec 014).
 //!
 //! An agent proposes a note over `tervin mcp`; the rows and the rule that only a person
 //! decides are `tervin_work`'s. This is the host's half: the commands a person presses,
 //! and the file an approved note is rendered to.
+//!
+//! **No file is read for a project nobody switched on.** [`index_text`] asks the switch
+//! before the walk, before each file, and under the write lock before the run commits.
 //!
 //! **No agent is shown a note before a person approved it.** [`approved`] is the only
 //! reader the renderer has, and nothing but the window's `memory_decide` and
 //! `memory_append` make a row it returns.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
+use file_index::store::{Indexed, Knowledge, Passage};
 use serde::Serialize;
 use tauri::State;
+use tervin_core::task::{TaskKind, TaskProgress, TaskState};
 use tervin_work::{MemoryNote, NoteAuthor, NoteDecision, NoteState, Store as Board};
 
 use crate::commands::{blocking, CommandError, Result};
@@ -238,7 +245,7 @@ fn change(
     })
 }
 
-/// Record a file a person's press wrote: the fifth moment in `ledger.rs`'s header.
+/// Record a file a person's press wrote: the sixth moment in `ledger.rs`'s header.
 fn record_write(ledger: &block_engine::Store, root: &Path, intent: &str) {
     let at = tervin_core::now();
     let run = Run {
@@ -375,6 +382,249 @@ pub async fn memory_decide(
         NoteDecision::Refuse { reason }
     };
     blocking(move || decide_note(&board, &store, &root, &id, &decision)).await
+}
+
+// ------------------------------------------------------------------ text search
+
+/// One project's switch, `"on"` or absent. Per project, because saying yes to one
+/// project's text is not saying yes to the next one opened.
+fn index_key(project: &str) -> String {
+    format!("knowledge.index.{project}")
+}
+
+/// What is said where a project's text was never switched on.
+pub const SWITCHED_OFF: &str = "Search of this project's text is off. Switch it on in \
+    Diagnostics, Project search, and Tervin reads the project's files into an index on this machine.";
+
+/// Most passages one search answers with.
+pub const MOST_PASSAGES: usize = 20;
+
+pub fn indexing_on(settings: &block_engine::Store, project: &str) -> bool {
+    settings
+        .kv_get(&index_key(project))
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some("on")
+}
+
+/// Which of the runs asked for is the one that should finish: the newest.
+#[derive(Default)]
+pub struct Indexing {
+    latest: AtomicU64,
+    /// Held by whatever writes the file. Two openers of a fresh file both ask SQLite for
+    /// WAL, and the loser is told the database is locked without being made to wait.
+    writing: parking_lot::Mutex<()>,
+}
+
+/// Read `root`'s files into `db`, as a task a person can watch.
+///
+/// `Ok(None)` where a newer run, or the switch going off, replaced this one and nothing it
+/// read was kept.
+pub fn index_text(
+    settings: &block_engine::Store,
+    tasks: &crate::tasks::Tasks,
+    indexing: &Indexing,
+    db: &Path,
+    root: &Path,
+) -> Result<Option<Indexed>> {
+    let project = project_key(root);
+    let mine = indexing.latest.fetch_add(1, Ordering::SeqCst) + 1;
+    if !indexing_on(settings, &project) {
+        return Err(CommandError::new("knowledge_off", SWITCHED_OFF));
+    }
+    let id = tasks.start(
+        TaskKind::KnowledgeIndex,
+        format!("Read {} into search", root.display()),
+    );
+    if !root.is_dir() {
+        let said = format!(
+            "{} is not a directory, so it is not indexed.",
+            root.display()
+        );
+        tasks.failed(&id, &said);
+        return Err(CommandError::new("not_indexed", said));
+    }
+    let current =
+        || indexing.latest.load(Ordering::SeqCst) == mine && indexing_on(settings, &project);
+    let walked = file_index::FileIndex::new().rebuild(root);
+    let run = {
+        let _writing = indexing.writing.lock();
+        Knowledge::open(db).and_then(|mut k| k.index(&project, &walked, current))
+    };
+    match run {
+        Ok(indexed) => {
+            tasks.succeeded(
+                &id,
+                Some(TaskProgress::new(indexed.chunks as u64, "chunks")),
+                indexed.truncated.then(|| {
+                    "The walk stopped at its size or depth cap, so part of the project is not \
+                     in the index."
+                        .to_string()
+                }),
+            );
+            Ok(Some(indexed))
+        }
+        Err(file_index::store::KnowledgeError::Replaced) => {
+            tasks.finish(
+                &id,
+                TaskState::Cancelled,
+                None,
+                Some("A newer run replaced this one.".into()),
+            );
+            Ok(None)
+        }
+        Err(e) => {
+            tasks.failed(&id, &e);
+            Err(CommandError::new("knowledge_failed", e.to_string()))
+        }
+    }
+}
+
+/// Switch one project's text search on or off. Off forgets what was read.
+pub fn save_switch(
+    settings: &block_engine::Store,
+    indexing: &Indexing,
+    db: &Path,
+    project: &str,
+    on: bool,
+) -> Result<()> {
+    if on {
+        settings.kv_set(&index_key(project), "on")?;
+        return Ok(());
+    }
+    settings.kv_delete(&index_key(project))?;
+    // A run under way is told to stop, and its write lock is waited for before forgetting.
+    indexing.latest.fetch_add(1, Ordering::SeqCst);
+    if db.exists() {
+        let _writing = indexing.writing.lock();
+        Knowledge::open(db)
+            .and_then(|mut k| k.forget(project))
+            .map_err(|e| CommandError::new("knowledge_failed", e.to_string()))?;
+    }
+    Ok(())
+}
+
+/// The passages of `root` that answer `query`, best first. Reads no file.
+pub fn search(
+    settings: &block_engine::Store,
+    db: &Path,
+    root: &Path,
+    query: &str,
+) -> Result<Vec<Passage>> {
+    let project = project_key(root);
+    if !indexing_on(settings, &project) {
+        return Err(CommandError::new("knowledge_off", SWITCHED_OFF));
+    }
+    let found = Knowledge::open_to_read(db)
+        .and_then(|k| match k {
+            Some(k) => k.search(&project, query, MOST_PASSAGES),
+            None => Ok(Vec::new()),
+        })
+        .map_err(|e| CommandError::new("knowledge_failed", e.to_string()))?;
+    Ok(found)
+}
+
+/// The open project's text search, as the window draws it.
+#[derive(Debug, Serialize)]
+pub struct KnowledgeStatus {
+    pub project: String,
+    pub on: bool,
+    /// The last run that finished, or `None` where none has.
+    pub indexed: Option<Indexed>,
+    /// Why the index could not be read.
+    pub problem: Option<String>,
+}
+
+pub fn status(settings: &block_engine::Store, db: &Path, root: &Path) -> KnowledgeStatus {
+    let project = project_key(root);
+    let on = indexing_on(settings, &project);
+    let read = if on {
+        Knowledge::open_to_read(db)
+            .and_then(|k| k.map(|k| k.indexed(&project)).transpose())
+            .map(Option::flatten)
+    } else {
+        Ok(None)
+    };
+    let (indexed, problem) = match read {
+        Ok(indexed) => (indexed, None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    KnowledgeStatus {
+        project,
+        on,
+        indexed,
+        problem,
+    }
+}
+
+/// Start a run on a thread of its own, where the open project is switched on.
+pub(crate) fn spawn_index(state: &Arc<AppState>) {
+    let state = state.clone();
+    std::thread::spawn(move || {
+        let root = state.project_root();
+        if !indexing_on(&state.store, &project_key(&root)) {
+            return;
+        }
+        let db = tervin_core::paths::knowledge_db();
+        if let Err(e) = index_text(&state.store, &state.tasks, &state.indexing_text, &db, &root) {
+            tracing::warn!("the project's text was not indexed: {}", e.message);
+        }
+    });
+}
+
+#[tauri::command]
+pub async fn knowledge_status(state: State<'_, Arc<AppState>>) -> Result<KnowledgeStatus> {
+    let (store, root) = (state.store.clone(), state.project_root());
+    blocking(move || Ok(status(&store, &tervin_core::paths::knowledge_db(), &root))).await
+}
+
+#[tauri::command]
+pub async fn knowledge_reindex(state: State<'_, Arc<AppState>>) -> Result<()> {
+    if !indexing_on(&state.store, &project_key(&state.project_root())) {
+        return Err(CommandError::new("knowledge_off", SWITCHED_OFF));
+    }
+    spawn_index(&state);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn knowledge_search(
+    state: State<'_, Arc<AppState>>,
+    query: String,
+) -> Result<Vec<Passage>> {
+    let (store, root) = (state.store.clone(), state.project_root());
+    blocking(move || search(&store, &tervin_core::paths::knowledge_db(), &root, &query)).await
+}
+
+/// `project` is the one the window was showing, as `memory_append` takes it.
+#[tauri::command]
+pub async fn knowledge_settings_save(
+    state: State<'_, Arc<AppState>>,
+    project: String,
+    on: bool,
+) -> Result<()> {
+    if project != project_key(&state.project_root()) {
+        return Err(CommandError::new(
+            "project_changed",
+            "Another project is open now, so nothing was switched.",
+        ));
+    }
+    let inner = state.inner().clone();
+    blocking(move || {
+        save_switch(
+            &inner.store,
+            &inner.indexing_text,
+            &tervin_core::paths::knowledge_db(),
+            &project,
+            on,
+        )
+    })
+    .await?;
+    if on {
+        spawn_index(&state);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -8946,6 +8946,7 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
 /// walk runs on a thread of its own and does not come through here — which is why
 /// `FileIndex::rebuild` carries a ticket as well.
 fn reindex_project(state: &Arc<AppState>, root: &Path) {
+    crate::knowledge::spawn_index(state);
     {
         let mut pending = state.index_pending.lock();
         let walking = pending.is_some();

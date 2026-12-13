@@ -2504,6 +2504,24 @@ export const STRINGS = {
   "diagnostics.tasks.none": "Nothing has run in the background this session.",
   // Spec 014's notes. An outside author's name is its own word for itself, and the sentence
   // says so each time rather than once.
+  "diagnostics.search": "Project search",
+  "diagnostics.search.line":
+    "Search the words in this project's files. Switched on, Tervin reads the project's text files into an index on this machine; off, it reads none and forgets what it read.",
+  "diagnostics.search.switch": "Search {project}",
+  "diagnostics.search.on": "On",
+  "diagnostics.search.off": "Off",
+  "diagnostics.search.reading": "Reading whether search is on…",
+  "diagnostics.search.unread": "The search index could not be read: {detail}",
+  "diagnostics.search.never": "Not indexed yet.",
+  "diagnostics.search.indexed":
+    "{files, plural, one {# file} other {# files}}, {chunks, plural, one {# passage} other {# passages}}, {skipped} skipped as binary or too large. Read {when}.",
+  "diagnostics.search.truncated": "The walk stopped at its size or depth cap, so part of the project is not in the index.",
+  "diagnostics.search.running": "Reading the project's files…",
+  "diagnostics.search.reindex": "Reindex",
+  "diagnostics.search.query": "Words to find in this project",
+  "diagnostics.search.find": "Search",
+  "diagnostics.search.none": "Nothing in the index matches.",
+  "diagnostics.search.lines": "{path}:{start}–{end}",
   "diagnostics.knowledge": "Project notes",
   "diagnostics.knowledge.line":
     "What agents should know about this project. Approved notes are written to {path}, and a Task you launch starts with that file. No agent is shown a note you have not approved.",

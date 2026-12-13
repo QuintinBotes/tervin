@@ -12,8 +12,9 @@ import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/strings";
 import type { useKnowledge } from "@/surfaces/diagnostics/useKnowledge";
+import type { useTextSearch } from "@/surfaces/diagnostics/useTextSearch";
 import type { useStatus } from "@/surfaces/diagnostics/useStatus";
-import { KnowledgeCard } from "./Knowledge";
+import { KnowledgeCard, TextSearchCard } from "./Knowledge";
 import { PageHeader } from "./PageHeader";
 import { StateGlyph, type GlyphState } from "./StateGlyph";
 
@@ -45,9 +46,10 @@ function StatusCard({ title, action, children, testId }: {
 
 const SENTENCE = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
-export function DiagnosticsFrame({ status, knowledge, children }: {
+export function DiagnosticsFrame({ status, knowledge, search, children }: {
   status: Status;
   knowledge: ReturnType<typeof useKnowledge>;
+  search: ReturnType<typeof useTextSearch>;
   children: ReactNode;
 }) {
   return (
@@ -119,6 +121,7 @@ export function DiagnosticsFrame({ status, knowledge, children }: {
             ))}
           </StatusCard>
         </div>
+        <TextSearchCard search={search} />
         <KnowledgeCard knowledge={knowledge} />
         <div className="flex min-h-112 flex-1 flex-col">{children}</div>
       </div>
