@@ -1182,12 +1182,12 @@ it("a_launch_answered_by_the_host_raises_agent_launched_with_view", async () => 
   const task = card("toast-launch", "in_progress", { thread_id: "thread-toast-launch", role_id: "coder" }).task;
   vi.spyOn(api, "launchPreview").mockResolvedValue({
     preview_id: "preview-toast", task_id: task.id, task_title: task.title, task_key: task.key,
-    profiles: [], roles: [{ id: "coder", name: "Coder", glyph: "coder", colour: "cyan", default_mode: "single_agent" }],
+    profiles: [], roles: [{ id: "coder", name: "Coder", glyph: "coder", colour: "cyan", default_mode: "single_agent", permission: "as_rules" }],
     profile_id: "profile-a", model: "model-a", effort: null, role_id: "coder",
     isolation: "worktree", branch: "task/toast", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/toast",
     mounts: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement the Task.", launch_unmet: null, approval_note: "Merge approval required.",
+    prompt: "Implement the Task.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.",
     pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
   });
   let answer!: (task: api.Task) => void;
