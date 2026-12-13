@@ -80,6 +80,26 @@ describe("Usage", () => {
     await waitFor(() => expect(screen.getByTestId("usage-gates").textContent).toContain("of 3"));
   });
 
+  it("says_estimates_use_short_context_rates_only_when_a_cost_on_screen_is_an_estimate", async () => {
+    const note = "Estimates use short-context rates. Longer requests may cost more.";
+    useWorkspace.setState({ threads: { a: reporting("a", { total_cost_usd: 0.25 }) } });
+    render(<UsageSurface />);
+    expect(screen.getByTestId("usage-surface").textContent).not.toContain(note);
+    await waitFor(() => expect(screen.getByTestId("usage-gates").textContent).toContain("of 3"));
+
+    cleanup();
+    useWorkspace.setState({ threads: {
+      a: reporting("a", { total_cost_usd: 0.25 }),
+      b: { ...reporting("b", {
+        token_scope: "running_total", model: "gpt-5.4",
+        input_tokens: 1_000, cache_read_tokens: 0, output_tokens: 1_000,
+      }), runtimeId: "codex" },
+    } });
+    render(<UsageSurface />);
+    expect(screen.getByTestId("usage-surface").textContent).toContain(note);
+    await waitFor(() => expect(screen.getByTestId("usage-gates").textContent).toContain("of 3"));
+  });
+
   it("draws_this_windows_agents_and_the_ledgers_gate_results_from_one_read", async () => {
     useWorkspace.setState({ threads: { a: reporting("a", { input_tokens: 1200, total_cost_usd: 0.25 }) } });
     render(<UsageSurface />);

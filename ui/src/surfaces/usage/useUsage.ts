@@ -43,6 +43,8 @@ export interface AgentRow {
   costAt: string | null;
   /** Reported money alone contributes to the sum. */
   usd: number | null;
+  /** The cost shown is an estimate from the checked-in rates, not reported money. */
+  estimated: boolean;
 }
 
 /** A report's own time, as the runtime stamped it. */
@@ -117,6 +119,7 @@ export function agentRows(threads: ThreadView[]): AgentRow[] {
       cost: money ? `$${money.usd.toFixed(2)}` : estimated ?? t("usage.cell.noCost"),
       costAt: money ? reportedAt(money.ts) : estimated ? reportedAt(newest.ts) : null,
       usd: money?.usd ?? null,
+      estimated: estimated !== null,
     });
   }
   return rows;
