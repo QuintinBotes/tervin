@@ -152,7 +152,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                                 // without the command would be told an action was approved
                                 // and not told which one.
                                 "command": answer["command"],
-                                "notice": serde_json::Value::Null,
+                                "notice": answer["notice"],
                                 "via": serde_json::Value::Null,
                             }),
                         );
@@ -427,7 +427,7 @@ fn handle_menu_bar_item(
                         "requestId": request,
                         "result": answer["result"],
                         "command": answer["command"],
-                        "notice": serde_json::Value::Null,
+                        "notice": answer["notice"],
                         "via": serde_json::Value::Null,
                     }),
                 );
@@ -943,13 +943,15 @@ pub fn scripting_run_workflow(
             Err(reason)
         }
         Ok(found) => {
-            ctl::audit(
+            if !ctl::audit(
                 deps,
                 &ctx.actor,
                 &format!("run-workflow {}", found.path),
                 "allowed",
                 "Asked the window to open the workflow's consent surface.",
-            );
+            ) {
+                return Err(recorder::NOT_RECORDED.to_string());
+            }
             ask_window(&found);
             Ok(format!(
                 "Asked the window to open the consent surface for “{}”. \

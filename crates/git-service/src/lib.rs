@@ -837,14 +837,16 @@ impl GitService {
             DiffMode::Staged => args.push("--cached"),
             DiffMode::WorkingTree => args.push("HEAD"),
         }
-        // A repository with no commits has no HEAD to diff against.
-        let raw = match self.run_bytes(root, &args, &[root]) {
+        // A repository with no commits has no HEAD to diff against. Objects as stored, as
+        // `apply_patch` reads them: a replacement ref would draw one old side and apply
+        // another (#589).
+        let raw = match self.run_exact(root, &args) {
             Ok(raw) => raw,
             Err(GitError::CommandFailed { stderr, .. })
                 if stderr.contains("unknown revision")
                     || stderr.contains("ambiguous argument 'HEAD'") =>
             {
-                self.run_bytes(root, &[&DIFF[..], &REVIEW_DIFF[..]].concat(), &[root])?
+                self.run_exact(root, &[&DIFF[..], &REVIEW_DIFF[..]].concat())?
             }
             Err(e) => return Err(e),
         };
@@ -866,7 +868,7 @@ impl GitService {
         args.extend(REVIEW_DIFF);
         args.push("--");
         args.push(path);
-        let raw = self.run_bytes(root, &args, &[root])?;
+        let raw = self.run_exact(root, &args)?;
         let mut file = parse_unified_diff(&raw)?.into_iter().next();
         if let Some(file) = file.as_mut() {
             file.name_hunks(root);
@@ -1374,8 +1376,7 @@ impl GitService {
             // The repository's own top, `.` included, is not a submodule of itself.
             .partition(|path| {
                 let at = root.join(path);
-                at.join(".git").exists()
-                    && at.canonicalize().map_or(true, |at| at != top)
+                at.join(".git").exists() && at.canonicalize().map_or(true, |at| at != top)
             });
         for (verb, paths) in [
             (&["add", "--"][..], files),
@@ -1397,8 +1398,8 @@ impl GitService {
 
     /// Apply a patch, used for hunk-level staging and reverting.
     ///
-    /// Applying always goes through `git apply` so its safety checks and
-    /// whitespace handling apply, rather than Tervin editing files itself.
+    /// Through `git apply` so its safety checks and whitespace handling apply, rather than
+    /// Tervin editing files itself. The one exception is [`Self::reject_hunks`]'s.
     pub fn apply_patch(
         &self,
         root: &Path,
@@ -1419,6 +1420,121 @@ impl GitService {
         }
         self.run_input(root, &args, patch)?;
         Ok(())
+    }
+
+    /// Revert `selected` hunks of `diff`, a diff whose new side is the working tree.
+    ///
+    /// For a modified regular file, done here rather than by `git apply`, which rewrites the
+    /// whole file through the checkout's filters and line-ending conversion, recreates it with
+    /// the index's mode, and leaves it empty when a smudge filter fails (#589). The file's
+    /// bytes must be exactly the new side Review drew (`--no-filters` hashes to the header's
+    /// postimage id), only the drawn lines change, the result replaces it by rename with its
+    /// mode, and a file that changed under the read is left as it was. Anything else goes to
+    /// `git apply --reverse` with `patch`, as before.
+    pub fn reject_hunks(
+        &self,
+        root: &Path,
+        diff: &FileDiff,
+        selected: &[usize],
+        patch: &[u8],
+    ) -> Result<()> {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+
+        let at = root.join(&diff.path);
+        let regular = std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_file());
+        // A mode change between two regular files is parsed as a type change; its lines are
+        // reverted here all the same, and the mode the file has now is kept.
+        let lines_only = diff.kind == ChangeKind::Modified
+            || (diff.kind == ChangeKind::TypeChanged
+                && diff
+                    .raw_header
+                    .iter()
+                    .filter(|l| l.starts_with("old mode ") || l.starts_with("new mode "))
+                    .all(|l| l.rsplit(' ').next().is_some_and(|m| m.starts_with("100"))));
+        let Some(postimage) = diff.postimage_id().filter(|_| regular && lines_only) else {
+            return self.apply_patch(root, patch, true, false);
+        };
+        let changed = || {
+            GitError::Refused(
+                "The file changed after Review read it, so nothing was applied.".to_string(),
+            )
+        };
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&at)?;
+        let before = file.metadata()?;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut file, &mut bytes)?;
+        let hashed = self.run_input(root, &["hash-object", "--no-filters", "--stdin"], &bytes)?;
+        if String::from_utf8_lossy(&hashed).trim() != postimage {
+            return Err(GitError::Refused(
+                "The file on disk is not byte for byte what Review shows: it changed since, or \
+                 git converts it (a filter or a line-ending setting). Nothing was applied; \
+                 edit it in your editor."
+                    .to_string(),
+            ));
+        }
+        let hunks: Vec<&Hunk> = selected.iter().filter_map(|&i| diff.hunks.get(i)).collect();
+        let reverted = crate::model::reverse_hunks(&bytes, &hunks).ok_or_else(changed)?;
+
+        let name = at
+            .file_name()
+            .ok_or_else(changed)?
+            .to_string_lossy()
+            .into_owned();
+        let scratch = at.with_file_name(format!(
+            ".{name}.tervin-reject.{}.{}",
+            std::process::id(),
+            before.mtime_nsec()
+        ));
+        // Removed on failure only once this call created it: a file already at that name is
+        // somebody else's.
+        let mut created = false;
+        let written = (|| -> std::io::Result<()> {
+            let mut out = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&scratch)?;
+            created = true;
+            std::io::Write::write_all(&mut out, &reverted)?;
+            // After the write, which clears a set-user-ID bit on macOS.
+            out.set_permissions(std::fs::Permissions::from_mode(before.mode() & 0o7777))?;
+            out.sync_all()
+        })();
+        // The same file, unwritten since it was read, or nothing is replaced.
+        let same = std::fs::symlink_metadata(&at).is_ok_and(|now| {
+            (
+                now.dev(),
+                now.ino(),
+                now.len(),
+                now.mtime(),
+                now.mtime_nsec(),
+                // A chmod moves only this.
+                now.ctime(),
+                now.ctime_nsec(),
+            ) == (
+                before.dev(),
+                before.ino(),
+                before.len(),
+                before.mtime(),
+                before.mtime_nsec(),
+                before.ctime(),
+                before.ctime_nsec(),
+            )
+        });
+        // shortcut: a write landing between this check and the rename is still lost; no
+        // filesystem call compares and swaps a path's contents.
+        let renamed = match written {
+            Ok(()) if same => std::fs::rename(&scratch, &at).map_err(GitError::from),
+            Ok(()) => Err(changed()),
+            Err(e) => Err(e.into()),
+        };
+        if renamed.is_err() && created {
+            let _ = std::fs::remove_file(&scratch);
+        }
+        renamed
     }
 
     /// Detect a browser URL for the repository's remote, for pull-request links.
@@ -2036,12 +2152,259 @@ mod tests {
             .unwrap();
         assert_eq!(file.hunks.len(), 2);
         let patch = file.patch_for_hunks(&[1], true).unwrap();
-        svc().apply_patch(repo.path(), &patch, true, false).unwrap();
+        svc()
+            .reject_hunks(repo.path(), &file, &[1], &patch)
+            .unwrap();
 
         assert_eq!(
             std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
             twin_blocks(11..=16, "old", "new")
         );
+    }
+
+    /// Reject one hunk of `a.txt` the way Review does: the unstaged diff, then its patch.
+    fn reject_first_hunk(repo: &Path) -> Result<()> {
+        let file = svc()
+            .diff_file(repo, DiffMode::Unstaged, "a.txt")?
+            .expect("a.txt has no diff");
+        let patch = file.patch_for_hunks(&[0], true).expect("no patch");
+        svc().reject_hunks(repo, &file, &[0], &patch)
+    }
+
+    #[test]
+    fn rejecting_a_hunk_keeps_an_owner_only_file_owner_only() {
+        // #589 case 3.
+        use std::os::unix::fs::PermissionsExt;
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\ntwo\n", "initial");
+        repo.write("a.txt", "one\nTWO\n");
+        let at = repo.path().join("a.txt");
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        reject_first_hunk(repo.path()).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), "one\ntwo\n");
+        let mode = std::fs::metadata(&at).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "the file was recreated as {mode:o}");
+    }
+
+    #[test]
+    fn a_reject_under_a_line_ending_conversion_changes_no_byte_it_did_not_show() {
+        // #589 case 1: git compares the converted text, and its rewrite converts every line.
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file(".gitattributes", "a.txt text eol=crlf\n", "attributes");
+        repo.commit_file("a.txt", "a\nb\nc\n", "initial");
+        // The last line was saved with a bare LF, which Review's diff cannot show.
+        let edited = "a\r\nB\r\nc\n";
+        repo.write("a.txt", edited);
+
+        let result = reject_first_hunk(repo.path());
+
+        let now = std::fs::read(repo.path().join("a.txt")).unwrap();
+        assert!(
+            now == edited.as_bytes() || now == b"a\r\nb\r\nc\n",
+            "{result:?}: {:?}",
+            String::from_utf8_lossy(&now)
+        );
+    }
+
+    #[test]
+    fn a_replacement_ref_does_not_change_what_review_reads_as_the_old_side() {
+        // #589 case 4: the diff read replaced objects, and `git apply` stored ones.
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let stored = repo.read_git(&["rev-parse", "HEAD:a.txt"]);
+        repo.write("other.txt", "zzz\n");
+        let other = repo.read_git(&["hash-object", "-w", "other.txt"]);
+        std::fs::remove_file(repo.path().join("other.txt")).unwrap();
+        repo.git(&["replace", &stored, &other]);
+        repo.write("a.txt", "two\n");
+
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        let removed: Vec<_> = file.hunks[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind == DiffLineKind::Removed)
+            .map(|l| l.content.as_str())
+            .collect();
+        assert_eq!(removed, ["one"]);
+        reject_first_hunk(repo.path()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "one\n"
+        );
+    }
+
+    #[test]
+    fn a_reject_restores_a_missing_final_newline_and_takes_one_away() {
+        if !have_git() {
+            return;
+        }
+        for (committed, edited) in [("a\nb", "a\nB\n"), ("a\nb\n", "a\nB"), ("x", "")] {
+            let repo = TempRepo::new();
+            repo.commit_file("a.txt", committed, "initial");
+            repo.write("a.txt", edited);
+            reject_first_hunk(repo.path()).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+                committed
+            );
+        }
+    }
+
+    #[test]
+    fn a_reject_of_every_hunk_restores_the_whole_file() {
+        if !have_git() {
+            return;
+        }
+        let original: String = (1..=40).map(|i| format!("line {i}\n")).collect();
+        let edited = original
+            .replace("line 2\n", "")
+            .replace("line 20\n", "line 20\nadded\n")
+            .replace("line 39\n", "LINE 39\n");
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", &original, "initial");
+        repo.write("a.txt", &edited);
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        assert_eq!(file.hunks.len(), 3);
+        let patch = file.patch_for_hunks(&[0, 1, 2], true).unwrap();
+        svc()
+            .reject_hunks(repo.path(), &file, &[0, 1, 2], &patch)
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn a_failed_reject_leaves_a_file_at_its_scratch_name_alone() {
+        // Review round 1, finding 1: the scratch name was removed whoever had made it.
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.write("a.txt", "two\n");
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        let patch = file.patch_for_hunks(&[0], true).unwrap();
+        // The name this call will pick, taken already.
+        let nsec = {
+            use std::os::unix::fs::MetadataExt;
+            std::fs::metadata(repo.path().join("a.txt"))
+                .unwrap()
+                .mtime_nsec()
+        };
+        let theirs = format!(".a.txt.tervin-reject.{}.{nsec}", std::process::id());
+        repo.write(&theirs, "keep me\n");
+
+        assert!(svc()
+            .reject_hunks(repo.path(), &file, &[0], &patch)
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join(&theirs)).unwrap(),
+            "keep me\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "two\n"
+        );
+    }
+
+    #[test]
+    fn a_reject_beside_a_blank_line_printed_bare_reverts_the_hunk() {
+        // Review round 1, P2: `diff.suppressBlankEmpty` prints empty context as "\n".
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.git(&["config", "diff.suppressBlankEmpty", "true"]);
+        repo.commit_file("a.txt", "a\n\nb\n", "initial");
+        repo.write("a.txt", "a\n\nB\n");
+        reject_first_hunk(repo.path()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "a\n\nb\n"
+        );
+    }
+
+    #[test]
+    fn a_reject_of_a_file_whose_executable_bit_changed_keeps_the_bit_and_reverts_the_lines() {
+        // Review round 1, finding 2: the mode change made it a type change, and git apply.
+        use std::os::unix::fs::PermissionsExt;
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.git(&["config", "core.fileMode", "true"]);
+        repo.commit_file("a.txt", "one\ntwo\n", "initial");
+        repo.write("a.txt", "one\nTWO\n");
+        let at = repo.path().join("a.txt");
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        reject_first_hunk(repo.path()).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), "one\ntwo\n");
+        let mode = std::fs::metadata(&at).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "{mode:o}");
+    }
+
+    const SMUDGE_FAILS_CHILD: &str = "TERVIN_TEST_SMUDGE_FAILS";
+
+    #[test]
+    fn a_reject_under_a_smudge_filter_that_fails_does_not_empty_the_file() {
+        // #589 case 2: git removed the file and then could not write it back. The person's
+        // own configuration names the filter, so it is not one Tervin turns off.
+        if !have_git() {
+            return;
+        }
+        if let Ok(repo) = std::env::var(SMUDGE_FAILS_CHILD) {
+            let _ = reject_first_hunk(Path::new(&repo));
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\ntwo\n", "initial");
+        repo.commit_file(".gitattributes", "a.txt filter=broken\n", "attributes");
+        repo.write("a.txt", "one\nTWO\n");
+        let dir = scratch();
+        let global = dir.path().join("gitconfig");
+        std::fs::write(
+            &global,
+            "[filter \"broken\"]\n\tclean = cat\n\tsmudge = false\n\trequired = true\n",
+        )
+        .unwrap();
+
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::a_reject_under_a_smudge_filter_that_fails_does_not_empty_the_file",
+                "--nocapture",
+            ])
+            .env(SMUDGE_FAILS_CHILD, repo.path())
+            .env("GIT_CONFIG_GLOBAL", &global)
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{child:?}");
+        let now = std::fs::read_to_string(repo.path().join("a.txt")).unwrap();
+        assert!(now == "one\nTWO\n" || now == "one\ntwo\n", "{now:?}");
     }
 
     #[test]
@@ -2107,7 +2470,9 @@ mod tests {
         let picked = fresh.select(&[fresh.hunks[2].digest.clone()]).unwrap();
         assert_eq!(picked, vec![2]);
         let patch = fresh.patch_for_hunks(&picked, true).unwrap();
-        svc().apply_patch(repo.path(), &patch, true, false).unwrap();
+        svc()
+            .reject_hunks(repo.path(), &fresh, &picked, &patch)
+            .unwrap();
         assert_eq!(
             std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
             now.replace("THIRTY-FIVE\n", "line 35\n")
@@ -3924,7 +4289,7 @@ mod tests {
 
         let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
         let patch = diffs[0].patch_for_hunks(&[0], true).unwrap();
-        let reverted = svc().apply_patch(repo.path(), &patch, true, false);
+        let reverted = svc().reject_hunks(repo.path(), &diffs[0], &[0], &patch);
 
         assert!(reverted.is_ok(), "{reverted:?}");
         assert_eq!(
@@ -3979,7 +4344,7 @@ mod tests {
         let diffs = svc().diff(reverted.path(), DiffMode::Unstaged).unwrap();
         let patch = diffs[0].patch_for_hunks(&[0], true).unwrap();
         svc()
-            .apply_patch(reverted.path(), &patch, true, false)
+            .reject_hunks(reverted.path(), &diffs[0], &[0], &patch)
             .unwrap();
         let file = reverted.path().join("a.txt");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), lines);

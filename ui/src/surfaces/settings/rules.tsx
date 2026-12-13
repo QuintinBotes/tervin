@@ -231,8 +231,9 @@ export function RulesSection() {
           {unsaved.length > 0 && (
             <div className="border-b" data-testid="audit-unsaved">
               <div className="px-4 py-1 text-xs text-foreground">
-                Tervin could not save these to the audit log. What was decided still stood, and
-                this list goes when Tervin quits.{" "}
+                Tervin could not save these to the audit log, and this list goes when Tervin
+                quits. An approval a person gave still stood; an allow Tervin would have acted
+                on by itself was refused instead.{" "}
                 {[...new Set(unsaved.map((r) => r.unrecorded))].join(" ")}
               </div>
               {unsaved.map((r) => (
