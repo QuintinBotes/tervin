@@ -3650,8 +3650,24 @@ pub fn resolve_request(
             // on one Tervin has not tried to record. A job that panicked is answered no rather
             // than left waiting (#502).
             if state.recorder.start(move |rows| rows.audit(row)).wait() {
-                state.holds.release(&id, crate::state::HeldAnswer::Approved);
-                ("approved", Some(command.clone()))
+                if state.holds.release(&id, crate::state::HeldAnswer::Approved) {
+                    ("approved", Some(command.clone()))
+                } else {
+                    // The agent had stopped waiting, or gone: the record and the person are
+                    // told it did not hear this, rather than left with `approved` (#500, #501).
+                    let row = AuditRecord {
+                        detail: Some(UNDELIVERED_DETAIL.to_string()),
+                        ..audit_row(
+                            request.thread_id.as_ref(),
+                            "tervin",
+                            &request.action,
+                            "decided",
+                            Some(UNDELIVERED),
+                        )
+                    };
+                    state.recorder.queue(move |rows| rows.audit(row));
+                    (UNDELIVERED, None)
+                }
             } else {
                 let reason = crate::recorder::NOT_RECORDED.to_string();
                 state
@@ -3698,6 +3714,12 @@ pub fn resolve_request(
 
     serde_json::json!({ "result": kind, "command": command })
 }
+
+/// What [`resolve_request`] answers, and records after `approved`, when the agent the approval
+/// was for had stopped waiting or gone, so it did not hear it.
+pub const UNDELIVERED: &str = "undelivered";
+const UNDELIVERED_DETAIL: &str =
+    "The agent had stopped waiting for this answer, so it did not hear it and nothing ran on it.";
 
 /// What [`resolve_request`] answers when a decision was not put through because it was
 /// not confirmed on the sensor.

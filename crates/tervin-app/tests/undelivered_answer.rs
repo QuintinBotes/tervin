@@ -1,0 +1,138 @@
+//! An approval the waiting agent can no longer hear is recorded and answered as such
+//! (#498, #500, #501).
+//!
+//! The real application state and its arbiter, asked as an ACP adapter asks. Nothing here
+//! launches an agent.
+
+mod throwaway_home;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use agent_runtime::runtime::{ArbiterDecision, ArbiterRequest};
+use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope};
+use tervin_app::commands::resolve_request;
+use tervin_app::state::AppState;
+use tervin_core::{Answering, ThreadId};
+
+/// Recursive deletion: held for a person.
+const LINE: &str = "rm -rf build/";
+
+struct Workspace {
+    _home: throwaway_home::ThrowawayHome,
+    state: Arc<AppState>,
+}
+
+impl Workspace {
+    fn open() -> Self {
+        let home = throwaway_home::ThrowawayHome::new();
+        std::env::set_var("HOME", home.path());
+        let state = AppState::new().expect("the application state");
+        Self { _home: home, state }
+    }
+
+    fn ask(&self, wait: Option<Duration>) -> tokio::task::JoinHandle<ArbiterDecision> {
+        let arbiter = self.state.arbiter().expect("an arbiter");
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": LINE });
+        tokio::spawn(async move {
+            arbiter
+                .decide(ArbiterRequest {
+                    thread_id: &thread,
+                    runtime_id: "gemini-acp",
+                    tool_name: "execute",
+                    input: &input,
+                    cwd: "/tmp",
+                    wait,
+                    answering: Answering::Policy,
+                })
+                .await
+        })
+    }
+
+    async fn waiting(&self) -> ApprovalRequest {
+        for _ in 0..200 {
+            if let [request] = &self.state.rules.pending_requests()[..] {
+                return request.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("nothing was held for a person")
+    }
+
+    fn approve(&self, request: &ApprovalRequest) -> serde_json::Value {
+        resolve_request(
+            &self.state,
+            request.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Once,
+            },
+            "user",
+        )
+    }
+
+    /// The newest decision recorded about the line.
+    fn last_decision(&self) -> String {
+        assert!(self.state.recorder.settle(Duration::from_secs(10)));
+        self.state
+            .store
+            .recent_audit(100)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.phase == "decided" && row.action == LINE)
+            .and_then(|row| row.decision)
+            .expect("a decision was recorded")
+    }
+}
+
+fn case<F: std::future::Future<Output = ()>>(body: impl FnOnce(Workspace) -> F) {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    tokio::runtime::Runtime::new()
+        .expect("a runtime")
+        .block_on(async { body(Workspace::open()).await });
+}
+
+#[test]
+fn an_approval_after_the_hold_ended_says_the_agent_did_not_hear_it() {
+    case(|ws| async move {
+        let asked = ws.ask(Some(Duration::from_millis(300)));
+        let request = ws.waiting().await;
+        assert!(matches!(
+            asked.await.unwrap(),
+            ArbiterDecision::Unanswered { .. }
+        ));
+
+        let answer = ws.approve(&request);
+        assert_eq!(answer["result"], "undelivered", "{answer}");
+        assert!(answer["command"].is_null(), "{answer}");
+        assert_eq!(ws.last_decision(), "undelivered");
+    });
+}
+
+#[test]
+fn an_approval_after_the_agent_went_away_says_it_did_not_hear_it() {
+    case(|ws| async move {
+        let asked = ws.ask(None);
+        let request = ws.waiting().await;
+        // A hook whose socket closed, or an ACP Thread that ended: the wait is dropped.
+        asked.abort();
+        let _ = asked.await;
+
+        let answer = ws.approve(&request);
+        assert_eq!(answer["result"], "undelivered", "{answer}");
+        assert_eq!(ws.last_decision(), "undelivered");
+    });
+}
+
+#[test]
+fn an_approval_in_time_still_reaches_the_agent() {
+    case(|ws| async move {
+        let asked = ws.ask(Some(Duration::from_secs(5)));
+        let request = ws.waiting().await;
+        let answer = ws.approve(&request);
+        assert_eq!(answer["result"], "approved", "{answer}");
+        assert!(matches!(asked.await.unwrap(), ArbiterDecision::Allow));
+        assert_eq!(ws.last_decision(), "approved");
+    });
+}

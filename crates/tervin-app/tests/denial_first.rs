@@ -341,10 +341,11 @@ mod denial_first {
             "{answer:?}"
         );
         drop(held);
-        pressed.join().unwrap();
+        assert_eq!(pressed.join().unwrap()["result"], "undelivered");
+        // And then that the approval was not heard (#500).
         assert_eq!(
             ws.recorded(),
-            ["requested", "held", "approved", "unanswered"]
+            ["requested", "held", "approved", "unanswered", "undelivered"]
         );
     }
 

@@ -3079,10 +3079,18 @@ pub struct Holds {
     waiting: Mutex<HashMap<RequestId, Waiter>>,
 }
 
+/// Kept until its request is answered, the waiter gone or not, so an answer can say whether
+/// it was heard (#500). `None` once the waiter has stopped waiting.
 struct Waiter {
-    tx: tokio::sync::oneshot::Sender<HeldAnswer>,
+    tx: Option<tokio::sync::oneshot::Sender<HeldAnswer>>,
     /// When it stops waiting, if it does.
     until: Option<tokio::time::Instant>,
+}
+
+impl Waiter {
+    fn waiting(&self) -> bool {
+        self.tx.as_ref().is_some_and(|tx| !tx.is_closed())
+    }
 }
 
 impl Holds {
@@ -3095,52 +3103,60 @@ impl Holds {
         until: Option<tokio::time::Instant>,
     ) -> tokio::sync::oneshot::Receiver<HeldAnswer> {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let mut waiting = self.waiting.lock();
-        // Drop the waiters whose agent has gone. Not housekeeping: stopping a Thread
-        // while one of its actions is held drops the future that was waiting, and
-        // `release` is then never called for that request — so without this, every
-        // Thread stopped mid-approval leaves an entry behind for the life of the
-        // process, and `blocked()` goes on counting agents that are not there.
+        // An entry stays after its agent has gone, which stopping a Thread mid-approval does
+        // by dropping the future that waited: an answer given later has to be told it went
+        // unheard. So there is one entry per held request nobody has answered, as the engine
+        // holds one pending request each.
         //
-        // Done here rather than on a timer because this is the only place that grows the
-        // map, so the sweep runs exactly as often as it needs to and never otherwise.
-        waiting.retain(|_, waiter| !waiter.tx.is_closed());
-        waiting.insert(id, Waiter { tx, until });
+        // shortcut: an entry whose request the engine stops holding unanswered (`withdraw`
+        // with nothing to wake) stays for the life of the process; sweep against the pending
+        // set if that ever grows.
+        self.waiting.lock().insert(
+            id,
+            Waiter {
+                tx: Some(tx),
+                until,
+            },
+        );
         rx
     }
 
-    /// Wake whatever is blocked on `id`.
+    /// Wake whatever is blocked on `id`, and say whether it heard: `false` only when
+    /// something was held on `id` and is not told this answer.
     ///
     /// Not with an approval once its time is up, whether or not its own task has been run
     /// to notice: a busy worker can be late to look, and would take the answer for one
-    /// that came in time.
-    pub fn release(&self, id: &RequestId, answer: HeldAnswer) {
-        let Some(waiter) = self.waiting.lock().remove(id) else {
-            return;
+    /// that came in time. Decided and sent under the lock [`Self::stop_waiting`] takes, so
+    /// the end of a hold and an answer are one moment and one of them wins (#498).
+    pub fn release(&self, id: &RequestId, answer: HeldAnswer) -> bool {
+        let mut waiting = self.waiting.lock();
+        let Some(waiter) = waiting.remove(id) else {
+            return true;
         };
         let late = waiter
             .until
             .is_some_and(|until| tokio::time::Instant::now() >= until);
-        if late && !matches!(answer, HeldAnswer::Denied { .. }) {
-            return;
+        match waiter.tx {
+            Some(tx) if !late || matches!(answer, HeldAnswer::Denied { .. }) => {
+                tx.send(answer).is_ok()
+            }
+            _ => false,
         }
-        let _ = waiter.tx.send(answer);
     }
 
     /// Whether an agent is still blocked on `id`.
     pub fn is_waiting(&self, id: &RequestId) -> bool {
         let waiting = self.waiting.lock();
-        waiting.get(id).is_some_and(|waiter| !waiter.tx.is_closed())
+        waiting.get(id).is_some_and(Waiter::waiting)
     }
 
-    /// Stop waiting on `id` without answering it.
-    ///
-    /// Called by a waiter that has run out of time, so the sender is dropped rather than
-    /// left in the map. Without it a long session would accumulate one entry per request
-    /// that nobody got to in time, and a much later answer would try to wake a receiver
-    /// that no longer exists.
-    pub fn abandon(&self, id: &RequestId) {
-        self.waiting.lock().remove(id);
+    /// Stop waiting on `id` at the end of its hold, unless an answer was sent first: then
+    /// `false`, and the answer is in the receiver.
+    pub fn stop_waiting(&self, id: &RequestId) -> bool {
+        match self.waiting.lock().get_mut(id) {
+            Some(waiter) => waiter.tx.take().is_some(),
+            None => false,
+        }
     }
 
     /// How many agents are blocked on a person right now.
@@ -3149,7 +3165,7 @@ impl Holds {
     /// having: pending counts requests waiting for an answer, and this counts the ones
     /// where something is actually stopped until it arrives.
     pub fn blocked(&self) -> usize {
-        self.waiting.lock().len()
+        self.waiting.lock().values().filter(|w| w.waiting()).count()
     }
 }
 
@@ -3479,10 +3495,18 @@ impl PermissionArbiter for TervinArbiter {
                 //
                 // The receiver's own error is the sender dropped without a value, which
                 // `Holds` does with an approval that came too late: no answer.
-                let answer = async { woken?.await.ok() };
-                let answer = match until {
-                    Some(until) => tokio::time::timeout_at(until, answer).await.ok().flatten(),
-                    None => answer.await,
+                let answer = match (woken, until) {
+                    (None, _) => None,
+                    (Some(woken), None) => woken.await.ok(),
+                    (Some(mut woken), Some(until)) => {
+                        match tokio::time::timeout_at(until, &mut woken).await {
+                            Ok(answer) => answer.ok(),
+                            // One moment with the answer (#498): an answer sent before this
+                            // took the hold back is in the receiver, and none is sent after.
+                            Err(_) if self.holds.stop_waiting(&request.id) => None,
+                            Err(_) => woken.try_recv().ok(),
+                        }
+                    }
                 };
 
                 match answer {
@@ -3506,9 +3530,8 @@ impl PermissionArbiter for TervinArbiter {
                         .await
                     }
                     None => {
-                        // Stop waiting, so the registry does not keep an entry per
-                        // request nobody got to.
-                        self.holds.abandon(&request.id);
+                        // Stop waiting, so a later answer is told it went unheard.
+                        self.holds.stop_waiting(&request.id);
                         if request.limit.is_some() {
                             (self.pause)(thread_id);
                         }
@@ -4325,24 +4348,20 @@ mod tests {
     #[tokio::test]
     async fn a_waiter_whose_agent_has_gone_stops_being_counted_as_blocked() {
         // Stopping a Thread mid-approval drops the future that was waiting, so nothing
-        // ever calls `release` for that request. Without the sweep the entry stays for
-        // the life of the process and `blocked()` keeps counting an agent that is not
-        // there — a number the fleet view is meant to be believed about.
+        // ever calls `release` for that request, and `blocked()` must not go on counting
+        // an agent that is not there — a number the fleet view is meant to be believed about.
         let holds = Holds::default();
         let abandoned = RequestId::new();
         drop(holds.hold(abandoned.clone(), None));
-
-        // Still counted until something looks, which is honest: nothing has run.
-        assert_eq!(holds.blocked(), 1);
-
-        // The next hold is what looks.
         let live = RequestId::new();
         let _kept = holds.hold(live, None);
         assert_eq!(
             holds.blocked(),
             1,
-            "the dead waiter should have gone and the live one stayed"
+            "the dead waiter should not count and the live one should"
         );
+        // And an answer for the one that went is told it was not heard (#500).
+        assert!(!holds.release(&abandoned, HeldAnswer::Approved));
     }
 
     #[test]
