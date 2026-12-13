@@ -1507,15 +1507,13 @@ describe("CommandHistory", () => {
       hit({ command: "cargo test", failed_last_time: true }),
     ]);
     render(<CommandHistory />);
-    await new Promise((r) => setTimeout(r, 150));
-    expect(document.body.textContent).toContain("failed last time");
+    await waitFor(() => expect(document.body.textContent).toContain("failed last time"));
   });
 
   it("says nothing about a command that succeeded", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
     render(<CommandHistory />);
-    await new Promise((r) => setTimeout(r, 150));
-    expect(document.body.textContent).toContain("cargo test --workspace");
+    await waitFor(() => expect(document.body.textContent).toContain("cargo test --workspace"));
     expect(document.body.textContent).not.toContain("failed last time");
   });
 

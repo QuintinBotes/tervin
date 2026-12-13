@@ -880,6 +880,12 @@ gate (`tmux`, `nc`, `tervin ctl send-text`, the daemon's socket). What is not re
 and the shell as it stood before the line among them, is written down in `SECURITY.md`; the floor at
 `c1a352a` still holds every line.
 
+`rules-engine/src/reads.rs` answers one narrower question, for a Role's permission level: whether a
+command line only reads. It is a list of commands and nothing else, so a line it does not recognise
+is a change. `RulesEngine::decide` applies the level after the deny rules and before anything that
+allows, and an agent's `ActionContext` cannot be built without one, so the level can only make an
+answer stricter.
+
 `rules-engine/src/repository.rs` is the one place the crate reads the disk. For `git checkout
 <name>`, the one line no table can settle, it answers whether `name` is a local branch with no path of
 that name, by reading git's ref files the way git's files backend does: no process, since running git
@@ -1158,6 +1164,11 @@ file that arrived with `git clone` can raise the tier and never lower it. `isola
 what fills the probe a preview reads: Settings and the launch modal send `Read` when they open,
 which runs `docker info` and `image inspect` and starts no container, and only a press sends
 `CheckImage`, whose version read and observations are the short, named, removed containers.
+
+Its answer also carries `.tervin/Dockerfile`, text and digest from one read, so the consent
+Settings records is to what was on screen. Build image types a `docker build` line into a pane and
+presses nothing; the line labels the image with that digest, and the image row says "labelled"
+where the label read back equals the digest consented to, never "built from".
 
 ### A Task's port is a recorded number, and archive keeps it
 
@@ -2613,8 +2624,11 @@ held in `AppState::program_banners`). The banner's title is a fixed sentence and
 `None`, so a program can neither name it nor give it buttons. The pane id travels in the
 notification id, and a click comes back through `commands::answer_from_banner` as
 `BannerAnswer::FocusPane`, which `lib.rs` turns into the emitted event `pane://focus-request`; the
-window translates the backend id and moves the keyboard. The banner says only "a pane": tab order
-and the SSH profile a pane was opened from are webview state the host is never sent.
+window translates the backend id and moves the keyboard. The banner's first line says which tab
+and pane, and the SSH profile a pane was launched from: the window sends its whole list
+(`pane_places`, held in `AppState::pane_places`) whenever a pane starts, is taken back, moves or
+closes. No title is in it, because a title is the program's own words, and the session file does
+not keep the profile, because any program run as the person can write that file.
 
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest
@@ -2628,6 +2642,14 @@ is pressed, marked read, or its pane closes. Every other item that needs the win
 marks. No command was added. `macos::keep_awake` is Keep Mac Awake: an IOKit
 `PreventUserIdleSystemSleep` assertion held in `AppState::keep_awake`, the choice stored under
 `power.keep_awake`, and the checkmark reads the assertion held rather than the choice.
+
+**Sleepy Mode owns a separate fullscreen window and no saved settings** (spec 050, T020).
+`tervin-app/src/sleepy_mode.rs` opens it from the menu bar or from the palette's request on
+Tauri's existing, already-permitted event channel. The window has no capability grants.
+AppKit consumes the dismissing press before either webview or a native menu shortcut can
+receive it. The session owns a `PreventUserIdleDisplaySleep` assertion, which also prevents
+idle system sleep. Dismissal, close and exit release it without touching Keep Mac Awake.
+The bundled CSS enables motion only when the system has no reduced-motion preference.
 
 **Touch ID lives in `commands::resolve_request`, not in the approval sheet.** It runs before
 `RulesEngine::resolve`, whose first act is to take the request out of the pending set, and a

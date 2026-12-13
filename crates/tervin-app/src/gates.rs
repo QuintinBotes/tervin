@@ -422,7 +422,9 @@ fn allowed(
                 Some(HeldAnswer::Denied { reason }) => {
                     Err((Gate::EnforcedDeny, format!("It was refused: {reason}")))
                 }
-                None => Err((
+                // Only a request a token limit held is asked again, and a check's is a trigger's,
+                // which no Task's limit holds.
+                Some(HeldAnswer::AskAgain) | None => Err((
                     Gate::EnforcedUnanswered,
                     "It needed a person's approval and nobody answered.".to_string(),
                 )),

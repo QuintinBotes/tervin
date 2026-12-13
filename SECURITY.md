@@ -102,7 +102,9 @@ title and body go in the body under a line Tervin wrote, with control characters
 isolates, and line separators removed and each field cut to 80 characters; the banner has no
 category, so no buttons, so a program can never draw an Approve; and one pane raises at most one
 every 10 seconds. A click focuses the pane, through the emitted event `pane://focus-request`. The
-banner does not name the tab or the SSH profile, because the host is not told either.
+banner's first line, which Tervin writes, names the tab and pane and the SSH profile Tervin opened
+the pane from in this run; the window tells the host both (`pane_places`), and no title, directory
+or session file reaches it.
 `crates/tervin-app/tests/notification_policy.rs` holds the rule and the text; nobody has watched one
 arrive from the built app.
 

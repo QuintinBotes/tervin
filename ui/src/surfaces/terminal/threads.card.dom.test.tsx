@@ -130,7 +130,7 @@ describe("the role a card names", () => {
     });
     const view = render(<ThreadsColumn />);
     expect(view.getByTestId("threads-role").textContent).toBe("Tester");
-    expect(view.container.querySelector('[data-role="tester"]')).toBeTruthy();
+    expect(view.container.querySelector<HTMLElement>('[data-role="tester"]')!.style.color).toBe("rgb(74, 222, 128)");
   });
 });
 

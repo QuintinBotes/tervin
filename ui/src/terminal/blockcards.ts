@@ -174,6 +174,8 @@ export const MAX_ROW_TINTS = 2_000;
 export interface BlockRole {
   /** Which of the design's five glyphs, or null for a Role written before glyphs were kept. */
   icon: Role | null;
+  /** The Role's own colour, which the glyph is drawn in. */
+  colour: string;
   /** The role's own name, as whoever defined the role wrote it. */
   label: string;
 }

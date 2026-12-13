@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Picker, type PickerRow } from "@/design/tervin/Picker";
 import { RoleIcon } from "@/design/tervin/roles";
+import { levelWord } from "@/lib/rolelevel";
 
 // Task 12's 150ms coalesces typing before a preview performs a network fetch.
 const PREVIEW_DELAY_MS = 150;
@@ -278,12 +279,14 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             ) : (
               <Picker label="Role" placeholder="Select a role" value={draft.roleId ?? preview.role_id}
                 groups={[{ label: "Roles", rows: preview.roles.map((entry) => ({
-                  id: entry.id, label: entry.name, note: MODE_WORD[entry.default_mode],
+                  id: entry.id, label: entry.name, note: [MODE_WORD[entry.default_mode], levelWord(entry.permission)].filter(Boolean).join(" · "),
                   // A Role written before glyphs were kept is its name alone, never `custom`.
-                  icon: entry.glyph ? <RoleIcon role={entry.glyph} size={14} /> : undefined,
+                  icon: entry.glyph ? <RoleIcon role={entry.glyph} colour={entry.colour} size={14} /> : undefined,
                 })) }]}
                 onChange={(roleId) => change({ roleId })} />
             )}
+            {preview.permission_note && <p className="text-xs text-muted-foreground">{preview.permission_note}</p>}
+            {preview.limit_note && <p className="text-xs text-muted-foreground">{preview.limit_note}</p>}
           </Choice>
           <Choice caption="Base branch">
             <Picker label="Base branch" placeholder="Select a base branch" value={draft.baseBranch ?? preview.base_branch}
@@ -316,6 +319,11 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             <p className="text-xs text-muted-foreground" key={line}>{line}</p>
           ))}
           {preview.isolation_note && <p className="text-xs text-muted-foreground">{preview.isolation_note}</p>}
+          {current && preview.isolation !== "worktree" && preview.mounts.length > 0 && (
+            <p data-testid="launch-mounts" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              Mounts: {preview.mounts.join("; ")}
+            </p>
+          )}
         </Choice>
         {profile?.conversational && <p className="text-xs text-muted-foreground">Conversational: this runtime writes no files.</p>}
         {profile && <p className="text-xs text-muted-foreground" data-located={profile.located?.kind}>
@@ -327,7 +335,10 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           <p className="text-muted-foreground">{preview.fetch_note}</p>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:whitespace-pre-wrap [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
             <dt>Base commit</dt><dd>{preview.base_sha}</dd><dt>Worktree</dt><dd>{preview.worktree}</dd>
-            <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
+            {/* A container's are said above, beside the choice that decides them. */}
+            {(preview.isolation === "worktree" || preview.mounts.length === 0) && <>
+              <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
+            </>}
             {preview.isolation_detail && detailRows(preview.isolation_detail).map(([term, said]) => (
               <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
             ))}

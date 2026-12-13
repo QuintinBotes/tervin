@@ -175,12 +175,11 @@ export const BlockHeader = memo(function BlockHeader({
       <span className="block-card-prompt" aria-hidden="true">
         $
       </span>
-      {/* The role pair: the role's glyph and its word, with no hue of its own (phase 7
-          retired the role colours). The word wherever there is a Role; the glyph where its
+      {/* The role pair: the role's glyph in its Role's colour, and its word in ink. The word wherever there is a Role; the glyph where its
           record has one. */}
       {role !== null && role.icon !== null && (
         <span className="block-card-avatar" aria-hidden="true">
-          <RoleIcon role={role.icon} size={11} />
+          <RoleIcon role={role.icon} colour={role.colour} size={11} />
         </span>
       )}
       {role !== null && (

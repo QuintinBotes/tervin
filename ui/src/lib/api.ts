@@ -15,7 +15,7 @@
  */
 
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 // The board's transition table lives in `lib/board.ts`, which mirrors
 // `crates/tervin-work/src/status.rs`. `TaskStatus` is re-exported from here so a caller
 // that already imports `api` does not import the same union from two modules, and so
@@ -486,6 +486,8 @@ export interface ApprovalRequest {
    * request from a build that predates it, which reads as an ordinary request.
    */
   once_only?: boolean;
+  /** The token limit that stopped this, where one did (#111). */
+  limit?: { task_id: string; used: number; limit: number } | null;
 }
 
 /** The sentence a widening shows. One per variant, never assembled from parts. */
@@ -1421,6 +1423,22 @@ export async function ptySpawn(
   };
   return invoke<SpawnResponse>("pty_spawn", { request, onOutput: channel });
 }
+
+/**
+ * Where one pane sits, for a program's banner. Mirrors `macos::notify::program::Place`.
+ *
+ * No title: a pane's and a tab's can both be the program's own words.
+ */
+export interface PanePlace {
+  /** The host's id for the pane's session. */
+  paneId: string;
+  tab: number;
+  pane: number;
+  sshProfile?: string;
+}
+
+/** Every pane's place, replacing what the host last had. */
+export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
 
 /**
  * Where a reattached pane's replay stopped and its live stream started.
@@ -5604,7 +5622,15 @@ export interface ThreadRole {
   name: string;
   glyph: RoleGlyph | null;
   colour: string;
+  /** Absent on a Thread stored before levels, which ran as the rules say. */
+  permission?: PermissionLevel;
 }
+
+/**
+ * What a Thread launched under a Role may do beyond what the rules decide, and only ever
+ * stricter: `ask` puts everything that is not a read to a person, `plan` denies every change.
+ */
+export type PermissionLevel = "as_rules" | "ask" | "plan";
 
 /** A kind of action a Role's tools name: `tervin_core::ToolKind`'s six words. */
 export type ToolKind = "read" | "edit" | "shell" | "web" | "mcp" | "subagent";
@@ -5650,6 +5676,8 @@ export interface Role {
    * these says they are not enforced yet, and none implies a gate.
    */
   tools: ToolKind[];
+  /** Enforced by the host: a launch fixes it on the Thread. */
+  permission: PermissionLevel;
   created_at: string;
   updated_at: string;
 }
@@ -5701,6 +5729,7 @@ export interface RoleDraft {
   subagentPolicy: string;
   /** The Role's tool kinds, `read` among them. Stored and not enforced yet (`Role.tools`). */
   tools: ToolKind[];
+  permission: PermissionLevel;
 }
 
 /**
@@ -5798,6 +5827,8 @@ export interface Criterion {
 export interface TaskCard {
   task: Task;
   criteria: Criterion[];
+  /** Its token limit and what its agents have reported using; null where off, or unreported. */
+  tokens?: { limit: number | null; used: number | null };
   /**
    * What it waits on, as the host's sentence, where it came from a `tasks.md` whose earlier
    * Tasks are not done. A launch of it is refused with the same words.
@@ -5952,6 +5983,10 @@ export const taskCreate = (
 export const taskUpdate = (taskId: string, patch: TaskPatch) =>
   invoke<TaskCard>("task_update", { taskId, patch });
 
+/** Set a Task's token limit, or take it off with null. What the old one held is asked again. */
+export const taskTokenLimit = (taskId: string, limit: number | null) =>
+  invoke<TaskCard>("task_token_limit", { taskId, limit });
+
 /**
  * Move a card, or be refused.
  *
@@ -6081,6 +6116,12 @@ export const SCRIPTING_RUN_WORKFLOW_EVENT = "scripting://run-workflow";
  * receive the event.
  */
 export const WINDOW_HIDDEN_EVENT = "window://hidden";
+
+/** Sleepy Mode needs a native window and power assertion, but no new Tauri command. */
+export const startSleepyMode = () => emit("sleepy-mode://start");
+
+/** A refusal from the host, shown in the same rail as the other workspace notices. */
+export const SLEEPY_MODE_NOTICE_EVENT = "sleepy-mode://notice";
 
 // -------------------------------------------------------------- ui logging
 
@@ -6254,6 +6295,7 @@ export interface LaunchRole {
   /** Null for a Role written before glyphs were kept: the picker draws its name alone. */
   glyph: RoleGlyph | null;
   default_mode: ExecutionMode;
+  permission: PermissionLevel;
 }
 
 /** All observations and all unavailable-option wording come from the host. */
@@ -6301,6 +6343,10 @@ export interface LaunchPreview {
   isolation_options: { value: Isolation; label: string; unmet: string | null }[];
   prompt: string;
   launch_unmet: string | null;
+  /** What a strict Role's level does not cover on this runtime, in the adapter's words. */
+  permission_note: string | null;
+  /** How far the Task's token limit holds this launch, where it has one and it is not all. */
+  limit_note: string | null;
   approval_note: string;
   /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
   pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
@@ -6323,6 +6369,8 @@ interface IsolationProbe {
   /** What the image printed for the agent's version: the image's text, never a claim. */
   agent_in_image: string | null;
   agent: string | null;
+  /** The Dockerfile digest the image is labelled with: what its builder wrote, never proof. */
+  dockerfile_label: string | null;
   /** Never `supported` from a probe alone: a probe reads configuration. */
   container: CapabilityLevel;
   gvisor: CapabilityLevel;
@@ -6370,6 +6418,11 @@ export interface IsolationStatus {
   defaults: SavedIsolation;
   /** Containers whose cleanup the reaper has not confirmed, as it last found each. */
   unconfirmed: { record: string; said: string }[];
+  /** `.tervin/Dockerfile` as read for this answer; null when there is none. */
+  dockerfile:
+    | { state: "read"; text: string; digest: string }
+    | { state: "unusable"; reason: string }
+    | null;
 }
 
 /** `read` starts no container; `check_image` starts the short ones, and is sent by a press. */

@@ -47,7 +47,7 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 - [ ] T012 [SUPERSEDED by 048 T083] [US2] E1, one scrolling page: seven sections from `Settings.html` (048 T082, T083), every remaining control in Advanced (048 T091).
 - [ ] T013 [SUPERSEDED by 048 T085] [US2] E2, Appearance: Theme, Terminal colours, Terminal font (048 T084, T085).
 - [ ] T014 [MOOT: the AGENTS.md row is spec 004's; the composed prompt in the launch preview is spec 005's (owner decision 2026-11-14); `.tervin/skills/` is spec 038's] [US2] E5, Context.
-- [ ] T015 **Decided 2026-12-10 by the owner: yes, here: a token limit per Task, off until the person sets one; the agent pauses and asks.** [was BLOCKED: owner] [US2] E3, spend and tool limits: a board schema step (`project_limits`), enforcement through the Claude hook and ACP holds, and a Settings slot 048's seven sections do not have. Question: build here, or hand to spec 011's cost work? Default: hand to 011; nothing is built here and the row closes as moved.
+- [x] T015 **Decided 2026-12-10 by the owner: yes, here: a token limit per Task, off until the person sets one; the agent pauses and asks.** Done (#111): `crates/tervin-app/tests/token_limit.rs`. [was BLOCKED: owner] [US2] E3, spend and tool limits: a board schema step (`project_limits`), enforcement through the Claude hook and ACP holds, and a Settings slot 048's seven sections do not have. Question: build here, or hand to spec 011's cost work? Default: hand to 011; nothing is built here and the row closes as moved.
 
 ---
 

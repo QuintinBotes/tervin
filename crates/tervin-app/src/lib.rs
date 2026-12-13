@@ -50,6 +50,7 @@ pub mod quick;
 pub mod recorder;
 pub mod review_git;
 pub mod route_cli;
+mod sleepy_mode;
 pub mod speckit;
 pub mod state;
 pub mod system_load;
@@ -401,6 +402,10 @@ fn handle_menu_bar_item(
                     macos::menu_bar::MENU_ACTION_EVENT,
                     serde_json::json!({ "action": action }),
                 );
+                return;
+            }
+            MenuAnswer::SleepyMode => {
+                sleepy_mode::start(&app);
                 return;
             }
             MenuAnswer::KeepAwake(Ok(())) => {}
@@ -1011,6 +1016,7 @@ pub fn run() -> anyhow::Result<()> {
         // it. `window::close_intent` holds the whole of the decision; everything here is
         // the two lines that carry it out.
         .on_window_event(|window, event| {
+            sleepy_mode::window_event(window, event);
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
@@ -1068,6 +1074,7 @@ pub fn run() -> anyhow::Result<()> {
             // permission when the window is not on screen, so it has to be there before
             // the window has been anywhere.
             install_menu_bar_extra(&handle, &menu_bar_state);
+            sleepy_mode::install(&handle);
 
             // And beside those two: a service message can be the launch that started
             // this process — somebody chose "Open in Tervin" with Tervin not running —
@@ -1170,6 +1177,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write,
             commands::pty_resize,
             commands::pty_close,
+            commands::pane_places,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
@@ -1299,6 +1307,7 @@ pub fn run() -> anyhow::Result<()> {
             work::speckit_save_ticks,
             work::task_create,
             work::task_update,
+            work::task_token_limit,
             work::task_move,
             work::task_archive,
             work::task_delete,
@@ -1432,6 +1441,7 @@ pub fn run() -> anyhow::Result<()> {
             gates::stop_all();
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
+            sleepy_mode::shutdown();
             drop(link_state.keep_awake.lock().take());
             // A denial reaches its agent before it is recorded, so a quit can arrive in
             // between. SQLite's own busy timeout: long enough for a row already waiting

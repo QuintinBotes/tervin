@@ -874,6 +874,9 @@ impl AgentRuntime for LocalModelRuntime {
         LaunchOptions {
             models,
             models_absent,
+            token_limit: CapabilityLevel::unsupported(
+                "A local model takes no actions, so a token limit never stops it.",
+            ),
             ..LaunchOptions::default()
         }
     }

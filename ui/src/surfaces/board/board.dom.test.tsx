@@ -21,12 +21,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
 import { COLUMNS, TASK_STATUSES } from "../../lib/board";
 import { useWorkspace } from "../../lib/store";
+import { ToastHost } from "../../shell/ToastHost";
 import { BoardSurface } from "./BoardSurface";
 
 /** One card, with everything the board reads and nothing it does not. */
@@ -364,7 +365,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
         role: {
           id: "role_7f", project_root: "/p", name: "tester", colour: "#4ADE80", glyph: "tester",
           default_mode: "single_agent", instructions: "", handoff_rules: [], subagent_policy: "",
-          tools: ["read"], created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
+          tools: ["read"], permission: "as_rules", created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
         },
         usage: { live: 1, archived: 0 },
       },
@@ -376,6 +377,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
       return found!;
     });
     expect(avatar.getAttribute("title")).toBe("tester");
+    expect(avatar.style.color).toBe("rgb(74, 222, 128)");
     // The letter is drawn and the name is said, so neither the shape nor a hue is the statement.
     expect(avatar.textContent).toBe("TRole: tester");
   });
@@ -624,6 +626,7 @@ describe("the board reads the pointer gesture", () => {
   it("dropping_in_progress_into_review_calls_the_host_to_create_the_pr_gate", async () => {
     const move = vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_review"));
     await open([card("a", "in_progress")]);
+    const host = render(<ToastHost />).getByTestId("toast-host");
     dragBoxes();
     const column = screen.getByTestId("board-column-review");
     boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector("[data-card-body]")!);
@@ -632,6 +635,7 @@ describe("the board reads the pointer gesture", () => {
     expect(column.hasAttribute("data-drop-hot")).toBe(true);
     boardPointer("pointerup", 250);
     await waitFor(() => expect(move).toHaveBeenCalledWith("a", "in_review"));
+    expect(await within(host).findByText("Verdict requested on Task a")).toBeTruthy();
   });
 
   it("a_kebab_pointerdown_never_picks_up_its_card", async () => {
@@ -677,6 +681,53 @@ describe("the board reads the pointer gesture", () => {
     boardPointer("pointermove", 50);
     boardPointer("pointerup", 50);
     expect(move).not.toHaveBeenCalled();
+  });
+});
+
+describe("a task's token limit", () => {
+  const limited = (limit: number | null, used: number | null) => ({
+    ...card("a", "ready_for_agent"),
+    tokens: { limit, used },
+  });
+
+  it("draws_what_was_used_only_where_a_limit_is_set_and_says_where_nothing_was_reported", async () => {
+    await open([
+      limited(50000, 1200),
+      { ...card("b", "backlog"), tokens: { limit: 50000, used: null } },
+      { ...card("c", "backlog"), tokens: { limit: null, used: 1200 } },
+    ]);
+    const line = (id: string) =>
+      screen.getByTestId(`board-card-${id}`).querySelector('[data-testid="board-card-tokens"]')?.textContent;
+    expect(line("a")).toBe("1,200 of 50,000 tokens used");
+    expect(line("b")).toBe("Limit 50,000 tokens, none reported");
+    expect(line("c")).toBeUndefined();
+  });
+
+  it("is_set_from_the_cards_menu_and_taken_off_by_emptying_it", async () => {
+    await open([limited(50000, 1200)]);
+    const set = vi.spyOn(api, "taskTokenLimit").mockResolvedValue(limited(null, 1200));
+    const dialog = async () => {
+      fireEvent.click(screen.getByTestId("board-card-a").querySelector("button")!);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Token limit" }));
+      return (await screen.findByLabelText("Tokens")) as HTMLInputElement;
+    };
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const field = await dialog();
+    expect(field.value).toBe("50000");
+    // The second is fifty thousand in some places and fifty in others.
+    for (const unclear of ["lots", "50.000", "1e3"]) {
+      fireEvent.change(field, { target: { value: unclear } });
+      expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    }
+    fireEvent.change(field, { target: { value: "75,000" } });
+    save();
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith("a", 75000));
+
+    await waitFor(() => expect(screen.queryByLabelText("Tokens")).toBeNull());
+    fireEvent.change(await dialog(), { target: { value: "" } });
+    save();
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith("a", null));
   });
 });
 
@@ -808,6 +859,7 @@ describe("deleting a card asks first", () => {
   it("deletes_only_once_the_confirmation_is_answered_yes", async () => {
     const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
     const view = await open([card("a", "backlog")]);
+    const host = render(<ToastHost />).getByTestId("toast-host");
 
     choose(view, "a", "Delete");
     await act(async () => {
@@ -815,6 +867,7 @@ describe("deleting a card asks first", () => {
     });
 
     expect(remove).toHaveBeenCalledWith("a");
+    expect(within(host).queryByRole("button", { name: "Undo" })).toBeNull();
   });
 });
 
@@ -1106,7 +1159,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement Task a.", launch_unmet: null, approval_note: "Merge approval required.",
+    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.",
     pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
   });
   vi.spyOn(api, "taskLaunch").mockImplementation(async () => {
@@ -1122,6 +1175,50 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
   await waitFor(() => expect(document.activeElement).toBe(trigger(view, "a")));
   // The Thread is not in this window, so nothing on the card claims it is running.
   expect(screen.getByTestId("board-card-a").querySelector("[data-live]")).toBeNull();
+});
+
+it("a_launch_answered_by_the_host_raises_agent_launched_with_view", async () => {
+  useWorkspace.setState({ surface: "board", activeThreadId: null, toasts: [] });
+  const task = card("toast-launch", "in_progress", { thread_id: "thread-toast-launch", role_id: "coder" }).task;
+  vi.spyOn(api, "launchPreview").mockResolvedValue({
+    preview_id: "preview-toast", task_id: task.id, task_title: task.title, task_key: task.key,
+    profiles: [], roles: [{ id: "coder", name: "Coder", glyph: "coder", colour: "cyan", default_mode: "single_agent" }],
+    profile_id: "profile-a", model: "model-a", effort: null, role_id: "coder",
+    isolation: "worktree", branch: "task/toast", base_branch: "main", base_sha: "abc123",
+    base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/toast",
+    mounts: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
+    prompt: "Implement the Task.", launch_unmet: null, approval_note: "Merge approval required.",
+    pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
+  });
+  let answer!: (task: api.Task) => void;
+  const launch = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  vi.spyOn(api, "threadInfo").mockRejectedValue(new Error("Thread details have not arrived"));
+  const view = await open([card(task.id, "backlog")]);
+  const host = render(<ToastHost />).getByTestId("toast-host");
+  choose(view, task.id, "Start agent run");
+  const button = screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect(launch).toHaveBeenCalledOnce();
+  expect(within(host).queryByRole("button", { name: "View" })).toBeNull();
+
+  await act(async () => {
+    // The host announces the managed Thread separately from the launch reply.
+    useWorkspace.getState().upsertThread({
+      id: "thread-toast-launch", profileId: "profile-a", runtimeId: "codex",
+      title: task.title, state: "starting", events: [], capabilities: null, permissions: null, info: null,
+      role: { id: "coder", name: "Coder", glyph: "coder", colour: "cyan" },
+    });
+    useWorkspace.setState({ activeThreadId: null, threadsColumnOpen: false });
+    answer(task);
+  });
+  const message = within(host).getByText(`Agent launched: Coder on ${task.title}`);
+  expect(message.closest('[data-slot="toast"]')?.getAttribute("data-tone")).toBe("good");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(within(host).getByRole("button", { name: "View" }));
+  expect(useWorkspace.getState()).toMatchObject({
+    surface: "terminal", activeThreadId: task.thread_id, threadsColumnOpen: true,
+  });
 });
 
 it("a_review_card_needs_send_back_rather_than_a_second_launch", async () => {
@@ -1144,7 +1241,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     profiles:[],roles:[],profile_id:"agent",model:"model",effort:null,role_id:null,isolation:"worktree",
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
-    prompt:"Implement Task a.",launch_unmet:null,approval_note:"Merge approval required.",
+    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.",
     pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
   });
   vi.spyOn(api,"taskLaunch").mockImplementation(async()=>{
