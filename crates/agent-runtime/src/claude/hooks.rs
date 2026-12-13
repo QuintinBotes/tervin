@@ -838,10 +838,12 @@ pub fn run_hook_client(socket: &Path) -> i32 {
         // Closed with nothing said: the gate panicked, or Tervin stopped. Not a timeout, so
         // a refusal on `PreToolUse` reaches a runtime that would read 1 as go-ahead (#499).
         Ok(_) if response.trim().is_empty() => {
-            eprintln!(
-                "{HOOK_STDERR_PREFIX}Tervin stopped before answering, so this tool call was \
-                 refused."
-            );
+            let refused = if event == "PreToolUse" {
+                ", so this tool call was refused"
+            } else {
+                ""
+            };
+            eprintln!("{HOOK_STDERR_PREFIX}Tervin stopped before answering{refused}.");
             return failure_exit(event);
         }
         Ok(_) => {}
