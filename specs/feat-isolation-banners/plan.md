@@ -19,7 +19,9 @@ sends it whenever the list changes. `notify_program` looks the pane up when it p
   (OSC 7) are the program's own words, so neither is in it. `Pane.sshProfile` is set only where
   Tervin opens the pane, and goes when the pane is found not to be running `ssh`.
 - The profile's name is cleaned as a program's words are, and a pane not in the list is "a pane".
-- A committed layout file does not set it: `sshProfile` is among its dropped fields.
+- No file sets it: neither the session file nor a committed layout carries `sshProfile`, since any
+  program run as the person can write a file (review round 1, P1-1). A pane taken back after a
+  relaunch says nothing of a host.
 
 ## #103: what Settings, the launch modal and Agents say about a container
 

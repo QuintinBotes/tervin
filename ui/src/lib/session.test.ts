@@ -182,15 +182,15 @@ describe("buildSnapshot", () => {
     expect(p2.heldCommand).toEqual({ program: "ssh", args: ["box"] });
   });
 
-  it("keeps the ssh profile a pane was launched from, and only as words", () => {
+  it("never stores or takes back an ssh profile, which a banner names as Tervin's word", () => {
     const state = twoTabs();
-    state.panes.p2 = pane("p2", { program: "ssh", args: ["box"], remote: true, sshProfile: "box" });
+    // As the window's pane carries it: the snapshot's own type has no such field.
+    state.panes.p2 = Object.assign(pane("p2", { program: "ssh", args: ["box"], remote: true }), { sshProfile: "box" });
     const saved = buildSnapshot(state, WHEN);
-    const back = (snap: unknown) =>
-      planRestore(parseSnapshot(JSON.stringify(snap))!, fresh).panes.map((p) => p.sshProfile);
-    expect(back(saved).filter(Boolean)).toEqual(["box"]);
-    const wrong = saved.panes.map((p) => ({ ...p, sshProfile: 7 }));
-    expect(back({ ...saved, panes: wrong }).filter(Boolean)).toEqual([]);
+    expect(JSON.stringify(saved)).not.toContain("sshProfile");
+    const planted = saved.panes.map((p) => ({ ...p, sshProfile: "Production" }));
+    const read = parseSnapshot(JSON.stringify({ ...saved, panes: planted }))!;
+    expect(planRestore(read, fresh).panes.some((p) => "sshProfile" in p)).toBe(false);
   });
 
   it("drops a held command that names nothing to run", () => {

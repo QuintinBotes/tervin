@@ -2556,7 +2556,8 @@ notification id, and a click comes back through `commands::answer_from_banner` a
 window translates the backend id and moves the keyboard. The banner's first line says which tab
 and pane, and the SSH profile a pane was launched from: the window sends its whole list
 (`pane_places`, held in `AppState::pane_places`) whenever a pane starts, is taken back, moves or
-closes. No title is in it, because a title is the program's own words.
+closes. No title is in it, because a title is the program's own words, and the session file does
+not keep the profile, because any program run as the person can write that file.
 
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest

@@ -681,7 +681,8 @@ export default function App() {
         fontSize: undefined,
         ...profileAppearance(useWorkspace.getState().terminalProfiles, saved.profileId),
         remote: saved.remote,
-        sshProfile: saved.sshProfile,
+        // No SSH profile: a banner's "launched from" is only what Tervin opened in this run,
+        // and a session file is one any program run as the person can write (#151).
       }));
       if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
 
