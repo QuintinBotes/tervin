@@ -2936,7 +2936,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key`, `route preview|run`, `man`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab`, `route preview|run`, `man`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs` and `cli.rs` match on the table's own
@@ -2978,6 +2978,12 @@ in `rules-engine/src/classify.rs` rated only from a `ControlEffect` Tervin's own
 `Shows` and `Stops` are let through, `Runs` (Return, because the line it runs is not served and so
 cannot be rated) and `Ends` are held for a person. A held one goes through `ctl/ask.rs`'s request
 path unchanged except for what is done on approval, which is a `What` rather than always a line.
+The six pane and tab verbs (#557) hand a `WindowAct` to the window as `ctl://window`, a pane id
+and no tab id, because the host knows tabs only from the places the window reports
+(`AppState::ctl_tab_of`). A close is rated `Discards` where `AppState::ctl_occupied` finds nothing
+running and `Ends` otherwise, and an `Ends` close is refused rather than held, which
+`ask::evaluate` takes as `on_approval: None`: no waiter, no `held` row, the request resolved before
+anybody is told of it.
 
 `answer` (spec 030) is the one verb that decides a permission, and it can only refuse one: `deny` is
 the only outcome it takes, and anything else is refused before a request is read, because a grant

@@ -1213,7 +1213,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: fifteen verbs over a local socket that a running
+`tervin ctl` is the scripting surface: twenty-one verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1230,6 +1230,12 @@ tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl open-tab [<directory>]
 tervin ctl send-key --pane <pane-id> <key>...
+tervin ctl focus-pane --pane <pane-id>
+tervin ctl focus-tab --pane <pane-id>
+tervin ctl close-pane --pane <pane-id>
+tervin ctl close-tab --pane <pane-id>
+tervin ctl rename-pane --pane <pane-id> <name>
+tervin ctl rename-tab --pane <pane-id> <name>
 
 tervin ctl list-threads
 tervin ctl read-thread <thread-id>
@@ -1367,6 +1373,31 @@ every key, and an allow rule for `send-key enter` lets that one through. At a pa
 password only a sequence of stopping keys is sent, because it abandons the read rather than answering
 it. The arrows are sent in their normal-mode form; a program that reads only the application-mode
 form does not see them.
+
+### Panes and tabs
+
+Six verbs, each its own: `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and
+`rename-tab`. Each takes `--pane <pane-id>`; a tab verb acts on the tab holding that pane, so there
+is no second kind of id. Each goes through Tervin Rules as itself (`close-pane`, `rename-tab build`),
+so a rule can deny one verb and leave the rest, and each leaves the two audit rows.
+
+```sh
+$ tervin ctl focus-pane --pane <pane-id>
+{"ok":true,"done":true,"detail":"Handed focus-pane for pane … to the window."}
+$ tervin ctl close-pane --pane <pane-id>
+tervin: Nothing was closed: a command is running in it. Close it in Tervin, or write a rule that allows `close-pane`.
+```
+
+A focus or a rename runs nothing (Low) and is let through; a name is cleaned of control and
+bidirectional characters and capped at 80 characters, and an empty one gives the pane back its
+number or unpins the tab. A close is rated by what it would end. Where Tervin saw nothing running it
+is let through (Moderate: the scrollback goes with it), and the window closes it without its own
+question and says on the notice rail who did it. Where a command or an agent Tervin started is
+running, the pane has no shell integration so nothing seen is not nothing there, or Tervin has lost
+sight of it, the close is **refused**, not put to you, unless a rule you wrote allows it: closing it
+yourself is the way without a rule. `close-tab` holds every pane in the tab to that, and is refused
+until the window has said which panes share the tab. The quick terminal's pane is in no tab and
+takes none of the six. A rule that asks about one of them puts it to you as a held command is.
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract

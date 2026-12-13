@@ -856,6 +856,28 @@ export default function App() {
         s.addTab();
         s.addPane(makePane(p.cwd ?? undefined));
       }),
+      // `tervin ctl focus-pane` and its five siblings (#557). The host put each to Tervin
+      // Rules, wrote its audit rows and checked a close against what it saw running before
+      // emitting, so a close here does not ask again: asking would be the window overruling
+      // the rule the person wrote. A close or a rename says who did it, since the person did not.
+      api.on<api.CtlWindowAct>(api.CTL_WINDOW_EVENT, (p) => {
+        const paneId = paneIdForBackendPane(p.paneId);
+        if (!paneId) return;
+        const s = store();
+        const tab = s.tabs.find((each) => each.root && listPanes(each.root).includes(paneId));
+        if (!tab) return;
+        if (p.verb === "focus-pane" || p.verb === "focus-tab") {
+          s.setActiveTab(tab.id);
+          if (p.verb === "focus-pane") s.setActivePane(paneId);
+          s.setSurface("terminal");
+          return;
+        }
+        if (p.verb === "close-pane") s.removePane(paneId);
+        if (p.verb === "close-tab") s.closeTab(tab.id);
+        if (p.verb === "rename-pane") s.renamePane(paneId, p.name ?? "");
+        if (p.verb === "rename-tab") s.renameTab(tab.id, p.name ?? "");
+        s.pushNotice(t("app.notice.ctlActed", { actor: p.actor, verb: p.verb }));
+      }),
       // AppleScript's `run workflow`, which is the dictionary's answer to Terminal.app's
       // `do script`: a script may ask for the surface where a committed sequence is read,
       // and may not run one. The host resolved the name and wrote its audit rows before

@@ -1791,6 +1791,53 @@ impl AppState {
     /// whose supervisor went away, about which nothing was observed and nothing is
     /// claimed. Collected under one read of the lock so a row is never half of two
     /// moments.
+    /// Why closing `pane` from outside would end something, or `None` where Tervin saw
+    /// nothing running in it (#557).
+    ///
+    /// What the window's own close question asks about, from the host's side: a command seen
+    /// starting and not ending, an agent Tervin started there, and a shell with no
+    /// integration, where nothing seen is not nothing there. A pane whose supervisor was lost
+    /// is the last of those. An exited pane ends nothing.
+    pub fn ctl_occupied(&self, pane: &PaneId) -> Option<String> {
+        let panes = self.panes.read();
+        let pane = panes.get(pane)?;
+        if pane.exited {
+            return None;
+        }
+        if pane.supervisor_lost.is_some() {
+            return Some("Tervin has lost sight of the process in it".to_string());
+        }
+        if pane.thread_id.is_some() {
+            return Some("an agent Tervin started is running in it".to_string());
+        }
+        if pane.builder.open_block_id().is_some() {
+            return Some("a command is running in it".to_string());
+        }
+        if !pane.builder.is_synced() {
+            return Some(
+                "it has no shell integration, so Tervin cannot see whether anything runs in it"
+                    .to_string(),
+            );
+        }
+        None
+    }
+
+    /// The panes sharing a tab with `pane`, itself included, from what the window last said
+    /// about where its panes sit (#557). `None` where no window has placed it.
+    pub fn ctl_tab_of(&self, pane: &str) -> Option<Vec<String>> {
+        let places = self.pane_places.lock();
+        places.values().find_map(|window| {
+            let tab = window.iter().find(|p| p.pane_id == pane)?.tab;
+            Some(
+                window
+                    .iter()
+                    .filter(|p| p.tab == tab)
+                    .map(|p| p.pane_id.clone())
+                    .collect(),
+            )
+        })
+    }
+
     pub fn ctl_pane_rows(&self) -> Vec<crate::ctl::PaneRow> {
         self.panes
             .read()

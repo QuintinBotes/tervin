@@ -9014,6 +9014,7 @@ pub async fn ctl_set(
             crate::ctl::open_tab_emitter(app.clone()),
             crate::ctl::approval_resolved_emitter(app.clone()),
         )
+        .windowed(crate::ctl::window_emitter(app.clone(), Arc::clone(&state)))
         .telling(crate::ctl::requests_emitter(app, state.store.clone()));
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })

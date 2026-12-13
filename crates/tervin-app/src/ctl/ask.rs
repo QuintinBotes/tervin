@@ -267,7 +267,8 @@ pub(super) struct Held {
 
 /// [`rules_engine::RulesEngine::evaluate_waiting`] for an act from outside, holding what
 /// needs a person as once-only, with a deadline, and with what Tervin will do on approval named
-/// in `on_approval`.
+/// in `on_approval`. `None` there holds nothing: the caller refuses what the rules would ask
+/// about, so no waiter is made and no `held` row is written.
 ///
 /// The ask and the hold are audited inside `before_held`, so both rows come before any answer.
 pub(super) fn evaluate(
@@ -276,7 +277,7 @@ pub(super) fn evaluate(
     effective: &str,
     kind: ActionKind,
     subject: Option<&Subject<'_>>,
-    on_approval: String,
+    on_approval: Option<String>,
 ) -> (Decision, Option<Held>) {
     let mut held = None;
     let decision = deps.rules.evaluate_waiting(
@@ -286,6 +287,9 @@ pub(super) fn evaluate(
         ctx,
         tervin_core::Answering::Policy,
         |request| {
+            let Some(on_approval) = on_approval else {
+                return;
+            };
             let lifetime = deps.asks.lifetime;
             let until = tokio::time::Instant::now() + lifetime;
             let expires_at = tervin_core::now()
@@ -471,7 +475,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
                     why.trim_end_matches('.')
                 ));
             }
-            return match super::acting::carry_out(deps, &d.pane_id, act) {
+            return match super::acting::carry_out(deps, &d.pane_id, &d.tool, act) {
                 Ok(()) => {
                     let said = format!("Approved in Tervin, then done at pane {}.", d.pane_id);
                     decided(&deps.store, &d.action, "allowed", &said);
@@ -575,6 +579,9 @@ mod tests {
                 store,
             )),
             notify: Arc::new(|_| {}),
+            window: Arc::new(|_, _, _| {}),
+            occupied: Arc::new(|_| None),
+            tab_of: Arc::new(|_| None),
         };
         (deps, writes)
     }

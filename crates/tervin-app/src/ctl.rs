@@ -226,6 +226,56 @@ pub type PaneDoor = Arc<dyn Fn(&str, &[u8]) -> anyhow::Result<()> + Send + Sync>
 /// the containment rule; `None` is "the project root, your choice".
 pub type OpenTab = Arc<dyn Fn(Option<&Path>) + Send + Sync>;
 
+/// What the window is handed for an allowed pane or tab verb (#557).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WindowAct {
+    FocusPane,
+    FocusTab,
+    ClosePane,
+    CloseTab,
+    /// The name, already cleaned; empty gives the pane back its ordinal.
+    RenamePane(String),
+    /// The name, already cleaned; empty unpins it so it follows its panes again.
+    RenameTab(String),
+}
+
+impl WindowAct {
+    /// The verb as `tervin ctl` spells it, which is also the event's `verb`.
+    pub fn verb(&self) -> &'static str {
+        match self {
+            Self::FocusPane => crate::cli::VERB_FOCUS_PANE,
+            Self::FocusTab => crate::cli::VERB_FOCUS_TAB,
+            Self::ClosePane => crate::cli::VERB_CLOSE_PANE,
+            Self::CloseTab => crate::cli::VERB_CLOSE_TAB,
+            Self::RenamePane(_) => crate::cli::VERB_RENAME_PANE,
+            Self::RenameTab(_) => crate::cli::VERB_RENAME_TAB,
+        }
+    }
+}
+
+/// Hand an allowed act to the window holding the pane: the pane id, the actor, the act.
+pub type WindowDoor = Arc<dyn Fn(&str, &str, &WindowAct) + Send + Sync>;
+
+/// The event [`window_emitter`] emits: `{ verb, paneId, name, actor }`.
+pub const WINDOW_EVENT: &str = "ctl://window";
+
+/// The `window` closure production uses: [`WINDOW_EVENT`] at the window that owns the pane.
+pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor {
+    use tauri::Emitter;
+    Arc::new(move |pane_id, actor, act| {
+        let pane = tervin_core::PaneId::from_external(pane_id);
+        let name = match act {
+            WindowAct::RenamePane(name) | WindowAct::RenameTab(name) => Some(name.as_str()),
+            _ => None,
+        };
+        let _ = app.emit_to(
+            crate::window::owner_of(&state, &pane),
+            WINDOW_EVENT,
+            json!({ "verb": act.verb(), "paneId": pane_id, "name": name, "actor": actor }),
+        );
+    })
+}
+
 /// Refuse one held request as `actor`, answering what `resolve_request` answers.
 ///
 /// An id and an actor and no outcome: the closure's body is the only place an outcome is
@@ -275,6 +325,15 @@ pub struct CtlDeps {
     /// Tell the window one was put to the person or ended unanswered. Silent until
     /// [`CtlDeps::telling`] gives it a window.
     pub notify: Notify,
+    /// Where an allowed pane or tab verb goes. Silent until [`CtlDeps::windowed`] gives it a
+    /// window.
+    pub window: WindowDoor,
+    /// Why closing this pane would end something, or `None` where Tervin saw nothing running
+    /// in it. See [`AppState::ctl_occupied`].
+    pub occupied: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    /// The panes sharing a tab with this one, itself included, as the window last said, or
+    /// `None` where it has not said.
+    pub tab_of: Arc<dyn Fn(&str) -> Option<Vec<String>> + Send + Sync>,
 }
 
 impl CtlDeps {
@@ -290,6 +349,8 @@ impl CtlDeps {
         let root = Arc::clone(state);
         let resolver = Arc::clone(state);
         let withdrawer = Arc::clone(state);
+        let occupied = Arc::clone(state);
+        let tabs = Arc::clone(state);
         Self {
             store: state.store.clone(),
             rules: state.rules.clone(),
@@ -333,7 +394,18 @@ impl CtlDeps {
                 state.store.clone(),
             )),
             notify: Arc::new(|_| {}),
+            window: Arc::new(|_, _, _| {}),
+            occupied: Arc::new(move |pane_id| {
+                occupied.ctl_occupied(&tervin_core::PaneId::from_external(pane_id))
+            }),
+            tab_of: Arc::new(move |pane_id| tabs.ctl_tab_of(pane_id)),
         }
+    }
+
+    /// The same deps, handing allowed pane and tab verbs to a window.
+    pub fn windowed(mut self, window: WindowDoor) -> Self {
+        self.window = window;
+        self
     }
 
     /// The same deps, telling the window about the requests put to the person.
@@ -447,6 +519,38 @@ enum Request {
     #[serde(rename = "request-status")]
     StatusOf {
         request_id: String,
+    },
+    FocusPane {
+        pane_id: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    FocusTab {
+        pane_id: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    ClosePane {
+        pane_id: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    CloseTab {
+        pane_id: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    RenamePane {
+        pane_id: String,
+        name: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    RenameTab {
+        pane_id: String,
+        name: String,
+        #[serde(default)]
+        tool: Option<String>,
     },
     SendKey {
         pane_id: String,
@@ -797,6 +901,29 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             keys,
             tool,
         } => acting::send_key(deps, &pane_id, &keys, tool.as_deref().unwrap_or("")),
+        Request::FocusPane { pane_id, tool } => {
+            window_verb(deps, &pane_id, WindowAct::FocusPane, tool)
+        }
+        Request::FocusTab { pane_id, tool } => {
+            window_verb(deps, &pane_id, WindowAct::FocusTab, tool)
+        }
+        Request::ClosePane { pane_id, tool } => {
+            window_verb(deps, &pane_id, WindowAct::ClosePane, tool)
+        }
+        Request::CloseTab { pane_id, tool } => {
+            window_verb(deps, &pane_id, WindowAct::CloseTab, tool)
+        }
+        // Cleaned as a program's notice is, so a name can carry no control or bidi character.
+        Request::RenamePane {
+            pane_id,
+            name,
+            tool,
+        } => window_verb(deps, &pane_id, WindowAct::RenamePane(clean(&name)), tool),
+        Request::RenameTab {
+            pane_id,
+            name,
+            tool,
+        } => window_verb(deps, &pane_id, WindowAct::RenameTab(clean(&name)), tool),
         Request::Answer {
             request_id,
             outcome,
@@ -808,6 +935,14 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             tool.as_deref().unwrap_or(""),
         ),
     }
+}
+
+fn window_verb(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: Option<String>) -> Value {
+    acting::window(deps, pane_id, act, tool.as_deref().unwrap_or(""))
+}
+
+fn clean(text: &str) -> String {
+    crate::macos::notify::program::clean(text)
 }
 
 /// Refuse one held request, or say why nothing was read.
@@ -1305,7 +1440,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
         effective,
         rules_engine::ActionKind::Command,
         None,
-        ask::where_it_runs(&pane),
+        Some(ask::where_it_runs(&pane)),
     );
     match decision {
         Decision::Allow { reason, .. } => {
@@ -1597,6 +1732,37 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
+        Some(
+            verb @ (crate::cli::VERB_FOCUS_PANE
+            | crate::cli::VERB_FOCUS_TAB
+            | crate::cli::VERB_CLOSE_PANE
+            | crate::cli::VERB_CLOSE_TAB),
+        ) => match &rest[1..] {
+            [flag, pane] if flag == crate::cli::PANE_FLAG => {
+                json!({ "verb": verb, "pane_id": pane, "tool": CLI_TOOL })
+            }
+            _ => {
+                return Some(refused(&format!(
+                    "`{verb}` takes {} <pane-id> and nothing else; the ids come from `{}`",
+                    crate::cli::PANE_FLAG,
+                    crate::cli::VERB_LIST_PANES
+                )))
+            }
+        },
+        Some(verb @ (crate::cli::VERB_RENAME_PANE | crate::cli::VERB_RENAME_TAB)) => {
+            match &rest[1..] {
+                [flag, pane, name] if flag == crate::cli::PANE_FLAG => {
+                    json!({ "verb": verb, "pane_id": pane, "name": name, "tool": CLI_TOOL })
+                }
+                _ => {
+                    return Some(refused(&format!(
+                        "`{verb}` takes {} <pane-id> and one name; quote it if it has spaces, \
+                         and pass \"\" to clear it",
+                        crate::cli::PANE_FLAG
+                    )))
+                }
+            }
+        }
         Some(crate::cli::VERB_SEND_KEY) => match send_key_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
@@ -2025,6 +2191,9 @@ mod tests {
                 Arc::new(Store::open_in_memory().expect("could not open a database")),
             )),
             notify: Arc::new(|_| {}),
+            window: Arc::new(|_, _, _| panic!("an answer acted on the window")),
+            occupied: Arc::new(|_| None),
+            tab_of: Arc::new(|_| None),
         };
         (deps, calls)
     }

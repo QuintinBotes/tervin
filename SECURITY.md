@@ -506,6 +506,20 @@ reading a password only a sequence of stopping keys is sent
 `enter` runs is the line at the prompt, which the ledger files under whoever typed it, while the
 audit names the tool that pressed the key.
 
+**The pane and tab verbs are each gated as themselves, and a close never ends what Tervin saw
+running unless a rule allows it** (#557). `focus-pane`, `focus-tab`, `rename-pane` and
+`rename-tab` run nothing and are rated Low; a name is passed through the same cleaning a program's
+notice is, so it carries no control or bidirectional character. `close-pane` and `close-tab` are
+rated by what they would end: a pane where Tervin saw nothing running closes, and one with a
+command or a Tervin-started agent running, no shell integration, or a lost supervisor is refused
+with the request taken out of the pending set before anybody is told of it, unless an allow rule
+the person wrote covers it. An approval given for a close rated idle is not carried out if
+something has started since. The window performs an allowed close without its own question, and
+says who asked (`a_close_of_a_pane_tervin_cannot_see_into_is_refused_and_nothing_is_closed`,
+`a_close_tab_closes_without_asking_only_when_nothing_in_the_tab_runs`). What the host knows about
+a tab is what the window last reported, so a pane moved between tabs in that instant is held to
+the old tab's panes.
+
 **`open-tab` is held by the containment rule and by the audit, and not by Tervin Rules.** What the
 verb ends in is a shell, a pane running the shell you configured in a directory the caller named,
 so this is stated rather than left to be found. What holds it is the rule a `tervin://project`

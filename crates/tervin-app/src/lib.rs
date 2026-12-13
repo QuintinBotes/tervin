@@ -1148,6 +1148,7 @@ pub fn run() -> anyhow::Result<()> {
                 ctl::open_tab_emitter(handle.clone()),
                 ctl::approval_resolved_emitter(handle.clone()),
             )
+            .windowed(ctl::window_emitter(handle.clone(), Arc::clone(&ctl_state)))
             .telling(ctl::requests_emitter(
                 handle.clone(),
                 ctl_state.store.clone(),
