@@ -365,6 +365,31 @@ describe("the verdict", () => {
     expect(useWorkspace.getState().surface).toBe("review");
   });
 
+  it("a_verdict_already_waiting_when_review_first_reads_raises_no_toast", async () => {
+    const task = {
+      id: "task_old", project_root: "/repo", spec_id: null, key: "TERV-2", title: "Old request",
+      body: "", status: "in_review", role_id: null, execution_mode: "single_agent", isolation: "worktree",
+      branch: null, worktree: null, port: null, thread_id: null, archived_at: null,
+      created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T10:00:00Z",
+    } satisfies api.Task;
+    const gateList = vi.spyOn(api, "gateList").mockResolvedValue([{
+      task, thread_live: false, merge_target: "main", role_name: null, role_colour: null,
+      runtime_name: null, runtime_source: null, tests: null, tests_command: null,
+      gate: {
+        id: "gate_old", kind: "pr", task_id: task.id, spec_id: null, thread_id: null,
+        summary: "Review TERV-2: Old request", deadline_kind: "nothing_waiting",
+        requested_at: task.updated_at, answered_at: null, answer: null,
+      },
+    }]);
+    useWorkspace.setState({ toasts: [] });
+    const host = render(<ToastHost />).getByTestId("toast-host");
+    const view = await review();
+    await view.findByRole("button", { name: "Task awaiting verdict" });
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(gateList).toHaveBeenCalledTimes(2));
+    expect(within(host).queryByText("Verdict requested on Old request")).toBeNull();
+  });
+
   it("the_verdict_bar_still_has_three_endings", async () => {
     vi.spyOn(api, "gateList").mockResolvedValue([{
       task: { id: "task_a", key: "task_a", title: "Review task_a", worktree: null, branch: null, thread_id: null },

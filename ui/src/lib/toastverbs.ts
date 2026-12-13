@@ -36,9 +36,11 @@ export function pushVerbToast(event: keyof typeof TOAST_VERBS, text: string, thr
 // sees the Task's stamp first, and Review can read that same request on every visit.
 const announcedVerdicts = new Set<string>();
 
-export function announceVerdictRequest(task: Task, requestedAt: string) {
+// `quiet` records a request without raising it: one already open when Review first read it.
+export function announceVerdictRequest(task: Task, requestedAt: string, quiet = false) {
   const key = JSON.stringify([task.project_root, task.id, requestedAt]);
   if (announcedVerdicts.has(key)) return;
   announcedVerdicts.add(key);
+  if (quiet) return;
   pushVerbToast("verdictRequested", `Verdict requested on ${task.title}`);
 }
