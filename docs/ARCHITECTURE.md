@@ -2595,10 +2595,12 @@ watched in its `spikes.md`). `preview_guard.rs` is a proxy on loopback that carr
 address and refuses every other, but macOS never sends an address belonging to this Mac through a
 proxy. A `WKContentRuleList` holds those, by what the address says. WebRTC asks neither, so it is
 turned off through WebKit's private `_features`, the only way there is. `preview_window.rs` builds
-the view empty, puts all three in, reads them back, replaces wry's two delegates (wry's grants every
-camera and opens every file chooser), and only then loads an address; a wall that will not go up is
-no window, and a guard that stops ends the process. Below macOS 14 a view takes no proxy, so the
-window is unguarded and its title says the page may load from the internet.
+the view empty, puts all three in, reads back the proxy, the switches and the delegates (the rule
+list is seen compiled; WebKit offers no way to read it back), replaces wry's two delegates (wry's
+grants every camera and opens every file chooser), and only then loads an address; a wall that will
+not go up is no window, and a guard that stops ends the process from its own thread, not through
+the event loop. Below macOS 14 a view takes no proxy, so the window is unguarded and its title says
+the page may load from the internet; from 14 on, a guard that cannot be put up is no window.
 
 ### The quick terminal is a second window with a page of its own
 

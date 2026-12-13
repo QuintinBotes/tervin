@@ -10,7 +10,9 @@
 //! behind whatever the person at this Mac is doing, gives the page WebKit's pretend camera,
 //! and presses the page's `#rehearsal` button, since a file chooser needs a press.
 
-#![cfg(target_os = "macos")]
+//! Only a debug build has the rehearsal, so these are compiled out of a release test run.
+
+#![cfg(all(target_os = "macos", debug_assertions))]
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -149,6 +151,8 @@ impl Elsewhere {
         std::thread::spawn(move || {
             for mut stream in tcp.incoming().flatten() {
                 let log = by_tcp.clone();
+                // Heard on arrival: a connection that sends nothing is still one that got out.
+                log.lock().unwrap().push("TCP connection".to_string());
                 std::thread::spawn(move || {
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                     let mut first = [0; 64];
@@ -388,6 +392,53 @@ fn with_the_guard_gone_the_page_loads_nothing() {
     assert!(!out.status.success());
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(said.contains("guard stopped"), "it did not say why: {said}");
+}
+
+/// The guard's port, from what the preview's process is listening on.
+fn guard_port(preview: &Preview) -> u16 {
+    let listening = Command::new("/usr/sbin/lsof")
+        .args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fn", "-p"])
+        .arg(preview.pid().to_string())
+        .output()
+        .expect("lsof");
+    let listening = String::from_utf8_lossy(&listening.stdout).into_owned();
+    listening
+        .lines()
+        .find_map(|l| l.strip_prefix("n127.0.0.1:")?.parse().ok())
+        .unwrap_or_else(|| panic!("the preview has no guard: {listening:?}"))
+}
+
+#[test]
+fn the_guard_gone_closes_the_window_when_nobody_reads_what_it_says() {
+    let _alone = alone();
+    if no_guard_on_this_mac() {
+        return;
+    }
+    // Two thousand refused frames, each a line on stderr that nobody reads: more than its pipe
+    // holds, so the window's own thread is stuck writing when the guard goes.
+    let site = Site::serving(
+        |_| {
+            r#"<body><script>setInterval(() => fetch('/tick'), 100);
+for (let p = 20000; p < 22000; p++)
+  document.body.insertAdjacentHTML('beforeend', `<iframe src="http://127.0.0.1:${p}/"></iframe>`)
+</script>"#
+                .to_string()
+        },
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    wait_for("the page loading", 40, || site.count() > 5);
+    std::thread::sleep(Duration::from_secs(3));
+
+    let port = guard_port(&preview);
+    let mut held = Vec::new();
+    for _ in 0..200 {
+        match TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
+            Ok(stream) => held.push(stream),
+            Err(_) => break,
+        }
+    }
+    wait_for("the window closing", 20, || preview.ended_by_itself());
 }
 
 #[test]

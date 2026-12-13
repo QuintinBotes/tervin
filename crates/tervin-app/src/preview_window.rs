@@ -67,8 +67,19 @@ enum Told {
     At(String),
     /// Something the page asked for was refused.
     Refused(String),
-    /// The guard is no longer listening.
-    GuardGone,
+}
+
+/// The guard stopped. A local page's own loads do not pass through it, so nothing but this
+/// process ending stops them. Ended from the guard's own thread and not through the window's
+/// loop, which a slow start or a full stderr can hold up.
+fn close_for_good() {
+    let (said, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        eprintln!("tervin preview: the guard stopped, so the page was closed.");
+        let _ = said.send(());
+    });
+    let _ = heard.recv_timeout(Duration::from_millis(500));
+    unsafe { libc::_exit(crate::cli::EXIT_FAILED) }
 }
 
 struct Walls {
@@ -126,7 +137,9 @@ define_class!(
                 let url = action.request().URL().and_then(|url| url.absoluteString());
                 (
                     url.map(|url| url.to_string()).unwrap_or_default(),
-                    action.shouldPerformDownload(),
+                    // Absent before macOS 11.3, where a download is decided by the response.
+                    action.respondsToSelector(sel!(shouldPerformDownload))
+                        && action.shouldPerformDownload(),
                 )
             };
             let allowed = may_navigate(&to, &self.ivars().sites);
@@ -177,15 +190,23 @@ define_class!(
                 dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
             >,
         ) {
-            // A server proving who it is gets macOS's own answer. Anything that would prove
-            // who the person is, a password or a certificate, is cancelled.
-            let method = challenge.protectionSpace().authenticationMethod();
-            let disposition = if *method == *unsafe { NSURLAuthenticationMethodServerTrust } {
-                NSURLSessionAuthChallengeDisposition::PerformDefaultHandling
-            } else {
-                NSURLSessionAuthChallengeDisposition::CancelAuthenticationChallenge
-            };
-            answer.call((disposition, null_mut()));
+            // A server proving who it is is checked here, with nothing fetched. Anything that
+            // would prove who the person is, a password or a certificate, is cancelled.
+            let space = challenge.protectionSpace();
+            let trusted = (*space.authenticationMethod()
+                == *unsafe { NSURLAuthenticationMethodServerTrust })
+            .then(|| trusted_without_the_network(&space))
+            .flatten();
+            match trusted {
+                Some(credential) => answer.call((
+                    NSURLSessionAuthChallengeDisposition::UseCredential,
+                    Retained::as_ptr(&credential).cast_mut(),
+                )),
+                None => answer.call((
+                    NSURLSessionAuthChallengeDisposition::CancelAuthenticationChallenge,
+                    null_mut(),
+                )),
+            }
         }
     }
 
@@ -219,6 +240,30 @@ impl Delegate {
     }
 }
 
+#[link(name = "Security", kind = "framework")]
+extern "C" {
+    fn SecTrustSetNetworkFetchAllowed(trust: *mut libc::c_void, allowed: u8) -> i32;
+    fn SecTrustEvaluateWithError(trust: *mut libc::c_void, error: *mut *mut libc::c_void) -> bool;
+}
+
+/// macOS's verdict on a server's certificate with fetching turned off: left to itself it may
+/// fetch a missing issuer, or ask about revocation, at an address the certificate names, from
+/// a process the guard does not cover.
+fn trusted_without_the_network(
+    space: &objc2_foundation::NSURLProtectionSpace,
+) -> Option<Retained<NSURLCredential>> {
+    unsafe {
+        let trust: *mut libc::c_void = msg_send![space, serverTrust];
+        if trust.is_null()
+            || SecTrustSetNetworkFetchAllowed(trust, 0) != 0
+            || !SecTrustEvaluateWithError(trust, null_mut())
+        {
+            return None;
+        }
+        msg_send![NSURLCredential::class(), credentialForTrust: trust]
+    }
+}
+
 #[link(name = "Network", kind = "framework")]
 extern "C" {
     fn nw_endpoint_create_host(host: *const c_char, port: *const c_char) -> *mut NSObject;
@@ -246,10 +291,39 @@ fn connect_calls() -> Option<(Connect, SetPassword)> {
     })
 }
 
-/// Whether this macOS can put a proxy on a view. Below 14 it cannot, and a local window is
-/// the one it always was, whose title says the page may load from the internet.
+/// Whether this macOS can put a proxy on a view.
 fn can_guard(store: &WKWebsiteDataStore) -> bool {
     store.respondsToSelector(sel!(setProxyConfigurations:)) && connect_calls().is_some()
+}
+
+/// The first macOS that can give a view a proxy.
+const GUARDED_FROM: u32 = 14;
+
+/// Whether the window is guarded. Below 14 it cannot be, and a local window is the one it
+/// always was, whose title says the page may load from the internet. From 14 on a guard that
+/// cannot be put up is no window.
+fn guarded(macos: Option<u32>, can: bool) -> Result<bool, String> {
+    match macos {
+        _ if can => Ok(true),
+        Some(major) if major < GUARDED_FROM => Ok(false),
+        _ => Err("macOS would not give the page a proxy".to_string()),
+    }
+}
+
+fn macos_major() -> Option<u32> {
+    let mut text = [0u8; 32];
+    let mut length = text.len();
+    let read = unsafe {
+        libc::sysctlbyname(
+            c"kern.osproductversion".as_ptr(),
+            text.as_mut_ptr().cast(),
+            &mut length,
+            null_mut(),
+            0,
+        )
+    };
+    let text = CStr::from_bytes_until_nul(&text).ok()?.to_str().ok()?;
+    (read == 0).then(|| text.split('.').next()?.parse().ok())?
 }
 
 /// Send what the view loads to the guard, and nothing anywhere else.
@@ -273,7 +347,12 @@ fn use_guard(store: &WKWebsiteDataStore, guard: &Guard) -> Result<(), String> {
         let () = msg_send![store, setProxyConfigurations: &*proxies];
         let held: Option<Retained<NSArray<NSObject>>> = msg_send![store, proxyConfigurations];
         match held {
-            Some(held) if held.len() == 1 => Ok(()),
+            Some(held)
+                if held.len() == 1
+                    && std::ptr::eq(Retained::as_ptr(&held.objectAtIndex(0)), proxy_ptr) =>
+            {
+                Ok(())
+            }
             _ => Err(no()),
         }
     }
@@ -342,8 +421,12 @@ fn use_rules(
 ) -> Result<(), String> {
     // WebKit keeps what it compiles in a file. A folder of this process's own, removed once
     // the list is in, because a preview keeps nothing.
-    let folder: PathBuf =
-        std::env::temp_dir().join(format!("tervin-preview-{}", std::process::id()));
+    let mut name = [0u8; 16];
+    getrandom::fill(&mut name).map_err(|e| e.to_string())?;
+    let name: String = name.iter().map(|b| format!("{b:02x}")).collect();
+    let folder: PathBuf = std::env::temp_dir().join(format!("tervin-preview-{name}"));
+    // Made here and not found: what is removed below is only ever this process's own.
+    std::fs::create_dir(&folder).map_err(|e| format!("nowhere to keep the rules: {e}"))?;
     let outcome: Rc<Cell<Option<bool>>> = Rc::default();
     unsafe {
         let at = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
@@ -393,13 +476,10 @@ fn prepare(
     let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
     let preferences = unsafe { configuration.preferences() };
 
-    let guarded = can_guard(&store);
+    let guarded = guarded(macos_major(), can_guard(&store))?;
     if guarded {
-        let gone = tell.clone();
-        let guard = preview_guard::start(sites.clone(), move || {
-            let _ = gone.send_event(Told::GuardGone);
-        })
-        .map_err(|e| format!("could not start the guard: {e}"))?;
+        let guard = preview_guard::start(sites.clone(), close_for_good)
+            .map_err(|e| format!("could not start the guard: {e}"))?;
         use_guard(&store, &guard)?;
         turn_off(&preferences)?;
         let rules = rules(&sites);
@@ -426,10 +506,9 @@ fn prepare(
     // And no address: nothing loads before the delegates below are in.
     let view = wry::WebViewBuilder::new()
         .with_webview_configuration(configuration)
-        // A file let go over the page is an upload with no chooser.
-        .with_drag_drop_handler(
-            |event| matches!(event, DragDropEvent::Drop { paths, .. } if !paths.is_empty()),
-        )
+        // A file let go over the page is an upload with no chooser, and one promised by
+        // another app arrives with no path at all, so every drag is kept from WebKit.
+        .with_drag_drop_handler(|_: DragDropEvent| true)
         .build(&window)
         .map_err(|e| format!("could not make the page's view: {e}"))?;
 
@@ -440,6 +519,8 @@ fn prepare(
     );
     let web_view = view.webview();
     unsafe {
+        // A firm click hands the link to Quick Look, which loads it outside this view.
+        web_view.setAllowsLinkPreview(false);
         web_view.setUIDelegate(Some(ui));
         web_view.setNavigationDelegate(Some(navigation));
         let ours = |object: Option<Retained<NSObject>>| {
@@ -447,6 +528,7 @@ fn prepare(
         };
         if !ours(msg_send![&*web_view, UIDelegate])
             || !ours(msg_send![&*web_view, navigationDelegate])
+            || web_view.allowsLinkPreview()
         {
             return Err("the view would not take the preview's delegates".to_string());
         }
@@ -512,12 +594,6 @@ pub fn show(url: Url, sites: Vec<Site>) -> i32 {
                     eprintln!("tervin preview: refused: {refused}");
                     said.insert(refused);
                 }
-            }
-            // A local page's own loads do not pass through the guard, so nothing but this
-            // process ending stops them, and a page with no guard is one to stop.
-            Event::UserEvent(Told::GuardGone) => {
-                eprintln!("tervin preview: the guard stopped, so the page was closed.");
-                std::process::exit(crate::cli::EXIT_FAILED);
             }
             _ => {}
         }
@@ -589,6 +665,14 @@ mod rehearsal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mac_that_should_take_a_guard_and_will_not_opens_no_window() {
+        assert_eq!(guarded(Some(15), true), Ok(true));
+        assert_eq!(guarded(Some(13), false), Ok(false));
+        assert!(guarded(Some(14), false).is_err());
+        assert!(guarded(None, false).is_err());
+    }
 
     #[test]
     fn the_rules_let_a_page_reach_its_sites_and_nothing_else_over_the_network() {
