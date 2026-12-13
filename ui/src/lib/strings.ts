@@ -207,6 +207,9 @@ export const STRINGS = {
   "menu.settings": "Settings",
   "menu.settings.title": "Opens Settings over whatever surface you are on.",
   "menu.keyboard": "Keyboard shortcuts",
+  "menu.welcome": "Welcome to Tervin",
+  "welcome.title": "Welcome to Tervin",
+  "welcome.close": "Got it",
   "menu.keyboard.title": "Opens the keyboard reference: every binding, as it is bound now.",
   "menu.log": "Debug log",
   "menu.log.title":
