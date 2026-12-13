@@ -68,6 +68,10 @@ impl Rows {
     }
 }
 
+/// What an agent is told when the row for its approval could not be attempted.
+pub const NOT_RECORDED: &str =
+    "Tervin could not record this approval, so it was not put through. Try again.";
+
 /// An audit row as both ends of this path write one. `id` and `ts` are the store's to fill.
 pub fn audit_row(
     thread_id: Option<&ThreadId>,
@@ -87,23 +91,15 @@ pub fn audit_row(
     }
 }
 
-const LOST: &str = "a permission decision was not recorded: its job panicked";
-
 /// A queued job.
 pub struct Started(mpsc::Receiver<()>);
 
 impl Started {
-    /// Block until it has run.
-    ///
-    /// # Panics
-    ///
-    /// If it panicked, as [`Recorder::attempted`] does.
-    #[allow(
-        clippy::expect_used,
-        reason = "a release build aborts when the job panics, so nothing is left to see this"
-    )]
-    pub fn wait(self) {
-        self.0.recv().expect(LOST);
+    /// Block until it has run, and say whether it ran to the end: `false` is a job that
+    /// panicked, which only a debug build lives to report.
+    #[must_use]
+    pub fn wait(self) -> bool {
+        self.0.recv().is_ok()
     }
 }
 
@@ -127,7 +123,7 @@ impl Recorder {
                     // Caught so the jobs behind it still run: an allow waits for its own.
                     // A release build aborts on a panic and never gets here.
                     if catch_unwind(AssertUnwindSafe(|| job(&writer))).is_err() {
-                        tracing::error!("recording a permission decision panicked");
+                        tracing::error!("a permission decision was not recorded: its job panicked");
                     }
                 }
             })?;
@@ -144,22 +140,17 @@ impl Recorder {
         let _ = self.jobs.send(Box::new(job));
     }
 
-    /// Queue `job` and wait until it has run, holding no thread meanwhile.
-    ///
-    /// # Panics
-    ///
-    /// If it panicked: an allow must not go ahead on a row nothing attempted.
-    #[allow(
-        clippy::expect_used,
-        reason = "a release build aborts when the job panics, so nothing is left to see this"
-    )]
-    pub async fn attempted(&self, job: impl FnOnce(&Rows) + Send + 'static) {
+    /// Queue `job` and wait until it has run, holding no thread meanwhile. `false` when it
+    /// panicked: an allow must not go ahead on a row nothing attempted, and its waiter must
+    /// still answer (#502).
+    #[must_use]
+    pub async fn attempted(&self, job: impl FnOnce(&Rows) + Send + 'static) -> bool {
         let (done, ran) = tokio::sync::oneshot::channel();
         self.queue(move |rows| {
             job(rows);
             let _ = done.send(());
         });
-        ran.await.expect(LOST);
+        ran.await.is_ok()
     }
 
     /// Queue `job`, and hand back what says it has run.
@@ -175,5 +166,30 @@ impl Recorder {
     /// Block until everything queued so far has run, for at most `within`. Whether it has.
     pub fn settle(&self, within: Duration) -> bool {
         self.start(|_| {}).0.recv_timeout(within).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recorder() -> Recorder {
+        Recorder::new(Arc::new(Store::open_in_memory().unwrap())).unwrap()
+    }
+
+    /// A debug build catches the panic and goes on; whoever waits for the job must hear that it
+    /// did not run rather than panic in turn, which left an ACP agent with no answer (#502).
+    #[test]
+    fn a_job_that_panicked_is_reported_to_whoever_waits_for_it_rather_than_raised() {
+        let recorder = recorder();
+        assert!(!recorder.start(|_| panic!("a row that panicked")).wait());
+        assert!(
+            recorder.start(|_| {}).wait(),
+            "the jobs behind it still run"
+        );
+        let ran = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(recorder.attempted(|_| panic!("a row that panicked")));
+        assert!(!ran);
     }
 }

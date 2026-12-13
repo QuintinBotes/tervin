@@ -3416,7 +3416,11 @@ impl PermissionArbiter for TervinArbiter {
                     detail: Some(reason),
                     ..decided("allowed")
                 };
-                self.recorder.attempted(move |rows| rows.audit(row)).await;
+                if !self.recorder.attempted(move |rows| rows.audit(row)).await {
+                    return ArbiterDecision::Deny {
+                        reason: crate::recorder::NOT_RECORDED.to_string(),
+                    };
+                }
                 ArbiterDecision::Allow
             }
             Decision::Deny { reason, .. } => {

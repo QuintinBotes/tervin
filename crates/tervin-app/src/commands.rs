@@ -1142,6 +1142,14 @@ fn notify_long_command(
 /// `task_title` is what a person recognises the Thread by. It is passed in rather than
 /// read here because the two callers already hold it at different costs: one has it in
 /// hand, the other has to ask the database.
+/// Run `job` on the blocking pool and wait for it, naming it if it panicked: the event loop
+/// goes on to the next event either way, and a panic said nowhere else is lost (#502).
+async fn off_the_loop(what: &str, job: impl FnOnce() + Send + 'static) {
+    if let Err(e) = tokio::task::spawn_blocking(job).await {
+        tracing::error!("{what} failed: {e}");
+    }
+}
+
 fn notify_thread_end(
     thread_id: &ThreadId,
     state: tervin_core::ThreadState,
@@ -3637,16 +3645,20 @@ pub fn resolve_request(
                     Some("approved"),
                 )
             };
-            let holds = Arc::clone(&state.holds);
-            // Wake the agent, if one is blocked on this, and in the job that writes the
-            // row: an approval waits for its row to be attempted (the owner's rule of
-            // 2026-12-10), so nothing may run on one Tervin has not tried to record.
-            let recorded = state.recorder.start(move |rows| {
-                rows.audit(row);
-                holds.release(&id, crate::state::HeldAnswer::Approved);
-            });
-            recorded.wait();
-            ("approved", Some(command.clone()))
+            // Wake the agent, if one is blocked on this, once the row is attempted: an
+            // approval waits for its row (the owner's rule of 2026-12-10), so nothing may run
+            // on one Tervin has not tried to record. A job that panicked is answered no rather
+            // than left waiting (#502).
+            if state.recorder.start(move |rows| rows.audit(row)).wait() {
+                state.holds.release(&id, crate::state::HeldAnswer::Approved);
+                ("approved", Some(command.clone()))
+            } else {
+                let reason = crate::recorder::NOT_RECORDED.to_string();
+                state
+                    .holds
+                    .release(&id, crate::state::HeldAnswer::Denied { reason });
+                ("denied", None)
+            }
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
             let row = AuditRecord {
@@ -3669,7 +3681,8 @@ pub fn resolve_request(
                     reason: reason.clone(),
                 },
             );
-            recorded.wait();
+            // Delivered already, so whether its row was written changes nothing here.
+            let _ = recorded.wait();
             ("denied", None)
         }
         rules_engine::ResolveResult::ReEvaluate { command, .. } => {
@@ -6063,7 +6076,7 @@ pub(crate) async fn register_launched_thread(
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
                 if update.started.is_some() || update.finished.is_some() {
                     let (store, app) = (store.clone(), app.clone());
-                    let _ = tokio::task::spawn_blocking(move || {
+                    off_the_loop("recording an agent's command as a Block", move || {
                         crate::agent_blocks::apply(&store, &app, update);
                     })
                     .await;
@@ -6079,7 +6092,7 @@ pub(crate) async fn register_launched_thread(
                     let (thread_id, task_title) = (thread_id.clone(), task_title.clone());
                     // Off the worker: a write that waits on another process's lock would
                     // keep this one from carrying a denial to an agent (#442).
-                    let _ = tokio::task::spawn_blocking(move || {
+                    off_the_loop("recording a Thread's state", move || {
                         // Also to disk. The row is written once by `thread_start` and was
                         // never written again, so every Thread on disk said `starting`
                         // however far it got — and the window that reads them back listed
@@ -19707,5 +19720,43 @@ mod tests {
         assert_eq!(approval_label("a\nb\nc"), "a (+2 more lines)");
         assert_eq!(approval_label("sudo -l\n"), "sudo -l (continues)");
         assert_eq!(approval_label("sudo -l"), "sudo -l");
+    }
+}
+
+#[cfg(test)]
+mod off_the_loop_tests {
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_job_that_panics_off_the_event_loop_is_named_in_the_log() {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(super::off_the_loop("recording a Thread's state", || {
+                    panic!("the database went away")
+                }));
+        });
+        let said = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(said.contains("recording a Thread's state failed"), "{said}");
     }
 }

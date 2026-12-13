@@ -402,7 +402,12 @@ fn allowed(
         Decision::Allow { reason, .. } => {
             let row = decided("allowed", reason);
             // Nothing runs on an approval Tervin has not tried to record.
-            host.recorder.start(move |rows| rows.audit(row)).wait();
+            if !host.recorder.start(move |rows| rows.audit(row)).wait() {
+                return Err((
+                    Gate::EnforcedDeny,
+                    crate::recorder::NOT_RECORDED.to_string(),
+                ));
+            }
             Ok(())
         }
         Decision::Deny { reason, .. } => {
