@@ -2701,6 +2701,23 @@ export interface ApprovalResolved {
 export const APPROVAL_RESOLVED_EVENT = "rules://resolved";
 
 /**
+ * A command from outside was put to the person, or ended with nobody's answer (#555). The
+ * pending set is re-read; `notice` is the sentence for an ending, null for an ask.
+ */
+export const CTL_REQUESTS_EVENT = "ctl://requests";
+
+/**
+ * The name a request from outside gave itself, read back out of the actor the host frames it
+ * in (`ActionContext::external`): `null` for a tool that gave none, `undefined` for a request
+ * that is not from outside at all.
+ */
+export function externalName(actor: string): string | null | undefined {
+  if (actor === "an unnamed external tool") return null;
+  const named = /^external tool \u201c([\s\S]*)\u201d$/u.exec(actor);
+  return named ? named[1] : undefined;
+}
+
+/**
  * A program's macOS banner was clicked: `{ paneId }`, the backend's pane id. The host's
  * `commands::PANE_FOCUS_REQUEST_EVENT`; an event the host emits, never a command the
  * window can send.

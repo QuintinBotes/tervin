@@ -1,0 +1,664 @@
+//! A command from outside that Tervin Rules hold is put to the person, not refused (#555).
+//!
+//! `send-text --submit` used to refuse a `RequireApproval` on the spot, because the caller is a
+//! script that would not be there when somebody answered. It now holds the request in the same
+//! pending set an agent's request sits in, answers the caller at once with the request's id, and
+//! lets the caller ask `request-status` about that id until it is decided. Only the window
+//! decides a grant: the socket's one answer is still `answer … deny`, and the request is held
+//! `once_only`, so no wider scope and no edit can be put through for it.
+//!
+//! The command runs exactly as it was shown and only on the person's approval. It expires after
+//! [`LIFETIME`], and switching external control off withdraws whatever is still waiting
+//! ([`Asks::withdraw_all`]). Every step leaves an audit row: the ask and the hold before anyone
+//! can answer, the answer from `commands::resolve_request`, and what Tervin then did with it.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use block_engine::Store;
+use parking_lot::Mutex;
+use rules_engine::{ActionContext, ActionKind, ApprovalRequest, ApprovalScope, Decision};
+use serde_json::{json, Value};
+use tervin_core::Timestamp;
+
+use super::{audit, error, CtlDeps, PaneRow, CLEAR_LINE};
+use crate::state::{HeldAnswer, Holds};
+
+/// How long a request from outside waits for the person. Long enough to come back to the
+/// window, short enough that an answer still means what was asked.
+pub const LIFETIME: Duration = Duration::from_secs(10 * 60);
+
+/// How many may wait at once: each one is a sheet in front of the person.
+pub const MOST_WAITING: usize = 8;
+
+/// How long a decided request can still be asked about, and how many are kept at most.
+const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
+const MOST_KEPT: usize = 256;
+
+/// What is written before the Return: end of line, then kill the line backwards. A kill-line
+/// alone leaves whatever was right of the cursor in bash, fish and PSReadLine.
+const CLEAR_WHOLE_LINE: [u8; 2] = [0x05, CLEAR_LINE];
+
+pub const EXPIRED: &str =
+    "Nobody answered it in Tervin within ten minutes, so it expired. Nothing was sent.";
+pub const WITHDRAWN: &str = "External control was switched off while it waited, so it was \
+     withdrawn. Nothing was sent.";
+const LATE: &str = "It was answered after it expired, so nothing was sent.";
+const WITHDRAWN_LATE: &str = "It was answered, but external control was switched off before it \
+     was sent. Nothing was sent.";
+const ALIASED: &str = "This command needs an approval, and an alias makes it a different line \
+     from the one typed, so what you would approve is not certainly what your shell runs. \
+     Nothing was sent; run it in Tervin.";
+const MOVED: &str = "the pane is no longer in the directory it was asked in";
+const TOO_MANY: &str = "Eight commands from outside are already waiting on an answer in Tervin. \
+     Nothing was sent; ask again once one of them is answered.";
+const NO_WAITER: &str = "This command requires an approval given in Tervin, and Tervin could not \
+     wait for one here. Nothing was sent; run it in Tervin.";
+
+/// Refuse a held request with Tervin's own reason, through the one decision path. `true` when
+/// it was still pending, so the refusal is what ended it.
+pub type Withdraw = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
+/// What the window is told.
+pub enum News<'a> {
+    /// A request from outside is waiting on the person.
+    Asked(&'a ApprovalRequest),
+    /// One or more ended with nobody's answer, in this sentence.
+    Ended(&'a str),
+}
+
+pub type Notify = Arc<dyn Fn(News<'_>) + Send + Sync>;
+
+/// The requests this socket put to the person, and how each ended.
+pub struct Asks {
+    holds: Arc<Holds>,
+    withdraw: Withdraw,
+    store: Arc<Store>,
+    lifetime: Duration,
+    table: Mutex<Table>,
+}
+
+#[derive(Default)]
+struct Table {
+    asks: HashMap<String, Ask>,
+    /// Set once withdrawal starts, so a submit still being evaluated cannot open one after it.
+    closed: bool,
+}
+
+struct Ask {
+    action: String,
+    state: State,
+    expires_at: Timestamp,
+    detail: Option<String>,
+    ended: Option<Instant>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Waiting,
+    Sending,
+    Sent,
+    NotSent,
+    Denied,
+    Expired,
+    Withdrawn,
+}
+
+impl State {
+    fn word(self) -> &'static str {
+        match self {
+            State::Waiting => "waiting",
+            State::Sending | State::Sent | State::NotSent => "allowed",
+            State::Denied => "denied",
+            State::Expired => "expired",
+            State::Withdrawn => "withdrawn",
+        }
+    }
+
+    /// Whether the command was handed to the pane: `null` only while it is being handed over.
+    fn sent(self) -> Value {
+        match self {
+            State::Sending => Value::Null,
+            State::Sent => json!(true),
+            _ => json!(false),
+        }
+    }
+}
+
+impl Asks {
+    pub fn new(holds: Arc<Holds>, withdraw: Withdraw, store: Arc<Store>) -> Self {
+        Self {
+            holds,
+            withdraw,
+            store,
+            lifetime: LIFETIME,
+            table: Mutex::new(Table::default()),
+        }
+    }
+
+    /// A fresh set whose requests expire after `lifetime` instead, for a test that cannot wait
+    /// ten minutes.
+    pub fn lasting(&self, lifetime: Duration) -> Self {
+        Self {
+            lifetime,
+            ..Self::new(
+                Arc::clone(&self.holds),
+                Arc::clone(&self.withdraw),
+                Arc::clone(&self.store),
+            )
+        }
+    }
+
+    /// Record a new waiting request, unless withdrawal has begun or [`MOST_WAITING`] already
+    /// wait. Ended ones past [`KEPT_FOR`], and the oldest past [`MOST_KEPT`], are let go.
+    fn open(&self, id: &str, action: &str, expires_at: Timestamp) -> Result<(), &'static str> {
+        let mut table = self.table.lock();
+        if table.closed {
+            return Err(WITHDRAWN);
+        }
+        let asks = &mut table.asks;
+        asks.retain(|_, ask| ask.ended.is_none_or(|at| at.elapsed() < KEPT_FOR));
+        while asks.len() >= MOST_KEPT {
+            let Some(oldest) = asks
+                .iter()
+                .filter_map(|(id, a)| a.ended.map(|at| (at, id.clone())))
+                .min()
+            else {
+                break;
+            };
+            asks.remove(&oldest.1);
+        }
+        if asks.values().filter(|a| a.state == State::Waiting).count() >= MOST_WAITING {
+            return Err(TOO_MANY);
+        }
+        asks.insert(
+            id.to_string(),
+            Ask {
+                action: action.to_string(),
+                state: State::Waiting,
+                expires_at,
+                detail: None,
+                ended: None,
+            },
+        );
+        Ok(())
+    }
+
+    /// Move `id` from `from` to `to`; `false`, changing nothing, when it is not at `from`.
+    fn settle(&self, id: &str, from: State, to: State, detail: Option<String>) -> bool {
+        let mut table = self.table.lock();
+        let Some(ask) = table.asks.get_mut(id).filter(|a| a.state == from) else {
+            return false;
+        };
+        ask.state = to;
+        ask.detail = detail;
+        if to != State::Sending {
+            ask.ended = Some(Instant::now());
+        }
+        true
+    }
+
+    /// Withdraw every request still waiting, because external control is being switched off.
+    /// `true` when there was one.
+    pub fn withdraw_all(&self) -> bool {
+        let waiting: Vec<(String, String)> = {
+            let mut table = self.table.lock();
+            table.closed = true;
+            table
+                .asks
+                .iter()
+                .filter(|(_, a)| a.state == State::Waiting)
+                .map(|(id, a)| (id.clone(), a.action.clone()))
+                .collect()
+        };
+        let mut any = false;
+        for (id, action) in waiting {
+            if self.settle(
+                &id,
+                State::Waiting,
+                State::Withdrawn,
+                Some(WITHDRAWN.into()),
+            ) {
+                if !(self.withdraw)(&id, WITHDRAWN) {
+                    // Approved in the instant before: that answer is in the audit, and this
+                    // says it did nothing.
+                    decided(&self.store, &action, "withdrawn", WITHDRAWN_LATE);
+                }
+                any = true;
+            }
+        }
+        any
+    }
+
+    fn status(&self, id: &str) -> Option<Value> {
+        let table = self.table.lock();
+        let ask = table
+            .asks
+            .get(id)
+            .filter(|a| a.ended.is_none_or(|at| at.elapsed() < KEPT_FOR))?;
+        Some(json!({
+            "ok": true,
+            "request_id": id,
+            "state": ask.state.word(),
+            "sent": ask.state.sent(),
+            "detail": ask.detail,
+            "expires_at": ask.expires_at,
+        }))
+    }
+}
+
+/// What `request-status` answers. An id this socket did not hand out, an agent's included,
+/// is answered as unknown, so the verb tells a caller nothing about anyone else's request.
+pub(super) fn status(deps: &CtlDeps, request_id: &str) -> Value {
+    deps.asks.status(request_id).unwrap_or_else(|| {
+        error(format!(
+            "No request {request_id} was asked over this socket while it has been on."
+        ))
+    })
+}
+
+/// A request held for the person, and the end of it an answer arrives at.
+pub(super) struct Held {
+    answer: tokio::sync::oneshot::Receiver<HeldAnswer>,
+    until: tokio::time::Instant,
+    expires_at: Timestamp,
+}
+
+/// [`rules_engine::RulesEngine::evaluate_waiting`] for a submitted command, holding what
+/// needs a person as once-only, with a deadline, and with the place it will run in named.
+///
+/// The ask and the hold are audited inside `before_held`, so both rows come before any answer.
+pub(super) fn evaluate(
+    deps: &CtlDeps,
+    ctx: &ActionContext,
+    pane: &PaneRow,
+    effective: &str,
+) -> (Decision, Option<Held>) {
+    let mut held = None;
+    let decision = deps.rules.evaluate_waiting(
+        effective,
+        ActionKind::Command,
+        None,
+        ctx,
+        tervin_core::Answering::Policy,
+        |request| {
+            let lifetime = deps.asks.lifetime;
+            let until = tokio::time::Instant::now() + lifetime;
+            let expires_at = tervin_core::now()
+                + chrono::Duration::from_std(lifetime).unwrap_or(chrono::Duration::MAX);
+            // An approval from the window runs this line, exactly, once: no grant is made for a
+            // name any caller can give itself, and no edit can turn it into another line.
+            request.once_only = true;
+            request.available_scopes = vec![ApprovalScope::Once];
+            request.holds_until = Some(expires_at);
+            request.risk.reasons.push(where_it_runs(pane));
+            held = Some(Held {
+                answer: deps.asks.holds.hold(request.id.clone(), Some(until)),
+                until,
+                expires_at,
+            });
+            audit(
+                deps,
+                &ctx.actor,
+                effective,
+                "held",
+                &format!("Held for a person: {}", request.reason),
+            );
+        },
+    );
+    (decision, held)
+}
+
+/// The sentence the sheet shows under the reason: which pane it will be typed into.
+fn where_it_runs(pane: &PaneRow) -> String {
+    // The id and not the title: a title is whatever the program in the pane announced.
+    format!(
+        "On approval Tervin types it into pane {} on a cleared line and presses Return, if the \
+         pane is still in {}.",
+        pane.id, pane.cwd
+    )
+}
+
+/// What Tervin does once the request is approved.
+#[derive(Clone)]
+pub(super) struct Delivery {
+    pub pane_id: String,
+    pub text: String,
+    pub effective: String,
+    pub tool: String,
+    pub cwd: String,
+}
+
+/// Put a held request to the person and answer the caller with its id at once.
+pub(super) fn put_to_person(
+    deps: &CtlDeps,
+    request: &ApprovalRequest,
+    held: Held,
+    delivery: Delivery,
+) -> Value {
+    let id = request.id.as_str().to_string();
+    let refuse = |why: &str| {
+        deps.asks.holds.abandon(&request.id);
+        let _ = deps.rules.resolve(
+            &request.id,
+            rules_engine::ApprovalOutcome::Deny {
+                reason: Some(why.to_string()),
+            },
+        );
+        decided(&deps.store, &delivery.effective, "denied", why);
+        error(why)
+    };
+    // The sheet shows what the rules read; with an alias in between, the shell may run another.
+    if delivery.text != delivery.effective {
+        return refuse(ALIASED);
+    }
+    // Off the socket's own runtime there is nothing to wait on the answer with.
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return refuse(NO_WAITER);
+    };
+    if let Err(why) = deps.asks.open(&id, &delivery.effective, held.expires_at) {
+        return refuse(why);
+    }
+    (deps.notify)(News::Asked(request));
+    let expires_at = held.expires_at;
+    runtime.spawn(wait(deps.clone(), id.clone(), held, delivery));
+    json!({
+        "ok": true,
+        "submitted": false,
+        "held": true,
+        "request_id": id,
+        "state": State::Waiting.word(),
+        "expires_at": expires_at,
+    })
+}
+
+async fn wait(deps: CtlDeps, id: String, held: Held, delivery: Delivery) {
+    let answer = tokio::time::timeout_at(held.until, held.answer).await;
+    let expires_at = held.expires_at;
+    let _ = tokio::task::spawn_blocking(move || {
+        // No word at all is `Holds::release` dropping an approval that came after the deadline.
+        let answer = answer.ok().and_then(Result::ok);
+        answered(&deps, &id, answer, &delivery, expires_at)
+    })
+    .await;
+}
+
+/// Act on the answer, or on its absence at the deadline.
+///
+/// The deadline is checked again on the wall clock: the waiter's clock stops while the Mac
+/// sleeps, so after a long sleep it can hand over an approval later than `expires_at`.
+fn answered(
+    deps: &CtlDeps,
+    id: &str,
+    answer: Option<HeldAnswer>,
+    delivery: &Delivery,
+    expires_at: Timestamp,
+) {
+    match answer {
+        Some(HeldAnswer::Approved) if tervin_core::now() <= expires_at => {
+            if deps.asks.settle(id, State::Waiting, State::Sending, None) {
+                deliver(deps, id, delivery);
+            }
+        }
+        Some(HeldAnswer::Denied { reason }) => {
+            deps.asks
+                .settle(id, State::Waiting, State::Denied, Some(reason));
+        }
+        // Sent for a Task's token limit, which a command from outside never carries; were it
+        // sent, the request is gone from the pending set, so nothing is sent and the caller asks again.
+        Some(HeldAnswer::AskAgain) => {
+            deps.asks.settle(
+                id,
+                State::Waiting,
+                State::Denied,
+                Some("Tervin took the request back to ask it afresh. Nothing was sent; submit it again.".into()),
+            );
+        }
+        Some(HeldAnswer::Approved) | None => expire(deps, id, &delivery.effective),
+    }
+}
+
+fn expire(deps: &CtlDeps, id: &str, action: &str) {
+    if !deps
+        .asks
+        .settle(id, State::Waiting, State::Expired, Some(EXPIRED.into()))
+    {
+        return;
+    }
+    if !(deps.asks.withdraw)(id, EXPIRED) {
+        // Answered in the last instant: that answer is in the audit, and this says it did nothing.
+        decided(&deps.store, action, "expired", LATE);
+    }
+    (deps.notify)(News::Ended(EXPIRED));
+}
+
+/// Send the approved line, as [`super::send_text`] sends an allowed one, if its pane can still
+/// take it.
+fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
+    let not_sent = |why: String| {
+        let said = format!("Approved, but {why}. Nothing was sent.");
+        decided(&deps.store, &d.effective, "denied", &said);
+        deps.asks
+            .settle(id, State::Sending, State::NotSent, Some(said));
+    };
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
+        return not_sent(format!("pane {} is no longer open", d.pane_id));
+    };
+    // A relative path in the line means somewhere else once the shell has moved.
+    if pane.cwd != d.cwd {
+        return not_sent(MOVED.to_string());
+    }
+    if (deps.secure_input)(&d.pane_id) {
+        return not_sent(format!("pane {} is reading a password", d.pane_id));
+    }
+    let mut bytes = Vec::with_capacity(d.text.len() + 3);
+    bytes.extend_from_slice(&CLEAR_WHOLE_LINE);
+    bytes.extend_from_slice(d.text.as_bytes());
+    bytes.push(b'\r');
+    let at = tervin_core::now();
+    match (deps.pane_write)(&d.pane_id, &bytes) {
+        Ok(()) => {
+            // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
+            let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
+            let recorded = decided(&deps.store, &d.effective, "allowed", &said);
+            deps.origins.dispatched_by_external(
+                &d.tool,
+                &d.text,
+                &d.cwd,
+                &d.pane_id,
+                recorded.as_deref(),
+                at,
+            );
+            deps.asks
+                .settle(id, State::Sending, State::Sent, Some(said));
+        }
+        Err(e) => not_sent(format!("the pane could not be written: {e}")),
+    }
+}
+
+/// One `decided` row by Tervin itself, handing back its id.
+fn decided(store: &Store, action: &str, verdict: &str, why: &str) -> Option<String> {
+    store
+        .append_audit(
+            None,
+            "tervin",
+            action,
+            "decided",
+            Some(verdict),
+            Some("tervin"),
+            None,
+            None,
+            Some(why),
+        )
+        .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex as StdMutex;
+
+    type Writes = Arc<StdMutex<Vec<Vec<u8>>>>;
+
+    /// Deps with one pane `p1` in `cwd`, recording every write to it, and a withdraw that
+    /// answers `pending`.
+    fn deps(cwd: &'static str, pending: bool) -> (CtlDeps, Writes) {
+        let writes: Writes = Arc::new(StdMutex::new(Vec::new()));
+        let seen = Arc::clone(&writes);
+        let store = Arc::new(Store::open_in_memory().expect("could not open a database"));
+        let deps = CtlDeps {
+            store: Arc::clone(&store),
+            rules: Arc::new(rules_engine::RulesEngine::new()),
+            aliases: Arc::new(shell_integration::ShellAliases::default),
+            panes: Arc::new(move || {
+                vec![PaneRow {
+                    id: "p1".to_string(),
+                    title: None,
+                    cwd: cwd.to_string(),
+                    alive: Some(true),
+                    supervisor_lost: None,
+                    window: "main".to_string(),
+                }]
+            }),
+            pane_write: Arc::new(move |_, bytes| {
+                seen.lock().unwrap().push(bytes.to_vec());
+                Ok(())
+            }),
+            secure_input: Arc::new(|_| false),
+            project_root: Arc::new(std::env::temp_dir),
+            open_tab: Arc::new(|_| {}),
+            origins: Arc::new(crate::origin::PendingOrigins::default()),
+            deny: Arc::new(|_, _| json!({ "result": "unknown" })),
+            resolved: Arc::new(|_, _| {}),
+            asks: Arc::new(Asks::new(
+                Arc::new(Holds::default()),
+                Arc::new(move |_, _| pending),
+                store,
+            )),
+            notify: Arc::new(|_| {}),
+        };
+        (deps, writes)
+    }
+
+    fn delivery(cwd: &str) -> Delivery {
+        Delivery {
+            pane_id: "p1".to_string(),
+            text: "pwd".to_string(),
+            effective: "pwd".to_string(),
+            tool: "agent-x".to_string(),
+            cwd: cwd.to_string(),
+        }
+    }
+
+    fn later() -> Timestamp {
+        tervin_core::now() + chrono::Duration::minutes(5)
+    }
+
+    fn word(deps: &CtlDeps, id: &str) -> Value {
+        deps.asks.status(id).expect("no status")["state"].clone()
+    }
+
+    fn rows(deps: &CtlDeps) -> Vec<(Option<String>, Option<String>)> {
+        deps.store
+            .recent_audit(100)
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.decision, r.detail))
+            .collect()
+    }
+
+    #[test]
+    fn an_approval_clears_the_whole_line_and_sends_the_line_as_shown() {
+        let (deps, writes) = deps("/work/a", true);
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        answered(
+            &deps,
+            "r1",
+            Some(HeldAnswer::Approved),
+            &delivery("/work/a"),
+            later(),
+        );
+        assert_eq!(*writes.lock().unwrap(), vec![b"\x05\x15pwd\r".to_vec()]);
+        assert_eq!(word(&deps, "r1"), json!("allowed"));
+    }
+
+    #[test]
+    fn an_approval_sends_nothing_once_the_pane_has_moved() {
+        let (deps, writes) = deps("/work/b", true);
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        answered(
+            &deps,
+            "r1",
+            Some(HeldAnswer::Approved),
+            &delivery("/work/a"),
+            later(),
+        );
+        assert!(writes.lock().unwrap().is_empty());
+        let said = deps.asks.status("r1").unwrap();
+        assert_eq!(said["sent"], json!(false), "{said}");
+        assert!(
+            said["detail"].as_str().unwrap().contains("directory"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn an_approval_after_the_wall_clock_deadline_runs_nothing() {
+        let (deps, writes) = deps("/work/a", false);
+        let past = tervin_core::now() - chrono::Duration::seconds(1);
+        deps.asks.open("r1", "pwd", past).unwrap();
+        answered(
+            &deps,
+            "r1",
+            Some(HeldAnswer::Approved),
+            &delivery("/work/a"),
+            past,
+        );
+        assert!(writes.lock().unwrap().is_empty());
+        assert_eq!(word(&deps, "r1"), json!("expired"));
+        assert!(rows(&deps)
+            .iter()
+            .any(|(d, _)| d.as_deref() == Some("expired")));
+    }
+
+    #[test]
+    fn nothing_opens_once_withdrawal_has_begun() {
+        let (deps, _) = deps("/work/a", true);
+        assert!(!deps.asks.withdraw_all());
+        assert_eq!(deps.asks.open("r1", "pwd", later()), Err(WITHDRAWN));
+    }
+
+    #[test]
+    fn a_withdrawal_that_lost_to_an_approval_says_nothing_was_sent() {
+        let (deps, writes) = deps("/work/a", false);
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        assert!(deps.asks.withdraw_all());
+        // The approval's waiter arrives after: it finds the request withdrawn.
+        answered(
+            &deps,
+            "r1",
+            Some(HeldAnswer::Approved),
+            &delivery("/work/a"),
+            later(),
+        );
+        assert!(writes.lock().unwrap().is_empty());
+        assert_eq!(word(&deps, "r1"), json!("withdrawn"));
+        assert!(rows(&deps)
+            .iter()
+            .any(|(d, why)| d.as_deref() == Some("withdrawn")
+                && why.as_deref() == Some(WITHDRAWN_LATE)));
+    }
+
+    #[test]
+    fn ended_requests_are_kept_to_a_bound() {
+        let (deps, _) = deps("/work/a", true);
+        for n in 0..MOST_KEPT + 50 {
+            let id = format!("r{n}");
+            deps.asks.open(&id, "pwd", later()).unwrap();
+            deps.asks
+                .settle(&id, State::Waiting, State::Denied, Some("no".into()));
+        }
+        assert!(deps.asks.table.lock().asks.len() <= MOST_KEPT);
+    }
+}

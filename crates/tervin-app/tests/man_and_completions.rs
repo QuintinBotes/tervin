@@ -185,6 +185,11 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
             }
+            "request-status" => {
+                let ran = run(home.path(), &["ctl", "request-status"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
+            }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \
                  decide what proves the parser accepts it without side effects"

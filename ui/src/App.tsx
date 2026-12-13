@@ -786,6 +786,11 @@ export default function App() {
         (p) => store().setThreadState(p.threadId, p.state),
         threadFeedLost,
       ),
+      // A command from outside put to the person, or ended unanswered (#555).
+      api.on<{ notice: string | null }>(api.CTL_REQUESTS_EVENT, (p) => {
+        void store().refreshApprovals();
+        if (p.notice) store().pushNotice(p.notice);
+      }),
       // A check may be waiting on a person, whichever surface is open.
       api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
         void store().refreshApprovals();

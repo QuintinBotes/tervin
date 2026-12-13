@@ -1213,7 +1213,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirteen verbs over a local socket that a running
+`tervin ctl` is the scripting surface: fourteen verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1238,6 +1238,7 @@ tervin ctl disclosure
 
 tervin ctl list-approvals
 tervin ctl answer <request-id> deny
+tervin ctl request-status <request-id>
 ```
 
 The break in that list is the surface's one structural decision: **reading is free and
@@ -1246,7 +1247,8 @@ Tervin Rules and the rest are held to the picker rule. The five below it answer 
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
 Thread is holding: `list-approvals` reads them like the five above, and `answer` refuses
-one, and can do nothing else (below).
+one, and can do nothing else (below). `request-status` reads how a command of yours that
+Tervin put to you ended (below).
 
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
@@ -1262,9 +1264,55 @@ kill-line, so what the shell runs is the line the rules read rather than that li
 appended to whatever was sitting at the prompt; and it goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
 audit log can never attribute a script's command to a person. A rule that denies it
-actually denies it: the bytes never reach the pane. A command that would need an
-approval is refused outright rather than left waiting on a sheet the script cannot
-see, and the refusal says nothing was sent and to run it in Tervin.
+actually denies it: the bytes never reach the pane. A command that needs an approval
+is put to you, below.
+
+### A command that needs your approval is put to you
+
+When Tervin Rules hold a submitted command, `send-text --submit` no longer refuses it. It
+answers at once with `{"ok": true, "held": true, "submitted": false, "request_id": "req_…",
+"state": "waiting", "expires_at": "…"}`, and the command waits in the same pending set an
+agent's request waits in, so the approval sheet and the inbox show it. The sheet names it as
+from **external tool**, writes the name the tool gave as the tool's own claim, which Tervin
+cannot check, and under the line writes out every invisible character in it. It names the
+pane the line will be typed into and that pane's directory. A held line that one of your
+aliases turns into a different line is refused instead, as before, since what you would
+approve might not be what your shell runs. The Agents inbox lists it too, with the line written
+out, and can refuse it; Allow once is only on the sheet.
+
+```sh
+$ tervin ctl send-text --pane <pane-id> --submit "git push --force"
+{"ok":true,"held":true,"submitted":false,"request_id":"req_…","state":"waiting",…}
+$ tervin ctl request-status req_…
+{"ok":true,"request_id":"req_…","state":"allowed","sent":true,"detail":"Approved in Tervin, then sent to pane …","expires_at":"…"}
+```
+
+`request-status` answers `waiting`; `allowed`, with `sent` saying whether the line was
+handed to the pane (`null` while it is being handed over; a pane that dies in that instant
+can still drop it); `denied`, with the refusal's reason; `expired`; or
+`withdrawn`. It answers only about ids this socket handed out while it has been on: any
+other id, an agent's request included, is answered as unknown. The id is a random version 4
+UUID and says nothing about the command.
+
+- **Only the window grants it.** The request is held once-only: Allow once or Deny, no task
+  or workspace grant made for a name any caller can give itself, and no edit. Over the
+  socket, `answer` still takes only `deny`, from the caller or from any other client.
+- **It runs exactly as shown**, on a line cleared first (end of line, then kill-line, so
+  nothing right of the cursor is left either), and only if the pane is still open, still in
+  the directory it was asked in, and not reading a password.
+- **It expires after ten minutes** with nobody's answer, and **switching external control
+  off withdraws** whatever is waiting, as does quitting Tervin. The deadline is checked on
+  the wall clock, so a Mac that slept past it does not honour a late approval. Either way it
+  is refused through the same decision every answer takes, and nothing is sent. At most eight
+  wait at once; a ninth is refused.
+- **Every step is in the audit**: the ask as `external tool “<name>”`, Tervin holding it,
+  the answer and who gave it, and what Tervin then did with it. As everywhere in Tervin, an
+  audit row that cannot be written does not stop the action.
+
+This is the shape the next section described for a takeover, built for the one acting verb
+there is. Two differences from that sketch: the request is the command itself rather than a
+separate takeover action, and the caller asks `request-status` rather than reading the
+Ledger. Polling is the only way to wait: there is no blocking wait verb.
 
 An allowed `--submit` answers with the Block its command started, `{"ok":true,
 "submitted":true,"block_id":"…"}`, once the pane's shell announces the command: zsh, bash and fish
@@ -1353,9 +1401,8 @@ exist, and the shape it has to take is already decided:
   would appear in the same inbox a runtime's held request appears in. Nobody outside the
   window answers it.
 - The verb cannot be synchronous, which is why it is not simply one more of the five
-  above. `send-text --submit` refuses an approval outright — the caller is a script that
-  will not be there when a person answers — and a takeover is the case where waiting is
-  the whole point, so it has to return a request id and be polled.
+  above: it has to return a request id and be polled, as `send-text --submit` now does
+  for a command that needs approval (above).
 - Where Tervin cannot stop the runtime, the request has to say **cannot be stopped**
   rather than drawing a gate. `read-thread`'s `gate` object is the evidence that sentence
   would be written from, and it is already served.

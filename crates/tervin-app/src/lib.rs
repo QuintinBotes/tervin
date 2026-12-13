@@ -1128,7 +1128,11 @@ pub fn run() -> anyhow::Result<()> {
                 &ctl_state,
                 ctl::open_tab_emitter(handle.clone()),
                 ctl::approval_resolved_emitter(handle.clone()),
-            );
+            )
+            .telling(ctl::requests_emitter(
+                handle.clone(),
+                ctl_state.store.clone(),
+            ));
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
                     "external control socket serving on {}",
@@ -1457,6 +1461,9 @@ pub fn run() -> anyhow::Result<()> {
             // left to that.
             sleepy_mode::shutdown();
             drop(link_state.keep_awake.lock().take());
+            // Withdraws the commands from outside still waiting on the person, while the
+            // recorder below can still take the rows that say so (#555).
+            drop(link_state.ctl.lock().take());
             // A denial reaches its agent before it is recorded, so a quit can arrive in
             // between. SQLite's own busy timeout: long enough for a row already waiting
             // on another process to be taken or refused.
