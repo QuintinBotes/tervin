@@ -251,6 +251,9 @@ const UPGRADES: &[(i64, Upgrade)] = &[
 /// and this is the first step after that to touch `roles`. Step 7 is spec 001's tables, which
 /// are the batch's alone.
 fn roles_and_limits_step(conn: &Connection) -> Result<()> {
+    // feat-factory builds stamped 6 on files that never ran #544's step 6, so a file at 6
+    // or 7 may lack `verdicts.head`; step 6 is safe to run again on either shape.
+    pull_request_step(conn)?;
     add_column_if_missing(
         conn,
         "roles",

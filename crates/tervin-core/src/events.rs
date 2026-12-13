@@ -236,6 +236,17 @@ pub struct CostSnapshot {
     pub context_used: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Absent when the adapter did not establish the scope of these counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_scope: Option<TokenScope>,
+}
+
+/// The work covered by the token counts in a cost report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenScope {
+    RunningTotal,
+    Turn,
 }
 
 /// One step of a proposed plan.
@@ -692,6 +703,19 @@ impl EventPayload {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_cost_event_reads_back_without_inventing_a_model_or_scope() {
+        let stored =
+            r#"{"type":"cost.updated","snapshot":{"input_tokens":120,"output_tokens":30}}"#;
+        let payload: EventPayload = serde_json::from_str(stored).unwrap();
+        let EventPayload::CostUpdated { snapshot } = &payload else {
+            panic!("expected a cost report");
+        };
+        assert_eq!(snapshot.model, None);
+        assert_eq!(snapshot.token_scope, None);
+        assert_eq!(serde_json::to_string(&payload).unwrap(), stored);
+    }
 
     #[test]
     fn an_older_completion_reads_as_not_observed() {

@@ -186,6 +186,12 @@ def turn():
         note("item/autoApprovalReview/completed", dict(done, reviewId="r3", targetItemId=None,
              action={"type": "networkAccess", "host": "example.com", "port": 443, "protocol": "https", "target": "example.com:443"},
              review={"status": "timedOut"}))
+    if scenario == "cost-total":
+        note("thread/tokenUsage/updated", {"threadId": "thr_1", "turnId": "turn_1",
+             "tokenUsage": {
+                 "last": {"inputTokens": 10, "cachedInputTokens": 0, "outputTokens": 5},
+                 "total": {"inputTokens": 120, "cachedInputTokens": 100, "outputTokens": 30},
+             }})
     if scenario == "reroute":
         note("model/rerouted", {"threadId": "thr_1", "turnId": "turn_1", "fromModel": "gpt-big",
                                 "toModel": "gpt-small", "reason": "highRiskCyberActivity"})
@@ -1861,6 +1867,42 @@ async fn auto_review_is_drawn_as_codexs_decision_not_tervins() {
         kinds(&events)
     );
     let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn only_a_fresh_thread_with_an_explicit_launch_model_attributes_its_total() {
+    let Some(peer) = Peer::new() else { return };
+    let runtime = CodexRuntime::new();
+    for (model, resume, expected) in [
+        (Some("gpt-5.4"), false, Some("gpt-5.4")),
+        (None, false, None),
+        (Some("gpt-5.4"), true, None),
+    ] {
+        let mut config = peer.config("cost-total");
+        config.model = model.map(str::to_owned);
+        let mut launched = if resume {
+            runtime.resume("thr_1", config).await.unwrap()
+        } else {
+            runtime.launch(config).await.unwrap()
+        };
+        let events = drain(&mut launched).await;
+        let snapshot = events
+            .iter()
+            .find_map(|event| match &event.payload {
+                EventPayload::CostUpdated { snapshot } => Some(snapshot),
+                _ => None,
+            })
+            .expect("the peer reported a running total");
+        assert_eq!(snapshot.model.as_deref(), expected);
+        assert_eq!(
+            snapshot.token_scope,
+            Some(tervin_core::events::TokenScope::RunningTotal)
+        );
+        assert_eq!(snapshot.input_tokens, Some(20));
+        assert_eq!(snapshot.cache_read_tokens, Some(100));
+        assert_eq!(snapshot.output_tokens, Some(30));
+        launched.session.shutdown_and_wait().await.unwrap();
+    }
 }
 
 #[tokio::test]

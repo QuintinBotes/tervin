@@ -5,8 +5,9 @@ load-bearing and what the alternatives cost.
 
 > **Tervin v2.2.0 was the last published release.** The repository is private and built from
 > source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
-> on 2026-09-01, and local data formats are not stable. This document describes the code as
-> it stands, including the parts that are deliberately incomplete.
+> on 2026-09-01. See [Local formats and their stability](#local-formats-and-their-stability)
+> for what the readers accept and what is not yet a compatibility promise. This document
+> describes the code as it stands, including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
 
 ## What is in here
@@ -676,6 +677,49 @@ again.
   holds: two *processes* attached to one pane would each record its commands, and nothing on the
   socket decides between them.
 
+
+## Local formats and their stability
+
+A schema stamp says what the reader understands, not that the format is stable from
+that version. No stable baseline has been declared. The
+[formats survey](../specs/046-distribution/formats-survey.md) names the readers
+and explains what they do with unfamiliar input. The tests listed here exercise
+the named readers or fixtures. They do not promise forward compatibility.
+
+| Format | Current format version | Stable since | Test |
+| --- | --- | --- | --- |
+| Workspace SQLite | schema 2 | not stable | `block-engine/tests/schema_fixtures.rs` |
+| Board SQLite | schema 8 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| SQLite sidecars | — | not stable | No format compatibility test |
+| Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
+| Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
+| ACP MCP configuration | — | not stable | `agent-runtime/src/mcp.rs` parser tests |
+| Isolation defaults | — | not stable | `tervin-app/src/isolation_defaults.rs` reader tests |
+| Container records | — | not stable | `agent-runtime/src/isolation.rs` record reader tests |
+| Imported terminal themes | — | not stable | `tervin-app/src/commands.rs` theme reader tests |
+| Generated shell scripts | — | not stable | No format compatibility test |
+| Saved session | JSON version 1 | not stable | `ui/src/lib/session.test.ts` |
+| Saved local layouts | JSON version 1 | not stable | `ui/src/lib/layouts.test.ts` |
+| Saved pane scrollback | — | not stable | No format compatibility test |
+| Workspace scalar settings | — | not stable | No format compatibility test |
+| Workspace JSON settings | — | not stable | No format compatibility test |
+| Saved connection profiles | — | not stable | `tervin-app/tests/connection_profiles.rs` |
+| Project workspace consent | — | not stable | `tervin-app/src/state.rs` consent tests |
+| Block output spill | — | not stable | `block-engine/src/builder.rs` spill tests |
+| Tervin-managed worktrees | — | not stable | No format compatibility test |
+| Daemon socket | — | not stable | No format compatibility test |
+| Control and hook sockets | — | not stable | No format compatibility test |
+| Generated Claude hook configuration | — | not stable | No format compatibility test |
+| Daemon log | — | not stable | No format compatibility test |
+| Renderer recovery markers | — | not stable | No format compatibility test |
+| Project workflows | — | not stable | `block-engine/src/workflow.rs` parser tests |
+| Project notebooks | — | not stable | `block-engine/src/notebook.rs` parser tests |
+| Project saved commands | — | not stable | `block-engine/src/workspace_dir.rs` reader tests |
+| Project layouts | JSON version 1 | not stable | `ui/src/lib/layouts.test.ts` |
+| Project triggers | — | not stable | `block-engine/src/workspace_dir.rs` trigger reader tests |
+| Project Dockerfile | — | not stable | `block-engine/src/workspace_dir.rs` Dockerfile reader tests |
+| Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
+
 ## Blocks
 
 A PTY merges stdout and stderr into one stream, so `block-engine` does not claim to separate them:
@@ -1024,6 +1068,23 @@ a message the adapter does not know is `runtime.unclassified` with its whole bod
 event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
+
+Usage (spec 011) reads cost snapshots already loaded in the window. Codex exec reads the
+`usage` object on `turn.completed`, which is scoped to one turn. Codex app-server reads
+`thread/tokenUsage/updated` at `tokenUsage.total`, the thread's running count. The adapter
+test inputs exercise both shapes, including an app-server example where `last` and `total`
+differ. The checked-in captures do not establish the billing totals of a live multi-turn
+session. Legacy snapshots shared the same model-less shape across the two paths (issue #194).
+
+Only the app-server marks the scope. It attributes a complete total to a model selected
+at fresh launch and loses that attribution on reroute. Resume and fork can inherit earlier
+work with an unknown model. Usage applies the Standard short-context rates in
+`crates/tervin-core/prices.toml` to the newest eligible snapshot and labels the amount with
+the price date. Cached input is already subtracted from fresh input by the adapter. Local
+inference has a zero token rate. A model endpoint can proxy remote models, and its reports
+carry no running-total or local execution proof, so Usage leaves those reports as tokens.
+The window's cost sum and terminal readout use runtime-reported money. The ledger continues
+to seal its stored cost JSON bytes.
 
 ### Muse Code has a runtime, and nothing registers it
 
@@ -1534,6 +1595,21 @@ in `AppState::profiles`, so replacing it changes the picker and the next Thread 
 `terminals.toml` is held the same way and reaches the *next* pane, since a running pane is a process
 already started with a program, a directory and an environment; `mcp.json` is held nowhere, so what
 the watch adds there is only *when* the user learns the file is broken.
+
+**`settings.toml` is the fourth, and it writes rows rather than holding a value** (#333).
+`tervin-app/src/settings_file.rs` reads the person's preferences (the appearance record's fields,
+keybinding overrides and the disclosure level) into the `kv` rows the
+window already reads, at launch before the window does and on every save after, and the window reads
+them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
+line. A change in the window is written back field by field with `toml_edit`, so comments and order
+survive. The row and the file are changed under one lock the reload also takes, so neither
+overwrites the other; a missing file is written whole from the store, and one that does not parse is left alone.
+The file reaches the store only through the two lists in that module, so the rules and their switches,
+Touch ID, the Bridge, consent to a project, what may leave the machine, agents' permissions, clipboard
+writes and grants, the paste history, whether pane output is saved to disk, the chords that answer
+or change what an agent may do and the notification switches cannot be set from it: a program or a cloned
+dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
+file does not reset its setting; the row keeps what it last held.
 
 **Two of those three hold something called a profile, and they are different things.**
 `agent-runtime`'s profile names one install or account of an *agent*;
@@ -2639,11 +2715,13 @@ marks. No command was added. `macos::keep_awake` is Keep Mac Awake: an IOKit
 `PreventUserIdleSystemSleep` assertion held in `AppState::keep_awake`, the choice stored under
 `power.keep_awake`, and the checkmark reads the assertion held rather than the choice.
 
-**Sleepy Mode owns a separate fullscreen window and no saved settings** (spec 050, T020).
-`tervin-app/src/sleepy_mode.rs` opens it from the menu bar or from the palette's request on
-Tauri's existing, already-permitted event channel. The window has no capability grants.
+**Sleepy Mode owns a fullscreen window on every display and no saved settings** (spec 050, T020).
+`tervin-app/src/sleepy_mode.rs` opens one window per connected display, together, from the menu
+bar or from the palette's request on Tauri's existing, already-permitted event channel. The
+windows (`sleepy-mode-<n>`) have no capability grants. Any dismissal on any of them ends all of
+them. A display removed while it runs takes its window with it; one added is not covered.
 AppKit consumes the dismissing press before either webview or a native menu shortcut can
-receive it. The session owns a `PreventUserIdleDisplaySleep` assertion, which also prevents
+receive it. The session owns one `PreventUserIdleDisplaySleep` assertion for all its windows, which also prevents
 idle system sleep. Dismissal, close and exit release it without touching Keep Mac Awake.
 The bundled CSS enables motion only when the system has no reduced-motion preference.
 
@@ -2707,15 +2785,27 @@ any webview of the process that asked for it by number, with no capability check
 travel on it; a page in a process with no Tauri has no such transport to ask. Tauri 2.11.6 keeps each
 reply to the webview it was made for, and the design has not been revisited since.
 
-What the process holds: navigation to `localhost`, `127.0.0.1` and `[::1]` only, asked for every
-frame (`may_navigate`); a non-persistent data store; `window.open` and downloads refused; a title
-made of Tervin's words and the address, never the page's own title. What it does not hold is
-traffic: a page may still load a subresource from the internet, and the title says so. Observed on
+What the process holds: navigation to the address it was opened on, and any the person named with
+`--also`, asked for every frame (`may_navigate`); a non-persistent data store; `window.open`,
+downloads, uploads, the camera, the microphone and sign-in prompts refused; a title made of Tervin's
+words and the address, never the page's own title. Observed on
 2026-11-14 against a hand-served page: a link to `example.com` refused, `__TAURI_INTERNALS__`
 undefined, and a cookie and `localStorage` value set in one run absent from the next. `wry`
 defines `window.ipc` in every page; with no handler registered nothing receives what is posted to
 it (`wry-0.55.1/src/wkwebview/mod.rs:553`). No command of the main window opens a preview yet, so
 the IPC surface is unchanged; it is typed at a prompt.
+
+**Traffic is held by three walls, because each misses something** (spec 044's security design,
+watched in its `spikes.md`). `preview_guard.rs` is a proxy on loopback that carries a page to its own
+address and refuses every other, but macOS never sends an address belonging to this Mac through a
+proxy. A `WKContentRuleList` holds those, by what the address says. WebRTC asks neither, so it is
+turned off through WebKit's private `_features`, the only way there is. `preview_window.rs` builds
+the view empty, puts all three in, reads back the proxy, the switches and the delegates (the rule
+list is seen compiled; WebKit offers no way to read it back), replaces wry's two delegates (wry's
+grants every camera and opens every file chooser), and only then loads an address; a wall that will
+not go up is no window, and a guard that stops ends the process from its own thread, not through
+the event loop. Below macOS 14 a view takes no proxy, so the window is unguarded and its title says
+the page may load from the internet; from 14 on, a guard that cannot be put up is no window.
 
 ### Workspace windows are webviews of one process (#330)
 

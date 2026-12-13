@@ -79,6 +79,8 @@ pub const WORD_MCP: &str = "mcp";
 /// dispatches on it.
 pub const WORD_PREVIEW: &str = "preview";
 pub const VERB_PREVIEW_OPEN: &str = "open";
+/// One more address the page may reach, for that window only.
+pub const ALSO_FLAG: &str = "--also";
 
 /// The word that says which agent a task would go to, and starts it; `route_cli.rs`
 /// dispatches on it (spec 002).
@@ -419,14 +421,21 @@ pub static PREVIEW: WordSpec = WordSpec {
                reach nothing that belongs to Tervin",
     verbs: &[VerbSpec {
         verb: VERB_PREVIEW_OPEN,
-        flags: &[],
+        flags: &[FlagSpec {
+            flag: ALSO_FLAG,
+            value: "<address>",
+            required: false,
+            sentence: "one more address on this machine the page may reach, such as the \
+                       API a dev server calls; give it again for another",
+            grammar: "a port, a host and port, or a whole address, as for the page",
+        }],
         operands: &[OperandSpec {
             value: "<address>",
             required: true,
         }],
         sentence: "open a port, a host and port, or a whole address on localhost or \
-                   a loopback address; links off this machine are refused, and no \
-                   cookie or storage is kept when the window closes",
+                   a loopback address; the page reaches that address and nothing else, \
+                   and no cookie or storage is kept when the window closes",
     }],
 };
 

@@ -888,6 +888,8 @@ export default function App() {
         if (p.notice) store().pushNotice(p.notice);
         if (p.file === "profiles" && p.applied) void store().refreshAgentProfiles();
         if (p.file === "terminals" && p.applied) void store().refreshTerminalProfiles();
+        // The host has written the file's values into the rows; read them as at launch.
+        if (p.file === "settings" && p.applied) void store().loadAppearance();
       }),
       api.on<{ paneId: string; title: string; body: string }>("pane://notification", (p) => {
         // Always shown in Tervin's own notice rail, under Tervin's own words so the
