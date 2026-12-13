@@ -3226,12 +3226,25 @@ impl PermissionArbiter for TervinArbiter {
                 }
             },
         };
+        // The file a grant is then about, as its rendering above is shortened against `cwd`.
+        let file = match &subject {
+            Some(Subject::File { path, .. }) => *path,
+            _ if runtime_id == agent_runtime::claude::RUNTIME_ID
+                && matches!(tool_name, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") =>
+            {
+                ["file_path", "notebook_path"]
+                    .into_iter()
+                    .find_map(|key| input.get(key).and_then(|v| v.as_str()))
+            }
+            _ => None,
+        };
         let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true, terms)
             .standing_in(
                 ground.worktree_root.clone(),
                 ground.project_root.clone(),
                 ground.home.clone(),
-            );
+            )
+            .naming_file(file);
 
         // Every row below is queued and none is written here. The recorder keeps the order,
         // so this one goes ahead of the evaluation: the request can be answered from inside
