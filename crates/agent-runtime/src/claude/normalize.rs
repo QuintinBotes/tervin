@@ -2157,7 +2157,13 @@ fn short_path(path: impl AsRef<str>, cwd: &str) -> String {
     let path = path.as_ref();
     if !cwd.is_empty() {
         let base = cwd.trim_end_matches('/');
-        if let Some(rest) = path.strip_prefix(base).and_then(|r| r.strip_prefix('/')) {
+        // Every slash after the directory: `/work//report.txt` is `report.txt`, and kept as
+        // `/report.txt` it was a rule's `Read /report.txt` (#504).
+        if let Some(rest) = path
+            .strip_prefix(base)
+            .filter(|r| r.starts_with('/'))
+            .map(|r| r.trim_start_matches('/'))
+        {
             if !rest.is_empty() {
                 return rest.to_string();
             }
@@ -3118,6 +3124,22 @@ mod tests {
             "a/b/c/deep.rs",
             "depth is not truncated: a relative path is already short, and cutting \
              it loses the part that identifies the file"
+        );
+    }
+
+    #[test]
+    fn a_path_with_two_slashes_after_the_project_reads_as_the_file_it_names() {
+        // #504: never as a path from the root.
+        assert_eq!(short_path("/work//report.txt", "/work"), "report.txt");
+        assert_eq!(short_path("/work///a/b", "/work/"), "a/b");
+        assert_eq!(short_path("/work//", "/work"), "/work//");
+        assert_eq!(
+            summarise_tool_input(
+                "Read",
+                &serde_json::json!({"file_path": "/work//report.txt"}),
+                "/work"
+            ),
+            "report.txt"
         );
     }
 
