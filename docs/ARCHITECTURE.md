@@ -1157,6 +1157,11 @@ what fills the probe a preview reads: Settings and the launch modal send `Read` 
 which runs `docker info` and `image inspect` and starts no container, and only a press sends
 `CheckImage`, whose version read and observations are the short, named, removed containers.
 
+Its answer also carries `.tervin/Dockerfile`, text and digest from one read, so the consent
+Settings records is to what was on screen. Build image types a `docker build` line into a pane and
+presses nothing; the line labels the image with that digest, and the image row says "labelled"
+where the label read back equals the digest consented to, never "built from".
+
 ### A Task's port is a recorded number, and archive keeps it
 
 `tervin-app/src/ports.rs` exists to give each Task's server a different number without
@@ -2609,8 +2614,11 @@ held in `AppState::program_banners`). The banner's title is a fixed sentence and
 `None`, so a program can neither name it nor give it buttons. The pane id travels in the
 notification id, and a click comes back through `commands::answer_from_banner` as
 `BannerAnswer::FocusPane`, which `lib.rs` turns into the emitted event `pane://focus-request`; the
-window translates the backend id and moves the keyboard. The banner says only "a pane": tab order
-and the SSH profile a pane was opened from are webview state the host is never sent.
+window translates the backend id and moves the keyboard. The banner's first line says which tab
+and pane, and the SSH profile a pane was launched from: the window sends its whole list
+(`pane_places`, held in `AppState::pane_places`) whenever a pane starts, is taken back, moves or
+closes. No title is in it, because a title is the program's own words, and the session file does
+not keep the profile, because any program run as the person can write that file.
 
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest

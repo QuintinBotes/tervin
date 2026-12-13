@@ -70,6 +70,11 @@ pub const PURPOSE_LABEL: &str = "org.tervin.purpose";
 pub const THREAD_LABEL: &str = "org.tervin.thread";
 pub const PID_LABEL: &str = "org.tervin.pid";
 
+/// The image label Settings' build line writes: the digest of the `.tervin/Dockerfile` it
+/// was composed for. Whoever ran the build wrote it, so it is a label and never proof of
+/// what the image was built from.
+pub const DOCKERFILE_LABEL: &str = "org.tervin.dockerfile-sha256";
+
 /// The four names git reads an identity from. They cross by name so a commit made
 /// inside the container is the user's, and no value is written anywhere.
 const GIT_IDENTITY: [&str; 4] = [
@@ -527,6 +532,9 @@ pub struct Probe {
     /// The agent that line was read for: it is that agent's and no other's.
     #[serde(default)]
     pub agent: Option<String>,
+    /// What [`DOCKERFILE_LABEL`] says on the image, when it carries a digest there.
+    #[serde(default)]
+    pub dockerfile_label: Option<String>,
     /// Never `Supported`: a probe reads configuration. [`observe`] is what upgrades it.
     pub container: CapabilityLevel,
     pub gvisor: CapabilityLevel,
@@ -555,6 +563,7 @@ impl Probe {
             image,
             agent_in_image,
             agent: None,
+            dockerfile_label: None,
             container: CapabilityLevel::Unknown,
             gvisor: CapabilityLevel::Unknown,
             checked_at: chrono::Utc::now(),
@@ -887,6 +896,26 @@ pub fn inspect_image(docker: &Docker, tag: &str, deadline: Instant) -> Option<Im
     })
 }
 
+/// The digest [`DOCKERFILE_LABEL`] holds on the local image `id`. Anything that is not a
+/// SHA-256 in hex is no digest: the label is the image's own text.
+fn dockerfile_label(docker: &Docker, id: &str, deadline: Instant) -> Option<String> {
+    let (status, stdout) = bounded(
+        docker.command().args([
+            "image",
+            "inspect",
+            "--format",
+            "{{json .Config.Labels}}",
+            id,
+        ]),
+        deadline,
+    )
+    .ok()?;
+    let labels: serde_json::Value = serde_json::from_slice(&stdout).ok()?;
+    let digest = labels.get(DOCKERFILE_LABEL)?.as_str()?;
+    (status.success() && digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| digest.to_string())
+}
+
 /// Docker's own default endpoint, as docker reports it, accepted only as a `unix://`
 /// socket that exists (A2 as decided). `env` is Tervin's own environment.
 ///
@@ -1011,6 +1040,10 @@ pub fn probe_with(
     )
     .at(Ok(socket));
     probe.agent = agent.map(String::from);
+    probe.dockerfile_label = probe
+        .image
+        .as_ref()
+        .and_then(|image| dockerfile_label(&pinned, &image.digest, step(deadline, INSPECT_LIMIT)));
     probe
 }
 
