@@ -336,7 +336,11 @@ fn sides(raw: &[u8]) -> Option<(Side<'_>, Side<'_>)> {
     let (mut old, mut new) = (Vec::new(), Vec::new());
     let mut last = 0u8;
     for line in raw.split_inclusive(|&b| b == b'\n').skip(1) {
-        let (&mark, text) = line.split_first()?;
+        // `diff.suppressBlankEmpty` prints an empty context line as a bare newline.
+        let (&mark, text) = match line {
+            b"\n" => (&b' ', line),
+            _ => line.split_first()?,
+        };
         match mark {
             b' ' => {
                 old.push(text);

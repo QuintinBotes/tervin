@@ -1442,10 +1442,16 @@ impl GitService {
 
         let at = root.join(&diff.path);
         let regular = std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_file());
-        let Some(postimage) = diff
-            .postimage_id()
-            .filter(|_| regular && diff.kind == ChangeKind::Modified)
-        else {
+        // A mode change between two regular files is parsed as a type change; its lines are
+        // reverted here all the same, and the mode the file has now is kept.
+        let lines_only = diff.kind == ChangeKind::Modified
+            || (diff.kind == ChangeKind::TypeChanged
+                && diff
+                    .raw_header
+                    .iter()
+                    .filter(|l| l.starts_with("old mode ") || l.starts_with("new mode "))
+                    .all(|l| l.rsplit(' ').next().is_some_and(|m| m.starts_with("100"))));
+        let Some(postimage) = diff.postimage_id().filter(|_| regular && lines_only) else {
             return self.apply_patch(root, patch, true, false);
         };
         let changed = || {
@@ -1477,15 +1483,24 @@ impl GitService {
             .ok_or_else(changed)?
             .to_string_lossy()
             .into_owned();
-        let scratch = at.with_file_name(format!(".{name}.tervin-reject.{}", std::process::id()));
+        let scratch = at.with_file_name(format!(
+            ".{name}.tervin-reject.{}.{}",
+            std::process::id(),
+            before.mtime_nsec()
+        ));
+        // Removed on failure only once this call created it: a file already at that name is
+        // somebody else's.
+        let mut created = false;
         let written = (|| -> std::io::Result<()> {
             let mut out = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .mode(0o600)
                 .open(&scratch)?;
-            out.set_permissions(std::fs::Permissions::from_mode(before.mode() & 0o7777))?;
+            created = true;
             std::io::Write::write_all(&mut out, &reverted)?;
+            // After the write, which clears a set-user-ID bit on macOS.
+            out.set_permissions(std::fs::Permissions::from_mode(before.mode() & 0o7777))?;
             out.sync_all()
         })();
         // The same file, unwritten since it was read, or nothing is replaced.
@@ -1496,12 +1511,17 @@ impl GitService {
                 now.len(),
                 now.mtime(),
                 now.mtime_nsec(),
+                // A chmod moves only this.
+                now.ctime(),
+                now.ctime_nsec(),
             ) == (
                 before.dev(),
                 before.ino(),
                 before.len(),
                 before.mtime(),
                 before.mtime_nsec(),
+                before.ctime(),
+                before.ctime_nsec(),
             )
         });
         // shortcut: a write landing between this check and the rename is still lost; no
@@ -1511,7 +1531,7 @@ impl GitService {
             Ok(()) => Err(changed()),
             Err(e) => Err(e.into()),
         };
-        if renamed.is_err() {
+        if renamed.is_err() && created {
             let _ = std::fs::remove_file(&scratch);
         }
         renamed
@@ -2270,6 +2290,81 @@ mod tests {
             std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
             original
         );
+    }
+
+    #[test]
+    fn a_failed_reject_leaves_a_file_at_its_scratch_name_alone() {
+        // Review round 1, finding 1: the scratch name was removed whoever had made it.
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.write("a.txt", "two\n");
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        let patch = file.patch_for_hunks(&[0], true).unwrap();
+        // The name this call will pick, taken already.
+        let nsec = {
+            use std::os::unix::fs::MetadataExt;
+            std::fs::metadata(repo.path().join("a.txt"))
+                .unwrap()
+                .mtime_nsec()
+        };
+        let theirs = format!(".a.txt.tervin-reject.{}.{nsec}", std::process::id());
+        repo.write(&theirs, "keep me\n");
+
+        assert!(svc()
+            .reject_hunks(repo.path(), &file, &[0], &patch)
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join(&theirs)).unwrap(),
+            "keep me\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "two\n"
+        );
+    }
+
+    #[test]
+    fn a_reject_beside_a_blank_line_printed_bare_reverts_the_hunk() {
+        // Review round 1, P2: `diff.suppressBlankEmpty` prints empty context as "\n".
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.git(&["config", "diff.suppressBlankEmpty", "true"]);
+        repo.commit_file("a.txt", "a\n\nb\n", "initial");
+        repo.write("a.txt", "a\n\nB\n");
+        reject_first_hunk(repo.path()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "a\n\nb\n"
+        );
+    }
+
+    #[test]
+    fn a_reject_of_a_file_whose_executable_bit_changed_keeps_the_bit_and_reverts_the_lines() {
+        // Review round 1, finding 2: the mode change made it a type change, and git apply.
+        use std::os::unix::fs::PermissionsExt;
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.git(&["config", "core.fileMode", "true"]);
+        repo.commit_file("a.txt", "one\ntwo\n", "initial");
+        repo.write("a.txt", "one\nTWO\n");
+        let at = repo.path().join("a.txt");
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        reject_first_hunk(repo.path()).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), "one\ntwo\n");
+        let mode = std::fs::metadata(&at).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "{mode:o}");
     }
 
     const SMUDGE_FAILS_CHILD: &str = "TERVIN_TEST_SMUDGE_FAILS";
