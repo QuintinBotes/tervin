@@ -1,0 +1,17 @@
+# An example `.tervin/Dockerfile`: the image a container launch of this project runs.
+#
+# Tervin ships no image, pulls none, and installs no agent into yours. Copy this file to
+# `.tervin/Dockerfile`, add your agent below, then read it under Settings, Agent tools,
+# Isolation defaults. Build image there types the build command into your terminal.
+
+FROM alpine:3.20
+
+# Your agent. A launch starts the program your profile names, found on PATH in here, so
+# install that one. Installing needs the network while the image builds, for example:
+#
+#   RUN apk add --no-cache nodejs npm && npm install --global <your agent's package>
+
+# What a launch decides and this file cannot: it runs as your own user id, with a read-only
+# root filesystem and scratch space at /tmp and /home/agent (HOME), and it starts your agent
+# whatever ENTRYPOINT or CMD say. Your worktree is mounted at its own path; the repository's
+# git directory is not, so git has nothing to work on in here.

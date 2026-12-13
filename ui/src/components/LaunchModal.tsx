@@ -316,6 +316,11 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             <p className="text-xs text-muted-foreground" key={line}>{line}</p>
           ))}
           {preview.isolation_note && <p className="text-xs text-muted-foreground">{preview.isolation_note}</p>}
+          {current && preview.isolation !== "worktree" && preview.mounts.length > 0 && (
+            <p data-testid="launch-mounts" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              Mounts: {preview.mounts.join("; ")}
+            </p>
+          )}
         </Choice>
         {profile?.conversational && <p className="text-xs text-muted-foreground">Conversational: this runtime writes no files.</p>}
         {profile && <p className="text-xs text-muted-foreground" data-located={profile.located?.kind}>
@@ -327,7 +332,10 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           <p className="text-muted-foreground">{preview.fetch_note}</p>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:whitespace-pre-wrap [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
             <dt>Base commit</dt><dd>{preview.base_sha}</dd><dt>Worktree</dt><dd>{preview.worktree}</dd>
-            <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
+            {/* A container's are said above, beside the choice that decides them. */}
+            {(preview.isolation === "worktree" || preview.mounts.length === 0) && <>
+              <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
+            </>}
             {preview.isolation_detail && detailRows(preview.isolation_detail).map(([term, said]) => (
               <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
             ))}

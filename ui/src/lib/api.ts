@@ -1423,6 +1423,22 @@ export async function ptySpawn(
 }
 
 /**
+ * Where one pane sits, for a program's banner. Mirrors `macos::notify::program::Place`.
+ *
+ * No title: a pane's and a tab's can both be the program's own words.
+ */
+export interface PanePlace {
+  /** The host's id for the pane's session. */
+  paneId: string;
+  tab: number;
+  pane: number;
+  sshProfile?: string;
+}
+
+/** Every pane's place, replacing what the host last had. */
+export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
+
+/**
  * Where a reattached pane's replay stopped and its live stream started.
  *
  * Arrives on the pane's own output channel rather than as an event, and that is not
@@ -6304,6 +6320,8 @@ interface IsolationProbe {
   /** What the image printed for the agent's version: the image's text, never a claim. */
   agent_in_image: string | null;
   agent: string | null;
+  /** The Dockerfile digest the image is labelled with: what its builder wrote, never proof. */
+  dockerfile_label: string | null;
   /** Never `supported` from a probe alone: a probe reads configuration. */
   container: CapabilityLevel;
   gvisor: CapabilityLevel;
@@ -6351,6 +6369,11 @@ export interface IsolationStatus {
   defaults: SavedIsolation;
   /** Containers whose cleanup the reaper has not confirmed, as it last found each. */
   unconfirmed: { record: string; said: string }[];
+  /** `.tervin/Dockerfile` as read for this answer; null when there is none. */
+  dockerfile:
+    | { state: "read"; text: string; digest: string }
+    | { state: "unusable"; reason: string }
+    | null;
 }
 
 /** `read` starts no container; `check_image` starts the short ones, and is sent by a press. */

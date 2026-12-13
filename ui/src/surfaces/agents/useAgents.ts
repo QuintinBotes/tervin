@@ -303,6 +303,8 @@ export interface AgentRow {
    */
   pill: { state: PillState; label: string };
   gate: { word: string; why: string; enforceable: boolean };
+  /** A running agent Tervin launched whose actions it can see and cannot stop. */
+  observedOnly: boolean;
   deadline: Deadline | null;
   /**
    * The observed span, or the word for a row nobody timed.
@@ -624,6 +626,7 @@ export function useAgents() {
           // a component that can leave it off.
           label: status.enforceable ? status.label : `${status.label} · observed`,
         },
+        observedOnly: DRAWN_GROUP[group] === "running" && !outside && !status.enforceable,
         gate: {
           word: status.enforceable ? t("gate.stoppable") : t("gate.unstoppable"),
           why: status.note ?? t("deck.gate.why"),
