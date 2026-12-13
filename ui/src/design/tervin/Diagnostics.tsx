@@ -1,6 +1,6 @@
 /**
- * Diagnostics: who holds the panes, the file index, the tool versions and the background
- * work, above the event log and the diagnostics dock (spec 048, T081).
+ * Diagnostics: who holds the panes, the file index, the tool versions, the background work
+ * and what is known about the project, above the event log and the diagnostics dock (spec 048, T081).
  *
  * **Presentational.** Every word and every action comes from `useStatus()` and `useDebug()`
  * in `surfaces/diagnostics`; this lives here because Tailwind reads this folder and not that
@@ -11,7 +11,10 @@ import type { ReactNode } from "react";
 import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/strings";
+import type { useKnowledge } from "@/surfaces/diagnostics/useKnowledge";
+import type { useTextSearch } from "@/surfaces/diagnostics/useTextSearch";
 import type { useStatus } from "@/surfaces/diagnostics/useStatus";
+import { KnowledgeCard, TextSearchCard } from "./Knowledge";
 import { PageHeader } from "./PageHeader";
 import { StateGlyph, type GlyphState } from "./StateGlyph";
 
@@ -43,7 +46,12 @@ function StatusCard({ title, action, children, testId }: {
 
 const SENTENCE = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
-export function DiagnosticsFrame({ status, children }: { status: Status; children: ReactNode }) {
+export function DiagnosticsFrame({ status, knowledge, search, children }: {
+  status: Status;
+  knowledge: ReturnType<typeof useKnowledge>;
+  search: ReturnType<typeof useTextSearch>;
+  children: ReactNode;
+}) {
   return (
     <div className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground" data-testid="debug-surface">
       <PageHeader title="Diagnostics" />
@@ -113,6 +121,9 @@ export function DiagnosticsFrame({ status, children }: { status: Status; childre
             ))}
           </StatusCard>
         </div>
+        {/* Keyed by project, so a draft typed for one is never submitted to the next. */}
+        <TextSearchCard key={`search:${search.project ?? ""}`} search={search} />
+        <KnowledgeCard key={`notes:${knowledge.project ?? ""}`} knowledge={knowledge} />
         <div className="flex min-h-112 flex-1 flex-col">{children}</div>
       </div>
     </div>

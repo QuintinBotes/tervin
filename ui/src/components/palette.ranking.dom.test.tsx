@@ -107,6 +107,7 @@ const MEASURED: Record<string, number> = {
   Tab: 21.83,
   Task: 27.4,
   "Terminal profiles": 95.43,
+  Text: 25.22,
   Waiting: 42.75,
   Workflow: 54.49,
   Workspace: 64.39,

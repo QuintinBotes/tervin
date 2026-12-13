@@ -7621,6 +7621,8 @@ mod tests {
         for line in [
             "tervin ctl list-panes",
             "tervin ctl read-block b1",
+            "tervin ctl wait-block b1 --timeout 30",
+            "tervin ctl list-blocks --pane p1",
             "tervin ctl list-threads",
             "tervin ctl disclosure",
             "cat ~/.tmux.conf",
@@ -7652,7 +7654,8 @@ mod tests {
         // Added by spec 030 after FR-037 was reviewed: neither writes into a pane, and no
         // review has placed either among the reads, so each asks as any verb outside
         // `CTL_READS` does.
-        let asked = ["list-approvals", "answer"];
+        // `request-status` (#555) reports a request's state and asks as they do.
+        let asked = ["list-approvals", "answer", "request-status"];
         let named: HashSet<&str> = crate::git::CTL_READS
             .iter()
             .chain(writes.iter())

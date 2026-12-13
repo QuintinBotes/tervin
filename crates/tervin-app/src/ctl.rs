@@ -15,8 +15,8 @@
 //!
 //! ## Reading and acting are two different questions
 //!
-//! Six more verbs answer and never act: `list-threads`, `read-thread`, `read-plan`,
-//! `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
+//! Eight more verbs answer and never act: `wait-block`, `list-blocks`, `list-threads`,
+//! `read-thread`, `read-plan`, `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
 //! nothing reaches a pane, and a process that can connect to a 0600 socket in a 0700
 //! directory can read the database file itself — so the thing that bounds them is not
 //! the gate but [`crate::disclosure`], which is the one place deciding what a reader
@@ -107,7 +107,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use block_engine::Store;
-use rules_engine::{ActionContext, ActionKind, ApprovalOutcome, Decision, RulesEngine};
+use rules_engine::{ActionContext, ApprovalOutcome, Decision, RulesEngine};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use shell_integration::ShellAliases;
@@ -115,6 +115,9 @@ use tervin_core::BlockId;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::state::{AppState, CTL_KEY};
+
+mod ask;
+pub use ask::{Asks, News, Notify, Withdraw};
 
 /// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
 /// its separator; this is 9.
@@ -165,15 +168,6 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// this module wrote are always fully covered, because writing them left the cursor at
 /// their end.
 const CLEAR_LINE: u8 = 0x15;
-
-/// What `send-text` answers when the rules hold a command for approval.
-///
-/// The socket is synchronous and its caller is a script: an approval sheet raised for
-/// it would be a pending question whose Approve button runs nothing the asker is
-/// still waiting for. So a hold is a refusal here, said in full — including what to do
-/// instead — rather than a request left dangling.
-const APPROVAL_REFUSAL: &str = "This command requires an approval given in Tervin, and the \
-     control socket has no way to ask for one. Nothing was sent; run it in Tervin.";
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
 ///
@@ -266,12 +260,20 @@ pub struct CtlDeps {
     /// user's. The same queue [`crate::ledger::record_block`] spends — see
     /// [`crate::origin`], which is why it is shared rather than owned here.
     pub origins: Arc<crate::origin::PendingOrigins>,
+    /// Blocks seen starting and finishing, so a submit can name the Block it started and
+    /// `wait-block` can answer before the row is written. See [`crate::block_watch`].
+    pub blocks: Arc<crate::block_watch::BlockWatch>,
     /// `answer`'s one way to a request. See [`Deny`].
     pub deny: Deny,
     /// Called for a `denied` result and for nothing else: an `unknown` answer decided
     /// nothing, and a refused outcome reached no request, so neither has news for the
     /// window.
     pub resolved: Resolved,
+    /// The submitted commands put to the person, and how each ended (#555).
+    pub asks: Arc<Asks>,
+    /// Tell the window one was put to the person or ended unanswered. Silent until
+    /// [`CtlDeps::telling`] gives it a window.
+    pub notify: Notify,
 }
 
 impl CtlDeps {
@@ -286,6 +288,7 @@ impl CtlDeps {
         let secure = Arc::clone(state);
         let root = Arc::clone(state);
         let resolver = Arc::clone(state);
+        let withdrawer = Arc::clone(state);
         Self {
             store: state.store.clone(),
             rules: state.rules.clone(),
@@ -300,6 +303,7 @@ impl CtlDeps {
             project_root: Arc::new(move || root.project_root()),
             open_tab,
             origins: Arc::clone(&state.origins),
+            blocks: Arc::clone(&state.blocks),
             deny: Arc::new(move |request_id, actor| {
                 let reason = socket_denial_reason(actor);
                 crate::commands::resolve_request(
@@ -312,8 +316,55 @@ impl CtlDeps {
                 )
             }),
             resolved,
+            asks: Arc::new(Asks::new(
+                Arc::clone(&state.holds),
+                Arc::new(move |request_id, reason| {
+                    crate::commands::resolve_request(
+                        &withdrawer,
+                        request_id,
+                        ApprovalOutcome::Deny {
+                            reason: Some(reason.to_string()),
+                        },
+                        "tervin",
+                    )["result"]
+                        == "denied"
+                }),
+                state.store.clone(),
+            )),
+            notify: Arc::new(|_| {}),
         }
     }
+
+    /// The same deps, telling the window about the requests put to the person.
+    pub fn telling(mut self, notify: Notify) -> Self {
+        self.notify = notify;
+        self
+    }
+}
+
+/// The event the window refreshes its pending requests on when one from outside is put to the
+/// person or ends unanswered: `{ "notice": string | null }`.
+pub const REQUESTS_EVENT: &str = "ctl://requests";
+
+/// The `notify` closure production uses: the event, and the approval banner a held agent's
+/// request gets.
+pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
+    use tauri::Emitter;
+    Arc::new(move |news| {
+        let notice = match news {
+            News::Asked(request) => {
+                let prefs = crate::state::notification_prefs_in(&store);
+                if crate::macos::notify::should_notify_approval(prefs) {
+                    let _ = crate::macos::notify::post(&crate::macos::notify::approval::banner(
+                        request,
+                    ));
+                }
+                None
+            }
+            News::Ended(sentence) => Some(sentence.to_string()),
+        };
+        let _ = app.emit(REQUESTS_EVENT, json!({ "notice": notice }));
+    })
 }
 
 /// The `resolved` closure production uses: emit `commands::APPROVAL_RESOLVED_EVENT` with
@@ -340,7 +391,8 @@ pub fn open_tab_emitter(app: tauri::AppHandle) -> OpenTab {
     Arc::new(move |cwd| {
         // Dropped rather than logged when there is no window: the only failure an
         // emit has is that there is nothing left to tell.
-        let _ = app.emit(
+        let _ = app.emit_to(
+            crate::window::front_workspace(&app),
             OPEN_TAB_EVENT,
             json!({ "cwd": cwd.map(|p| p.display().to_string()) }),
         );
@@ -354,6 +406,14 @@ enum Request {
     ListPanes,
     ReadBlock {
         block_id: String,
+    },
+    WaitBlock {
+        block_id: String,
+        #[serde(default)]
+        timeout_s: Option<u64>,
+    },
+    ListBlocks {
+        pane_id: String,
     },
     SendText {
         pane_id: String,
@@ -383,6 +443,10 @@ enum Request {
     },
     Disclosure,
     ListApprovals,
+    #[serde(rename = "request-status")]
+    StatusOf {
+        request_id: String,
+    },
     Answer {
         request_id: String,
         /// Taken as a word so a grant can be refused in a sentence rather than as a
@@ -401,6 +465,10 @@ enum Request {
 /// of a test.
 pub struct CtlServer {
     socket: PathBuf,
+    /// Withdrawn when the server goes: a request waiting on a socket that is switched off
+    /// would be answered for a caller with no way to learn it (#555).
+    asks: Arc<Asks>,
+    notify: Notify,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     /// Owned rather than borrowed from Tauri's runtime, so a test can run the server
     /// with no Tauri anywhere in the process, and so stopping the listener can never
@@ -423,6 +491,8 @@ impl CtlServer {
             .worker_threads(1)
             .thread_name("tervin-ctl")
             .enable_io()
+            // A held request's deadline (#555).
+            .enable_time()
             .build()?;
 
         let listener = {
@@ -431,6 +501,7 @@ impl CtlServer {
         };
         set_owner_only(&socket)?;
 
+        let (asks, notify) = (Arc::clone(&deps.asks), Arc::clone(&deps.notify));
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
         runtime.spawn(async move {
             loop {
@@ -447,6 +518,8 @@ impl CtlServer {
 
         Ok(Self {
             socket,
+            asks,
+            notify,
             shutdown: Some(shutdown_tx),
             runtime: Some(runtime),
         })
@@ -485,6 +558,9 @@ impl tervin_core::platform::ControlSocket for CtlServer {
 
 impl Drop for CtlServer {
     fn drop(&mut self) {
+        if self.asks.withdraw_all() {
+            (self.notify)(News::Ended(ask::WITHDRAWN));
+        }
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
@@ -675,6 +751,11 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
     match request {
         Request::ListPanes => json!({ "ok": true, "panes": (deps.panes)() }),
         Request::ReadBlock { block_id } => read_block(deps, &block_id),
+        Request::WaitBlock {
+            block_id,
+            timeout_s,
+        } => wait_block(deps, &block_id, timeout_s),
+        Request::ListBlocks { pane_id } => list_blocks(deps, &pane_id),
         Request::SendText {
             pane_id,
             text,
@@ -703,6 +784,7 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
                 .collect();
             json!({ "ok": true, "approvals": rows })
         }
+        Request::StatusOf { request_id } => ask::status(deps, &request_id),
         Request::Answer {
             request_id,
             outcome,
@@ -911,17 +993,169 @@ fn list_runs(deps: &CtlDeps, thread_id: Option<&str>) -> Value {
     json!({ "ok": true, "runs": runs, "capped": rows_capped(scanned, read) })
 }
 
+/// How long an allowed submit waits to be told which Block its command started.
+///
+/// What has to fit is the shell echoing the line and its `preexec` hook announcing it:
+/// milliseconds, hundreds on a loaded machine. A pane with no shell integration announces
+/// nothing, and this is what such a submit's reply is delayed by.
+const SUBMIT_BLOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What a submit says when no Block was seen for it, in place of an id.
+const NO_BLOCK_SEEN: &str = "The command was sent, and no Block was seen starting for it within \
+     two seconds: the pane may have no shell integration, its shell was not at a prompt, or \
+     it announces a command only at the next prompt (PowerShell). A Block that appears later \
+     is listed by list-blocks.";
+
+/// `wait-block`'s wait when none is asked for, in seconds.
+pub const DEFAULT_WAIT_S: u64 = 60;
+
+/// The longest `wait-block` waits, in seconds.
+///
+/// Each wait holds one of the server's blocking threads, and a caller that has gone away is
+/// not noticed until the wait ends, so it is bounded. Ten minutes covers a build; a caller
+/// wanting longer asks again.
+const MOST_WAIT_S: u64 = 600;
+
+/// Most Blocks one `list-blocks` returns.
+const MOST_BLOCKS: usize = 50;
+
 /// Read-only, so ungated: the Block is already on disk under this user, and a reader
-/// that can connect to the socket can read the database file itself.
+/// that can connect to the socket can read the database file itself. A running Block is
+/// not on disk yet and is answered from [`CtlDeps::blocks`].
+///
+/// Served field by field through [`crate::disclosure::block_row`], never whole: what the
+/// command printed is withheld (spec 040 T032, the owner's decision of 2026-12-10).
 fn read_block(deps: &CtlDeps, block_id: &str) -> Value {
-    match deps.store.get_block(&BlockId::from_external(block_id)) {
-        Ok(Some(block)) => match serde_json::to_value(&block) {
-            Ok(block) => json!({ "ok": true, "block": block }),
-            Err(e) => error(format!("Block {block_id} could not be serialised: {e}.")),
-        },
-        Ok(None) => error(format!("No Block {block_id} in this workspace.")),
-        Err(e) => error(format!("Block {block_id} could not be read: {e}.")),
+    match known_block(deps, block_id) {
+        Ok(block) => json!({ "ok": true, "block": crate::disclosure::block_row(&block) }),
+        Err(refusal) => refusal,
     }
+}
+
+/// A Block from the database, or from the watch while it has no row yet.
+fn known_block(deps: &CtlDeps, block_id: &str) -> Result<block_engine::Block, Value> {
+    let id = BlockId::from_external(block_id);
+    match deps.store.get_block(&id) {
+        Ok(Some(block)) => Ok(block),
+        Ok(None) => deps
+            .blocks
+            .get(&id)
+            .ok_or_else(|| error(format!("No Block {block_id} in this workspace."))),
+        Err(e) => Err(error(format!("Block {block_id} could not be read: {e}."))),
+    }
+}
+
+/// Wait for a Block to finish and say how it ended, or that it had not by the deadline.
+///
+/// A read like `read-block`: nothing reaches a pane, so it is not put to the rules.
+fn wait_block(deps: &CtlDeps, block_id: &str, timeout_s: Option<u64>) -> Value {
+    let timeout_s = timeout_s.unwrap_or(DEFAULT_WAIT_S);
+    if timeout_s > MOST_WAIT_S {
+        return error(format!(
+            "`{}` waits at most {MOST_WAIT_S} seconds; ask again to wait longer.",
+            crate::cli::VERB_WAIT_BLOCK
+        ));
+    }
+    let block = match known_block(deps, block_id) {
+        Ok(block) if block.status != block_engine::BlockStatus::Running => block,
+        Ok(running) => {
+            let Some(_slot) = deps.blocks.wait_slot() else {
+                return error(format!(
+                    "Tervin is already answering {} waits; ask again when one ends.",
+                    crate::block_watch::MOST_WAITS
+                ));
+            };
+            match deps
+                .blocks
+                .until_finished(&running.id, std::time::Duration::from_secs(timeout_s))
+            {
+                Some(block) => block,
+                // Let go of by the watch while waiting: the ended row is on disk by then.
+                None => match known_block(deps, block_id) {
+                    Ok(block) if block.status != block_engine::BlockStatus::Running => block,
+                    // A row left `running` by an earlier session: nothing watches for its end.
+                    Ok(_) => {
+                        return error(format!(
+                            "Block {block_id} is recorded as running and Tervin is not \
+                             watching it, so its end cannot be seen."
+                        ))
+                    }
+                    Err(refusal) => return refusal,
+                },
+            }
+        }
+        Err(refusal) => return refusal,
+    };
+    if block.status == block_engine::BlockStatus::Running {
+        return json!({
+            "ok": true,
+            "block_id": block_id,
+            "finished": false,
+            "status": block.status,
+            "timed_out_after_s": timeout_s,
+        });
+    }
+    json!({
+        "ok": true,
+        "block_id": block_id,
+        "finished": true,
+        "status": block.status,
+        "exit_code": block.exit_code,
+        "ended_at": block.ended_at,
+        "duration_ms": block.duration_ms,
+    })
+}
+
+/// A pane's newest Blocks: id, command, how each ended. Never what any of them printed.
+fn list_blocks(deps: &CtlDeps, pane_id: &str) -> Value {
+    // Only the five columns served: no output column is read, so no output can fail the read.
+    let stored = match deps
+        .store
+        .pane_block_facts(&tervin_core::PaneId::from_external(pane_id), MOST_BLOCKS)
+    {
+        Ok(stored) => stored,
+        Err(e) => return error(format!("Tervin could not read its Blocks: {e}.")),
+    };
+    let mut rows: Vec<(tervin_core::Timestamp, Value)> = stored
+        .iter()
+        .map(|b| {
+            (
+                b.started_at,
+                crate::disclosure::block_list_row(
+                    &b.id,
+                    &b.command,
+                    b.status,
+                    b.exit_code,
+                    b.started_at,
+                ),
+            )
+        })
+        .collect();
+    for b in deps.blocks.in_pane(pane_id) {
+        if !stored.iter().any(|s| s.id == b.id) {
+            rows.push((
+                b.started_at,
+                crate::disclosure::block_list_row(
+                    &b.id,
+                    &b.command,
+                    b.status,
+                    b.exit_code,
+                    b.started_at,
+                ),
+            ));
+        }
+    }
+    if rows.is_empty() && !(deps.panes)().iter().any(|p| p.id == pane_id) {
+        // Refused rather than answered empty, so a mistyped id is not read as a quiet pane.
+        return error(format!(
+            "No pane {pane_id} in this window, and no Block recorded from one."
+        ));
+    }
+    rows.sort_by_key(|row| std::cmp::Reverse(row.0));
+    let capped = rows_capped(rows.len(), MOST_BLOCKS);
+    rows.truncate(MOST_BLOCKS);
+    let blocks: Vec<Value> = rows.into_iter().map(|(_, row)| row).collect();
+    json!({ "ok": true, "pane_id": pane_id, "blocks": blocks, "capped": capped })
 }
 
 /// The two audit rows every mutating verb leaves — the same rows, in the same words,
@@ -986,7 +1220,9 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
     // or not a return follows.
-    let ctx = ActionContext::external(tool, pane.cwd.clone());
+    let mut ctx = ActionContext::external(tool, pane.cwd.clone());
+    // Where a relative path in the line lands, for the sheet's "where this is pointed" (#555).
+    ctx.ground.cwd = pane.cwd.clone();
 
     // Ahead of both forms and ahead of the payload, because this is a fact about the
     // destination rather than about the text: at a pane whose pty is not echoing, the
@@ -1051,7 +1287,8 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
         text
     };
 
-    match deps.rules.evaluate(effective, ActionKind::Command, &ctx) {
+    let (decision, held) = ask::evaluate(deps, &ctx, &pane, effective);
+    match decision {
         Decision::Allow { reason, .. } => {
             // The pane gets the text as sent, not the expansion: the shell applies
             // its own aliases, and a prompt showing words nobody sent would be a
@@ -1069,6 +1306,9 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             // write fails, so a dispatch left behind there would be sitting waiting to put
             // an external tool's name on whatever the user typed next.
             let at = tervin_core::now();
+            // Expected before the write, so the Block it starts is this submit's and not a
+            // later one's of the same line.
+            let ticket = deps.blocks.expect(pane_id, text, at);
             match (deps.pane_write)(pane_id, &bytes) {
                 Ok(()) => {
                     // Audited before the dispatch is filed, so the origin can carry the id
@@ -1087,34 +1327,51 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                         recorded.as_deref(),
                         at,
                     );
-                    json!({ "ok": true, "submitted": true })
+                    match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
+                        Some(block_id) => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": block_id.as_str(),
+                        }),
+                        None => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": Value::Null,
+                            "block": NO_BLOCK_SEEN,
+                        }),
+                    }
                 }
                 // Allowed and then not delivered is two facts; the reply carries the
                 // second and claims nothing about a command that never arrived.
-                Err(e) => error(format!(
-                    "Tervin Rules allowed the command, but the pane could not be \
-                     written: {e}. Nothing ran."
-                )),
+                Err(e) => {
+                    deps.blocks.withdraw(ticket);
+                    error(format!(
+                        "Tervin Rules allowed the command, but the pane could not be \
+                         written: {e}. Nothing ran."
+                    ))
+                }
             }
         }
         Decision::Deny { reason, .. } => {
             audit(deps, &ctx.actor, effective, "denied", &reason);
             error(reason)
         }
-        Decision::RequireApproval { request } => {
-            // Resolved immediately rather than left pending: the caller is a script
-            // that will not be there when a person answers, so an entry in the
-            // pending set would be a question whose Approve button runs nothing
-            // anyone is waiting for.
-            let _ = deps.rules.resolve(
-                &request.id,
-                ApprovalOutcome::Deny {
-                    reason: Some(APPROVAL_REFUSAL.to_string()),
+        Decision::RequireApproval { request } => match held {
+            Some(held) => ask::put_to_person(
+                deps,
+                &request,
+                held,
+                ask::Delivery {
+                    pane_id: pane_id.to_string(),
+                    text: text.to_string(),
+                    effective: effective.to_string(),
+                    tool: tool.to_string(),
+                    cwd: pane.cwd.clone(),
                 },
-            );
-            audit(deps, &ctx.actor, effective, "denied", APPROVAL_REFUSAL);
-            error(APPROVAL_REFUSAL)
-        }
+            ),
+            // `before_held` runs for every hold, so this is never reached.
+            None => error("Tervin held the command and could not wait on it. Nothing was sent."),
+        },
     }
 }
 
@@ -1311,6 +1568,14 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_READ_BLOCK
             )));
         }
+        Some(crate::cli::VERB_WAIT_BLOCK) => match wait_block_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(crate::cli::VERB_LIST_BLOCKS) => match list_blocks_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_SEND_TEXT) => match send_text_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
@@ -1370,6 +1635,17 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             return Some(refused(&format!(
                 "`{}` takes nothing after it",
                 crate::cli::VERB_LIST_APPROVALS
+            )));
+        }
+        Some(crate::cli::VERB_REQUEST_STATUS) if rest.len() == 2 => json!({
+            "verb": crate::cli::VERB_REQUEST_STATUS,
+            "request_id": rest[1],
+        }),
+        Some(crate::cli::VERB_REQUEST_STATUS) => {
+            return Some(refused(&format!(
+                "`{}` takes the request id `{} --submit` answered with",
+                crate::cli::VERB_REQUEST_STATUS,
+                crate::cli::VERB_SEND_TEXT
             )));
         }
         // The outcome is forwarded as typed, so a grant is refused by the server in the
@@ -1494,6 +1770,70 @@ fn list_runs_request(rest: &[String]) -> Result<Value, String> {
     Ok(request)
 }
 
+/// What `ctl wait-block`'s remaining words ask for. Anything else is refused by name.
+fn wait_block_request(rest: &[String]) -> Result<Value, String> {
+    let mut block: Option<&str> = None;
+    let mut timeout_s = DEFAULT_WAIT_S;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::TIMEOUT_FLAG {
+            let value = words.next().ok_or_else(|| {
+                format!(
+                    "{} needs a number of seconds after it",
+                    crate::cli::TIMEOUT_FLAG
+                )
+            })?;
+            timeout_s = value
+                .parse()
+                .ok()
+                .filter(|s| *s <= MOST_WAIT_S)
+                .ok_or_else(|| {
+                    format!(
+                        "{} takes a whole number of seconds up to {MOST_WAIT_S}, and `{value}` \
+                         is not one",
+                        crate::cli::TIMEOUT_FLAG
+                    )
+                })?;
+        } else if block.is_none() && !word.starts_with('-') {
+            block = Some(word);
+        } else {
+            return Err(format!(
+                "`{word}` is not something `{}` takes",
+                crate::cli::VERB_WAIT_BLOCK
+            ));
+        }
+    }
+    let Some(block) = block else {
+        return Err(format!(
+            "`{}` needs a Block id, as `{}` --submit or `{}` prints one",
+            crate::cli::VERB_WAIT_BLOCK,
+            crate::cli::VERB_SEND_TEXT,
+            crate::cli::VERB_LIST_BLOCKS
+        ));
+    };
+    Ok(json!({
+        "verb": crate::cli::VERB_WAIT_BLOCK,
+        "block_id": block,
+        "timeout_s": timeout_s,
+    }))
+}
+
+/// What `ctl list-blocks`'s remaining words ask for. Anything else is refused by name.
+fn list_blocks_request(rest: &[String]) -> Result<Value, String> {
+    match rest {
+        [flag, pane] if flag == crate::cli::PANE_FLAG => Ok(json!({
+            "verb": crate::cli::VERB_LIST_BLOCKS,
+            "pane_id": pane,
+        })),
+        _ => Err(format!(
+            "`{}` takes {} <pane-id> and nothing else; the ids come from `{}`",
+            crate::cli::VERB_LIST_BLOCKS,
+            crate::cli::PANE_FLAG,
+            crate::cli::VERB_LIST_PANES
+        )),
+    }
+}
+
 /// One request over the socket, and the exit code its answer earns.
 ///
 /// `ok: true` prints the server's line verbatim on stdout — it is already the one
@@ -1523,7 +1863,17 @@ fn call(request: &Value) -> i32 {
             return crate::cli::EXIT_FAILED;
         }
     };
-    if stream.set_read_timeout(Some(REPLY_TIMEOUT)).is_err()
+    // A wait the server was asked for is added to the reply's own allowance.
+    let waits = std::time::Duration::from_secs(
+        request
+            .get("timeout_s")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .min(MOST_WAIT_S),
+    );
+    if stream
+        .set_read_timeout(Some(REPLY_TIMEOUT + waits))
+        .is_err()
         || stream.set_write_timeout(Some(REPLY_TIMEOUT)).is_err()
     {
         eprintln!("tervin: could not bound the wait on {}", socket.display());
@@ -1590,6 +1940,7 @@ mod tests {
             project_root: Arc::new(std::env::temp_dir),
             open_tab: Arc::new(|_| panic!("an answer opened a tab")),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
+            blocks: Arc::new(crate::block_watch::BlockWatch::default()),
             deny: Arc::new(move |id, actor| {
                 seen.lock()
                     .unwrap()
@@ -1597,8 +1948,58 @@ mod tests {
                 json!({ "result": "unknown", "command": null })
             }),
             resolved: Arc::new(|_, _| {}),
+            asks: Arc::new(Asks::new(
+                Arc::new(crate::state::Holds::default()),
+                Arc::new(|_, _| panic!("an answer withdrew a request")),
+                Arc::new(Store::open_in_memory().expect("could not open a database")),
+            )),
+            notify: Arc::new(|_| {}),
         };
         (deps, calls)
+    }
+
+    #[test]
+    fn a_block_let_go_of_while_waited_on_is_answered_from_the_database() {
+        // Review round 1, finding 7: the watch can drop a Block a waiter is holding out for,
+        // and its end is then on disk rather than nowhere.
+        let (deps, _) = recording();
+        let pane = tervin_core::PaneId::new();
+        let running = block_engine::Block::new(
+            pane.clone(),
+            tervin_core::SessionId::new(),
+            "cargo build",
+            "/tmp",
+            "local",
+        );
+        deps.blocks.started(&running);
+        let mut ended = running.clone();
+        ended.status = block_engine::BlockStatus::Failed;
+        ended.exit_code = Some(101);
+        let (store, watch) = (Arc::clone(&deps.store), Arc::clone(&deps.blocks));
+        let churn = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            store.upsert_block(&ended).unwrap();
+            // A watch full of running Blocks lets go of its oldest, which is this one.
+            for _ in 0..300 {
+                watch.started(&block_engine::Block::new(
+                    pane.clone(),
+                    tervin_core::SessionId::new(),
+                    "sleep 1",
+                    "/tmp",
+                    "local",
+                ));
+            }
+        });
+        let reply = handle(
+            Request::WaitBlock {
+                block_id: running.id.as_str().to_string(),
+                timeout_s: Some(10),
+            },
+            &deps,
+        );
+        churn.join().unwrap();
+        assert_eq!(reply["finished"], json!(true), "{reply}");
+        assert_eq!(reply["exit_code"], json!(101));
     }
 
     fn answer(outcome: Option<&str>) -> Request {

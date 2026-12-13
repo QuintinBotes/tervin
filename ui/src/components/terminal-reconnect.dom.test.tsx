@@ -183,6 +183,18 @@ describe("A remote pane whose session ends", () => {
     expect(spawns[1]?.cwd).toBe("/fixture");
   });
 
+  it("starts_ssh_again_in_the_folder_it_first_started_in_and_not_where_the_far_side_said", async () => {
+    // #531: a relative `-F ./hosts.conf` is read from the folder ssh starts in.
+    const { getByRole } = await openPane();
+    act(() => useWorkspace.getState().setPaneCwd(PANE, "/repos/B"));
+    await endSession(255);
+
+    fireEvent.click(getByRole("button", { name: "Reconnect" }));
+
+    await waitFor(() => expect(spawns).toHaveLength(2));
+    expect(spawns[1]?.cwd).toBe("/fixture");
+  });
+
   it("stops_saying_disconnected_once_a_session_is_running_again", async () => {
     const { container, getByRole } = await openPane();
     await endSession(255);

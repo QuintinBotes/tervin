@@ -717,6 +717,15 @@ export const STRINGS = {
   "approval.observed": "Tervin could not have stopped this, and answering does not undo it.",
   "approval.action.label": "the line that will run",
   "approval.action.claim": "as it will run: a variable shows as itself, never its value",
+  "approval.action.writtenOut": "Written out, every invisible character named:",
+  // A command a tool outside sent over the control socket (#555). Its name is its own claim.
+  "approval.external.who": "external tool",
+  "inbox.external.sheetOnly":
+    "A command from outside is allowed only on the approval sheet, where every character in it is written out.",
+  "approval.external.claim":
+    "The name is what the tool calls itself over the control socket; Tervin cannot check it.",
+  "approval.external.onceOnly":
+    "A command from outside runs only on your answer here: once, exactly as shown, or not at all. Nothing standing is made from it.",
   "approval.section.why": "Why you are being asked",
   "approval.section.affects": "What it affects",
   "approval.section.sideEffects": "Expected side effects",
@@ -1291,9 +1300,9 @@ export const STRINGS = {
   "palette.placeholder": "Type a command or search",
   "palette.results": "Results",
   "palette.detach": "Detach this pane to its own window",
-  "palette.detach.reason": "Refused: Tervin builds one window.",
+  "palette.detach.reason": "Refused: a pane cannot move to another window yet.",
   "palette.detach.sentence":
-    "Refused: Tervin builds one window, so there is nowhere for a detached pane to go. Detach pane to new tab (⌥⌘T) moves it into a tab of this one.",
+    "Refused: a running pane cannot move to another window yet. Detach pane to new tab (⌥⌘T) moves it into a tab of this one, and New window (⌘N) opens a window with a fresh shell.",
   "palette.workflows": "Workflows: committed sequences of commands",
   "palette.notebooks": "Notebooks: committed prose and commands",
   "palette.pasteHistory": "Paste history: copied and pasted in Tervin",
@@ -1571,10 +1580,14 @@ export const STRINGS = {
   "review.empty.project":
     "No agent's own copy of the repo has any either. Each copy with changes is listed here as a change set of its own. Tervin never commits on your behalf.",
 
-  // Accept stages a file's changes and Reject discards them from the working tree. Both
-  // act on whole files: an index names a hunk only in the diff it was read from (#156).
+  // Accept stages a file's changes, or one hunk's, and Reject discards them from the working
+  // tree. A hunk is named by its digest, never its index (#156).
   "review.acceptFile": "Accept file",
   "review.rejectFile": "Reject file",
+  "review.acceptHunk": "Accept hunk",
+  "review.rejectHunk": "Reject hunk",
+  "review.reject.hunk.confirm":
+    "Discard this hunk of {path}? It is in no commit and not in the index, so Tervin cannot bring it back.",
   "review.acceptAll": "{n, plural, one {Accept # file} other {Accept all # files}}",
   "review.rejectAll": "Reject all",
   "review.reject.file.confirm":
@@ -1917,6 +1930,13 @@ export const STRINGS = {
   "settings.diagnostics": "Diagnostics",
   "settings.diagnostics.line": "Logs, the daemon, the path index, and tool versions.",
   "settings.diagnostics.open": "Open diagnostics",
+  "settings.skills": "Project skills",
+  "settings.skills.none":
+    "Tervin writes .tervin/skills/ only when you promote an approved note to a skill in Diagnostics, and there is none in this project.",
+  "settings.skills.some":
+    "{n, plural, one {# skill} other {# skills}} in .tervin/skills/: {names}. Tervin adds one only when you promote an approved note.",
+  "settings.skills.reading": "Reading .tervin/skills/…",
+  "settings.skills.open": "Open Diagnostics",
   "settings.decisions": "Decision history",
   "settings.decisions.line": "Every Allow once, Deny, and observed command, with the seal check and the export.",
   "settings.decisions.open": "Open in History",
@@ -1963,6 +1983,10 @@ export const STRINGS = {
   "settings.label.ligaturesInTheInterface": "Ligatures in the interface",
   "settings.label.localFirst": "Local-first",
   "settings.label.mcpServer": "MCP server",
+  "settings.label.knowledge": "Project knowledge over MCP",
+  "settings.label.serveKnowledge": "Let agents propose and read project notes",
+  "settings.label.passages": "Project files over MCP",
+  "settings.label.servePassages": "Let agents search a project's files and read the lines found",
   "settings.label.mcpServers": "MCP servers",
   "settings.label.orphanBindings": "Changes to actions that are gone",
   "settings.label.paneSupervisor": "Pane supervisor",
@@ -2148,7 +2172,11 @@ export const STRINGS = {
   "settings.externalControl.hint":
     "Off by default. On, Tervin serves a local socket for tervin ctl (list panes, read a Block, put text at a prompt, ask for a tab, list held permission requests and refuse one) and answers two AppleScript verbs, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt is typed with no Return and no control character. A command sent with --submit passes Tervin Rules as an external actor, is refused rather than left waiting if it needs an approval, and lands in the audit log either way. The dictionary's three read-only properties (pane count, project root, version) answer either way and cannot act. Anything running as your user can reach the socket while it is on.",
   "settings.mcpServer.hint":
-    "Off by default. On, an agent running `tervin mcp` can read what has run on this machine and check that the ledger's seals still agree. It is read-only: nothing to approve, and no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
+    "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
+  "settings.knowledge.hint":
+    "Off by default, and only while the server above is on. On, an agent running `tervin mcp` can propose a note about its project and read the notes you approved. It cannot approve one: you do that in Diagnostics, and no agent is shown a note before you have. It sends no file contents, and every answer is recorded in the Ledger as an external tool, never as you.",
+  "settings.passages.hint":
+    "Off by default, and only while both switches above are on. On, an agent running `tervin mcp` can search the text of a project you switched search on for in Diagnostics, and is handed the lines it finds: up to 20 passages of a file each time, as they were when last indexed. That is file contents, going to whichever agent runs the server, so it is its own switch. Off, the search answers with no text. Every search is recorded in the Ledger as an external tool, with its words and how many passages went.",
   "settings.completion.hint": "What Tervin could not ask your shell for.",
   "settings.mcpSessions.hint":
     "Servers a session reported while it was running, with the status it reported. Not read from mcp.json: a server configured and never started is not on the bridge.",
@@ -2520,6 +2548,47 @@ export const STRINGS = {
   "diagnostics.tasks": "Background work",
   "diagnostics.tasks.running": "{n} running",
   "diagnostics.tasks.none": "Nothing has run in the background this session.",
+  // Spec 014's notes. An outside author's name is its own word for itself, and the sentence
+  // says so each time rather than once.
+  "diagnostics.search": "Project search",
+  "diagnostics.search.line":
+    "Search the words in this project's files. Switched on, Tervin reads the project's text files into an index on this machine; off, it reads none and forgets what it read.",
+  "diagnostics.search.switch": "Search {project}",
+  "diagnostics.search.on": "On",
+  "diagnostics.search.off": "Off",
+  "diagnostics.search.reading": "Reading whether search is on…",
+  "diagnostics.search.unread": "The search index could not be read: {detail}",
+  "diagnostics.search.never": "Not indexed yet.",
+  "diagnostics.search.indexed":
+    "{files, plural, one {# file} other {# files}}, {chunks, plural, one {# passage} other {# passages}}, {skipped} skipped as binary or too large. Read {when}.",
+  "diagnostics.search.truncated": "The walk stopped at its size or depth cap, so part of the project is not in the index.",
+  "diagnostics.search.running": "Reading the project's files…",
+  "diagnostics.search.reindex": "Reindex",
+  "diagnostics.search.query": "Words to find in this project",
+  "diagnostics.search.find": "Search",
+  "diagnostics.search.none": "Nothing in the index matches.",
+  "diagnostics.search.lines": "{path}:{start}–{end}",
+  "diagnostics.knowledge": "Project notes",
+  "diagnostics.knowledge.line":
+    "What agents should know about this project. Approved notes are written to {path}, and a Task you launch starts with that file. No agent is shown a note you have not approved.",
+  "diagnostics.knowledge.reading": "Reading the notes about this project…",
+  "diagnostics.knowledge.unread": "The notes could not be read: {detail}",
+  "diagnostics.knowledge.written": "Wrote {path}.",
+  "diagnostics.knowledge.proposed": "Proposed",
+  "diagnostics.knowledge.approved": "Approved",
+  "diagnostics.knowledge.refused": "{n, plural, one {# refused} other {# refused}}",
+  "diagnostics.knowledge.reason": "Refused: {reason}",
+  "diagnostics.knowledge.byYou": "Written by you",
+  "diagnostics.knowledge.byProgram": "Proposed by a program that calls itself {name}, a name Tervin cannot check",
+  "diagnostics.knowledge.approve": "Approve",
+  "diagnostics.knowledge.refuse": "Refuse",
+  "diagnostics.knowledge.takeBack": "Take back",
+  "diagnostics.knowledge.why": "Why",
+  "diagnostics.knowledge.keep": "Cancel",
+  "diagnostics.knowledge.draft": "A note for the agents on this project",
+  "diagnostics.knowledge.add": "Add note",
+  "diagnostics.knowledge.promote": "Promote to skill",
+  "diagnostics.knowledge.skillName": "Skill folder name, a-z, 0-9 and hyphens",
 
   /* ------------------------------------------------------------------ the agent graph */
 
@@ -2990,11 +3059,12 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.retention.hint",
   "settings.seal.hint",
   "settings.export.hint",
-  // The four consent surfaces, where every clause is a bound on what turning the switch
+  // The five consent surfaces, where every clause is a bound on what turning the switch
   // on exposes. A translation that summarised one would be narrowing what was promised
   // rather than tightening how it was said.
   "settings.externalControl.hint",
   "settings.mcpServer.hint",
+  "settings.knowledge.hint",
   "settings.clipboard.hint",
   "settings.helpCompletion.hint",
   // Caveats: an answer on screen that must not read as more than it is. A claim by an

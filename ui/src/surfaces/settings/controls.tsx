@@ -331,9 +331,9 @@ export function BusyButton({
 /**
  * One choice out of a short closed set, drawn as a `ToggleGroup`.
  *
- * Seven rows in Settings choose between two and four fixed labels: the disclosure level,
+ * Eight rows in Settings choose between two and four fixed labels: the disclosure level,
  * tab position, what `+` does, which side the explorer takes, the composer's bindings, the
- * renderer, and how a program's clipboard write is answered.
+ * renderer, how a program's clipboard write is answered, and which Option key is Meta.
  *
  * **The chosen option's sentence is drawn under the control rather than in a `title`.**
  * One line under the row, saying what the option in force means, is readable by touch and

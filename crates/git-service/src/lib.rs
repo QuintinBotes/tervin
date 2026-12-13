@@ -14,7 +14,9 @@
 //! person stages is a `git` Tervin starts without anyone asking for whatever program a
 //! repository's configuration names, which an agent working in it can write. Those run
 //! [`contained`]: no fsmonitor, no hook, no signature check, no textconv, and no filter
-//! whose program the repository's own configuration names. The person's own global and
+//! whose program the repository's own configuration names. Nor do they look inside a
+//! submodule, whose configuration the same agent can write: it is reported once it is at
+//! another commit, and an edit inside it is not. The person's own global and
 //! system filters still run, so git-lfs keeps working. Nor does such a `git` fetch an
 //! object a partial clone lacks from its remote. A squash or a launch the person approved
 //! runs with everything in force (`run_write`).
@@ -322,6 +324,11 @@ const DIFF: [&str; 6] = [
     "--dst-prefix=b/",
 ];
 
+/// What Review's diffs add to [`DIFF`]: the whole blob ids, which a hunk's digest binds
+/// (`Hunk::digest`), and git's default context whatever `diff.context` says, because
+/// `git apply` reads a hunk without trailing context as one at the end of the file.
+const REVIEW_DIFF: [&str; 2] = ["--full-index", "--unified=3"];
+
 /// Settings under which git starts none of the programs it would otherwise start on its
 /// own, for [`contained`].
 const NO_PROGRAMS: [(&str, &str); 3] = [
@@ -428,7 +435,16 @@ fn contained(
             )
             .env(format!("GIT_CONFIG_VALUE_{i}"), value);
     }
-    command.args(args);
+    match args.split_first() {
+        // Each would run `git status` inside a checked-out submodule, as that submodule's own
+        // configuration has it: git hands none of the variables above to that child.
+        Some((verb @ (&"status" | &"diff"), rest)) => {
+            command.args([verb, "--ignore-submodules=dirty"]).args(rest);
+        }
+        _ => {
+            command.args(args);
+        }
+    }
     Ok(Contained { command, emptied })
 }
 
@@ -815,6 +831,7 @@ impl GitService {
     pub fn diff(&self, root: &Path, mode: DiffMode) -> Result<Vec<FileDiff>> {
         let mut args = DIFF.to_vec();
         args.push("--find-renames");
+        args.extend(REVIEW_DIFF);
         match mode {
             DiffMode::Unstaged => {}
             DiffMode::Staged => args.push("--cached"),
@@ -827,11 +844,15 @@ impl GitService {
                 if stderr.contains("unknown revision")
                     || stderr.contains("ambiguous argument 'HEAD'") =>
             {
-                self.run_bytes(root, &DIFF, &[root])?
+                self.run_bytes(root, &[&DIFF[..], &REVIEW_DIFF[..]].concat(), &[root])?
             }
             Err(e) => return Err(e),
         };
-        parse_unified_diff(&raw)
+        let mut files = parse_unified_diff(&raw)?;
+        for file in &mut files {
+            file.name_hunks(root);
+        }
+        Ok(files)
     }
 
     /// Diff for one path only, which is what the review pane fetches on demand.
@@ -842,10 +863,15 @@ impl GitService {
             DiffMode::Staged => args.push("--cached"),
             DiffMode::WorkingTree => args.push("HEAD"),
         }
+        args.extend(REVIEW_DIFF);
         args.push("--");
         args.push(path);
         let raw = self.run_bytes(root, &args, &[root])?;
-        Ok(parse_unified_diff(&raw)?.into_iter().next())
+        let mut file = parse_unified_diff(&raw)?.into_iter().next();
+        if let Some(file) = file.as_mut() {
+            file.name_hunks(root);
+        }
+        Ok(file)
     }
 
     /// Untracked files have no diff against the index, so their content is shown
@@ -1338,9 +1364,27 @@ impl GitService {
     }
 
     pub fn stage(&self, root: &Path, paths: &[String]) -> Result<()> {
-        let mut args = vec!["add", "--"];
-        args.extend(paths.iter().map(|s| s.as_str()));
-        self.run(root, &args)?;
+        // `add` runs a submodule's own programs to see whether it changed (see [`contained`]);
+        // `update-index` only reads which commit it is at.
+        let top = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let (links, files): (Vec<&str>, Vec<&str>) = paths
+            .iter()
+            // `status` names an embedded repository `sub/`, which `update-index` ignores.
+            .map(|path| path.trim_end_matches('/'))
+            // The repository's own top, `.` included, is not a submodule of itself.
+            .partition(|path| {
+                let at = root.join(path);
+                at.join(".git").exists()
+                    && at.canonicalize().map_or(true, |at| at != top)
+            });
+        for (verb, paths) in [
+            (&["add", "--"][..], files),
+            (&["update-index", "--add", "--"], links),
+        ] {
+            if !paths.is_empty() {
+                self.run(root, &[verb, &paths].concat())?;
+            }
+        }
         Ok(())
     }
 
@@ -1915,7 +1959,7 @@ mod tests {
         assert_eq!(file.hunks.len(), 2, "expected two separate hunks");
 
         // Stage only the second hunk.
-        let patch = file.patch_for_hunks(&[1]).unwrap();
+        let patch = file.patch_for_hunks(&[1], false).unwrap();
         svc().apply_patch(repo.path(), &patch, false, true).unwrap();
 
         let staged = svc().diff(repo.path(), DiffMode::Staged).unwrap();
@@ -1927,6 +1971,204 @@ mod tests {
             .map(|l| l.content.clone())
             .collect();
         assert_eq!(staged_added, vec!["CHANGED 18".to_string()]);
+    }
+
+    /// `prefix` filler lines, a seven-line block whose fourth line is `first`, three more
+    /// filler lines, the same block with `second`, and filler after: two blocks `git apply`
+    /// can mistake for each other.
+    fn twin_blocks(prefix: std::ops::RangeInclusive<u32>, first: &str, second: &str) -> String {
+        let block = |mid: &str| format!("b1\nb2\nb3\n{mid}\nb5\nb6\nb7\n");
+        let filler =
+            |r: std::ops::RangeInclusive<u32>| -> String { r.map(|i| format!("f{i}\n")).collect() };
+        format!(
+            "{}{}g1\ng2\ng3\n{}{}",
+            filler(prefix),
+            block(first),
+            block(second),
+            filler(100..=106)
+        )
+    }
+
+    #[test]
+    fn staging_one_hunk_stages_the_block_it_was_drawn_at_not_its_twin() {
+        if !have_git() {
+            return;
+        }
+        // Review round 1 on #156: identical blocks at index lines 17-23 and 27-33, ten lines
+        // prepended and the first block's `old` made `new`. The second hunk alone is
+        // `@@ -17,7 +27,7 @@`, and `git apply` looks first at line 27, the twin.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", &twin_blocks(1..=16, "old", "old"), "initial");
+        let prepended: String = (0..10).map(|i| format!("p{i}\n")).collect();
+        repo.write(
+            "a.txt",
+            &format!("{prepended}{}", twin_blocks(1..=16, "new", "old")),
+        );
+
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        assert_eq!(file.hunks.len(), 2);
+        let patch = file.patch_for_hunks(&[1], false).unwrap();
+        svc().apply_patch(repo.path(), &patch, false, true).unwrap();
+
+        let staged = repo.read_git(&["show", ":a.txt"]);
+        assert_eq!(staged, twin_blocks(1..=16, "new", "old").trim_end());
+    }
+
+    #[test]
+    fn rejecting_one_hunk_reverts_the_block_it_was_drawn_at_not_its_twin() {
+        if !have_git() {
+            return;
+        }
+        // The reverse case: the working copy drops ten lines from the top and makes the first
+        // block `new`, equal to its twin. Reverting the second hunk alone starts at the old
+        // side's line 17, where the twin now is.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", &twin_blocks(1..=16, "old", "new"), "initial");
+        let edited = twin_blocks(11..=16, "new", "new");
+        repo.write("a.txt", &edited);
+
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        assert_eq!(file.hunks.len(), 2);
+        let patch = file.patch_for_hunks(&[1], true).unwrap();
+        svc().apply_patch(repo.path(), &patch, true, false).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            twin_blocks(11..=16, "old", "new")
+        );
+    }
+
+    #[test]
+    fn a_hunk_read_under_zero_context_is_staged_where_it_was_drawn() {
+        if !have_git() {
+            return;
+        }
+        // Review of feat-review-hunks: with `diff.context=0` a hunk has no context, and
+        // `git apply` takes the missing trailing context to mean the end of the file.
+        let repo = TempRepo::new();
+        repo.git(&["config", "diff.context", "0"]);
+        let original: String = (1..=66).map(|i| format!("line {i}\n")).collect();
+        repo.commit_file("a.txt", &original, "initial");
+        let edited = original.replace("line 8\n", "line 8\ninserted\n");
+        repo.write("a.txt", &edited);
+
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        let patch = file.patch_for_hunks(&[0], false).unwrap();
+        svc().apply_patch(repo.path(), &patch, false, true).unwrap();
+
+        assert_eq!(repo.read_git(&["show", ":a.txt"]), edited.trim_end());
+    }
+
+    #[test]
+    fn a_revert_after_the_file_changed_discards_the_hunk_that_was_shown_or_nothing() {
+        if !have_git() {
+            return;
+        }
+        // #156 (spec 037 T055): draw two hunks, add a third above them on disk, then revert
+        // the one that was second. Its index now names another hunk; its digest names none.
+        let repo = TempRepo::new();
+        let original: String = (1..=40).map(|i| format!("line {i}\n")).collect();
+        repo.commit_file("a.txt", &original, "initial");
+        let drawn = original
+            .replace("line 20\n", "TWENTY\n")
+            .replace("line 35\n", "THIRTY-FIVE\n");
+        repo.write("a.txt", &drawn);
+        let shown = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        assert_eq!(shown.hunks.len(), 2);
+        let second = shown.hunks[1].digest.clone();
+
+        let now = drawn.replace("line 3\n", "THREE\n");
+        repo.write("a.txt", &now);
+        let fresh = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        assert_eq!(fresh.hunks.len(), 3);
+        assert_eq!(fresh.select(&[second]), None, "a changed file is refused");
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            now
+        );
+
+        // Unchanged since it was drawn, the same digest reverts that hunk and only it.
+        let first = fresh.hunks[0].digest.clone();
+        let picked = fresh.select(&[fresh.hunks[2].digest.clone()]).unwrap();
+        assert_eq!(picked, vec![2]);
+        let patch = fresh.patch_for_hunks(&picked, true).unwrap();
+        svc().apply_patch(repo.path(), &patch, true, false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            now.replace("THIRTY-FIVE\n", "line 35\n")
+        );
+        assert_eq!(fresh.select(std::slice::from_ref(&first)), Some(vec![0]));
+        let after = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            after.select(&[first]),
+            None,
+            "every digest of a changed file moves"
+        );
+    }
+
+    #[test]
+    fn a_hunk_drawn_on_an_emptied_file_does_not_stage_its_deletion() {
+        if !have_git() {
+            return;
+        }
+        // Review round 1 on #156: the hunk of an emptied file and of the same file deleted
+        // are the same bytes; the header that deletes it is not.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "old\n", "initial");
+        repo.write("a.txt", "");
+        let shown = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(repo.path().join("a.txt")).unwrap();
+        let fresh = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        assert_eq!(fresh.hunks[0].raw, shown.hunks[0].raw);
+        assert_eq!(fresh.select(&[shown.hunks[0].digest.clone()]), None);
+    }
+
+    #[test]
+    fn the_same_hunk_in_another_repository_has_another_digest() {
+        if !have_git() {
+            return;
+        }
+        // A project switch between drawing and Accept resolves the same arguments in another
+        // repository; the digest says which one it was drawn from.
+        let [one, two] = [TempRepo::new(), TempRepo::new()];
+        for repo in [&one, &two] {
+            repo.commit_file("a.txt", "old\n", "initial");
+            repo.write("a.txt", "new\n");
+        }
+        let read = |repo: &TempRepo| {
+            svc()
+                .diff(repo.path(), DiffMode::Unstaged)
+                .unwrap()
+                .remove(0)
+        };
+        let (a, b) = (read(&one), read(&two));
+        assert_eq!(a.hunks[0].raw, b.hunks[0].raw);
+        assert_eq!(b.select(&[a.hunks[0].digest.clone()]), None);
+        assert_eq!(a.select(&[a.hunks[0].digest.clone()]), Some(vec![0]));
     }
 
     #[test]
@@ -3110,7 +3352,7 @@ mod tests {
             assert_eq!(paths, vec!["a.txt"], "status read another repository");
             let diffs = svc().diff(repo, DiffMode::Unstaged).unwrap();
             assert_eq!(diffs.len(), 1, "diff read another repository: {diffs:?}");
-            let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+            let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
             svc().apply_patch(repo, &patch, false, true).unwrap();
             return;
         }
@@ -3402,6 +3644,96 @@ mod tests {
         assert!(ran(marks.path(), "clean"), "the global filter did not run");
     }
 
+    #[test]
+    fn staging_the_top_of_the_repository_stages_what_changed_in_it() {
+        // The top has a `.git` too, and is not a submodule of itself (#549's review).
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        std::fs::write(repo.path().join("a.txt"), "two\n").unwrap();
+        svc().stage(repo.path(), &[".".to_string()]).unwrap();
+        assert_eq!(
+            svc().status(repo.path()).unwrap().files[0].stage,
+            StageState::Staged
+        );
+    }
+
+    /// `.gitmodules` is not needed: a directory with its own repository in it, recorded in
+    /// the index as a commit, is what git looks into.
+    #[cfg(unix)]
+    #[test]
+    fn nothing_tervin_reads_or_stages_runs_a_program_a_submodule_configures() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let sub = repo.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let in_sub = |args: &[&str]| {
+            let mut all = vec!["-C", "sub"];
+            all.extend(args);
+            repo.git(&all);
+        };
+        in_sub(&["init", "-q"]);
+        std::fs::write(sub.join("b.txt"), "one\n").unwrap();
+        std::fs::write(sub.join(".gitattributes"), "b.txt filter=mark\n").unwrap();
+        in_sub(&["add", "."]);
+        let commit = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "sub",
+        ];
+        in_sub(&commit);
+        in_sub(&commit);
+        repo.git(&["add", "sub"]);
+        repo.git(&commit);
+
+        let marks = scratch();
+        let clean = marking_program(marks.path(), "clean", "exec cat");
+        let monitor = marking_program(marks.path(), "monitor", "exit 1");
+        in_sub(&["config", "filter.mark.clean", &clean]);
+        in_sub(&["config", "core.fsmonitor", &monitor]);
+        std::fs::write(sub.join("b.txt"), "two\n").unwrap();
+
+        let no_program_ran = |after: &str| {
+            for mark in ["clean", "monitor"] {
+                assert!(
+                    !ran(marks.path(), mark),
+                    "{after} ran the submodule's {mark}"
+                );
+            }
+        };
+        svc().status(repo.path()).unwrap();
+        no_program_ran("status");
+        for mode in [DiffMode::Unstaged, DiffMode::Staged, DiffMode::WorkingTree] {
+            svc().diff(repo.path(), mode).unwrap();
+            svc().diff_file(repo.path(), mode, "sub").unwrap();
+        }
+        svc().changed_paths(repo.path(), None).unwrap();
+        no_program_ran("diff");
+        let all = ["sub/".to_string(), "a.txt".to_string()];
+        svc().stage(repo.path(), &all).unwrap();
+        no_program_ran("stage");
+        svc().unstage(repo.path(), &all).unwrap();
+        no_program_ran("unstage");
+
+        // A submodule at another commit is still a change, and can still be staged.
+        in_sub(&["update-ref", "HEAD", "HEAD~1"]);
+        let stage = || svc().status(repo.path()).unwrap().files[0].stage;
+        assert_eq!(stage(), StageState::Unstaged);
+        svc().stage(repo.path(), &["sub/".to_string()]).unwrap();
+        assert_eq!(stage(), StageState::Staged);
+        no_program_ran("staging the submodule's new commit");
+    }
+
     #[cfg(unix)]
     #[test]
     fn cutting_a_thread_worktree_runs_no_hook_the_repository_installed() {
@@ -3573,7 +3905,7 @@ mod tests {
         repo.write("a.txt", "new\r\n");
 
         let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
-        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
         svc().apply_patch(repo.path(), &patch, false, true).unwrap();
 
         let staged = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
@@ -3591,7 +3923,7 @@ mod tests {
         repo.write("a.txt", "one\r\nTWO\r\n");
 
         let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
-        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0], true).unwrap();
         let reverted = svc().apply_patch(repo.path(), &patch, true, false);
 
         assert!(reverted.is_ok(), "{reverted:?}");
@@ -3627,7 +3959,7 @@ mod tests {
             .raw_header
             .iter()
             .any(|l| l.starts_with("new mode")));
-        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
         svc()
             .apply_patch(staged.path(), &patch, false, true)
             .unwrap();
@@ -3645,7 +3977,7 @@ mod tests {
         reverted.write("a.txt", &edited);
         executable(&reverted);
         let diffs = svc().diff(reverted.path(), DiffMode::Unstaged).unwrap();
-        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0], true).unwrap();
         svc()
             .apply_patch(reverted.path(), &patch, true, false)
             .unwrap();
@@ -3741,7 +4073,7 @@ mod tests {
         std::fs::write(repo.path().join("a.txt"), b"caf\xe8\nend\n").unwrap();
 
         let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
-        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
         let staged = svc().apply_patch(repo.path(), &patch, false, true);
 
         assert!(staged.is_ok(), "{staged:?}");
@@ -3791,7 +4123,7 @@ mod tests {
 
         let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
         assert_eq!(diffs[0].path, "docs/a.txt");
-        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
         let staged = svc().apply_patch(repo.path(), &patch, false, true);
 
         assert!(staged.is_ok(), "{staged:?}");
@@ -3814,7 +4146,7 @@ mod tests {
         repo.write("a.txt", "new \n");
 
         let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
-        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0], false).unwrap();
         svc().apply_patch(repo.path(), &patch, false, true).unwrap();
 
         let staged = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;

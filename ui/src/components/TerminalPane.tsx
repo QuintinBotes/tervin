@@ -200,6 +200,8 @@ import {
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
+import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
+import { attachKittyKeyboard, encodeKey } from "../lib/kittykeyboard";
 import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
@@ -1689,16 +1691,21 @@ export function paneWriteRefusal(
  *
  * Answers whether the bytes were handed to a session.
  */
-export function submitToPane(
+export function submitToPane(paneId: string, text: string): boolean {
+  return submitStep(paneId, text) !== undefined;
+}
+
+/** {@link submitToPane}, for a step: settles with the host's answer to the write. */
+function submitStep(
   paneId: string,
   text: string,
   origin: number | null = null,
-): boolean {
+  triggerMatch: number | null = null,
+): Promise<void> | undefined {
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
-  if (!target) return false;
-  void api.ptyWrite(target, new TextEncoder().encode(text), origin);
-  return true;
+  if (!target) return undefined;
+  return api.ptyWrite(target, new TextEncoder().encode(text), origin, triggerMatch);
 }
 
 /**
@@ -1824,12 +1831,12 @@ export function paneFramesPaste(paneId: string): boolean {
  * would be gating commands against a shell that never sees them. Assembled here, where
  * all three come from one map.
  *
- * `submit` is `submitToPane`, and `lib/steprunner.ts` appends the carriage return — see
+ * `submit` is `submitStep`, and `lib/steprunner.ts` appends the carriage return — see
  * that file's header, and `submitToPane` above.
  */
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,
-  submit: submitToPane,
+  submit: submitStep,
   backendId: backendPaneId,
 };
 
@@ -3645,7 +3652,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         scrollOnUserInput: a.scrollOnInput,
         theme: toXtermTheme(findPalette(paneColoursRef.current.paletteId)),
         convertEol: false,
-        macOptionIsMeta: true,
+        // Set again before every keydown, from `optionAsMeta`; see `lib/optionmeta`.
+        macOptionIsMeta: a.optionAsMeta === "both",
         rightClickSelectsWord: false,
         // What counts as a word for double-click. Configurable because a shell
         // command line tokenises differently from prose.
@@ -3674,15 +3682,29 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // `onData` watches: the bytes are attributed to the user, so they fan out to a
       // broadcast group exactly as typing does and are not mistaken for an answer
       // written back on a program's behalf.
+      const optionHeld: OptionHeld = { left: false, right: false };
+      // Its parser hooks go when the terminal is disposed, so nothing holds the disposable.
+      const kitty = attachKittyKeyboard(term).flags;
       term.attachCustomKeyEventHandler((event) => {
-        const bytes = newlineWithoutSubmitting(event);
+        trackOption(optionHeld, event);
+        if (event.type === "keydown") {
+          // Read from the store rather than `appearanceRef`: this handler outlives the
+          // component that built it when the pane is moved to another tab.
+          const meta = optionIsMeta(useWorkspace.getState().appearance.optionAsMeta, optionHeld);
+          if (term.options.macOptionIsMeta !== meta) term.options.macOptionIsMeta = meta;
+        }
+        // A key the kitty flags in force do not change falls through to the legacy
+        // encoding, ⇧Enter's newline included. See `lib/kittykeyboard`.
+        const bytes =
+          encodeKey(event, kitty.current, term.options.macOptionIsMeta ?? true) ??
+          newlineWithoutSubmitting(event);
         if (bytes === null) return true;
         // xterm does not do this for a key it has been told to ignore, and without it
         // the newline is also typed into the helper textarea that backs composition.
         event.preventDefault();
         term.input(bytes);
-        // False, so xterm does not go on to send its own `\r` and submit the line this
-        // has just added a newline to.
+        // False, so xterm does not go on to send its own bytes for the key, a `\r` that
+        // would submit the line this has just added a newline to.
         return false;
       });
 
@@ -4271,6 +4293,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const runs = pane?.program ?? program;
       const held = again && !runs && pane?.remote ? hostCommand(pane) : null;
       const launched = runs ?? held?.program ?? null;
+      // An `ssh` starts again where it first started, not where the far side reports (#531).
+      const ssh = launched !== null && hostCommand({ program: launched }) !== null;
+      const startIn = (ssh ? pane?.launchCwd : undefined) ?? pane?.cwd ?? cwd ?? null;
+      if (ssh && startIn !== null && pane && pane.launchCwd !== startIn) {
+        useWorkspace.setState((s) => {
+          const now = s.panes[paneId];
+          return now ? { panes: { ...s.panes, [paneId]: { ...now, launchCwd: startIn } } } : {};
+        });
+      }
 
       if (again) {
         setPaneConnecting(paneId, true);
@@ -4298,7 +4329,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       void api
       .ptySpawn(
         {
-          cwd: pane?.cwd ?? cwd ?? null,
+          cwd: startIn,
           cols: term.cols,
           rows: term.rows,
           // Absent for a plain shell; set for SSH, tmux and agent panes.

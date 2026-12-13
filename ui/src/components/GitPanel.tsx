@@ -82,8 +82,9 @@ export function GitPanel() {
                   onClick={() =>
                     void api
                       .gitStage(files.map((f) => f.path))
-                      .then(() => s.refreshGit())
+                      // Read again either way: a stage that failed part way staged some.
                       .catch((e) => s.pushNotice(describeError(e)))
+                      .finally(() => s.refreshGit())
                   }
                 >
                   Stage all

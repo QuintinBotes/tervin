@@ -321,6 +321,14 @@ interface RunState {
 const runs = new Map<string, RunState>();
 
 /**
+ * Whose busy state and cooldown a match is: a project trigger's id is its place in a file,
+ * which every project's first trigger shares, so the project is part of it (#491).
+ */
+function triggerKey(fired: api.TriggerFired): string {
+  return `${fired.project ?? ""}\u0000${fired.triggerId}`;
+}
+
+/**
  * Panes with a trigger's command in flight.
  *
  * `busy` answers the same question for the runs a *person* started, from the store's
@@ -367,12 +375,13 @@ export function runTriggerCommands(
   // be the silence this whole branch exists to avoid.
   if (fired.run.length === 0 && !fired.withheld) return { kind: "nothing_to_run" };
 
-  const state = runs.get(fired.triggerId) ?? {
+  const key = triggerKey(fired);
+  const state = runs.get(key) ?? {
     busy: null,
     quietUntil: 0,
     saidHold: null,
   };
-  runs.set(fired.triggerId, state);
+  runs.set(key, state);
 
   /** One sentence per reason, however many lines matched while it held. */
   const sayOnce = (reason: TriggerHold, sentence: string): void => {
@@ -585,6 +594,9 @@ async function waitForPrompt(
       // trigger naming `run` once, which is the ordinary case, is a one-step sequence.
       steps: fired.run.map((command) => ({ name: null, command })),
       trigger: fired.triggerName,
+      // Handed back with each write, so the host refuses one this match may no longer
+      // ask for: consent withdrawn, or the trigger changed, while it waited (#470, #471).
+      triggerMatch: fired.match,
     },
     {
       ...ports.steps(),
@@ -801,12 +813,13 @@ export function startTriggerThreads(
   // sentences would be that answer said twice.
   if (fired.startThread.length === 0) return { kind: "nothing_to_start" };
 
-  const state = threadStarts.get(fired.triggerId) ?? {
+  const key = triggerKey(fired);
+  const state = threadStarts.get(key) ?? {
     waiting: new Set<string>(),
     quietUntil: 0,
     said: new Set<TriggerThreadRefusal>(),
   };
-  threadStarts.set(fired.triggerId, state);
+  threadStarts.set(key, state);
 
   /** One sentence per reason, however many lines matched while it held. */
   const sayOnce = (reason: TriggerThreadRefusal, sentence: string): void => {
@@ -1012,6 +1025,8 @@ async function startOne(
         },
       ],
       task_title: title,
+      // So the host refuses a Thread this match may no longer ask for (#470).
+      trigger_match: fired.match,
       // Absent — a checkout of this Thread's own. An agent nobody asked for must not be
       // editing the files the person at the keyboard is looking at, and this is the one
       // Thread in the product that starts without anyone watching.

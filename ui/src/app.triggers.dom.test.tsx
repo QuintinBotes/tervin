@@ -99,6 +99,8 @@ function fired(over: Partial<api.TriggerFired> = {}): api.TriggerFired {
     // Nothing withheld: the trigger is the user's own. What a project trigger's
     // held-back match produces is asserted where the gate is.
     withheld: null,
+    match: null,
+    project: null,
     ...over,
   };
 }

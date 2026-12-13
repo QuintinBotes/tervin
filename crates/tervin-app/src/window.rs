@@ -52,6 +52,227 @@ use tervin_core::Platform;
 /// looks for another.
 pub const MAIN_WINDOW: &str = "main";
 
+/// The label every workspace window after the first carries: `main-2`, `main-3` (#330).
+///
+/// A prefix of [`MAIN_WINDOW`] so that `capabilities/default.json` can bind every
+/// workspace window, and only those, with one glob: the quick terminal and the Sleepy Mode
+/// window keep their own, narrower, grants.
+const SECOND_PREFIX: &str = "main-";
+
+/// The saved session's workspace id; a window after the first saves under its own (#330).
+/// `ui/src/lib/session.ts` spells the same rule in `sessionIdFor`.
+pub const SESSION_ID: &str = "last-session";
+
+/// Whether `label` is a workspace window: `main`, or one ⌘N opened.
+pub fn is_workspace(label: &str) -> bool {
+    label == MAIN_WINDOW
+        || label
+            .strip_prefix(SECOND_PREFIX)
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The workspace id a window's session is saved under.
+pub fn session_id(label: &str) -> String {
+    if label == MAIN_WINDOW {
+        SESSION_ID.to_string()
+    } else {
+        format!("{SESSION_ID}@{label}")
+    }
+}
+
+/// The window a saved session row belongs to, when it is a later window's session.
+pub fn saved_window(session_id: &str) -> Option<&str> {
+    session_id
+        .strip_prefix(SESSION_ID)
+        .and_then(|rest| rest.strip_prefix('@'))
+        .filter(|label| is_workspace(label) && *label != MAIN_WINDOW)
+}
+
+/// The first `main-N` not in `taken`, from 2.
+pub fn next_label<'a>(taken: impl IntoIterator<Item = &'a str>) -> String {
+    let taken: std::collections::HashSet<&str> = taken.into_iter().collect();
+    let mut n = 2u32;
+    loop {
+        let label = format!("{SECOND_PREFIX}{n}");
+        if !taken.contains(label.as_str()) {
+            return label;
+        }
+        n += 1;
+    }
+}
+
+/// The workspace window the person is in, or `main` when none has focus.
+///
+/// Where something with no pane of its own lands: a `tervin://` link, `ctl open-tab`, a
+/// workflow a script asked for, a menu bar action.
+pub fn front_workspace(app: &AppHandle) -> String {
+    app.webview_windows()
+        .into_iter()
+        .find(|(label, window)| is_workspace(label) && window.is_focused().unwrap_or(false))
+        .map(|(label, _)| label)
+        .unwrap_or_else(|| MAIN_WINDOW.to_string())
+}
+
+/// The workspace window that owns `pane`, or `main` for a pane it does not know or the
+/// quick terminal's, whose notices the workspace has always shown.
+pub fn owner_of(state: &crate::state::AppState, pane: &tervin_core::PaneId) -> String {
+    state
+        .panes
+        .read()
+        .get(pane)
+        .map(|p| p.window.clone())
+        .filter(|label| is_workspace(label))
+        .unwrap_or_else(|| MAIN_WINDOW.to_string())
+}
+
+/// A later window was closed by the person, not by a quit: its panes end, and its session
+/// is not offered at the next launch (#330).
+///
+/// Only from a close request, because ⌘Q destroys windows without asking
+/// `windowShouldClose:` (see the module comment), and a quit must keep every window's
+/// session and leave daemon-held panes for the next launch to take back.
+pub fn closed(app: &AppHandle, label: &str) {
+    let state = std::sync::Arc::clone(&app.state::<std::sync::Arc<crate::state::AppState>>());
+    // At once, before the webview's last `pagehide` save can arrive: see `workspace_save`.
+    state.closed_windows.lock().insert(label.to_string());
+    let label = label.to_string();
+    // Off the main thread: a daemon-held pane's close is a round trip to the daemon.
+    tauri::async_runtime::spawn_blocking(move || forget_window(&state, &label));
+}
+
+fn forget_window(state: &crate::state::AppState, label: &str) {
+    state.pane_places.lock().remove(label);
+    state.retained_scrollback.lock().remove(label);
+    // Held across the read and the delete below, so no save of this window lands between.
+    let _closed = state.closed_windows.lock();
+    let saved = state
+        .store
+        .load_workspace(&session_id(label))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let panes: Vec<tervin_core::PaneId> = state
+        .panes
+        .read()
+        .iter()
+        .filter(|(_, pane)| pane.window == label)
+        .map(|(id, _)| id.clone())
+        .collect();
+    // A restored tab never shown has not attached its daemon session, so it is not in
+    // `panes`; its session's backend ids are what name those.
+    let unattached = saved_backend_ids(&saved)
+        .into_iter()
+        .map(tervin_core::PaneId::from_external)
+        .filter(|id| !state.panes.read().contains_key(id));
+    for id in panes {
+        state.panes.write().remove(&id);
+        if let Err(e) = state.pane_close(&id) {
+            tracing::warn!("a closed window's pane would not close: {e}");
+        }
+    }
+    for id in unattached.collect::<Vec<_>>() {
+        // Already gone is the usual answer for a pane the window owned.
+        let _ = state.pane_close(&id);
+    }
+    if let Err(e) = state.store.delete_workspace(&session_id(label)) {
+        tracing::warn!("a closed window's session was not deleted: {e}");
+    }
+}
+
+/// Whether any workspace window is on screen.
+pub fn workspace_visible(app: &AppHandle) -> bool {
+    app.webview_windows()
+        .iter()
+        .any(|(label, window)| is_workspace(label) && window.is_visible().unwrap_or(false))
+}
+
+/// Open again every later window that was open at the last quit (#330).
+///
+/// Each one restores its own tabs once its page loads; what is decided here is only which
+/// windows exist. A session written as `""` is one that was deleted, and opens nothing.
+pub fn restore_others(app: &tauri::App) {
+    let state = std::sync::Arc::clone(&app.state::<std::sync::Arc<crate::state::AppState>>());
+    if !restore_enabled(&state.store) {
+        return;
+    }
+    let rows = match state.store.list_workspaces() {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!("the saved windows could not be listed: {e}");
+            return;
+        }
+    };
+    for (id, _) in rows {
+        let label = if id == SESSION_ID {
+            MAIN_WINDOW
+        } else if let Some(label) = saved_window(&id) {
+            label
+        } else {
+            continue;
+        };
+        let json = state
+            .store
+            .load_workspace(&id)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        if json.is_empty() {
+            continue;
+        }
+        // Held before `main` saves: its first `scrollback_retain` would otherwise delete
+        // the output this window is about to restore.
+        state
+            .retained_scrollback
+            .lock()
+            .insert(label.to_string(), saved_pane_ids(&json));
+        // `main` exists already; it is seeded only, so a later window's first prune cannot
+        // delete the output of a `main` tab that has not mounted yet.
+        if label == MAIN_WINDOW {
+            continue;
+        }
+        if let Err(e) = build_workspace(app, label) {
+            tracing::warn!("the saved window {label} could not be opened: {e}");
+        }
+    }
+}
+
+/// Whether "Reopen last session" is on: the `appearance` setting's `restoreSession`, on
+/// when absent or unreadable, as `DEFAULT_APPEARANCE` has it. Read by the host so a window
+/// that has not heard the switch move cannot save a session back (#330).
+pub fn restore_enabled(store: &block_engine::Store) -> bool {
+    store
+        .kv_get("appearance")
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+        .and_then(|v| v["restoreSession"].as_bool())
+        .unwrap_or(true)
+}
+
+/// The supervisor ids a saved session's panes were running under.
+pub fn saved_backend_ids(json: &str) -> Vec<String> {
+    saved_field(json, "backendId")
+}
+
+/// The pane ids a saved session holds, which are the keys its saved output is under.
+pub fn saved_pane_ids(json: &str) -> Vec<String> {
+    saved_field(json, "id")
+}
+
+fn saved_field(json: &str, field: &str) -> Vec<String> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| {
+            v["panes"].as_array().map(|panes| {
+                panes
+                    .iter()
+                    .filter_map(|p| p[field].as_str().map(str::to_string))
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
+}
+
 /// Emitted to the webview immediately before the window is hidden.
 ///
 /// The workspace flushes its session on `pagehide`, which fires for a window that is
@@ -143,11 +364,9 @@ pub fn hide(app: &AppHandle) {
 /// application already in front of you is not a request to raise anything, and macOS sends
 /// the event either way.
 pub fn reopened(app: &AppHandle, has_visible_windows: bool) {
-    let main_visible = app
-        .get_webview_window(MAIN_WINDOW)
-        .and_then(|window| window.is_visible().ok())
-        .unwrap_or(false);
-    if reopen_raises_main(has_visible_windows, main_visible) {
+    // Any workspace window (#330): a Dock click with `main-2` on screen is not a request to
+    // bring back the `main` the person closed.
+    if reopen_raises_main(has_visible_windows, workspace_visible(app)) {
         crate::hotkey::summon(app);
     }
 }
@@ -211,7 +430,12 @@ pub fn navigation_allowed(url: &tauri::Url) -> bool {
 /// for the window by label during startup, and with `create` off there is nothing for
 /// them to find until this returns.
 pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
-    let config = app
+    build_workspace(app, MAIN_WINDOW)
+}
+
+/// Build a workspace window labelled `label`, from `main`'s configuration (#330).
+pub fn build_workspace<M: Manager<tauri::Wry>>(app: &M, label: &str) -> anyhow::Result<()> {
+    let mut config = app
         .config()
         .app
         .windows
@@ -219,6 +443,7 @@ pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
         .find(|window| window.label == MAIN_WINDOW)
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("tauri.conf.json declares no `{MAIN_WINDOW}` window"))?;
+    config.label = label.to_string();
 
     let window = tauri::WebviewWindowBuilder::from_config(app, &config)?
         .on_navigation(|url| {
@@ -294,6 +519,77 @@ mod tests {
     /// Parse a URL, or fail the test that wrote a malformed one.
     fn url(text: &str) -> tauri::Url {
         text.parse().expect("test URL parses")
+    }
+
+    #[test]
+    fn only_main_and_the_windows_command_n_opens_are_workspace_windows() {
+        assert!(is_workspace("main"));
+        assert!(is_workspace("main-2"));
+        assert!(is_workspace("main-17"));
+        for other in [
+            QUICK_WINDOW,
+            "sleepy-mode",
+            "main-",
+            "main-x",
+            "main-2a",
+            "mainly",
+        ] {
+            assert!(!is_workspace(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn each_window_saves_under_its_own_session_and_main_keeps_the_old_id() {
+        // `main` keeps `last-session`, so a session saved before #330 is still restored.
+        assert_eq!(session_id(MAIN_WINDOW), "last-session");
+        assert_eq!(session_id("main-3"), "last-session@main-3");
+        assert_eq!(saved_window(&session_id("main-3")), Some("main-3"));
+        assert_eq!(saved_window("last-session"), None);
+        assert_eq!(saved_window("last-session@quick"), None);
+        assert_eq!(saved_window("layout:abc"), None);
+    }
+
+    #[test]
+    fn a_new_window_takes_the_first_free_label() {
+        assert_eq!(next_label(["main"]), "main-2");
+        assert_eq!(next_label(["main", "main-2", "quick", "main-4"]), "main-3");
+    }
+
+    #[test]
+    fn a_saved_sessions_pane_ids_are_what_its_output_is_kept_under() {
+        let json = r#"{"version":1,"panes":[{"id":"a"},{"id":"b"}],"tabs":[]}"#;
+        assert_eq!(saved_pane_ids(json), vec!["a", "b"]);
+        assert!(saved_pane_ids("").is_empty());
+        assert!(saved_pane_ids("not json").is_empty());
+    }
+
+    #[test]
+    fn a_session_switched_off_in_any_window_is_off_for_the_host() {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        assert!(restore_enabled(&store), "on until someone switches it off");
+        store
+            .kv_set("appearance", r#"{"restoreSession":false}"#)
+            .expect("written");
+        assert!(!restore_enabled(&store));
+    }
+
+    #[test]
+    fn a_closed_windows_daemon_sessions_are_named_by_its_saved_layout() {
+        let json = r#"{"panes":[{"id":"a","backendId":"s1"},{"id":"b"}]}"#;
+        assert_eq!(saved_backend_ids(json), vec!["s1"]);
+    }
+
+    #[test]
+    fn one_windows_save_keeps_the_output_another_window_holds() {
+        let mut retained = std::collections::HashMap::new();
+        retained.insert("main".to_string(), vec!["a".to_string()]);
+        retained.insert("main-2".to_string(), vec!["b".to_string(), "a".to_string()]);
+        assert_eq!(crate::commands::retained_union(&retained), vec!["a", "b"]);
+        // Empty, which deletes every row, only when every window asked for none.
+        retained.insert("main".to_string(), vec![]);
+        assert_eq!(crate::commands::retained_union(&retained), vec!["a", "b"]);
+        retained.clear();
+        assert!(crate::commands::retained_union(&retained).is_empty());
     }
 
     #[test]

@@ -578,8 +578,17 @@ mod scripting_dictionary {
                 // this queue would be a scripting verb having run something, which is the
                 // whole of what `pane_write` above panics to prove it cannot do.
                 origins: Arc::new(tervin_app::origin::PendingOrigins::default()),
+                blocks: Arc::new(tervin_app::block_watch::BlockWatch::default()),
                 deny: Arc::new(|_, _| panic!("a scripting verb answered a held request")),
                 resolved: Arc::new(|_, _| panic!("a scripting verb told the window of an answer")),
+                asks: Arc::new(ctl::Asks::new(
+                    Arc::new(tervin_app::state::Holds::default()),
+                    Arc::new(|_, _| panic!("a scripting verb withdrew a held request")),
+                    Arc::new(
+                        block_engine::Store::open_in_memory().expect("could not open a database"),
+                    ),
+                )),
+                notify: Arc::new(|_| panic!("a scripting verb put a request to the person")),
             };
             Self { deps, tabs }
         }

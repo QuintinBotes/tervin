@@ -61,7 +61,8 @@ import {
   buildSnapshot,
   parseSnapshot,
   planRestore,
-  SESSION_ID,
+  isWindowSessionId,
+  sessionIdFor,
   runsSsh,
   startsAgent,
   type AgentSession,
@@ -96,6 +97,7 @@ import { appendLogLine, type LogLine } from "./logfeed";
 // cycle at runtime. `import type` is erased before the bundler sees it, and the two
 // shapes below are the vocabulary the two modules have to agree on.
 import type { ApprovalAnswer, StepRun } from "./steprunner";
+import type { OptionAsMeta } from "./optionmeta";
 // Values, and that is safe where the line above is not: `runrecord` imports nothing at
 // runtime, so this is a leaf rather than the other half of a cycle.
 import {
@@ -449,6 +451,12 @@ export interface Pane {
   heldCommand?: HeldCommand;
   offerHeld?: boolean;
   /**
+   * The folder an `ssh` in this pane was started in. `cwd` follows what the far side
+   * reports, and starting `ssh` again there would let a relative `-F` config in that folder
+   * decide which host it reaches (#531).
+   */
+  launchCwd?: string;
+  /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
    *
@@ -785,11 +793,27 @@ function saveAfterDelete(write: () => Promise<void>): Promise<void> {
   return asked;
 }
 
-/** Delete the saved layout and every pane's saved output. Rejects if either was refused. */
+/**
+ * Delete the saved layout and every pane's saved output. Rejects if either was refused.
+ *
+ * Every window's layout, not only this one's (#330): the switch is one setting, and a later
+ * window's session left behind would reopen that window at the next launch.
+ */
 async function deleteSavedSession(): Promise<void> {
+  const others = api
+    .workspaceList()
+    .then((rows) =>
+      Promise.all(
+        rows
+          .filter(([id]) => isWindowSessionId(id) || id === sessionIdFor("main"))
+          .filter(([id]) => id !== sessionIdFor(api.windowLabel()))
+          .map(([id]) => api.workspaceDelete(id)),
+      ),
+    );
   const answers = await Promise.allSettled([
-    api.workspaceSave(SESSION_ID, "Last session", ""),
+    api.workspaceSave(sessionIdFor(api.windowLabel()), "Last session", ""),
     api.scrollbackRetain([]),
+    others,
   ]);
   const refused = answers.find((answer) => answer.status === "rejected");
   if (refused) throw refused.reason;
@@ -1184,6 +1208,11 @@ export interface Appearance {
   /** Announce output to assistive technology. */
   screenReaderMode: boolean;
   /**
+   * Which Option keys send Meta (`ESC` and the key) rather than the character the layout
+   * puts there. `both` by default, which is what every pane did before this was a setting.
+   */
+  optionAsMeta: OptionAsMeta;
+  /**
    * Editing bindings for the prompt composer.
    *
    * `native` by default. A terminal user has muscle memory, but guessing which is a
@@ -1487,6 +1516,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   pasteHistory: true,
   wordSeparators: " ()[]{}',\"`;<>",
   screenReaderMode: false,
+  optionAsMeta: "both",
   composerMode: "native",
   tabBarPosition: "top",
   explorerVisible: false,
@@ -5758,7 +5788,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       if (!state.appearance.restoreSession) return;
       const snapshot = buildSnapshot(state, new Date().toISOString());
       try {
-        await api.workspaceSave(SESSION_ID, "Last session", JSON.stringify(snapshot));
+        await api.workspaceSave(
+          sessionIdFor(api.windowLabel()),
+          "Last session",
+          JSON.stringify(snapshot),
+        );
       } catch {
         // A failed save costs the next restore, not this session. Not worth a notice.
         return;
@@ -5998,7 +6032,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     let snapshot;
     try {
-      snapshot = parseSnapshot(await api.workspaceLoad(SESSION_ID));
+      snapshot = parseSnapshot(await api.workspaceLoad(sessionIdFor(api.windowLabel())));
     } catch {
       return false;
     }
@@ -7430,10 +7464,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   answerWorkspaceDir: async (granted) => {
-    const digest = get().workspaceDir?.digest;
-    if (digest === undefined) return;
+    const listed = get().workspaceDir;
+    if (!listed) return;
     try {
-      await api.workspaceDirConsent(granted, digest);
+      // The project the listing was about, which the host answers for (#492).
+      await api.workspaceDirConsent(granted, listed.digest, listed.consent_key);
     } catch (e) {
       // The host refuses to enable a directory that changed while it was being read.
       // Re-reading is the whole answer: what is on screen becomes what is on disk, and
@@ -7760,6 +7795,28 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
 
     if (state.clipboardAllowedHosts.includes(request.host)) {
+      // Read again first: another window may have revoked this host since this one read the
+      // list (#330). Not allowed any more, or unreadable, is asked about.
+      void api
+        .settingsGet(CLIPBOARD_HOSTS_KEY)
+        .then((json) => {
+          const hosts: unknown = json ? JSON.parse(json) : [];
+          return Array.isArray(hosts) && hosts.includes(request.host);
+        })
+        .catch(() => false)
+        .then((allowed) => {
+          if (allowed) writeAllowed();
+          else {
+            set((s) => ({
+              clipboardAllowedHosts: s.clipboardAllowedHosts.filter((h) => h !== request.host),
+            }));
+            get().requestClipboardWrite(request);
+          }
+        });
+      return;
+    }
+
+    function writeAllowed() {
       // Said after the write rather than alongside it, and saying which of the two things
       // happened. The clipboard changing without anyone touching it has to be reported —
       // this line is also the only route to the control that undoes the standing answer —
@@ -7775,7 +7832,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             : `A program on ${where} asked to write ${request.bytes} bytes to the clipboard. You allow this host, but the system refused the write, so the clipboard is unchanged. The window must be focused for a write to land.`,
         );
       });
-      return;
     }
 
     set((s) => {

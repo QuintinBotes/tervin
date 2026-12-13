@@ -936,7 +936,7 @@ configuration.
 ### `tervin mcp`, the other direction
 
 An agent that has `tervin mcp` configured as an MCP server can read what has run on this
-machine and check that the Ledger's seals still agree. It is off until you switch it on in
+machine, what each agent Thread was last doing, and check that the Ledger's seals still agree. The server is off until you switch it on in
 Settings › Bridge, by its own switch and not external control's.
 
 The switch is read for every request, not once when the client starts the process, and a
@@ -949,6 +949,22 @@ tool, and none is recorded: no Ledger row, and not the client's version. A clien
 a tool list it already holds, because nothing in Tervin can erase another program's copy,
 but every call it makes with that list is refused. A call already admitted when you switch
 off is not cancelled.
+
+**Project notes.** A second switch on the same page, *Project knowledge over MCP*, lets that agent
+propose a note about the project it runs in (`tervin_memory_append`) and list the notes about it
+(`tervin_memory_list`). A proposal waits in Diagnostics, under **Project notes**, with the name the
+agent gave for itself, until you approve or refuse it; at most twenty wait at a time, and an agent
+has no way to approve one. Approved notes are written to `.tervin/memory/<project>.md`, ignored by
+git, and a Task you launch finds that file in its worktree. You can add a note yourself there, or
+take an approved one back.
+
+**Project files.** A third switch, *Project files over MCP*, off by default and read only while
+the two above are on, lets that agent search a project's text (`tervin_knowledge_search`) and be
+handed the lines it finds: up to twenty passages of at most forty lines each, as the files were
+when last indexed. It answers only for a project you switched **Project search** on for in
+Diagnostics, and it is the one route by which file contents leave through `tervin mcp` (the
+owner's decision of 2026-12-10). Off, the search answers with one sentence and no text. Each
+search is a Ledger row with its first 120 bytes and how many passages went, and never a passage.
 
 A request line longer than 1 MiB is answered once, as an invalid request, and ends the
 session, because the rest of that line was never read. A line that is not UTF-8 is answered
@@ -1197,7 +1213,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: eleven verbs over a local socket that a running
+`tervin ctl` is the scripting surface: fourteen verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1208,6 +1224,8 @@ here asks who is calling except to write the self-reported name into the audit r
 ```sh
 tervin ctl list-panes
 tervin ctl read-block <block-id>
+tervin ctl wait-block <block-id> [--timeout <seconds>]
+tervin ctl list-blocks --pane <pane-id>
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl open-tab [<directory>]
@@ -1220,15 +1238,17 @@ tervin ctl disclosure
 
 tervin ctl list-approvals
 tervin ctl answer <request-id> deny
+tervin ctl request-status <request-id>
 ```
 
 The break in that list is the surface's one structural decision: **reading is free and
-acting is gated.** The four above it reach a pane or a window, so `--submit` goes through
+acting is gated.** `send-text` and `open-tab` reach a pane or a window, so `--submit` goes through
 Tervin Rules and the rest are held to the picker rule. The five below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
 Thread is holding: `list-approvals` reads them like the five above, and `answer` refuses
-one, and can do nothing else (below).
+one, and can do nothing else (below). `request-status` reads how a command of yours that
+Tervin put to you ended (below).
 
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
@@ -1244,9 +1264,77 @@ kill-line, so what the shell runs is the line the rules read rather than that li
 appended to whatever was sitting at the prompt; and it goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
 audit log can never attribute a script's command to a person. A rule that denies it
-actually denies it: the bytes never reach the pane. A command that would need an
-approval is refused outright rather than left waiting on a sheet the script cannot
-see, and the refusal says nothing was sent and to run it in Tervin.
+actually denies it: the bytes never reach the pane. A command that needs an approval
+is put to you, below.
+
+### A command that needs your approval is put to you
+
+When Tervin Rules hold a submitted command, `send-text --submit` no longer refuses it. It
+answers at once with `{"ok": true, "held": true, "submitted": false, "request_id": "req_…",
+"state": "waiting", "expires_at": "…"}`, and the command waits in the same pending set an
+agent's request waits in, so the approval sheet and the inbox show it. The sheet names it as
+from **external tool**, writes the name the tool gave as the tool's own claim, which Tervin
+cannot check, and under the line writes out every invisible character in it. It names the
+pane the line will be typed into and that pane's directory. A held line that one of your
+aliases turns into a different line is refused instead, as before, since what you would
+approve might not be what your shell runs. The Agents inbox lists it too, with the line written
+out, and can refuse it; Allow once is only on the sheet.
+
+```sh
+$ tervin ctl send-text --pane <pane-id> --submit "git push --force"
+{"ok":true,"held":true,"submitted":false,"request_id":"req_…","state":"waiting",…}
+$ tervin ctl request-status req_…
+{"ok":true,"request_id":"req_…","state":"allowed","sent":true,"detail":"Approved in Tervin, then sent to pane …","expires_at":"…"}
+```
+
+`request-status` answers `waiting`; `allowed`, with `sent` saying whether the line was
+handed to the pane (`null` while it is being handed over; a pane that dies in that instant
+can still drop it); `denied`, with the refusal's reason; `expired`; or
+`withdrawn`. It answers only about ids this socket handed out while it has been on: any
+other id, an agent's request included, is answered as unknown. The id is a random version 4
+UUID and says nothing about the command.
+
+- **Only the window grants it.** The request is held once-only: Allow once or Deny, no task
+  or workspace grant made for a name any caller can give itself, and no edit. Over the
+  socket, `answer` still takes only `deny`, from the caller or from any other client.
+- **It runs exactly as shown**, on a line cleared first (end of line, then kill-line, so
+  nothing right of the cursor is left either), and only if the pane is still open, still in
+  the directory it was asked in, and not reading a password.
+- **It expires after ten minutes** with nobody's answer, and **switching external control
+  off withdraws** whatever is waiting, as does quitting Tervin. The deadline is checked on
+  the wall clock, so a Mac that slept past it does not honour a late approval. Either way it
+  is refused through the same decision every answer takes, and nothing is sent. At most eight
+  wait at once; a ninth is refused.
+- **Every step is in the audit**: the ask as `external tool “<name>”`, Tervin holding it,
+  the answer and who gave it, and what Tervin then did with it. As everywhere in Tervin, an
+  audit row that cannot be written does not stop the action.
+
+This is the shape the next section described for a takeover, built for the one acting verb
+there is. Two differences from that sketch: the request is the command itself rather than a
+separate takeover action, and the caller asks `request-status` rather than reading the
+Ledger. Polling is the only way to wait: there is no blocking wait verb.
+
+An allowed `--submit` answers with the Block its command started, `{"ok":true,
+"submitted":true,"block_id":"…"}`, once the pane's shell announces the command: zsh, bash and fish
+do so as it starts, PowerShell only at the next prompt. Where no Block is seen within two
+seconds, `block_id` is `null` and `block` says so in a sentence: the pane may have no shell
+integration, its shell was not at a prompt, or it announces late, and a Block that appears later
+is listed by `list-blocks`. Submits are paired with Blocks in the order they were sent, by pane
+and by the line sent, so a person typing the byte-identical line at that prompt in that moment
+is the one case it can name wrongly. With the id:
+
+```sh
+id=$(tervin ctl send-text --pane "$pane" --submit "cargo test" | jq -r .block_id)
+tervin ctl read-block "$id"                 # status, exit_code, cwd; running or not
+tervin ctl wait-block "$id" --timeout 300   # {"finished":true,"status":"failed","exit_code":101,…}
+tervin ctl list-blocks --pane "$pane"       # each recent Block's id, command, status, exit code
+```
+
+`wait-block` answers `"finished": false`, and how long it waited, when the Block is still running
+at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask again to wait
+longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
+and none of them serves what a command printed: `read-block` gives its size and whether it was
+cut off, and says `"withheld": "command_output"`.
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract
@@ -1283,8 +1371,8 @@ is the whole list:
 What it cannot see, and will not be able to see by configuring anything:
 
 - **Pane scrollback and command output.** `command.output` events report which stream and
-  which Block, and never the bytes. The Block is `read-block`'s business, and that is a
-  separate verb somebody has to ask for by id.
+  which Block, and never the bytes. `read-block` reports a Block's command, status and exit
+  code, and how much it printed, never what.
 - **File contents.** A `file.read` says which file and how many lines. It never says what
   was in it.
 - **The environment.** Nothing on this surface reports an environment variable.
@@ -1313,9 +1401,8 @@ exist, and the shape it has to take is already decided:
   would appear in the same inbox a runtime's held request appears in. Nobody outside the
   window answers it.
 - The verb cannot be synchronous, which is why it is not simply one more of the five
-  above. `send-text --submit` refuses an approval outright — the caller is a script that
-  will not be there when a person answers — and a takeover is the case where waiting is
-  the whole point, so it has to return a request id and be polled.
+  above: it has to return a request id and be polled, as `send-text --submit` now does
+  for a command that needs approval (above).
 - Where Tervin cannot stop the runtime, the request has to say **cannot be stopped**
   rather than drawing a gate. `read-thread`'s `gate` object is the evidence that sentence
   would be written from, and it is already served.

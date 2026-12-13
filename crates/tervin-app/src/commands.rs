@@ -1175,16 +1175,21 @@ fn notify_thread_end(
     });
 }
 
-/// Where every open pane of the main window sits, sent whenever that changes (#151).
+/// Where every open pane of the calling window sits, sent whenever that changes (#151).
 ///
 /// The whole list each time, so a closed pane leaves it and no attach path has to carry a
-/// place of its own. Its one reader is [`notify_program`].
+/// place of its own. Kept per window (#330), so one window's list does not replace
+/// another's. Its one reader is [`notify_program`].
 #[tauri::command]
 pub fn pane_places(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     places: Vec<crate::macos::notify::program::Place>,
 ) {
-    *state.pane_places.lock() = places;
+    state
+        .pane_places
+        .lock()
+        .insert(window.label().to_string(), places);
 }
 
 /// Raise a program's notification as a banner, when the person switched that on.
@@ -1217,7 +1222,8 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     let place = {
         let places = state.pane_places.lock();
         places
-            .iter()
+            .values()
+            .flatten()
             .find(|p| p.pane_id == pane_id.as_str())
             .cloned()
     };
@@ -1234,12 +1240,14 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
     for event in events {
         match event {
             BlockEvent::Started(block) => {
+                state.blocks.started(&block);
                 let _ = app.emit("block://started", &block);
             }
             BlockEvent::Progress {
                 block_id,
                 total_bytes,
             } => {
+                state.blocks.progress(&block_id, total_bytes);
                 // Progress is high-frequency; the UI throttles its own redraw.
                 let _ = app.emit(
                     "block://progress",
@@ -1247,6 +1255,8 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 );
             }
             BlockEvent::Finished(block) => {
+                // Before the write, so `ctl wait-block` hears the end without waiting on disk.
+                state.blocks.finished(&block);
                 // Writing is blocking; keep it off the PTY pump thread's caller.
                 let store = state.store.clone();
                 let app = app.clone();
@@ -1361,7 +1371,12 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         if let Some(thread_id) = &event.thread_id {
                             let update = state.agent_blocks.observe(thread_id, event);
                             if update.started.is_some() || update.finished.is_some() {
-                                crate::agent_blocks::apply(&state.store, &app, update);
+                                crate::agent_blocks::apply(
+                                    &state.store,
+                                    &state.blocks,
+                                    &app,
+                                    update,
+                                );
                             }
                         }
                     }
@@ -1429,7 +1444,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // Noted for the menu bar extra first, because the emit below is one of the
                 // events it rebuilds on (spec 050).
                 crate::macos::menu_bar::note_program_notification(state, &pane_id, &title, &body);
-                let _ = app.emit(
+                // To the pane's own window (#330): a notice in every window would say a
+                // pane is there that is not.
+                let _ = app.emit_to(
+                    crate::window::owner_of(state, &pane_id),
                     "pane://notification",
                     serde_json::json!({
                         "paneId": pane_id.as_str(),
@@ -1505,8 +1523,8 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
             BlockEvent::TriggerFired {
                 pane_id,
                 block_id,
-                trigger_id,
-                trigger_name,
+                trigger,
+                project,
                 line,
                 text,
             } => {
@@ -1525,37 +1543,47 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     &triggers.compiled,
                     block_id.as_ref(),
                     line,
-                    &trigger_id,
-                    &trigger_name,
+                    &trigger.id,
+                    &trigger.name,
                     &text,
                 );
 
-                // Asked only when the trigger that matched came from the project's
-                // `.tervin/`. The answer is a comparison against a fingerprint of every
-                // file in that directory, and a match from a trigger the user wrote in
-                // Settings has no reason to pay for one — nor to be gated by an answer
-                // about somebody else's repository.
-                let project_consent = match triggers.compiled.trigger_by_id(&trigger_id) {
-                    Some(t) if t.source == block_engine::TriggerSource::Project => {
-                        state.project_consent()
+                // Asked only when the trigger that matched came from a project's
+                // `.tervin/`. A match from a trigger the user wrote in Settings has no
+                // reason to pay for it, nor to be gated by an answer about somebody else's
+                // repository.
+                let (project_consent, answers) = match &project {
+                    Some(read) if trigger.source == block_engine::TriggerSource::Project => {
+                        state.match_answer(read)
                     }
-                    _ => crate::state::Consent::Unasked,
+                    _ => (crate::state::Consent::Unasked, 0),
                 };
 
                 // Emitted synchronously, unlike the store writes above: a match is a few
                 // hundred bytes the UI already has a rail for, and a thread per match
                 // would cost more than the match did.
-                let _ = app.emit(
+                // To the pane's own window only (#330): a trigger's `run` and
+                // `start_thread` are carried out by whichever window hears this, so two
+                // windows hearing it would run them twice.
+                let _ = app.emit_to(
+                    crate::window::owner_of(state, &pane_id),
                     "trigger://fired",
                     trigger_fired_payload(
                         &triggers.compiled,
                         project_consent,
                         &pane_id,
                         block_id.as_ref(),
-                        &trigger_id,
-                        &trigger_name,
+                        &trigger,
+                        project.as_ref(),
                         line,
                         &text,
+                        || {
+                            state.note_match(crate::state::MatchedTrigger {
+                                trigger: Arc::clone(&trigger),
+                                project: project.clone(),
+                                answers,
+                            })
+                        },
                     ),
                 );
             }
@@ -1566,7 +1594,8 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // count is here for a surface that wants the number; the rail says one
                 // fixed sentence, because a notice per chunk carrying a different
                 // number is the same flood one layer up.
-                let _ = app.emit(
+                let _ = app.emit_to(
+                    crate::window::owner_of(state, &pane_id),
                     "trigger://suppressed",
                     serde_json::json!({ "paneId": pane_id.as_str(), "count": count }),
                 );
@@ -1665,37 +1694,61 @@ fn trigger_fired_payload(
     project_consent: crate::state::Consent,
     pane_id: &PaneId,
     block_id: Option<&BlockId>,
-    trigger_id: &str,
-    trigger_name: &str,
+    matched: &block_engine::Trigger,
+    project: Option<&block_engine::ProjectRead>,
     line: Option<u32>,
     text: &str,
+    note_match: impl FnOnce() -> usize,
 ) -> serde_json::Value {
-    let trigger = triggers.trigger_by_id(trigger_id);
-    let withheld = trigger
-        .filter(|t| t.source == block_engine::TriggerSource::Project)
-        .and_then(|t| withheld_payload(&project_consent, t));
+    let trigger_id = matched.id.as_str();
+    let trigger_name = matched.name.as_str();
+    // A project's trigger is the one that matched, whatever is at its id now: the set may
+    // be another project's by the time this is read (#471). One from Settings asks for
+    // nothing the set in force no longer asks for under its id.
+    let project_trigger = matched.source == block_engine::TriggerSource::Project;
+    let now = triggers
+        .trigger_by_id(trigger_id)
+        .filter(|t| t.source == block_engine::TriggerSource::Global);
+    let withheld = project_trigger
+        .then(|| withheld_payload(&project_consent, matched))
+        .flatten();
     // The whole of the gate: a withheld match carries no command and no prompt, so
     // there is nothing for the renderer to put to Tervin Rules and nothing for it to
     // attach. Emptying the lists rather than tagging them is deliberate — a flag the
     // renderer had to remember to read would be one it could forget to.
-    let run: Vec<&str> = match withheld {
-        Some(_) => Vec::new(),
-        None => trigger.map(|t| t.run_commands()).unwrap_or_default(),
+    let run: Vec<&str> = match (withheld.is_some(), project_trigger) {
+        (true, _) => Vec::new(),
+        (false, true) => matched.run_commands(),
+        (false, false) => now
+            .filter(|now| now.run_commands() == matched.run_commands())
+            .map(|_| matched.run_commands())
+            .unwrap_or_default(),
     };
-    let start_thread: Vec<serde_json::Value> = match withheld {
-        Some(_) => Vec::new(),
-        None => trigger
-            .map(|t| t.thread_starts())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|start| {
-                serde_json::json!({
-                    "prompt": start.prompt,
-                    "attachOutput": start.attach_output,
-                })
+    let threads = match (withheld.is_some(), project_trigger) {
+        (true, _) => Vec::new(),
+        (false, true) => matched.thread_starts(),
+        (false, false) => now
+            .filter(|now| now.thread_starts() == matched.thread_starts())
+            .map(|_| matched.thread_starts())
+            .unwrap_or_default(),
+    };
+    let notify = if project_trigger {
+        matched.notifies()
+    } else {
+        now.is_some_and(|t| t.notifies())
+    };
+    let start_thread: Vec<serde_json::Value> = threads
+        .into_iter()
+        .map(|start| {
+            serde_json::json!({
+                "prompt": start.prompt,
+                "attachOutput": start.attach_output,
             })
-            .collect(),
-    };
+        })
+        .collect();
+    // What the write or the launch carrying this out hands back, so the host can ask
+    // again whether it may: see `AppState::match_refusal`.
+    let matched_number = (!run.is_empty() || !start_thread.is_empty()).then(note_match);
 
     serde_json::json!({
         "paneId": pane_id.as_str(),
@@ -1704,16 +1757,20 @@ fn trigger_fired_payload(
         "triggerName": trigger_name,
         "line": line,
         "text": text,
-        // Read from the set in force for `run`'s reason, and *not* gated by
-        // `withheld`: saying so runs nothing and sends nothing, so a committed trigger
-        // that asked to say so says so under every answer about its directory. A
-        // trigger the user deleted mid-match asks for nothing, including this.
-        "notify": trigger.map(|t| t.notifies()).unwrap_or(false),
+        // Read for `run`'s reason, and *not* gated by `withheld`: saying so runs nothing
+        // and sends nothing, so a committed trigger that asked to say so says so under
+        // every answer about its directory. A trigger the user deleted mid-match asks
+        // for nothing, including this.
+        "notify": notify,
         "run": run,
         "startThread": start_thread,
         // Present and null for the ordinary match, so the renderer branches on a value
         // rather than on a key that may or may not be there.
         "withheld": withheld,
+        "match": matched_number,
+        // Beside the id, because a project trigger's id is its place in a file and every
+        // project's first trigger has the same one (#491).
+        "project": project.filter(|_| project_trigger).map(|read| read.key.as_str()),
     })
 }
 
@@ -1790,6 +1847,22 @@ fn integration_payload_with(
     })
 }
 
+/// The code of a refusal from [`AppState::match_refusal`], which `lib/steprunner.ts` and
+/// `lib/triggers.ts` know.
+const TRIGGER_WITHHELD: &str = "trigger_withheld";
+
+/// Refuse what a trigger's match asked for where it may not be done any more.
+fn match_may(
+    state: &AppState,
+    trigger_match: Option<usize>,
+    act: crate::state::MatchAct,
+) -> Result<()> {
+    match trigger_match.and_then(|number| state.match_refusal(number, act)) {
+        Some(reason) => Err(CommandError::new(TRIGGER_WITHHELD, reason)),
+        None => Ok(()),
+    }
+}
+
 /// Send user input to a pane.
 ///
 /// Deliberately synchronous: this is on the keystroke path. Routed through
@@ -1805,15 +1878,18 @@ fn integration_payload_with(
 /// it would be waiting to name whatever the user ran next.
 ///
 /// `origin` is the dispatch these bytes are, as the gate's answer named it. Absent, as it is
-/// for a keystroke, the write is nobody's but the person's.
+/// for a keystroke, the write is nobody's but the person's. `trigger_match` is the match
+/// that asked for them, as `trigger://fired` numbered it, which may not ask any more.
 #[tauri::command]
 pub fn pty_write(
     state: State<'_, Arc<AppState>>,
     pane_id: String,
     data: Vec<u8>,
     origin: Option<u64>,
+    trigger_match: Option<usize>,
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
+    match_may(&state, trigger_match, crate::state::MatchAct::Run)?;
     state
         .pane_write(&pane, &data)
         .map_err(|e| CommandError::new("pty_write", e))?;
@@ -1839,6 +1915,8 @@ pub fn pty_resize(
 pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
     let id = PaneId::from_external(pane_id);
     state.panes.write().remove(&id);
+    // The builder is gone, so no end will be reported for a command still running here.
+    state.blocks.pane_closed(id.as_str());
     state
         .pane_close(&id)
         .map_err(|e| CommandError::new("pty_close", e))
@@ -2271,7 +2349,11 @@ pub async fn git_unstage(state: State<'_, Arc<AppState>>, paths: Vec<String>) ->
     .await
 }
 
-/// Apply or revert selected hunks.
+/// Apply or revert selected hunks, each named by its [`git_service::Hunk::digest`].
+///
+/// The file's diff is read again and every digest must name a hunk of it, or nothing is
+/// applied and the answer is `diff_changed`: a digest binds the file's whole content on
+/// both sides, so this refuses any file that changed since Review drew it (#156).
 ///
 /// Reverting is a destructive edit to the working tree. It is gated by a confirmation in
 /// Review and by `confined_to_project`, and deliberately **not** by Tervin Rules: the
@@ -2284,7 +2366,7 @@ pub async fn git_apply_hunks(
     state: State<'_, Arc<AppState>>,
     path: String,
     mode: DiffMode,
-    hunks: Vec<usize>,
+    hunks: Vec<String>,
     reverse: bool,
     cached: bool,
     root: Option<String>,
@@ -2305,9 +2387,22 @@ pub async fn git_apply_hunks(
             .diff_file(&repo, mode, &path)
             .map_err(CommandError::from)?
             .ok_or_else(|| CommandError::new("no_diff", "That file has no diff any more."))?;
-        let patch = diff
-            .patch_for_hunks(&hunks)
-            .ok_or_else(|| CommandError::new("no_hunks", "No applicable hunks were selected."))?;
+        let selected = diff.select(&hunks).ok_or_else(|| {
+            CommandError::new(
+                "diff_changed",
+                "The file changed after Review read it, so nothing was applied.",
+            )
+        })?;
+        let patch = diff.patch_for_hunks(&selected, reverse).ok_or_else(|| {
+            if selected.is_empty() {
+                CommandError::new("no_hunks", "No applicable hunks were selected.")
+            } else {
+                CommandError::new(
+                    "whole_file",
+                    "This change also renames or copies the file, which one hunk cannot carry. Accept or reject the whole file.",
+                )
+            }
+        })?;
         git.apply_patch(&repo, &patch, reverse, cached)
             .map_err(CommandError::from)
     })
@@ -2990,10 +3085,11 @@ fn confirm_loosening(state: &AppState, what: &str) -> std::result::Result<(), Co
     ))
 }
 
-/// Refuses a change that loosens the rules from anywhere but the main window. What calls a
-/// command is a page Tervin ships, and the quick terminal's has no rules on it.
+/// Refuses a change that loosens the rules from anywhere but a workspace window. What calls
+/// a command is a page Tervin ships, and the quick terminal's has no rules on it. Every
+/// workspace window is the same page with the same Settings (#330).
 fn from_the_main_window(window: &tauri::Window) -> Result<()> {
-    if window.label() == crate::window::MAIN_WINDOW {
+    if crate::window::is_workspace(window.label()) {
         return Ok(());
     }
     Err(CommandError::new(
@@ -3495,11 +3591,35 @@ fn mark_observed(risk: &mut tervin_core::RiskAssessment) {
 #[tauri::command]
 pub async fn rules_resolve(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
     request_id: String,
     outcome: ApprovalOutcome,
 ) -> Result<serde_json::Value> {
-    let app = state.inner().clone();
-    blocking(move || Ok(resolve_request(&app, &request_id, outcome, "user"))).await
+    let shared = state.inner().clone();
+    let id = request_id.clone();
+    let answer = blocking(move || Ok(resolve_request(&shared, &id, outcome, "user"))).await?;
+    // Every other workspace window's sheet asked the same question, and a sequence held in
+    // one of them waits on this answer (#330). Told as a banner's answer is told, and only
+    // for a decision: the window that asked reads it from this return instead.
+    if matches!(
+        answer["result"].as_str(),
+        Some("approved" | "denied" | "re_evaluate")
+    ) {
+        let payload = serde_json::json!({
+            "requestId": request_id,
+            "result": answer["result"],
+            "command": answer["command"],
+            "notice": serde_json::Value::Null,
+            "via": serde_json::Value::Null,
+        });
+        for label in app.webview_windows().into_keys() {
+            if crate::window::is_workspace(&label) && label != window.label() {
+                let _ = app.emit_to(label, APPROVAL_RESOLVED_EVENT, &payload);
+            }
+        }
+    }
+    Ok(answer)
 }
 
 /// The body of [`rules_resolve`], reachable without a webview.
@@ -5600,6 +5720,9 @@ pub struct ThreadStartRequest {
     /// costs the guarantee, so it is asked for rather than inherited.
     #[serde(default)]
     pub share_worktree: bool,
+    /// The trigger match that asked for this Thread, as `trigger://fired` numbered it.
+    #[serde(default)]
+    pub trigger_match: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -5770,6 +5893,7 @@ pub async fn start_thread_agent(
     request: &mut ThreadStartRequest,
     prompt: Option<String>,
 ) -> Result<StartedThread> {
+    match_may(state, request.trigger_match, crate::state::MatchAct::StartThread)?;
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
@@ -5811,10 +5935,16 @@ pub async fn start_thread_agent(
         prompt,
         attachments,
     );
-    let launched = match match &request.resume_id {
-        Some(id) => runtime.resume(id, config).await,
-        None => runtime.launch(config).await,
-    } {
+    // Asked again, because cutting a worktree takes a while.
+    let launched = match match_may(state, request.trigger_match, crate::state::MatchAct::StartThread) {
+        Err(refused) => Err(refused),
+        Ok(()) => match &request.resume_id {
+            Some(id) => runtime.resume(id, config).await,
+            None => runtime.launch(config).await,
+        }
+        .map_err(|e| CommandError::new("launch", e)),
+    };
+    let launched = match launched {
         Ok(launched) => launched,
         Err(e) => {
             // A worktree for a Thread that never started is an empty checkout nobody
@@ -5825,7 +5955,7 @@ pub async fn start_thread_agent(
                 let worktree = worktree.clone();
                 let _ = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
             }
-            return Err(CommandError::new("launch", e));
+            return Err(e);
         }
     };
     Ok(StartedThread {
@@ -5988,8 +6118,9 @@ pub(crate) async fn register_launched_thread(
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
                 if update.started.is_some() || update.finished.is_some() {
                     let (store, app) = (store.clone(), app.clone());
+                    let watch = app_state.blocks.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        crate::agent_blocks::apply(&store, &app, update);
+                        crate::agent_blocks::apply(&store, &watch, &app, update);
                     })
                     .await;
                 }
@@ -6544,6 +6675,7 @@ where
                     task_title: None,
                     resume_id: None,
                     share_worktree,
+                    trigger_match: None,
                 }),
             )
         }
@@ -8813,7 +8945,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::mcp_server::SEEN_KEY, "tervin mcp"),
 ];
 
-/// The two prefixes every project's consent record is stored under.
+/// The prefixes a command of its own writes, each with that command.
 const OWNED_PREFIXES: &[(&str, &str)] = &[
     (
         crate::state::WORKSPACE_CONSENT_PREFIX,
@@ -8825,6 +8957,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
+    (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
 ];
 
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
@@ -8879,8 +9012,9 @@ pub async fn ctl_set(
         let deps = crate::ctl::CtlDeps::for_state(
             &state,
             crate::ctl::open_tab_emitter(app.clone()),
-            crate::ctl::approval_resolved_emitter(app),
-        );
+            crate::ctl::approval_resolved_emitter(app.clone()),
+        )
+        .telling(crate::ctl::requests_emitter(app, state.store.clone()));
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await
@@ -8984,12 +9118,21 @@ async fn set_chord(
 #[tauri::command]
 pub async fn scrollback_save(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     pane_key: String,
     pane_id: Option<String>,
     program: Option<String>,
     cwd: Option<String>,
     body: String,
 ) -> Result<()> {
+    // Kept from before the row exists (#330): another window's prune between this write and
+    // this window's next `scrollback_retain` would otherwise delete it.
+    state
+        .retained_scrollback
+        .lock()
+        .entry(window.label().to_string())
+        .or_default()
+        .push(pane_key.clone());
     let state = Arc::clone(&state);
     blocking(move || save_scrollback(&state, &pane_key, pane_id.as_deref(), program, cwd, &body))
         .await
@@ -9062,30 +9205,69 @@ pub async fn scrollback_load(
 ///
 /// Called after a session is saved, so closing a pane stops its output being kept. An
 /// empty list clears everything, which is what turning session restore off must do.
+///
+/// Per window (#330): what is kept is the union of every workspace window's last list, so
+/// one window's save does not delete the output another is about to restore.
 #[tauri::command]
 pub async fn scrollback_retain(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     pane_keys: Vec<String>,
 ) -> Result<usize> {
-    let store = state.store.clone();
+    let state = Arc::clone(&state);
+    let label = window.label().to_string();
     blocking(move || {
-        store
-            .retain_scrollback(&pane_keys)
+        // The delete runs under the lock, so an older union cannot land after a newer one.
+        let mut retained = state.retained_scrollback.lock();
+        retained.insert(label, pane_keys);
+        if !crate::window::restore_enabled(&state.store) {
+            retained.clear();
+        }
+        let keep = retained_union(&retained);
+        state
+            .store
+            .retain_scrollback(&keep)
             .map_err(CommandError::from)
     })
     .await
 }
 
+/// Every key any window asked to keep. Empty only when every window asked for none.
+pub(crate) fn retained_union(
+    retained: &std::collections::HashMap<String, Vec<String>>,
+) -> Vec<String> {
+    let mut keep: Vec<String> = retained.values().flatten().cloned().collect();
+    keep.sort();
+    keep.dedup();
+    keep
+}
+
 #[tauri::command]
 pub async fn workspace_save(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     id: String,
     name: String,
     json: String,
 ) -> Result<()> {
-    let store = state.store.clone();
+    // A window the person closed sends its session once more as it goes (`pagehide`), and
+    // writing it would bring the window back at the next launch (#330). Dropped, not
+    // refused: there is no one left to tell.
+    let state = Arc::clone(&state);
+    let label = window.label().to_string();
     blocking(move || {
-        store
+        // Checked and written under the lock `window::closed` deletes under, so a save that
+        // passed the check cannot land after the delete.
+        let closed = state.closed_windows.lock();
+        let session = id == crate::window::SESSION_ID || crate::window::saved_window(&id).is_some();
+        if (id == crate::window::session_id(&label) && closed.contains(&label))
+            // Switched off in another window, whose setting this page has not read (#330).
+            || (session && !json.is_empty() && !crate::window::restore_enabled(&state.store))
+        {
+            return Ok(());
+        }
+        state
+            .store
             .save_workspace(&id, &name, &json)
             .map_err(CommandError::from)
     })
@@ -9109,6 +9291,31 @@ pub async fn workspace_list(state: State<'_, Arc<AppState>>) -> Result<Vec<(Stri
     blocking(move || store.list_workspaces().map_err(CommandError::from)).await
 }
 
+/// Open another workspace window, with its own tabs and panes (#330).
+///
+/// Only a workspace window may ask: the quick terminal has no ⌘N. `async` because a window
+/// built from a synchronous command waits on the thread that has to build it.
+#[tauri::command]
+pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
+    if !crate::window::is_workspace(window.label()) {
+        return Err(CommandError::new(
+            "not_a_workspace_window",
+            "A new window is opened from a Tervin workspace window.",
+        ));
+    }
+    let open = app.webview_windows();
+    // A closed window's label is not reused in this run (#330): its close is still being
+    // carried out, and must not act on the window that took its name.
+    let closed = app.state::<Arc<AppState>>().closed_windows.lock().clone();
+    let label = crate::window::next_label(
+        open.keys()
+            .map(String::as_str)
+            .chain(closed.iter().map(String::as_str)),
+    );
+    crate::window::build_workspace(&app, &label)
+        .map_err(|e| CommandError::new("window_new", e.to_string()))
+}
+
 #[tauri::command]
 pub async fn workspace_delete(state: State<'_, Arc<AppState>>, id: String) -> Result<()> {
     let store = state.store.clone();
@@ -9116,7 +9323,12 @@ pub async fn workspace_delete(state: State<'_, Arc<AppState>>, id: String) -> Re
 }
 
 #[tauri::command]
-pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result<String> {
+pub fn set_project_root(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
+    path: String,
+) -> Result<String> {
     let path = PathBuf::from(shellexpand_tilde(&path));
     if !path.is_dir() {
         return Err(CommandError::new(
@@ -9124,7 +9336,28 @@ pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result
             "That path is not a directory.",
         ));
     }
-    Ok(open_project(&state, &path))
+    let before = state.project_root();
+    let opened = open_project(&state, &path);
+    root_moved(&app, &window, &before, &opened);
+    Ok(opened)
+}
+
+/// The project root is the process's, so a window that moved it tells the others, which
+/// adopt it as they adopt a `tervin://` project link (#330). Otherwise a window would act,
+/// in Review or the Board, on a root another window chose while showing its own.
+fn root_moved(app: &AppHandle, window: &tauri::Window, before: &Path, now: &str) {
+    if before == Path::new(now) {
+        return;
+    }
+    for label in app.webview_windows().into_keys() {
+        if crate::window::is_workspace(&label) && label != window.label() {
+            let _ = app.emit_to(
+                label,
+                LINK_OPENED_EVENT,
+                serde_json::json!({ "kind": "project", "path": now }),
+            );
+        }
+    }
 }
 
 /// Move the project root to the project enclosing a pane's working directory.
@@ -9144,8 +9377,18 @@ pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result
 /// inside the project that is already open. `Ok(Some(path))` is the root now in force,
 /// absolute, and the caller should show that rather than what it asked for.
 #[tauri::command]
-pub fn follow_project_root(state: State<'_, Arc<AppState>>, cwd: String) -> Result<Option<String>> {
-    Ok(follow_project(&state, &cwd))
+pub fn follow_project_root(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
+    cwd: String,
+) -> Result<Option<String>> {
+    let before = state.project_root();
+    let moved = follow_project(&state, &cwd);
+    if let Some(now) = &moved {
+        root_moved(&app, &window, &before, now);
+    }
+    Ok(moved)
 }
 
 /// The body of [`follow_project_root`], `pub` and reachable without a webview.
@@ -9233,6 +9476,7 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
 /// walk runs on a thread of its own and does not come through here — which is why
 /// `FileIndex::rebuild` carries a ticket as well.
 fn reindex_project(state: &Arc<AppState>, root: &Path) {
+    crate::knowledge::spawn_index(state);
     {
         let mut pending = state.index_pending.lock();
         let walking = pending.is_some();
@@ -10266,6 +10510,9 @@ pub struct WorkspaceDirectory {
     /// answer cannot land on bytes that arrived after it was read. See
     /// [`workspace_dir_consent`].
     pub digest: String,
+    /// Where the answer about this project is stored, handed back with an answer so it
+    /// is about this project and not the one open by the time it is pressed (#492).
+    pub consent_key: String,
 }
 
 /// Read `.tervin/` and pair it with the answer that stands for this project.
@@ -10279,8 +10526,13 @@ fn workspace_view(
     root: &Path,
     active: &crate::state::ActiveTriggers,
 ) -> WorkspaceDirectory {
+    // Resolved once, before anything is read, so the files listed, the answer shown and the
+    // key an answer is sent back to are one directory's.
+    let shown = root;
+    let root = &std::fs::canonicalize(shown).unwrap_or_else(|_| shown.to_path_buf());
+    let consent_key = crate::state::consent_key(root);
     let found = block_engine::workspace_dir::discover(root);
-    let consent = crate::state::read_consent(store, root, &found.digest);
+    let consent = crate::state::consent_at(store, &consent_key, &found.digest);
     let relative = |path: &Path| {
         path.strip_prefix(&found.root)
             .unwrap_or(path)
@@ -10289,7 +10541,8 @@ fn workspace_view(
     };
 
     WorkspaceDirectory {
-        project_root: tervin_core::paths::abbreviate(root),
+        consent_key,
+        project_root: tervin_core::paths::abbreviate(shown),
         present: found.present,
         command_count: found.command_count(),
         entries: found
@@ -10426,44 +10679,83 @@ pub async fn workspace_dir_consent(
     state: State<'_, Arc<AppState>>,
     granted: bool,
     digest: String,
+    project: String,
+) -> Result<WorkspaceDirectory> {
+    let state = Arc::clone(&state);
+    blocking(move || answer_workspace_dir(&state, granted, &digest, &project)).await
+}
+
+/// What [`workspace_dir_consent`] does, without a window.
+///
+/// `project` is [`WorkspaceDirectory::consent_key`] of the listing the answer was given
+/// under. A withdrawal goes to that project whichever is open, because taking an answer
+/// back is safe anywhere. A grant is refused unless that project is the open one, so it is
+/// never given to a project nobody listed (#492).
+pub fn answer_workspace_dir(
+    state: &AppState,
+    granted: bool,
+    digest: &str,
+    project: &str,
 ) -> Result<WorkspaceDirectory> {
     let root = state.project_root();
-    let store = state.store.clone();
-    let answered = Arc::clone(&state);
-    blocking(move || {
-        let mut overtaken = false;
-        if granted {
-            // Read before the files are, so a withdrawal made since is seen.
-            let earlier = crate::state::recorded_consent(&store, &root);
-            let found = block_engine::workspace_dir::discover(&root);
-            if found.digest != digest {
-                return Err(CommandError::new(
-                    "workspace_changed",
-                    ".tervin/ changed while you were reading it. Nothing was enabled; \
-                     the listing has been re-read so you can look at what is there now.",
-                ));
-            }
-            overtaken =
-                crate::state::renew_consent(&store, &root, &found.digest, earlier.as_deref())?
-                    .is_none();
-        } else {
-            crate::state::forget_consent(&store, &root)?;
-        }
-        // Whatever the answer was, the directory has just been read by somebody who was
-        // looking at it, so the triggers in force become the ones in the file they read.
-        // Withdrawing reloads for the same reason granting does: a listing is what the
-        // panel then shows, and it has to describe the set that is actually matching.
-        let active = answered.reload_project_triggers();
-        if overtaken {
+    let store = &state.store;
+    let mut overtaken = false;
+    // Whether this changes the answer: enabling what is already enabled for these files
+    // stops nothing that waits on it.
+    let mut changed = true;
+    if granted {
+        if crate::state::consent_key(&root) != project {
             return Err(CommandError::new(
-                "consent_withdrawn",
-                "The answer for .tervin/ was withdrawn in another window while you were \
-                 enabling it here. Nothing was enabled.",
+                "project_changed",
+                "Another project was opened after .tervin/ was listed. Nothing was enabled; \
+                 the listing has been re-read so you can look at what is open now.",
             ));
         }
-        Ok(workspace_view(&store, &root, &active))
-    })
-    .await
+        // Read before the files are, so a withdrawal made since is seen.
+        let earlier = crate::state::recorded_consent(store, &root);
+        let found = block_engine::workspace_dir::discover(&root);
+        if found.digest != digest {
+            return Err(CommandError::new(
+                "workspace_changed",
+                ".tervin/ changed while you were reading it. Nothing was enabled; \
+                 the listing has been re-read so you can look at what is there now.",
+            ));
+        }
+        changed = !matches!(
+            crate::state::consent_at(store, project, &found.digest),
+            crate::state::Consent::Given { .. }
+        );
+        overtaken = crate::state::renew_consent(store, &root, &found.digest, earlier.as_deref())?
+            .is_none();
+    } else {
+        // Only ever a key an answer is stored under: this is a delete, and the window
+        // names it.
+        if !crate::state::is_consent_key(project) {
+            return Err(CommandError::new(
+                "not_a_project",
+                "That is not where an answer about a .tervin/ is kept. Nothing was changed.",
+            ));
+        }
+        store.kv_delete(project)?;
+    }
+    // After the write: a match that read the answer before it is stopped by this. A grant
+    // got here only where `project` is the open one's.
+    if changed {
+        state.answered_about(project);
+    }
+    // Whatever the answer was, the directory has just been read by somebody who was
+    // looking at it, so the triggers in force become the ones in the file they read.
+    // Withdrawing reloads for the same reason granting does: a listing is what the
+    // panel then shows, and it has to describe the set that is actually matching.
+    let active = state.reload_project_triggers();
+    if overtaken {
+        return Err(CommandError::new(
+            "consent_withdrawn",
+            "The answer for .tervin/ was withdrawn in another window while you were \
+             enabling it here. Nothing was enabled.",
+        ));
+    }
+    Ok(workspace_view(store, &root, &active))
 }
 
 // ============================================================ workflows
@@ -11182,6 +11474,12 @@ pub(crate) const NOTEBOOK_SAVE: Saving = Saving {
 pub(crate) const SPEC_SAVE: Saving = Saving {
     code: "write_failed",
     what: "a Spec",
+};
+
+/// A project's notes file, or a skill made from a note, written by `crate::knowledge`.
+pub(crate) const KNOWLEDGE_SAVE: Saving = Saving {
+    code: "knowledge_not_written",
+    what: "a note",
 };
 
 /// Make the directory `target` goes in, under the project's `.tervin/`, refusing a link
@@ -14198,10 +14496,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 Some(&block),
-                &trigger.id,
-                &trigger.name,
+                &trigger,
+                None,
                 Some(12),
                 "error[E0308]: mismatched types",
+                || 7,
             );
 
             // Every key `api.TriggerFired` declares. A rename on this side compiles and
@@ -14231,10 +14530,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 None,
-                &trigger.id,
-                &trigger.name,
+                &trigger,
+                None,
                 None,
                 "error: quietly",
+                || 7,
             );
 
             assert_eq!(payload["notify"], false);
@@ -14267,10 +14567,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 Some(&block),
-                &trigger.id,
-                &trigger.name,
+                &trigger,
+                None,
                 Some(12),
                 "error[E0308]: mismatched types",
+                || 7,
             );
 
             // Both of them, in the order they were written: the one that did not ask is
@@ -14307,10 +14608,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 None,
-                &deleted.id,
-                &deleted.name,
+                &deleted,
+                None,
                 None,
                 "error: gone",
+                || 7,
             );
 
             assert_eq!(payload["run"], serde_json::json!([]));
@@ -14334,10 +14636,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 None,
-                &trigger.id,
-                &trigger.name,
+                &trigger,
+                None,
                 None,
                 "warning: unused",
+                || 7,
             );
             assert_eq!(payload["run"], serde_json::json!([]));
             // Null rather than absent, and null because nothing was held back: the
@@ -14360,10 +14663,11 @@ mod tests {
                     consent,
                     &PaneId::from_external("pane-1".to_string()),
                     Some(&BlockId::new()),
-                    &trigger.id,
-                    &trigger.name,
+                    trigger,
+                    None,
                     Some(3),
                     "error[E0308]: mismatched types",
+                    || 7,
                 )
             }
 
@@ -14473,6 +14777,57 @@ mod tests {
             }
 
             #[test]
+            fn a_match_runs_its_own_triggers_command_and_not_the_one_now_at_its_id() {
+                // #471: the set was reloaded for another project between the match and
+                // this, and that project's first trigger has the same id.
+                let matched =
+                    from_the_project("Build", "error", "run = \"cargo check\"\n");
+                let now = from_the_project("Build", "error", "run = \"rm -rf build\"\n");
+                assert_eq!(matched.id, now.id);
+                let payload = trigger_fired_payload(
+                    &compile(std::slice::from_ref(&now)),
+                    given(),
+                    &PaneId::from_external("pane-1".to_string()),
+                    None,
+                    &matched,
+                    None,
+                    None,
+                    "error: no",
+                    || 7,
+                );
+                assert_eq!(payload["run"], serde_json::json!(["cargo check"]));
+                assert_eq!(payload["match"], 7);
+            }
+
+            #[test]
+            fn a_trigger_from_settings_changed_since_the_match_asks_for_nothing() {
+                // #471, for the user's own: an edit between the match and this.
+                let matched =
+                    Trigger::new("Build", "^error").with_actions(vec![TriggerAction::Run {
+                        command: "cargo check".to_string(),
+                    }]);
+                let now = Trigger {
+                    actions: vec![TriggerAction::Run {
+                        command: "rm -rf build".to_string(),
+                    }],
+                    ..matched.clone()
+                };
+                let payload = trigger_fired_payload(
+                    &compile(std::slice::from_ref(&now)),
+                    Consent::Unasked,
+                    &PaneId::from_external("pane-1".to_string()),
+                    None,
+                    &matched,
+                    None,
+                    None,
+                    "error: no",
+                    || 7,
+                );
+                assert_eq!(payload["run"], serde_json::json!([]));
+                assert!(payload["match"].is_null());
+            }
+
+            #[test]
             fn the_users_own_trigger_is_not_gated_on_any_projects_directory() {
                 // The answer is about a repository, and a trigger typed into Settings is
                 // not from one. Gating it would make opening an unanswered project turn
@@ -14486,10 +14841,11 @@ mod tests {
                     Consent::Unasked,
                     &PaneId::from_external("pane-1".to_string()),
                     None,
-                    &mine.id,
-                    &mine.name,
+                    &mine,
+                    None,
                     None,
                     "error: no",
+                    || 7,
                 );
                 assert_eq!(payload["run"], serde_json::json!(["cargo check"]));
                 assert!(payload["withheld"].is_null());

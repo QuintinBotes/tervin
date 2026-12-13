@@ -215,6 +215,7 @@ fn parse_hunk_header(line: &str) -> Option<Hunk> {
         },
         lines: Vec::new(),
         raw: Vec::new(),
+        digest: String::new(),
     })
 }
 
@@ -395,7 +396,7 @@ Binary files a/logo.png and b/logo.png differ
         assert!(files[0].binary);
         assert!(files[0].hunks.is_empty());
         // A binary file has no patch to reconstruct.
-        assert!(files[0].patch_for_hunks(&[0]).is_none());
+        assert!(files[0].patch_for_hunks(&[0], false).is_none());
     }
 
     #[test]
@@ -455,7 +456,7 @@ index 1111111..2222222 100644
  eleven
 ";
         let files = parse_unified_diff(input.as_bytes()).unwrap();
-        let patch = String::from_utf8(files[0].patch_for_hunks(&[1]).unwrap()).unwrap();
+        let patch = String::from_utf8(files[0].patch_for_hunks(&[1], false).unwrap()).unwrap();
 
         assert!(patch.starts_with("diff --git a/a.txt b/a.txt\n"));
         assert!(patch.contains("--- a/a.txt"));
@@ -466,7 +467,47 @@ index 1111111..2222222 100644
         assert!(!patch.contains("+ONE"));
         // Selecting nothing yields no patch, rather than an empty one that would
         // "succeed" while doing nothing.
-        assert!(files[0].patch_for_hunks(&[]).is_none());
+        assert!(files[0].patch_for_hunks(&[], false).is_none());
+    }
+
+    #[test]
+    fn a_renamed_files_hunks_go_only_together() {
+        // A hunk carries its file's header, and `rename from` in it moves the whole file.
+        let input = "\
+diff --git a/old.txt b/new.txt
+similarity index 90%
+rename from old.txt
+rename to new.txt
+--- a/old.txt
++++ b/new.txt
+@@ -1,2 +1,2 @@
+-one
++ONE
+ two
+@@ -10,2 +10,2 @@
+-ten
++TEN
+ eleven
+";
+        let files = parse_unified_diff(input.as_bytes()).unwrap();
+        assert!(files[0].patch_for_hunks(&[1], true).is_none());
+        assert!(files[0].patch_for_hunks(&[0, 1], true).is_some());
+    }
+
+    #[test]
+    fn a_hunk_without_its_raw_bytes_builds_no_patch() {
+        // `raw` is not serialised, so a `FileDiff` read back from JSON has none.
+        let input = "\
+diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1 @@
+-a
++b
+";
+        let mut files = parse_unified_diff(input.as_bytes()).unwrap();
+        files[0].hunks[0].raw.clear();
+        assert!(files[0].patch_for_hunks(&[0], false).is_none());
     }
 
     #[test]
@@ -484,7 +525,7 @@ diff --git a/a.txt b/a.txt
         let kinds: Vec<_> = files[0].hunks[0].lines.iter().map(|l| l.kind).collect();
         assert!(kinds.contains(&DiffLineKind::NoNewline));
         // The marker must survive into a reconstructed patch or `git apply` fails.
-        let patch = String::from_utf8(files[0].patch_for_hunks(&[0]).unwrap()).unwrap();
+        let patch = String::from_utf8(files[0].patch_for_hunks(&[0], false).unwrap()).unwrap();
         assert!(patch.contains("\\ No newline at end of file"));
     }
 

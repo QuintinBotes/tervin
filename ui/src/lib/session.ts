@@ -41,6 +41,20 @@ export const SESSION_VERSION = 1;
 export const SESSION_ID = "last-session";
 
 /**
+ * The workspace id one window's snapshot is stored under (#330): `main` keeps
+ * {@link SESSION_ID}, so a session saved before there were windows is still restored, and
+ * each later window has its own. `window::session_id` in the host spells the same rule.
+ */
+export function sessionIdFor(label: string): string {
+  return label === "main" ? SESSION_ID : `${SESSION_ID}@${label}`;
+}
+
+/** Whether a workspace row is a later window's saved session. */
+export function isWindowSessionId(id: string): boolean {
+  return id.startsWith(`${SESSION_ID}@`);
+}
+
+/**
  * Who owns the pseudo-terminals behind this window's panes, as far as this copy cares.
  *
  * `null` is "nobody has said yet" — the environment is fetched after the first paint —
@@ -276,6 +290,7 @@ export interface SnapshotSource {
       backendId?: string;
       threadId: string | null;
       heldCommand?: HeldCommand;
+      launchCwd?: string;
       /** Present on a tmux control-mode pane, which a snapshot never keeps. */
       tmuxCc?: { connectionId: string };
     }
@@ -346,7 +361,8 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       // Only ids that came from `kept` reach here, so this cannot be missing — but the
       // index signature says it can, and asserting would be a lie rather than a check.
       if (!pane) return [];
-      const saved: SavedPane = { id, title: pane.title, cwd: pane.cwd };
+      // Where an `ssh` was started rather than where its far side last said it was (#531).
+      const saved: SavedPane = { id, title: pane.title, cwd: pane.launchCwd ?? pane.cwd };
       // Written only when set, so a snapshot of plain shells stays small and readable.
       if (pane.name) saved.name = pane.name;
       // A session never records the program of a pane an agent was seen in (T040, IPC round 3

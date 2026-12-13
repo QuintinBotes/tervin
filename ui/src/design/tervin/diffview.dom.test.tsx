@@ -25,6 +25,7 @@ const line = (kind: DiffLine["kind"], content: string, old: number | null, now: 
 
 const HUNK: Hunk = {
   old_start: 14,
+  digest: "d26",
   old_lines: 7,
   new_start: 14,
   new_lines: 7,

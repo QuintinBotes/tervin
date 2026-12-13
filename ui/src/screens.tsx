@@ -251,6 +251,7 @@ const SESSION_DIFF: api.FileDiff = {
   hunks: [
     {
       old_start: 14,
+      digest: "d252",
       old_lines: 7,
       new_start: 14,
       new_lines: 7,
@@ -283,6 +284,7 @@ function stub(path: string, added: number, removed: number): api.FileDiff {
     hunks: [
       {
         old_start: 1,
+        digest: "d284",
         old_lines: 1,
         new_start: 1,
         new_lines: 1,

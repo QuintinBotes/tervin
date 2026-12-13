@@ -89,9 +89,8 @@ const ports = (): TriggerRunPorts => ({
       // `writeToPane` in the product, which is this call with the pane's session id
       // looked up in a mounted terminal's registry. The boundary is the same one, which
       // is what makes "nothing was written" assertable here.
-      submit: (_paneId, text, origin) => {
-        void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin);
-      },
+      submit: (_paneId, text, origin, match) =>
+        api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin, match),
       backendId: () => BACKEND_PANE,
     }),
   say: (text) => useWorkspace.getState().pushNotice(text),
@@ -192,6 +191,8 @@ function fired(over: Partial<api.TriggerFired> = {}): api.TriggerFired {
     // Nothing withheld: the trigger is the user's own. What a project trigger's
     // held-back match produces is asserted where the gate is.
     withheld: null,
+    match: null,
+    project: null,
     ...over,
   };
 }
@@ -618,6 +619,53 @@ describe("a trigger firing on what its own command printed", () => {
     finishBlock(MATCHED_COMMAND, { id: "block_2" });
     await settle();
     expect(writes).toEqual(["cargo check\r", "cargo check\r"]);
+  });
+
+  it("another_projects_trigger_at_the_same_place_is_not_held_back_by_this_one", async () => {
+    // #491.
+    const here = { run: ["cargo check"], triggerId: "project:triggers.toml#0", project: "a" };
+    const run = await dispatch(here);
+    await settle();
+    finishBlock("cargo check");
+    await run.outcome;
+    await settle();
+
+    expect(runTriggerCommands(fired(here), ports())).toMatchObject({ reason: "cooling" });
+    expect(runTriggerCommands(fired({ ...here, project: "b" }), ports()).kind).toBe("waiting");
+  });
+
+  it("a_match_the_host_will_not_run_any_more_says_so_and_ends", async () => {
+    // #470, #471: what the match asked for was taken back while it waited.
+    vi.mocked(api.ptyWrite).mockRejectedValueOnce({
+      code: "trigger_withheld",
+      message: "The trigger was changed, switched off or removed after it matched.",
+    });
+
+    const run = await dispatch({ run: ["cargo check"], match: 3 });
+    expect(await run.outcome).toMatchObject({ kind: "not_decided", at: 0 });
+    await settle();
+
+    expect(vi.mocked(api.ptyWrite).mock.calls.map((call) => call[3])).toEqual([3]);
+    expect(notices().join("\n")).toContain(
+      "`cargo check`: The trigger was changed, switched off or removed after it matched. " +
+        "Nothing was submitted for it.",
+    );
+  });
+
+  it("a_block_that_arrives_before_the_refusal_does_not_hide_it", async () => {
+    // The person ran the same line while the host was still answering.
+    let refuse!: (reason: unknown) => void;
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    const run = await dispatch({ run: ["cargo check"], match: 3 });
+    finishBlock("cargo check");
+    await settle();
+    refuse({ code: "trigger_withheld", message: "It was switched off." });
+
+    expect(await run.outcome).toMatchObject({ kind: "not_decided", at: 0 });
   });
 
   it("lets_go_of_the_guard_when_the_run_fails_in_a_way_nothing_planned_for", async () => {

@@ -168,7 +168,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 
 Deliberately incomplete, and tracked rather than hidden:
 
-- **Attaching to one pane from two windows.** The supervisor takes more than one client; Tervin builds a single window.
+- **Moving a pane or a tab to another window.** ⌘N opens another window with its own tabs and panes; a running pane stays in the window that opened it.
 - **A Thread does not survive the window.** Only the pseudo-terminals move into the daemon.
 - **Flag completions for a command your shell does not know.** ⌘E asks your shell; there is no curated corpus.
 - **An SSH latency number.** SSH exposes none, so Tervin shows none.

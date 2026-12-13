@@ -56,7 +56,7 @@ pub use nested::{NestedEnvironment, NestedKind};
 // Only the document itself: `Cell`, `Segment` and `RunRef` are words with other meanings
 // in a terminal, and `notebook::Cell` at a call site says which one is meant.
 pub use notebook::Notebook;
-pub use query::{BlockFilter, BlockSummary, SortOrder};
+pub use query::{BlockFact, BlockFilter, BlockSummary, SortOrder};
 pub use run::{verify, Actor, Gate, Outcome, Run, SealedRun, Verification, GENESIS};
 pub use saved::{Parameter, SavedCommand};
 pub use spec_file::{Criterion, Frontmatter, ParsedSpec, Question};
@@ -65,8 +65,8 @@ pub use store::{
     UnclassifiedRuntime,
 };
 pub use trigger::{
-    CompiledTriggers, Fired, Trigger, TriggerAction, TriggerHit, TriggerProblem, TriggerScanner,
-    TriggerSource, TriggerTrouble,
+    CompiledTriggers, Fired, ProjectRead, Trigger, TriggerAction, TriggerHit, TriggerProblem,
+    TriggerScanner, TriggerSource, TriggerTrouble,
 };
 pub use workflow::{Step, Workflow, WorkflowError, WorkflowParameter};
 pub use workspace_dir::{

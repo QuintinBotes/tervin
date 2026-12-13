@@ -182,6 +182,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
   { id: "tab.new", label: "New tab", keys: "mod+t", when: "global" },
+  // ⌘N, as Terminal.app, iTerm2 and Ghostty spell a new window (#330).
+  { id: "window.new", label: "New window", keys: "mod+n", when: "global" },
   // ⇧⌘W rather than ⌘W, which is Close pane above. ⌘W already ends a single-pane tab
   // by way of removing its only pane, so a second global ⌘W would be a conflict rather
   // than a fallback — and the thing that had no chord at all is the tab holding several
@@ -512,6 +514,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
   "tab.new": { where: "window" },
+  "window.new": { where: "window" },
   "tab.close": { where: "window" },
   "tab.next": { where: "window" },
   "tab.prev": { where: "window" },

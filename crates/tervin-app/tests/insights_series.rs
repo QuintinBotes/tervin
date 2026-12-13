@@ -329,7 +329,12 @@ fn the_mcp_server_offers_no_such_tool() {
     );
 
     let store = block_engine::Store::open_in_memory().expect("a ledger");
-    let answer = tervin_app::mcp_server::call_tool(&store, "insights_series", &json!({}));
+    let answer = tervin_app::mcp_server::call_tool(
+        &store,
+        &tervin_app::mcp_server::Caller::new("".into(), "".into()),
+        "insights_series",
+        &json!({}),
+    );
     assert_eq!(answer.result["isError"], json!(true));
     assert!(answer.recorded.is_none());
 }

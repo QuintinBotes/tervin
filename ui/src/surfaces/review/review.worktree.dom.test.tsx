@@ -57,6 +57,7 @@ function fileDiff(path: string): api.FileDiff {
     hunks: [
       {
         old_start: 1,
+        digest: "d58",
         old_lines: 1,
         new_start: 1,
         new_lines: 1,
@@ -139,7 +140,7 @@ describe("choosing which tree Review is showing", () => {
     // The last argument is the whole claim. Without it this stages the project
     // directory's copy of `src/lib.rs`, a file the agent never touched, and git
     // accepts it.
-    expect(apply).toHaveBeenCalledWith("src/lib.rs", "unstaged", [0], false, true, WORKTREE);
+    expect(apply).toHaveBeenCalledWith("src/lib.rs", "unstaged", ["d58"], false, true, WORKTREE);
   });
 
   it("steps back to the project directory when the agent it was showing ends", async () => {

@@ -23,6 +23,7 @@
 )]
 
 pub mod agent_blocks;
+pub mod block_watch;
 pub mod cli;
 pub mod code_map;
 pub mod commands;
@@ -35,6 +36,7 @@ pub mod gates;
 pub mod handoff_snapshots;
 pub mod hotkey;
 pub mod isolation_defaults;
+pub mod knowledge;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
@@ -115,6 +117,17 @@ pub fn reload_aliases() -> ShellAliases {
 /// of the prompt, and worse than that: LocalAuthentication needs the main run loop to
 /// present the prompt at all, so the wait would be for something that could never arrive.
 /// Same split, and the same reason, as [`refresh_menu_bar`] and [`open_link`].
+/// Bring forward the window that holds `pane_id` and put the keyboard in that pane (#330).
+fn focus_pane(app: &tauri::AppHandle, state: &state::AppState, pane_id: &str) {
+    let owner = window::owner_of(state, &tervin_core::PaneId::from_external(pane_id));
+    hotkey::summon_window(app, &owner);
+    let _ = app.emit_to(
+        owner,
+        commands::PANE_FOCUS_REQUEST_EVENT,
+        serde_json::json!({ "paneId": pane_id }),
+    );
+}
+
 fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
     let state = Arc::clone(state);
     let app = app.clone();
@@ -149,11 +162,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                     // workspace that it does not already know.
                     commands::BannerAnswer::Foreground => hotkey::summon(&app),
                     commands::BannerAnswer::FocusPane(pane_id) => {
-                        hotkey::summon(&app);
-                        let _ = app.emit(
-                            commands::PANE_FOCUS_REQUEST_EVENT,
-                            serde_json::json!({ "paneId": pane_id }),
-                        );
+                        focus_pane(&app, &state, pane_id.as_str());
                     }
                     commands::BannerAnswer::Ignored(why) => {
                         let _ = app.emit(
@@ -390,19 +399,16 @@ fn handle_menu_bar_item(
             }
             // Spec 050. Where the window has work to do, it is told through an event it
             // already listens for, or one with a single listener in `App.tsx`.
-            MenuAnswer::FocusPane(pane_id) => {
-                hotkey::summon(&app);
-                let _ = app.emit(
-                    commands::PANE_FOCUS_REQUEST_EVENT,
-                    serde_json::json!({ "paneId": pane_id }),
-                );
-            }
+            MenuAnswer::FocusPane(pane_id) => focus_pane(&app, &state, pane_id.as_str()),
             MenuAnswer::MarkedRead => {
                 let _ = app.emit(macos::menu_bar::ATTENTION_CLEARED_EVENT, ());
             }
             MenuAnswer::Window(action) => {
-                hotkey::summon(&app);
-                let _ = app.emit(
+                // One window acts, or a New Tab would open one in each (#330).
+                let front = window::front_workspace(&app);
+                hotkey::summon_window(&app, &front);
+                let _ = app.emit_to(
+                    front,
                     macos::menu_bar::MENU_ACTION_EVENT,
                     serde_json::json!({ "action": action }),
                 );
@@ -592,7 +598,9 @@ fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) 
         let state = Arc::clone(state);
         let last = Arc::clone(&last);
         let listening = app.clone();
-        app.listen(signal, move |_| {
+        // `listen_any`: `pane://notification` is sent to one window since #330, and an
+        // app-target listener does not hear an event sent to a window.
+        app.listen_any(signal, move |_| {
             refresh_menu_bar(&listening, &tray, &state, &last);
         });
     }
@@ -721,9 +729,16 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
 
         // Dropped rather than logged when there is no window: the only failure an emit
         // has is that there is nothing left to tell.
-        let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
+        // A Thread opens in one window (#330), the one brought forward; a project is the
+        // process's root, so every window adopts it.
+        let front = window::front_workspace(&app);
+        if payload["kind"] == "project" {
+            let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
+        } else {
+            let _ = app.emit_to(front.as_str(), commands::LINK_OPENED_EVENT, payload);
+        }
         // Last, so the window comes forward to a workspace that has already been told.
-        hotkey::summon(&app);
+        hotkey::summon_window(&app, &front);
     });
 }
 
@@ -822,7 +837,8 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
             scripting_run_workflow(&workflow_deps, name, &|found| {
                 // Dropped rather than logged when the window is gone: the only
                 // failure an emit has is that there is nothing left to tell.
-                let _ = workflow_app.emit(
+                let _ = workflow_app.emit_to(
+                    window::front_workspace(&workflow_app),
                     scripting::RUN_WORKFLOW_EVENT,
                     serde_json::json!({ "name": found.name, "path": found.path }),
                 );
@@ -1043,6 +1059,10 @@ pub fn run() -> anyhow::Result<()> {
                 window::CloseIntent::LetItClose if window.label() == window::MAIN_WINDOW => {
                     window.app_handle().exit(0);
                 }
+                // A later workspace window the person closed: only its own panes end (#330).
+                window::CloseIntent::LetItClose if window::is_workspace(window.label()) => {
+                    window::closed(window.app_handle(), window.label());
+                }
                 window::CloseIntent::LetItClose => {}
             }
         })
@@ -1059,6 +1079,7 @@ pub fn run() -> anyhow::Result<()> {
                 tracing::error!("could not create the workspace window: {e}");
                 return Err(e.into());
             }
+            window::restore_others(app);
 
             // Then, and before the rest: a chord the user set is expected to work from
             // the moment Tervin is up rather than from the first paint of the webview.
@@ -1126,7 +1147,11 @@ pub fn run() -> anyhow::Result<()> {
                 &ctl_state,
                 ctl::open_tab_emitter(handle.clone()),
                 ctl::approval_resolved_emitter(handle.clone()),
-            );
+            )
+            .telling(ctl::requests_emitter(
+                handle.clone(),
+                ctl_state.store.clone(),
+            ));
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
                     "external control socket serving on {}",
@@ -1182,6 +1207,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
+            commands::window_new,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
@@ -1322,6 +1348,14 @@ pub fn run() -> anyhow::Result<()> {
             work::gate_answer,
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
+            knowledge::memory_list,
+            knowledge::memory_append,
+            knowledge::memory_decide,
+            knowledge::memory_promote,
+            knowledge::knowledge_status,
+            knowledge::knowledge_reindex,
+            knowledge::knowledge_search,
+            knowledge::knowledge_settings_save,
             work::role_save,
             work::board_rule_list,
             work::board_rule_save,
@@ -1447,6 +1481,9 @@ pub fn run() -> anyhow::Result<()> {
             // left to that.
             sleepy_mode::shutdown();
             drop(link_state.keep_awake.lock().take());
+            // Withdraws the commands from outside still waiting on the person, while the
+            // recorder below can still take the rows that say so (#555).
+            drop(link_state.ctl.lock().take());
             // A denial reaches its agent before it is recorded, so a quit can arrive in
             // between. SQLite's own busy timeout: long enough for a row already waiting
             // on another process to be taken or refused.

@@ -339,6 +339,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             {(preview.isolation === "worktree" || preview.mounts.length === 0) && <>
               <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
             </>}
+            {preview.writes.length > 0 && <><dt>Writes in the worktree</dt><dd>{preview.writes.join("\n")}</dd></>}
             {preview.isolation_detail && detailRows(preview.isolation_detail).map(([term, said]) => (
               <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
             ))}

@@ -279,3 +279,33 @@ describe("what the design does not draw", () => {
     await waitFor(() => expect(view.getByTestId("code-offer")).toBeTruthy());
   });
 });
+
+describe("the project's text in the palette (spec 014)", () => {
+  it("a_knowledge_result_names_its_path_and_lines_and_choosing_it_opens_the_file_and_runs_nothing", async () => {
+    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue([
+      { path: "docs/fox.md", start_line: 3, end_line: 9, text: "\nThe quick brown fox.\n" },
+    ]);
+    const written = vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
+    const view = await mountApp();
+    act(() => useWorkspace.setState((st) => ({
+      environment: { aliases: [], ...st.environment, project_root: "/proj" } as unknown as typeof st.environment,
+    })));
+    const dialog = open(view, "brown fox");
+    await waitFor(() => expect(labels(dialog)).toContain("docs/fox.md:3–9"));
+    expect(search).toHaveBeenCalledWith("brown fox");
+
+    const row = within(dialog).getAllByTestId("palette-result").find((each) => label(each) === "docs/fox.md:3–9")!;
+    expect(row.textContent).toContain("The quick brown fox.");
+    act(() => { fireEvent.click(row); });
+    expect(useWorkspace.getState().markdownFile).toBe("/proj/docs/fox.md");
+    expect(written).not.toHaveBeenCalled();
+  });
+
+  it("a_short_query_asks_the_index_nothing", async () => {
+    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue([]);
+    const view = await mountApp();
+    open(view, "fo");
+    await new Promise((done) => setTimeout(done, 200));
+    expect(search).not.toHaveBeenCalled();
+  });
+});

@@ -49,6 +49,7 @@
 use crate::parse::AnsiStrip;
 use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How many enabled triggers may be compiled into one set.
@@ -368,10 +369,24 @@ pub struct CompiledTriggers {
     /// but not where, so the span comes from running that one pattern alone — paid
     /// only by the triggers that actually matched.
     entries: Vec<Compiled>,
+    /// The read of the project its own triggers in here came from, if any did.
+    pub project: Option<ProjectRead>,
+}
+
+/// One reading of a project's `.tervin/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRead {
+    /// Where the answer about this project is stored, worked out as it was read: a path
+    /// resolved again later can lead to another project (#491).
+    pub key: String,
+    /// [`Workspace::digest`](crate::Workspace::digest) of what was read, which is what
+    /// consent is given to.
+    pub digest: String,
 }
 
 struct Compiled {
-    trigger: Trigger,
+    /// Shared with every match's event, which a prompt is too long to be copied into.
+    trigger: Arc<Trigger>,
     regex: Regex,
 }
 
@@ -424,7 +439,7 @@ impl CompiledTriggers {
             }
             match build_one(&trigger.pattern) {
                 Ok(regex) => accepted.push(Compiled {
-                    trigger: trigger.clone(),
+                    trigger: Arc::new(trigger.clone()),
                     regex,
                 }),
                 // An invalid pattern matches nothing rather than everything, the same
@@ -450,6 +465,7 @@ impl CompiledTriggers {
                 Self {
                     set,
                     entries: accepted,
+                    project: None,
                 },
                 problems,
             ),
@@ -479,6 +495,7 @@ impl CompiledTriggers {
         Self {
             set: RegexSet::empty(),
             entries: Vec::new(),
+            project: None,
         }
     }
 
@@ -492,7 +509,7 @@ impl CompiledTriggers {
 
     /// The trigger behind [`TriggerHit::trigger_index`], for a caller that wants its
     /// actions. `actions` is deliberately not copied onto every hit.
-    pub fn trigger(&self, index: usize) -> Option<&Trigger> {
+    pub fn trigger(&self, index: usize) -> Option<&Arc<Trigger>> {
         self.entries.get(index).map(|c| &c.trigger)
     }
 
@@ -508,7 +525,10 @@ impl CompiledTriggers {
     /// Linear over at most [`MAX_TRIGGERS`] entries, which is cheaper than the map that
     /// would have to be kept in step with them, and is paid only by a match.
     pub fn trigger_by_id(&self, id: &str) -> Option<&Trigger> {
-        self.entries.iter().map(|c| &c.trigger).find(|t| t.id == id)
+        self.entries
+            .iter()
+            .map(|c| &*c.trigger)
+            .find(|t| t.id == id)
     }
 }
 

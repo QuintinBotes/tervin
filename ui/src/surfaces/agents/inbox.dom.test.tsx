@@ -240,6 +240,31 @@ describe("The queue of decisions waiting on you", () => {
     expect(approve?.textContent).toBe("Acknowledge");
   });
 
+  it("a_command_from_outside_is_granted_only_on_the_sheet_and_its_line_is_written_out", () => {
+    // #555: the line runs exactly as shown, so the row writes out its invisible characters
+    // and leaves the grant to the sheet; refusing it here stays one press.
+    const container = show([
+      request({
+        thread_id: null,
+        actor: "external tool \u201cagent-x\u201d",
+        action: "rm -rf ./build\u200B",
+        once_only: true,
+      }),
+    ]);
+    const approve = container.querySelector(
+      '[data-testid="approval-inbox-approve"]',
+    ) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(container.textContent).toContain("allowed only on the approval sheet");
+    expect(
+      (container.querySelector('[data-testid="approval-inbox-deny"]') as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(
+      container.querySelector('[data-testid="approval-inbox-action"]')?.textContent,
+    ).toBe("rm -rf ./buildU+200B");
+  });
+
   it("an_action_tervin_can_stop_offers_an_approval_rather_than_an_acknowledgement", () => {
     const container = show([request({ interceptable: true })]);
     expect(container.querySelector('[data-testid="approval-inbox-observed"]')).toBeNull();

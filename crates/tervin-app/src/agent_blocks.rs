@@ -284,13 +284,21 @@ fn finish(
 }
 
 /// Persist and announce Block activity from an agent.
-pub fn apply(store: &Store, app: &tauri::AppHandle, update: BlockUpdate) {
+pub fn apply(
+    store: &Store,
+    watch: &crate::block_watch::BlockWatch,
+    app: &tauri::AppHandle,
+    update: BlockUpdate,
+) {
     use tauri::Emitter as _;
 
+    // Told to the watch as a pane's Blocks are, so `ctl` can follow an agent's command too.
     if let Some(block) = update.started {
+        watch.started(&block);
         let _ = app.emit("block://started", &block);
     }
     if let Some(block) = update.finished {
+        watch.finished(&block);
         if let Err(e) = store.upsert_block(&block) {
             tracing::warn!("could not persist an agent Block: {e}");
         }
