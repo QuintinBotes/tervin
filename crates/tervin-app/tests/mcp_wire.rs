@@ -24,7 +24,7 @@ use agent_runtime::{ProtocolFamily, ProtocolSeen};
 use block_engine::Store;
 use serde_json::{json, Value};
 use tervin_app::mcp_server::{
-    ENABLED_KEY, LEGACY_PROTOCOL_VERSION, MAX_LINE_BYTES, PROTOCOL_VERSION, SEEN_KEY,
+    ENABLED_KEY, LEGACY_PROTOCOL_VERSION, MAX_LINE_BYTES, PROTOCOL_VERSION, SEEN_KEY, SERVE_KEY,
     SWITCHED_OFF_CODE, TOOLS_TTL_MS,
 };
 
@@ -57,8 +57,13 @@ fn store(home: &Path) -> Store {
 
 /// One `tervin mcp` process: every request in, stdin closed, every reply out.
 fn converse(home: &Path, requests: &[Value]) -> Vec<Value> {
+    converse_in(home, Path::new("."), requests)
+}
+
+fn converse_in(home: &Path, cwd: &Path, requests: &[Value]) -> Vec<Value> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_tervin"))
         .arg("mcp")
+        .current_dir(cwd)
         .env("HOME", home)
         .env_remove("XDG_DATA_HOME")
         .stdin(Stdio::piped())
@@ -411,4 +416,106 @@ fn a_running_tervin_mcp_stops_reading_a_line_that_never_ends_at_its_bound() {
         "the session ended as if nothing were wrong"
     );
     drop(wrote.join().unwrap());
+}
+
+#[test]
+fn a_proposal_over_real_stdio_is_not_in_the_notes_file_until_approved() {
+    let home = home();
+    store(home.path()).kv_set(SERVE_KEY, "on").unwrap();
+    let project = home.path().canonicalize().unwrap().join("proj");
+    std::fs::create_dir(&project).unwrap();
+    let call = |tool: &str, arguments: Value| {
+        let replies = converse_in(
+            home.path(),
+            &project,
+            &[json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":tool,"arguments":arguments}})],
+        );
+        reply(&replies, 1)["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+
+    let said = call("tervin_memory_append", json!({"text": "One worker."}));
+    assert!(said.starts_with("Proposed. A person decides"), "{said}");
+    let listed = call("tervin_memory_list", json!({}));
+    assert!(listed.contains("\"proposed\""), "{listed}");
+    assert!(!listed.contains("One worker."), "{listed}");
+    let file = project.join(".tervin/memory/proj.md");
+    assert!(!file.exists());
+
+    let board = tervin_work::Store::open(&data_dir(home.path()).join("board.sqlite3")).unwrap();
+    let id = board.notes(&project.display().to_string()).unwrap()[0]
+        .id
+        .clone();
+    tervin_app::knowledge::decide_note(
+        &board,
+        &store(home.path()),
+        &project,
+        &id,
+        &tervin_work::NoteDecision::Approve,
+    )
+    .unwrap();
+    assert!(std::fs::read_to_string(file)
+        .unwrap()
+        .contains("```text\nOne worker.\n```"));
+    assert!(call("tervin_memory_list", json!({})).contains("One worker."));
+}
+
+#[test]
+fn a_knowledge_search_over_real_stdio_with_passages_off_returns_no_text() {
+    let home = home();
+    let workspace = store(home.path());
+    workspace.kv_set(SERVE_KEY, "on").unwrap();
+    let project = home.path().canonicalize().unwrap().join("proj");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("a.md"), "SECRET walrus\n").unwrap();
+    let db = data_dir(home.path()).join("knowledge.sqlite3");
+    let indexing = tervin_app::knowledge::Indexing::default();
+    tervin_app::knowledge::save_switch(
+        &workspace,
+        &indexing,
+        &db,
+        &project.display().to_string(),
+        true,
+    )
+    .unwrap();
+    tervin_app::knowledge::index_text(
+        &workspace,
+        &tervin_app::tasks::Tasks::new(),
+        &indexing,
+        &db,
+        &project,
+    )
+    .unwrap();
+    let search = || {
+        let replies = converse_in(
+            home.path(),
+            &project,
+            &[json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"tervin_knowledge_search","arguments":{"query":"walrus"}}})],
+        );
+        reply(&replies, 1)["result"].clone()
+    };
+
+    let off = search();
+    assert_eq!(off["isError"], json!(true));
+    assert_eq!(
+        off["content"][0]["text"],
+        json!(tervin_app::mcp_server::NO_PASSAGES)
+    );
+    assert!(!off.to_string().contains("SECRET"), "{off}");
+
+    workspace
+        .kv_set(tervin_app::mcp_server::PASSAGES_KEY, "on")
+        .unwrap();
+    let on = search();
+    assert!(
+        on["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("SECRET walrus"),
+        "{on}"
+    );
 }

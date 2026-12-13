@@ -936,7 +936,7 @@ configuration.
 ### `tervin mcp`, the other direction
 
 An agent that has `tervin mcp` configured as an MCP server can read what has run on this
-machine and check that the Ledger's seals still agree. It is off until you switch it on in
+machine, what each agent Thread was last doing, and check that the Ledger's seals still agree. The server is off until you switch it on in
 Settings › Bridge, by its own switch and not external control's.
 
 The switch is read for every request, not once when the client starts the process, and a
@@ -949,6 +949,22 @@ tool, and none is recorded: no Ledger row, and not the client's version. A clien
 a tool list it already holds, because nothing in Tervin can erase another program's copy,
 but every call it makes with that list is refused. A call already admitted when you switch
 off is not cancelled.
+
+**Project notes.** A second switch on the same page, *Project knowledge over MCP*, lets that agent
+propose a note about the project it runs in (`tervin_memory_append`) and list the notes about it
+(`tervin_memory_list`). A proposal waits in Diagnostics, under **Project notes**, with the name the
+agent gave for itself, until you approve or refuse it; at most twenty wait at a time, and an agent
+has no way to approve one. Approved notes are written to `.tervin/memory/<project>.md`, ignored by
+git, and a Task you launch finds that file in its worktree. You can add a note yourself there, or
+take an approved one back.
+
+**Project files.** A third switch, *Project files over MCP*, off by default and read only while
+the two above are on, lets that agent search a project's text (`tervin_knowledge_search`) and be
+handed the lines it finds: up to twenty passages of at most forty lines each, as the files were
+when last indexed. It answers only for a project you switched **Project search** on for in
+Diagnostics, and it is the one route by which file contents leave through `tervin mcp` (the
+owner's decision of 2026-12-10). Off, the search answers with one sentence and no text. Each
+search is a Ledger row with its first 120 bytes and how many passages went, and never a passage.
 
 A request line longer than 1 MiB is answered once, as an invalid request, and ends the
 session, because the rest of that line was never read. A line that is not UTF-8 is answered

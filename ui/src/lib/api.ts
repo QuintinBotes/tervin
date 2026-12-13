@@ -4973,7 +4973,7 @@ export const searchAll = (query: string, limit = 20, filters: SearchFilters = {}
  * name means the host is newer than the interface rather than that a task was
  * mis-typed.
  */
-export type TaskKind = "project_index" | "history_retention";
+export type TaskKind = "project_index" | "history_retention" | "knowledge_index";
 
 export type TaskState = "running" | "succeeded" | "failed" | "cancelled";
 
@@ -5758,6 +5758,86 @@ export const roleList = () => invoke<RoleView[]>("role_list");
  */
 export const roleSave = (draft: RoleDraft) => invoke<RoleView>("role_save", { draft });
 
+/** Mirrors `tervin_work::NoteState`. Only an approved note is ever rendered for an agent. */
+export type NoteState = "proposed" | "approved" | "refused";
+
+/** Mirrors `tervin_work::MemoryNote` (spec 014): a note about a project, for its agents. */
+export interface MemoryNote {
+  id: string;
+  project_root: string;
+  state: NoteState;
+  author_kind: "human" | "external";
+  /** What an external author called itself. A claim, never an identity. */
+  author_name: string;
+  text: string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  reason: string | null;
+}
+
+/** Mirrors `tervin_app::knowledge::Notes`, newest first. */
+export interface ProjectNotes {
+  project: string;
+  path: string;
+  notes: MemoryNote[];
+  /** Folders under `.tervin/skills/` holding a `SKILL.md`, by name. */
+  skills: string[];
+}
+
+/** Mirrors `tervin_app::knowledge::NoteChange`: the row is kept when the file is not written. */
+export interface NoteChange {
+  note: MemoryNote;
+  written: string | null;
+  problem: string | null;
+}
+
+export const memoryList = () => invoke<ProjectNotes>("memory_list");
+/** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
+export const memoryAppend = (project: string, text: string) =>
+  invoke<NoteChange>("memory_append", { project, text });
+/** `reason` is read only when the note is refused. */
+export const memoryDecide = (id: string, approve: boolean, reason: string) =>
+  invoke<NoteChange>("memory_decide", { id, approve, reason });
+/** An approved note as `.tervin/skills/<name>/SKILL.md`; answers the path written. */
+export const memoryPromote = (id: string, name: string) => invoke<string>("memory_promote", { id, name });
+
+/** Mirrors `file_index::store::Indexed`: what one project's last run read. */
+export interface KnowledgeIndexed {
+  files: number;
+  chunks: number;
+  /** Files found and not read: binary, or too large. */
+  skipped: number;
+  /** The walk stopped at a limit, so part of the project is not in the index. */
+  truncated: boolean;
+  at: string;
+}
+
+/** Mirrors `tervin_app::knowledge::KnowledgeStatus` (spec 014): the open project's text search. */
+export interface KnowledgeStatus {
+  project: string;
+  on: boolean;
+  indexed: KnowledgeIndexed | null;
+  problem: string | null;
+}
+
+/** Mirrors `file_index::store::Passage`: whole lines of one file, as last read. */
+export interface KnowledgePassage {
+  path: string;
+  start_line: number;
+  end_line: number;
+  text: string;
+}
+
+export const knowledgeStatus = () => invoke<KnowledgeStatus>("knowledge_status");
+/** Starts a run as a `knowledge_index` task; refused for a project not switched on. */
+export const knowledgeReindex = () => invoke<void>("knowledge_reindex");
+/** Reads the index only; refused for a project not switched on. */
+export const knowledgeSearch = (query: string) => invoke<KnowledgePassage[]>("knowledge_search", { query });
+/** Off forgets what was read. Refused if `project` is no longer the open one. */
+export const knowledgeSettingsSave = (project: string, on: boolean) =>
+  invoke<void>("knowledge_settings_save", { project, on });
+
 /** Mirrors `tervin_work::BoardRule` (spec 012, US6): when a Task moves into one status, move it to another. */
 export interface BoardRule {
   id: string;
@@ -6341,6 +6421,8 @@ export interface LaunchPreview {
   fetch_note: string;
   worktree: string;
   mounts: string[];
+  /** Files the launch writes into the worktree before the agent starts. */
+  writes: string[];
   /** `null` for the worktree tier; derived from the retained Plan, as the argv is. */
   isolation_detail: IsolationDetail | null;
   /** What set the tier when anything but the Task did, said in the host's words. */

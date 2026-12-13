@@ -7,10 +7,9 @@
 //! catches.
 //!
 //! What is **not** here is as deliberate as what is. The `notifications`,
-//! `knowledge_chunks`, `knowledge_vectors`, `memory_notes`, `identity` and
-//! `integrations` tables of section 8.3 belong to phase 8 and are not modelled in this
-//! commit: a table with no reader is a claim about a feature that does not exist, and
-//! the honesty rule does not stop at the interface.
+//! `knowledge_chunks`, `knowledge_vectors`, `identity` and `integrations` tables of
+//! section 8.3 are not modelled in this crate: a table with no reader is a claim about a
+//! feature that does not exist, and the honesty rule does not stop at the interface.
 
 use crate::status::TaskStatus;
 use serde::{Deserialize, Serialize};
@@ -35,6 +34,102 @@ pub use tervin_core::RoleGlyph;
 /// database row says what kind of thing it names without a lookup.
 pub fn mint_id(prefix: &str) -> String {
     format!("{prefix}_{}", uuid::Uuid::new_v4().simple())
+}
+
+/// Most bytes one note may hold.
+///
+/// A note reaches every agent launched on the project, and a person reads the whole of it
+/// before that. Two thousand bytes is a long paragraph, which is the most anybody reads
+/// with care in a list of twenty.
+pub const MAX_NOTE_BYTES: usize = 2_000;
+
+/// Most proposals one project holds undecided.
+///
+/// The writer is an agent, which costs nothing to run in a loop, and the reader is a
+/// person. Twenty is one sitting; past it a list stops being read and starts being
+/// approved.
+pub const MOST_PROPOSED: usize = 20;
+
+/// Where a note stands. Only an approved one is ever rendered for an agent to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteState {
+    Proposed,
+    Approved,
+    Refused,
+}
+
+/// Who wrote a note: a person in the window, or a program over `tervin mcp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteAuthor {
+    Human,
+    External,
+}
+
+/// What a person answers about a note. Nothing but the window says either.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoteDecision {
+    Approve,
+    /// Also how an approved note is taken back.
+    Refuse {
+        reason: String,
+    },
+}
+
+/// A note about a project, for the agents launched on it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryNote {
+    pub id: String,
+    pub project_root: String,
+    pub state: NoteState,
+    pub author_kind: NoteAuthor,
+    /// What an external author called itself. A claim, never an identity.
+    pub author_name: String,
+    pub text: String,
+    pub created_at: Timestamp,
+    pub decided_at: Option<Timestamp>,
+    pub decided_by: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// A note's text as it is stored, or the sentence refusing it.
+///
+/// A person approves what the window draws and an agent reads what the file holds, so a
+/// character that makes those two differ is refused rather than cleaned: one that draws
+/// as nothing, reorders what is drawn around it, or ends a line only some readers see.
+pub fn note_text(raw: &str) -> Result<String, String> {
+    let text = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("A note needs some text.".into());
+    }
+    if text.len() > MAX_NOTE_BYTES {
+        return Err(format!(
+            "A note holds at most {MAX_NOTE_BYTES} bytes and this one is {}.",
+            text.len()
+        ));
+    }
+    if let Some(hidden) = text.chars().find(|c| is_hidden(*c)) {
+        return Err(format!(
+            "A note may not hold U+{:04X}, a character that cannot be seen.",
+            u32::from(hidden)
+        ));
+    }
+    Ok(text.to_string())
+}
+
+/// Unicode's default-ignorable and bidirectional characters, and every control but a tab
+/// and a newline. U+FE0F and U+200D are kept: ordinary emoji are spelled with them.
+fn is_hidden(c: char) -> bool {
+    if c.is_control() {
+        return !matches!(c, '\n' | '\t');
+    }
+    matches!(u32::from(c),
+        0xAD | 0x34F | 0x61C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F
+        | 0x200B | 0x200C | 0x200E | 0x200F | 0x2028..=0x202E | 0x2060..=0x206F
+        | 0x3164 | 0xFE00..=0xFE0E | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB
+        | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
 }
 
 /// A Spec: the review state SQLite holds for `.tervin/specs/<slug>.md`.

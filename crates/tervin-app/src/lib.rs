@@ -35,6 +35,7 @@ pub mod gates;
 pub mod handoff_snapshots;
 pub mod hotkey;
 pub mod isolation_defaults;
+pub mod knowledge;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
@@ -1322,6 +1323,14 @@ pub fn run() -> anyhow::Result<()> {
             work::gate_answer,
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
+            knowledge::memory_list,
+            knowledge::memory_append,
+            knowledge::memory_decide,
+            knowledge::memory_promote,
+            knowledge::knowledge_status,
+            knowledge::knowledge_reindex,
+            knowledge::knowledge_search,
+            knowledge::knowledge_settings_save,
             work::role_save,
             work::board_rule_list,
             work::board_rule_save,

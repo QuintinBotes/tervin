@@ -44,6 +44,14 @@ pub fn board_db() -> PathBuf {
     data_dir().join("board.sqlite3")
 }
 
+/// The text of the projects a person switched search on for.
+///
+/// A third file for the second one's reason: it is `file-index`'s to migrate. It is also
+/// the only one of the three that can be deleted and lose nothing.
+pub fn knowledge_db() -> PathBuf {
+    data_dir().join("knowledge.sqlite3")
+}
+
 /// Generated shell-integration scripts.
 pub fn shell_dir() -> PathBuf {
     config_dir().join("shell")
@@ -698,6 +706,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tervin-paths-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("could not create a scratch directory");
         dir
+    }
+
+    #[test]
+    fn the_knowledge_database_is_a_third_file_beside_the_other_two() {
+        let files = [workspace_db(), board_db(), knowledge_db()];
+        for (at, file) in files.iter().enumerate() {
+            assert_eq!(file.parent(), Some(data_dir().as_path()));
+            assert!(!files[..at].contains(file));
+        }
     }
 
     fn mode_of(path: &Path) -> u32 {

@@ -1004,6 +1004,8 @@ pub struct AppState {
     /// nothing cancelling the last; with a slot, N hops cost at most two walks and the
     /// second is the project the window ended up in.
     pub(crate) index_pending: Mutex<Option<PathBuf>>,
+    /// Which run of the project's text search should finish (spec 014).
+    pub(crate) indexing_text: crate::knowledge::Indexing,
     pub rules: Arc<RulesEngine>,
     pub agents: RwLock<RuntimeRegistry>,
     /// The discovery the window last asked for, which Model providers draws its endpoints
@@ -1372,6 +1374,7 @@ impl AppState {
             git: GitService::new(),
             files: FileIndex::new(),
             index_pending: Mutex::new(None),
+            indexing_text: Default::default(),
             rules: rules.clone(),
             // Populated below, once the arbiter can reference the finished state.
             agents: RwLock::new(RuntimeRegistry::new(None)),
@@ -1427,6 +1430,7 @@ impl AppState {
             std::thread::spawn(move || {
                 let snapshot =
                     crate::tasks::index_project_with(&indexing.tasks, &files, &root, ticket);
+                crate::knowledge::spawn_index(&indexing);
                 tracing::info!(
                     "indexed {} files and {} directories in {}ms{}",
                     snapshot.file_count(),
@@ -2702,7 +2706,10 @@ pub fn project_consent(store: &Store, project_root: &Path) -> Consent {
 /// wanted the whole repo and silently got one crate has no way to even notice.
 ///
 /// Never above the home directory. Rooting at `~` means indexing the account.
-fn enclosing_project(start: &std::path::Path, home: Option<&std::path::Path>) -> Option<PathBuf> {
+pub(crate) fn enclosing_project(
+    start: &std::path::Path,
+    home: Option<&std::path::Path>,
+) -> Option<PathBuf> {
     // Markers that mean "a repository starts here", as opposed to the many that
     // only mean "a package lives here" and appear at every level of a workspace.
     const VCS: [&str; 3] = [".git", ".hg", ".jj"];
