@@ -2158,8 +2158,16 @@ fn short_path(path: impl AsRef<str>, cwd: &str) -> String {
     if !cwd.is_empty() {
         let base = cwd.trim_end_matches('/');
         if let Some(rest) = path.strip_prefix(base).and_then(|r| r.strip_prefix('/')) {
-            if !rest.is_empty() {
+            // The file it names, as the single-slash spelling of it reads: `/work//report.txt`
+            // is `report.txt`, and kept as `/report.txt` it was a rule's `Read /report.txt`
+            // (#504). Not past a `..`, which a link can take anywhere, so a path holding one
+            // reads as it always did.
+            let parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty()).collect();
+            if parts.contains(&"..") {
                 return rest.to_string();
+            }
+            if !parts.is_empty() {
+                return parts.join("/");
             }
         }
     }
@@ -3118,6 +3126,28 @@ mod tests {
             "a/b/c/deep.rs",
             "depth is not truncated: a relative path is already short, and cutting \
              it loses the part that identifies the file"
+        );
+    }
+
+    #[test]
+    fn a_path_with_two_slashes_after_the_project_reads_as_the_file_it_names() {
+        // #504: never as a path from the root.
+        assert_eq!(short_path("/work//report.txt", "/work"), "report.txt");
+        assert_eq!(short_path("/work///a//b", "/work/"), "a/b");
+        assert_eq!(short_path("/work//", "/work"), "/work//");
+        // Past a `..` as it always read, so a rule for `Write /` still sees it leave.
+        assert_eq!(
+            short_path("/work//../archive/report.txt", "/work"),
+            "/../archive/report.txt"
+        );
+        assert_eq!(short_path("/work/a/../b", "/work"), "a/../b");
+        assert_eq!(
+            summarise_tool_input(
+                "Read",
+                &serde_json::json!({"file_path": "/work//report.txt"}),
+                "/work"
+            ),
+            "report.txt"
         );
     }
 

@@ -10,9 +10,9 @@
  * fixture, so everything from the reader to the contrast report runs on a file somebody
  * publishes.
  *
- * What this cannot show: `read_theme_file` in `commands.rs` refuses a Ghostty file today,
- * so through the real dialog this import still fails until that gate is widened and
- * reviewed.
+ * The host's half, that `read_theme_file` lets both fixtures through and nothing shaped
+ * like them, is `a_ghostty_theme_and_an_itermcolors_scheme_come_through_and_nothing_else_like_them`
+ * in `commands.rs`.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +29,12 @@ import { contrastRatio } from "../../design/contrast";
 /** The fixture `theme-file.ghostty.test.ts` reads, unedited. */
 const DRACULA = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "..", "..", "design", "ghostty-dracula.fixture.txt"),
+  "utf8",
+);
+
+/** The same scheme as iTerm2 writes it (#574). */
+const ITERM_DRACULA = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), "..", "..", "design", "iterm-dracula.fixture.itermcolors"),
   "utf8",
 );
 
@@ -92,5 +98,19 @@ describe("importing a Ghostty theme into the palette editor", () => {
       expect(view.getByTestId("theme-message").textContent).toContain("font-size"),
     );
     expect(input("theme-name").value).toBe(before);
+  });
+
+  it("reads_an_itermcolors_file_named_by_its_file_without_the_extension", async () => {
+    // #574: the second common format, told apart from the others by opening with XML.
+    chooseFile.mockResolvedValue("/Users/dev/Downloads/Dracula.itermcolors");
+    vi.spyOn(api, "themeImport").mockResolvedValue(ITERM_DRACULA);
+
+    const { view, input } = openEditor();
+    fireEvent.click(view.getByTestId("theme-import"));
+
+    await waitFor(() => expect(input("theme-name").value).toBe("Dracula"));
+    expect(input("theme-colour-blue").value).toBe("#bd93f9");
+    expect(input("theme-note").value).toContain("iTerm2 colour scheme drawn for #282a36");
+    expect(useWorkspace.getState().customPalettes).toEqual([]);
   });
 });
