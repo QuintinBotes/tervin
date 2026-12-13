@@ -1165,8 +1165,20 @@ impl AgentSession for ClaudeSession {
                 feature: format!("permission mode `{mode}`"),
             });
         }
-        self.control_request("set_permission_mode", json!({ "mode": mode }))
+        let answer = self
+            .control_request("set_permission_mode", json!({ "mode": mode }))
             .await?;
+        // A refusal is an answer too, and Tervin records an accepted mode as the one a resume
+        // starts the session in: counting it as accepted would resume in a mode Claude refused.
+        if answer.get("subtype").and_then(Value::as_str) == Some("error") {
+            return Err(RuntimeError::Protocol(format!(
+                "Claude Code refused permission mode `{mode}`: {}",
+                answer
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("it gave no reason")
+            )));
+        }
         *self.shared.permission_mode.lock() = mode.to_string();
         Ok(())
     }
@@ -1733,6 +1745,38 @@ cat > /dev/null
         let rt = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Yes));
         assert!(rt.executable.is_some());
         rt
+    }
+
+    #[tokio::test]
+    async fn a_permission_mode_claude_refuses_is_not_taken_as_set() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (mut config, _log) = wrapped_launch(dir.path(), false);
+        // The handshake succeeds, and the mode change that follows is refused.
+        let program = dir.path().join("refuses");
+        std::fs::write(
+            &program,
+            r#"#!/bin/sh
+case "$*" in *--version*) echo '2.1.318 (Claude Code)'; exit 0 ;; esac
+for subtype in success error; do
+  read line
+  id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
+  printf '{"type":"control_response","response":{"subtype":"%s","request_id":"%s","error":"not now"}}\n' "$subtype" "$id"
+done
+cat > /dev/null
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        config.binary = Some(program.to_string_lossy().into_owned());
+        let launched = gating_runtime().launch(config).await.unwrap();
+        let refused = launched.session.set_permission_mode("acceptEdits").await;
+        assert!(refused.is_err(), "a refused mode was reported as set");
+        assert_ne!(
+            launched.session.session_metadata().permission_mode.as_deref(),
+            Some("acceptEdits")
+        );
+        let _ = launched.session.shutdown().await;
     }
 
     #[tokio::test]
