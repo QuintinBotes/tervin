@@ -29,6 +29,7 @@ import { leavesTheWorktree, type ApprovalRequest } from "@/lib/api";
 import { answerStillReaches, approvalsForThread, useWorkspace } from "@/lib/store";
 import { t } from "@/lib/strings";
 import { NOT_CONFIRMED, reachSentence } from "@/components/ApprovalSheet";
+import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
 
 /** The minute clock the wait is read from: a wait in minutes has nothing to say per second. */
 const MINUTE_MS = 60_000;
@@ -157,6 +158,8 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
               {notConfirmed}
             </p>
           )}
+
+          <RaiseTokenLimit request={request} />
 
           <div className="flex flex-wrap items-center gap-2">
             <Button

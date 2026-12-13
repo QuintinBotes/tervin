@@ -82,7 +82,7 @@
 //! what each sends and what it refuses.
 //!
 //! *The other `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
-//! [`task_list`], [`task_create`], [`task_update`] and [`task_move`],
+//! [`task_list`], [`task_create`], [`task_update`], [`task_token_limit`] and [`task_move`],
 //! [`task_delete`], [`task_criteria_set`] and [`plan_gate_approve`] are reads and writes
 //! over the board's database and nothing else, which is why they are one line here rather
 //! than eight. What bounds them instead is the project scope below: the id they take
@@ -311,7 +311,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
-use tervin_core::{ThreadId, Timestamp, ToolKind, Verdict};
+use tervin_core::{PermissionLevel, ThreadId, Timestamp, ToolKind, Verdict};
 use tervin_work::{
     Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
     MoveActor, NewCard, ProjectGate, PullRequestState, Role, RoleGlyph, RoleId, Spec, SpecId,
@@ -596,6 +596,8 @@ pub struct TaskCard {
     pub task: Task,
     /// Every criterion, in the order they were written.
     pub criteria: Vec<Criterion>,
+    /// Its token limit and what its agents have reported using.
+    pub tokens: tervin_work::TokenUse,
     /// What it waits on, as a sentence, where it was imported from a `tasks.md` whose
     /// earlier Tasks are not done. A launch of it is refused with the same sentence.
     pub waits_on: Option<String>,
@@ -791,6 +793,9 @@ pub struct RoleDraft {
     /// than as a payload that did not parse. Stored and shown, and not enforced: the check
     /// that would hold them was deferred (spec 012, plan.md D17).
     pub tools: Vec<String>,
+    /// How much stricter than the rules this Role's Threads are held. Required, so a caller
+    /// that forgot it is refused rather than loosening the Role.
+    pub permission: PermissionLevel,
 }
 
 /// One Task a plan proposed.
@@ -1521,6 +1526,25 @@ pub async fn task_update(
     let project = project_key(&state.project_root());
     let id = TaskId::from_external(task_id);
     blocking(move || update_task(&board, &project, &id, &patch)).await
+}
+
+/// Set a Task's token limit, or take it off with no number (#111).
+///
+/// Every request the old limit held is decided again, so a raise lets its agent go on.
+#[tauri::command]
+pub async fn task_token_limit(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    limit: Option<u64>,
+) -> Result<TaskCard> {
+    let id = TaskId::from_external(task_id);
+    let app = state.inner().clone();
+    let card = blocking(move || set_token_limit(&app, &id, limit)).await?;
+    // The agents just woken ask the rules again at once, and the window reads what is waiting
+    // when this returns.
+    // shortcut: a moment, not a signal; wait on the decisions themselves if one is ever missed.
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    Ok(card)
 }
 
 /// Move a card, or refuse the move.
@@ -3692,6 +3716,10 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
     let criteria = board
         .criteria(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let tokens = board
+        .token_use(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .unwrap_or_default();
     let waits_on = board
         .waits_on(&task.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
@@ -3704,6 +3732,7 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
         criteria,
         waits_on,
         gates,
+        tokens,
     })
 }
 
@@ -3926,6 +3955,32 @@ pub fn update_task(
         )
         .map_err(|e| CommandError::new("board_unwritable", e))?;
     card(board, edited)
+}
+
+/// Set a card's token limit, and put what its old one held to the rules again.
+pub fn set_token_limit(state: &AppState, id: &TaskId, limit: Option<u64>) -> Result<TaskCard> {
+    if limit == Some(0) {
+        return Err(CommandError::new(
+            "token_limit",
+            "A token limit is a number above zero. Leave it empty to take the limit off.",
+        ));
+    }
+    // A request waiting in this window is answered whichever project is open, so its Task's
+    // limit can be raised from there too.
+    let waiting = state.rules.pending_requests().iter().any(|request| {
+        request
+            .limit
+            .as_ref()
+            .is_some_and(|l| l.task_id == id.as_str())
+    });
+    let task = match state.work.task(id) {
+        Ok(Some(task)) if waiting => task,
+        _ => task_row(&state.work, &project_key(&state.project_root()), id)?,
+    };
+    state
+        .set_token_limit(id, limit)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    card(&state.work, task)
 }
 
 /// Move a card, or refuse the move.
@@ -4297,6 +4352,7 @@ pub fn save_role(
         handoff_rules: draft.handoff_rules.clone(),
         subagent_policy: draft.subagent_policy.clone(),
         tools,
+        permission: draft.permission,
         created_at: existing.as_ref().map_or(now, |role| role.created_at),
         updated_at: now,
     };
@@ -4878,6 +4934,7 @@ pub struct LaunchRole {
     /// `None` for a Role written before glyphs were kept: the picker draws its name alone.
     pub glyph: Option<RoleGlyph>,
     pub default_mode: ExecutionMode,
+    pub permission: PermissionLevel,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct IsolationOption {
@@ -5013,6 +5070,12 @@ pub struct LaunchPreview {
     pub isolation_options: Vec<IsolationOption>,
     pub prompt: String,
     pub launch_unmet: Option<String>,
+    /// What the Role's permission level does not cover on this runtime, in the adapter's own
+    /// words. `None` where the Role is held as the rules say, or the level covers everything.
+    pub permission_note: Option<String>,
+    /// How far the Task's token limit holds this launch, where it has one and it is not all
+    /// of it.
+    pub limit_note: Option<String>,
     pub approval_note: String,
     /// The pattern this launch runs under, as the coordinator reads the launched Role's
     /// rules (spec 012, IPC B2). A sentence to draw; nothing is chosen from it.
@@ -5319,6 +5382,7 @@ pub fn preview_launch(
             colour: role.colour,
             glyph: role.glyph,
             default_mode: role.default_mode,
+            permission: role.permission,
         })
         .collect();
     let thread_id = ThreadId::new();
@@ -5341,6 +5405,26 @@ pub fn preview_launch(
             board.plan_gate_open(&s.id, &task.id)?
         }
         _ => false,
+    };
+    let strict = launched.is_some_and(|role| role.permission != PermissionLevel::AsRules);
+    let permission_note = options
+        .get(&profile.runtime_id)
+        .filter(|_| strict)
+        .and_then(|o| o.permission_level.note().map(str::to_string));
+    let ungated_claude =
+        isolation != Isolation::Worktree && profile.runtime_id == agent_runtime::claude::RUNTIME_ID;
+    let limited = board
+        .token_use(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .is_some_and(|tokens| tokens.limit.is_some());
+    let limit_note = match options.get(&profile.runtime_id) {
+        // Refused below, which says why.
+        Some(_) if limited && ungated_claude => None,
+        Some(o) if limited => o
+            .token_limit
+            .note()
+            .map(|note| format!("This Task has a token limit. {note}")),
+        _ => None,
     };
     let mut unmet = None;
     if task.archived_at.is_some() {
@@ -5366,6 +5450,18 @@ pub fn preview_launch(
         .and_then(|plan| container_env_refusal(&profile).or_else(|| plan.as_ref().err().cloned()))
     {
         unmet = Some(why);
+    } else if strict && ungated_claude {
+        unmet = Some(
+            "This Role asks or only plans, and Tervin has no gate on Claude Code inside a \
+             container to hold it there. Launch it in a worktree, or choose another Role."
+                .into(),
+        );
+    } else if limited && ungated_claude {
+        unmet = Some(
+            "This Task has a token limit, and Tervin has no gate on Claude Code inside a \
+             container to hold it there. Launch it in a worktree, or take the limit off."
+                .into(),
+        );
     } else if !options.contains_key(&profile.runtime_id) {
         unmet = Some(
             "This profile has no structured adapter. Run it in a managed pane instead.".into(),
@@ -5494,7 +5590,7 @@ pub fn preview_launch(
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
         pattern,
-        prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
+        prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
@@ -5630,6 +5726,21 @@ pub fn attempt_launch<T>(
                 prepared.base_ref
             ),
         ));
+    }
+    // A Role tightened since the preview holds its next Thread, which is this one.
+    if let Some(shown) = &prepared.role {
+        let stored = board
+            .role(&shown.project_root, &shown.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        if stored.is_some_and(|stored| stored.permission > shown.permission) {
+            return Err(CommandError::new(
+                "stale_preview",
+                format!(
+                    "The Role {} is stricter than this preview showed. Preview again.",
+                    shown.name
+                ),
+            ));
+        }
     }
     let now = chrono::Utc::now();
     // One nested value beside `mounts`, the same the preview carried, and no key at all
@@ -5806,6 +5917,15 @@ pub fn attempt_launch<T>(
         config.model = view.model.clone();
         config.effort = view.effort.clone();
         config.permission_mode = prepared.profile.permission_mode.clone();
+        config.permission_level = prepared
+            .role
+            .as_ref()
+            .map(|role| role.permission)
+            .unwrap_or_default();
+        config.token_limited = board
+            .token_use(&prepared.task.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .is_some_and(|tokens| tokens.limit.is_some());
         config.env = prepared.env.clone();
         config.binary = view
             .profiles
@@ -5899,6 +6019,7 @@ pub fn attempt_launch<T>(
                 name: role.name.clone(),
                 glyph: role.glyph,
                 colour: role.colour.clone(),
+                permission: role.permission,
             });
             Ok(LaunchAttempt {task, role, worktree, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
         }
@@ -6032,6 +6153,35 @@ pub struct IsolationStatus {
     pub observed: Vec<agent_runtime::isolation::Observation>,
     pub defaults: crate::isolation_defaults::Saved,
     pub unconfirmed: Vec<UnconfirmedContainer>,
+    /// `.tervin/Dockerfile` as it was read for this answer, or `None` when there is none.
+    pub dockerfile: Option<DockerfileShown>,
+}
+
+/// What Settings shows of `.tervin/Dockerfile`, for a person deciding whether to consent to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum DockerfileShown {
+    /// The text and its digest are one read, so consent to the digest is consent to the text.
+    Read {
+        text: String,
+        digest: String,
+    },
+    Unusable {
+        reason: String,
+    },
+}
+
+/// Read `.tervin/Dockerfile` at `root` for Settings. Builds nothing and records nothing.
+pub fn dockerfile_shown(root: &Path) -> Option<DockerfileShown> {
+    Some(match block_engine::workspace_dir::dockerfile(root)? {
+        Ok(file) => DockerfileShown::Read {
+            text: file.text,
+            digest: file.digest,
+        },
+        Err(problem) => DockerfileShown::Unusable {
+            reason: problem.sentence(),
+        },
+    })
 }
 
 /// What `probe` answered for `action`, and the observations a check made. `probe` is
@@ -6141,6 +6291,7 @@ pub async fn isolation_probe(
                 .into_iter()
                 .map(|(record, said)| UnconfirmedContainer { record, said })
                 .collect(),
+            dockerfile: dockerfile_shown(&root),
         })
     })
     .await
@@ -6303,6 +6454,7 @@ pub async fn task_launch(
     let thread_id = prepared.thread_id.clone();
     let title = prepared.task.title.clone();
     let handed = thread_id.clone();
+    let task_id = prepared.task.id.clone();
     let attempt = blocking(move || {
         attempt_launch(
             &host.work,
@@ -6312,6 +6464,9 @@ pub async fn task_launch(
             &current,
             &docker,
             |config| {
+                // Before the agent exists, so there is no action it can ask about unheld.
+                host.hold_to(&config.thread_id, config.permission_level, task_id.clone())
+                    .map_err(|e| CommandError::new("board_unreadable", e))?;
                 bridge
                     .block_on(runtime.launch(config))
                     .map_err(launch_error)
@@ -6661,9 +6816,9 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            40,
+            41,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             two spec-kit commands, the three check commands, the seven board Task \
+             two spec-kit commands, the three check commands, the eight board Task \
              commands, the plan gate, two launch commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, three Run read \
              commands, insights_series, pr_compose and four pull request commands"

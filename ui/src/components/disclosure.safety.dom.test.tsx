@@ -109,6 +109,11 @@ const CONFIRMATIONS: Confirmation[] = [
     asks: "the same permission request, in the pane whose Thread asked",
   },
   {
+    file: "design/tervin/TokenLimit.tsx",
+    scopes: null,
+    asks: "whether an agent at its Task's token limit goes on or stops (#111)",
+  },
+  {
     file: "components/ContextInspector.tsx",
     scopes: null,
     asks: "the same permission request, from the inspector",

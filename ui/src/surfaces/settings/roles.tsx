@@ -10,9 +10,8 @@
  * ## What this section is careful about
  *
  * **The tile and the accent are two different facts**, which is why there are two controls
- * and not one. The tile is one of the design's five shapes, drawn as an icon and a word;
- * the accent is the user's and is drawn as a swatch beside the
- * name. A Role saved before Tervin recorded a shape has no tile at all, and that is drawn
+ * and not one. The tile is one of the design's five shapes and the accent is the Role's one
+ * colour, which the tile is drawn in. A Role saved before Tervin recorded a shape has no tile at all, and that is drawn
  * as an absence rather than as `Custom`: `Custom` is the shape somebody picked when none of
  * the other four fitted, and using it for "we could not say" is the one thing the five may
  * not be used for.
@@ -40,6 +39,7 @@
 import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError } from "../../lib/store";
+import { levelWord } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
 import { CircleAlert } from "lucide-react";
 import { Empty } from "@/design/tervin/Empty";
@@ -47,6 +47,7 @@ import { RoleTile } from "@/design/tervin/roles";
 import { ChoiceRow, Group, NAME_COLUMN, SettingsButton, SwitchRow, TextField } from "./controls";
 import {
   EMPTY_ROLE_FORM,
+  ROLE_LEVELS,
   ROLE_READ_HELD,
   ROLE_SUBAGENT_NOTE,
   ROLE_TOOL_KINDS,
@@ -88,10 +89,10 @@ const MODES: { id: api.ExecutionMode; label: string }[] = [
 ];
 
 /** The shape and its word, so a Role's kind is never a glyph alone. */
-function RoleMark({ role }: { role: api.RoleGlyph }) {
+function RoleMark({ role, colour }: { role: api.RoleGlyph; colour: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs">
-      <RoleTile role={role} />
+      <RoleTile role={role} colour={colour} />
       {role[0]!.toUpperCase() + role.slice(1)}
     </span>
   );
@@ -241,8 +242,10 @@ export function RolesSection() {
               >
                 <div className="flex min-w-0 items-center gap-2">
                   {view.role.glyph ? (
-                    <RoleMark role={view.role.glyph} />
+                    <RoleMark role={view.role.glyph} colour={view.role.colour} />
                   ) : (
+                    <>
+                    <Swatch colour={view.role.colour} />
                     // Not a `Custom` tile, and not a blank space either. `Custom` is the
                     // shape somebody picked; nothing at all would be an absence a reader
                     // cannot tell from a tile that failed to draw. The words are the
@@ -250,8 +253,8 @@ export function RolesSection() {
                     <span className="text-xs text-muted-foreground" data-testid={`role-no-tile-${view.role.id}`}>
                       no tile
                     </span>
+                    </>
                   )}
-                  <Swatch colour={view.role.colour} />
                   <span
                     style={{ width: NAME_COLUMN }}
                     className="flex-none overflow-hidden text-ellipsis whitespace-nowrap"
@@ -259,7 +262,7 @@ export function RolesSection() {
                     {view.role.name}
                   </span>
                   <span className="min-h-0 min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
-                    {roleHeldLine(view.usage)}
+                    {[levelWord(view.role.permission), roleHeldLine(view.usage)].filter(Boolean).join(" · ")}
                   </span>
                   <SettingsButton
                     variant="ghost"
@@ -405,12 +408,12 @@ export function RolesSection() {
                   // offers "no tile" to a new one.
                   form.editing !== null && form.glyph === null
                     ? "This Role was written before Tervin kept a shape, and keeps having none unless you pick one. Custom is the shape for a Role the other four do not describe."
-                    : "The shape is the design's and the accent below is yours."
+                    : "The shape is the design's. The accent below is the colour it is drawn in."
                 }
               />
               {form.glyph && (
                 <div className="mt-2 flex min-w-0 items-center gap-2">
-                  <RoleMark role={form.glyph} />
+                  <RoleMark role={form.glyph} colour={form.colour} />
                   <span className="text-xs text-muted-foreground">What a Block header and a Thread card will draw.</span>
                 </div>
               )}
@@ -431,9 +434,9 @@ export function RolesSection() {
                 <Swatch colour={form.colour} />
               </div>
               <span className="text-xs text-muted-foreground">
-                Drawn as the swatch beside the name. Hex, because the swatch sets the value
-                directly, and a value it cannot read is a swatch that is simply not there.
-                The host refuses those rather than storing one.
+                The colour the tile is drawn in, and a swatch where there is no tile. Hex,
+                because the drawing sets the value directly and one it cannot read would not
+                be there. The host refuses those rather than storing one.
               </span>
             </div>
 
@@ -445,6 +448,17 @@ export function RolesSection() {
                 value={form.defaultMode}
                 onChange={(defaultMode) => setForm({ ...form, defaultMode })}
                 why="What this Role suggests. A launch uses the Task's own mode, and supervised multi-agent has a plan gate in front of it."
+              />
+            </div>
+
+            <div className="flex flex-col gap-1" data-testid="role-level">
+              <span className="text-xs font-medium text-muted-foreground">Permission level</span>
+              <ChoiceRow
+                label="Permission level"
+                options={ROLE_LEVELS}
+                value={form.permission}
+                onChange={(permission) => setForm({ ...form, permission })}
+                why={`${ROLE_LEVELS.find((level) => level.id === form.permission)?.why} Fixed for a Thread when it is launched.`}
               />
             </div>
 

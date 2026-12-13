@@ -34,6 +34,7 @@ function view(over: Partial<api.Role> = {}, usage: api.RoleUsage = { live: 0, ar
       handoff_rules: ["hand to Reviewer"],
       subagent_policy: "none",
       tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
+      permission: "as_rules",
       created_at: "2026-09-19T10:00:00Z",
       updated_at: "2026-09-19T10:00:00Z",
       ...over,
@@ -123,16 +124,13 @@ describe("what a Role's row says about what holds it", () => {
     );
   });
 
-  it("draws_the_design_tile_for_a_role_that_has_one_and_the_users_accent_beside_it", async () => {
-    // The two facts R12 separated: the tile is the design's, a glyph in neutral ink, and
-    // the swatch's colour is the user's string. A section that drew one control for both
-    // would be claiming the five shapes carry the user's colour.
+  it("the_tile_is_drawn_in_the_roles_accent", async () => {
+    // One colour per Role (005 T024): the shape is the design's, the colour the Role's own.
     vi.mocked(api.roleList).mockResolvedValue([view({ glyph: "reviewer", colour: "#FF9F1C" })]);
     const rendered = await rolesSection();
     const row = await rendered.findByTestId("role-role_1");
-    expect(row.querySelector('[data-role="reviewer"]')).toBeTruthy();
-    const swatch = row.querySelector<HTMLElement>('[data-testid="role-swatch"]')!;
-    expect(swatch.style.background).toContain("rgb(255, 159, 28)");
+    expect(row.querySelector<HTMLElement>('[data-role="reviewer"]')!.style.color).toBe("rgb(255, 159, 28)");
+    expect(row.querySelector('[data-testid="role-swatch"]')).toBeNull();
   });
 });
 
@@ -170,10 +168,24 @@ describe("creating and editing a Role", () => {
       subagentPolicy: "none",
       // A new Role starts with every kind, as a Role written before tools existed holds.
       tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
+      permission: "as_rules",
     });
     expect("id" in sent).toBe(false);
     expect("projectRoot" in sent).toBe(false);
     expect("createdAt" in sent).toBe(false);
+  });
+
+  it("saves_the_permission_level_chosen_and_names_a_strict_one_on_its_row", async () => {
+    vi.mocked(api.roleList).mockResolvedValue([view({ permission: "ask" })]);
+    const rendered = await rolesSection();
+    const row = await rendered.findByTestId("role-role_1");
+    expect(row.textContent).toContain("asks before changes");
+    fireEvent.click(rendered.getByTestId("role-edit-role_1"));
+    fireEvent.click(rendered.getByRole("button", { name: "Plan only" }));
+    expect(rendered.getByTestId("role-level").textContent).toContain("Every change is denied");
+    fireEvent.click(rendered.getByTestId("role-save"));
+    await waitFor(() => expect(api.roleSave).toHaveBeenCalled());
+    expect(vi.mocked(api.roleSave).mock.calls[0]![0].permission).toBe("plan");
   });
 
   it("an_edit_carries_the_id_so_the_host_reads_the_row_before_it_writes_it", async () => {

@@ -71,6 +71,8 @@ pub struct CodexNormalizer {
     /// nothing empties would grow for the life of the Thread.
     raws: Option<Vec<(String, String)>>,
     raw_seq: u64,
+    /// The thread's running token count, where the app-server has reported one (#111).
+    pub(crate) tokens: Option<u64>,
 }
 
 impl CodexNormalizer {
@@ -90,6 +92,7 @@ impl CodexNormalizer {
             hook_runs: Vec::new(),
             raws: None,
             raw_seq: 0,
+            tokens: None,
         }
     }
 
@@ -368,6 +371,8 @@ impl CodexNormalizer {
                 if input.is_none() && output.is_none() {
                     return Vec::new();
                 }
+                // The cached prefix is inside `inputTokens`, so this is every token once.
+                self.tokens = Some(input.unwrap_or(0) + output.unwrap_or(0));
                 vec![self.cost_event(input, cached, output)]
             }
             "turn/plan/updated" => {
@@ -1662,6 +1667,7 @@ mod tests {
             "last":{"inputTokens":10,"cachedInputTokens":0,"outputTokens":5,"reasoningOutputTokens":0,"totalTokens":15},
             "total":{"inputTokens":120,"cachedInputTokens":100,"outputTokens":30,"reasoningOutputTokens":4,"totalTokens":150}}});
         let events = n.app_server_notification("thread/tokenUsage/updated", &params);
+        assert_eq!(n.tokens, Some(150));
         match &events[..] {
             [e] => match &e.payload {
                 EventPayload::CostUpdated { snapshot } => {

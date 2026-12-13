@@ -25,6 +25,7 @@
  */
 
 import * as api from "../../lib/api";
+import { shellQuote } from "../../lib/filedrop";
 import {
   DEFAULT_BINDINGS,
   Keymap,
@@ -399,7 +400,27 @@ export interface RoleForm {
   subagentPolicy: string;
   /** The Role's tool kinds, in {@link ROLE_TOOL_KINDS}' order, `read` always among them. */
   tools: api.ToolKind[];
+  permission: api.PermissionLevel;
 }
+
+/** The three levels, each with what it does to a Thread launched under the Role (#100). */
+export const ROLE_LEVELS: { id: api.PermissionLevel; label: string; why: string }[] = [
+  {
+    id: "as_rules",
+    label: "As the rules say",
+    why: "Your rules decide, as they do for a Thread with no Role.",
+  },
+  {
+    id: "ask",
+    label: "Ask",
+    why: "You are asked each time about anything that isn't a read. What your rules deny stays denied.",
+  },
+  {
+    id: "plan",
+    label: "Plan only",
+    why: "Every change is denied, so the agent can read and propose. You are asked before it fetches anything.",
+  },
+];
 
 /** The six kinds a Role's tools name, in the order the editor draws a switch for each. */
 export const ROLE_TOOL_KINDS: api.ToolKind[] = ["read", "edit", "shell", "web", "mcp", "subagent"];
@@ -464,6 +485,7 @@ export const EMPTY_ROLE_FORM: RoleForm = {
   // Every kind, which is what a Role written before Tervin kept tools holds, so a new Role
   // starts as wide as an existing one and narrowing is somebody's choice.
   tools: [...ROLE_TOOL_KINDS],
+  permission: "as_rules",
 };
 
 /** A stored Role as the form shows it. */
@@ -478,6 +500,7 @@ export function roleFormOf(role: api.Role): RoleForm {
     handoffRules: role.handoff_rules.join("\n"),
     subagentPolicy: role.subagent_policy,
     tools: ROLE_TOOL_KINDS.filter((kind) => role.tools.includes(kind)),
+    permission: role.permission,
   };
 }
 
@@ -514,6 +537,7 @@ export function roleFromForm(form: RoleForm): { draft: api.RoleDraft } | { probl
         .map((rule: string) => rule.trim())
         .filter(Boolean),
       subagentPolicy: form.subagentPolicy.trim(),
+      permission: form.permission,
       tools: form.tools,
     },
   };
@@ -752,11 +776,113 @@ export function savedLine(saved: api.IsolationStatus["defaults"]): string {
   return `Saved: ${TIER_WORDS[d.default_tier]}${image}.`;
 }
 
-/** The image row's sub: the honest absence until an image was chosen and pinned. */
-export function imageLine(saved: api.IsolationStatus["defaults"]): string {
-  const d = saved.state === "read" ? saved.defaults : null;
+/** The tier row's sub: what a launch can use now, then what is saved. */
+export function tierLine(status: api.IsolationStatus): string {
+  const saved = savedLine(status.defaults);
+  return status.probe.daemon === null
+    ? `Worktree, the only tier a launch can use until docker answers. ${saved}`
+    : saved;
+}
+
+/**
+ * The image row's sub: the honest absence until an image was chosen and pinned.
+ *
+ * For an image taken from `.tervin/Dockerfile`, whether it carries the consented file's digest
+ * as its label. "Labelled" and never "built from": whoever ran the build wrote the label.
+ */
+export function imageLine(status: api.IsolationStatus): string {
+  const d = status.defaults.state === "read" ? status.defaults.defaults : null;
   if (!d?.image) return "No image set. Tervin ships none.";
-  return `${d.image}, pinned to ${d.image_id ?? "no id"} when it was chosen. Tervin never pulls an image.`;
+  const pinned = `${d.image}, pinned to ${d.image_id ?? "no id"} when it was chosen. Tervin never pulls an image.`;
+  if (d.image_source !== "dockerfile") return pinned;
+  const label = status.probe.image?.digest === d.image_id ? status.probe.dockerfile_label : null;
+  // No label read is also what a timed-out inspection returns, so it claims nothing either way.
+  const word =
+    label === null
+      ? "Could not read whether it is labelled"
+      : d.consented_digest !== null && label === d.consented_digest
+        ? "Labelled"
+        : "Not labelled";
+  return `${pinned} ${word} with the digest of the .tervin/Dockerfile you consented to.`;
+}
+
+/** What a container launch mounts, before any has: the host's own rule, in the next tense. */
+export function mountsLine(saved: api.IsolationStatus["defaults"]): string {
+  if (saved.state === "unusable") {
+    return "Will mount: the worktree, read-write. Saved mounts could not be read.";
+  }
+  const extra = saved.state === "read" ? saved.defaults.extra_mounts : [];
+  return [
+    `Will mount: ${["the worktree, read-write", ...extra.map(mountWords)].join("; ")}.`,
+    // Only without extra mounts: one of them may hold the repository's git directory.
+    extra.length === 0
+      ? "Nothing else is mounted, the repository's git directory included."
+      : "Nothing else is mounted.",
+    "Network: bridge, egress open.",
+  ].join(" ");
+}
+
+function mountWords(m: api.ProjectIsolation["extra_mounts"][number]): string {
+  const at = m.host === m.guest ? m.host : `${m.host} at ${m.guest}`;
+  return `${at}, ${m.mode === "rw" ? "read-write" : "read-only"}`;
+}
+
+/**
+ * What the newest container launch of this project mounted, from its sealed Ledger row, or
+ * null where `runs` holds none. A launch that failed is no evidence of a mount.
+ */
+export function mountedLine(runs: readonly api.SealedRun[], project: string): string | null {
+  for (const run of runs) {
+    const root = run.repo_root;
+    if (run.outcome === "failed" || !root || !(project === root || project.startsWith(`${root}/`))) {
+      continue;
+    }
+    let row: { kind?: unknown; mounts?: unknown; isolation_detail?: unknown };
+    try {
+      row = JSON.parse(run.intent) as typeof row;
+    } catch {
+      // Every other run's intent is a command line or a prompt.
+      continue;
+    }
+    if (row?.kind !== "task_launch" || !row.isolation_detail || !Array.isArray(row.mounts)) continue;
+    return `The container launch at ${clock(run.started_at)} mounted: ${row.mounts.join("; ")}.`;
+  }
+  return null;
+}
+
+/**
+ * A file's text with every character that would hide or reorder what it says written out, so
+ * what a person consents to is what they read: the file arrived with somebody's clone.
+ */
+export function plainText(text: string): string {
+  // A literal "<U+" is written out too, so no text in the file reads as one of these escapes.
+  return text.replace(
+    /<(?=U\+)|(?![\n\t])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu,
+    (c) => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
+  );
+}
+
+/** The tag an image built from this project's `.tervin/Dockerfile` is given. */
+export function imageTag(project: string): string {
+  const slug = (project.split("/").pop() ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `tervin/${slug || "project"}`;
+}
+
+/**
+ * The line Build image types.
+ *
+ * The whole path rather than `.tervin`: the pane may stand anywhere, and a relative one would
+ * build another project's file under this one's digest. Null for a path holding a quote or a
+ * backslash, which the pane's shell may read differently from the quoting here.
+ *
+ * shortcut: no line for such a path. Quote for the pane's own shell once that is known here.
+ */
+export function buildLine(project: string, digest: string): string | null {
+  if (/['\\\u2018-\u201b]/.test(project)) return null;
+  return `docker build --label org.tervin.dockerfile-sha256=${digest} -t ${imageTag(project)} ${shellQuote(`${project}/.tervin`)}`;
 }
 
 /** One observation: what it was of, when it returned, and what it saw. Never "supported". */
