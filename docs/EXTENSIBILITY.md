@@ -31,7 +31,7 @@ already arrives from outside the binary along four routes:
   why the gate can stand between them. The instruction files and MCP config the ecosystem
   already writes are read where they are, not through a
   Tervin-shaped registry.
-- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is thirteen
+- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is fifteen
   verbs over a local socket, off by default, and off means there is no socket. A fill
   sends no Return; `--submit` is evaluated by the real Rules engine as `external tool
   "tervin ctl"` — attributable, audited before it is decided, and a denial means the
@@ -41,6 +41,9 @@ already arrives from outside the binary along four routes:
   with no `do script` verb. Both commands are behind that same switch and write that
   same audit; the properties answer either way, because they disclose facts a process
   running as you can already read and cannot act on anything.
+  `send-key` (#556) promises a closed list of named keys, each rated by Tervin Rules from
+  what it does rather than from the caller's word: a key that only stops is let through,
+  `enter` and `ctrl-d` are put to the person, and nothing outside the list is sent.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay

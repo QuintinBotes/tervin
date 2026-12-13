@@ -72,6 +72,9 @@ pub const VERB_ANSWER: &str = "answer";
 /// How a command `send-text --submit` put to the person ended (#555): read, never decided.
 pub const VERB_REQUEST_STATUS: &str = "request-status";
 
+/// Named keys sent to a pane, each rated by Tervin Rules from what it does (#556).
+pub const VERB_SEND_KEY: &str = "send-key";
+
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
 /// The switch that turns a fill into one command put to Tervin Rules.
@@ -407,6 +410,26 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "say how a submitted command Tervin put to you ended: waiting, \
                        allowed and whether it was sent, denied, expired after ten minutes, \
                        or withdrawn when external control went off; only the window grants",
+        },
+        VerbSpec {
+            verb: VERB_SEND_KEY,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: true,
+                sentence: "which pane the keys go to",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[OperandSpec {
+                value: "<key>...",
+                required: true,
+            }],
+            sentence: "send named keys to a pane, rated by Tervin Rules from what they do: \
+                       ctrl-c and ctrl-z stop and are let through, enter runs a line Tervin \
+                       cannot read and ctrl-d ends input, so those two are put to you; \
+                       the keys are enter, tab, escape, backspace, delete, up, down, left, \
+                       right, home, end, page-up, page-down, ctrl-c, ctrl-d, ctrl-l, \
+                       ctrl-u and ctrl-z",
         },
     ],
 };
@@ -1471,7 +1494,8 @@ mod tests {
                 VERB_DISCLOSURE,
                 VERB_LIST_APPROVALS,
                 VERB_ANSWER,
-                VERB_REQUEST_STATUS
+                VERB_REQUEST_STATUS,
+                VERB_SEND_KEY
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();

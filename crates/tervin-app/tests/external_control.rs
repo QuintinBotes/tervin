@@ -3193,3 +3193,241 @@ fn a_held_line_an_alias_changes_is_refused_rather_than_shown_as_another() {
     assert!(ws.state.rules.pending_requests().is_empty());
     ran_nothing(&output);
 }
+
+// ------------------------------------------------------------------ send-key (#556)
+
+/// A shell that says so when it is interrupted, and otherwise waits.
+const STOPPABLE: &str =
+    "trap 'echo stopped-by-int; exit 0' INT; echo ready; while :; do sleep 1; done";
+
+fn send_key(client: &mut Client, pane_id: &PaneId, keys: &[&str]) -> Value {
+    client.call(json!({
+        "verb": "send-key",
+        "pane_id": pane_id.as_str(),
+        "keys": keys,
+        "tool": "agent-x",
+    }))
+}
+
+/// Every audit row naming `action`, oldest first, as `(actor, phase, decision)`.
+fn rows_for(ws: &Workspace, action: &str) -> Vec<(String, String, Option<String>)> {
+    let mut rows: Vec<_> = ws
+        .state
+        .store
+        .recent_audit(1000)
+        .expect("could not read the audit table")
+        .into_iter()
+        .filter(|row| row.action == action)
+        .map(|r| (r.actor, r.phase, r.decision))
+        .collect();
+    rows.reverse();
+    rows
+}
+
+fn external(phase: &str) -> (String, String, Option<String>) {
+    (
+        "external tool “agent-x”".to_string(),
+        phase.to_string(),
+        None,
+    )
+}
+
+fn by_tervin(decision: &str) -> (String, String, Option<String>) {
+    (
+        "tervin".to_string(),
+        "decided".to_string(),
+        Some(decision.to_string()),
+    )
+}
+
+#[test]
+fn a_ctrl_c_from_outside_stops_what_is_running_without_asking_and_is_audited() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell_running(STOPPABLE);
+    let mut client = ws.serve();
+    wait_for_output(&output, "ready");
+
+    let reply = send_key(&mut client, &pane_id, &["ctrl-c"]);
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    assert_eq!(reply["done"], json!(true), "{reply}");
+    wait_for_output(&output, "stopped-by-int");
+    assert_eq!(
+        rows_for(&ws, "send-key ctrl-c"),
+        vec![external("requested"), by_tervin("allowed")]
+    );
+}
+
+#[test]
+fn a_key_a_rule_denies_is_not_sent_and_the_caller_is_told_why() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell_running(STOPPABLE);
+    let mut rule = rules_engine::PolicyRule::new(
+        "No keys from outside",
+        rules_engine::Pattern::Program {
+            program: "send-key".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    rule.reason = "Keys from outside are not wanted here.".to_string();
+    ws.state.rules.add_rule(rule);
+    let mut client = ws.serve();
+    wait_for_output(&output, "ready");
+
+    let reply = send_key(&mut client, &pane_id, &["ctrl-c"]);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert_eq!(
+        reply["error"],
+        json!("Keys from outside are not wanted here.")
+    );
+    std::thread::sleep(GRACE);
+    assert!(
+        !snapshot(&output).contains("stopped-by-int"),
+        "the denied key was sent"
+    );
+    assert_eq!(
+        rows_for(&ws, "send-key ctrl-c"),
+        vec![external("requested"), by_tervin("denied")]
+    );
+}
+
+#[test]
+fn a_return_from_outside_is_put_to_the_person_and_sent_only_on_approval() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    // The line is filled first, with no Return, as an agent would; the key is what runs it.
+    let filled = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": ASKED,
+        "tool": "agent-x",
+    }));
+    assert_eq!(filled["ok"], json!(true), "{filled}");
+
+    let reply = send_key(&mut client, &pane_id, &["enter"]);
+    assert_eq!(reply["held"], json!(true), "{reply}");
+    let id = reply["request_id"]
+        .as_str()
+        .expect("no request id")
+        .to_string();
+    let request = pending(&ws, &id).expect("the key is not pending");
+    assert_eq!(request.action, "send-key enter");
+    assert!(request.once_only);
+    assert!(
+        request.risk.reasons.iter().any(|r| r.contains("Return")),
+        "{:?}",
+        request.risk.reasons
+    );
+    assert!(
+        request
+            .risk
+            .reasons
+            .iter()
+            .any(|r| r.contains(pane_id.as_str())),
+        "{:?}",
+        request.risk.reasons
+    );
+    ran_nothing(&output);
+
+    assert_eq!(approve(&ws, &id)["result"], json!("approved"));
+    wait_for_output(&output, ASKED_OUTPUT);
+    let done = wait_for_state(&mut client, &id, "allowed");
+    assert_eq!(done["sent"], json!(true), "{done}");
+    assert_eq!(
+        rows_for(&ws, "send-key enter"),
+        vec![
+            external("requested"),
+            by_tervin("held"),
+            (
+                "user".to_string(),
+                "decided".to_string(),
+                Some("approved".to_string())
+            ),
+            by_tervin("allowed"),
+        ]
+    );
+}
+
+#[test]
+fn a_key_send_key_does_not_know_is_refused_by_name_and_nothing_is_asked() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    let reply = send_key(&mut client, &pane_id, &["ctrl-c", "ctrl-o"]);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    let error = reply["error"].as_str().unwrap_or_default();
+    assert!(
+        error.contains("`ctrl-o`") && error.contains("ctrl-c"),
+        "{error}"
+    );
+    assert!(rows_for(&ws, "send-key ctrl-c ctrl-o").is_empty());
+}
+
+#[test]
+fn only_a_stopping_key_reaches_a_pane_reading_a_password() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    // The prompt says so when it is interrupted, so the stop is observed and not inferred.
+    let (pane_id, output) = ws.open_shell_running(&format!(
+        "trap 'stty echo; echo interrupted; exit 0' INT; {PASSWORD_PROMPT}"
+    ));
+    let mut client = ws.serve();
+    wait_for_output(&output, "Password: ");
+    wait_for_secure_input(&ws.state, &pane_id, true, &output);
+
+    let refused = send_key(&mut client, &pane_id, &["up", "enter"]);
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("does not echo"),
+        "{refused}"
+    );
+    assert_eq!(
+        rows_for(&ws, "send-key up enter"),
+        vec![external("requested"), by_tervin("denied")]
+    );
+
+    // Ctrl-C abandons the read rather than answering it, so it is the one sequence let through.
+    let stopped = send_key(&mut client, &pane_id, &["ctrl-c"]);
+    assert_eq!(stopped["ok"], json!(true), "{stopped}");
+    wait_for_output(&output, "interrupted");
+    assert!(
+        !snapshot(&output).contains("secret=["),
+        "the read was answered"
+    );
+}
+
+#[test]
+fn tervin_ctl_send_key_reaches_the_socket_from_the_real_binary() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell_running(STOPPABLE);
+    let _client = ws.serve();
+    wait_for_output(&output, "ready");
+
+    let (code, stdout, stderr) = run_ctl(
+        ws.home(),
+        &["send-key", "--pane", pane_id.as_str(), "ctrl-c"],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("\"done\":true"), "{stdout}");
+    wait_for_output(&output, "stopped-by-int");
+    let actor = ws
+        .state
+        .store
+        .recent_audit(10)
+        .expect("could not read the audit")
+        .into_iter()
+        .find(|r| r.action == "send-key ctrl-c" && r.phase == "requested")
+        .expect("no requested row")
+        .actor;
+    assert_eq!(actor, "external tool “tervin ctl”");
+}

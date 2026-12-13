@@ -492,6 +492,20 @@ command earns is itself the answer at a `read`.
 `text_from_outside_never_reaches_a_pane_reading_a_password` observes it from the far side on a
 real pty.
 
+**`send-key` sends a closed list of named keys, each rated from what it does** (#556). A name
+outside the list is refused before anything is asked. The keys are rated by Tervin Rules as one
+act, by the key that does the most, from a table in Tervin rather than from anything the caller
+says: `ctrl-c` and `ctrl-z` stop and start nothing and are let through; `enter` runs a line Tervin
+does not serve and cannot rate, and `ctrl-d` ends input and can end the shell, so both are put to
+the person through the same once-only request a held command takes; the rest edit or move and run
+nothing. Every send leaves the two audit rows, and a deny means no byte reaches the pty. At a pane
+reading a password only a sequence of stopping keys is sent
+(`a_ctrl_c_from_outside_stops_what_is_running_without_asking_and_is_audited`,
+`a_return_from_outside_is_put_to_the_person_and_sent_only_on_approval`,
+`only_a_stopping_key_reaches_a_pane_reading_a_password`). One limit is stated: a Block an approved
+`enter` runs is the line at the prompt, which the ledger files under whoever typed it, while the
+audit names the tool that pressed the key.
+
 **`open-tab` is held by the containment rule and by the audit, and not by Tervin Rules.** What the
 verb ends in is a shell, a pane running the shell you configured in a directory the caller named,
 so this is stated rather than left to be found. What holds it is the rule a `tervin://project`

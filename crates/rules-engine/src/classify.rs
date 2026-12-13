@@ -3663,6 +3663,33 @@ pub enum Subject<'a> {
     ScreenControl { kind: &'a str },
     /// Anything whose payload Tervin does not read, an unknown kind included.
     Opaque { kind: &'a str },
+    /// A tool outside Tervin acting on the window or a pane over the control socket: a key
+    /// sent, a pane or tab focused, closed or renamed, a notice raised. `kind` is the verb as
+    /// the audit names it; `effect` is from Tervin's own table of those verbs, never the
+    /// caller's word.
+    Control {
+        kind: &'a str,
+        effect: ControlEffect,
+    },
+}
+
+/// What a [`Subject::Control`] does, which is all it is rated on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ControlEffect {
+    /// Changes what is drawn or the line being edited, and runs nothing: a focus, a name, a
+    /// notice, an arrow or Tab at a prompt.
+    Shows,
+    /// Stops or suspends what is running and starts nothing, which is how an agent stops a
+    /// command it started: Ctrl-C, Ctrl-Z.
+    Stops,
+    /// Closes a pane or tab in which Tervin saw nothing running; its scrollback goes with it.
+    Discards,
+    /// Runs whatever is at the pane's prompt, or confirms what its program asks: Return.
+    /// Tervin does not serve that line, so it cannot rate what runs.
+    Runs,
+    /// Ends the input the pane's program reads, which at an empty prompt ends its shell:
+    /// Ctrl-D.
+    Ends,
 }
 
 /// Rate a [`Subject`] from its kind. Pure: it reads its two arguments and nothing else.
@@ -3738,6 +3765,33 @@ pub fn classify_subject(subject: &Subject<'_>, ground: &crate::blast::Ground) ->
                 "`{kind}` is a request Tervin does not read, so it cannot inspect what it does."
             ),
         ),
+        Subject::Control { kind, effect } => {
+            let (level, does) = match effect {
+                ControlEffect::Shows => (
+                    RiskLevel::Low,
+                    "changes what is drawn or the line being edited, and runs nothing",
+                ),
+                ControlEffect::Stops => (
+                    RiskLevel::Moderate,
+                    "stops or suspends what is running in the pane, and starts nothing",
+                ),
+                ControlEffect::Discards => (
+                    RiskLevel::Moderate,
+                    "closes it with its scrollback; Tervin saw nothing running in it",
+                ),
+                ControlEffect::Runs => (
+                    RiskLevel::High,
+                    "presses Return, which runs whatever is at the pane's prompt or answers \
+                     what its program asks, and Tervin cannot read that line",
+                ),
+                ControlEffect::Ends => (
+                    RiskLevel::High,
+                    "ends what the pane's program reads, which at an empty prompt ends its \
+                     shell, or closes something with a program still running in it",
+                ),
+            };
+            rated(level, Vec::new(), format!("`{kind}` {does}."))
+        }
     }
 }
 
@@ -3753,6 +3807,34 @@ mod subject_tests {
             worktree_root: Some("/p/.worktrees/t1".into()),
             project_root: Some("/p".into()),
             home: Some("/Users/dev".into()),
+        }
+    }
+
+    #[test]
+    fn a_control_act_is_rated_by_what_it_does_and_only_return_and_an_ending_ask() {
+        let rate = |effect| {
+            classify_subject(
+                &Subject::Control {
+                    kind: "send-key",
+                    effect,
+                },
+                &ground(),
+            )
+        };
+        for (effect, level) in [
+            (ControlEffect::Shows, RiskLevel::Low),
+            (ControlEffect::Stops, RiskLevel::Moderate),
+            (ControlEffect::Discards, RiskLevel::Moderate),
+            (ControlEffect::Runs, RiskLevel::High),
+            (ControlEffect::Ends, RiskLevel::High),
+        ] {
+            let rated = rate(effect);
+            assert_eq!(rated.level, level, "{effect:?}: {rated:?}");
+            assert_eq!(
+                rated.requires_confirmation(),
+                matches!(effect, ControlEffect::Runs | ControlEffect::Ends)
+            );
+            assert!(rated.reasons[0].starts_with("`send-key`"), "{rated:?}");
         }
     }
 

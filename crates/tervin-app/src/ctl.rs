@@ -116,6 +116,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::state::{AppState, CTL_KEY};
 
+mod acting;
 mod ask;
 pub use ask::{Asks, News, Notify, Withdraw};
 
@@ -182,7 +183,7 @@ const CLEAR_LINE: u8 = 0x15;
 /// Refused whole rather than queued until the prompt closes, for the reason a held
 /// approval is refused above: the socket is synchronous, and text delivered later would
 /// arrive at a line nobody is expecting it on and with nobody still waiting to be told.
-const SECURE_INPUT_REFUSAL: &str = "This pane is reading input it does not echo (a \
+pub(crate) const SECURE_INPUT_REFUSAL: &str = "This pane is reading input it does not echo (a \
      password prompt), so nothing was sent. Send it again once the prompt is answered.";
 
 /// What an external verb is told when external control is switched off.
@@ -446,6 +447,12 @@ enum Request {
     #[serde(rename = "request-status")]
     StatusOf {
         request_id: String,
+    },
+    SendKey {
+        pane_id: String,
+        keys: Vec<String>,
+        #[serde(default)]
+        tool: Option<String>,
     },
     Answer {
         request_id: String,
@@ -785,6 +792,11 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             json!({ "ok": true, "approvals": rows })
         }
         Request::StatusOf { request_id } => ask::status(deps, &request_id),
+        Request::SendKey {
+            pane_id,
+            keys,
+            tool,
+        } => acting::send_key(deps, &pane_id, &keys, tool.as_deref().unwrap_or("")),
         Request::Answer {
             request_id,
             outcome,
@@ -1180,7 +1192,7 @@ pub(crate) fn audit(deps: &CtlDeps, actor: &str, action: &str, verdict: &str, re
 /// actually ran for it rather than `Ungated`. `None` where the row could not be written —
 /// the error is discarded here for the reason it is discarded everywhere on this path, a
 /// command already at a pane is not stopped by a log — and the ledger then under-claims.
-fn audit_pair(
+pub(crate) fn audit_pair(
     deps: &CtlDeps,
     actor: &str,
     action: &str,
@@ -1287,7 +1299,14 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
         text
     };
 
-    let (decision, held) = ask::evaluate(deps, &ctx, &pane, effective);
+    let (decision, held) = ask::evaluate(
+        deps,
+        &ctx,
+        effective,
+        rules_engine::ActionKind::Command,
+        None,
+        ask::where_it_runs(&pane),
+    );
     match decision {
         Decision::Allow { reason, .. } => {
             // The pane gets the text as sent, not the expansion: the shell applies
@@ -1363,10 +1382,12 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 held,
                 ask::Delivery {
                     pane_id: pane_id.to_string(),
-                    text: text.to_string(),
-                    effective: effective.to_string(),
+                    action: effective.to_string(),
                     tool: tool.to_string(),
                     cwd: pane.cwd.clone(),
+                    what: ask::What::Line {
+                        text: text.to_string(),
+                    },
                 },
             ),
             // `before_held` runs for every hold, so this is never reached.
@@ -1576,6 +1597,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
+        Some(crate::cli::VERB_SEND_KEY) => match send_key_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_SEND_TEXT) => match send_text_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
@@ -1734,6 +1759,52 @@ fn send_text_request(rest: &[String]) -> Result<Value, String> {
         "pane_id": pane,
         "text": text,
         "submit": submit,
+        "tool": CLI_TOOL,
+    }))
+}
+
+/// What `ctl send-key`'s remaining words ask for: `--pane <id>` and the keys, in order. The
+/// names are checked by the server, against the one table the rating is read from.
+fn send_key_request(rest: &[String]) -> Result<Value, String> {
+    let mut pane: Option<&str> = None;
+    let mut keys: Vec<&str> = Vec::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::PANE_FLAG {
+            pane = Some(words.next().ok_or_else(|| {
+                format!(
+                    "{} needs a pane id after it, exactly as `{}` prints one",
+                    crate::cli::PANE_FLAG,
+                    crate::cli::VERB_LIST_PANES
+                )
+            })?);
+        } else if word.starts_with("--") {
+            return Err(format!(
+                "`{word}` is not something `{}` takes",
+                crate::cli::VERB_SEND_KEY
+            ));
+        } else {
+            keys.push(word);
+        }
+    }
+    let Some(pane) = pane else {
+        return Err(format!(
+            "`{}` needs {} <pane-id>; the ids come from `{}`",
+            crate::cli::VERB_SEND_KEY,
+            crate::cli::PANE_FLAG,
+            crate::cli::VERB_LIST_PANES
+        ));
+    };
+    if keys.is_empty() {
+        return Err(format!(
+            "`{}` needs at least one key, such as ctrl-c",
+            crate::cli::VERB_SEND_KEY
+        ));
+    }
+    Ok(json!({
+        "verb": crate::cli::VERB_SEND_KEY,
+        "pane_id": pane,
+        "keys": keys,
         "tool": CLI_TOOL,
     }))
 }

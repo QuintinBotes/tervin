@@ -1213,7 +1213,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: fourteen verbs over a local socket that a running
+`tervin ctl` is the scripting surface: fifteen verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1229,6 +1229,7 @@ tervin ctl list-blocks --pane <pane-id>
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl open-tab [<directory>]
+tervin ctl send-key --pane <pane-id> <key>...
 
 tervin ctl list-threads
 tervin ctl read-thread <thread-id>
@@ -1335,6 +1336,37 @@ at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask 
 longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
 and none of them serves what a command printed: `read-block` gives its size and whether it was
 cut off, and says `"withheld": "command_output"`.
+
+### Keys
+
+`send-key` sends named keys to a pane, in order: `enter`, `tab`, `escape`, `backspace`, `delete`,
+`up`, `down`, `left`, `right`, `home`, `end`, `page-up`, `page-down`, `ctrl-c`, `ctrl-d`, `ctrl-l`,
+`ctrl-u` and `ctrl-z`, at most 32 in one request, and no other name. It goes through Tervin Rules
+as `send-key <keys>`, rated from Tervin's own table of what each key does, by the key that does the
+most:
+
+- **`ctrl-c` and `ctrl-z` stop** what is running and start nothing (Moderate), so they are let
+  through. That is how an agent stops a command it started.
+- **`enter` runs** whatever is at the pane's prompt, or answers what its program asks, and Tervin
+  does not serve that line, so it cannot rate what runs (High): it is put to you, as a held command
+  is, and the sheet names the pane to look at first.
+- **`ctrl-d` ends** what the pane's program reads, which at an empty prompt ends its shell (High):
+  put to you as well.
+- **The rest** move or edit and run nothing (Low). Tab asks the shell to complete; `up` puts an
+  earlier line at the prompt, and only an `enter` after it runs that line.
+
+```sh
+$ tervin ctl send-key --pane <pane-id> ctrl-c
+{"ok":true,"done":true,"detail":"Sent to pane …."}
+$ tervin ctl send-key --pane <pane-id> enter
+{"ok":true,"held":true,"submitted":false,"request_id":"req_…","state":"waiting",…}
+```
+
+A rule you write decides first, as for a command: a deny rule for the program `send-key` refuses
+every key, and an allow rule for `send-key enter` lets that one through. At a pane reading a
+password only a sequence of stopping keys is sent, because it abandons the read rather than answering
+it. The arrows are sent in their normal-mode form; a program that reads only the application-mode
+form does not see them.
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract

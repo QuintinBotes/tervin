@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use block_engine::Store;
 use parking_lot::Mutex;
-use rules_engine::{ActionContext, ActionKind, ApprovalRequest, ApprovalScope, Decision};
+use rules_engine::{ActionContext, ActionKind, ApprovalRequest, ApprovalScope, Decision, Subject};
 use serde_json::{json, Value};
 use tervin_core::Timestamp;
 
@@ -265,21 +265,24 @@ pub(super) struct Held {
     expires_at: Timestamp,
 }
 
-/// [`rules_engine::RulesEngine::evaluate_waiting`] for a submitted command, holding what
-/// needs a person as once-only, with a deadline, and with the place it will run in named.
+/// [`rules_engine::RulesEngine::evaluate_waiting`] for an act from outside, holding what
+/// needs a person as once-only, with a deadline, and with what Tervin will do on approval named
+/// in `on_approval`.
 ///
 /// The ask and the hold are audited inside `before_held`, so both rows come before any answer.
 pub(super) fn evaluate(
     deps: &CtlDeps,
     ctx: &ActionContext,
-    pane: &PaneRow,
     effective: &str,
+    kind: ActionKind,
+    subject: Option<&Subject<'_>>,
+    on_approval: String,
 ) -> (Decision, Option<Held>) {
     let mut held = None;
     let decision = deps.rules.evaluate_waiting(
         effective,
-        ActionKind::Command,
-        None,
+        kind,
+        subject,
         ctx,
         tervin_core::Answering::Policy,
         |request| {
@@ -292,7 +295,7 @@ pub(super) fn evaluate(
             request.once_only = true;
             request.available_scopes = vec![ApprovalScope::Once];
             request.holds_until = Some(expires_at);
-            request.risk.reasons.push(where_it_runs(pane));
+            request.risk.reasons.push(on_approval);
             held = Some(Held {
                 answer: deps.asks.holds.hold(request.id.clone(), Some(until)),
                 until,
@@ -310,8 +313,8 @@ pub(super) fn evaluate(
     (decision, held)
 }
 
-/// The sentence the sheet shows under the reason: which pane it will be typed into.
-fn where_it_runs(pane: &PaneRow) -> String {
+/// The sentence the sheet shows under the reason: which pane a line will be typed into.
+pub(super) fn where_it_runs(pane: &PaneRow) -> String {
     // The id and not the title: a title is whatever the program in the pane announced.
     format!(
         "On approval Tervin types it into pane {} on a cleared line and presses Return, if the \
@@ -324,10 +327,33 @@ fn where_it_runs(pane: &PaneRow) -> String {
 #[derive(Clone)]
 pub(super) struct Delivery {
     pub pane_id: String,
-    pub text: String,
-    pub effective: String,
+    /// What the rules read and the audit names: a line after its aliases, or an act's words.
+    pub action: String,
     pub tool: String,
     pub cwd: String,
+    pub what: What,
+}
+
+#[derive(Clone)]
+pub(super) enum What {
+    /// A line typed as sent and run with a Return.
+    Line { text: String },
+    /// Keys, or an act on the window (#556).
+    Act(super::acting::Act),
+}
+
+/// Refuse a request the rules have just put in the pending set, through the one decision path,
+/// before anybody was told of it.
+pub(super) fn refuse(deps: &CtlDeps, request: &ApprovalRequest, action: &str, why: &str) -> Value {
+    deps.asks.holds.abandon(&request.id);
+    let _ = deps.rules.resolve(
+        &request.id,
+        rules_engine::ApprovalOutcome::Deny {
+            reason: Some(why.to_string()),
+        },
+    );
+    decided(&deps.store, action, "denied", why);
+    error(why)
 }
 
 /// Put a held request to the person and answer the caller with its id at once.
@@ -338,26 +364,16 @@ pub(super) fn put_to_person(
     delivery: Delivery,
 ) -> Value {
     let id = request.id.as_str().to_string();
-    let refuse = |why: &str| {
-        deps.asks.holds.abandon(&request.id);
-        let _ = deps.rules.resolve(
-            &request.id,
-            rules_engine::ApprovalOutcome::Deny {
-                reason: Some(why.to_string()),
-            },
-        );
-        decided(&deps.store, &delivery.effective, "denied", why);
-        error(why)
-    };
+    let refuse = |why: &str| refuse(deps, request, &delivery.action, why);
     // The sheet shows what the rules read; with an alias in between, the shell may run another.
-    if delivery.text != delivery.effective {
+    if matches!(&delivery.what, What::Line { text } if *text != delivery.action) {
         return refuse(ALIASED);
     }
     // Off the socket's own runtime there is nothing to wait on the answer with.
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return refuse(NO_WAITER);
     };
-    if let Err(why) = deps.asks.open(&id, &delivery.effective, held.expires_at) {
+    if let Err(why) = deps.asks.open(&id, &delivery.action, held.expires_at) {
         return refuse(why);
     }
     (deps.notify)(News::Asked(request));
@@ -415,7 +431,7 @@ fn answered(
                 Some("Tervin took the request back to ask it afresh. Nothing was sent; submit it again.".into()),
             );
         }
-        Some(HeldAnswer::Approved) | None => expire(deps, id, &delivery.effective),
+        Some(HeldAnswer::Approved) | None => expire(deps, id, &delivery.action),
     }
 }
 
@@ -433,17 +449,38 @@ fn expire(deps: &CtlDeps, id: &str, action: &str) {
     (deps.notify)(News::Ended(EXPIRED));
 }
 
-/// Send the approved line, as [`super::send_text`] sends an allowed one, if its pane can still
-/// take it.
+/// Send the approved line, as [`super::send_text`] sends an allowed one, or do the approved act,
+/// if its pane can still take it.
 fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     let not_sent = |why: String| {
         let said = format!("Approved, but {why}. Nothing was sent.");
-        decided(&deps.store, &d.effective, "denied", &said);
+        decided(&deps.store, &d.action, "denied", &said);
         deps.asks
             .settle(id, State::Sending, State::NotSent, Some(said));
     };
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
         return not_sent(format!("pane {} is no longer open", d.pane_id));
+    };
+    let text = match &d.what {
+        What::Line { text } => text,
+        What::Act(act) => {
+            if let Some(why) = super::acting::blocked(deps, &pane, act) {
+                return not_sent(format!(
+                    "pane {} could not take it: {}",
+                    d.pane_id,
+                    why.trim_end_matches('.')
+                ));
+            }
+            return match super::acting::carry_out(deps, &d.pane_id, act) {
+                Ok(()) => {
+                    let said = format!("Approved in Tervin, then done at pane {}.", d.pane_id);
+                    decided(&deps.store, &d.action, "allowed", &said);
+                    deps.asks
+                        .settle(id, State::Sending, State::Sent, Some(said));
+                }
+                Err(e) => not_sent(format!("it could not be done: {e}")),
+            };
+        }
     };
     // A relative path in the line means somewhere else once the shell has moved.
     if pane.cwd != d.cwd {
@@ -452,19 +489,19 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     if (deps.secure_input)(&d.pane_id) {
         return not_sent(format!("pane {} is reading a password", d.pane_id));
     }
-    let mut bytes = Vec::with_capacity(d.text.len() + 3);
+    let mut bytes = Vec::with_capacity(text.len() + 3);
     bytes.extend_from_slice(&CLEAR_WHOLE_LINE);
-    bytes.extend_from_slice(d.text.as_bytes());
+    bytes.extend_from_slice(text.as_bytes());
     bytes.push(b'\r');
     let at = tervin_core::now();
     match (deps.pane_write)(&d.pane_id, &bytes) {
         Ok(()) => {
             // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
             let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
-            let recorded = decided(&deps.store, &d.effective, "allowed", &said);
+            let recorded = decided(&deps.store, &d.action, "allowed", &said);
             deps.origins.dispatched_by_external(
                 &d.tool,
-                &d.text,
+                text,
                 &d.cwd,
                 &d.pane_id,
                 recorded.as_deref(),
@@ -545,10 +582,12 @@ mod tests {
     fn delivery(cwd: &str) -> Delivery {
         Delivery {
             pane_id: "p1".to_string(),
-            text: "pwd".to_string(),
-            effective: "pwd".to_string(),
+            action: "pwd".to_string(),
             tool: "agent-x".to_string(),
             cwd: cwd.to_string(),
+            what: What::Line {
+                text: "pwd".to_string(),
+            },
         }
     }
 
