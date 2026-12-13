@@ -80,6 +80,7 @@ function environment(completion: api.UndrivableShell | null): api.ShellEnvironme
       enumerated: true,
     },
     project_root: "/Users/dev/Projects/tervin",
+    project_key: "/Users/dev/Projects/tervin",
     home: "/Users/dev",
     notices: [],
     completion,
@@ -169,7 +170,7 @@ function thread(over: Partial<ThreadView>, metadata: Partial<api.SessionMetadata
       },
       permissions: { mode: "", tervin_can_intercept: true, explanation: "", denials: [] },
       capabilities: capabilities({ level: "unknown" }),
-      diagnostics: [],
+      diagnostics: [], placement: { kind: "shared", path: "/fixture", reason: "asked" },
     },
   };
 }

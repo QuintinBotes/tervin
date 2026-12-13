@@ -46,6 +46,7 @@ use tervin_app::commands::{answer_from_banner, pending_request, resolve_request,
 use tervin_app::macos::notify::approval;
 use tervin_app::macos::touch_id::{self, Verdict};
 use tervin_app::state::AppState;
+use tervin_app::work;
 use tervin_core::RiskLevel;
 
 /// One test at a time.
@@ -1057,6 +1058,33 @@ mod approval_decision_path {
                 .kv_set(touch_id::SETTING_KEY, "true")
                 .expect("could not store the Touch ID setting");
         }
+    }
+
+    /// Spec 043 US3: pressing Create or Merge is the answer to a rule that asks, and takes
+    /// the same route as the sheet's own answer, fingerprint included.
+    #[test]
+    fn a_press_that_rules_asks_about_is_recorded_and_one_it_stops_leaves_nothing_waiting() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        const MERGE: &str = "gh pr merge 7 --repo github.com/owner/repo --squash";
+
+        assert_eq!(
+            work::permit(&ws.state, MERGE).expect("the press approves it"),
+            block_engine::run::Gate::EnforcedAllow
+        );
+        assert_eq!(ws.newest_decision(MERGE).actor, "user");
+        assert_eq!(ws.state.rules.pending_count(), 0);
+
+        ws.require_touch_id();
+        let sensor = scripted(Verdict::Refused(SENSOR_SAID_NO.into()));
+        let why = work::permit(&ws.state, MERGE).expect_err("the fingerprint was refused");
+        assert_eq!(sensor.asked(), 1);
+        assert!(why.message.contains(SENSOR_SAID_NO), "{}", why.message);
+        assert_eq!(
+            ws.state.rules.pending_count(),
+            0,
+            "nobody is left to answer it"
+        );
     }
 
     /// The key the panel writes and the key the host reads are one key.

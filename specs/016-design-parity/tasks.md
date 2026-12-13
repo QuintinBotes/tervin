@@ -47,13 +47,13 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 - [ ] T012 [SUPERSEDED by 048 T083] [US2] E1, one scrolling page: seven sections from `Settings.html` (048 T082, T083), every remaining control in Advanced (048 T091).
 - [ ] T013 [SUPERSEDED by 048 T085] [US2] E2, Appearance: Theme, Terminal colours, Terminal font (048 T084, T085).
 - [ ] T014 [MOOT: the AGENTS.md row is spec 004's; the composed prompt in the launch preview is spec 005's (owner decision 2026-11-14); `.tervin/skills/` is spec 038's] [US2] E5, Context.
-- [ ] T015 [BLOCKED: owner] [US2] E3, spend and tool limits: a board schema step (`project_limits`), enforcement through the Claude hook and ACP holds, and a Settings slot 048's seven sections do not have. Question: build here, or hand to spec 011's cost work? Default: hand to 011; nothing is built here and the row closes as moved.
+- [ ] T015 **Decided 2026-12-10 by the owner: yes, here: a token limit per Task, off until the person sets one; the agent pauses and asks.** [was BLOCKED: owner] [US2] E3, spend and tool limits: a board schema step (`project_limits`), enforcement through the Claude hook and ACP holds, and a Settings slot 048's seven sections do not have. Question: build here, or hand to spec 011's cost work? Default: hand to 011; nothing is built here and the row closes as moved.
 
 ---
 
 ## Phase 4: User Story 3 - Toasts say what happened and offer the next step (Priority: P1)
 
-- [ ] T016 [BLOCKED: owner] [US3] A7. Question: 048's pack draws no toast with a verb and removes none. Does the redesign raise them? Default: yes, T017 to T020, with each verb opening a place in 048's eight surfaces.
+- [x] T016 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] [US3] A7. Question: 048's pack draws no toast with a verb and removes none. Does the redesign raise them? Default: yes, T017 to T020, with each verb opening a place in 048's eight surfaces.
 - [ ] T017 [US3] [UI: after 048 phase 7] Failing tests in a new `ui/src/lib/toastverbs.test.ts`: `every_row_names_a_tone_and_a_verb`, `every_verb_opens_a_surface_in_the_one_list` (reads `SURFACES`), `a_refusal_reads_recorded_in_the_audit_and_never_names_the_ledger`, `a_deletion_has_no_undo_verb` (the host cascades with no undo; the confirm stays).
 - [ ] T018 [US3] [UI: after 048 phase 7] Implement `ui/src/lib/toastverbs.ts`: Agent launched → View (Terminal on that Thread), Verdict requested → Review, Approved → Terminal, "Refused. Recorded in the audit." → History (Decisions, where 048 T087 puts audit rows). Rewound (spec 017) and Following (spec 010) are added by those specs. T017 passes.
 - [ ] T019 [US3] [UI: after 048 phase 4] Failing tests: `a_launch_answered_by_the_host_raises_agent_launched_with_view` in `ui/src/surfaces/board/board.dom.test.tsx`; `a_refusal_raises_the_audit_toast` in `ui/src/surfaces/agents/agents.dom.test.tsx`; `a_verdict_request_raises_the_review_toast` in `ui/src/surfaces/review/review.dom.test.tsx`.
@@ -71,7 +71,7 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 - [ ] T026 [US4] [UI: after 048 phase 6] Implement in `ui/src/surfaces/ledger/LedgerSurface.tsx` and `useLedger.ts` as 048 T080 redraws them inside History, Decisions. T025 passes.
 - [ ] T027 [REVIEW] [US4] Failing tests beside the audit writer in `crates/tervin-app/src/commands.rs` (after T001): `a_decision_confirmed_by_touch_id_records_it_on_the_decided_row`, `a_decision_without_confirmation_records_no_such_fact`.
 - [ ] T028 [REVIEW] [US4] Implement the record as T001 settled it, and carry it to `audit_recent`'s reply in `ui/src/lib/api.ts`. T027 passes; T025's Touch ID claim then has data.
-- [ ] T029 [BLOCKED: owner] [US4] E9's fourth tag "Unattended" needs a decider in the sealed row (`decided_by: person | rule:<id> | runtime`), a change to the seal. Question: change the seal? Default: no; `ungated` reads "Not asked".
+- [x] T029 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] [US4] E9's fourth tag "Unattended" needs a decider in the sealed row (`decided_by: person | rule:<id> | runtime`), a change to the seal. Question: change the seal? Default: no; `ungated` reads "Not asked".
 
 ---
 

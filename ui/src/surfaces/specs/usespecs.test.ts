@@ -58,7 +58,22 @@ describe("the one line under the Specs title", () => {
     const { line } = specsHeader(thread(null), "Claude Code");
     expect(line).toContain("was not recorded for this Thread");
     expect(line).not.toContain("its own copy of the repo");
-    expect(line).not.toContain("your project directory");
+    expect(line).not.toContain("edits the files");
+  });
+
+  it("names_the_directory_it_shares_which_need_not_be_the_project_in_this_window", () => {
+    const { line } = specsHeader(thread({ kind: "shared", path: "/repo/a", reason: "" }), "Claude Code");
+    expect(line).toContain("/repo/a; it edits the files there");
+  });
+
+  it("says_the_runtime_reports_another_directory_rather_than_calling_it_its_own_copy", () => {
+    const placed = thread({ kind: "isolated", worktree: { path: "/wt/t", branch: "tervin/thr_1" } });
+    const { line } = specsHeader(
+      { ...placed, info: { metadata: { cwd: "/repo" } } } as unknown as ThreadView,
+      "Claude Code",
+    );
+    expect(line).toContain("reports working in /repo instead");
+    expect(line).not.toContain("its own copy of the repo");
   });
 
   it("names_the_surface_and_what_a_spec_is_when_no_thread_is_selected", () => {

@@ -177,7 +177,7 @@ export const STRINGS = {
   "app.toast.resumeAgent":
     "A Claude Code session was seen in “{title}” before Tervin restarted. Type it puts the command that continues it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens. The command: {command}",
   "app.toast.heldCommand":
-    "“{title}” was opened with a command that may start an agent, so Tervin did not start it again when it restarted. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens. The command: {command}",
+    "“{title}” was opened with a command that may start an agent, so Tervin did not start it on its own. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens. The command: {command}",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
@@ -759,6 +759,11 @@ export const STRINGS = {
   "approval.workspace.why": "Applies to this exact action only, not to similar ones",
   "approval.dontRun": "Don't run it",
   "approval.recordRefusal": "Record a refusal",
+  "approval.alwaysDeny": "Always deny this",
+  "approval.alwaysDeny.why":
+    "Refuses this and adds a rule that refuses this line from now on, however it is spaced and whoever asks. You can remove it in Settings.",
+  "approval.alwaysDeny.name": "Always denied from an approval",
+  "approval.alwaysDeny.reason": "The user always denies this.",
 
   /* ------------------------------------------------------------------ the Deck
    *
@@ -1586,7 +1591,7 @@ export const STRINGS = {
   "review.cannot.untracked":
     "git does not track this file yet, so Tervin cannot stage or discard it. Use git add, or delete it, in a shell.",
   "review.cannot.binary": "Tervin cannot stage or discard a binary file. Use git in a shell.",
-  "review.cannot.unmerged": "This file has a merge conflict. Resolve it in a shell.",
+  "review.cannot.unmerged": "This file has a merge conflict. Settle it under Conflicts, above.",
   "review.binary": "{path} is a binary file. Tervin shows that it changed, not how.",
 
   // From the newest Block of this agent's that recorded a test summary, which can be
@@ -1844,12 +1849,55 @@ export const STRINGS = {
   "settings.off": "Off",
   "settings.rules.title": "Your rules",
   "settings.rules.readOnly":
-    "These are read from the rules engine. Tervin cannot add or change a rule from here yet.",
+    "Rules you add here deny a command whenever it is put to Tervin Rules: by an agent Tervin gates, a workflow step, a trigger or tervin ctl. Built-in rules ship with Tervin and cannot be removed; one that asks can be switched off.",
   "settings.rules.none": "No rules are configured.",
+  "settings.rules.whose.builtIn": "Built in",
+  "settings.rules.whose.yours": "Yours",
+  "settings.rules.remove": "Remove",
+  "settings.rules.add": "Add deny rule",
+  "settings.rules.form.name": "Rule name",
+  "settings.rules.form.match": "Matches",
+  "settings.rules.form.pattern": "Pattern",
+  "settings.rules.form.reason": "Reason the agent is told",
+  "settings.rules.form.reasonDefault": "Matched rule “name”.",
+  "settings.rules.form.effect":
+    "Always deny. Rules added here only refuse; asking and allowing are not added from the window in this build.",
+  "settings.rules.kind.prefix": "Starts with",
+  "settings.rules.kind.exact": "Exact",
+  "settings.rules.kind.program": "Program",
+  "settings.rules.kind.regex": "Regex",
+  "settings.rules.contract":
+    "A change here decides what is asked after it is made; a request already waiting for you is still yours to answer. Another Tervin that is already open reads the change when it next starts.",
+  "settings.rules.category.deleting": "Deleting files",
+  "settings.rules.category.deleting.line":
+    "rm with -r or -f, find -delete and git clean, in the project or outside it.",
+  "settings.rules.category.git": "Force push or hard reset",
+  "settings.rules.category.git.line":
+    "Every git push, because the command does not always say what it overwrites, and git reset --hard.",
+  "settings.rules.category.installing": "Installing packages",
+  "settings.rules.category.installing.line": "npm install, pip install, brew install and commands like them.",
+  "settings.rules.category.publishing": "Publishing packages",
+  "settings.rules.category.publishing.line": "npm publish, cargo publish, docker push and commands like them.",
+  "settings.rules.category.sudo": "Commands that use sudo",
+  "settings.rules.category.sudo.line": "sudo and doas, when the command they run is on the line.",
+  "settings.rules.category.ssh": "Changing SSH keys",
+  "settings.rules.category.ssh.line": "ssh-keygen and ssh-add.",
+  "settings.rules.category.network": "Network requests",
+  "settings.rules.category.network.line": "curl, wget, ssh, scp and commands like them, to any host.",
+  "settings.rules.category.some": "Some of these are switched off below.",
+  "settings.rules.switch": "Ask about {name}",
+  "settings.rules.off.title": "Stop asking about this?",
+  "settings.rules.off.warning":
+    "Tervin will let these run without asking you: {names}. That includes an agent, a workflow step, a trigger and tervin ctl. What they change may not be possible to undo.",
+  "settings.rules.off.rest":
+    "Rules that deny still refuse, and Tervin still asks about anything else it finds risky on the same line. You can switch this back on here.",
+  "settings.rules.off.keep": "Keep asking",
+  "settings.rules.off.confirm": "Stop asking",
   "settings.rules.unread":
     "Tervin could not read its rules, so none are listed. The engine still applies its own copy. {reason}",
   "settings.rules.effect.allow": "Allow",
   "settings.rules.effect.ask": "Ask every time",
+  "settings.rules.effect.classified": "Ask unless you approved it",
   "settings.rules.effect.deny": "Always deny",
   "settings.rules.disabled": "Switched off",
   "settings.observed.title": "Agents started outside Tervin",
@@ -1998,6 +2046,8 @@ export const STRINGS = {
     "What a Task can be launched as, defined per project, and what deleting one would cost.",
   "settings.section.boardRules":
     "When a Task moves into one status, move it to another; a rule never launches or ends a Task.",
+  "settings.section.checks":
+    "The commands this project runs on a Task's branch when its agent finishes.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
@@ -2027,7 +2077,7 @@ export const STRINGS = {
   "settings.retention.never": "Never prunes",
   "settings.retention.days": "{n, plural, one {# day} other {# days}}",
   "settings.retention.unread":
-    "Tervin could not read it. Whatever it is set to is still in force.",
+    "Tervin could not read it. Nothing is deleted by a window it cannot read.",
   "settings.retention.open": "Open History",
   "settings.retention.route":
     "Closes Settings and opens History, where the window is set beside the transcripts it prunes.",
@@ -2059,6 +2109,10 @@ export const STRINGS = {
   "settings.label.boardRules": "Board rules",
   "settings.boardRules.hint":
     "At most 10 moves per rule after one change. A rule that trips it turns itself off and says so here.",
+  "settings.label.checks": "Checks",
+  "settings.checks.hint":
+    "Run in this order in a Task's worktree each time its agent finishes, to the first that does not pass. Rules reads each command first, and one that needs approval waits for you.",
+  "settings.checks.noproject": "The open project has not been read yet, so its checks cannot be.",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":

@@ -481,7 +481,16 @@ fn refuse_another_projects_spec(operation: &str) {
         .clone();
     let detail = work::read_spec(&board, first.root(), &id).unwrap();
     let question = detail.questions[0].id.clone();
-    work::resolve_spec_question(&board, first.root(), &id, &question, "Reviewed option").unwrap();
+    let hash = block_engine::run::spec_hash(&text);
+    work::resolve_spec_question(
+        &board,
+        first.root(),
+        &id,
+        &question,
+        &hash,
+        "Reviewed option",
+    )
+    .unwrap();
     let before = board.spec(&id).unwrap().unwrap();
     let other_before = board.spec(&other_id).unwrap().unwrap();
     let questions_before = board.questions(&id).unwrap();
@@ -505,6 +514,7 @@ fn refuse_another_projects_spec(operation: &str) {
             second.root(),
             &id,
             &question,
+            &hash,
             "Other project's answer",
         )
         .map(|_| ()),
@@ -565,6 +575,7 @@ fn resolving_a_question_cannot_mutate_another_specs_review_state() {
         project.root(),
         first,
         &questions[0].id,
+        &block_engine::run::spec_hash(&text),
         "Wrong owner",
     );
     assert!(result.is_err(), "a Spec resolved another Spec's question");

@@ -50,6 +50,15 @@ pub(crate) enum Lookup {
 /// lookup, the 4 MiB `packed-refs` scan; above 10 ms there, this is revisited (FR-030).
 const LOOKUP_DEADLINE: Duration = Duration::from_millis(100);
 
+/// How long [`look`] waits. This crate's own tests claim what the reading says once it
+/// finishes, and on a loaded machine one can run past 100 ms (#391); the deadline's test
+/// passes [`LOOKUP_DEADLINE`] itself.
+const WAIT: Duration = if cfg!(test) {
+    Duration::from_secs(30)
+} else {
+    LOOKUP_DEADLINE
+};
+
 /// `.git` and `commondir` each hold a path and its prefix. git allows a `.git` of 1 MiB
 /// (`setup.c:958`), and one longer than this asks rather than being read.
 const PATH_FILE_LIMIT: u64 = 4 * 1024;
@@ -70,11 +79,11 @@ const PACKED_REFS_LINES: usize = 65_536;
 
 /// Whether `name` is a local branch of the repository git would use in `dir`, and no path
 /// in `dir` (FR-030). `None` reads nothing. Otherwise the reading runs on a thread of its
-/// own and this waits at most [`LOOKUP_DEADLINE`] for it.
+/// own and this waits at most [`WAIT`] for it.
 pub(crate) fn look(name: Option<&str>, dir: &str) -> Lookup {
     // The worker is dropped, not joined: past the deadline it finishes alone and sends
     // its answer to a receiver nobody holds.
-    ask(name, dir, &Arc::default(), read).0
+    ask(name, dir, &Arc::default(), WAIT, read).0
 }
 
 /// The worker and the wait. `reader` is [`read`] everywhere but the deadline's test, which
@@ -83,6 +92,7 @@ fn ask(
     name: Option<&str>,
     dir: &str,
     calls: &Arc<AtomicUsize>,
+    deadline: Duration,
     reader: fn(&str, &str, &AtomicUsize) -> Lookup,
 ) -> (Lookup, Option<JoinHandle<()>>) {
     let Some(name) = name else {
@@ -100,7 +110,7 @@ fn ask(
         return (Lookup::NotConfirmed, None);
     };
     let found = waiting
-        .recv_timeout(LOOKUP_DEADLINE)
+        .recv_timeout(deadline)
         .unwrap_or(Lookup::NotConfirmed);
     (found, Some(worker))
 }
@@ -406,7 +416,7 @@ fn open_regular(path: &Path, limit: u64, calls: &AtomicUsize) -> io::Result<Vec<
 #[cfg(test)]
 pub(crate) fn look_counted(name: Option<&str>, dir: &str) -> (Lookup, usize) {
     let calls = Arc::default();
-    let (answer, worker) = ask(name, dir, &calls, read);
+    let (answer, worker) = ask(name, dir, &calls, WAIT, read);
     // Joined before the count is read, so a late increment is in it and cannot land in
     // another test's (round 3 P3 8).
     if let Some(worker) = worker {
@@ -1135,6 +1145,7 @@ mod tests {
             Some("topic"),
             text(&repo),
             &Arc::default(),
+            LOOKUP_DEADLINE,
             half_a_second_late,
         );
         let waited = started.elapsed();
@@ -1329,24 +1340,6 @@ mod tests {
         );
     }
 
-    /// `rate` once more while `low` says no, up to fifty times in all.
-    ///
-    /// A lookup past its 100 ms rates the line High, the safe answer, which
-    /// `a_lookup_past_its_deadline_answers_not_confirmed` claims on its own. On a loaded
-    /// machine any one lookup can run past it (#391), and the claims below are about what
-    /// the reading says once it finishes, so a High from the clock is asked again. A
-    /// reading that never says Low still fails.
-    fn once_read_in_time<T>(rate: impl Fn() -> T, low: impl Fn(&T) -> bool) -> T {
-        let mut rated = rate();
-        for _ in 1..50 {
-            if low(&rated) {
-                break;
-            }
-            rated = rate();
-        }
-        rated
-    }
-
     #[test]
     fn classify_in_reads_the_directory_it_is_given_and_classify_reads_nothing() {
         use crate::classify::{classify, classify_in, Execution, GitLocation};
@@ -1361,10 +1354,7 @@ mod tests {
             git_location: GitLocation::Observed,
         };
         let line = "git checkout topic";
-        assert_eq!(
-            once_read_in_time(|| classify_in(line, &here).level, |l| *l == RiskLevel::Low),
-            RiskLevel::Low
-        );
+        assert_eq!(classify_in(line, &here).level, RiskLevel::Low);
         assert!(classify(line, text(&repo)).level >= RiskLevel::High);
         git(&repo, &["branch", "-D", "topic"]);
         assert!(classify_in(line, &here).level >= RiskLevel::High);
@@ -1394,10 +1384,7 @@ mod tests {
             git_location: GitLocation::Observed,
             ..unknown
         };
-        let (rated, calls) = once_read_in_time(
-            || classify_in_counted(line, &observed),
-            |(rated, _)| rated.level == RiskLevel::Low,
-        );
+        let (rated, calls) = classify_in_counted(line, &observed);
         assert_eq!(rated.level, RiskLevel::Low);
         assert!(
             calls > 0,

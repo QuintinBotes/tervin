@@ -87,8 +87,8 @@ which only the owner can do. The checks stay BLOCKED until someone is at the unl
 
 ## Phase 6: Decisions for the owner
 
-- [ ] T031 [BLOCKED: owner] The window's height. Default built on: 40% of the screen, `quick::HEIGHT_FRACTION`, with a floor of ten rows (`quick::MIN_ROWS`); each changes in one place. BLOCKED: owner decision, spec "Decisions for the owner"
-- [ ] T032 [BLOCKED: owner] Whether the quick pane opens in the main window's project root or in home. Default built on: home, because the chord is pressed from any application (`ui/src/quick.tsx`, held by `the_quick_window_mounts_one_pane_and_no_app`). BLOCKED: owner decision, spec "Decisions for the owner"
+- [x] T031 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] The window's height. Default built on: 40% of the screen, `quick::HEIGHT_FRACTION`, with a floor of ten rows (`quick::MIN_ROWS`); each changes in one place. BLOCKED: owner decision, spec "Decisions for the owner"
+- [x] T032 **Decided 2026-12-10 by the owner: home.** [was BLOCKED: owner] Whether the quick pane opens in the main window's project root or in home. Default built on: home, because the chord is pressed from any application (`ui/src/quick.tsx`, held by `the_quick_window_mounts_one_pane_and_no_app`). BLOCKED: owner decision, spec "Decisions for the owner"
 
 ---
 

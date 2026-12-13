@@ -66,10 +66,10 @@ They are T018 and T019 and nothing else.
 
 ## Phase 7: Out of scope, and owner questions
 
-- [ ] T018 [BLOCKED: owner] US1, a signed, notarised, stapled release from one command (FR-001, FR-002, FR-012). Decided "not yet" on 2026-11-14. Nothing is built; `pnpm app:build` and `SECURITY.md`'s "Why unsigned" stay as they are. Reopen only on the owner's yes, with the Apple ID, the host for artefacts and the version number (spec Decisions).
-- [ ] T019 [BLOCKED: owner] US2, an update check that is off by default (FR-003 to FR-006). Follows T018, and would be a tenth row in `SECURITY.md`'s outbound table. Nothing is built.
-- [ ] T020 [BLOCKED: owner] Which formats are declared stable, from which version, and does a new stored enum value take a schema step? Default: the two SQLite files from the version after T004 lands; everything else "not stable"; a new stored value takes a step. T009 writes "not stable" for every row until answered.
-- [ ] T021 [BLOCKED: owner] On a refused database at launch, must the window and the terminal still open, or is the alert and quit of T013 enough? Default: the alert. The spec's `a_refused_database_is_explained_in_the_window_and_the_terminal_still_opens` waits on this answer.
+- [x] T018 **Decided 2026-12-10 by the owner: not yet.** [was BLOCKED: owner] US1, a signed, notarised, stapled release from one command (FR-001, FR-002, FR-012). Decided "not yet" on 2026-11-14. Nothing is built; `pnpm app:build` and `SECURITY.md`'s "Why unsigned" stay as they are. Reopen only on the owner's yes, with the Apple ID, the host for artefacts and the version number (spec Decisions).
+- [x] T019 **Decided 2026-12-10 by the owner: not yet.** [was BLOCKED: owner] US2, an update check that is off by default (FR-003 to FR-006). Follows T018, and would be a tenth row in `SECURITY.md`'s outbound table. Nothing is built.
+- [x] T020 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Which formats are declared stable, from which version, and does a new stored enum value take a schema step? Default: the two SQLite files from the version after T004 lands; everything else "not stable"; a new stored value takes a step. T009 writes "not stable" for every row until answered.
+- [x] T021 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] On a refused database at launch, must the window and the terminal still open, or is the alert and quit of T013 enough? Default: the alert. The spec's `a_refused_database_is_explained_in_the_window_and_the_terminal_still_opens` waits on this answer.
 
 ---
 

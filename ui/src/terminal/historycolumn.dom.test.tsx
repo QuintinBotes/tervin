@@ -336,8 +336,8 @@ describe("spec 049: the card's controls, through the product's own path", () => 
 
   it("copy_output_on_a_folded_card_copies_the_whole_stored_output", async () => {
     const clipboard = await foldedCard();
-    // Folded: four lines drawn, and the copy is still the whole of what the store holds.
-    expect(screen.getByRole("article").querySelectorAll("[data-line]")).toHaveLength(4);
+    // Folded: ten lines drawn, and the copy is still the whole of what the store holds.
+    expect(screen.getByRole("article").querySelectorAll("[data-line]")).toHaveLength(10);
     await press("Copy output");
     expect(host.filter((c) => c.cmd === "block_output")).toEqual([{ cmd: "block_output", args: { blockId: "b45" } }]);
     expect(clipboard.mock.calls).toEqual([[STORED]]);
@@ -346,9 +346,9 @@ describe("spec 049: the card's controls, through the product's own path", () => 
   it("a_card_carries_no_control_that_writes_to_a_pane", async () => {
     await foldedCard();
     const card = screen.getByRole("article");
-    expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Copy output", "Show 41 more lines"]);
+    expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Copy output", "Show 35 more lines"]);
     await press("Copy output");
-    await press("Show 41 more lines");
+    await press("Show 35 more lines");
     // Both pressed, and past the column's event subscriptions the host was asked to read one
     // Block and nothing else: no `pty_write`, and no other command a pane could be driven by.
     expect(host.map((c) => c.cmd).filter((c) => c !== "plugin:event|listen")).toEqual(["block_output"]);

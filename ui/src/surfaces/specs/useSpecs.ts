@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
+import { placementNote } from "../../lib/placement";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 
 /** The word a `SpecStatus` is drawn as. A status is a word, never only a tint. */
@@ -48,15 +49,18 @@ export function specsHeader(
   proposedBy: string,
 ): { title: string; line: string } {
   const placement = thread?.placement ?? null;
+  const note = placementNote(placement, thread?.info?.metadata?.cwd);
   const provenance = [
     thread ? proposedBy : "Specs are the files under .tervin/specs in this project",
     !thread
       ? "Tervin reads them and writes one only when you press Save"
-      : placement?.kind === "isolated"
-        ? `${placement.worktree.branch} · its own copy of the repo; it cannot see your uncommitted work`
-        : placement?.kind === "shared"
-          ? "your project directory; it edits the files you are looking at"
-          : "where its edits land was not recorded for this Thread",
+      : note?.disagrees
+        ? note.claim
+        : placement?.kind === "isolated"
+          ? `${placement.worktree.branch} · its own copy of the repo; your uncommitted work is not in it`
+          : placement?.kind === "shared"
+            ? `${placement.path}; it edits the files there directly`
+            : "where its edits land was not recorded for this Thread",
   ].join(" · ");
   return { title: thread?.title ?? "Specs", line: provenance };
 }
@@ -158,6 +162,10 @@ export interface SpecsView {
   save: () => void;
   approve: () => void;
   resolve: (questionId: string, resolution: string) => void;
+  /** File a Task for each line of the selected spec-kit feature's `tasks.md`. */
+  importTasks: () => void;
+  /** Tick that file's lines for the Tasks that are done. */
+  saveTicks: () => void;
   /**
    * File a proposed plan's Tasks under the selected Spec.
    *
@@ -478,7 +486,7 @@ export function useSpecs(): SpecsView {
       const mine = reading.current;
       setBusy(true);
       void api
-        .specResolveQuestion(detail.summary.id, questionId, resolution)
+        .specResolveQuestion(detail.summary.id, questionId, detail.summary.hash ?? "", resolution)
         // The draft is the reader's and a resolution did not touch it, so `null` here
         // means "clear nothing": an answer to a question is not an answer about the
         // text in the box.
@@ -487,6 +495,57 @@ export function useSpecs(): SpecsView {
         .finally(finished);
     },
     [adopt, currentProject, detail, failed, finished],
+  );
+
+  /** Do something to the selected feature's `tasks.md`, say what it did, and read it again. */
+  const withTasksMd = useCallback(
+    (act: (project: string, id: string) => Promise<string>) => {
+      if (!currentProject() || !detail) return;
+      const { id } = detail.summary;
+      // The project of the list it was chosen from, which a detail read after the host moved
+      // on would not name.
+      const listed = specs.find((row) => row.id === id);
+      if (!listed) return;
+      const mine = reading.current;
+      setBusy(true);
+      void act(listed.project_root, id)
+        .then(async (said) => {
+          if (!currentProject()) return;
+          pushNotice(said);
+          adopt(await api.specRead(id), null, mine);
+        })
+        .catch(failed)
+        .finally(finished);
+    },
+    [adopt, currentProject, detail, failed, finished, pushNotice, specs],
+  );
+
+  const importTasks = useCallback(
+    () =>
+      withTasksMd(async (project, id) => {
+        const did = await api.speckitImport(project, id);
+        return [
+          did.created === 1 ? "Filed 1 Task." : `Filed ${did.created} Tasks.`,
+          did.already > 0 && `${did.already} already on the Board.`,
+          did.changed > 0 &&
+            `${did.changed} of them changed in the file since, and left as imported.`,
+          did.done_in_file > 0 && `${did.done_in_file} already ticked in the file.`,
+          did.not_imported > 0 &&
+            `${did.not_imported === 1 ? "1 line" : `${did.not_imported} lines`} not imported.`,
+        ]
+          .filter(Boolean)
+          .join(" ");
+      }),
+    [withTasksMd],
+  );
+
+  const saveTicks = useCallback(
+    () =>
+      withTasksMd(async (project, id) => {
+        const ticked = await api.speckitSaveTicks(project, id);
+        return `Ticked ${ticked === 1 ? "1 line" : `${ticked} lines`} in tasks.md.`;
+      }),
+    [withTasksMd],
   );
 
   return {
@@ -506,6 +565,8 @@ export function useSpecs(): SpecsView {
     approvable,
     notApprovable,
     resolve,
+    importTasks,
+    saveTicks,
     revalidate,
     fileProposedTasks,
     planWasFiled: (plan: ProposedPlan) =>

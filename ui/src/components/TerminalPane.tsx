@@ -199,7 +199,7 @@ import {
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
-import { heldCommandLine, type AgentSession, type HeldCommand } from "../lib/session";
+import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -1688,11 +1688,15 @@ export function paneWriteRefusal(
  *
  * Answers whether the bytes were handed to a session.
  */
-export function submitToPane(paneId: string, text: string): boolean {
+export function submitToPane(
+  paneId: string,
+  text: string,
+  origin: number | null = null,
+): boolean {
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
   if (!target) return false;
-  void api.ptyWrite(target, new TextEncoder().encode(text));
+  void api.ptyWrite(target, new TextEncoder().encode(text), origin);
   return true;
 }
 
@@ -2050,7 +2054,7 @@ function hostCommand(pane: {
   const command = pane.program
     ? { program: pane.program, args: pane.args ?? [] }
     : pane.heldCommand;
-  return command && /(^|\/)ssh$/.test(command.program) ? command : null;
+  return command && runsSsh(command.program) ? command : null;
 }
 
 /**
@@ -4019,8 +4023,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // fabricate Blocks for commands that already ran. (`SerializeAddon` emits cell
     // contents and colour attributes; the OSC markers Blocks are built from are
     // consumed as they stream and are not part of the buffer.)
+    let sayStarted: (() => void) | null = null;
     const restoreScrollback = async () => {
-      if (!restoreKey || handles.disposed) return;
+      if (handles.disposed) return;
+      // The first pane of a window with nothing to restore can hold a command too (#487).
+      if (!restoreKey) return offerKeptBack();
       try {
         // The backend refuses to return output saved against a different program, so a
         // local shell's history cannot reappear inside an SSH session.
@@ -4043,6 +4050,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (handles.disposed) return;
       // Whether or not anything was saved: this path is only reached when no supervisor
       // handed the pane back, so what starts below is new, and the pane says so.
+      offerKeptBack();
+      // Said when the start is seen, not here: the spawn can still fail (#488).
+      sayStarted = () => term.write(newShellBanner(new Date().toISOString(), program));
+    };
+
+    /** Say and offer what this pane was opened with, where a launch of Tervin did not run it. */
+    function offerKeptBack() {
       const restored = useWorkspace.getState().panes[paneId];
       const restoredAgent = restored?.restoredAgent;
       // Only for a pane that was on this machine: a session seen over ssh is on the other one,
@@ -4058,7 +4072,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const held = keptBack ? heldCommandLine(keptBack) : null;
       if (keptBack) {
         term.write(
-          paneNote("what this pane was opened with may start an agent, so it was not started again"),
+          paneNote("what this pane was opened with may start an agent, so Tervin did not start it"),
         );
       }
       const offer = resume ?? held;
@@ -4074,8 +4088,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       } else if (restoredAgent) {
         useWorkspace.getState().clearPendingCommand(paneId);
       }
-      term.write(newShellBanner(new Date().toISOString(), program));
-    };
+    }
 
     /**
      * Mark this pane as having unsaved output, once the output is in the buffer a save reads.
@@ -4272,10 +4285,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           pane?.supervisorLost
             ? "\r\n\x1b[90m[starting a new session: whatever was running above is not " +
                 "resumed and may still be running where this window cannot see it]\x1b[0m"
-            : "\r\n\x1b[90m[starting a new session: the one above has ended and is not resumed]\x1b[0m",
+            : "\r\n\x1b[90m[starting a new session: the connection above has ended and is not resumed]\x1b[0m",
         );
       }
 
+      // The shell's first bytes can arrive before the spawn's own answer; either is the start.
+      const started = () => {
+        if (!handles.disposed) sayStarted?.();
+        sayStarted = null;
+      };
       void api
       .ptySpawn(
         {
@@ -4290,11 +4308,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         },
         (bytes) => {
           if (handles.disposed) return;
+          started();
           handles.images.write(bytes);
           noteOutput();
         },
       )
       .then((response) => {
+        started();
         handles.backendPaneId = response.pane_id;
         // The same id, in the one place a session snapshot can read it. The handle is
         // where the keystroke path reads it from and must stay; this copy is what
@@ -7186,34 +7206,26 @@ const COMMAND_GONE =
  * The second sentence is the honest half and it is worded to be unmistakable: the
  * command runs again, which starts a *new* session. Nothing is restored, resumed or
  * recovered — those words are all wrong here and one of them would be believed.
- *
- * `ssh` gets a sentence of its own because it is the case where "a new shell" is
- * exactly true and worth saying; everything else gets one that claims only what
- * running the command again does, since what it starts is the command's business.
  */
 function disconnectedDetail(command: string, exitCode: number | null): string {
   const ended =
     exitCode === null
       ? `${command} ended.`
       : `${command} exited with status ${exitCode}.`;
-  return `${ended} Reconnect runs it again: ${newSessionClause(command)}`;
+  return `${ended} Reconnect runs it again: ${NEW_SESSION}`;
 }
 
 function connectingDetail(command: string): string {
-  return `Running ${command} again: ${newSessionClause(command)}`;
+  return `Running ${command} again: ${NEW_SESSION}`;
 }
 
-/** What running the command a second time gets you — and what it does not. */
-function newSessionClause(command: string): string {
-  // Matched on the program rather than the whole line, so `/usr/bin/ssh` is the same
-  // case as `ssh`. Anything else gets the sentence that claims only what running the
-  // command again does, because what it starts is the command's business.
-  return /(^|\/)ssh$/.test(command.split(" ")[0] ?? "")
-    ? "a new shell on the host, below the output above. The previous shell and anything " +
-        "running in it have ended, and nothing above is restored."
-    : "a new session, below the output above. The previous one has ended, and nothing " +
-        "above is restored.";
-}
+/**
+ * What running `ssh` a second time gets you, and what it does not. The end of the connection
+ * was seen; what became of the shell on the host was not (#488).
+ */
+const NEW_SESSION =
+  "a new shell on the host, below the output above. The connection to the previous one has " +
+  "ended, and nothing above is restored.";
 
 /**
  * What the pane's menu offers to do to the layout, each through `runAction` and under the

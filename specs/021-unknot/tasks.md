@@ -96,12 +96,12 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 8: Blocked on the owner
 
-- [ ] T035 [BLOCKED: owner] (spec 001 T027 composes this) Unknot's own gate kind in the pipeline is spec 001's; this spec adds none. Question: should a slice Task carry an `unknot` gate kind in 001's pipeline, or stay a `tool` gate whose exit and first line are all Tervin reads? Default: a `tool` gate, drawn "reported".
-- [ ] T036 [BLOCKED: owner] Whether `unknot_reach` may expand every importer's provenance at once (one `graph node` spawn each) or only on the person's click. Default: on click, so a file with 40 importers costs one spawn on open.
-- [ ] T037 [BLOCKED: owner] Q1: a slice Task's Thread `Shared` because `unknot apply start` makes its own worktree, or Tervin's worktree? Default: `Shared` (T027).
-- [ ] T038 [BLOCKED: owner] Q2: refuse Approve and merge on a slice Task until Unknot says `ACCEPTED`? Default: refuse, with the Verdict note's sentence; the refusal is a host check in `task_verdict` reading `unknot_status`, added with its own failing test once answered.
-- [ ] T039 [BLOCKED: owner] Q3: where "Architecture, per Unknot" lives now that Insights is Usage and hidden until built. Default: Usage, after spec 011 T033 (T020, T021).
-- [ ] T040 [BLOCKED: owner] Q4: how Tervin finds `unknot` outside Claude Code. Default: PATH through `binaries` only, never the plugin cache; `NotInstalled` reads "unknot is not on PATH; from a terminal, run the plugin's `bin/unknot cli install`" (a human-only verb the person types).
+- [x] T035 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] (spec 001 T027 composes this) Unknot's own gate kind in the pipeline is spec 001's; this spec adds none. Question: should a slice Task carry an `unknot` gate kind in 001's pipeline, or stay a `tool` gate whose exit and first line are all Tervin reads? Default: a `tool` gate, drawn "reported".
+- [x] T036 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Whether `unknot_reach` may expand every importer's provenance at once (one `graph node` spawn each) or only on the person's click. Default: on click, so a file with 40 importers costs one spawn on open.
+- [x] T037 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q1: a slice Task's Thread `Shared` because `unknot apply start` makes its own worktree, or Tervin's worktree? Default: `Shared` (T027).
+- [ ] T038 **Decided 2026-12-10 by the owner: refuses, with an override that records the reason.** [was BLOCKED: owner] Q2: refuse Approve and merge on a slice Task until Unknot says `ACCEPTED`? Default: refuse, with the Verdict note's sentence; the refusal is a host check in `task_verdict` reading `unknot_status`, added with its own failing test once answered.
+- [x] T039 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q3: where "Architecture, per Unknot" lives now that Insights is Usage and hidden until built. Default: Usage, after spec 011 T033 (T020, T021).
+- [x] T040 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q4: how Tervin finds `unknot` outside Claude Code. Default: PATH through `binaries` only, never the plugin cache; `NotInstalled` reads "unknot is not on PATH; from a terminal, run the plugin's `bin/unknot cli install`" (a human-only verb the person types).
 - [ ] T041 [BLOCKED: owner] Q5: the Unknot change (T016) is in QuintinBotes/unknot, not checked out here. Default: the owner lands it; until then SC-001's second half is unmet and `docs/AGENTS.md` says so.
 
 ---

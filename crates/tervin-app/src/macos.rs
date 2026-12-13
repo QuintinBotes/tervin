@@ -783,6 +783,8 @@ pub mod menu_bar {
     pub const MARK_READ: &str = "tervin.menu.mark-read";
     /// Take or release the idle-sleep assertion. A checkmark.
     pub const KEEP_AWAKE: &str = "tervin.menu.keep-awake";
+    /// Start the full-screen saver without changing the Keep Mac Awake setting.
+    pub const SLEEPY_MODE: &str = "tervin.menu.sleepy-mode";
     /// Run one of [`WINDOW_ACTIONS`] in the window. The keymap action id follows.
     pub const WINDOW: &str = "tervin.menu.window/";
 
@@ -1076,6 +1078,11 @@ pub mod menu_bar {
         }
 
         entries.push(Entry::Separator);
+        entries.push(Entry::Item(Item {
+            id: SLEEPY_MODE.to_string(),
+            label: "Sleepy Mode".to_string(),
+            children: Vec::new(),
+        }));
         entries.push(Entry::Toggle {
             id: KEEP_AWAKE.to_string(),
             label: "Keep Mac Awake".to_string(),
@@ -1293,6 +1300,8 @@ pub mod menu_bar {
         MarkRead,
         /// Take or release the idle-sleep assertion.
         KeepAwake,
+        /// Start the full-screen saver.
+        SleepyMode,
         /// Run one of [`WINDOW_ACTIONS`] in the window.
         Window(&'static str),
         /// Not one of this menu's items.
@@ -1330,6 +1339,9 @@ pub mod menu_bar {
         }
         if item == MARK_READ {
             return MenuAction::MarkRead;
+        }
+        if item == SLEEPY_MODE {
+            return MenuAction::SleepyMode;
         }
         if item == KEEP_AWAKE {
             return MenuAction::KeepAwake;
@@ -1371,6 +1383,8 @@ pub mod menu_bar {
         MarkedRead,
         /// The assertion was taken or released, or why it could not be.
         KeepAwake(Result<(), String>),
+        /// Open the saver on the main thread.
+        SleepyMode,
         /// Bring the window forward and run this keymap action there.
         Window(&'static str),
         /// The decision was put to [`resolve_request`] and not put through, and why.
@@ -1440,6 +1454,7 @@ pub mod menu_bar {
                 state.program_notices.lock().clear();
                 MenuAnswer::MarkedRead
             }
+            MenuAction::SleepyMode => MenuAnswer::SleepyMode,
             MenuAction::KeepAwake => {
                 let held = state.keep_awake.lock().is_some();
                 MenuAnswer::KeepAwake(super::keep_awake::set(state, !held))
@@ -1618,6 +1633,9 @@ pub mod keep_awake {
 
     /// The name `pmset -g assertions` lists it under.
     pub const NAME: &str = "Tervin Keep Mac Awake";
+    const DISPLAY_NAME: &str = "Tervin Sleepy Mode";
+    const IDLE_SYSTEM: &str = "PreventUserIdleSystemSleep";
+    const IDLE_DISPLAY: &str = "PreventUserIdleDisplaySleep";
     /// The settings-table row: `"on"` takes it at launch, anything else does not.
     pub const SETTING: &str = "power.keep_awake";
 
@@ -1628,7 +1646,18 @@ pub mod keep_awake {
     impl Assertion {
         /// Ask the power manager to stop idle system sleep until this is dropped.
         pub fn take() -> Result<Self, String> {
-            platform::create(NAME).map(Self)
+            platform::create(IDLE_SYSTEM, NAME, "keep the Mac awake").map(Self)
+        }
+
+        /// A lit display also prevents idle system sleep, as documented by IOPMLib.
+        /// This assertion has no relationship to the persisted Keep Mac Awake choice.
+        pub fn take_display() -> Result<Self, String> {
+            platform::create(
+                IDLE_DISPLAY,
+                DISPLAY_NAME,
+                "keep the display awake for Sleepy Mode",
+            )
+            .map(Self)
         }
     }
 
@@ -1694,8 +1723,8 @@ pub mod keep_awake {
             fn IOPMAssertionRelease(id: u32) -> i32;
         }
 
-        pub fn create(name: &str) -> Result<u32, String> {
-            let kind = NSString::from_str("PreventUserIdleSystemSleep");
+        pub fn create(kind: &str, name: &str, purpose: &str) -> Result<u32, String> {
+            let kind = NSString::from_str(kind);
             let name = NSString::from_str(name);
             let mut id = 0u32;
             // SAFETY: both strings outlive the call, and `id` is a valid out pointer.
@@ -1711,7 +1740,7 @@ pub mod keep_awake {
                 Ok(id)
             } else {
                 Err(format!(
-                    "macOS refused to keep the Mac awake (IOKit returned {status:#x})."
+                    "macOS refused to {purpose} (IOKit returned {status:#x})."
                 ))
             }
         }
@@ -1727,7 +1756,7 @@ pub mod keep_awake {
 
     #[cfg(not(target_os = "macos"))]
     mod platform {
-        pub fn create(_name: &str) -> Result<u32, String> {
+        pub fn create(_kind: &str, _name: &str, _purpose: &str) -> Result<u32, String> {
             Err("Keep Mac Awake exists only on macOS.".to_string())
         }
 

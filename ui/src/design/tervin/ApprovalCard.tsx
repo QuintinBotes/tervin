@@ -13,7 +13,7 @@
  * **What it does not draw, and why.** The design's "Agent's stated reason" column is absent:
  * `ApprovalRequest.reason` is Tervin's own sentence (the rule's or the classifier's), never
  * the agent's, and no field carries what the agent said. The "Edit rule" link is absent:
- * nothing in the host saves a rule.
+ * a built-in rule is switched in Settings and no rule is edited in place.
  */
 
 import { useEffect, useState } from "react";
@@ -53,6 +53,7 @@ export function PaneApproval({ paneId }: { paneId: string }) {
 
 export function ApprovalCard({ request, total }: { request: ApprovalRequest; total: number }) {
   const resolveApproval = useWorkspace((s) => s.resolveApproval);
+  const alwaysDeny = useWorkspace((s) => s.alwaysDeny);
   const home = useWorkspace((s) => s.environment?.home ?? null);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
@@ -73,10 +74,10 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
     ? []
     : request.available_scopes.filter((scope) => scope.scope !== "once");
 
-  async function resolve(outcome: Record<string, unknown>) {
+  async function resolve(outcome: Record<string, unknown> | "always deny") {
     setBusy(true);
     setNotConfirmed(null);
-    await resolveApproval(request.id, outcome);
+    await (outcome === "always deny" ? alwaysDeny(request) : resolveApproval(request.id, outcome));
     const answer = useWorkspace.getState().lastApprovalAnswer;
     setNotConfirmed(answer?.requestId === request.id ? (NOT_CONFIRMED[answer.result] ?? null) : null);
     setBusy(false);
@@ -133,7 +134,7 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
                 <span>{t("approvalCard.host", { host: request.host })}</span>
               )}
               <span className="text-xs text-terminal-muted" data-testid="approval-card-reaches">
-                {reachSentence(request.blast)}
+                {reachSentence(request)}
               </span>
               {request.blast && leavesTheWorktree(request.blast) && (
                 <span className="text-xs">{t("approval.leavesWorktree")}</span>
@@ -177,6 +178,19 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
             >
               {held ? t("approval.dontRun") : t("approval.recordRefusal")}
             </Button>
+            {held && (
+              <Button
+                size="lg"
+                variant="outline"
+                className="px-4"
+                data-testid="approval-card-always-deny"
+                title={t("approval.alwaysDeny.why")}
+                disabled={busy}
+                onClick={() => void resolve("always deny")}
+              >
+                {t("approval.alwaysDeny")}
+              </Button>
+            )}
             {wider.length > 0 && (
               <DropdownMenu>
                 <DropdownMenuTrigger

@@ -17,6 +17,7 @@ use crate::cli;
 use agent_runtime::routing::{self, Candidate, Explicit, RouteDecision, RouteInput};
 use agent_runtime::{AgentProfile, ProfileConfig};
 use std::path::PathBuf;
+use tervin_core::binaries::{self, Located};
 
 /// Each profile id's first profile, in file order: the one every lookup by id resolves, so a
 /// route can never name an id that launches a different profile.
@@ -30,7 +31,7 @@ fn first_per_id(profiles: &[AgentProfile]) -> Vec<AgentProfile> {
 }
 
 /// What `route` is given about each profile. An endpoint has no binary to find.
-fn candidates(profiles: &[AgentProfile]) -> Vec<Candidate> {
+fn candidates(profiles: &[AgentProfile], locate: fn(&str) -> Located) -> Vec<Candidate> {
     profiles
         .iter()
         .map(|p| Candidate {
@@ -38,10 +39,7 @@ fn candidates(profiles: &[AgentProfile]) -> Vec<Candidate> {
             runtime_id: p.runtime_id.clone(),
             name: p.name.clone(),
             binary: p.binary.clone(),
-            located: p
-                .endpoint
-                .is_none()
-                .then(|| tervin_core::binaries::locate(&p.binary)),
+            located: p.endpoint.is_none().then(|| locate(&p.binary)),
         })
         .collect()
 }
@@ -50,7 +48,7 @@ fn candidates(profiles: &[AgentProfile]) -> Vec<Candidate> {
 struct Decided {
     decision: RouteDecision,
     profile: AgentProfile,
-    located: Option<tervin_core::binaries::Located>,
+    located: Option<Located>,
     cwd: PathBuf,
     /// Changed files in the working tree, or `None` outside a Git repository.
     dirty: Option<usize>,
@@ -86,7 +84,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             return Some(cli::EXIT_USAGE);
         }
     };
-    let decided = match decide(&asked) {
+    let decided = match decide(&asked, start) {
         Ok(decided) => decided,
         Err(problem) => {
             eprintln!("tervin route: {problem}");
@@ -140,13 +138,20 @@ fn asked(rest: &[String]) -> Result<Asked, String> {
     })
 }
 
-fn decide(asked: &Asked) -> Result<Decided, String> {
+fn decide(asked: &Asked, start: bool) -> Result<Decided, String> {
     let (config, problem) = ProfileConfig::load();
     if let Some(problem) = problem {
         return Err(problem);
     }
     let profiles = first_per_id(&config.profiles);
-    let candidates = candidates(&profiles);
+    // Asking the login shell for its PATH runs the person's startup files, and a preview
+    // starts nothing (#467).
+    let locate = if start {
+        binaries::locate
+    } else {
+        binaries::locate_without_probe
+    };
+    let candidates = candidates(&profiles, locate);
     let cwd = std::env::current_dir().map_err(|e| format!("this directory cannot be read: {e}"))?;
     let git = git_service::GitService::new();
     let repo = git.repo_root(&cwd);

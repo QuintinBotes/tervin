@@ -219,7 +219,10 @@ impl Workspace {
                     "Fixture",
                     tervin_core::Tier::Structured,
                 ),
-                cwd: std::path::PathBuf::from(&self.cwd),
+                placement: tervin_app::commands::ThreadPlacement::Shared {
+                    path: std::path::PathBuf::from(&self.cwd),
+                    reason: "fixture".into(),
+                },
             },
         );
         thread.id
@@ -302,6 +305,7 @@ mod menu_bar_extra {
             window("search.everywhere"),
             window("surface.agents"),
             window("surface.diagnostics"),
+            "tervin.menu.sleepy-mode".to_string(),
             menu_bar::KEEP_AWAKE.to_string(),
             menu_bar::OPEN.to_string(),
             window("settings.open"),
@@ -476,6 +480,24 @@ mod menu_bar_extra {
                 .contains_key(&ThreadId::from_external(named)),
             "the menu asked to stop a Thread Tervin holds no session for"
         );
+    }
+
+    /// #427, and here because the registry's fixture is: a window that reloaded is told where
+    /// a Thread was put, and nothing about one that no session is held for.
+    #[test]
+    fn a_running_thread_is_asked_about_with_where_tervin_put_it() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let thread = ws.start_thread("Rewrite the parser");
+        let asked =
+            |id: &str| tervin_app::commands::info_of_running_thread(&ws.state, id.to_string());
+
+        let info = asked(thread.as_str()).expect("the session is held");
+        assert_eq!(
+            serde_json::to_value(&info).unwrap()["placement"],
+            serde_json::json!({ "kind": "shared", "path": ws.cwd, "reason": "fixture" }),
+        );
+        assert!(asked("thr_gone").is_none());
     }
 
     /// #358: a finished Thread whose session Tervin still holds is listed with its Stop,
@@ -1301,6 +1323,64 @@ mod menu_bar_extra {
         };
         assert_eq!(settings.id, window("settings.open"));
         assert_eq!(settings.label, "Settings…");
+    }
+
+    #[test]
+    fn sleepy_mode_is_next_to_keep_awake_and_starts_the_saver() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let menu = menu_bar::deck_menu_for(&ws.state);
+        let id = "tervin.menu.sleepy-mode";
+        assert_eq!(menu.label(id), Some("Sleepy Mode"));
+        assert!(menu
+            .ids()
+            .windows(2)
+            .any(|pair| pair == [id, menu_bar::KEEP_AWAKE]));
+        assert!(matches!(
+            menu_bar::answer(&ws.state, id),
+            MenuAnswer::SleepyMode
+        ));
+    }
+
+    #[test]
+    fn keep_awake_sleepy_mode_releases_the_display_without_changing_the_idle_sleep_choice() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        keep_awake::set(&ws.state, true).unwrap();
+        let listed = |kind: &str, name: &str| {
+            let out = std::process::Command::new("/usr/bin/pmset")
+                .args(["-g", "assertions"])
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            let pid = format!("pid {}(", std::process::id());
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .any(|line| line.contains(&pid) && line.contains(kind) && line.contains(name))
+        };
+        let display = || listed("PreventUserIdleDisplaySleep", "Tervin Sleepy Mode");
+        let system = || listed("PreventUserIdleSystemSleep", keep_awake::NAME);
+        assert!(system());
+        assert!(!display());
+
+        let sleepy = keep_awake::Assertion::take_display().unwrap();
+        assert!(display());
+        drop(sleepy);
+
+        assert!(!display());
+        assert!(system());
+        assert_eq!(
+            ws.state
+                .store
+                .kv_get(keep_awake::SETTING)
+                .unwrap()
+                .as_deref(),
+            Some("on")
+        );
+        assert_eq!(
+            menu_bar::deck_menu_for(&ws.state).toggled(menu_bar::KEEP_AWAKE),
+            Some(true)
+        );
     }
 
     /// The line under the checkmark says what an idle-sleep assertion does not hold.

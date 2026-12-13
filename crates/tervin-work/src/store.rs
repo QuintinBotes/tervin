@@ -22,8 +22,9 @@ use crate::board_rules::{
     check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
 };
 use crate::model::{
-    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role,
-    RoleGlyph, Spec, SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
+    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, ProjectGate,
+    Role, RoleGlyph, Spec, SpecQuestion, Task, TaskGate, TaskPullRequest, TaskTransition,
+    VerdictCounts, VerdictRecord,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
@@ -53,7 +54,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 7;
 
 /// What one numbered step does.
 ///
@@ -237,6 +238,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     "#,
         ),
     ),
+    (6, Upgrade::Shaped(pull_request_step)),
 ];
 
 /// Bring either version-3 shape to version 4.
@@ -297,6 +299,26 @@ fn repair_after_version_three(conn: &Connection) -> Result<()> {
     "#,
     )?;
     backfill_task_digests(conn)
+}
+
+/// Step 6, spec 043 US3: the commit an Approve was given on, and the pull request a Task has.
+///
+/// `verdicts` is repeated at its schema-5 shape for the reason step 5 repeats `roles`.
+fn pull_request_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS verdicts (
+            id         TEXT PRIMARY KEY,
+            task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            verdict    TEXT NOT NULL,
+            note       TEXT,
+            actor_kind TEXT NOT NULL,
+            actor_name TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        "#,
+    )?;
+    add_column_if_missing(conn, "verdicts", "head", "TEXT")
 }
 
 /// Add `column` to `table` unless it is already there.
@@ -475,6 +497,64 @@ pub struct NewCard {
     /// `None` takes the Spec's own mode, read inside the transaction.
     pub execution_mode: Option<ExecutionMode>,
     pub isolation: Isolation,
+    /// What the Task is judged by, written with it: all of them, unmet, or no card at all.
+    pub criteria: Vec<NewCriterion>,
+}
+
+/// One criterion a filing asks for. It has no id and no met moment, because a Task nobody
+/// has started has met nothing.
+#[derive(Debug, Clone)]
+pub struct NewCriterion {
+    pub text: String,
+    pub test_name: Option<String>,
+}
+
+/// One line of a spec-kit `tasks.md`, as the caller read it.
+#[derive(Debug, Clone)]
+pub struct SpeckitLine {
+    pub t_id: String,
+    pub title: String,
+    pub body: String,
+    /// The line as written.
+    pub line: String,
+    pub ticked: bool,
+    /// Every T-id it waits on, by its own tail or by an earlier phase.
+    pub depends_on: Vec<String>,
+}
+
+/// One feature's lines, to be made Tasks of.
+#[derive(Debug, Clone)]
+pub struct SpeckitImport<'a> {
+    pub project_root: &'a str,
+    /// The feature's directory name.
+    pub feature: &'a str,
+    pub key_prefix: &'a str,
+    pub at: Timestamp,
+    pub lines: &'a [SpeckitLine],
+}
+
+/// What an import did.
+#[derive(Debug, Clone, Default)]
+pub struct SpeckitImported {
+    pub created: Vec<Task>,
+    /// Lines the board already held a Task for.
+    pub already: usize,
+    /// How many of those are no longer the line that was imported.
+    pub changed: usize,
+    /// Lines ticked in the file, which are done and became no Task.
+    pub done_in_file: usize,
+}
+
+/// A Task that came from a spec-kit line.
+#[derive(Debug, Clone)]
+pub struct SpeckitTask {
+    pub task_id: TaskId,
+    pub feature: String,
+    pub t_id: String,
+    /// The line as it was imported.
+    pub line: String,
+    pub key: String,
+    pub status: TaskStatus,
 }
 
 /// What a filing is: whose board, under which Spec, from which plan, and the cards.
@@ -984,9 +1064,19 @@ impl Store {
                 note       TEXT,
                 actor_kind TEXT NOT NULL,
                 actor_name TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                -- The commit an Approve on an open pull request was given on.
+                head       TEXT
             );
             CREATE INDEX IF NOT EXISTS verdicts_task ON verdicts(task_id);
+
+            -- The pull request GitHub last reported for a Task's branch.
+            CREATE TABLE IF NOT EXISTS pull_requests (
+                task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                number  INTEGER NOT NULL,
+                url     TEXT NOT NULL,
+                state   TEXT NOT NULL
+            );
 
             -- What is waiting on a person.
             --
@@ -1017,10 +1107,8 @@ impl Store {
             -- launch: nothing that launches reads this one (plan.md D7). The status
             -- words are checked in Rust, as `roles.glyph` is, with no CHECK.
             --
-            -- In the batch with no step and no new number yet: the number is fixed when
-            -- the first of specs 012, 030 and 031 lands, and until then a file an
-            -- earlier build stamped 5 has no such table, which `holds_board_rules` reads
-            -- as a board with no rules.
+            -- In the batch with no step: a file an earlier build stamped 5 without it gets
+            -- it from the batch when the stamp rises.
             CREATE TABLE IF NOT EXISTS board_rules (
                 id           TEXT PRIMARY KEY,
                 project_root TEXT NOT NULL,
@@ -1037,6 +1125,7 @@ impl Store {
             CREATE INDEX IF NOT EXISTS board_rules_project ON board_rules(project_root);
             "#,
         )?;
+        Self::factory_tables(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -1044,6 +1133,63 @@ impl Store {
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         // Where WAL was declined, a commit waits for every reader as well (#371).
         tx.commit().map_err(|err| Self::named_if_busy(err, path))?;
+        Ok(())
+    }
+
+    /// Step 6, spec 001's tables. New tables and nothing else, so it is a batch of its own
+    /// rather than an entry in [`UPGRADES`]: run on every file, whatever version it came from.
+    fn factory_tables(conn: &Connection) -> Result<()> {
+        conn.execute_batch(
+            r#"
+            -- The line of a spec-kit `tasks.md` a Task was imported from. A table of its own
+            -- rather than columns on `tasks`, because most Tasks came from no such line.
+            CREATE TABLE IF NOT EXISTS speckit_tasks (
+                task_id      TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                project_root TEXT NOT NULL,
+                -- The feature's directory name, never its number: two may share one.
+                feature      TEXT NOT NULL,
+                t_id         TEXT NOT NULL,
+                -- The T-ids it waits on, as a JSON list.
+                depends_on   TEXT NOT NULL,
+                -- The T-ids its file had ticked when it was last imported, as another.
+                ticked       TEXT NOT NULL,
+                -- The line as it was imported, which is what a later read is compared with.
+                line         TEXT NOT NULL,
+                UNIQUE (project_root, feature, t_id)
+            );
+
+            -- The checks a project runs on a Task's branch when its Thread ends. A person
+            -- types them in Settings: they are never read out of the repository.
+            CREATE TABLE IF NOT EXISTS project_gates (
+                project_root TEXT NOT NULL,
+                position     INTEGER NOT NULL,
+                name         TEXT NOT NULL,
+                command      TEXT NOT NULL,
+                PRIMARY KEY (project_root, position)
+            );
+
+            -- A Task's last run of them, up to the first that did not pass.
+            CREATE TABLE IF NOT EXISTS task_gates (
+                task_id  TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL,
+                name     TEXT NOT NULL,
+                command  TEXT NOT NULL,
+                -- pass, fail or unverified, checked in Rust.
+                result   TEXT NOT NULL,
+                said     TEXT NOT NULL,
+                output   TEXT NOT NULL,
+                ran_at   TEXT NOT NULL,
+                PRIMARY KEY (task_id, position)
+            );
+
+            -- Which run those results are of. Forgotten with them, so a run that is still
+            -- going when its work is sent back has nowhere left to write.
+            CREATE TABLE IF NOT EXISTS task_gate_runs (
+                task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                run     TEXT NOT NULL
+            );
+            "#,
+        )?;
         Ok(())
     }
 
@@ -1629,6 +1775,19 @@ impl Store {
                 archived_at: None,
             };
             insert_task(&tx, &task, filing.plan_id, filing.actor)?;
+            for criterion in &card.criteria {
+                insert_criterion(
+                    &tx,
+                    &task.id,
+                    &Criterion {
+                        id: mint_id("crit"),
+                        task_id: task.id.clone(),
+                        text: criterion.text.clone(),
+                        test_name: criterion.test_name.clone(),
+                        met_at: None,
+                    },
+                )?;
+            }
             filed.push(task);
         }
 
@@ -1840,6 +1999,7 @@ impl Store {
             .transpose()?
             .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
         refuse_pending_verdict_departure(&tx, &current, TaskStatus::InProgress)?;
+        refuse_waiting(&tx, &current.id)?;
         if current.thread_id.is_some() {
             return Err(WorkError::Invalid("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into()));
         }
@@ -1898,6 +2058,8 @@ impl Store {
             "UPDATE tasks SET thread_id = ?2, updated_at = ?3 WHERE id = ?1",
             params![expected.id.as_str(), thread.as_str(), rfc3339(&Utc::now())],
         )?;
+        // They are about another Thread's work.
+        forget_task_gates(&tx, &expected.id)?;
         tx.commit()?;
         Ok(())
     }
@@ -2168,6 +2330,259 @@ impl Store {
         Ok(())
     }
 
+    // ------------------------------------------------------------- checks
+
+    /// A project's checks, in the order they run.
+    pub fn project_gates(&self, project_root: &str) -> Result<Vec<ProjectGate>> {
+        project_gates(&self.conn.lock(), project_root)
+    }
+
+    /// Replace a project's checks, where they are still `was`, and forget what the old ones
+    /// said of its Tasks. Refused where somebody else has saved since `was` was read.
+    pub fn save_project_gates(
+        &self,
+        project_root: &str,
+        was: &[ProjectGate],
+        gates: &[ProjectGate],
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let now = project_gates(&tx, project_root)?;
+        if now != was {
+            return Err(WorkError::Invalid(
+                "This project's checks were changed somewhere else since they were read. \
+                 Nothing was saved."
+                    .into(),
+            ));
+        }
+        if now == gates {
+            return Ok(());
+        }
+        for table in ["task_gates", "task_gate_runs"] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE task_id IN
+                        (SELECT id FROM tasks WHERE project_root = ?1)"
+                ),
+                [project_root],
+            )?;
+        }
+        tx.execute(
+            "DELETE FROM project_gates WHERE project_root = ?1",
+            [project_root],
+        )?;
+        for (position, gate) in gates.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO project_gates (project_root, position, name, command)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![project_root, position as i64, gate.name, gate.command],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The Task a Thread is working on or has handed in, which is the one its checks are for.
+    pub fn task_on_thread(&self, thread: &ThreadId) -> Result<Option<Task>> {
+        self.conn
+            .lock()
+            .query_row(
+                "SELECT * FROM tasks
+                  WHERE thread_id = ?1 AND archived_at IS NULL
+                    AND status IN ('in_progress', 'in_review')",
+                [thread.as_str()],
+                |row| Ok(task_from_row(row)),
+            )
+            .optional()?
+            .transpose()
+    }
+
+    /// What a Task's last run of its checks said, in order.
+    pub fn task_gates(&self, id: &TaskId) -> Result<Vec<TaskGate>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT position, name, command, result, said, output, ran_at
+               FROM task_gates WHERE task_id = ?1 ORDER BY position",
+        )?;
+        let mut rows = stmt.query([id.as_str()])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(TaskGate {
+                position: row.get(0)?,
+                name: row.get(1)?,
+                command: row.get(2)?,
+                result: unwire(
+                    "task_gates",
+                    "result",
+                    id.as_str(),
+                    &row.get::<_, String>(3)?,
+                )?,
+                said: row.get(4)?,
+                output: row.get(5)?,
+                at: parse_ts(
+                    "task_gates",
+                    "ran_at",
+                    id.as_str(),
+                    &row.get::<_, String>(6)?,
+                )?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Start a run of a Task's checks, in place of its last.
+    pub fn begin_task_gates(&self, id: &TaskId, run: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        forget_task_gates(&tx, id)?;
+        tx.execute(
+            "INSERT INTO task_gate_runs (task_id, run) VALUES (?1, ?2)",
+            [id.as_str(), run],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forget what a Task's last run said, and any still going.
+    pub fn clear_task_gates(&self, id: &TaskId) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        forget_task_gates(&tx, id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Record one check of a run, and answer whether it was recorded. It is not once that
+    /// run is forgotten: the result is about work the card no longer stands for.
+    pub fn record_task_gate(&self, id: &TaskId, run: &str, gate: &TaskGate) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let recorded = tx.execute(
+            "INSERT OR REPLACE INTO task_gates
+                (task_id, position, name, command, result, said, output, ran_at)
+             SELECT task_id, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM task_gate_runs
+              WHERE task_id = ?1 AND run = ?2",
+            params![
+                id.as_str(),
+                run,
+                gate.position,
+                gate.name,
+                gate.command,
+                wire(gate.result)?,
+                gate.said,
+                gate.output,
+                rfc3339(&gate.at)
+            ],
+        )?;
+        tx.commit()?;
+        Ok(recorded == 1)
+    }
+
+    // ------------------------------------------------------------- spec-kit
+
+    /// Make a Task of every line of a feature's `tasks.md` the board does not hold yet, all
+    /// of them in one transaction.
+    ///
+    /// A line already imported is left as it is, its recorded text included, so a line edited
+    /// since can be shown as a difference rather than merged. One that is still the same line
+    /// has what it waits on read again, and an edited one keeps what it waited on, or an edit
+    /// of the file would start a Task nobody had cleared. Which lines are ticked is read again
+    /// for all of them, because ticking a line and importing again is saying it is done.
+    pub fn import_speckit(&self, import: &SpeckitImport<'_>) -> Result<SpeckitImported> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let mut held = speckit_rows(&tx, import.project_root)?
+            .into_iter()
+            .filter(|row| row.feature == import.feature)
+            .map(|row| (row.t_id, (row.task_id, row.line)))
+            .collect::<std::collections::HashMap<_, _>>();
+        let mut out = SpeckitImported::default();
+        let mut next = next_number(&tx, import.project_root, import.key_prefix)?;
+        for line in import.lines {
+            if let Some((_, imported)) = held.get(&line.t_id) {
+                out.already += 1;
+                out.changed += usize::from(unticked(imported) != unticked(&line.line));
+                continue;
+            }
+            if line.ticked {
+                out.done_in_file += 1;
+                continue;
+            }
+            let task = Task {
+                id: TaskId::new(),
+                project_root: import.project_root.to_string(),
+                spec_id: None,
+                key: format!("{}-{next}", import.key_prefix),
+                title: line.title.clone(),
+                body: line.body.clone(),
+                status: status_for(None),
+                role_id: None,
+                execution_mode: ExecutionMode::SingleAgent,
+                isolation: Isolation::Worktree,
+                branch: None,
+                worktree: None,
+                port: None,
+                thread_id: None,
+                created_at: import.at,
+                updated_at: import.at,
+                archived_at: None,
+            };
+            insert_task(&tx, &task, None, &MoveActor::Person)?;
+            tx.execute(
+                "INSERT INTO speckit_tasks
+                    (task_id, project_root, feature, t_id, depends_on, ticked, line)
+                 VALUES (?1, ?2, ?3, ?4, '[]', '[]', ?5)",
+                params![
+                    task.id.as_str(),
+                    import.project_root,
+                    import.feature,
+                    line.t_id,
+                    line.line
+                ],
+            )?;
+            held.insert(line.t_id.clone(), (task.id.clone(), line.line.clone()));
+            out.created.push(task);
+            next += 1;
+        }
+        let ticked: Vec<&str> = import
+            .lines
+            .iter()
+            .filter(|line| line.ticked)
+            .map(|line| line.t_id.as_str())
+            .collect();
+        tx.execute(
+            "UPDATE speckit_tasks SET ticked = ?3 WHERE project_root = ?1 AND feature = ?2",
+            params![
+                import.project_root,
+                import.feature,
+                serde_json::to_string(&ticked)?
+            ],
+        )?;
+        for line in import.lines {
+            match held.get(&line.t_id) {
+                Some((task_id, imported)) if unticked(imported) == unticked(&line.line) => {
+                    tx.execute(
+                        "UPDATE speckit_tasks SET depends_on = ?2 WHERE task_id = ?1",
+                        params![task_id.as_str(), serde_json::to_string(&line.depends_on)?],
+                    )?;
+                }
+                _ => {}
+            }
+        }
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Every Task of one project that came from a spec-kit line, in the order imported.
+    pub fn speckit_tasks(&self, project_root: &str) -> Result<Vec<SpeckitTask>> {
+        speckit_rows(&self.conn.lock(), project_root)
+    }
+
+    /// What a Task is waiting on, in a sentence, or `None` where it may start.
+    pub fn waits_on(&self, id: &TaskId) -> Result<Option<String>> {
+        waits_on(&self.conn.lock(), id)
+    }
+
     // ------------------------------------------------------------- criteria
 
     /// Replace a Task's criteria with the list given.
@@ -2184,17 +2599,7 @@ impl Store {
             params![task_id.as_str()],
         )?;
         for criterion in criteria {
-            tx.execute(
-                "INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    criterion.id,
-                    task_id.as_str(),
-                    criterion.text,
-                    criterion.test_name,
-                    criterion.met_at.as_ref().map(rfc3339),
-                ],
-            )?;
+            insert_criterion(&tx, task_id, criterion)?;
         }
         tx.commit()?;
         Ok(())
@@ -2255,9 +2660,8 @@ impl Store {
     pub fn save_role(&self, role: &Role) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        // shortcut: a file an earlier build stamped 5 has no `tools` while this branch keeps
-        // the stamp at 5, so its first save adds the column with the six as its default, the
-        // shape the tools step gives it; remove once that step is numbered and the stamp rises.
+        // shortcut: a file an earlier build stamped 5 has no `tools`, so its first save adds
+        // the column with the six as its default; remove once the tools step is numbered.
         add_column_if_missing(
             &tx,
             "roles",
@@ -2443,14 +2847,6 @@ impl Store {
         // A rule row is written by this build's meaning of its words, as the cascade reads
         // it, so a later build's stamp refuses it under the write lock (plan.md A2, item 4).
         refuse_a_later_stamp(&tx)?;
-        if !holds_board_rules(&tx)? {
-            // shortcut: goes with `holds_board_rules` once the board_rules step is numbered.
-            return Err(WorkError::Invalid(
-                "This board file was made before board rules existed, and this build adds \
-                 their table only to a board file it creates, so nothing was saved."
-                    .into(),
-            ));
-        }
         let rule = match &draft.id {
             None => BoardRule {
                 id: mint_id("rule"),
@@ -2560,6 +2956,50 @@ impl Store {
         at: Timestamp,
         before_commit: impl FnOnce(&Task) -> Result<()>,
     ) -> Result<Task> {
+        self.settle(
+            expected,
+            gate_id,
+            verdict,
+            note,
+            live_thread,
+            at,
+            true,
+            before_commit,
+        )
+    }
+
+    /// Finish a Task whose pull request GitHub reports merged. The Approve that allowed the
+    /// merge is already a row, and a second would count one decision twice.
+    pub fn finish_merged(&self, expected: &Task, at: Timestamp) -> Result<Task> {
+        self.settle(
+            expected,
+            None,
+            Verdict::Approve,
+            None,
+            false,
+            at,
+            false,
+            |_| Ok(()),
+        )
+    }
+
+    /// The one body of [`Self::decide_verdict`] and [`Self::finish_merged`]; `record` is
+    /// whether this writes a verdict row.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "`decide_verdict`'s, and one more"
+    )]
+    fn settle(
+        &self,
+        expected: &Task,
+        gate_id: Option<&str>,
+        verdict: Verdict,
+        note: Option<&str>,
+        live_thread: bool,
+        at: Timestamp,
+        record: bool,
+        before_commit: impl FnOnce(&Task) -> Result<()>,
+    ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         let current = tx
@@ -2631,19 +3071,21 @@ impl Store {
         } else {
             current.thread_id.clone()
         };
-        tx.execute(
-            "INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                mint_id("vd"),
-                current.id.as_str(),
-                wire(verdict)?,
-                note,
-                MoveActor::Person.kind(),
-                MoveActor::Person.name(),
-                rfc3339(&at)
-            ],
-        )?;
+        if record {
+            tx.execute(
+                "INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    mint_id("vd"),
+                    current.id.as_str(),
+                    wire(verdict)?,
+                    note,
+                    MoveActor::Person.kind(),
+                    MoveActor::Person.name(),
+                    rfc3339(&at)
+                ],
+            )?;
+        }
         if let Some(gate) = gate {
             let changed = tx.execute(
                 "UPDATE gate_requests SET answer = ?2, answered_at = ?3
@@ -2681,6 +3123,10 @@ impl Store {
         // Every SQL write before the external step, the rules' moves included, so a
         // refused merge rolls them back with the verdict.
         fire_board_rules(&tx, &current.id, to, at)?;
+        // They are about the work that was sent back.
+        if verdict == Verdict::SendBack {
+            forget_task_gates(&tx, &current.id)?;
+        }
         let decided = task_row(&tx, &current.id)?;
         before_commit(&current)?;
         tx.commit().map_err(|error| WorkError::Invalid(format!(
@@ -2760,8 +3206,8 @@ impl Store {
         let tx = writing(&mut conn)?;
         tx.execute(
             "INSERT INTO verdicts
-                (id, task_id, verdict, note, actor_kind, actor_name, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (id, task_id, verdict, note, actor_kind, actor_name, created_at, head)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 verdict.id,
                 verdict.task_id.as_str(),
@@ -2770,6 +3216,7 @@ impl Store {
                 verdict.actor.kind(),
                 verdict.actor.name(),
                 rfc3339(&verdict.created_at),
+                verdict.head,
             ],
         )?;
         tx.commit()?;
@@ -2786,6 +3233,49 @@ impl Store {
         rows.collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
             .collect()
+    }
+
+    /// Record what GitHub last reported for a Task's branch; `None` is that it has none.
+    pub fn note_pull_request(
+        &self,
+        task_id: &TaskId,
+        found: Option<&TaskPullRequest>,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        match found {
+            Some(pr) => tx.execute(
+                "INSERT INTO pull_requests (task_id, number, url, state) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(task_id) DO UPDATE SET number = ?2, url = ?3, state = ?4",
+                params![task_id.as_str(), pr.number, pr.url, wire(pr.state)?],
+            )?,
+            None => tx.execute(
+                "DELETE FROM pull_requests WHERE task_id = ?1",
+                [task_id.as_str()],
+            )?,
+        };
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The pull request GitHub last reported for a Task's branch.
+    pub fn pull_request(&self, task_id: &TaskId) -> Result<Option<TaskPullRequest>> {
+        let conn = self.conn.lock();
+        let row = conn
+            .query_row(
+                "SELECT number, url, state FROM pull_requests WHERE task_id = ?1",
+                [task_id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
+            )
+            .optional()?;
+        row.map(|(number, url, state)| {
+            Ok(TaskPullRequest {
+                number,
+                url,
+                state: unwire("pull_requests", "state", task_id.as_str(), &state)?,
+            })
+        })
+        .transpose()
     }
 
     // ----------------------------------------------------------------- gates
@@ -3113,6 +3603,136 @@ fn plan_gate_open(conn: &Connection, spec: &SpecId, task: Option<&TaskId>) -> Re
     )?)
 }
 
+/// A task line without its tick, so a ticked line is the same line.
+pub fn unticked(line: &str) -> String {
+    line.replacen("- [x] ", "- [ ] ", 1)
+        .replacen("- [X] ", "- [ ] ", 1)
+}
+
+fn speckit_rows(conn: &Connection, project_root: &str) -> Result<Vec<SpeckitTask>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.task_id, s.feature, s.t_id, s.line, t.key, t.status
+           FROM speckit_tasks s JOIN tasks t ON t.id = s.task_id
+          WHERE s.project_root = ?1 ORDER BY s.rowid",
+    )?;
+    let rows = stmt.query_map([project_root], |row| {
+        let id: String = row.get(0)?;
+        let status: String = row.get(5)?;
+        Ok((
+            SpeckitTask {
+                task_id: TaskId::from_external(id.clone()),
+                feature: row.get(1)?,
+                t_id: row.get(2)?,
+                line: row.get(3)?,
+                key: row.get(4)?,
+                status: TaskStatus::Backlog,
+            },
+            id,
+            status,
+        ))
+    })?;
+    rows.map(|row| {
+        let (task, id, word) = row?;
+        let status = TaskStatus::from_wire(&word).ok_or(WorkError::Unreadable {
+            table: "tasks",
+            column: "status",
+            id,
+            value: word,
+        })?;
+        Ok(SpeckitTask { status, ..task })
+    })
+    .collect()
+}
+
+/// What a Task waits on, as "T014 waits on T012, T013." (spec 001, FR-004).
+///
+/// A Task the board holds settles a dependency only by being done there, whatever its line
+/// says: an agent ticking its own line would release the next Task before anybody looked. One
+/// the board does not hold is settled by a ticked line, and is otherwise named as missing.
+fn waits_on(conn: &Connection, id: &TaskId) -> Result<Option<String>> {
+    let row: Option<[String; 5]> = conn
+        .query_row(
+            "SELECT project_root, feature, t_id, depends_on, ticked FROM speckit_tasks
+              WHERE task_id = ?1",
+            [id.as_str()],
+            |row| {
+                Ok([
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ])
+            },
+        )
+        .optional()?;
+    let Some([project, feature, t_id, depends_on, ticked]) = row else {
+        return Ok(None);
+    };
+    let ticked: Vec<String> = serde_json::from_str(&ticked)?;
+    let mut waiting = Vec::new();
+    let mut missing = Vec::new();
+    let mut status_of = conn.prepare(
+        "SELECT t.status FROM speckit_tasks s JOIN tasks t ON t.id = s.task_id
+          WHERE s.project_root = ?1 AND s.feature = ?2 AND s.t_id = ?3",
+    )?;
+    for needed in serde_json::from_str::<Vec<String>>(&depends_on)? {
+        let status: Option<String> = status_of
+            .query_row(params![project, feature, needed], |row| row.get(0))
+            .optional()?;
+        if status.as_deref() == Some(TaskStatus::Done.as_str()) {
+            continue;
+        }
+        if status.is_none() {
+            if ticked.contains(&needed) {
+                continue;
+            }
+            missing.push(needed.clone());
+        }
+        waiting.push(needed);
+    }
+    if waiting.is_empty() {
+        return Ok(None);
+    }
+    let mut said = format!("{t_id} waits on {}.", waiting.join(", "));
+    if !missing.is_empty() {
+        said.push_str(&format!(
+            " Not on the Board: {}. Import tasks.md again, with its line ticked if it is done.",
+            missing.join(", ")
+        ));
+    }
+    Ok(Some(said))
+}
+
+fn forget_task_gates(conn: &Connection, id: &TaskId) -> Result<()> {
+    conn.execute("DELETE FROM task_gates WHERE task_id = ?1", [id.as_str()])?;
+    conn.execute(
+        "DELETE FROM task_gate_runs WHERE task_id = ?1",
+        [id.as_str()],
+    )?;
+    Ok(())
+}
+
+fn project_gates(conn: &Connection, project_root: &str) -> Result<Vec<ProjectGate>> {
+    let mut stmt = conn.prepare(
+        "SELECT name, command FROM project_gates WHERE project_root = ?1 ORDER BY position",
+    )?;
+    let rows = stmt.query_map([project_root], |row| {
+        Ok(ProjectGate {
+            name: row.get(0)?,
+            command: row.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+fn refuse_waiting(conn: &Connection, id: &TaskId) -> Result<()> {
+    match waits_on(conn, id)? {
+        Some(said) => Err(WorkError::Invalid(said)),
+        None => Ok(()),
+    }
+}
+
 /// A board move and both launch phases can leave Review, so all three ask this
 /// inside their own transaction. Only `decide_verdict` answers the gate and moves
 /// together; a drag must never invent an answer for a decision nobody made.
@@ -3215,6 +3835,21 @@ fn digest_of(cards: &[NewCard]) -> String {
             .map(|card| (card.title.clone(), card.body.clone()))
             .collect::<Vec<_>>(),
     )
+}
+
+fn insert_criterion(conn: &Connection, task_id: &TaskId, criterion: &Criterion) -> Result<()> {
+    conn.execute(
+        "INSERT INTO task_criteria (id, task_id, text, test_name, met_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            criterion.id,
+            task_id.as_str(),
+            criterion.text,
+            criterion.test_name,
+            criterion.met_at.as_ref().map(rfc3339),
+        ],
+    )?;
+    Ok(())
 }
 
 /// Write one Task row and the transition that records its arrival.
@@ -3381,6 +4016,9 @@ fn move_in(
         ));
     }
     refuse_pending_verdict_departure(conn, current, to)?;
+    if to == TaskStatus::InProgress {
+        refuse_waiting(conn, &current.id)?;
+    }
     if !can_transition(current.status, to) {
         return Err(WorkError::IllegalTransition {
             from: current.status,
@@ -3522,25 +4160,8 @@ fn refuse_a_later_stamp(conn: &Connection) -> Result<()> {
 /// schema step of its own (plan.md A1, item 2).
 const ROLE_TOOLS_DEFAULT: &str = r#"["read","edit","shell","web","mcp","subagent"]"#;
 
-/// Whether this file holds the `board_rules` table.
-///
-/// shortcut: a file an earlier build stamped 5 never runs the batch while this branch
-/// keeps the stamp at 5, so it has no table and therefore no rules; remove this once the
-/// step number is fixed and `SCHEMA_VERSION` rises, which creates the table on every
-/// such file.
-fn holds_board_rules(conn: &Connection) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'board_rules')",
-        [],
-        |row| row.get(0),
-    )?)
-}
-
 /// A project's rules, every one or only the enabled ones, in the order they act.
 fn rules_of(conn: &Connection, project_root: &str, enabled_only: bool) -> Result<Vec<BoardRule>> {
-    if !holds_board_rules(conn)? {
-        return Ok(Vec::new());
-    }
     let mut stmt = conn
         .prepare("SELECT * FROM board_rules WHERE project_root = ?1 AND (enabled = 1 OR ?2 = 0)")?;
     let rows = stmt.query_map(params![project_root, enabled_only], |row| {
@@ -3875,8 +4496,8 @@ fn role_from_row(row: &Row<'_>) -> Result<Role> {
                 .iter()
                 .map(|word| unwire("roles", "tools", &id, word))
                 .collect::<Result<_>>()?,
-            // shortcut: a file an earlier build stamped 5 has no `tools` while this branch
-            // keeps the stamp at 5, and such a Role holds all six, the column's default;
+            // shortcut: a file an earlier build stamped 5 has no `tools`, and such a Role
+            // holds all six, the column's default;
             // remove with `save_role`'s once the tools step is numbered.
             Err(rusqlite::Error::InvalidColumnName(_)) => ToolKind::ALL.into_iter().collect(),
             Err(other) => return Err(other.into()),
@@ -3951,6 +4572,7 @@ fn verdict_from_row(row: &Row<'_>) -> Result<VerdictRecord> {
             &row.get::<_, String>("verdict")?,
         )?,
         note: row.get("note")?,
+        head: row.get("head")?,
         actor: MoveActor::from_columns(
             &row.get::<_, String>("actor_kind")?,
             &row.get::<_, String>("actor_name")?,
@@ -4011,6 +4633,7 @@ fn gate_from_row(row: &Row<'_>) -> Result<GateRequest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{GateResult, PullRequestState};
     use tempfile::TempDir;
     use tervin_core::{ExecutionMode, Isolation};
 
@@ -5562,7 +6185,397 @@ mod tests {
             role_id: None,
             execution_mode: None,
             isolation: Isolation::Worktree,
+            criteria: Vec::new(),
         }
+    }
+
+    /// Lines of a `tasks.md`, as `(T-id, ticked, what it waits on)`.
+    fn import(store: &Store, feature: &str, lines: &[(&str, bool, &[&str])]) -> SpeckitImported {
+        let lines: Vec<SpeckitLine> = lines
+            .iter()
+            .map(|(t_id, ticked, waits)| SpeckitLine {
+                t_id: t_id.to_string(),
+                title: t_id.to_string(),
+                body: String::new(),
+                line: format!("- [{}] {t_id} Do it", if *ticked { "x" } else { " " }),
+                ticked: *ticked,
+                depends_on: waits.iter().map(|w| w.to_string()).collect(),
+            })
+            .collect();
+        store
+            .import_speckit(&SpeckitImport {
+                project_root: "/p",
+                feature,
+                key_prefix: "P",
+                at: tervin_core::now(),
+                lines: &lines,
+            })
+            .unwrap()
+    }
+
+    fn start(store: &Store, id: &TaskId) -> Result<Task> {
+        store.move_task(
+            id,
+            TaskStatus::InProgress,
+            &MoveActor::Person,
+            None,
+            tervin_core::now(),
+        )
+    }
+
+    #[test]
+    fn importing_a_feature_twice_files_its_lines_once() {
+        let store = Store::open_in_memory().unwrap();
+        let lines: &[(&str, bool, &[&str])] = &[
+            ("T001", true, &[]),
+            ("T002", false, &[]),
+            ("T003", false, &[]),
+        ];
+        let first = import(&store, "001-a", lines);
+        assert_eq!(first.created.len(), 2);
+        assert_eq!(first.done_in_file, 1);
+        let again = import(&store, "001-a", lines);
+        assert!(again.created.is_empty());
+        assert_eq!((again.already, again.done_in_file), (2, 1));
+        // A T-id is a feature's own.
+        assert_eq!(import(&store, "002-b", lines).created.len(), 2);
+        let keys: Vec<_> = store
+            .tasks(&TaskFilter::default())
+            .unwrap()
+            .into_iter()
+            .map(|t| t.key)
+            .collect();
+        assert_eq!(keys, ["P-1", "P-2", "P-3", "P-4"]);
+    }
+
+    #[test]
+    fn a_task_waiting_on_another_is_refused_until_that_one_is_done() {
+        let store = Store::open_in_memory().unwrap();
+        let made = import(
+            &store,
+            "001-a",
+            &[
+                ("T012", false, &[]),
+                ("T013", false, &[]),
+                ("T014", false, &["T012", "T013"]),
+            ],
+        )
+        .created;
+        let refused = start(&store, &made[2].id).unwrap_err().to_string();
+        assert_eq!(refused, "T014 waits on T012, T013.");
+        // The launch's own claim refuses it too, and not only a move.
+        let claimed = store
+            .claim_task_launch(&made[2], &[], None, &ThreadId::new())
+            .unwrap_err();
+        assert_eq!(claimed.to_string(), "T014 waits on T012, T013.");
+
+        for task in &made[..2] {
+            start(&store, &task.id).unwrap();
+            store
+                .move_task(
+                    &task.id,
+                    TaskStatus::Done,
+                    &MoveActor::Person,
+                    None,
+                    tervin_core::now(),
+                )
+                .unwrap();
+        }
+        assert_eq!(store.waits_on(&made[2].id).unwrap(), None);
+        start(&store, &made[2].id).unwrap();
+    }
+
+    #[test]
+    fn a_tick_does_not_settle_a_dependency_the_board_holds_unfinished() {
+        let store = Store::open_in_memory().unwrap();
+        let first = import(
+            &store,
+            "001-a",
+            &[("T001", false, &[]), ("T002", false, &["T001"])],
+        )
+        .created;
+        import(
+            &store,
+            "001-a",
+            &[("T001", true, &[]), ("T002", false, &["T001"])],
+        );
+        assert!(start(&store, &first[1].id).is_err());
+
+        // Ticked and not on the board is a person saying it is done.
+        store.delete_task(&first[0].id).unwrap();
+        assert_eq!(store.waits_on(&first[1].id).unwrap(), None);
+    }
+
+    #[test]
+    fn a_dependency_the_file_ticked_is_waited_on_again_once_the_board_holds_it() {
+        let store = Store::open_in_memory().unwrap();
+        let lines = |ticked| {
+            [
+                ("T001", ticked, &[] as &[&str]),
+                ("T002", false, &["T001"] as &[&str]),
+            ]
+        };
+        let waiting = &import(&store, "001-a", &lines(true)).created[0];
+        assert_eq!(store.waits_on(&waiting.id).unwrap(), None);
+        // Unticked since, which files it, and it is not done.
+        let filed = import(&store, "001-a", &lines(false)).created;
+        let said = store.waits_on(&waiting.id).unwrap();
+        assert_eq!(said.as_deref(), Some("T002 waits on T001."));
+        store.delete_task(&filed[0].id).unwrap();
+        let said = store.waits_on(&waiting.id).unwrap().unwrap();
+        assert!(said.contains("Not on the Board: T001."), "{said}");
+    }
+
+    #[test]
+    fn an_edited_line_keeps_what_it_waited_on_and_is_counted() {
+        let store = Store::open_in_memory().unwrap();
+        let line = |t_id: &str, text: &str, waits: &[&str]| SpeckitLine {
+            t_id: t_id.into(),
+            title: t_id.into(),
+            body: String::new(),
+            line: format!("- [ ] {t_id} {text}"),
+            ticked: false,
+            depends_on: waits.iter().map(|w| w.to_string()).collect(),
+        };
+        let read = |lines: &[SpeckitLine]| {
+            store
+                .import_speckit(&SpeckitImport {
+                    project_root: "/p",
+                    feature: "001-a",
+                    key_prefix: "P",
+                    at: tervin_core::now(),
+                    lines,
+                })
+                .unwrap()
+        };
+        let first = read(&[
+            line("T001", "One", &[]),
+            line("T002", "Two (depends on T001)", &["T001"]),
+        ]);
+        let again = read(&[line("T001", "One", &[]), line("T002", "Two", &[])]);
+        assert_eq!((again.already, again.changed), (2, 1));
+        assert!(start(&store, &first.created[1].id).is_err());
+    }
+
+    #[test]
+    fn criteria_are_written_to_the_task_named_and_to_no_other() {
+        let store = Store::open_in_memory().unwrap();
+        let [mine, other] = ["P-1", "P-2"].map(|key| {
+            let task = a_task(key, TaskStatus::Backlog);
+            store.create_task(&task, &MoveActor::Person).unwrap();
+            task.id
+        });
+        let mut criterion = Criterion {
+            id: "crit_1".into(),
+            task_id: other.clone(),
+            text: "It retries".into(),
+            test_name: None,
+            met_at: None,
+        };
+        store.set_criteria(&mine, &[criterion.clone()]).unwrap();
+        criterion.task_id = mine.clone();
+        assert_eq!(store.criteria(&mine).unwrap(), [criterion]);
+        assert!(store.criteria(&other).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_send_back_is_not_a_start_and_meets_no_dependency() {
+        let store = Store::open_in_memory().unwrap();
+        let made = import(
+            &store,
+            "001-a",
+            &[("T001", false, &[]), ("T002", false, &[])],
+        )
+        .created;
+        for to in [TaskStatus::InProgress, TaskStatus::InReview] {
+            store
+                .move_task(
+                    &made[1].id,
+                    to,
+                    &MoveActor::Person,
+                    None,
+                    tervin_core::now(),
+                )
+                .unwrap();
+        }
+        import(
+            &store,
+            "001-a",
+            &[("T001", false, &[]), ("T002", false, &["T001"])],
+        );
+        assert!(store.waits_on(&made[1].id).unwrap().is_some());
+        // Dragged back, nobody decided anything, so that is a start like any other.
+        assert!(start(&store, &made[1].id).is_err());
+        let reviewed = store.task(&made[1].id).unwrap().unwrap();
+        let back = store
+            .decide_verdict(
+                &reviewed,
+                None,
+                Verdict::SendBack,
+                Some("again"),
+                true,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(back.status, TaskStatus::InProgress);
+    }
+
+    fn check(name: &str) -> ProjectGate {
+        ProjectGate {
+            name: name.into(),
+            command: format!("run {name}"),
+        }
+    }
+
+    #[test]
+    fn a_projects_checks_keep_their_order_and_are_its_own() {
+        let store = Store::open_in_memory().unwrap();
+        let [lint, test, build, other] = ["lint", "test", "build", "other"].map(check);
+        let both = [lint, test];
+        store.save_project_gates("/p", &[], &both).unwrap();
+        store
+            .save_project_gates("/q", &[], std::slice::from_ref(&other))
+            .unwrap();
+        // Read before that save, so saving it would lose what the save wrote.
+        let late = store.save_project_gates("/p", &[], std::slice::from_ref(&build));
+        assert!(late.unwrap_err().to_string().contains("somewhere else"));
+        assert_eq!(store.project_gates("/p").unwrap(), both);
+        // A shorter list leaves nothing of the longer one.
+        store
+            .save_project_gates("/p", &both, std::slice::from_ref(&build))
+            .unwrap();
+        assert_eq!(store.project_gates("/p").unwrap(), [check("build")]);
+        assert_eq!(store.project_gates("/q").unwrap(), [check("other")]);
+    }
+
+    #[test]
+    fn a_result_is_recorded_only_for_the_run_the_card_stands_for() {
+        let (_dir, store) = store();
+        let mut task = a_task("T-1", TaskStatus::InReview);
+        task.thread_id = Some(ThreadId::new());
+        store.create_task(&task, &MoveActor::Person).unwrap();
+        let on = task.thread_id.clone().unwrap();
+        let project = task.project_root.clone();
+        let gate = TaskGate {
+            position: 0,
+            name: "test".into(),
+            command: "run test".into(),
+            result: GateResult::Fail,
+            said: "exit 1".into(),
+            output: "no".into(),
+            at: tervin_core::now(),
+        };
+        let recorded = |run: &str| store.record_task_gate(&task.id, run, &gate).unwrap();
+        store.begin_task_gates(&task.id, "one").unwrap();
+        assert!(!recorded("another"));
+        assert!(recorded("one"));
+        let read = store.task_gates(&task.id).unwrap();
+        assert_eq!(read.len(), 1);
+        assert_eq!(
+            (read[0].result, &*read[0].said),
+            (GateResult::Fail, "exit 1")
+        );
+        assert_eq!(
+            store.task_on_thread(&on).unwrap().map(|task| task.id),
+            Some(task.id.clone())
+        );
+
+        let reviewed = store.task(&task.id).unwrap().unwrap();
+        store
+            .decide_verdict(
+                &reviewed,
+                None,
+                Verdict::SendBack,
+                Some("again"),
+                true,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert!(store.task_gates(&task.id).unwrap().is_empty());
+        // The Thread is the same one, and the run that was going is about what it sent back.
+        assert!(!recorded("one"));
+
+        // So are the results of checks that are no longer the project's.
+        store.begin_task_gates(&task.id, "two").unwrap();
+        assert!(recorded("two"));
+        store
+            .save_project_gates(&project, &[], &[check("test")])
+            .unwrap();
+        assert!(store.task_gates(&task.id).unwrap().is_empty());
+        assert!(!recorded("two"));
+
+        // A launch that was let go and claimed again is other work too.
+        store.begin_task_gates(&task.id, "three").unwrap();
+        assert!(recorded("three"));
+        store.release_task_launch(&task.id, &on, None).unwrap();
+        let free = store.task(&task.id).unwrap().unwrap();
+        store
+            .claim_task_launch(&free, &[], None, &ThreadId::new())
+            .unwrap();
+        assert!(store.task_gates(&task.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_board_written_before_the_factory_step_gains_its_tables_and_keeps_its_tasks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("board.db");
+        let store = Store::open(&path).unwrap();
+        import(&store, "001-a", &[("T001", false, &[])]);
+        {
+            let conn = store.conn.lock();
+            conn.execute_batch(
+                "DROP TABLE speckit_tasks; DROP TABLE project_gates; DROP TABLE task_gates;
+                 DROP TABLE task_gate_runs;",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 5).unwrap();
+        }
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.tasks(&TaskFilter::default()).unwrap().len(), 1);
+        assert!(store.speckit_tasks("/p").unwrap().is_empty());
+        assert!(store.project_gates("/p").unwrap().is_empty());
+        assert_eq!(
+            import(&store, "001-a", &[("T002", false, &[])])
+                .created
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_criterion_that_cannot_be_written_leaves_no_card() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .conn
+            .lock()
+            .execute_batch(
+                "CREATE TRIGGER refuse BEFORE INSERT ON task_criteria WHEN NEW.text = 'boom' \
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            )
+            .unwrap();
+        let criteria = ["fine", "boom"]
+            .map(|text| NewCriterion {
+                text: text.into(),
+                test_name: None,
+            })
+            .to_vec();
+        let filed = store.file(&Filing {
+            project_root: "/p",
+            spec_id: None,
+            plan_id: None,
+            key_prefix: "P",
+            actor: &MoveActor::Person,
+            at: tervin_core::now(),
+            cards: &[NewCard {
+                criteria,
+                ..a_card("A")
+            }],
+        });
+        assert!(filed.is_err());
+        assert!(store.tasks(&TaskFilter::default()).unwrap().is_empty());
     }
 
     /// A Spec row for a project, in the status given.
@@ -5845,6 +6858,7 @@ mod tests {
             role_id: None,
             execution_mode: None,
             isolation: Isolation::Worktree,
+            criteria: Vec::new(),
         }];
         let replay = store
             .file(&Filing {
@@ -6393,6 +7407,89 @@ mod tests {
     }
 
     #[test]
+    fn a_board_file_before_the_pull_request_step_upgrades_and_its_verdicts_name_no_commit() {
+        let (dir, store) = store();
+        let task = a_task("T-PR", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        let earlier = Connection::open(&path).expect("the board");
+        earlier
+            .execute_batch(
+                "ALTER TABLE verdicts DROP COLUMN head; DROP TABLE pull_requests;
+                 PRAGMA user_version = 5;",
+            )
+            .expect("the shape schema 5 wrote");
+        earlier
+            .execute(
+                "INSERT INTO verdicts (id, task_id, verdict, actor_kind, actor_name, created_at)
+                 VALUES ('vd_old', ?1, 'approve', 'person', '', ?2)",
+                params![task.id.as_str(), rfc3339(&tervin_core::now())],
+            )
+            .expect("an approval from before the step");
+        drop(earlier);
+
+        let store = Store::open(&path).expect("the upgrade");
+        assert_eq!(store.verdicts(&task.id).expect("a read")[0].head, None);
+        assert_eq!(store.pull_request(&task.id).expect("a read"), None);
+        for (state, number) in [
+            (PullRequestState::Open, 12),
+            (PullRequestState::Merged, 12),
+            (PullRequestState::Closed, 13),
+        ] {
+            let seen = TaskPullRequest {
+                number,
+                url: format!("https://github.com/o/r/pull/{number}"),
+                state,
+            };
+            store
+                .note_pull_request(&task.id, Some(&seen))
+                .expect("noted");
+            assert_eq!(store.pull_request(&task.id).expect("a read"), Some(seen));
+        }
+        store.note_pull_request(&task.id, None).expect("noted");
+        assert_eq!(store.pull_request(&task.id).expect("a read"), None);
+    }
+
+    #[test]
+    fn a_merged_task_is_done_with_its_gate_answered_and_no_second_approval_counted() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        store
+            .record_verdict(&VerdictRecord {
+                id: mint_id("vd"),
+                task_id: task.id.clone(),
+                verdict: Verdict::Approve,
+                note: None,
+                head: Some("a".repeat(40)),
+                actor: MoveActor::Person,
+                created_at: tervin_core::now(),
+            })
+            .expect("an approval of a commit");
+        assert_eq!(
+            store
+                .task(&task.id)
+                .expect("a read")
+                .expect("the task")
+                .status,
+            TaskStatus::InReview,
+            "approving a commit must not finish the Task"
+        );
+        let done = store
+            .finish_merged(&task, tervin_core::now())
+            .expect("merged");
+        assert_eq!(done.status, TaskStatus::Done);
+        assert!(!store
+            .gate(&gate.id)
+            .expect("a read")
+            .expect("the gate")
+            .is_open());
+        let verdicts = store.verdicts(&task.id).expect("a read");
+        assert_eq!(verdicts.len(), 1);
+        assert_eq!(verdicts[0].head, Some("a".repeat(40)));
+    }
+
+    #[test]
     fn a_verdict_is_kept_with_its_note_and_its_actor() {
         let (_dir, store) = store();
         let task = a_task("T-9", TaskStatus::InReview);
@@ -6405,6 +7502,7 @@ mod tests {
                 task_id: task.id.clone(),
                 verdict: Verdict::SendBack,
                 note: Some("The migration needs a test against a real file".to_string()),
+                head: None,
                 actor: MoveActor::Person,
                 created_at: now,
             })
@@ -7586,6 +8684,7 @@ mod tests {
                 task_id: task.id.clone(),
                 verdict,
                 note: Some("a reason".to_string()),
+                head: None,
                 actor: MoveActor::Person,
                 created_at: at,
             })
@@ -8341,6 +9440,7 @@ mod tests {
                     role_id: None,
                     execution_mode: None,
                     isolation: Isolation::Worktree,
+                    criteria: Vec::new(),
                 }],
             }),
         );
@@ -8422,6 +9522,7 @@ mod tests {
                 task_id: task.id.clone(),
                 verdict: Verdict::Approve,
                 note: None,
+                head: None,
                 actor: MoveActor::Person,
                 created_at: now,
             }),

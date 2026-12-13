@@ -1498,7 +1498,9 @@ impl Store {
         days: u32,
         held: &[ThreadId],
     ) -> Result<(usize, Vec<ThreadId>)> {
-        let cutoff = tervin_core::now() - chrono::Duration::days(days as i64);
+        let Some(cutoff) = days_ago(days) else {
+            return Ok((0, Vec::new()));
+        };
         let cutoff = rfc3339(&cutoff);
         let places = (2..held.len() + 2)
             .map(|i| format!("?{i}"))
@@ -2239,6 +2241,7 @@ impl Store {
                 scope: r.get(8)?,
                 risk: r.get(9)?,
                 detail: r.get(10)?,
+                unrecorded: None,
             })
         })?;
         let mut out = Vec::new();
@@ -2388,8 +2391,7 @@ impl Store {
         program: Option<&str>,
         days: u32,
     ) -> Result<Option<String>> {
-        let oldest = (days > 0)
-            .then(|| rfc3339(&(tervin_core::now() - chrono::Duration::days(days as i64))));
+        let oldest = days_ago(days).filter(|_| days > 0).map(|ts| rfc3339(&ts));
         let conn = self.conn.lock();
         let row: Option<(Option<String>, String)> = conn
             .query_row(
@@ -2432,10 +2434,9 @@ impl Store {
 
     /// Drop saved output older than the retention window.
     pub fn prune_scrollback(&self, days: u32) -> Result<usize> {
-        if days == 0 {
+        let Some(cutoff) = days_ago(days).filter(|_| days > 0) else {
             return Ok(0);
-        }
-        let cutoff = tervin_core::now() - chrono::Duration::days(days as i64);
+        };
         let conn = self.conn.lock();
         Ok(conn.execute(
             "DELETE FROM pane_scrollback WHERE saved_at < ?1",
@@ -2669,6 +2670,64 @@ impl Store {
         .map_err(StoreError::from)
     }
 
+    /// Write settings and the audit row each one is recorded by, all of them or none (spec 006).
+    ///
+    /// One transaction, so a rule never comes back at the next launch, or fails to, without a
+    /// row that says a person did it.
+    pub fn record_settings(&self, changes: &[RecordedSetting]) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        for c in changes {
+            match &c.value {
+                Some(value) => tx.execute(
+                    "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, ?2)",
+                    params![c.key, value],
+                )?,
+                None => tx.execute("DELETE FROM kv WHERE key = ?1", params![c.key])?,
+            };
+            tx.execute(
+                "INSERT INTO audit (id, ts, actor, action, phase, decision, authority, detail)
+                 VALUES (?1, ?2, 'user', ?3, ?4, ?5, 'tervin', ?6)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    rfc3339(&tervin_core::now()),
+                    c.action,
+                    c.phase,
+                    c.decision,
+                    c.detail,
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Every key under `prefix` and its value, in the order they were first stored. A row that
+    /// is not text is an error of its own, and the others are still read.
+    pub fn kv_under(
+        &self,
+        prefix: &str,
+    ) -> Result<Vec<std::result::Result<(String, String), String>>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            // A key stored as bytes is not the text one a removal would name.
+            "SELECT CAST(key AS BLOB), CAST(value AS BLOB), typeof(key) = 'text' FROM kv
+             WHERE substr(CAST(key AS BLOB), 1, length(?1)) = ?1 ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map(params![prefix.as_bytes()], |r| {
+            let (key, value, is_text): (Vec<u8>, Vec<u8>, bool) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            let text = |bytes: Vec<u8>| {
+                String::from_utf8(bytes)
+                    .map_err(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+            };
+            Ok(text(key).and_then(|key| match text(value) {
+                Ok(value) if is_text => Ok((key, value)),
+                _ => Err(key),
+            }))
+        })?;
+        rows.map(|row| row.map_err(StoreError::from)).collect()
+    }
+
     /// Remove a key, whether or not it was there.
     ///
     /// Deleting rather than writing a "no" is what a withdrawal of consent needs: a
@@ -2682,8 +2741,20 @@ impl Store {
     }
 }
 
+/// One setting a person changed, for [`Store::record_settings`], and what the audit says of it.
+#[derive(Debug, Clone)]
+pub struct RecordedSetting {
+    pub key: String,
+    /// `None` removes the key.
+    pub value: Option<String>,
+    pub action: String,
+    pub phase: &'static str,
+    pub decision: &'static str,
+    pub detail: String,
+}
+
 /// One row of the audit log.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct AuditRecord {
     pub id: String,
     pub ts: String,
@@ -2696,6 +2767,9 @@ pub struct AuditRecord {
     pub scope: Option<String>,
     pub risk: Option<String>,
     pub detail: Option<String>,
+    /// Why this row is not in the database, for one that is not. No row read from it has one.
+    #[serde(default)]
+    pub unrecorded: Option<String>,
 }
 
 // ------------------------------------------------------------------ helpers
@@ -2831,6 +2905,12 @@ fn gate_recorded_as(decision: &str) -> Option<crate::run::Gate> {
         "unanswered" => crate::run::Gate::EnforcedUnanswered,
         _ => return None,
     })
+}
+
+/// When a window of `days` starts. `None` for one longer than the calendar goes back, which
+/// only a database edited by hand names (#505): nothing is older than that.
+fn days_ago(days: u32) -> Option<Timestamp> {
+    tervin_core::now().checked_sub_signed(chrono::Duration::days(days.into()))
 }
 
 fn rfc3339(ts: &Timestamp) -> String {

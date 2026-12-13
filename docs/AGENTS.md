@@ -748,6 +748,35 @@ outside the project the window names, or one reached through a link that lands o
 not offered "for this workspace" at all: it can be approved once, or, inside a Thread, for the
 task.
 
+### Rules you change in Settings
+
+Settings, Approvals lists the rules in force, each marked built in or yours, and adds a rule of your
+own: a name, how it matches (starts with, exact, program, or a regular expression), the text, and
+the reason an agent is told when it is refused. A rule you add **denies**; asking and allowing are
+not added from the window, because a rule that asks can leave a standing approval behind it and a
+rule that allows answers before Tervin reads the line. **Always deny this** on an approval adds one
+for that line, however it is spaced, and refuses the request.
+
+**A built-in rule that asks can be switched off**, one at a time or by the switch over what it is
+about, after a warning, and switched on again. Switched off, it lets its own kind of line through
+for everything put to Tervin Rules; anything else found on the same line is still asked about, so
+`sudo rm -rf build` still asks for the `rm`. Two ship switched off, installing packages and network
+requests, and ask once you switch them on. The force push switch covers every `git push`, because a
+push does not always say what it overwrites. `rm` of `/`, of your home folder or of the whole
+project, written as such, always asks. What one of these asks about beyond the pattern its row shows,
+such as a plain `git push` or any delete, is not asked about again once you have approved that same
+command for a task or a workspace.
+
+Every change applies to what is asked after it: an agent Tervin gates, a workflow step, a trigger
+and `tervin ctl send-text --submit`. A request already waiting for you is still yours to answer. It
+lasts across a restart, is in the audit log before it takes effect, and is made only in this window:
+Tervin gives an agent, a Role, a script and the control socket no way to ask for it. With Touch ID
+required for high-risk approvals, removing a rule or switching one off asks for it too. Another
+Tervin that is already open reads the change when it next starts. The rules are kept in Tervin's
+database, which is a file of yours: a program running as you, an agent's command included, can write
+it without Tervin, and Tervin would read what it wrote at the next start. Settings shows what is in
+force.
+
 ### What the hook gate cannot do
 
 On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes
@@ -1099,6 +1128,35 @@ Send, with the hunk it sits on attached as a diff; the rest of the change set do
 Comments are held in the window until you leave Review, and are not saved on the Task. This
 is **Partial**: it is tested at the window's boundary and over a real ACP pipe, and nobody has
 watched it in a running window yet.
+
+## A Task's pull request
+
+In Review, a Task whose `origin` is on github.com has a Pull request group, read and written through
+the `gh` you already signed in to. Draft composes the title and body, Create opens the pull request,
+and the group then lists its checks and review threads as GitHub reports them, with the time of the
+read. It reads when you choose the Task, when the window regains focus and on Refresh pull request.
+Tervin does not push the branch; it prints the `git push` to run.
+
+Tick a failed check or an unresolved thread and press Send ticked to the agent: the Task's Thread
+gets that check's name, link and the end of its log, or that thread's comments with its hunk, and
+nothing you did not tick. What you send was written on GitHub by whoever wrote it, so it is drawn
+before it goes.
+
+While a pull request is open, Approve records the verdict on the branch's current commit and changes
+nothing else. Merge is a separate button, offered once that commit is approved and every check
+GitHub lists has passed or been skipped. It squashes on GitHub and marks the Task Done, and keeps the
+worktree and branch here. Tervin's own Create and Merge are reached only from its window. A `gh`
+typed in a shell, yours or an agent's under Tervin Rules, is a command like any other, and the rules
+decide it. Tervin reads the checks last thing before it merges; only checks GitHub itself requires
+hold at the moment of the merge.
+
+This is **Partial**: it is tested against a stand-in for `gh`, and nobody has seen it work with the
+real one or in a running window. Unobserved, from `gh`'s own help: how it reports review-thread
+resolution, and what it prints for a check that has not finished. A fork has no Create, and a
+branch that merges through a queue has no Merge, because the queue could merge a later commit than
+the one you approved. Which checks count as passed or skipped is `gh`'s own sorting, which puts a
+neutral one with the skipped. Where the branch has been pushed and GitHub cannot be read, Approve
+waits: approving would merge here and delete a branch that may be under review there.
 
 ## Driving Tervin from outside
 

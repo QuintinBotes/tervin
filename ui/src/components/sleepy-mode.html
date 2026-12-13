@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sleepy Mode</title>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { display: grid; place-items: center; background: #10151c; color: #b6c8d8; cursor: none; }
+    svg { width: min(64vmin, 42rem); height: auto; }
+    .tide { transform-origin: 50% 50%; }
+    @media (prefers-reduced-motion: no-preference) {
+      .tide { animation: tide 19s ease-in-out infinite alternate; }
+      .tide + .tide { animation: tide 27s ease-in-out infinite alternate-reverse; }
+    }
+    @keyframes tide {
+      from { transform: translate(-3%, 2%) rotate(-4deg); }
+      to { transform: translate(3%, -2%) rotate(4deg); }
+    }
+  </style>
+</head>
+<body>
+  <svg viewBox="0 0 480 360" role="img" aria-label="Sleepy Mode. Press any key or click to return.">
+    <g fill="none" stroke="currentColor">
+      <circle cx="240" cy="157" r="52" opacity=".55"/>
+      <path class="tide" opacity=".42" d="M56 207Q111 164 177 202T298 204T424 207M56 223Q111 180 177 218T298 220T424 223"/>
+      <path class="tide" opacity=".26" d="M56 239Q111 196 177 234T298 236T424 239M56 255Q111 212 177 250T298 252T424 255"/>
+    </g>
+  </svg>
+</body>
+</html>

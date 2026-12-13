@@ -136,7 +136,7 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Twelve, as of this writing, and the test above fails when a thirteenth appears. Eight reach
+Thirteen, as of this writing, and the test above fails when a fourteenth appears. Nine reach
 something. One starts a program on this machine that is not asked to reach anything, and the last
 three rows are files that hold one of git's network verbs as a word to recognise, listed because the
 scan reads text and cannot tell a word matched from a word run.
@@ -150,6 +150,7 @@ scan reads text and cannot tell a word matched from a word run.
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
 | `tervin-app/src/proofmesh.rs` | Nowhere. Your own `proofmesh`, if you have installed it, started as a local stdio child when something in Tervin asks it about a project. It opens no connection, by its documentation, and reads the code graph it built when you indexed that project. Tervin calls five of its read tools and refuses every other before anything is sent (`a_tool_off_the_allowlist_is_refused_before_anything_is_started`). | Over a pipe: paths, lines and symbol names in that project. Its environment is cleared down to `PATH` and `PROOFMESH_DATA_DIR` (`the_child_is_given_a_path_and_the_data_directory_and_nothing_else`). |
+| `tervin-app/src/pull_request.rs` | github.com, through your own `gh` and the sign-in it already has, about the one repository your `origin` names. It reads when you choose a Task in Review whose `origin` is on github.com, when the window regains focus with one chosen, on Refresh, and when you tick a failed check. Create and Merge each run once, on their own press, after Tervin Rules has read the command. Nothing at startup, nothing on a timer, and Create and Merge are reached only from the window (`tervins_own_create_and_merge_are_reached_only_from_the_window`). That is about these two buttons: a `gh` run in a shell, yours or an agent's, is a command Tervin Rules decides. | On a read: the repository's name, the Task's branch name, and a pull request or job number. On Create: the title, body, base and branch on screen when you pressed, and nothing else (`the_recording_gh_sees_no_argument_and_no_stdin_the_draft_did_not_hold`). On Merge: the number, and the commit you approved, which GitHub is told to refuse any other than. `gh` adds the token you signed in with, which Tervin never reads; a `GH_TOKEN` or `GITHUB_TOKEN` in Tervin's own environment is kept from it. Tervin pushes nothing. `gh`'s usage reports and update check are switched off. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 | `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
 | `rules-engine/src/classify.rs` | Nowhere. The classifier reads a command somebody else is about to run and matches `fetch` and `push` in it (`gem push`, `docker push`, the `fetch` downloader) to rate the risk; git's own verbs are the next row's since spec 054. It spawns nothing. | Nothing. |
@@ -879,23 +880,26 @@ transitive `unsafe-libyaml-norway` is a machine translation of libyaml, reached 
 `.tervin/workflows/*.yaml` in a project you open. The bounds above limit how much is fed in, not
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
-- **Five known advisories sit in dependencies the green audit step does not read.** `cargo audit`
+- **The npm dev tree carries known advisories the green audit step does not read.** `cargo audit`
 runs over the 602 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
-`pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Four of the five are
-in the WebdriverIO harness that drives the desktop suite and the fifth is under `vite`, so none is
-in `dependencies` and none is in what a user installs: the lane narrows its *subject* rather than
-lowering its threshold, and names which five. What that leaves uncovered is a developer or a CI
-runner executing `pnpm e2e`, where `extract-zip` unpacking a hostile archive would run with that
-person's privileges.
+`pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Advisories are filed
+without a commit here, so the count is dated rather than kept: on 2026-12-10 the command printed 14
+(4 high, 10 moderate, none critical), in the six packages below. Every one is in the WebdriverIO
+harness that drives the desktop suite, so none is in `dependencies` and none is in what a user
+installs: the lane narrows its *subject* rather than lowering its threshold. What that leaves
+uncovered is a developer or a CI runner executing `pnpm e2e`, where `extract-zip` unpacking a
+hostile archive would run with that person's privileges.
 
- | Severity | Package | Advisory | Reached through |
- | --- | --- | --- | --- |
- | high | `serialize-javascript` | `GHSA-5c6j-r48x-rmvq` (RCE via `RegExp.flags`) | `@wdio/mocha-framework` → `mocha` |
- | moderate | `serialize-javascript` | `GHSA-qj8w-gfj5-8c6v` (CPU exhaustion) | `@wdio/mocha-framework` → `mocha` |
- | high | `extract-zip` | `GHSA-jmr9-qjv8-65gv` (symlink path traversal) | `@wdio/cli` → `@puppeteer/browsers` |
- | high | `deepmerge-ts` | `GHSA-ggr8-5vv4-36mx` (stack exhaustion) | `@wdio/cli` → `@wdio/config` |
- | high | `nanoid` | `GHSA-2v37-7h3g-55p8` (infinite loop at size zero) | `vite` → `postcss` |
+ | Severity | Package | Advisories | Fixed in | Reached through |
+ | --- | --- | --- | --- | --- |
+ | high | `extract-zip` 2.0.1 | `GHSA-jmr9-qjv8-65gv`, `GHSA-7pqw-9j4j-h8q3` | nothing published | `@wdio/utils` → `@puppeteer/browsers` |
+ | high | `deepmerge-ts` 7.1.6 | `GHSA-ggr8-5vv4-36mx` | 8.0.0 | `@wdio/config` |
+ | high | `basic-ftp` 5.3.1 | `GHSA-c475-qrg2-pj4r`, `GHSA-5pm8-86m8-9m6r`, `GHSA-r4jh-29pc-gfqr` | 6.2.4 | `@puppeteer/browsers` → `proxy-agent` → `get-uri` |
+ | moderate | `css-what` 6.2.2 | `GHSA-2xp8-p559-r942`, `GHSA-4x64-245j-54h4`, `GHSA-9j36-46c5-8qff` | 8.1.0 | `webdriverio` → `cheerio` |
+ | moderate | `glob` 8.1.0 and 10.5.0 | `GHSA-3g3m-2fjr-6pw4`, `GHSA-c6wh-w8c3-cv3g` | 14.0.6 | `@wdio/mocha-framework` → `mocha`; `@wdio/config` |
+ | moderate | `minimatch` 9.0.9 | `GHSA-c859-jr93-m5j4`, `GHSA-g3hv-75wg-m249` | 11.0.8 | `@wdio/config` → `glob` |
 
+ Each fix there is is a major version its parent does not allow, so no lockfile bump reaches one.
  *Closed by* a WebdriverIO release that no longer reaches them, or by dropping the harness.
 - **One regular expression in this product is not run by the engine the rest relies on.** Triggers
 and rule patterns go through Rust's `regex`, which cannot backtrack.

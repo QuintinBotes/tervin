@@ -157,7 +157,9 @@ describe("A remote pane whose session ends", () => {
 
     const text = container.textContent ?? "";
     expect(text).toContain("new shell");
-    expect(text).toContain("have ended");
+    expect(text).toContain("The connection to the previous one has ended");
+    // Nobody saw what became of the shell on the host (#488).
+    expect(text).not.toContain("running in it");
     // The claims that would be false. The previous shell is gone, and every one of
     // these words would tell the user it is not.
     expect(text).not.toContain("resumed");
@@ -228,6 +230,7 @@ describe("A remote pane whose session ends", () => {
       expect(document.body.textContent).toContain("starting a new session"),
     );
     expect(document.body.textContent).toContain("is not resumed");
+    expect(document.body.textContent).toContain("the connection above has ended");
   });
 });
 
