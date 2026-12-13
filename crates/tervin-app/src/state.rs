@@ -1279,6 +1279,12 @@ impl AppState {
             notices.push(error);
         }
 
+        // `settings.toml` over the rows the window reads, before the window reads them, so a
+        // file copied onto a fresh profile is what the first paint shows (#333).
+        if let Some(notice) = crate::settings_file::load(&store, &crate::settings_file::path()) {
+            notices.push(notice);
+        }
+
         // Triggers, compiled once here rather than per pane or per read.
         //
         // Every trigger that did not compile becomes a notice, for the reason a profile
