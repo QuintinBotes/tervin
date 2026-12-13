@@ -529,6 +529,7 @@ mod tests {
             project_root: Arc::new(std::env::temp_dir),
             open_tab: Arc::new(|_| {}),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
+            blocks: Arc::new(crate::block_watch::BlockWatch::default()),
             deny: Arc::new(|_, _| json!({ "result": "unknown" })),
             resolved: Arc::new(|_, _| {}),
             asks: Arc::new(Asks::new(

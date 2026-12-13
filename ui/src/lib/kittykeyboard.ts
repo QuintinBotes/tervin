@@ -264,7 +264,7 @@ function textOf(
 }
 
 /** Each screen keeps its own stack, as the protocol requires; the bottom entry is the base. */
-export class KittyFlags {
+class KittyFlags {
   private stacks = { normal: [0], alternate: [0] };
 
   constructor(private screen: () => "normal" | "alternate") {}

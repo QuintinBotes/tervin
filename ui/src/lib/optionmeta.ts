@@ -11,8 +11,6 @@
 
 export type OptionAsMeta = "both" | "left" | "right" | "none";
 
-export const OPTION_AS_META: readonly OptionAsMeta[] = ["both", "left", "right", "none"];
-
 /** The Option keys held right now, as the last key events reported them. */
 export interface OptionHeld {
   left: boolean;
