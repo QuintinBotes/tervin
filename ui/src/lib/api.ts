@@ -2670,6 +2670,12 @@ export interface ApprovalResolved {
 export const APPROVAL_RESOLVED_EVENT = "rules://resolved";
 
 /**
+ * A command from outside was put to the person, or ended with nobody's answer (#555). The
+ * pending set is re-read; `notice` is the sentence for an ending, null for an ask.
+ */
+export const CTL_REQUESTS_EVENT = "ctl://requests";
+
+/**
  * A program's macOS banner was clicked: `{ paneId }`, the backend's pane id. The host's
  * `commands::PANE_FOCUS_REQUEST_EVENT`; an event the host emits, never a command the
  * window can send.

@@ -717,6 +717,13 @@ export const STRINGS = {
   "approval.observed": "Tervin could not have stopped this, and answering does not undo it.",
   "approval.action.label": "the line that will run",
   "approval.action.claim": "as it will run: a variable shows as itself, never its value",
+  "approval.action.writtenOut": "Written out, every invisible character named:",
+  // A command a tool outside sent over the control socket (#555). Its name is its own claim.
+  "approval.external.who": "external tool",
+  "approval.external.claim":
+    "The name is what the tool calls itself over the control socket; Tervin cannot check it.",
+  "approval.external.onceOnly":
+    "A command from outside runs only on your answer here: once, exactly as shown, or not at all. Nothing standing is made from it.",
   "approval.section.why": "Why you are being asked",
   "approval.section.affects": "What it affects",
   "approval.section.sideEffects": "Expected side effects",

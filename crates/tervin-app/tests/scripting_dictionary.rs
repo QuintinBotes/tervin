@@ -580,6 +580,11 @@ mod scripting_dictionary {
                 origins: Arc::new(tervin_app::origin::PendingOrigins::default()),
                 deny: Arc::new(|_, _| panic!("a scripting verb answered a held request")),
                 resolved: Arc::new(|_, _| panic!("a scripting verb told the window of an answer")),
+                asks: Arc::new(ctl::Asks::new(
+                    Arc::new(tervin_app::state::Holds::default()),
+                    Arc::new(|_, _| panic!("a scripting verb withdrew a held request")),
+                )),
+                notify: Arc::new(|_| panic!("a scripting verb put a request to the person")),
             };
             Self { deps, tabs }
         }

@@ -8810,8 +8810,9 @@ pub async fn ctl_set(
         let deps = crate::ctl::CtlDeps::for_state(
             &state,
             crate::ctl::open_tab_emitter(app.clone()),
-            crate::ctl::approval_resolved_emitter(app),
-        );
+            crate::ctl::approval_resolved_emitter(app.clone()),
+        )
+        .telling(crate::ctl::requests_emitter(app, state.store.clone()));
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await

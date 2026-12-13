@@ -655,7 +655,8 @@ describe("SECURITY.md against the code it describes", () => {
         `now understating what the verb does, which is the good direction to move in ` +
         `and the wrong document to leave behind.`,
     ).not.toContain(".evaluate(");
-    expect(sendText).toContain("deps.rules.evaluate(");
+    // Through `ask::evaluate`, which holds a command that needs approval for the person (#555).
+    expect(sendText).toContain("ask::evaluate(");
 
     const ungated = passage(
       LOCAL_SURFACE,
@@ -678,7 +679,7 @@ describe("SECURITY.md against the code it describes", () => {
   it("the_refusal_at_an_unechoed_prompt_is_stated_for_both_forms_and_asked_first", () => {
     const sendText = rustFn(CTL, "send_text");
     const asked = sendText.indexOf("(deps.secure_input)(");
-    const gated = sendText.indexOf("deps.rules.evaluate(");
+    const gated = sendText.indexOf("ask::evaluate(");
     expect(asked, "ctl::send_text no longer asks whether the pane is echoing").toBeGreaterThan(-1);
     expect(
       asked,

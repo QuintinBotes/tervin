@@ -107,7 +107,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use block_engine::Store;
-use rules_engine::{ActionContext, ActionKind, ApprovalOutcome, Decision, RulesEngine};
+use rules_engine::{ActionContext, ApprovalOutcome, Decision, RulesEngine};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use shell_integration::ShellAliases;
@@ -115,6 +115,9 @@ use tervin_core::BlockId;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::state::{AppState, CTL_KEY};
+
+mod ask;
+pub use ask::{Asks, News, Notify, Withdraw};
 
 /// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
 /// its separator; this is 9.
@@ -165,15 +168,6 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// this module wrote are always fully covered, because writing them left the cursor at
 /// their end.
 const CLEAR_LINE: u8 = 0x15;
-
-/// What `send-text` answers when the rules hold a command for approval.
-///
-/// The socket is synchronous and its caller is a script: an approval sheet raised for
-/// it would be a pending question whose Approve button runs nothing the asker is
-/// still waiting for. So a hold is a refusal here, said in full — including what to do
-/// instead — rather than a request left dangling.
-const APPROVAL_REFUSAL: &str = "This command requires an approval given in Tervin, and the \
-     control socket has no way to ask for one. Nothing was sent; run it in Tervin.";
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
 ///
@@ -272,6 +266,11 @@ pub struct CtlDeps {
     /// nothing, and a refused outcome reached no request, so neither has news for the
     /// window.
     pub resolved: Resolved,
+    /// The submitted commands put to the person, and how each ended (#555).
+    pub asks: Arc<Asks>,
+    /// Tell the window one was put to the person or ended unanswered. Silent until
+    /// [`CtlDeps::telling`] gives it a window.
+    pub notify: Notify,
 }
 
 impl CtlDeps {
@@ -286,6 +285,7 @@ impl CtlDeps {
         let secure = Arc::clone(state);
         let root = Arc::clone(state);
         let resolver = Arc::clone(state);
+        let withdrawer = Arc::clone(state);
         Self {
             store: state.store.clone(),
             rules: state.rules.clone(),
@@ -312,8 +312,54 @@ impl CtlDeps {
                 )
             }),
             resolved,
+            asks: Arc::new(Asks::new(
+                Arc::clone(&state.holds),
+                Arc::new(move |request_id, reason| {
+                    crate::commands::resolve_request(
+                        &withdrawer,
+                        request_id,
+                        ApprovalOutcome::Deny {
+                            reason: Some(reason.to_string()),
+                        },
+                        "tervin",
+                    )["result"]
+                        == "denied"
+                }),
+            )),
+            notify: Arc::new(|_| {}),
         }
     }
+
+    /// The same deps, telling the window about the requests put to the person.
+    pub fn telling(mut self, notify: Notify) -> Self {
+        self.notify = notify;
+        self
+    }
+}
+
+/// The event the window refreshes its pending requests on when one from outside is put to the
+/// person or ends unanswered: `{ "notice": string | null }`.
+pub const REQUESTS_EVENT: &str = "ctl://requests";
+
+/// The `notify` closure production uses: the event, and the approval banner a held agent's
+/// request gets.
+pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
+    use tauri::Emitter;
+    Arc::new(move |news| {
+        let notice = match news {
+            News::Asked(request) => {
+                let prefs = crate::state::notification_prefs_in(&store);
+                if crate::macos::notify::should_notify_approval(prefs) {
+                    let _ = crate::macos::notify::post(&crate::macos::notify::approval::banner(
+                        request,
+                    ));
+                }
+                None
+            }
+            News::Ended(sentence) => Some(sentence.to_string()),
+        };
+        let _ = app.emit(REQUESTS_EVENT, json!({ "notice": notice }));
+    })
 }
 
 /// The `resolved` closure production uses: emit `commands::APPROVAL_RESOLVED_EVENT` with
@@ -383,6 +429,10 @@ enum Request {
     },
     Disclosure,
     ListApprovals,
+    #[serde(rename = "request-status")]
+    StatusOf {
+        request_id: String,
+    },
     Answer {
         request_id: String,
         /// Taken as a word so a grant can be refused in a sentence rather than as a
@@ -401,6 +451,10 @@ enum Request {
 /// of a test.
 pub struct CtlServer {
     socket: PathBuf,
+    /// Withdrawn when the server goes: a request waiting on a socket that is switched off
+    /// would be answered for a caller with no way to learn it (#555).
+    asks: Arc<Asks>,
+    notify: Notify,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     /// Owned rather than borrowed from Tauri's runtime, so a test can run the server
     /// with no Tauri anywhere in the process, and so stopping the listener can never
@@ -423,6 +477,8 @@ impl CtlServer {
             .worker_threads(1)
             .thread_name("tervin-ctl")
             .enable_io()
+            // A held request's deadline (#555).
+            .enable_time()
             .build()?;
 
         let listener = {
@@ -431,6 +487,7 @@ impl CtlServer {
         };
         set_owner_only(&socket)?;
 
+        let (asks, notify) = (Arc::clone(&deps.asks), Arc::clone(&deps.notify));
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
         runtime.spawn(async move {
             loop {
@@ -447,6 +504,8 @@ impl CtlServer {
 
         Ok(Self {
             socket,
+            asks,
+            notify,
             shutdown: Some(shutdown_tx),
             runtime: Some(runtime),
         })
@@ -485,6 +544,9 @@ impl tervin_core::platform::ControlSocket for CtlServer {
 
 impl Drop for CtlServer {
     fn drop(&mut self) {
+        if self.asks.withdraw_all() {
+            (self.notify)(News::Ended(ask::WITHDRAWN));
+        }
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
@@ -703,6 +765,7 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
                 .collect();
             json!({ "ok": true, "approvals": rows })
         }
+        Request::StatusOf { request_id } => ask::status(deps, &request_id),
         Request::Answer {
             request_id,
             outcome,
@@ -1051,7 +1114,8 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
         text
     };
 
-    match deps.rules.evaluate(effective, ActionKind::Command, &ctx) {
+    let (decision, held) = ask::evaluate(deps, &ctx, &pane, text, effective);
+    match decision {
         Decision::Allow { reason, .. } => {
             // The pane gets the text as sent, not the expansion: the shell applies
             // its own aliases, and a prompt showing words nobody sent would be a
@@ -1101,20 +1165,22 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             audit(deps, &ctx.actor, effective, "denied", &reason);
             error(reason)
         }
-        Decision::RequireApproval { request } => {
-            // Resolved immediately rather than left pending: the caller is a script
-            // that will not be there when a person answers, so an entry in the
-            // pending set would be a question whose Approve button runs nothing
-            // anyone is waiting for.
-            let _ = deps.rules.resolve(
-                &request.id,
-                ApprovalOutcome::Deny {
-                    reason: Some(APPROVAL_REFUSAL.to_string()),
+        Decision::RequireApproval { request } => match held {
+            Some(held) => ask::put_to_person(
+                deps,
+                &request,
+                held,
+                ask::Delivery {
+                    pane_id: pane_id.to_string(),
+                    text: text.to_string(),
+                    effective: effective.to_string(),
+                    tool: tool.to_string(),
+                    cwd: pane.cwd.clone(),
                 },
-            );
-            audit(deps, &ctx.actor, effective, "denied", APPROVAL_REFUSAL);
-            error(APPROVAL_REFUSAL)
-        }
+            ),
+            // `before_held` runs for every hold, so this is never reached.
+            None => error("Tervin held the command and could not wait on it. Nothing was sent."),
+        },
     }
 }
 
@@ -1372,6 +1438,17 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_LIST_APPROVALS
             )));
         }
+        Some(crate::cli::VERB_REQUEST_STATUS) if rest.len() == 2 => json!({
+            "verb": crate::cli::VERB_REQUEST_STATUS,
+            "request_id": rest[1],
+        }),
+        Some(crate::cli::VERB_REQUEST_STATUS) => {
+            return Some(refused(&format!(
+                "`{}` takes the request id `{} --submit` answered with",
+                crate::cli::VERB_REQUEST_STATUS,
+                crate::cli::VERB_SEND_TEXT
+            )));
+        }
         // The outcome is forwarded as typed, so a grant is refused by the server in the
         // sentence that names why, not by a client that might drift from it.
         Some(crate::cli::VERB_ANSWER) if rest.len() == 3 => json!({
@@ -1597,6 +1674,11 @@ mod tests {
                 json!({ "result": "unknown", "command": null })
             }),
             resolved: Arc::new(|_, _| {}),
+            asks: Arc::new(Asks::new(
+                Arc::new(crate::state::Holds::default()),
+                Arc::new(|_, _| panic!("an answer withdrew a request")),
+            )),
+            notify: Arc::new(|_| {}),
         };
         (deps, calls)
     }

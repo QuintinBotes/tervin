@@ -1122,7 +1122,11 @@ pub fn run() -> anyhow::Result<()> {
                 &ctl_state,
                 ctl::open_tab_emitter(handle.clone()),
                 ctl::approval_resolved_emitter(handle.clone()),
-            );
+            )
+            .telling(ctl::requests_emitter(
+                handle.clone(),
+                ctl_state.store.clone(),
+            ));
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
                     "external control socket serving on {}",

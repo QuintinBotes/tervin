@@ -27,6 +27,37 @@ import {
 } from "../lib/api";
 import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { visibleRuns } from "../lib/layouts";
+import { Literal, Runs } from "@/design/tervin/Literal";
+
+/**
+ * The name a request from outside gave itself, read back out of the actor the host frames it
+ * in (`ActionContext::external`): `null` for a tool that gave none, `undefined` for a request
+ * that is not from outside at all.
+ */
+export function externalName(actor: string): string | null | undefined {
+  if (actor === "an unnamed external tool") return null;
+  const named = /^external tool \u201c([\s\S]*)\u201d$/u.exec(actor);
+  return named ? named[1] : undefined;
+}
+
+/** Who asked: an outside tool drawn as one, with the name it gave written out whole. */
+function Asker({ actor }: { actor: string }) {
+  const name = externalName(actor);
+  if (name === undefined) return <>{actor}</>;
+  return (
+    <>
+      {t("approval.external.who")}
+      {name !== null && (
+        <>
+          {" \u201c"}
+          <Literal text={name} mono={false} testId="approval-external-name" />
+          {"\u201d"}
+        </>
+      )}
+    </>
+  );
+}
 
 /**
  * What the host answers with when a decision was not put through, and what to say.
@@ -251,7 +282,9 @@ export function ApprovalSheet() {
               ? t("approval.heading.required")
               : t("approval.heading.observed")}
           </strong>
-          <span className="font-medium select-text">{request.actor}</span>
+          <span className="font-medium select-text">
+            <Asker actor={request.actor} />
+          </span>
           {s.pendingApprovals.length > 1 && (
             <span className="font-medium tabular-nums">
               {t("approval.position", { n: s.pendingApprovals.length })}
@@ -322,6 +355,14 @@ export function ApprovalSheet() {
               onChange={(e) => setEdited(e.target.value)}
               rows={Math.min(6, command.split("\n").length + 1)}
             />
+            {/* A box draws a zero-width or reordering character as nothing, so a line with
+                one is written out again with each such character named. */}
+            {visibleRuns(command, true).some((run) => typeof run !== "string") && (
+              <div className="text-xs" data-testid="approval-action-written-out">
+                <span className="text-muted-foreground">{t("approval.action.writtenOut")} </span>
+                <Literal text={command} preserveNewlines />
+              </div>
+            )}
           </div>
 
           {/*
@@ -332,7 +373,14 @@ export function ApprovalSheet() {
           <dl className={FACTS}>
             <div className="contents">
               <dt className="text-muted-foreground">Who asked</dt>
-              <dd className="select-text">{request.actor}</dd>
+              <dd className="select-text" data-testid="approval-who">
+                <Asker actor={request.actor} />
+                {externalName(request.actor) !== undefined && (
+                  <div className="text-muted-foreground" data-testid="approval-external-claim">
+                    {t("approval.external.claim")}
+                  </div>
+                )}
+              </dd>
             </div>
             <div className="contents">
               <dt className="text-muted-foreground">It reaches</dt>
@@ -389,7 +437,9 @@ export function ApprovalSheet() {
             {risk.reasons
               .filter((r) => r !== request.reason)
               .map((r) => (
-                <div key={r} className="text-xs text-muted-foreground">· {r}</div>
+                <div key={r} className="text-xs text-muted-foreground">
+                  · <Runs text={r} />
+                </div>
               ))}
           </Section>
 
@@ -661,7 +711,9 @@ export function ApprovalSheet() {
 
           {request.once_only === true && (
             <span className="text-xs text-muted-foreground" data-testid="approval-once-only">
-              {t("approval.onceOnly")}
+              {externalName(request.actor) !== undefined
+                ? t("approval.external.onceOnly")
+                : t("approval.onceOnly")}
             </span>
           )}
         </div>

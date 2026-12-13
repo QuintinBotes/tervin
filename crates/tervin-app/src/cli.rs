@@ -65,6 +65,9 @@ pub const VERB_LIST_APPROVALS: &str = "list-approvals";
 /// over the socket waits on a confirmation an agent cannot give.
 pub const VERB_ANSWER: &str = "answer";
 
+/// How a command `send-text --submit` put to the person ended (#555): read, never decided.
+pub const VERB_REQUEST_STATUS: &str = "request-status";
+
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
 /// The switch that turns a fill into one command put to Tervin Rules.
@@ -354,6 +357,17 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "refuse one held request, by its id from list-approvals; deny is the \
                        only outcome taken here, and the audit row names tervin ctl as the \
                        tool that refused",
+        },
+        VerbSpec {
+            verb: VERB_REQUEST_STATUS,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<request-id>",
+                required: true,
+            }],
+            sentence: "say how a submitted command Tervin put to you ended: waiting, \
+                       allowed and whether it was sent, denied, expired after ten minutes, \
+                       or withdrawn when external control went off; only the window grants",
         },
     ],
 };
@@ -1408,7 +1422,8 @@ mod tests {
                 VERB_LIST_RUNS,
                 VERB_DISCLOSURE,
                 VERB_LIST_APPROVALS,
-                VERB_ANSWER
+                VERB_ANSWER,
+                VERB_REQUEST_STATUS
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();
