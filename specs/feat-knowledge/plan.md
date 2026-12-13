@@ -9,10 +9,11 @@ US1 without embeddings, US2 and US5, in that order. Embeddings (T011 to T013, T0
   refused row carries its id, state and time only.
 - **A note's text is refused if it holds an invisible or reordering character**, so what a person
   approves is what an agent reads.
-- **`.tervin/memory/.gitignore` holds `*`.** Without it the rendered file leaves the checkout dirty,
+- **`.tervin/memory/.gitignore` names itself and the render, and nothing else.** Without it the rendered file leaves the checkout dirty,
   and a verdict refuses to merge into a dirty checkout.
 - **A file Tervin did not render is never replaced**, at the notes path, in the project or a worktree.
-- **No numbered migration step.** `memory_notes` is one more table in the batch, and the board's
-  schema number rises so the batch runs. A renumber changes one constant.
+- **The notes table is board step 9, in one function** (`memory_notes_step`), also run by the
+  batch on a fresh file. Seven and eight are taken by branches landing beside this one; the
+  coordinator renumbers at the merge.
 - **`memory_notes` has no `thread_id`**: nothing would read it.
 - The stdio tests are in `tests/mcp_wire.rs`, which was already the file that spawns the binary.

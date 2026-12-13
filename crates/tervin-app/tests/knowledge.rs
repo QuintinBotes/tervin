@@ -68,7 +68,7 @@ fn approve_writes_the_file_after_the_row_commits_and_a_human_ledger_row_names_th
     assert_eq!(done.problem, None);
     let text = std::fs::read_to_string(f.file()).unwrap();
     assert!(
-        text.contains("\n> Run the tests with one worker.\n"),
+        text.contains("\n```text\nRun the tests with one worker.\n```\n"),
         "{text}"
     );
     assert!(text.contains("called itself claude-code"), "{text}");
@@ -115,7 +115,7 @@ fn a_failed_file_write_leaves_the_row_approved_and_says_the_file_was_not_written
     add_note(&f.board, &f.ledger, &f.root, &f.key(), "Two.").unwrap();
     let text = std::fs::read_to_string(f.file()).unwrap();
     assert!(
-        text.contains("> One worker.") && text.contains("> Two."),
+        text.contains("```text\nOne worker.\n```") && text.contains("```text\nTwo.\n```"),
         "{text}"
     );
 }
@@ -134,6 +134,23 @@ fn a_file_tervin_did_not_render_is_never_replaced() {
     );
     // With nothing to write there is nothing to complain of.
     assert!(!write_notes(&f.root, &notes_path(&f.root), &[]).unwrap());
+}
+
+#[test]
+fn a_render_somebody_added_to_is_never_replaced() {
+    let f = Fixture::new();
+    add_note(&f.board, &f.ledger, &f.root, &f.key(), "One worker.").unwrap();
+    let mine = format!(
+        "{}\nMy own paragraph.\n",
+        std::fs::read_to_string(f.file()).unwrap()
+    );
+    std::fs::write(f.file(), &mine).unwrap();
+    let done = add_note(&f.board, &f.ledger, &f.root, &f.key(), "Two.").unwrap();
+    assert!(done
+        .problem
+        .unwrap()
+        .contains("did not render, or one changed since"));
+    assert_eq!(std::fs::read_to_string(f.file()).unwrap(), mine);
 }
 
 #[test]
@@ -179,6 +196,29 @@ fn the_notes_file_leaves_the_checkout_clean() {
     add_note(&f.board, &f.ledger, &f.root, &f.key(), "One worker.").unwrap();
     assert!(f.file().exists());
     assert_eq!(git(&f.root, &["status", "--porcelain"]).unwrap(), "");
+    // A file a person puts beside the render is theirs, and git still sees it, so a
+    // worktree holding it is never retired as clean.
+    std::fs::write(f.root.join(".tervin/memory/research.md"), "mine\n").unwrap();
+    assert_eq!(
+        git(&f.root, &["status", "--porcelain", "--untracked-files=all"]).unwrap(),
+        "?? .tervin/memory/research.md\n"
+    );
+}
+
+#[test]
+fn an_ignore_file_an_earlier_build_wrote_is_narrowed_and_any_other_is_left() {
+    let f = Fixture::new();
+    let ignore = f.root.join(".tervin/memory/.gitignore");
+    std::fs::create_dir_all(ignore.parent().unwrap()).unwrap();
+    std::fs::write(&ignore, "*\n").unwrap();
+    add_note(&f.board, &f.ledger, &f.root, &f.key(), "One worker.").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&ignore).unwrap(),
+        "/.gitignore\n/proj.md\n"
+    );
+    std::fs::write(&ignore, "mine\n").unwrap();
+    add_note(&f.board, &f.ledger, &f.root, &f.key(), "Two.").unwrap();
+    assert_eq!(std::fs::read_to_string(&ignore).unwrap(), "mine\n");
 }
 
 // ------------------------------------------------------------------ promotion
@@ -195,7 +235,7 @@ fn promote_writes_one_skill_md_with_the_notes_text_and_a_human_ledger_row() {
     let written = std::fs::read_to_string(f.root.join(&path)).unwrap();
     assert_eq!(
         written,
-        "---\nname: one-worker\ndescription: \"Run the tests with one worker.\"\n---\n\n\
+        "---\nname: \"one-worker\"\ndescription: \"Run the tests with one worker.\"\n---\n\n\
          Run the tests with one worker.\n---\nname: evil\n"
     );
     assert_eq!(f.runs(), before + 1);

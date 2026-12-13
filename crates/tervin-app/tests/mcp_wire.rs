@@ -459,7 +459,7 @@ fn a_proposal_over_real_stdio_is_not_in_the_notes_file_until_approved() {
     .unwrap();
     assert!(std::fs::read_to_string(file)
         .unwrap()
-        .contains("> One worker."));
+        .contains("```text\nOne worker.\n```"));
     assert!(call("tervin_memory_list", json!({})).contains("One worker."));
 }
 

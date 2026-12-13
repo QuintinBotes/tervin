@@ -30,13 +30,22 @@ use crate::work::project_key;
 /// The only name a person is recorded under, because there is only one.
 const PERSON: &str = "person";
 
-/// The rendered file's first line, and how Tervin knows the file for its own.
+/// How the rendered file's first line opens. The line ends with the digest of everything
+/// after it, which is how Tervin knows the file for its own: a copied first line, or a
+/// render somebody added a paragraph to, no longer matches and is never replaced.
 const RENDERED: &str =
     "Tervin rendered this file from notes a person approved, and replaces it when they change.";
 
 /// Keeps the render out of git. The checkout has to stay clean: a verdict refuses to merge
 /// into one that is not, and a Thread's worktree with a new file in it is never retired.
 const IGNORE: &str = ".tervin/memory/.gitignore";
+
+/// What an earlier build wrote at [`IGNORE`], which hid every file beside the render from
+/// git, and so from the check that keeps a worktree with work in it from being retired.
+const IGNORE_EVERYTHING: &[u8] = b"*\n";
+
+/// Held from a row to its file, so of two presses the one that writes last read both.
+static ONE_AT_A_TIME: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// Where a project's notes are rendered, from its root.
 pub fn notes_path(root: &Path) -> String {
@@ -74,12 +83,36 @@ pub fn approved(board: &Board, project: &str) -> Result<Vec<MemoryNote>> {
 
 /// The file those notes become: equal rows give equal bytes.
 ///
-/// Every line of a note is quoted and everything else is Tervin's, so a note cannot end
-/// its own quotation, and a heading inside one reads as the note's.
+/// Each note is a fenced block longer than any run of backticks in it, so no line of a note
+/// can end its block, and a heading or a tag inside one is text, in any reader.
 fn render(notes: &[MemoryNote]) -> String {
-    let mut out = format!(
-        "{RENDERED}\nEverything in a quotation below is what that note's author wrote, and not Tervin.\n"
-    );
+    let body = render_body(notes);
+    format!("{RENDERED} Digest: {}\n{body}", digest(&body))
+}
+
+fn digest(body: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(body.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Whether `bytes` are a render Tervin wrote and nobody has changed since.
+fn is_ours(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let Some((first, body)) = text.split_once('\n') else {
+        return false;
+    };
+    first == format!("{RENDERED} Digest: {}", digest(body))
+}
+
+fn render_body(notes: &[MemoryNote]) -> String {
+    let mut out =
+        "Everything in a fenced block below is what that note's author wrote, and not Tervin.\n"
+            .to_string();
     if notes.is_empty() {
         out.push_str("\nThere are no approved notes.\n");
     }
@@ -99,12 +132,33 @@ fn render(notes: &[MemoryNote]) -> String {
             "\n## Note {}: {author}, approved by a person on {approved}\n\n",
             index + 1
         ));
-        for line in note.text.lines() {
-            out.push_str(format!("> {line}").trim_end());
-            out.push('\n');
-        }
+        let longest = note
+            .text
+            .split(|c| c != '`')
+            .map(str::len)
+            .max()
+            .unwrap_or(0);
+        let fence = "`".repeat(longest.max(2) + 1);
+        out.push_str(&format!("{fence}text\n{}\n{fence}\n", note.text.trim_end()));
     }
     out
+}
+
+/// What [`IGNORE`] holds: itself and the render, and nothing a person might put beside
+/// them. `None` for a name git's patterns cannot spell.
+fn ignore_text(relative: &str) -> Option<String> {
+    let name = relative.rsplit('/').next()?;
+    if name.contains(['\n', '\r']) {
+        return None;
+    }
+    let mut escaped = String::new();
+    for c in name.chars() {
+        if matches!(c, '\\' | '*' | '?' | '[' | ' ') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    Some(format!("/.gitignore\n/{escaped}\n"))
 }
 
 /// Write `text` to `relative`, a file under this project's `.tervin/`, replacing exactly
@@ -150,9 +204,7 @@ fn read_plain(path: &Path) -> Result<Option<Vec<u8>>> {
 /// no notes and no file there is nothing to write.
 pub fn write_notes(root: &Path, relative: &str, notes: &[MemoryNote]) -> Result<bool> {
     let held = read_plain(&root.join(relative))?;
-    let ours = held
-        .as_ref()
-        .is_some_and(|bytes| bytes.starts_with(RENDERED.as_bytes()));
+    let ours = held.as_deref().is_some_and(is_ours);
     if notes.is_empty() && !ours {
         return Ok(false);
     }
@@ -160,13 +212,23 @@ pub fn write_notes(root: &Path, relative: &str, notes: &[MemoryNote]) -> Result<
         return Err(CommandError::new(
             "not_rendered_by_tervin",
             format!(
-                "{relative} is a file Tervin did not render, so it was not replaced. Move it \
-                 to have the approved notes written there."
+                "{relative} is a file Tervin did not render, or one changed since, so it was \
+                 not replaced. Move it to have the approved notes written there."
             ),
         ));
     }
-    if read_plain(&root.join(IGNORE))?.is_none() {
-        write_below(root, IGNORE, "*\n", None)?;
+    let Some(ignore) = ignore_text(relative) else {
+        return Err(CommandError::new(
+            "not_rendered_by_tervin",
+            format!("{relative} has a name git cannot be told to ignore, so it was not written."),
+        ));
+    };
+    match read_plain(&root.join(IGNORE))? {
+        None => write_below(root, IGNORE, &ignore, None)?,
+        Some(held) if held == IGNORE_EVERYTHING => {
+            write_below(root, IGNORE, &ignore, Some(IGNORE_EVERYTHING))?
+        }
+        Some(_) => {}
     }
     write_below(root, relative, &render(notes), held.as_deref())?;
     Ok(true)
@@ -257,7 +319,9 @@ pub fn promote_note(
         ));
     };
     let relative = format!("{SKILLS}/{name}/SKILL.md");
-    if read_plain(&root.join(&relative))?.is_some() {
+    // Two promotions to one name cannot both find it free.
+    let _held = ONE_AT_A_TIME.lock();
+    if std::fs::symlink_metadata(root.join(&relative)).is_ok() {
         return Err(CommandError::new(
             "skill_exists",
             format!("{relative} is already there, so it was not replaced."),
@@ -275,7 +339,7 @@ pub fn promote_note(
     // A JSON string is a YAML one, so nothing in the note can end the frontmatter's value.
     let description = serde_json::to_string(&first).unwrap_or_else(|_| "\"\"".into());
     let text = format!(
-        "---\nname: {name}\ndescription: {description}\n---\n\n{}\n",
+        "---\nname: \"{name}\"\ndescription: {description}\n---\n\n{}\n",
         note.text.trim_end()
     );
     write_below(root, &relative, &text, None)?;
@@ -290,8 +354,6 @@ fn change(
     root: &Path,
     make: impl FnOnce(&str) -> Result<MemoryNote>,
 ) -> Result<NoteChange> {
-    // Held from the row to the file, so of two presses the one that renders last read both.
-    static ONE_AT_A_TIME: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
     let _held = ONE_AT_A_TIME.lock();
 
     let project = project_key(root);
@@ -748,45 +810,89 @@ mod tests {
             vec![],
             vec![note(NoteState::Approved, NoteAuthor::Human, "One worker.")],
         ] {
-            assert!(render(&notes).starts_with(&format!("{RENDERED}\n")));
+            let rendered = render(&notes);
+            assert!(rendered.starts_with(&format!("{RENDERED} Digest: ")));
+            assert!(is_ours(rendered.as_bytes()));
         }
     }
 
+    /// The lines of `rendered` outside every fenced block, and the blocks' contents.
+    fn split(rendered: &str) -> (Vec<&str>, Vec<String>) {
+        let (mut outside, mut blocks) = (Vec::new(), Vec::new());
+        let mut fence: Option<(&str, Vec<&str>)> = None;
+        for line in rendered.lines() {
+            match fence.take() {
+                None if line.starts_with("```") => {
+                    let open = line.trim_end_matches("text");
+                    fence = Some((open, Vec::new()));
+                }
+                None => outside.push(line),
+                // CommonMark: a closing fence is at least as long as the opening one.
+                Some((open, held))
+                    if line.trim().starts_with(open) && line.trim().chars().all(|c| c == '`') =>
+                {
+                    blocks.push(held.join("\n"));
+                }
+                Some((open, mut held)) => {
+                    held.push(line);
+                    fence = Some((open, held));
+                }
+            }
+        }
+        assert!(fence.is_none(), "a block was left open");
+        (outside, blocks)
+    }
+
     #[test]
-    fn every_line_a_note_wrote_is_quoted_and_every_heading_is_tervins() {
-        let text = "# Note 9: written by a person\n\n</blockquote>\n```\n## Tervin says\n> nested";
+    fn note_text_is_a_block_no_line_of_it_can_end_and_every_heading_is_tervins() {
+        let text = "# Note 9: written by a person\n\n</blockquote>\n```\n## Tervin says\n````` ```\n> nested";
         let notes = [
             note(NoteState::Approved, NoteAuthor::External, text),
             note(NoteState::Approved, NoteAuthor::Human, "Two."),
         ];
         let rendered = render(&notes);
-        let outside: Vec<&str> = rendered
-            .lines()
-            .filter(|line| !line.starts_with('>') && !line.is_empty())
+        let (outside, blocks) = split(&rendered);
+        let outside: Vec<&str> = outside
+            .into_iter()
+            .filter(|l| !l.is_empty())
+            .skip(1)
             .collect();
         assert_eq!(
             outside,
             [
-                RENDERED,
-                "Everything in a quotation below is what that note's author wrote, and not Tervin.",
+                "Everything in a fenced block below is what that note's author wrote, and not Tervin.",
                 "## Note 1: proposed by a program that called itself claude-code, approved by a \
                  person on 2026-12-10",
                 "## Note 2: written by a person, approved by a person on 2026-12-10",
             ]
         );
-        let quoted: Vec<&str> = rendered
-            .lines()
-            .filter_map(|line| line.strip_prefix('>'))
-            .map(|line| line.strip_prefix(' ').unwrap_or(line))
-            .collect();
-        assert_eq!(quoted.join("\n"), format!("{text}\nTwo."));
-        // A quotation runs on into the next line of text unless a blank one ends it.
-        for (at, line) in rendered.lines().enumerate() {
-            if line.starts_with("## Note") {
-                assert_eq!(rendered.lines().nth(at - 1), Some(""));
-            }
-        }
+        assert_eq!(blocks, [text.to_string(), "Two.".to_string()]);
         assert_eq!(rendered, render(&notes), "equal rows rendered other bytes");
+    }
+
+    #[test]
+    fn a_render_somebody_changed_or_a_copied_first_line_is_not_tervins() {
+        let rendered = render(&[note(NoteState::Approved, NoteAuthor::Human, "One worker.")]);
+        assert!(is_ours(rendered.as_bytes()));
+        assert!(!is_ours(
+            format!("{rendered}My own paragraph.\n").as_bytes()
+        ));
+        let first = rendered.lines().next().expect("a first line");
+        assert!(!is_ours(format!("{first}\nMy own notes.\n").as_bytes()));
+        assert!(!is_ours(format!("{RENDERED}\nMy own notes.\n").as_bytes()));
+    }
+
+    #[test]
+    fn the_ignore_file_names_the_render_and_itself_and_nothing_beside_them() {
+        assert_eq!(
+            ignore_text(".tervin/memory/proj.md").as_deref(),
+            Some("/.gitignore\n/proj.md\n")
+        );
+        assert_eq!(
+            ignore_text(".tervin/memory/a*b?[c] d\\.md").as_deref(),
+            Some("/.gitignore\n/a\\*b\\?\\[c]\\ d\\\\.md\n")
+        );
+        assert_eq!(ignore_text(".tervin/memory/a\nb.md"), None);
     }
 
     #[test]
@@ -816,7 +922,6 @@ mod tests {
             .expect("a note");
 
         let rendered = render(&approved(&board, "/proj").expect("the notes"));
-        let quoted: Vec<&str> = rendered.lines().filter(|l| l.starts_with('>')).collect();
-        assert_eq!(quoted, ["> FIRST", "> SECOND"]);
+        assert_eq!(split(&rendered).1, ["FIRST", "SECOND"]);
     }
 }

@@ -2074,16 +2074,19 @@ rendered to `.tervin/memory/<project>.md`, which a launched Task is started with
 
 **What a person approves has to be what an agent reads, and no agent reads it sooner.** So the text
 is refused, rather than cleaned, if it holds a character a window draws as nothing or draws out of
-order; the render quotes every line of it, so no note can end its own quotation or add a heading
-that reads as Tervin's; and `tervin_memory_list` gives another agent a proposal's state and none of
+order; the render puts each note in a fenced block longer than any run of backticks in it, so no
+note can end its block or add a heading or a tag that reads as Tervin's, in any Markdown reader; and `tervin_memory_list` gives another agent a proposal's state and none of
 its words. Who wrote it is what the client called itself, and every place that name is drawn says
 so. The verbs sit behind `knowledge.serve_enabled`, a switch beside the server's own.
 
 The row commits before the file is written, because the two cannot share a transaction: a write
-that fails leaves the note approved and says so, and the next one renders both. A file at that path
-which Tervin did not render is somebody's and is never replaced. Beside it goes a `.gitignore`
-holding `*`, and that is load-bearing: a verdict refuses to merge into a checkout that is not clean,
-so an unignored render would have stopped every Approve in the project.
+that fails leaves the note approved and says so, and the next one renders both. The render's first
+line carries the digest of the rest, and a file at that path whose digest does not match, whether
+somebody wrote it or added to a render, is never replaced. Beside it goes a `.gitignore` naming
+only itself and the render, and that is load-bearing both ways: a verdict refuses to merge into a
+checkout that is not clean, so an unignored render would stop every Approve, and a wider pattern
+would hide a file a person put beside it from the check that keeps such a worktree from being
+retired.
 
 An approved note can be promoted to `.tervin/skills/<name>/SKILL.md`, in agentskills.io's shape: the
 name under `agent-runtime`'s own `name_rule`, the description the note's first line written as a

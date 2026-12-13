@@ -3216,7 +3216,7 @@ fn a_launch_with_approved_notes_writes_the_render_into_the_worktree_and_the_prev
             |config| {
                 // The agent finds the file there already.
                 let text = std::fs::read_to_string(Path::new(&config.cwd).join(&path)).unwrap();
-                assert!(text.contains("> ONE WORKER"), "{text}");
+                assert!(text.contains("```text\nONE WORKER\n```"), "{text}");
                 assert!(!text.contains("UNREAD"), "{text}");
                 let prompt = config.prompt.unwrap();
                 assert!(prompt.contains(&format!("Notes file path: {path} (1 note)\n")));
