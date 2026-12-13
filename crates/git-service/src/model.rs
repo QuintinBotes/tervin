@@ -1,6 +1,9 @@
 //! Git types shared by the review workspace and the status rail.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// Whether a change is staged, unstaged, or untracked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,6 +161,12 @@ pub struct Hunk {
     /// draws `lines`.
     #[serde(skip)]
     pub raw: Vec<u8>,
+    /// What names this hunk to `git_apply_hunks`, never its index (#156): SHA-256 of the
+    /// repository, the file's header and `raw`. Read with `--full-index`, the header's
+    /// `index` line names both whole sides, so any change to the file changes every digest
+    /// of it. Empty where Review cannot apply the diff (an untracked file).
+    #[serde(default)]
+    pub digest: String,
 }
 
 /// A file's diff.
@@ -178,14 +187,56 @@ pub struct FileDiff {
 }
 
 impl FileDiff {
+    /// Give each hunk its [`Hunk::digest`], for a diff read from `repo`.
+    pub(crate) fn name_hunks(&mut self, repo: &Path) {
+        let header = &self.raw_header;
+        for hunk in &mut self.hunks {
+            let mut hasher = Sha256::new();
+            hasher.update(repo.as_os_str().as_encoded_bytes());
+            hasher.update(b"\0");
+            for line in header {
+                hasher.update(line.as_bytes());
+                hasher.update(b"\n");
+            }
+            hasher.update(b"\0");
+            hasher.update(&hunk.raw);
+            hunk.digest = hasher
+                .finalize()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+        }
+    }
+
+    /// The hunks `digests` name, in file order, or `None` when one names no hunk of this
+    /// diff: the file changed since the diff the digest came from was read.
+    pub fn select(&self, digests: &[String]) -> Option<Vec<usize>> {
+        if digests.iter().any(|d| {
+            !self
+                .hunks
+                .iter()
+                .any(|h| !h.digest.is_empty() && &h.digest == d)
+        }) {
+            return None;
+        }
+        Some(
+            (0..self.hunks.len())
+                .filter(|&i| digests.contains(&self.hunks[i].digest))
+                .collect(),
+        )
+    }
+
     /// Rebuild an applyable patch containing only the selected hunks.
     ///
-    /// Used by hunk-level accept and revert. Each hunk goes back exactly as git printed
-    /// it, and later hunks' line offsets are unchanged because `git apply` tolerates the
-    /// resulting gaps. The file's header goes back without `old mode` and `new mode`: a
-    /// hunk is lines, and the executable bit changed beside it is a change of its own,
-    /// which `git add -p` also asks about separately.
-    pub fn patch_for_hunks(&self, indices: &[usize]) -> Option<Vec<u8>> {
+    /// Used by hunk-level accept and revert. Each hunk's lines go back exactly as git printed
+    /// them. Its `@@` start on the side `git apply` takes its first guess from (the new side,
+    /// or the old one with `reverse`) is moved to where the hunk sits once only the selected
+    /// hunks before it are applied: git looks there first, and a start that assumes the
+    /// omitted hunks were applied can land on an identical block elsewhere (#156). The file's
+    /// header goes back without `old mode` and `new mode`: a hunk is lines, and the
+    /// executable bit changed beside it is a change of its own, which `git add -p` also asks
+    /// about separately.
+    pub fn patch_for_hunks(&self, indices: &[usize], reverse: bool) -> Option<Vec<u8>> {
         if self.binary {
             return None;
         }
@@ -198,12 +249,37 @@ impl FileDiff {
             out.push(b'\n');
         }
         let mut any = false;
+        // Lines the selected hunks so far add to the image `git apply` reads.
+        let mut shift = 0i64;
         for (i, hunk) in self.hunks.iter().enumerate() {
             if !indices.contains(&i) {
                 continue;
             }
             any = true;
-            out.extend_from_slice(&hunk.raw);
+            let (from, from_lines, to_lines) = if reverse {
+                (hunk.new_start, hunk.new_lines, hunk.old_lines)
+            } else {
+                (hunk.old_start, hunk.old_lines, hunk.new_lines)
+            };
+            // git's own spelling: a side with no lines starts at the line before it.
+            let at = i64::from(from) - i64::from(from_lines > 0) + shift;
+            let to = at + i64::from(to_lines > 0);
+            shift += i64::from(to_lines) - i64::from(from_lines);
+            let (old, new) = if reverse {
+                (to, i64::from(hunk.new_start))
+            } else {
+                (i64::from(hunk.old_start), to)
+            };
+            // From the closing `@@` on, the section and every line, as git printed them. The
+            // parser kept only hunks whose header has one.
+            let close = hunk.raw[2..]
+                .windows(2)
+                .position(|w| w == b"@@")
+                .map_or(0, |n| n + 2);
+            out.extend_from_slice(
+                format!("@@ -{old},{} +{new},{} ", hunk.old_lines, hunk.new_lines).as_bytes(),
+            );
+            out.extend_from_slice(&hunk.raw[close..]);
         }
         if any {
             Some(out)

@@ -2271,7 +2271,11 @@ pub async fn git_unstage(state: State<'_, Arc<AppState>>, paths: Vec<String>) ->
     .await
 }
 
-/// Apply or revert selected hunks.
+/// Apply or revert selected hunks, each named by its [`git_service::Hunk::digest`].
+///
+/// The file's diff is read again and every digest must name a hunk of it, or nothing is
+/// applied and the answer is `diff_changed`: a digest binds the file's whole content on
+/// both sides, so this refuses any file that changed since Review drew it (#156).
 ///
 /// Reverting is a destructive edit to the working tree. It is gated by a confirmation in
 /// Review and by `confined_to_project`, and deliberately **not** by Tervin Rules: the
@@ -2284,7 +2288,7 @@ pub async fn git_apply_hunks(
     state: State<'_, Arc<AppState>>,
     path: String,
     mode: DiffMode,
-    hunks: Vec<usize>,
+    hunks: Vec<String>,
     reverse: bool,
     cached: bool,
     root: Option<String>,
@@ -2305,8 +2309,14 @@ pub async fn git_apply_hunks(
             .diff_file(&repo, mode, &path)
             .map_err(CommandError::from)?
             .ok_or_else(|| CommandError::new("no_diff", "That file has no diff any more."))?;
+        let selected = diff.select(&hunks).ok_or_else(|| {
+            CommandError::new(
+                "diff_changed",
+                "The file changed after Review read it, so nothing was applied.",
+            )
+        })?;
         let patch = diff
-            .patch_for_hunks(&hunks)
+            .patch_for_hunks(&selected, reverse)
             .ok_or_else(|| CommandError::new("no_hunks", "No applicable hunks were selected."))?;
         git.apply_patch(&repo, &patch, reverse, cached)
             .map_err(CommandError::from)

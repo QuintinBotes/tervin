@@ -4,9 +4,9 @@
  * Review as change sets: what one is, what Accept and Reject send, and what they say back.
  *
  * A change set is one tree with uncommitted work, the project directory or a copy of the
- * repo Tervin cut for an agent. Accept stages a whole file and Reject discards a whole
- * file's unstaged changes, each through `git_apply_hunks` with every hunk of the file,
- * because an index names a hunk only in the diff it was read from (spec 037, #156).
+ * repo Tervin cut for an agent. Accept stages and Reject discards a whole file's unstaged
+ * changes, or every file's, each through `git_apply_hunks` with the hunks named by
+ * their digests, because an index names a hunk only in the diff it was read from (#156).
  *
  * `git_diff` and `git_apply_hunks` are stubbed at the IPC boundary; the parse and the apply
  * are tested against real repositories in `git-service` and `tervin-app`.
@@ -23,7 +23,7 @@ const WT = "/Users/x/Library/Application Support/tervin/worktrees/thr_c0ffee";
 
 function hunk(start: number, from: string, to: string): api.Hunk {
   return {
-    old_start: start, old_lines: 1, new_start: start, new_lines: 1, section: null,
+    digest: `d${start}`, old_start: start, old_lines: 1, new_start: start, new_lines: 1, section: null,
     lines: [
       { kind: "removed", content: from, old_lineno: start, new_lineno: null },
       { kind: "added", content: to, old_lineno: null, new_lineno: start },
@@ -162,7 +162,7 @@ describe("accepting and rejecting", () => {
 
     // Forward and into the index, every hunk, the open file only, in the tree it came from.
     expect(apply).toHaveBeenCalledTimes(1);
-    expect(apply).toHaveBeenCalledWith("src/a.ts", "unstaged", [0, 1], false, true, undefined);
+    expect(apply).toHaveBeenCalledWith("src/a.ts", "unstaged", ["d14", "d20"], false, true, undefined);
   });
 
   it("reject_file_reverts_them_after_asking_and_says_nothing_brings_them_back", async () => {
@@ -182,7 +182,7 @@ describe("accepting and rejecting", () => {
       fireEvent.click(view.getByRole("button", { name: "Discard" }));
     });
     // Reversed, in the working tree and not the index.
-    expect(apply).toHaveBeenCalledWith("src/a.ts", "unstaged", [0, 1], true, false, undefined);
+    expect(apply).toHaveBeenCalledWith("src/a.ts", "unstaged", ["d14", "d20"], true, false, undefined);
   });
 
   it("accept_all_names_the_count_it_will_act_on", async () => {
@@ -195,8 +195,8 @@ describe("accepting and rejecting", () => {
       fireEvent.click(view.getByRole("button", { name: "Accept all 2 files" }));
     });
     expect(applied()).toEqual([
-      ["src/a.ts", "unstaged", [0, 1], false, true],
-      ["src/b.ts", "unstaged", [0, 1], false, true],
+      ["src/a.ts", "unstaged", ["d14", "d20"], false, true],
+      ["src/b.ts", "unstaged", ["d14", "d20"], false, true],
     ]);
     await waitFor(() => expect(view.getByTestId("review-report").textContent).toBe("2 of 2 files applied."));
   });
@@ -233,17 +233,24 @@ describe("accepting and rejecting", () => {
     expect(report).toContain("src/a.ts was not applied: patch does not apply");
   });
 
-  it("a_file_that_changed_since_it_was_drawn_is_refused_and_not_applied_unseen", async () => {
+  it("a_refused_revert_says_the_diff_changed_and_redraws_it", async () => {
+    // The host compares each digest with a fresh read; this stands in for it.
+    apply.mockImplementation(async (path, _mode, digests) => {
+      const now = repo[""]!.pending.find((d) => d.path === path)!.hunks.map((h) => h.digest);
+      if (digests.some((d) => !now.includes(d))) throw { code: "diff_changed", message: "changed" };
+    });
     const view = await review();
-    // An agent writes to the file after Review read it.
-    repo[""]!.pending[0] = file("src/a.ts", { hunks: [hunk(14, "const intent = 1;", "const other = 2;")] });
-
+    fireEvent.click(view.getByRole("button", { name: "Reject file" }));
+    // An agent writes to the file while the person reads the question.
+    repo[""]!.pending[0] = file("src/a.ts", { hunks: [{ ...hunk(14, "const intent = 1;", "const other = 2;"), digest: "d14-later" }] });
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Accept file" }));
+      fireEvent.click(view.getByRole("button", { name: "Discard" }));
     });
 
-    expect(apply).not.toHaveBeenCalled();
+    expect(applied()).toEqual([["src/a.ts", "unstaged", ["d14", "d20"], true, false]]);
     expect(view.getByTestId("review-report").textContent).toContain("src/a.ts was not applied: it changed after Review read it.");
+    // Read again, so what is drawn is what the agent left.
+    await waitFor(() => expect(view.getByTestId("diff").textContent).toContain("const other = 2;"));
   });
 
   it("a_file_git_does_not_track_offers_no_accept_or_reject_and_says_why", async () => {

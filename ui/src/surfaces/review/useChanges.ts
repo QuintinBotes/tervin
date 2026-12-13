@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
-import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
+import { describeError, errorCode, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { useComments, type CommentTarget } from "./useComments";
 import { useVerdict } from "./useVerdict";
@@ -315,15 +315,13 @@ export function useChanges() {
   const openPending = open ? pendingOf(open.path) : null;
 
   /**
-   * Accept or reject files, one `git_apply_hunks` call each, naming every one that failed.
+   * Accept or reject hunks, one `git_apply_hunks` call per file, naming every file that failed.
    *
-   * Every hunk of a file is sent, never one: an index names a hunk only in the diff it was
-   * read from, and spec 037 found that a single-hunk revert can discard a different hunk
-   * (issue #156). The file's diff is read again first and compared with what was drawn, so
-   * a file an agent changed since then is refused here rather than applied unseen. What is
-   * left is the moment between that read and the host's own, which this cannot close.
+   * Each hunk goes by its digest, which the host compares with a fresh read of the file: a
+   * file an agent changed since Review drew it is refused there and nothing of it applied
+   * (#156). `hunks` defaults to every hunk drawn for the file.
    */
-  async function apply(targets: api.FileDiff[], accept: boolean, wholeSet: boolean) {
+  async function apply(targets: { file: api.FileDiff; hunks?: api.Hunk[] }[], accept: boolean, wholeSet: boolean) {
     if (applyingNow.current || loading || !sameProject() || selectedKey === null) return;
     applyingNow.current = true;
     setApplying(true);
@@ -331,17 +329,13 @@ export function useChanges() {
     setReport(null);
     const generation = request.current;
     const failures: string[] = [];
-    for (const file of targets) {
+    for (const { file, hunks = file.hunks } of targets) {
       try {
-        const fresh = await api.gitDiff("unstaged", file.path, root);
-        if (JSON.stringify(fresh[0]?.hunks) !== JSON.stringify(file.hunks)) {
-          failures.push(t("review.failed", { path: file.path, reason: t("review.changedSince") }));
-          continue;
-        }
         // Accept stages: forward, into the index. Reject reverses the working tree only.
-        await api.gitApplyHunks(file.path, "unstaged", file.hunks.map((_, i) => i), !accept, accept, root);
+        await api.gitApplyHunks(file.path, "unstaged", hunks.map((h) => h.digest), !accept, accept, root);
       } catch (e) {
-        failures.push(t("review.failed", { path: file.path, reason: describeError(e) }));
+        const changed = errorCode(e) === "diff_changed" || errorCode(e) === "no_diff";
+        failures.push(t("review.failed", { path: file.path, reason: changed ? t("review.changedSince") : describeError(e) }));
       }
     }
     applyingNow.current = false;
@@ -410,13 +404,13 @@ export function useChanges() {
       tests,
       acceptAll: actionable.length > 0 ? {
         label: t("review.acceptAll", { n: actionable.length }),
-        onPress: () => void apply(actionable, true, true),
+        onPress: () => void apply(actionable.map((file) => ({ file })), true, true),
       } : null,
       rejectAll: actionable.length > 0 ? {
         onPress: () => { setReport(null); setConfirming(ALL); },
         confirm: confirming === ALL ? {
           text: t("review.reject.all.confirm", { n: actionable.length }),
-          onConfirm: () => void apply(actionable, false, true),
+          onConfirm: () => void apply(actionable.map((file) => ({ file })), false, true),
           onCancel: () => setConfirming(null),
         } : null,
       } : null,
@@ -435,11 +429,11 @@ export function useChanges() {
         onBlame: open.kind === "untracked" || open.kind === "added" ? null
           : () => showReview("blame", { root: selectedKey || null, path: open.old_path ?? open.path }),
         onLine: comments.onLine(selectedKey ?? PROJECT, open.path),
-        onAccept: openPending && !cannotApply(openPending) ? () => void apply([openPending], true, false) : null,
+        onAccept: openPending && !cannotApply(openPending) ? () => void apply([{ file: openPending }], true, false) : null,
         onReject: openPending && !cannotApply(openPending) ? () => { setReport(null); setConfirming(openPending.path); } : null,
         confirm: openPending && confirming === openPending.path ? {
           text: t("review.reject.file.confirm", { path: openPending.path }),
-          onConfirm: () => void apply([openPending], false, false),
+          onConfirm: () => void apply([{ file: openPending }], false, false),
           onCancel: () => setConfirming(null),
         } : null,
       } : null,

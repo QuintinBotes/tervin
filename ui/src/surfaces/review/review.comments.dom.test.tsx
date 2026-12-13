@@ -39,7 +39,7 @@ function twoHunks(first = "let a = 2;"): api.FileDiff {
     raw_header: ["diff --git a/src/lib.rs b/src/lib.rs"],
     hunks: [
       {
-        old_start: 1, old_lines: 2, new_start: 1, new_lines: 2, section: null,
+        digest: "d41", old_start: 1, old_lines: 2, new_start: 1, new_lines: 2, section: null,
         lines: [
           line("removed", "let a = 1;", 1, null),
           line("added", first, null, 1),
@@ -47,7 +47,7 @@ function twoHunks(first = "let a = 2;"): api.FileDiff {
         ],
       },
       {
-        old_start: 40, old_lines: 1, new_start: 40, new_lines: 1, section: "fn far_away()",
+        digest: "d49", old_start: 40, old_lines: 1, new_start: 40, new_lines: 1, section: "fn far_away()",
         lines: [
           line("removed", "SECRET_OLD", 40, null),
           line("added", "SECRET_NEW", null, 40),
