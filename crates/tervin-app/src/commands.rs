@@ -6989,19 +6989,24 @@ pub async fn notification_settings_save(
 
 #[tauri::command]
 pub async fn history_set_retention(state: State<'_, Arc<AppState>>, days: u32) -> Result<usize> {
+    set_history_retention(state.inner().clone(), days).await
+}
+
+/// The body of [`history_set_retention`].
+pub async fn set_history_retention(state: Arc<AppState>, days: u32) -> Result<usize> {
     // A year is the ceiling: beyond that the setting is indistinguishable from "keep
     // everything", which `0` already says more clearly.
     let days = days.min(365);
-    state
-        .store
-        .kv_set(crate::state::RETENTION_KEY, &days.to_string())
-        .map_err(CommandError::from)?;
-
-    if days == 0 {
-        return Ok(0);
-    }
-    let state = state.inner().clone();
+    // Both writes off the worker, which a locked database would otherwise hold past a hook's
+    // five seconds (#499).
     blocking(move || {
+        state
+            .store
+            .kv_set(crate::state::RETENTION_KEY, &days.to_string())
+            .map_err(CommandError::from)?;
+        if days == 0 {
+            return Ok(0);
+        }
         // A held session keeps its record however quiet it has been: the window draws and
         // ends it from its row (#355).
         state

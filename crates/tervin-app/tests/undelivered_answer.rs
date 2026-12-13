@@ -136,3 +136,31 @@ fn an_approval_in_time_still_reaches_the_agent() {
         assert_eq!(ws.last_decision(), "approved");
     });
 }
+
+#[test]
+fn a_hold_that_begins_late_still_ends_when_its_budget_from_the_asking_does() {
+    // #499, part 2: whatever delays the arbiter before it holds comes out of the hold, which
+    // the hook's own clock started counting when it asked.
+    case(|ws| async move {
+        let state = Arc::clone(&ws.state);
+        let (taken, take) = std::sync::mpsc::channel();
+        let busy = std::thread::spawn(move || {
+            let _threads = state.threads.write();
+            taken.send(()).unwrap();
+            std::thread::sleep(Duration::from_secs(2));
+        });
+        take.recv().unwrap();
+        let asked_at = std::time::Instant::now();
+        let asked = ws.ask(Some(Duration::from_secs(3)));
+        assert!(matches!(
+            asked.await.unwrap(),
+            ArbiterDecision::Unanswered { .. }
+        ));
+        busy.join().unwrap();
+        assert!(
+            asked_at.elapsed() < Duration::from_millis(4000),
+            "held until {:?} after it was asked, on a budget of 3 s",
+            asked_at.elapsed()
+        );
+    });
+}

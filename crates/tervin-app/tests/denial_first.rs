@@ -373,3 +373,36 @@ mod denial_first {
         assert!(why.contains("no room"), "{why}");
     }
 }
+
+mod a_worker_held_elsewhere {
+    use super::*;
+
+    #[test]
+    fn a_denial_is_heard_in_time_while_a_settings_write_waits_for_the_database() {
+        // #499, part 1.
+        let ws = Workspace::open();
+        let held = ws.hold_the_database();
+        let retention = ws
+            .runtime
+            .spawn(tervin_app::commands::set_history_retention(
+                Arc::clone(&ws.state),
+                30,
+            ));
+        std::thread::sleep(Duration::from_millis(100));
+        let mut asked = ws.ask(REFUSED, None);
+        // By the clock on the wall: the runtime's own timer is driven by the worker in question.
+        let asked_at = Instant::now();
+        let answer = ws.answer(&mut asked, AT_ONCE);
+        assert!(
+            matches!(answer, Some(ArbiterDecision::Deny { .. })),
+            "{answer:?}"
+        );
+        assert!(
+            asked_at.elapsed() < AT_ONCE,
+            "heard after {:?}",
+            asked_at.elapsed()
+        );
+        drop(held);
+        let _ = ws.runtime.block_on(retention);
+    }
+}

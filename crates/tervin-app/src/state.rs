@@ -3279,6 +3279,9 @@ impl PermissionArbiter for TervinArbiter {
             wait,
             answering,
         } = request;
+        // The hold's budget runs from here, so what delays it below comes out of it rather than
+        // pushing its end past the caller's own deadline (#499).
+        let (asked, asked_at) = (tokio::time::Instant::now(), tervin_core::now());
 
         // Render the action the way the user will see it — and, more importantly,
         // the way the classifier has to read it. Everything below hangs off this
@@ -3405,7 +3408,7 @@ impl PermissionArbiter for TervinArbiter {
         // can press sooner than that: either would reach `resolve_request`, find nothing
         // waiting, and leave the agent to wait out its hold for an answer already given.
         let held = |request: &mut rules_engine::ApprovalRequest| {
-            until = wait.and_then(|budget| tokio::time::Instant::now().checked_add(budget));
+            until = wait.and_then(|budget| asked.checked_add(budget));
             woken = Some(self.holds.hold(request.id.clone(), until));
             // So the surfaces that list the request can tell a person whether an answer
             // will still reach the agent. An inbox row that offered Approve on a hook
@@ -3413,7 +3416,7 @@ impl PermissionArbiter for TervinArbiter {
             // added to end, arriving one layer up.
             request.holds_until = wait.and_then(|budget| {
                 let budget = chrono::Duration::from_std(budget).ok()?;
-                Some(tervin_core::now() + budget)
+                Some(asked_at + budget)
             });
             let row = AuditRecord {
                 risk: serde_json::to_string(&request.risk).ok(),
