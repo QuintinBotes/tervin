@@ -1319,7 +1319,8 @@ impl AppState {
         // `WorkspaceDirectory.tsx` makes for being a panel rather than a dialog. Those
         // are reported there, by `workspace_dir`.
         // Resolved once, before it is read, so the files and the key are one directory's.
-        let read_root = std::fs::canonicalize(&project_root).unwrap_or_else(|_| project_root.clone());
+        let read_root =
+            std::fs::canonicalize(&project_root).unwrap_or_else(|_| project_root.clone());
         let found = block_engine::workspace_dir::discover(&read_root);
         let project_triggers = found.triggers();
         let (compiled, problems) = compile_composed(
@@ -2137,7 +2138,11 @@ impl AppState {
 
     /// Count an answer about the project stored under `key`, once it is written.
     pub fn answered_about(&self, key: &str) {
-        *self.consent_answers.lock().entry(key.to_string()).or_insert(0) += 1;
+        *self
+            .consent_answers
+            .lock()
+            .entry(key.to_string())
+            .or_insert(0) += 1;
     }
 
     /// What stands for the project a match's trigger was read from, for the bytes that
@@ -3135,11 +3140,24 @@ impl PermissionArbiter for TervinArbiter {
             ),
         };
 
-        // Muse's subjects are rated from their kind; every other runtime's request is
-        // rated as it was, which spec 003 does not touch.
-        let subject = (runtime_id == agent_runtime::muse::RUNTIME_ID)
-            .then(|| agent_runtime::muse::protocol::rated_subject(tool_name, input))
-            .flatten();
+        // Muse's subjects are rated from their kind, and so is a file Claude Code reads: its
+        // path is a name, and read as a command line `/notes; diskutil list` was Critical
+        // (#521). Every other request is rated as it was, which spec 003 does not touch.
+        let subject = match runtime_id {
+            agent_runtime::muse::RUNTIME_ID => {
+                agent_runtime::muse::protocol::rated_subject(tool_name, input)
+            }
+            agent_runtime::claude::RUNTIME_ID if matches!(tool_name, "Read" | "NotebookRead") => {
+                Some(Subject::File {
+                    kind: tool_name,
+                    access: Some("read"),
+                    path: ["file_path", "notebook_path"]
+                        .into_iter()
+                        .find_map(|key| input.get(key).and_then(|v| v.as_str())),
+                })
+            }
+            _ => None,
+        };
         let kind = match &subject {
             Some(Subject::File { access, .. }) if *access != Some("read") => ActionKind::FileWrite,
             Some(Subject::Network { .. }) => ActionKind::NetworkRequest,
@@ -4513,6 +4531,26 @@ mod tests {
             "{:?}",
             held.risk
         );
+    }
+
+    #[tokio::test]
+    async fn a_file_claude_reads_is_rated_as_a_read_and_not_as_a_command() {
+        // #521: the path is a name, and nothing in it runs.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let claude = |input: &'static str| serde_json::json!({ "file_path": input });
+        for (path, expected) in [
+            ("/notes; diskutil list", "ran"),
+            ("/tmp/x$(rm -rf ~)", "ran"),
+            ("/tmp/.env", "held"),
+        ] {
+            let input = claude(path);
+            let request = ArbiterRequest {
+                runtime_id: agent_runtime::claude::RUNTIME_ID,
+                ..ask(&thread, "Read", &input)
+            };
+            assert_eq!(answered(&arbiter, request).await, expected, "{path}");
+        }
     }
 
     #[tokio::test]
