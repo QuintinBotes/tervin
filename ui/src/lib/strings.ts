@@ -720,6 +720,8 @@ export const STRINGS = {
   "approval.action.writtenOut": "Written out, every invisible character named:",
   // A command a tool outside sent over the control socket (#555). Its name is its own claim.
   "approval.external.who": "external tool",
+  "inbox.external.sheetOnly":
+    "A command from outside is allowed only on the approval sheet, where every character in it is written out.",
   "approval.external.claim":
     "The name is what the tool calls itself over the control socket; Tervin cannot check it.",
   "approval.external.onceOnly":

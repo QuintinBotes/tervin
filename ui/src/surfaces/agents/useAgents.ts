@@ -772,6 +772,11 @@ export function useAgents() {
         approve: {
           variant: "ghost",
           testId: "approval-inbox-approve",
+          // A command from outside runs exactly as shown, so it is granted only on the sheet,
+          // which writes out every invisible character in it and names the pane (#555).
+          ...(api.externalName(request.actor) !== undefined
+            ? { disabled: true as const, disabledReason: t("inbox.external.sheetOnly") }
+            : { disabled: false as const }),
           onClick: () =>
             void s.resolveApproval(request.id, { outcome: "approve", scope: { scope: "once" } }),
           // "Acknowledge" where a decision could not have stopped anything, and its twin has

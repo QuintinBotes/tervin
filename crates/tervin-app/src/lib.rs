@@ -1445,6 +1445,9 @@ pub fn run() -> anyhow::Result<()> {
             // left to that.
             sleepy_mode::shutdown();
             drop(link_state.keep_awake.lock().take());
+            // Withdraws the commands from outside still waiting on the person, while the
+            // recorder below can still take the rows that say so (#555).
+            drop(link_state.ctl.lock().take());
             // A denial reaches its agent before it is recorded, so a quit can arrive in
             // between. SQLite's own busy timeout: long enough for a row already waiting
             // on another process to be taken or refused.

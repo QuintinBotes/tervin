@@ -2859,3 +2859,70 @@ fn tervin_ctl_hands_back_a_request_id_and_request_status_reports_the_answer() {
     let (code, _, stderr) = run_ctl(ws.home(), &["request-status", "req_nothing"]);
     assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
 }
+
+#[test]
+fn a_held_line_is_pointed_from_the_panes_directory_on_the_sheet() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "Ask about reports",
+        rules_engine::Pattern::Prefix {
+            prefix: "ls ./reports".to_string(),
+        },
+        rules_engine::Effect::RequireApproval,
+    ));
+    let mut client = ws.serve();
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": pane_id.as_str(), "text": "ls ./reports",
+        "submit": true, "tool": "agent-x",
+    }));
+    let id = reply["request_id"].as_str().expect("no request id");
+    let request = pending(&ws, id).expect("not pending");
+    let cwd = std::env::temp_dir().display().to_string();
+    let named: Vec<&str> = request
+        .blast
+        .named
+        .iter()
+        .map(|p| p.resolved.as_str())
+        .collect();
+    assert!(
+        !named.is_empty()
+            && named
+                .iter()
+                .all(|p| p.starts_with(cwd.trim_end_matches('/'))),
+        "{named:?} is not under {cwd}"
+    );
+    drop(output);
+}
+
+#[test]
+fn a_held_line_an_alias_changes_is_refused_rather_than_shown_as_another() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let mut deps = ws.deps();
+    deps.aliases = Arc::new(|| {
+        let mut aliases = shell_integration::ShellAliases::default();
+        aliases
+            .aliases
+            .insert("report".to_string(), ASKED.to_string());
+        aliases
+    });
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    let reply = Client::connect().call(json!({
+        "verb": "send-text", "pane_id": pane_id.as_str(), "text": "report",
+        "submit": true, "tool": "agent-x",
+    }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("alias"),
+        "{reply}"
+    );
+    assert!(ws.state.rules.pending_requests().is_empty());
+    ran_nothing(&output);
+}

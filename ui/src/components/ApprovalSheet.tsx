@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import {
   type ApprovalRequest,
   ctlStatus,
+  externalName,
   leavesTheWorktree,
   REACH_LABEL,
   wideningSentence,
@@ -29,17 +30,6 @@ import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "
 import { t } from "../lib/strings";
 import { visibleRuns } from "../lib/layouts";
 import { Literal, Runs } from "@/design/tervin/Literal";
-
-/**
- * The name a request from outside gave itself, read back out of the actor the host frames it
- * in (`ActionContext::external`): `null` for a tool that gave none, `undefined` for a request
- * that is not from outside at all.
- */
-export function externalName(actor: string): string | null | undefined {
-  if (actor === "an unnamed external tool") return null;
-  const named = /^external tool \u201c([\s\S]*)\u201d$/u.exec(actor);
-  return named ? named[1] : undefined;
-}
 
 /** Who asked: an outside tool drawn as one, with the name it gave written out whole. */
 function Asker({ actor }: { actor: string }) {

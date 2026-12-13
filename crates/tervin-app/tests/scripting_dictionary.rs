@@ -583,6 +583,9 @@ mod scripting_dictionary {
                 asks: Arc::new(ctl::Asks::new(
                     Arc::new(tervin_app::state::Holds::default()),
                     Arc::new(|_, _| panic!("a scripting verb withdrew a held request")),
+                    Arc::new(
+                        block_engine::Store::open_in_memory().expect("could not open a database"),
+                    ),
                 )),
                 notify: Arc::new(|_| panic!("a scripting verb put a request to the person")),
             };

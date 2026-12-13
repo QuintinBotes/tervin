@@ -325,6 +325,7 @@ impl CtlDeps {
                     )["result"]
                         == "denied"
                 }),
+                state.store.clone(),
             )),
             notify: Arc::new(|_| {}),
         }
@@ -1049,7 +1050,9 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
     // or not a return follows.
-    let ctx = ActionContext::external(tool, pane.cwd.clone());
+    let mut ctx = ActionContext::external(tool, pane.cwd.clone());
+    // Where a relative path in the line lands, for the sheet's "where this is pointed" (#555).
+    ctx.ground.cwd = pane.cwd.clone();
 
     // Ahead of both forms and ahead of the payload, because this is a fact about the
     // destination rather than about the text: at a pane whose pty is not echoing, the
@@ -1114,7 +1117,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
         text
     };
 
-    let (decision, held) = ask::evaluate(deps, &ctx, &pane, text, effective);
+    let (decision, held) = ask::evaluate(deps, &ctx, &pane, effective);
     match decision {
         Decision::Allow { reason, .. } => {
             // The pane gets the text as sent, not the expansion: the shell applies
@@ -1677,6 +1680,7 @@ mod tests {
             asks: Arc::new(Asks::new(
                 Arc::new(crate::state::Holds::default()),
                 Arc::new(|_, _| panic!("an answer withdrew a request")),
+                Arc::new(Store::open_in_memory().expect("could not open a database")),
             )),
             notify: Arc::new(|_| {}),
         };

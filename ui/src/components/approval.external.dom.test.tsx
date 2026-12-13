@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
-import { ApprovalSheet, externalName } from "./ApprovalSheet";
+import { ApprovalSheet } from "./ApprovalSheet";
 
 function request(actor: string, action: string): api.ApprovalRequest {
   return {
@@ -53,10 +53,10 @@ beforeEach(() => {
 
 describe("a command from outside", () => {
   it("reads_the_name_back_out_of_the_hosts_frame_and_nothing_else", () => {
-    expect(externalName("external tool “agent-x”")).toBe("agent-x");
-    expect(externalName("an unnamed external tool")).toBeNull();
-    expect(externalName("user")).toBeUndefined();
-    expect(externalName("claude-code")).toBeUndefined();
+    expect(api.externalName("external tool “agent-x”")).toBe("agent-x");
+    expect(api.externalName("an unnamed external tool")).toBeNull();
+    expect(api.externalName("user")).toBeUndefined();
+    expect(api.externalName("claude-code")).toBeUndefined();
   });
 
   it("says_it_came_from_an_external_tool_and_marks_the_name_as_its_own_claim", () => {

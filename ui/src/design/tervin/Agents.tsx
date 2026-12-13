@@ -21,6 +21,7 @@ import { RoleIcon } from "./roles";
 import type { ActionProps } from "./shapes";
 import { t } from "@/lib/strings";
 import { cn } from "@/lib/utils";
+import { Runs } from "./Literal";
 import type { AgentRow, InboxRow, QuestionRow } from "@/surfaces/agents/useAgents";
 import { AttentionBadge, StateGlyph } from "./StateGlyph";
 
@@ -89,7 +90,7 @@ export function DecisionCard({ request }: { request: InboxRow }) {
         data-testid="approval-inbox-action"
         className="rounded-md border px-3 py-2 font-mono text-sm [overflow-wrap:anywhere] select-text"
       >
-        {request.action}
+        <Runs text={request.action} />
       </div>
       <span className="text-xs text-muted-foreground">{request.flagged}</span>
       {/* Only what is news: a known reach, a gate Tervin cannot hold, a deadline the agent

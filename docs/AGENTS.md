@@ -1220,8 +1220,10 @@ answers at once with `{"ok": true, "held": true, "submitted": false, "request_id
 agent's request waits in, so the approval sheet and the inbox show it. The sheet names it as
 from **external tool**, writes the name the tool gave as the tool's own claim, which Tervin
 cannot check, and under the line writes out every invisible character in it. It names the
-pane the line will be typed into, and when an alias makes the typed words a different line
-from the one the rules read, it says what will be typed.
+pane the line will be typed into and that pane's directory. A held line that one of your
+aliases turns into a different line is refused instead, as before, since what you would
+approve might not be what your shell runs. The Agents inbox lists it too, with the line written
+out, and can refuse it; Allow once is only on the sheet.
 
 ```sh
 $ tervin ctl send-text --pane <pane-id> --submit "git push --force"
@@ -1230,8 +1232,9 @@ $ tervin ctl request-status req_…
 {"ok":true,"request_id":"req_…","state":"allowed","sent":true,"detail":"Approved in Tervin, then sent to pane …","expires_at":"…"}
 ```
 
-`request-status` answers `waiting`; `allowed`, with `sent` saying whether the line reached
-the pane (`null` while it is being sent); `denied`, with the refusal's reason; `expired`; or
+`request-status` answers `waiting`; `allowed`, with `sent` saying whether the line was
+handed to the pane (`null` while it is being handed over; a pane that dies in that instant
+can still drop it); `denied`, with the refusal's reason; `expired`; or
 `withdrawn`. It answers only about ids this socket handed out while it has been on: any
 other id, an agent's request included, is answered as unknown. The id is a random version 4
 UUID and says nothing about the command.
@@ -1239,13 +1242,17 @@ UUID and says nothing about the command.
 - **Only the window grants it.** The request is held once-only: Allow once or Deny, no task
   or workspace grant made for a name any caller can give itself, and no edit. Over the
   socket, `answer` still takes only `deny`, from the caller or from any other client.
-- **It runs exactly as shown**, on a line cleared first, as an allowed submit does, and only
-  if the pane is still open and not reading a password.
+- **It runs exactly as shown**, on a line cleared first (end of line, then kill-line, so
+  nothing right of the cursor is left either), and only if the pane is still open, still in
+  the directory it was asked in, and not reading a password.
 - **It expires after ten minutes** with nobody's answer, and **switching external control
-  off withdraws** whatever is waiting. Either way it is refused through the same decision
-  every answer takes, and nothing is sent. At most eight wait at once; a ninth is refused.
+  off withdraws** whatever is waiting, as does quitting Tervin. The deadline is checked on
+  the wall clock, so a Mac that slept past it does not honour a late approval. Either way it
+  is refused through the same decision every answer takes, and nothing is sent. At most eight
+  wait at once; a ninth is refused.
 - **Every step is in the audit**: the ask as `external tool “<name>”`, Tervin holding it,
-  the answer and who gave it, and what Tervin then did with it.
+  the answer and who gave it, and what Tervin then did with it. As everywhere in Tervin, an
+  audit row that cannot be written does not stop the action.
 
 This is the shape the next section described for a takeover, built for the one acting verb
 there is. Two differences from that sketch: the request is the command itself rather than a
