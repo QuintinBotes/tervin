@@ -2580,15 +2580,25 @@ any webview of the process that asked for it by number, with no capability check
 travel on it; a page in a process with no Tauri has no such transport to ask. Tauri 2.11.6 keeps each
 reply to the webview it was made for, and the design has not been revisited since.
 
-What the process holds: navigation to `localhost`, `127.0.0.1` and `[::1]` only, asked for every
-frame (`may_navigate`); a non-persistent data store; `window.open` and downloads refused; a title
-made of Tervin's words and the address, never the page's own title. What it does not hold is
-traffic: a page may still load a subresource from the internet, and the title says so. Observed on
+What the process holds: navigation to the address it was opened on, and any the person named with
+`--also`, asked for every frame (`may_navigate`); a non-persistent data store; `window.open`,
+downloads, uploads, the camera, the microphone and sign-in prompts refused; a title made of Tervin's
+words and the address, never the page's own title. Observed on
 2026-11-14 against a hand-served page: a link to `example.com` refused, `__TAURI_INTERNALS__`
 undefined, and a cookie and `localStorage` value set in one run absent from the next. `wry`
 defines `window.ipc` in every page; with no handler registered nothing receives what is posted to
 it (`wry-0.55.1/src/wkwebview/mod.rs:553`). No command of the main window opens a preview yet, so
 the IPC surface is unchanged; it is typed at a prompt.
+
+**Traffic is held by three walls, because each misses something** (spec 044's security design,
+watched in its `spikes.md`). `preview_guard.rs` is a proxy on loopback that carries a page to its own
+address and refuses every other, but macOS never sends an address belonging to this Mac through a
+proxy. A `WKContentRuleList` holds those, by what the address says. WebRTC asks neither, so it is
+turned off through WebKit's private `_features`, the only way there is. `preview_window.rs` builds
+the view empty, puts all three in, reads them back, replaces wry's two delegates (wry's grants every
+camera and opens every file chooser), and only then loads an address; a wall that will not go up is
+no window, and a guard that stops ends the process. Below macOS 14 a view takes no proxy, so the
+window is unguarded and its title says the page may load from the internet.
 
 ### The quick terminal is a second window with a page of its own
 

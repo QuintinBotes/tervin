@@ -44,8 +44,8 @@ It was run from a page at `http://localhost` and from one at `https://docs.test`
 | A loopback address as numbers: `127.0.0.1`, `[::1]`, `[::ffff:127.0.0.1]`, `2130706433`, `0177.0.0.1`, `127.1` | seen | **round** | closed |
 | `localhost`, `LOCALHOST`, `localhost.`, `localhost%2e`, a full-width `ⓛocalhost` | seen | **round** | closed |
 | This Mac's own network address, `192.168.0.6` | seen | **round** | closed |
-| A neighbour's private address, `192.168.0.251` | not tried | refused by the guard | closed |
-| A link-local address, `169.254.7.7` | not tried | no answer and nothing in the guard's log, so taken as round | closed, as numbers |
+| A neighbour's private address, `192.168.0.251` | not tried | refused by the guard | not run; the guard refuses it and a numeric rule would too |
+| A link-local address, `169.254.7.7` | not tried | no answer and nothing in the guard's log, so taken as round | not run; a numeric rule refuses it |
 | A name that means this Mac: its `.local` name, its short name, `x.localhost`, `localhost.localdomain`, `broadcasthost` | `.local` seen; the others do not resolve here | refused by the guard, not resolved by WebKit | closed |
 | A redirect to loopback: `fetch` (302 and 307), image, two hops, script, style, frame, object, video, audio, one segment of a stream, EventSource, beacon, XHR, service worker, the page itself | all seen | **round** | closed |
 | `fetch`, XHR, POST, `keepalive`, beacon, link ping, CSP report | seen | **round** to this Mac only | closed |
@@ -54,10 +54,10 @@ It was run from a page at `http://localhost` and from one at `https://docs.test`
 | WebSocket, EventSource | seen | **round** to this Mac only | closed |
 | Worker, shared worker, service worker, `importScripts`, a script reached through a blank frame | seen | **round** to this Mac only | closed |
 | `preconnect` | seen | **round** to this Mac only | closed |
-| `dns-prefetch` | one lookup in the resolver log | no lookup | no lookup |
+| `dns-prefetch` | one lookup in the resolver log | no lookup | not run |
 | **WebRTC**: STUN, TURN over TCP and TLS, host candidates over UDP and TCP | seen | **round**, to every address | closed by turning it off, in frames too. The rules alone do not close it |
 | WebTransport | seen (QUIC) | fails at once, nothing sent | nothing sent |
-| HTTP/3, by `Alt-Svc` and by telling WebKit to assume it | seen (QUIC) | nothing for `docs.test`; **round** to this Mac's own address | closed |
+| HTTP/3, by `Alt-Svc` and by telling WebKit to assume it | seen (QUIC) | nothing for `docs.test`; **round** to this Mac's own address | not run; a numeric rule refuses the address before the protocol is chosen |
 | `Alt-Svc` naming another host | not seen | not seen | not seen |
 | `window.open` | refused by Tervin today | refused | refused |
 | The guard stopped during a load | | `docs.test`: nothing further reached anything. `localhost`: **the page carried on** | `localhost` carried on, to its own site only |
