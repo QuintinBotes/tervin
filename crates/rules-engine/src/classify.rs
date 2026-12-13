@@ -7654,7 +7654,8 @@ mod tests {
         // Added by spec 030 after FR-037 was reviewed: neither writes into a pane, and no
         // review has placed either among the reads, so each asks as any verb outside
         // `CTL_READS` does.
-        let asked = ["list-approvals", "answer"];
+        // `request-status` (#555) reports a request's state and asks as they do.
+        let asked = ["list-approvals", "answer", "request-status"];
         let named: HashSet<&str> = crate::git::CTL_READS
             .iter()
             .chain(writes.iter())
