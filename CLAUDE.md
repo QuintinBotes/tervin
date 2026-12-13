@@ -559,6 +559,7 @@ apart from the pixels a turning spinner changes between any two runs.
 - [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) — what a screen reader and a keyboard can reach, what the terminal's canvas publishes instead, and the honest list of what nobody has listened to
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — where a launch with several panes open goes, measured against the real app, and which of it is the user's login shell rather than Tervin
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
+- [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) — written for an agent in a pane: finding `tervin ctl`, waiting, asking for approval, the parity table
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
 - [docs/TESTING.md](docs/TESTING.md): what `node scripts/warden.mjs` feeds Warden about this tree, and the six things it deliberately does not claim

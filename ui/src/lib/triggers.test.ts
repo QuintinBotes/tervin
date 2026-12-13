@@ -237,7 +237,8 @@ function finishBlock(command: string, over: Partial<api.BlockSummary> = {}): voi
     cwd: "/proj",
     host: "local",
     project: "proj",
-    started_at: "2026-08-12T09:30:00.000Z",
+    // Now, after the step was written: a Block that started before it is not the step (#534).
+    started_at: new Date().toISOString(),
     duration_ms: 40,
     exit_code: 0,
     status: "succeeded",

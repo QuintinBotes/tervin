@@ -695,7 +695,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 2 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 8 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 9 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
@@ -1774,8 +1774,12 @@ because a notebook's fenced commands and a layout's panes are not parsed at that
 are `unasked`, `given` and `stale`, with deliberately no `declined`: withdrawal deletes the row,
 because "never asked" and "taken back" have to lead to the same place. An unreadable record reads as
 `unasked`, which errs toward asking twice, and a `git pull` that rewrites a workflow reads as
-`stale`. A grant given in place of an earlier answer is written only over a row still there: if
-another Tervin withdrew that answer meanwhile, the grant is refused. An answer names the project it
+`stale`. A listing carries the row it read, and a grant is written only where that row is still the
+one stored (an unreadable one counts as none): an answer given in another window or another Tervin
+since is the later one, and the grant is refused (#493). Each grant's row is its own, so a grant
+since is told apart from the one read even for the same files. A grant and a withdrawal both made
+since a listing that found no answer leave no answer, and are not told apart from none. An answer
+names the project it
 was listed for: a withdrawal goes there whichever is open, and a grant is refused once another
 project is open.
 
@@ -2989,6 +2993,19 @@ since a command can start or a pane join the tab in between. `send-key` asks `ru
 key of a sequence the same way, so a rule about one key is not lost inside a longer action. `notify` (#558) is a seventh `WindowAct`, and its production door is
 `commands::raise_program_notice`, the function a program's OSC 9, 99 or 777 reaches, so there is one
 path and one set of switches for both.
+
+Three files under `tervin-app/src/ctl/` are how an agent finds and follows the surface (#559 to
+#561). `discovery.rs` names the `tervin` binary and the socket in every pane's environment
+(`TERVIN_BIN`, `TERVIN_CTL_SOCKET`, beside `TERVIN_PANE`) and answers `capabilities`, which is built
+from `cli::CTL` so a new verb is listed without an edit there, and which the client prints with every
+verb off when nothing is serving, because that is when an agent most needs to know what it would
+have. `watch.rs` is `watch`, one JSON line per approval answered, Block finished and pane exited:
+`block_watch` owns its event hub, because every producer of a Block's end already tells that record;
+the connection ends with the server, so switching external control off ends every watch. `parity.rs`
+is the table of what a person does in a pane against the agent's verb, the issue building one or the
+recorded refusal; its tests read `ui/src/lib/keymap.ts` and `docs/AGENT-GUIDE.md`, the page written
+for an agent, so a pane action with no row, a row naming no real verb, and a guide that drifted all
+fail.
 
 `answer` (spec 030) is the one verb that decides a permission, and it can only refuse one: `deny` is
 the only outcome it takes, and anything else is refused before a request is read, because a grant

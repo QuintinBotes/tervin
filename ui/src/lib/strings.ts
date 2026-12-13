@@ -158,6 +158,7 @@ export const STRINGS = {
 
   "app.notice.noPaneToClose": "No pane is focused, so there is none to close.",
   "app.notice.noTabToClose": "No tab is open, so there is none to close.",
+  "app.notice.nothingToReopen": "Nothing was closed in the last minute, so there is nothing to reopen.",
   "app.notice.noPaneForText": "No pane is focused, so there is nowhere to send the text.",
   "app.notice.noShellForText":
     "The focused pane has no shell this window can reach, so nothing was sent.",
@@ -2228,7 +2229,7 @@ export const STRINGS = {
     "The workspace chrome carries roles and names, and the waiting count is a live region; the terminal grid is read a different way, which is the switch below.",
   "settings.ligatures.toggle": "Renders => and != as single glyphs, where the font provides them.",
   "settings.ligatures.hint":
-    "Tervin's own monospaced text; it does not reach the terminal grid, which stays unligated whatever this says.",
+    "Tervin's own monospaced text, and the terminal grid on its own switch. The grid joins a fixed list of sequences (=> != === -> and the like), so a ligature your font has for anything else is not drawn.",
   "settings.keyHints.hint":
     "A row above the status rail naming the bindings in force, which lists what fits and says how many it left out.",
   "settings.audibleBell.hint": "Plays a short tone at your system output volume.",
@@ -2803,6 +2804,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // The shell's refusals: an action that could not run, and the reason it could not.
   "app.notice.noPaneToClose",
   "app.notice.noTabToClose",
+  "app.notice.nothingToReopen",
   "app.notice.noPaneForText",
   "app.notice.noShellForText",
   "app.notice.notOneLine",

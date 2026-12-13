@@ -102,7 +102,8 @@ function finishBlock(command: string, exitCode: number): void {
     cwd: ROOT,
     host: "local",
     project: "tervin",
-    started_at: "2026-08-17T09:30:00.000Z",
+    // Now, after the step was written: a Block that started before it is not the step (#534).
+    started_at: new Date().toISOString(),
     duration_ms: 40,
     exit_code: exitCode,
     status: exitCode === 0 ? "succeeded" : "failed",

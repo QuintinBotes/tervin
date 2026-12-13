@@ -287,7 +287,7 @@ describe("keys the workspace refuses to consume", () => {
 });
 
 /**
- * ⇧⌘T, which has to produce the pane it says it produces.
+ * ⌥⇧⌘T, which has to produce the pane it says it produces.
  *
  * These are the only tests in this file that assert on what a chord *made*, rather
  * than on where the keystroke went. They belong here anyway: the chord is the only
@@ -295,7 +295,7 @@ describe("keys the workspace refuses to consume", () => {
  * key press is the product's own path to it rather than a way of reaching a function.
  */
 describe("duplicating a pane", () => {
-  /** Give the pane ⇧⌘T will act on the profile it is supposed to carry. */
+  /** Give the pane ⌥⇧⌘T will act on the profile it is supposed to carry. */
   function seedActivePane(fields: Partial<Pane>): string {
     const paneId = useWorkspace.getState().tabs[0]?.activePaneId;
     if (!paneId) throw new Error("mountApp left no pane, so there is none to duplicate");
@@ -319,7 +319,7 @@ describe("duplicating a pane", () => {
   it("opens another ssh session, rather than a local shell wearing its name", async () => {
     // The defect this covers, in full: duplicate built its pane with `makePane`, which
     // sets id, title, cwd and nothing else. `program`, `args`, `env` and `remote` are
-    // the entire difference between an `ssh prod` pane and a login shell, so ⇧⌘T on a
+    // the entire difference between an `ssh prod` pane and a login shell, so ⌥⇧⌘T on a
     // remote pane opened a local one called "Shell" and said nothing about it.
     const { container } = await mountApp();
     const sourceId = seedActivePane({
@@ -339,6 +339,7 @@ describe("duplicating a pane", () => {
 
     const { reachedTarget } = pressKey(paneInput(container), "t", {
       meta: true,
+      alt: true,
       shift: true,
     });
     expect(reachedTarget).toBe(false);
@@ -377,7 +378,7 @@ describe("duplicating a pane", () => {
     const { container } = await mountApp();
     const sourceId = seedActivePane({ cwd: "/work/tervin" });
 
-    pressKey(paneInput(container), "t", { meta: true, shift: true });
+    pressKey(paneInput(container), "t", { meta: true, alt: true, shift: true });
 
     const copy = duplicate(sourceId);
     expect(copy.title).toBe("Shell");
@@ -399,7 +400,7 @@ describe("duplicating a pane", () => {
     pressKey(paneInput(container), "w", { meta: true });
     expect(useWorkspace.getState().panes).toEqual({});
 
-    const { reachedTarget } = pressKey(document.body, "t", { meta: true, shift: true });
+    const { reachedTarget } = pressKey(document.body, "t", { meta: true, alt: true, shift: true });
 
     expect(reachedTarget).toBe(true);
     expect(useWorkspace.getState().panes).toEqual({});

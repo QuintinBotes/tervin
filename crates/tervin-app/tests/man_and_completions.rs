@@ -206,6 +206,19 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
             }
+            // Reaches the connect like the read verbs, and with nothing serving still prints
+            // the table on stdout, every verb off (#560).
+            "capabilities" => {
+                let ran = run(home.path(), &["ctl", "capabilities"]);
+                assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
+                assert!(ran.stderr.contains("external control"), "{}", ran.stderr);
+                assert!(ran.stdout.contains("\"serving\":false"), "{}", ran.stdout);
+            }
+            "watch" => {
+                let ran = run(home.path(), &["ctl", "watch"]);
+                assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
+                assert!(ran.stderr.contains("external control"), "{}", ran.stderr);
+            }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \
                  decide what proves the parser accepts it without side effects"

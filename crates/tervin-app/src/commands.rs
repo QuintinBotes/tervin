@@ -226,8 +226,9 @@
 //! - [`theme_import`] — the file the user chose in the open dialog, which is anywhere
 //!   they keep files; confining it to the project would leave a theme importable only
 //!   from inside a checkout. What comes back is not the file: the text is returned only
-//!   if it parses as a theme document, so a path that is not one yields an error naming
-//!   it rather than its contents. That is the bound, and it is narrower than a check on
+//!   if it parses as a theme document, a Ghostty theme of colours alone or an iTerm2
+//!   colour scheme, so a path that is not one yields an error naming it rather than its
+//!   contents. That is the bound, and it is narrower than a check on
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
@@ -371,6 +372,10 @@ pub async fn pty_spawn(
     config.cols = request.cols.max(1);
     config.rows = request.rows.max(1);
     config.env = request.env.clone();
+    // After the request's own pairs, so a profile cannot point an agent at another binary (#560).
+    config
+        .env
+        .extend(crate::ctl::discovery::pane_env(pane_id.as_str()));
 
     // Shell integration, injected rather than requested.
     //
@@ -621,6 +626,7 @@ fn pane_sink(
             // The Threads stay on disk — the conversation happened. Only the live
             // session mapping goes, so a new agent in a reused pane id starts clean.
             state.pane_agents.forget_pane(&pane_id);
+            state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
             let _ = app.emit(
                 "pane://exited",
                 serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
@@ -3257,6 +3263,21 @@ pub fn evaluate_action(
         Asker::Step | Asker::Person => ActionContext::user(cwd),
     }
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
+    // Before the request can be held: a person may answer it at once, and the answer's row
+    // has to come after this one (#502). Who writes it, and why, is said below.
+    if !matches!(asker, Asker::Person) {
+        let _ = store.append_audit(
+            None,
+            &ctx.actor,
+            effective,
+            "requested",
+            None,
+            Some("tervin"),
+            None,
+            None,
+            None,
+        );
+    }
     let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
     let mut origin = None;
@@ -3280,17 +3301,6 @@ pub fn evaluate_action(
     // that point, and `rules_resolve` records it when they make it. A row saying
     // "held" here would be Tervin recording a decision nobody had taken.
     if !matches!(asker, Asker::Person) {
-        let _ = store.append_audit(
-            None,
-            &ctx.actor,
-            effective,
-            "requested",
-            None,
-            Some("tervin"),
-            None,
-            None,
-            None,
-        );
         // The answer, in the words the arbiter uses for an agent's. `recorded` is where it
         // landed, and the ledger reads the gate for this command back out of that row —
         // so the Run says which decision let it through instead of `Ungated`, which is
@@ -3721,6 +3731,13 @@ pub fn resolve_request(
                 holds.release(&id, crate::state::HeldAnswer::Approved);
             });
             recorded.wait();
+            // After the row, so no watcher hears of a decision Tervin has not tried to record.
+            state.blocks.events.approval_answered(
+                request_id,
+                "approved",
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
@@ -3745,9 +3762,22 @@ pub fn resolve_request(
                 },
             );
             recorded.wait();
+            state.blocks.events.approval_answered(
+                request_id,
+                "denied",
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
             ("denied", None)
         }
-        rules_engine::ResolveResult::ReEvaluate { command, .. } => {
+        rules_engine::ResolveResult::ReEvaluate { request, command } => {
+            // The request is gone, answered with an edit; whatever the edit raises is its own.
+            state.blocks.events.approval_answered(
+                request_id,
+                "edited",
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
             ("re_evaluate", Some(command.clone()))
         }
         rules_engine::ResolveResult::Unknown => ("unknown", None),
@@ -5905,7 +5935,11 @@ pub async fn start_thread_agent(
     request: &mut ThreadStartRequest,
     prompt: Option<String>,
 ) -> Result<StartedThread> {
-    match_may(state, request.trigger_match, crate::state::MatchAct::StartThread)?;
+    match_may(
+        state,
+        request.trigger_match,
+        crate::state::MatchAct::StartThread,
+    )?;
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
@@ -5948,7 +5982,11 @@ pub async fn start_thread_agent(
         attachments,
     );
     // Asked again, because cutting a worktree takes a while.
-    let launched = match match_may(state, request.trigger_match, crate::state::MatchAct::StartThread) {
+    let launched = match match_may(
+        state,
+        request.trigger_match,
+        crate::state::MatchAct::StartThread,
+    ) {
         Err(refused) => Err(refused),
         Ok(()) => match &request.resume_id {
             Some(id) => runtime.resume(id, config).await,
@@ -10526,6 +10564,9 @@ pub struct WorkspaceDirectory {
     /// Where the answer about this project is stored, handed back with an answer so it
     /// is about this project and not the one open by the time it is pressed (#492).
     pub consent_key: String,
+    /// The answer stored there as the listing read it, which `consent` is read from, handed
+    /// back with a grant so that an answer given since in another window stands (#493).
+    pub answer_seen: Option<String>,
 }
 
 /// Read `.tervin/` and pair it with the answer that stands for this project.
@@ -10544,8 +10585,9 @@ fn workspace_view(
     let shown = root;
     let root = &std::fs::canonicalize(shown).unwrap_or_else(|_| shown.to_path_buf());
     let consent_key = crate::state::consent_key(root);
+    let answer_seen = crate::state::stored_answer(store, &consent_key);
     let found = block_engine::workspace_dir::discover(root);
-    let consent = crate::state::consent_at(store, &consent_key, &found.digest);
+    let consent = crate::state::consent_in(answer_seen.as_deref(), &found.digest);
     let relative = |path: &Path| {
         path.strip_prefix(&found.root)
             .unwrap_or(path)
@@ -10555,6 +10597,7 @@ fn workspace_view(
 
     WorkspaceDirectory {
         consent_key,
+        answer_seen,
         project_root: tervin_core::paths::abbreviate(shown),
         present: found.present,
         command_count: found.command_count(),
@@ -10679,8 +10722,8 @@ pub async fn workspace_dir(state: State<'_, Arc<AppState>>) -> Result<WorkspaceD
 /// through a narrower window.
 ///
 /// Withdrawing takes no such check: taking an answer back is safe whatever the files say.
-/// A grant in place of an earlier answer is refused if that is gone by the time it is
-/// written, which is a withdrawal in another window (#290).
+/// A grant is refused where the answer stored is no longer `seen`, the one the listing was
+/// read beside: an answer given in another window since is the later one (#290, #493).
 ///
 /// What consent enables is [`workflow_plan`], the only route by which a line out of a
 /// committed workflow or notebook becomes a line the UI will submit, and the `run` and
@@ -10693,9 +10736,11 @@ pub async fn workspace_dir_consent(
     granted: bool,
     digest: String,
     project: String,
+    seen: Option<String>,
 ) -> Result<WorkspaceDirectory> {
     let state = Arc::clone(&state);
-    blocking(move || answer_workspace_dir(&state, granted, &digest, &project)).await
+    blocking(move || answer_workspace_dir(&state, granted, &digest, &project, seen.as_deref()))
+        .await
 }
 
 /// What [`workspace_dir_consent`] does, without a window.
@@ -10703,12 +10748,14 @@ pub async fn workspace_dir_consent(
 /// `project` is [`WorkspaceDirectory::consent_key`] of the listing the answer was given
 /// under. A withdrawal goes to that project whichever is open, because taking an answer
 /// back is safe anywhere. A grant is refused unless that project is the open one, so it is
-/// never given to a project nobody listed (#492).
+/// never given to a project nobody listed (#492). `seen` is
+/// [`WorkspaceDirectory::answer_seen`] of that listing.
 pub fn answer_workspace_dir(
     state: &AppState,
     granted: bool,
     digest: &str,
     project: &str,
+    seen: Option<&str>,
 ) -> Result<WorkspaceDirectory> {
     let root = state.project_root();
     let store = &state.store;
@@ -10724,8 +10771,6 @@ pub fn answer_workspace_dir(
                  the listing has been re-read so you can look at what is open now.",
             ));
         }
-        // Read before the files are, so a withdrawal made since is seen.
-        let earlier = crate::state::recorded_consent(store, &root);
         let found = block_engine::workspace_dir::discover(&root);
         if found.digest != digest {
             return Err(CommandError::new(
@@ -10738,8 +10783,7 @@ pub fn answer_workspace_dir(
             crate::state::consent_at(store, project, &found.digest),
             crate::state::Consent::Given { .. }
         );
-        overtaken = crate::state::renew_consent(store, &root, &found.digest, earlier.as_deref())?
-            .is_none();
+        overtaken = crate::state::grant_consent(store, project, &found.digest, seen)?.is_none();
     } else {
         // Only ever a key an answer is stored under: this is a delete, and the window
         // names it.
@@ -10749,7 +10793,7 @@ pub fn answer_workspace_dir(
                 "That is not where an answer about a .tervin/ is kept. Nothing was changed.",
             ));
         }
-        store.kv_delete(project)?;
+        crate::state::withdraw_consent(store, project)?;
     }
     // After the write: a match that read the answer before it is stopped by this. A grant
     // got here only where `project` is the open one's.
@@ -10764,8 +10808,9 @@ pub fn answer_workspace_dir(
     if overtaken {
         return Err(CommandError::new(
             "consent_withdrawn",
-            "The answer for .tervin/ was withdrawn in another window while you were \
-             enabling it here. Nothing was enabled.",
+            "The answer for .tervin/ was changed in another window after this listing was \
+             read. Nothing was enabled; the listing has been re-read so you can look at the \
+             answer that stands now.",
         ));
     }
     Ok(workspace_view(store, &root, &active))
@@ -13142,13 +13187,151 @@ fn looks_like_a_theme(document: &serde_json::Value) -> bool {
     named && tabled && flat
 }
 
+/// `#rrggbb`, the one spelling of a colour the two foreign readers in `theme-file.ts` take.
+fn hex_colour(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A Ghostty theme's colour lines and nothing else, or None when it is not one.
+///
+/// Every line blank, a comment, or `key = colour` for a colour key `readGhosttyTheme`
+/// accepts, so an ssh key, an `.env` or a whole Ghostty config is refused here. What is
+/// returned is rebuilt from the colours alone, so a comment or anything else on a line the
+/// check skipped never reaches the webview (review of #574).
+fn ghostty_colours(text: &str) -> Option<String> {
+    const KEYS: [&str; 6] = [
+        "background",
+        "foreground",
+        "cursor-color",
+        "cursor-text",
+        "selection-background",
+        "selection-foreground",
+    ];
+    let mut kept = String::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (key, value) = line.split_once('=')?;
+        let (key, value) = (key.trim(), value.trim());
+        if key == "palette" {
+            let (index, colour) = value.split_once('=')?;
+            let (index, colour) = (index.trim(), colour.trim());
+            let numbered =
+                (1..=2).contains(&index.len()) && index.bytes().all(|b| b.is_ascii_digit());
+            if !numbered || !hex_colour(colour) {
+                return None;
+            }
+            kept.push_str(&format!("palette = {index}={colour}\n"));
+        } else if KEYS.contains(&key) && hex_colour(value) {
+            kept.push_str(&format!("{key} = {value}\n"));
+        } else {
+            return None;
+        }
+    }
+    (!kept.is_empty()).then_some(kept)
+}
+
+/// Whether `key` names one of the colours iTerm2 writes into a scheme, in either of the
+/// light and dark variants it can also write.
+fn iterm_colour_key(key: &str) -> bool {
+    const NAMED: [&str; 13] = [
+        "Background",
+        "Foreground",
+        "Bold",
+        "Cursor",
+        "Cursor Text",
+        "Cursor Guide",
+        "Selection",
+        "Selected Text",
+        "Link",
+        "Badge",
+        "Tab",
+        "Underline",
+        "Match Background",
+    ];
+    let key = key
+        .strip_suffix(" (Light)")
+        .or_else(|| key.strip_suffix(" (Dark)"))
+        .unwrap_or(key);
+    let Some(name) = key.strip_suffix(" Color") else {
+        return false;
+    };
+    match name.strip_prefix("Ansi ") {
+        Some(n) => (1..=2).contains(&n.len()) && n.parse::<u8>().is_ok_and(|n| n < 16),
+        None => NAMED.contains(&name),
+    }
+}
+
+/// An iTerm2 colour scheme rebuilt from its colours alone, or None when it is not one.
+///
+/// Parsed rather than matched, because a property list can spell one value several ways and
+/// a pattern over its text would be a second, weaker parser. Every entry must be a colour
+/// iTerm2 names, holding red, green and blue numbers and nothing but those, alpha and a short
+/// colour space name, so iTerm2's whole preferences file is refused. The answer is the parsed
+/// dictionary written out again, so a comment or a value a duplicate key overwrote never
+/// reaches the webview (review of #574).
+///
+/// The nesting is bounded before the parse, because a parsed value is dropped recursively and
+/// arrays nested a few hundred thousand deep fit under the size cap. A scheme is a plist, a
+/// dictionary and a dictionary in it, and holds no array.
+fn itermcolors_colours(text: &str) -> Option<String> {
+    if text.contains("<array") {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (at, _) in text.match_indices('<') {
+        let rest = &text[at..];
+        if rest.starts_with("</dict") {
+            depth = depth.saturating_sub(1);
+        } else if rest.starts_with("<dict") && !rest.starts_with("<dict/") {
+            depth += 1;
+            if depth > 2 {
+                return None;
+            }
+        }
+    }
+    let Ok(plist::Value::Dictionary(top)) = plist::Value::from_reader_xml(text.as_bytes()) else {
+        return None;
+    };
+    let component = |(key, value): (&String, &plist::Value)| match key.as_str() {
+        "Red Component" | "Green Component" | "Blue Component" | "Alpha Component" => {
+            value.as_real().is_some() || value.as_signed_integer().is_some()
+        }
+        "Color Space" => value.as_string().is_some_and(|space| {
+            space.len() <= 32 && space.bytes().all(|b| b.is_ascii_alphanumeric())
+        }),
+        _ => false,
+    };
+    let colours = !top.is_empty()
+        && top.iter().all(|(key, value)| {
+            iterm_colour_key(key)
+                && value.as_dictionary().is_some_and(|colour| {
+                    ["Red Component", "Green Component", "Blue Component"]
+                        .iter()
+                        .all(|c| colour.contains_key(c))
+                        && colour.iter().all(component)
+                })
+        });
+    if !colours {
+        return None;
+    }
+    let mut written = Vec::new();
+    plist::Value::Dictionary(top)
+        .to_writer_xml(&mut written)
+        .ok()?;
+    String::from_utf8(written).ok()
+}
+
 /// Read a theme file the user picked, and return it only if it is one.
 ///
 /// The narrowing is the whole point of the command existing. Handing back whatever bytes
 /// are at a path would put a general "read any file" primitive on the webview's side of
 /// the boundary, which is a far wider grant than importing a theme needs — so the text
-/// comes back only when it parses as JSON shaped like a theme. Pointed at an ssh key or
-/// an `.env`, this returns an error naming the file and never a byte of its contents.
+/// comes back only when it parses as JSON shaped like a theme, or is one of the two
+/// foreign formats, rebuilt from their colours alone: [`ghostty_colours`] and
+/// [`itermcolors_colours`]. Pointed at an ssh key or an `.env`, this returns an error
+/// naming the file and never a byte of its contents.
 ///
 /// Not a claim about a hostile webview, for the reason [`open_path`] states about
 /// itself: anything that can call this can call it again with another path. What it
@@ -13186,12 +13369,20 @@ fn read_theme_file(path: &Path) -> Result<String> {
             format!("{} cannot be read as text: {e}", path.display()),
         )
     })?;
-    let document: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-        CommandError::new(
+    // Not JSON: the two formats other terminals write, each held to colours alone (#574).
+    let Ok(document) = serde_json::from_str::<serde_json::Value>(&text) else {
+        if let Some(colours) = ghostty_colours(&text).or_else(|| itermcolors_colours(&text)) {
+            return Ok(colours);
+        }
+        return Err(CommandError::new(
             "not_a_theme",
-            format!("{} is not a theme file: {e}", path.display()),
-        )
-    })?;
+            format!(
+                "{} is not a theme file: Tervin reads its own palette files, Ghostty themes \
+                 and iTerm2 .itermcolors schemes.",
+                path.display()
+            ),
+        ));
+    };
     if !looks_like_a_theme(&document) {
         return Err(CommandError::new(
             "not_a_theme",
@@ -14793,8 +14984,7 @@ mod tests {
             fn a_match_runs_its_own_triggers_command_and_not_the_one_now_at_its_id() {
                 // #471: the set was reloaded for another project between the match and
                 // this, and that project's first trigger has the same id.
-                let matched =
-                    from_the_project("Build", "error", "run = \"cargo check\"\n");
+                let matched = from_the_project("Build", "error", "run = \"cargo check\"\n");
                 let now = from_the_project("Build", "error", "run = \"rm -rf build\"\n");
                 assert_eq!(matched.id, now.id);
                 let payload = trigger_fired_payload(
@@ -14955,6 +15145,42 @@ mod tests {
                 enumerated: true,
                 ..Default::default()
             }
+        }
+
+        #[test]
+        fn a_request_is_recorded_before_anything_can_answer_it() {
+            // #502: a held request can be answered at once, and its answer's row must come
+            // after this one. The database is kept busy, so a row not yet written shows.
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("workspace.sqlite3");
+            let store = block_engine::Store::open(&path).unwrap();
+            let (rules, _, origins) = gate();
+            let other = rusqlite::Connection::open(&path).unwrap();
+            other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            std::thread::scope(|s| {
+                let asked = s.spawn(|| {
+                    evaluate_action(
+                        &rules,
+                        &store,
+                        &origins,
+                        &aliases(),
+                        "rm -rf /",
+                        "/Users/dev/proj",
+                        Asker::Trigger("Rust error"),
+                        rules_engine::Ground::default(),
+                    )
+                });
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let held = rules.pending_count();
+                other.execute_batch("COMMIT").unwrap();
+                assert_eq!(held, 0, "held before its requested row was written");
+                assert!(matches!(
+                    asked.join().unwrap().decision,
+                    Decision::RequireApproval { .. }
+                ));
+            });
+            let audit = store.recent_audit(10).unwrap();
+            assert!(audit.iter().any(|r| r.phase == "requested"));
         }
 
         #[test]
@@ -18521,12 +18747,111 @@ mod tests {
     }
 
     #[test]
+    fn a_ghostty_theme_and_an_itermcolors_scheme_come_through_and_nothing_else_like_them() {
+        // #574. The fixtures the editor's readers are tested on, unedited, so the gate and
+        // the readers are held to the same published files.
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = scratch(&dir);
+        let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/design");
+        let ghostty = std::fs::read_to_string(design.join("ghostty-dracula.fixture.txt")).unwrap();
+        let iterm =
+            std::fs::read_to_string(design.join("iterm-dracula.fixture.itermcolors")).unwrap();
+        // What comes back is the colours rebuilt, so a comment in a file that passes stays
+        // behind (review of #574).
+        let commented = [
+            (
+                "ghostty",
+                format!("# private note\n{ghostty}"),
+                "palette = 0=#21222c\n",
+            ),
+            (
+                "iterm.itermcolors",
+                iterm.replacen("<dict>", "<dict><!-- private note -->", 1),
+                "<key>Ansi 0 Color</key>",
+            ),
+        ];
+        for (name, text, kept) in commented {
+            let path = root.join(name);
+            std::fs::write(&path, text).unwrap();
+            let read = read_theme_file(&path).expect(name);
+            assert!(read.contains(kept), "{name}: {read}");
+            assert!(
+                !read.contains("private note"),
+                "{name} handed back a comment: {read}"
+            );
+        }
+
+        let refused = [
+            // A whole Ghostty config, and a colour key carrying something that is not one.
+            (
+                "config",
+                "background = #282a36\nfont-size = 14\n".to_string(),
+            ),
+            ("leaky", "foreground = sk-live-1234\n".to_string()),
+            ("env", "TOKEN=sk-live-1234\n".to_string()),
+            ("empty", "# nothing\n".to_string()),
+            // iTerm2's preferences are a property list as well; one key that is not a colour.
+            (
+                "prefs.plist",
+                iterm.replacen(
+                    "<dict>",
+                    "<dict><key>Token</key><string>sk-live-1234</string>",
+                    1,
+                ),
+            ),
+            (
+                "hidden.itermcolors",
+                iterm.replacen("<string>sRGB</string>", "<string>sk-live-1234!</string>", 1),
+            ),
+            // A colour iTerm2 does not name, and one with no components.
+            (
+                "favourite.itermcolors",
+                "<plist version=\"1.0\"><dict><key>sk-live-1234 Color</key><dict>\
+                 <key>Red Component</key><real>1</real><key>Green Component</key><real>1</real>\
+                 <key>Blue Component</key><real>1</real></dict></dict></plist>"
+                    .to_string(),
+            ),
+            (
+                "spaceonly.itermcolors",
+                "<plist version=\"1.0\"><dict><key>Background Color</key><dict>\
+                 <key>Color Space</key><string>sRGB</string></dict></dict></plist>"
+                    .to_string(),
+            ),
+            // Nesting deeper than a scheme's, refused before it is parsed.
+            (
+                "deep.itermcolors",
+                format!(
+                    "<plist>{}{}</plist>",
+                    "<array>".repeat(10_000),
+                    "</array>".repeat(10_000)
+                ),
+            ),
+            (
+                "deepdict.itermcolors",
+                format!(
+                    "<plist>{}{}</plist>",
+                    "<dict>".repeat(3),
+                    "</dict>".repeat(3)
+                ),
+            ),
+        ];
+        for (name, text) in refused {
+            let path = root.join(name);
+            std::fs::write(&path, text).unwrap();
+            let error = read_theme_file(&path).expect_err(&format!("{name} was returned"));
+            assert_eq!(error.code, "not_a_theme", "{}", error.message);
+            assert!(!error.message.contains("sk-live"), "{}", error.message);
+        }
+    }
+
+    #[test]
     fn a_file_too_large_to_be_a_theme_is_refused_by_its_size() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = scratch(&dir).join("huge.json");
         // Valid JSON of the right shape, and one byte over the cap: the size is what
         // decides, not the contents, so this must fail even though it would parse.
         let padding = "x".repeat(MAX_THEME_FILE as usize);
+
         std::fs::write(
             &path,
             format!(

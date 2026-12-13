@@ -360,6 +360,29 @@ describe("a trigger that asks to start a Thread with the output attached", () =>
     expect(attachments(requests[1]!)[0]!.block_id).toBe("block_cargo_build");
   });
 
+  it("does_not_start_a_second_thread_while_the_first_one_is_launching", async () => {
+    // #535: the cooldown starts as the launch is asked for, and not only once it ends.
+    let launched!: () => void;
+    vi.mocked(api.threadStart).mockImplementationOnce(async (request) => {
+      requests.push(request);
+      await new Promise<void>((resolve) => (launched = resolve));
+      throw new Error("never mind");
+    });
+    const first = startTriggerThreads(fired(), ports());
+    if (first.kind !== "waiting") throw new Error(`expected a wait, got ${first.kind}`);
+    await settle();
+    finishBlock();
+    await settle();
+    expect(requests).toHaveLength(1);
+
+    expect(
+      startTriggerThreads(fired({ paneId: "backend_other", blockId: "block_2" }), ports()),
+    ).toEqual({ kind: "refused", reason: "cooling" });
+    launched();
+    await first.done;
+    expect(requests).toHaveLength(1);
+  });
+
   it("does_not_start_another_thread_within_a_minute_of_the_last_one", async () => {
     // `for i in {1..100}; do make; done` is one line to write and a hundred Blocks. The
     // per-command guard does not see them as related, so without this each one is an

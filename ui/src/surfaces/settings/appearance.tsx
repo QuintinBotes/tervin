@@ -280,10 +280,8 @@ export function AppearanceSection() {
             fontFamily: a.fontFamily,
             fontSize: a.fontSize,
             lineHeight: a.lineHeight,
-            // Pinned off: the grid is drawn cell by cell by xterm, which does no ligature
-            // shaping. A preview showing => as one glyph would promise a terminal that
-            // cannot deliver it.
-            fontVariantLigatures: "none",
+            // The grid's own switch, so the preview shows => as the panes draw it.
+            fontVariantLigatures: a.gridLigatures ? "common-ligatures" : "none",
           }}
         >
           {/* The specimen carried a rocket emoji as well, and it is gone. This is
@@ -493,9 +491,8 @@ export function AppearanceSection() {
 
       <Group
         label={t("settings.label.ligaturesInTheInterface")}
-        // The clause that stays is the one about what this switch cannot reach: xterm
-        // draws the grid a cell at a time and does no ligature shaping, so a row named
-        // "Ligatures" that did not say where it stops would be promising the terminal.
+        // Two switches because they reach different text, and the hint says where the
+        // grid's stops: only the sequences `lib/ligatures` joins.
         hint={t("settings.ligatures.hint")}
       >
         <SwitchRow
@@ -503,6 +500,13 @@ export function AppearanceSection() {
           onChange={(ligatures) => s.setAppearance({ ligatures })}
           label={a.ligatures ? "On for interface text" : "Off"}
           hint={t("settings.ligatures.toggle")}
+        />
+        <SwitchRow
+          on={a.gridLigatures}
+          onChange={(gridLigatures) => s.setAppearance({ gridLigatures })}
+          label={a.gridLigatures ? "On in the terminal grid" : "Off in the terminal grid"}
+          hint="Joins => != and the like in panes, where the font draws them as one glyph."
+          testId="grid-ligatures"
         />
         <div
           // Chrome material, and deliberately not the well's: this previews Tervin's own

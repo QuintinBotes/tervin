@@ -80,6 +80,7 @@ function directory(): api.WorkspaceDirectory {
     consent: { state: "given", at: "2026-11-16T09:00:00Z" },
     digest: "d1",
     consent_key: "workspace_dir.consent:/w",
+    answer_seen: null,
   };
 }
 

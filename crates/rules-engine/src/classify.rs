@@ -7736,7 +7736,24 @@ mod tests {
         // Added by spec 030 after FR-037 was reviewed: neither writes into a pane, and no
         // review has placed either among the reads, so each asks as any verb outside
         // `CTL_READS` does.
-        let asked = ["list-approvals", "answer"];
+        // `request-status` (#555), `capabilities` and `watch` (#560, #559) ask as they do.
+        // The acting verbs (#556 to #558) are rated again by the socket as themselves; typed
+        // as a command they are not reads, so they ask too.
+        let asked = [
+            "list-approvals",
+            "answer",
+            "request-status",
+            "capabilities",
+            "watch",
+            "send-key",
+            "focus-pane",
+            "focus-tab",
+            "close-pane",
+            "close-tab",
+            "rename-pane",
+            "rename-tab",
+            "notify",
+        ];
         let named: HashSet<&str> = crate::git::CTL_READS
             .iter()
             .chain(writes.iter())
