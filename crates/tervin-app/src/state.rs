@@ -2452,8 +2452,8 @@ pub fn read_triggers_at(
             // Says what will happen to the unreadable value, because the next save
             // overwrites it.
             Some(format!(
-                "Your saved triggers could not be read, so none are running: {e}. \
-                 Saving in Settings replaces the stored set, and keeps a copy of it in \
+                "Your saved triggers could not be read: {e}. Any running are the ones \
+                 read before it. Saving in Settings replaces the stored set, and keeps a copy of it in \
                  Tervin's database."
             )),
             revision,

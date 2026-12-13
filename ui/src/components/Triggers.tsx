@@ -58,7 +58,7 @@
  * call it, so a row here and a row there cannot describe one trigger two ways.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -125,6 +125,8 @@ export function Triggers() {
   /** What the last Add or Save did, or refused to do, in the panel's own words. */
   const [status, setStatus] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
+  /** A Save on its way, which a second must not race: both would carry one revision. */
+  const saving = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -206,6 +208,19 @@ export function Triggers() {
   }
 
   async function save() {
+    if (saving.current) {
+      setStatus("The last Save is still being stored. Press Save again once it is.");
+      return;
+    }
+    saving.current = true;
+    try {
+      await saveOnce();
+    } finally {
+      saving.current = false;
+    }
+  }
+
+  async function saveOnce() {
     setStatus(null);
     // The engine's answer for every trigger that is switched on, one round trip each.
     // A switched-off trigger is not compiled by `CompiledTriggers::compile` and is not a
@@ -240,24 +255,26 @@ export function Triggers() {
     }
 
     try {
-      const next = await api.triggersSave(draft, caps.revision);
+      const submitted = draft;
+      const next = await api.triggersSave(submitted, caps.revision);
       setSet(next);
       setStored(next.triggers);
-      setDraft(next.triggers);
+      // Edits made while it was on its way stay, over what was stored.
+      setDraft((current) => layOver(submitted, current, next.triggers));
       setStatus(
         `Saved. ${next.in_force} trigger${next.in_force === 1 ? "" : "s"} matching output now.`,
       );
     } catch (e) {
       if (errorCode(e) === "triggers_changed") {
         // Laid over what the other window stored and left unsaved, so the person sees the
-        // two together before a Save keeps both.
+        // two together before saving.
         try {
           const theirs = await api.triggersList();
           setSet(theirs);
           setStored(theirs.triggers);
-          setDraft(layOver(stored, draft, theirs.triggers));
+          setDraft((current) => layOver(stored, current, theirs.triggers));
           setStatus(
-            `${describeError(e)} Your changes are shown over theirs; Save keeps both.`,
+            `${describeError(e)} The list now shows theirs with your changes over it; check it, then Save.`,
           );
         } catch (reread) {
           setStatus(`${describeError(e)} ${describeError(reread)}`);

@@ -1602,8 +1602,9 @@ export function recordTriggerFire(fired: api.TriggerFired, ports: TriggerFirePor
  * over the list another window stored since (`theirs`) (#494).
  *
  * By id, so a list naming one twice cannot come of it: a trigger removed here goes, one changed
- * here takes this window's version (back in, if the other deleted it), one added here is
- * appended, and every other is theirs, in their order.
+ * here takes the fields changed here over theirs (back in whole, if the other deleted it), one
+ * added here is appended, and every other is theirs, in their order. By field, so renaming a
+ * trigger here does not switch back on one the other window switched off.
  */
 export function layOver(
   before: api.Trigger[],
@@ -1615,9 +1616,17 @@ export function layOver(
   const mine = new Map(
     draft.filter((t) => was.get(t.id) !== JSON.stringify(t)).map((t) => [t.id, t]),
   );
-  const out = theirs
-    .filter((t) => kept.has(t.id) || !was.has(t.id))
-    .map((t) => mine.get(t.id) ?? t);
+  const read = new Map(before.map((t) => [t.id, t]));
+  const changed = (t: api.Trigger): api.Trigger => {
+    const edit = mine.get(t.id);
+    const old = read.get(t.id);
+    if (!edit || !old) return edit ?? t;
+    const fields = (Object.keys(edit) as (keyof api.Trigger)[]).filter(
+      (k) => JSON.stringify(edit[k]) !== JSON.stringify(old[k]),
+    );
+    return { ...t, ...Object.fromEntries(fields.map((k) => [k, edit[k]])) };
+  };
+  const out = theirs.filter((t) => kept.has(t.id) || !was.has(t.id)).map(changed);
   const placed = new Set(out.map((t) => t.id));
   return [...out, ...[...mine.values()].filter((t) => !placed.has(t.id))];
 }

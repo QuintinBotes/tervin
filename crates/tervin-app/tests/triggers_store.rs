@@ -157,7 +157,7 @@ fn a_stored_set_that_cannot_be_read_says_so_rather_than_reading_as_no_triggers()
     assert!(triggers.is_empty(), "{triggers:?}");
     let sentence = unreadable.expect("an unreadable set has a reason");
     assert!(
-        sentence.contains("could not be read") && sentence.contains("none are running"),
+        sentence.contains("could not be read") && sentence.contains("Any running are the ones"),
         "the sentence does not say what is true right now: {sentence}"
     );
     // And it says what the next save will do to the value, because until then the
