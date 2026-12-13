@@ -7396,10 +7396,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   answerWorkspaceDir: async (granted) => {
-    const digest = get().workspaceDir?.digest;
-    if (digest === undefined) return;
+    const listed = get().workspaceDir;
+    if (!listed) return;
     try {
-      await api.workspaceDirConsent(granted, digest);
+      // The project the listing was about, which the host answers for (#492).
+      await api.workspaceDirConsent(granted, listed.digest, listed.consent_key);
     } catch (e) {
       // The host refuses to enable a directory that changed while it was being read.
       // Re-reading is the whole answer: what is on screen becomes what is on disk, and

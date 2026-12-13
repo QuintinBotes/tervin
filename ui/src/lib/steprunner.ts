@@ -98,7 +98,7 @@ import * as api from "./api";
 // *produces* a finished run and that module is what files one, and the arrow only ever
 // points that way.
 import type { StepOrigin } from "./runrecord";
-import { describeError, useWorkspace } from "./store";
+import { describeError, errorCode, useWorkspace } from "./store";
 
 /**
  * How long a step waits for its Block before the run stops claiming to know.
@@ -245,7 +245,8 @@ export type StepRunOutcome =
   /**
    * Tervin could not establish whether the step was allowed.
    *
-   * The gate failed, or an answer came back in a word this build does not know. Either
+   * The gate failed, or an answer came back in a word this build does not know, or the
+   * host would not write a step for a trigger's match that may not run any more. Either
    * way nothing was submitted, which is the only safe reading of "no decision".
    */
   | { kind: "not_decided"; at: number; reason: string };
@@ -289,6 +290,8 @@ export interface StepRunRequest {
    * equality against the callers on disk, so a fifth one lands there first.
    */
   trigger?: string | null;
+  /** The match that asked, from `TriggerFired.match`. Set with {@link trigger}. */
+  triggerMatch?: number | null;
 }
 
 /** A run, as the store holds it and a surface would draw it. */
@@ -332,9 +335,15 @@ export interface StepPorts {
   /**
    * Put text at this pane's prompt. The carriage return is the caller's.
    *
-   * `origin` is the one the gate's answer carried, so the host knows whose write it is.
+   * `origin` is the one the gate's answer carried, so the host knows whose write it is,
+   * and `triggerMatch` is {@link StepRunRequest.triggerMatch}, which the host may refuse.
    */
-  submit(paneId: string, text: string, origin: number | null): void;
+  submit(
+    paneId: string,
+    text: string,
+    origin: number | null,
+    triggerMatch: number | null,
+  ): Promise<void> | undefined;
   /**
    * What Tervin Rules makes of a command that has not run.
    *
@@ -372,8 +381,8 @@ export interface StepPorts {
 export interface PaneAccess {
   /** `paneObservability` from `components/TerminalPane`. */
   observe(paneId: string): PaneReadiness;
-  /** `submitToPane` from `components/TerminalPane`, which keeps the carriage return. */
-  submit(paneId: string, text: string, origin: number | null): void;
+  /** `submitStep` from `components/TerminalPane`, which keeps the carriage return. */
+  submit: StepPorts["submit"];
   /** The id `pty_spawn` gave this pane's session, which is what events name it by. */
   backendId(paneId: string): string | null;
 }
@@ -862,12 +871,37 @@ async function drive(
       if (control.cancelled) return finish({ kind: "cancelled", at });
       // The one carriage return in the product, after exactly the line that was listed.
       wait.submitting();
-      ports.submit(request.paneId, `${gate.command}\r`, gate.origin);
-      const arrived = await wait.done;
+      const written = ports.submit(
+        request.paneId,
+        `${gate.command}\r`,
+        gate.origin,
+        request.triggerMatch ?? null,
+      );
+      // Not awaited: the Block that ends the wait can arrive before the write is answered.
+      const answered = written?.then(
+        () => null,
+        (e: unknown) => {
+          if (errorCode(e) !== "trigger_withheld") {
+            void Promise.reject(e);
+            return null;
+          }
+          const reason = describeError(e);
+          wait.refused(reason);
+          return reason;
+        },
+      );
+      let arrived = await wait.done;
+      // Whatever ended the wait first, a write the host refused is what happened to this
+      // step: a Block, a closed pane or the timeout is not this step's if it never ran.
+      // The answer always comes, and soon: the host's check reads no file.
+      const withheld = await answered;
+      if (withheld) arrived = { kind: "refused", reason: withheld };
 
       switch (arrived.kind) {
         case "cancelled":
           return finish({ kind: "cancelled", at });
+        case "refused":
+          return finish({ kind: "not_decided", at, reason: arrived.reason });
         case "timeout":
           return finish({ kind: "timed_out", at, afterMs: timeoutMs });
         case "pane_lost":
@@ -1129,6 +1163,7 @@ type BlockWait =
   | { kind: "other"; command: string }
   | { kind: "timeout" }
   | { kind: "pane_lost"; reason: string }
+  | { kind: "refused"; reason: string }
   | { kind: "cancelled" };
 
 /**
@@ -1146,7 +1181,11 @@ async function beginBlockWait(
   command: string,
   timeoutMs: number,
   control: RunControl,
-): Promise<{ done: Promise<BlockWait>; submitting(): void }> {
+): Promise<{
+  done: Promise<BlockWait>;
+  submitting(): void;
+  refused(reason: string): void;
+}> {
   let wait!: Wait<BlockWait>;
   // The executor runs before the constructor returns, so `wait` is assigned by the time
   // anything below can reach it. A `{ done }` wrapper rather than the promise itself,
@@ -1161,6 +1200,7 @@ async function beginBlockWait(
     submitting: () => {
       submitted = true;
     },
+    refused: (reason: string) => wait.done({ kind: "refused", reason }),
   };
   if (control.cancelled) {
     wait.done({ kind: "cancelled" });

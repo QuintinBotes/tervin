@@ -1481,8 +1481,8 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
             BlockEvent::TriggerFired {
                 pane_id,
                 block_id,
-                trigger_id,
-                trigger_name,
+                trigger,
+                project,
                 line,
                 text,
             } => {
@@ -1501,21 +1501,34 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     &triggers.compiled,
                     block_id.as_ref(),
                     line,
-                    &trigger_id,
-                    &trigger_name,
+                    &trigger.id,
+                    &trigger.name,
                     &text,
                 );
 
-                // Asked only when the trigger that matched came from the project's
-                // `.tervin/`. The answer is a comparison against a fingerprint of every
-                // file in that directory, and a match from a trigger the user wrote in
-                // Settings has no reason to pay for one — nor to be gated by an answer
-                // about somebody else's repository.
-                let project_consent = match triggers.compiled.trigger_by_id(&trigger_id) {
-                    Some(t) if t.source == block_engine::TriggerSource::Project => {
-                        state.project_consent()
+                // Asked only when the trigger that matched came from a project's
+                // `.tervin/`, and of that project, which need not be the one open by now
+                // (#491). A match from a trigger the user wrote in Settings has no reason
+                // to pay for it, nor to be gated by an answer about somebody else's
+                // repository. The count of answers is read first, so one given after the
+                // read is seen by the write (#470).
+                let (project_consent, answers) = match &project {
+                    Some(read) if trigger.source == block_engine::TriggerSource::Project => {
+                        let answers = state.consent_answers(&read.key);
+                        let consent = match state.match_consent(read) {
+                            // The open project's answer is read against the files on disk
+                            // as well, which is what turns a pulled rewrite off.
+                            crate::state::Consent::Given { .. }
+                                if crate::state::consent_key(&state.project_root())
+                                    == read.key =>
+                            {
+                                state.project_consent()
+                            }
+                            other => other,
+                        };
+                        (consent, answers)
                     }
-                    _ => crate::state::Consent::Unasked,
+                    _ => (crate::state::Consent::Unasked, 0),
                 };
 
                 // Emitted synchronously, unlike the store writes above: a match is a few
@@ -1528,10 +1541,17 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         project_consent,
                         &pane_id,
                         block_id.as_ref(),
-                        &trigger_id,
-                        &trigger_name,
+                        &trigger,
+                        project.as_ref(),
                         line,
                         &text,
+                        || {
+                            state.note_match(crate::state::MatchedTrigger {
+                                trigger: Arc::clone(&trigger),
+                                project: project.clone(),
+                                answers,
+                            })
+                        },
                     ),
                 );
             }
@@ -1641,37 +1661,61 @@ fn trigger_fired_payload(
     project_consent: crate::state::Consent,
     pane_id: &PaneId,
     block_id: Option<&BlockId>,
-    trigger_id: &str,
-    trigger_name: &str,
+    matched: &block_engine::Trigger,
+    project: Option<&block_engine::ProjectRead>,
     line: Option<u32>,
     text: &str,
+    note_match: impl FnOnce() -> usize,
 ) -> serde_json::Value {
-    let trigger = triggers.trigger_by_id(trigger_id);
-    let withheld = trigger
-        .filter(|t| t.source == block_engine::TriggerSource::Project)
-        .and_then(|t| withheld_payload(&project_consent, t));
+    let trigger_id = matched.id.as_str();
+    let trigger_name = matched.name.as_str();
+    // A project's trigger is the one that matched, whatever is at its id now: the set may
+    // be another project's by the time this is read (#471). One from Settings asks for
+    // nothing the set in force no longer asks for under its id.
+    let project_trigger = matched.source == block_engine::TriggerSource::Project;
+    let now = triggers
+        .trigger_by_id(trigger_id)
+        .filter(|t| t.source == block_engine::TriggerSource::Global);
+    let withheld = project_trigger
+        .then(|| withheld_payload(&project_consent, matched))
+        .flatten();
     // The whole of the gate: a withheld match carries no command and no prompt, so
     // there is nothing for the renderer to put to Tervin Rules and nothing for it to
     // attach. Emptying the lists rather than tagging them is deliberate — a flag the
     // renderer had to remember to read would be one it could forget to.
-    let run: Vec<&str> = match withheld {
-        Some(_) => Vec::new(),
-        None => trigger.map(|t| t.run_commands()).unwrap_or_default(),
+    let run: Vec<&str> = match (withheld.is_some(), project_trigger) {
+        (true, _) => Vec::new(),
+        (false, true) => matched.run_commands(),
+        (false, false) => now
+            .filter(|now| now.run_commands() == matched.run_commands())
+            .map(|_| matched.run_commands())
+            .unwrap_or_default(),
     };
-    let start_thread: Vec<serde_json::Value> = match withheld {
-        Some(_) => Vec::new(),
-        None => trigger
-            .map(|t| t.thread_starts())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|start| {
-                serde_json::json!({
-                    "prompt": start.prompt,
-                    "attachOutput": start.attach_output,
-                })
+    let threads = match (withheld.is_some(), project_trigger) {
+        (true, _) => Vec::new(),
+        (false, true) => matched.thread_starts(),
+        (false, false) => now
+            .filter(|now| now.thread_starts() == matched.thread_starts())
+            .map(|_| matched.thread_starts())
+            .unwrap_or_default(),
+    };
+    let notify = if project_trigger {
+        matched.notifies()
+    } else {
+        now.is_some_and(|t| t.notifies())
+    };
+    let start_thread: Vec<serde_json::Value> = threads
+        .into_iter()
+        .map(|start| {
+            serde_json::json!({
+                "prompt": start.prompt,
+                "attachOutput": start.attach_output,
             })
-            .collect(),
-    };
+        })
+        .collect();
+    // What the write or the launch carrying this out hands back, so the host can ask
+    // again whether it may: see `AppState::match_refusal`.
+    let matched_number = (!run.is_empty() || !start_thread.is_empty()).then(note_match);
 
     serde_json::json!({
         "paneId": pane_id.as_str(),
@@ -1680,16 +1724,20 @@ fn trigger_fired_payload(
         "triggerName": trigger_name,
         "line": line,
         "text": text,
-        // Read from the set in force for `run`'s reason, and *not* gated by
-        // `withheld`: saying so runs nothing and sends nothing, so a committed trigger
-        // that asked to say so says so under every answer about its directory. A
-        // trigger the user deleted mid-match asks for nothing, including this.
-        "notify": trigger.map(|t| t.notifies()).unwrap_or(false),
+        // Read for `run`'s reason, and *not* gated by `withheld`: saying so runs nothing
+        // and sends nothing, so a committed trigger that asked to say so says so under
+        // every answer about its directory. A trigger the user deleted mid-match asks
+        // for nothing, including this.
+        "notify": notify,
         "run": run,
         "startThread": start_thread,
         // Present and null for the ordinary match, so the renderer branches on a value
         // rather than on a key that may or may not be there.
         "withheld": withheld,
+        "match": matched_number,
+        // Beside the id, because a project trigger's id is its place in a file and every
+        // project's first trigger has the same one (#491).
+        "project": project.filter(|_| project_trigger).map(|read| read.key.as_str()),
     })
 }
 
@@ -1766,6 +1814,22 @@ fn integration_payload_with(
     })
 }
 
+/// The code of a refusal from [`AppState::match_refusal`], which `lib/steprunner.ts` and
+/// `lib/triggers.ts` know.
+const TRIGGER_WITHHELD: &str = "trigger_withheld";
+
+/// Refuse what a trigger's match asked for where it may not be done any more.
+fn match_may(
+    state: &AppState,
+    trigger_match: Option<usize>,
+    act: crate::state::MatchAct,
+) -> Result<()> {
+    match trigger_match.and_then(|number| state.match_refusal(number, act)) {
+        Some(reason) => Err(CommandError::new(TRIGGER_WITHHELD, reason)),
+        None => Ok(()),
+    }
+}
+
 /// Send user input to a pane.
 ///
 /// Deliberately synchronous: this is on the keystroke path. Routed through
@@ -1781,15 +1845,18 @@ fn integration_payload_with(
 /// it would be waiting to name whatever the user ran next.
 ///
 /// `origin` is the dispatch these bytes are, as the gate's answer named it. Absent, as it is
-/// for a keystroke, the write is nobody's but the person's.
+/// for a keystroke, the write is nobody's but the person's. `trigger_match` is the match
+/// that asked for them, as `trigger://fired` numbered it, which may not ask any more.
 #[tauri::command]
 pub fn pty_write(
     state: State<'_, Arc<AppState>>,
     pane_id: String,
     data: Vec<u8>,
     origin: Option<u64>,
+    trigger_match: Option<usize>,
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
+    match_may(&state, trigger_match, crate::state::MatchAct::Run)?;
     state
         .pane_write(&pane, &data)
         .map_err(|e| CommandError::new("pty_write", e))?;
@@ -5576,6 +5643,9 @@ pub struct ThreadStartRequest {
     /// costs the guarantee, so it is asked for rather than inherited.
     #[serde(default)]
     pub share_worktree: bool,
+    /// The trigger match that asked for this Thread, as `trigger://fired` numbered it.
+    #[serde(default)]
+    pub trigger_match: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -5746,6 +5816,7 @@ pub async fn start_thread_agent(
     request: &mut ThreadStartRequest,
     prompt: Option<String>,
 ) -> Result<StartedThread> {
+    match_may(state, request.trigger_match, crate::state::MatchAct::StartThread)?;
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
@@ -5787,10 +5858,16 @@ pub async fn start_thread_agent(
         prompt,
         attachments,
     );
-    let launched = match match &request.resume_id {
-        Some(id) => runtime.resume(id, config).await,
-        None => runtime.launch(config).await,
-    } {
+    // Asked again, because cutting a worktree takes a while.
+    let launched = match match_may(state, request.trigger_match, crate::state::MatchAct::StartThread) {
+        Err(refused) => Err(refused),
+        Ok(()) => match &request.resume_id {
+            Some(id) => runtime.resume(id, config).await,
+            None => runtime.launch(config).await,
+        }
+        .map_err(|e| CommandError::new("launch", e)),
+    };
+    let launched = match launched {
         Ok(launched) => launched,
         Err(e) => {
             // A worktree for a Thread that never started is an empty checkout nobody
@@ -5801,7 +5878,7 @@ pub async fn start_thread_agent(
                 let worktree = worktree.clone();
                 let _ = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
             }
-            return Err(CommandError::new("launch", e));
+            return Err(e);
         }
     };
     Ok(StartedThread {
@@ -6489,6 +6566,7 @@ where
                     task_title: None,
                     resume_id: None,
                     share_worktree,
+                    trigger_match: None,
                 }),
             )
         }
@@ -10197,6 +10275,9 @@ pub struct WorkspaceDirectory {
     /// answer cannot land on bytes that arrived after it was read. See
     /// [`workspace_dir_consent`].
     pub digest: String,
+    /// Where the answer about this project is stored, handed back with an answer so it
+    /// is about this project and not the one open by the time it is pressed (#492).
+    pub consent_key: String,
 }
 
 /// Read `.tervin/` and pair it with the answer that stands for this project.
@@ -10220,6 +10301,7 @@ fn workspace_view(
     };
 
     WorkspaceDirectory {
+        consent_key: crate::state::consent_key(root),
         project_root: tervin_core::paths::abbreviate(root),
         present: found.present,
         command_count: found.command_count(),
@@ -10357,44 +10439,74 @@ pub async fn workspace_dir_consent(
     state: State<'_, Arc<AppState>>,
     granted: bool,
     digest: String,
+    project: String,
+) -> Result<WorkspaceDirectory> {
+    let state = Arc::clone(&state);
+    blocking(move || answer_workspace_dir(&state, granted, &digest, &project)).await
+}
+
+/// What [`workspace_dir_consent`] does, without a window.
+///
+/// `project` is [`WorkspaceDirectory::consent_key`] of the listing the answer was given
+/// under. A withdrawal goes to that project whichever is open, because taking an answer
+/// back is safe anywhere. A grant is refused unless that project is the open one, so it is
+/// never given to a project nobody listed (#492).
+pub fn answer_workspace_dir(
+    state: &AppState,
+    granted: bool,
+    digest: &str,
+    project: &str,
 ) -> Result<WorkspaceDirectory> {
     let root = state.project_root();
-    let store = state.store.clone();
-    let answered = Arc::clone(&state);
-    blocking(move || {
-        let mut overtaken = false;
-        if granted {
-            // Read before the files are, so a withdrawal made since is seen.
-            let earlier = crate::state::recorded_consent(&store, &root);
-            let found = block_engine::workspace_dir::discover(&root);
-            if found.digest != digest {
-                return Err(CommandError::new(
-                    "workspace_changed",
-                    ".tervin/ changed while you were reading it. Nothing was enabled; \
-                     the listing has been re-read so you can look at what is there now.",
-                ));
-            }
-            overtaken =
-                crate::state::renew_consent(&store, &root, &found.digest, earlier.as_deref())?
-                    .is_none();
-        } else {
-            crate::state::forget_consent(&store, &root)?;
-        }
-        // Whatever the answer was, the directory has just been read by somebody who was
-        // looking at it, so the triggers in force become the ones in the file they read.
-        // Withdrawing reloads for the same reason granting does: a listing is what the
-        // panel then shows, and it has to describe the set that is actually matching.
-        let active = answered.reload_project_triggers();
-        if overtaken {
+    let store = &state.store;
+    let mut overtaken = false;
+    if granted {
+        if crate::state::consent_key(&root) != project {
             return Err(CommandError::new(
-                "consent_withdrawn",
-                "The answer for .tervin/ was withdrawn in another window while you were \
-                 enabling it here. Nothing was enabled.",
+                "project_changed",
+                "Another project was opened after .tervin/ was listed. Nothing was enabled; \
+                 the listing has been re-read so you can look at what is open now.",
             ));
         }
-        Ok(workspace_view(&store, &root, &active))
-    })
-    .await
+        // Read before the files are, so a withdrawal made since is seen.
+        let earlier = crate::state::recorded_consent(store, &root);
+        let found = block_engine::workspace_dir::discover(&root);
+        if found.digest != digest {
+            return Err(CommandError::new(
+                "workspace_changed",
+                ".tervin/ changed while you were reading it. Nothing was enabled; \
+                 the listing has been re-read so you can look at what is there now.",
+            ));
+        }
+        overtaken = crate::state::renew_consent(store, &root, &found.digest, earlier.as_deref())?
+            .is_none();
+    } else {
+        // Only ever a key an answer is stored under: this is a delete, and the window
+        // names it.
+        if !crate::state::is_consent_key(project) {
+            return Err(CommandError::new(
+                "not_a_project",
+                "That is not where an answer about a .tervin/ is kept. Nothing was changed.",
+            ));
+        }
+        store.kv_delete(project)?;
+    }
+    // After the write: a match that read the answer before it is stopped by this. A grant
+    // got here only where `project` is the open one's.
+    state.answered_about(project);
+    // Whatever the answer was, the directory has just been read by somebody who was
+    // looking at it, so the triggers in force become the ones in the file they read.
+    // Withdrawing reloads for the same reason granting does: a listing is what the
+    // panel then shows, and it has to describe the set that is actually matching.
+    let active = state.reload_project_triggers();
+    if overtaken {
+        return Err(CommandError::new(
+            "consent_withdrawn",
+            "The answer for .tervin/ was withdrawn in another window while you were \
+             enabling it here. Nothing was enabled.",
+        ));
+    }
+    Ok(workspace_view(store, &root, &active))
 }
 
 // ============================================================ workflows
@@ -14129,10 +14241,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 Some(&block),
-                &trigger.id,
-                &trigger.name,
+                &trigger,
+                None,
                 Some(12),
                 "error[E0308]: mismatched types",
+                || 7,
             );
 
             // Every key `api.TriggerFired` declares. A rename on this side compiles and
@@ -14162,10 +14275,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 None,
-                &trigger.id,
-                &trigger.name,
+                &trigger,
+                None,
                 None,
                 "error: quietly",
+                || 7,
             );
 
             assert_eq!(payload["notify"], false);
@@ -14198,10 +14312,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 Some(&block),
-                &trigger.id,
-                &trigger.name,
+                &trigger,
+                None,
                 Some(12),
                 "error[E0308]: mismatched types",
+                || 7,
             );
 
             // Both of them, in the order they were written: the one that did not ask is
@@ -14238,10 +14353,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 None,
-                &deleted.id,
-                &deleted.name,
+                &deleted,
+                None,
                 None,
                 "error: gone",
+                || 7,
             );
 
             assert_eq!(payload["run"], serde_json::json!([]));
@@ -14265,10 +14381,11 @@ mod tests {
                 Consent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 None,
-                &trigger.id,
-                &trigger.name,
+                &trigger,
+                None,
                 None,
                 "warning: unused",
+                || 7,
             );
             assert_eq!(payload["run"], serde_json::json!([]));
             // Null rather than absent, and null because nothing was held back: the
@@ -14291,10 +14408,11 @@ mod tests {
                     consent,
                     &PaneId::from_external("pane-1".to_string()),
                     Some(&BlockId::new()),
-                    &trigger.id,
-                    &trigger.name,
+                    &trigger,
+                    None,
                     Some(3),
                     "error[E0308]: mismatched types",
+                    || 7,
                 )
             }
 
@@ -14404,6 +14522,57 @@ mod tests {
             }
 
             #[test]
+            fn a_match_runs_its_own_triggers_command_and_not_the_one_now_at_its_id() {
+                // #471: the set was reloaded for another project between the match and
+                // this, and that project's first trigger has the same id.
+                let matched =
+                    from_the_project("Build", "error", "run = \"cargo check\"\n");
+                let now = from_the_project("Build", "error", "run = \"rm -rf build\"\n");
+                assert_eq!(matched.id, now.id);
+                let payload = trigger_fired_payload(
+                    &compile(std::slice::from_ref(&now)),
+                    given(),
+                    &PaneId::from_external("pane-1".to_string()),
+                    None,
+                    &matched,
+                    None,
+                    None,
+                    "error: no",
+                    || 7,
+                );
+                assert_eq!(payload["run"], serde_json::json!(["cargo check"]));
+                assert_eq!(payload["match"], 7);
+            }
+
+            #[test]
+            fn a_trigger_from_settings_changed_since_the_match_asks_for_nothing() {
+                // #471, for the user's own: an edit between the match and this.
+                let matched =
+                    Trigger::new("Build", "^error").with_actions(vec![TriggerAction::Run {
+                        command: "cargo check".to_string(),
+                    }]);
+                let now = Trigger {
+                    actions: vec![TriggerAction::Run {
+                        command: "rm -rf build".to_string(),
+                    }],
+                    ..matched.clone()
+                };
+                let payload = trigger_fired_payload(
+                    &compile(std::slice::from_ref(&now)),
+                    Consent::Unasked,
+                    &PaneId::from_external("pane-1".to_string()),
+                    None,
+                    &matched,
+                    None,
+                    None,
+                    "error: no",
+                    || 7,
+                );
+                assert_eq!(payload["run"], serde_json::json!([]));
+                assert!(payload["match"].is_null());
+            }
+
+            #[test]
             fn the_users_own_trigger_is_not_gated_on_any_projects_directory() {
                 // The answer is about a repository, and a trigger typed into Settings is
                 // not from one. Gating it would make opening an unanswered project turn
@@ -14417,10 +14586,11 @@ mod tests {
                     Consent::Unasked,
                     &PaneId::from_external("pane-1".to_string()),
                     None,
-                    &mine.id,
-                    &mine.name,
+                    &mine,
+                    None,
                     None,
                     "error: no",
+                    || 7,
                 );
                 assert_eq!(payload["run"], serde_json::json!(["cargo check"]));
                 assert!(payload["withheld"].is_null());

@@ -714,6 +714,8 @@ optimisation.** A match arrives *during* a command by construction, so the pane'
 at that moment is the command that matched and not the shell, and nothing in Tervin knows what a
 pane's foreground process is. `block://finished` is the shell's own hook saying it is back at a
 prompt, and that is the whole of the evidence there is. A match with no Block is refused by name.
+What was true as it matched may not be by then, so `AppState::match_refusal` asks again at the two
+doors it leaves by, `pty_write` and `start_thread_agent`, and is the one place that does.
 
 ### A capture waits for the Block it will be written on
 
@@ -1680,7 +1682,9 @@ are `unasked`, `given` and `stale`, with deliberately no `declined`: withdrawal 
 because "never asked" and "taken back" have to lead to the same place. An unreadable record reads as
 `unasked`, which errs toward asking twice, and a `git pull` that rewrites a workflow reads as
 `stale`. A grant given in place of an earlier answer is written only over a row still there: if
-another Tervin withdrew that answer meanwhile, the grant is refused.
+another Tervin withdrew that answer meanwhile, the grant is refused. An answer names the project it
+was listed for: a withdrawal goes there whichever is open, and a grant is refused once another
+project is open.
 
 **The gate is on submission, not on reading.** `workflow_plan` and `notebook_plan`, the routes that turn
 a committed file into the exact lines a run would submit, and `workspace_layout_read`, the route that

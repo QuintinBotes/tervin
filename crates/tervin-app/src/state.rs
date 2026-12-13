@@ -10,7 +10,8 @@ use agent_runtime::runtime::{AgentSession, ArbiterDecision, ArbiterRequest, Perm
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
 use block_engine::run::Gate;
 use block_engine::{
-    AuditRecord, BlockBuilder, CompiledTriggers, Store, StoreError, Trigger, TriggerProblem,
+    AuditRecord, BlockBuilder, CompiledTriggers, ProjectRead, Store, StoreError, Trigger,
+    TriggerProblem, TriggerSource,
 };
 use file_index::FileIndex;
 use git_service::GitService;
@@ -1125,6 +1126,15 @@ pub struct AppState {
     ///
     /// See that method for why an answer that costs a directory walk is reused at all.
     project_consent: Mutex<Option<(Instant, Consent)>>,
+    /// Every trigger match that asked to run a command or start a Thread, by the number
+    /// `trigger://fired` carried, so the write or the launch can ask whether it still may
+    /// (#470, #471, #491). Equal ones are kept once, so this grows with the definitions
+    /// and answers seen, not with the matches.
+    matches: Mutex<Vec<MatchedTrigger>>,
+    /// How many answers this process has given about each project's `.tervin/`, by
+    /// [`consent_key`]. A match notes the count before it reads the answer, and a write
+    /// for it is refused once the count has moved: a withdrawal then stops what waits.
+    consent_answers: Mutex<HashMap<String, u64>>,
     /// Trigger matches waiting for the Block they happened in to be written.
     ///
     /// Here rather than beside the builder that produced them, because the two ends of
@@ -1295,8 +1305,13 @@ impl AppState {
         // reading the rail has just cloned their repository — the argument
         // `WorkspaceDirectory.tsx` makes for being a panel rather than a dialog. Those
         // are reported there, by `workspace_dir`.
-        let project_triggers = block_engine::workspace_dir::discover(&project_root).triggers();
-        let (compiled, problems) = compile_composed(&stored_triggers, &project_triggers);
+        let found = block_engine::workspace_dir::discover(&project_root);
+        let project_triggers = found.triggers();
+        let (compiled, problems) = compile_composed(
+            &stored_triggers,
+            &project_triggers,
+            Some(project_read(&project_root, found.digest)),
+        );
         for problem in problems
             .iter()
             .filter(|p| p.source == block_engine::TriggerSource::Global)
@@ -1361,6 +1376,8 @@ impl AppState {
             project_triggers: RwLock::new(Arc::new(project_triggers)),
             trigger_change: Mutex::new(()),
             project_consent: Mutex::new(None),
+            matches: Mutex::new(Vec::new()),
+            consent_answers: Mutex::new(HashMap::new()),
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
@@ -1836,7 +1853,8 @@ impl AppState {
         // the user editing their own triggers is not an answer about the directory, and
         // a save that quietly took the project's set out of force would be one.
         let project = self.project_triggers();
-        Ok(self.put_in_force(triggers, &project))
+        let read = self.triggers().compiled.project.clone();
+        Ok(self.put_in_force(triggers, &project, read))
     }
 
     /// Record on every pane a lost connection was carrying that this window has lost it.
@@ -1880,20 +1898,28 @@ impl AppState {
     /// see [`AppState::project_consent`].
     pub fn reload_project_triggers(&self) -> Arc<ActiveTriggers> {
         let _turn = self.trigger_change.lock();
-        let project = block_engine::workspace_dir::discover(&self.project_root()).triggers();
+        let root = self.project_root();
+        let found = block_engine::workspace_dir::discover(&root);
+        let project = found.triggers();
+        let read = Some(project_read(&root, found.digest));
         // The answer belongs to the directory, and the directory has just been read
         // again; keeping the previous one would answer for bytes nobody looked at.
         *self.project_consent.lock() = None;
         let (stored, _) = read_triggers(&self.store).unwrap_or_default();
         *self.project_triggers.write() = Arc::new(project.clone());
-        self.put_in_force(&stored, &project)
+        self.put_in_force(&stored, &project, read)
     }
 
     /// Compile both sets together, swap them in, and hand them to every open pane.
     ///
     /// Called with [`trigger_change`](Self::trigger_change) held.
-    fn put_in_force(&self, global: &[Trigger], project: &[Trigger]) -> Arc<ActiveTriggers> {
-        let (compiled, problems) = compile_composed(global, project);
+    fn put_in_force(
+        &self,
+        global: &[Trigger],
+        project: &[Trigger],
+        read: Option<ProjectRead>,
+    ) -> Arc<ActiveTriggers> {
+        let (compiled, problems) = compile_composed(global, project, read);
         let active = Arc::new(ActiveTriggers {
             compiled: Arc::new(compiled),
             problems,
@@ -1937,6 +1963,66 @@ impl AppState {
         let answer = project_consent(&self.store, &self.project_root());
         *cached = Some((Instant::now(), answer.clone()));
         answer
+    }
+
+    /// How many answers this process has given about the project stored under `key`.
+    pub fn consent_answers(&self, key: &str) -> u64 {
+        self.consent_answers.lock().get(key).copied().unwrap_or(0)
+    }
+
+    /// Count an answer about the project stored under `key`, once it is written.
+    pub fn answered_about(&self, key: &str) {
+        *self.consent_answers.lock().entry(key.to_string()).or_insert(0) += 1;
+    }
+
+    /// What stands for the project a match's trigger was read from, for the bytes that
+    /// were read: not the project open now, which can be another (#491).
+    pub fn match_consent(&self, read: &ProjectRead) -> Consent {
+        consent_at(&self.store, &read.key, &read.digest)
+    }
+
+    /// Keep a match that asked to run something, and answer the number it is kept under.
+    pub fn note_match(&self, matched: MatchedTrigger) -> usize {
+        let mut matches = self.matches.lock();
+        if let Some(at) = matches.iter().position(|m| *m == matched) {
+            return at;
+        }
+        matches.push(matched);
+        matches.len() - 1
+    }
+
+    /// Why the match kept under `number` may not do `act` any more, or `None` if it may.
+    ///
+    /// In memory, because a write asks it on the window's thread: a project's trigger
+    /// stops once this process has answered about that project again since the match, and
+    /// a trigger from Settings stops once the set in force no longer asks for this under its
+    /// id. An answer given by another process is not seen here (#470, #471, #491).
+    pub fn match_refusal(&self, number: usize, act: MatchAct) -> Option<String> {
+        let Some(matched) = self.matches.lock().get(number).cloned() else {
+            return Some("Tervin has no record of the trigger match that asked for this.".into());
+        };
+        let name = &matched.trigger.name;
+        if let Some(read) = &matched.project {
+            if self.consent_answers(&read.key) != matched.answers {
+                return Some(format!(
+                    "Trigger “{name}” comes from a project's .tervin/, and the answer about \
+                     that directory changed after it matched."
+                ));
+            }
+            return None;
+        }
+        let triggers = self.triggers();
+        let now = triggers
+            .compiled
+            .trigger_by_id(&matched.trigger.id)
+            .filter(|t| t.source == TriggerSource::Global);
+        let same = now.is_some_and(|now| match act {
+            MatchAct::Run => now.run_commands() == matched.trigger.run_commands(),
+            MatchAct::StartThread => now.thread_starts() == matched.trigger.thread_starts(),
+        });
+        (!same).then(|| {
+            format!("Trigger “{name}” was changed, switched off or deleted after it matched.")
+        })
     }
 
     /// Record something the user should be told, once.
@@ -2030,6 +2116,24 @@ pub const TRIGGERS_KEY: &str = "triggers.global";
 /// state is the one that must never be reached by accident.
 pub const CTL_KEY: &str = "ctl.enabled";
 
+/// One trigger match that asked to run something, as [`AppState::match_refusal`] checks it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MatchedTrigger {
+    /// The trigger that matched, as it was in the set that matched.
+    pub trigger: Arc<Trigger>,
+    /// The project it was read from, for a project's own trigger.
+    pub project: Option<ProjectRead>,
+    /// [`AppState::consent_answers`] for that project, read before its answer was.
+    pub answers: u64,
+}
+
+/// What a match is asking to do, for [`AppState::match_refusal`].
+#[derive(Debug, Clone, Copy)]
+pub enum MatchAct {
+    Run,
+    StartThread,
+}
+
 /// The trigger set in force: what compiled, and what did not.
 ///
 /// Both halves behind one lock and swapped together, because they are one answer. A
@@ -2108,9 +2212,20 @@ pub fn write_triggers(store: &Store, triggers: &[Trigger]) -> Result<(), StoreEr
 fn compile_composed(
     global: &[Trigger],
     project: &[Trigger],
+    read: Option<ProjectRead>,
 ) -> (CompiledTriggers, Vec<TriggerProblem>) {
     let both: Vec<Trigger> = global.iter().chain(project).cloned().collect();
-    CompiledTriggers::compile(&both)
+    let (mut compiled, problems) = CompiledTriggers::compile(&both);
+    compiled.project = read;
+    (compiled, problems)
+}
+
+/// The project a set of its triggers was read from, as the answer about it is stored.
+fn project_read(root: &Path, digest: String) -> ProjectRead {
+    ProjectRead {
+        key: consent_key(root),
+        digest,
+    }
 }
 
 // ------------------------------------------------- consent to a `.tervin/`
@@ -2248,6 +2363,11 @@ pub fn consent_key(project_root: &Path) -> String {
     }
 }
 
+/// Whether `key` is one [`consent_key`] makes.
+pub fn is_consent_key(key: &str) -> bool {
+    key.starts_with(WORKSPACE_CONSENT_PREFIX) || key.starts_with(WORKSPACE_CONSENT_BYTES_PREFIX)
+}
+
 /// [`WORKSPACE_CONSENT_PREFIX`] for a root that is not UTF-8, followed by its bytes in hex.
 /// A prefix of its own, so no UTF-8 root's key can be spelled the same.
 pub(crate) const WORKSPACE_CONSENT_BYTES_PREFIX: &str = "workspace_dir.consent_bytes:";
@@ -2259,7 +2379,12 @@ pub(crate) const WORKSPACE_CONSENT_BYTES_PREFIX: &str = "workspace_dir.consent_b
 /// case is asking a question that has already been answered, and the alternative is
 /// treating bytes nobody vouched for as approved.
 pub fn read_consent(store: &Store, project_root: &Path, digest: &str) -> Consent {
-    let Some(raw) = store.kv_get(&consent_key(project_root)).ok().flatten() else {
+    consent_at(store, &consent_key(project_root), digest)
+}
+
+/// [`read_consent`], for the answer stored under `key`.
+fn consent_at(store: &Store, key: &str, digest: &str) -> Consent {
+    let Some(raw) = store.kv_get(key).ok().flatten() else {
         return Consent::Unasked;
     };
     let Ok(record) = serde_json::from_str::<ConsentRecord>(&raw) else {
@@ -3273,7 +3398,7 @@ mod tests {
             let (_dir, root, _store) = project_with_triggers(TRIGGERS);
             let theirs = block_engine::workspace_dir::discover(&root).triggers();
 
-            let (compiled, problems) = compile_composed(&mine, &theirs);
+            let (compiled, problems) = compile_composed(&mine, &theirs, None);
             assert_eq!(compiled.len(), block_engine::trigger::MAX_TRIGGERS);
             assert!(
                 compiled.trigger_by_id(&theirs[0].id).is_none(),

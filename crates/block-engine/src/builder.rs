@@ -14,7 +14,9 @@ use crate::model::{
 };
 use crate::nested::{self, NestedEnvironment};
 use crate::parse;
-use crate::trigger::{CompiledTriggers, Fired, TriggerScanner};
+use crate::trigger::{
+    CompiledTriggers, Fired, ProjectRead, Trigger, TriggerScanner, TriggerSource,
+};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;
@@ -126,8 +128,11 @@ pub enum BlockEvent {
     TriggerFired {
         pane_id: PaneId,
         block_id: Option<BlockId>,
-        trigger_id: String,
-        trigger_name: String,
+        /// The trigger that matched, whole: the set it came from may be replaced before
+        /// this is read, and its id can be another trigger's in the next one.
+        trigger: Arc<Trigger>,
+        /// For a project's own trigger, the read of the project it came from.
+        project: Option<ProjectRead>,
         line: Option<u32>,
         /// The matched line, escape sequences already off — the text a reader saw.
         text: String,
@@ -1020,11 +1025,17 @@ impl BlockBuilder {
         }
         let block_id = self.current.as_ref().map(|f| f.block.id.clone());
         for hit in fired.hits {
+            let Some(trigger) = self.triggers.trigger(hit.trigger_index) else {
+                continue;
+            };
             events.push(BlockEvent::TriggerFired {
                 pane_id: self.pane_id.clone(),
                 block_id: block_id.clone(),
-                trigger_id: hit.trigger_id,
-                trigger_name: hit.trigger_name,
+                trigger: Arc::clone(trigger),
+                project: match trigger.source {
+                    TriggerSource::Project => self.triggers.project.clone(),
+                    TriggerSource::Global => None,
+                },
                 // Reported only where a reader could find the row it names — see
                 // [`BlockEvent::TriggerFired`].
                 line: block_id.is_some().then_some(hit.line),
@@ -2382,11 +2393,11 @@ mod tests {
             .iter()
             .filter_map(|e| match e {
                 BlockEvent::TriggerFired {
-                    trigger_name,
+                    trigger,
                     line,
                     text,
                     ..
-                } => Some((trigger_name.clone(), *line, text.clone())),
+                } => Some((trigger.name.clone(), *line, text.clone())),
                 _ => None,
             })
             .collect()
@@ -2401,6 +2412,36 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_match_carries_the_trigger_and_the_read_of_the_project_it_came_from() {
+        // #470, #471: by the time it is handled both may be another project's.
+        let mine = crate::Trigger::new("Mine", "error");
+        let theirs = crate::Trigger {
+            source: TriggerSource::Project,
+            ..crate::Trigger::new("Theirs", "error")
+        };
+        let read = ProjectRead {
+            key: "/work/a".to_string(),
+            digest: "d1".to_string(),
+        };
+        let (mut compiled, _) = CompiledTriggers::compile(&[mine.clone(), theirs.clone()]);
+        compiled.project = Some(read.clone());
+        let (mut b, pane) = builder();
+        b.set_triggers(Arc::new(compiled));
+
+        let events = b.consume(&chunk(&pane, b"error: no\r\n"));
+        let carried: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::TriggerFired {
+                    trigger, project, ..
+                } => Some((trigger.as_ref().clone(), project.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(carried, [(mine, None), (theirs, Some(read))]);
     }
 
     #[test]

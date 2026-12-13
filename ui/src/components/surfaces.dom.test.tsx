@@ -2397,6 +2397,7 @@ describe("the project's committed .tervin/ directory", () => {
       command_count: 3,
       consent: { state: "unasked" },
       digest: "d1d1d1",
+      consent_key: "workspace_dir.consent:/p/thing",
       ...over,
     };
   }
@@ -2660,7 +2661,7 @@ describe("the project's committed .tervin/ directory", () => {
 
     const { findByTestId } = render(<WorkspaceDirectory />);
     fireEvent.click(await findByTestId("workspace-dir-enable"));
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(true, "abc123"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(true, "abc123", "workspace_dir.consent:/p/thing"));
   });
 
   it("says an answer is no longer in force once the files have changed", async () => {
@@ -2677,7 +2678,7 @@ describe("the project's committed .tervin/ directory", () => {
     // The answer is still there, and can still be taken back (#492).
     expect(getByTestId("workspace-dir-enable")).toBeTruthy();
     fireEvent.click(getByTestId("workspace-dir-withdraw"));
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing"));
   });
 
   it("offers to take an answer back once it has been given", async () => {
@@ -2690,7 +2691,7 @@ describe("the project's committed .tervin/ directory", () => {
     // Enabled, so the rows say so and the control is the way back out.
     expect(getAllByText("enabled", { exact: true }).length).toBe(3);
     fireEvent.click(withdraw);
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing"));
   });
 
   it("says on the notice rail that a project has one, and that nothing in it is enabled", async () => {

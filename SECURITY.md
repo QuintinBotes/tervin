@@ -710,6 +710,13 @@ file was loaded, which is what makes a `git pull` rewriting `triggers.toml` turn
 without a restart. A withheld match is emptied rather than flagged: it reaches the interface with
 no command line and no prompt, only a count of what was held back and the reason.
 
+**A match waits, so whether it may run is asked once more as it does.** The host numbers what
+matched, and the write or the launch that carries it out hands the number back. It is refused, and
+the refusal said, where a trigger from Settings no longer asks for that under its id, or where this
+Tervin has answered about the `.tervin/` a project trigger came from since it matched. A match is
+judged by its own project's answer, stored where it was when the set was read, whichever project is
+open by then. An answer given in another Tervin process is not seen at that point.
+
 **A pattern written to hang a matcher does not hang this one.** The patterns are compiled by
 Rust's `regex` crate, which has no backtracking and therefore no catastrophic case, under an
 explicit program-size and DFA cap rather than the crate's defaults, and a line is cut at 8 KiB

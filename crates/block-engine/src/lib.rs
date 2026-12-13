@@ -65,8 +65,8 @@ pub use store::{
     UnclassifiedRuntime,
 };
 pub use trigger::{
-    CompiledTriggers, Fired, Trigger, TriggerAction, TriggerHit, TriggerProblem, TriggerScanner,
-    TriggerSource, TriggerTrouble,
+    CompiledTriggers, Fired, ProjectRead, Trigger, TriggerAction, TriggerHit, TriggerProblem,
+    TriggerScanner, TriggerSource, TriggerTrouble,
 };
 pub use workflow::{Step, Workflow, WorkflowError, WorkflowParameter};
 pub use workspace_dir::{

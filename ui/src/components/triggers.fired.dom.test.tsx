@@ -103,6 +103,8 @@ function fired(over: Partial<api.TriggerFired> = {}): api.TriggerFired {
     run: [],
     startThread: [],
     withheld: null,
+    match: null,
+    project: null,
     ...over,
   };
 }
