@@ -2972,6 +2972,19 @@ A Block reaches the database only when it ends, so `tervin-app/src/block_watch.r
 seen starting and ending, with their output cleared, for `read-block`, `wait-block`, `list-blocks`
 and for the Block id an allowed `send-text --submit` answers with (#552 to #554).
 
+Three files under `tervin-app/src/ctl/` are how an agent finds and follows the surface (#559 to
+#561). `discovery.rs` names the `tervin` binary and the socket in every pane's environment
+(`TERVIN_BIN`, `TERVIN_CTL_SOCKET`, beside `TERVIN_PANE`) and answers `capabilities`, which is built
+from `cli::CTL` so a new verb is listed without an edit there, and which the client prints with every
+verb off when nothing is serving, because that is when an agent most needs to know what it would
+have. `watch.rs` is `watch`, one JSON line per approval answered, Block finished and pane exited:
+`block_watch` owns its event hub, because every producer of a Block's end already tells that record;
+the connection ends with the server, so switching external control off ends every watch. `parity.rs`
+is the table of what a person does in a pane against the agent's verb, the issue building one or the
+recorded refusal; its tests read `ui/src/lib/keymap.ts` and `docs/AGENT-GUIDE.md`, the page written
+for an agent, so a pane action with no row, a row naming no real verb, and a guide that drifted all
+fail.
+
 `answer` (spec 030) is the one verb that decides a permission, and it can only refuse one: `deny` is
 the only outcome it takes, and anything else is refused before a request is read, because a grant
 from outside waits on a confirmation an agent cannot give. It reaches `commands::resolve_request`

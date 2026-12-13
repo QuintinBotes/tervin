@@ -68,6 +68,9 @@ pub struct BlockWatch {
     inner: Mutex<Inner>,
     changed: Condvar,
     waits: AtomicUsize,
+    /// What `ctl watch` is told (#559). Here so every producer of a Block's end tells it
+    /// by telling this record, which every producer already does.
+    pub events: crate::ctl::watch::Events,
 }
 
 /// One place among [`MOST_WAITS`], given back when dropped.
@@ -131,6 +134,7 @@ impl BlockWatch {
     /// A command finished. Also the first sighting of a Block whose start was never seen.
     pub fn finished(&self, block: &Block) {
         self.record(block);
+        self.events.block_finished(block);
     }
 
     /// More output arrived for a running Block: only its size is kept.

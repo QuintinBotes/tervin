@@ -1,0 +1,101 @@
+# Driving Tervin from inside a pane: a guide for agents
+
+You are an agent running in a Tervin pane, or a script beside one. This page says how to find
+Tervin's control surface, run a command and wait for it, and ask the person for an approval. The
+full account, with the reasons, is "Driving Tervin from outside" in [AGENTS.md](AGENTS.md).
+
+## Find it
+
+Every pane is started with three variables:
+
+| Variable | What it holds |
+| --- | --- |
+| `TERVIN_PANE` | This pane's id, exactly as `list-panes` prints it |
+| `TERVIN_BIN` | The `tervin` binary that opened the pane; it may not be on `PATH` |
+| `TERVIN_CTL_SOCKET` | Where the control socket is served while external control is on |
+
+Start with:
+
+```sh
+"$TERVIN_BIN" ctl capabilities
+```
+
+It prints one JSON object: every verb, its usage, whether it is answered now, what each leaves
+out, and the table at the end of this page. External control is off by default. When it is off
+there is no socket, every verb says `"on": false` with the reason, and the command exits 3. Only
+the person can turn it on, under Settings, in Bridge. Do not try to turn it on yourself.
+
+## Run a command and wait for it
+
+```sh
+"$TERVIN_BIN" ctl send-text --pane "$TERVIN_PANE" "cargo test"            # typed, not run
+"$TERVIN_BIN" ctl send-text --pane "$TERVIN_PANE" --submit "cargo test"   # run, if Tervin Rules allow it
+"$TERVIN_BIN" ctl wait-block <block-id> --timeout 600
+```
+
+A submit is put to Tervin Rules as an external tool. The answer names the Block it started
+(`block_id`), or says none was seen. `wait-block` answers when that Block ends, with its status
+and exit code, or says it was still running when the wait ran out. Ask again in that case.
+`list-blocks --pane <id>` lists a pane's recent commands. Nothing here gives you what a command
+printed. Run it so it writes to a file if you need that.
+
+To follow several things at once, keep one connection open:
+
+```sh
+"$TERVIN_BIN" ctl watch
+```
+
+It prints a line when it starts, then one JSON line for each approval answered
+(`approval-answered`), Block finished (`block-finished`) and pane exited (`pane-exited`). A line
+`{"event":"missed","count":n}` means you fell behind and lost `n` lines. The stream ends when
+Tervin quits or the person turns external control off, and the command then exits 3.
+
+## Ask for an approval
+
+You cannot approve anything yourself, and there is no verb that would let you. A command that
+needs an approval is put to the person when you submit it. The answer carries a `request_id`.
+Then:
+
+```sh
+"$TERVIN_BIN" ctl request-status <request-id>
+```
+
+It says whether the request is waiting, allowed (and whether it was sent), denied, expired after
+ten minutes, or withdrawn. `watch` also prints an `approval-answered` line when the person
+answers. `answer <request-id> deny` refuses a held request; it is the only answer taken from
+outside.
+
+## What a person can do here, and what you do instead
+
+The test `ctl/parity.rs` holds this table. Every pane action in the keymap has a row. Each row
+names a verb, the issue that is building one, or the reason it is refused.
+
+<!-- parity:start -->
+| A person in a pane | An agent outside |
+| --- | --- |
+| See the open panes | `tervin ctl list-panes` |
+| Type at the prompt, or fill it from a picker | `tervin ctl send-text` |
+| Run a command | `tervin ctl send-text --submit` |
+| Run a command that needs an approval | `tervin ctl send-text --submit, then request-status` |
+| Press a key: Ctrl-C, Enter in a program, an arrow | in progress (#556) |
+| See how a command ended | `tervin ctl wait-block` |
+| Move between the commands of a pane | `tervin ctl list-blocks` |
+| Notice a command ending, a pane exiting, a request answered | `tervin ctl watch` |
+| Read what a command printed | refused: What a command printed is withheld from every reader outside, by the owner's decision of 2026-12-10 (spec 040 T032). |
+| Read and search the screen and scrollback | refused: The screen and scrollback are served only when the person attaches that pane, once each time, by the owner's decision of 2026-12-10 (spec 040 T028), and that is not built. list-blocks and read-block give each command's facts. |
+| Search Blocks and files everywhere | refused: tervin ctl has no search verb. An agent running tervin mcp can search file and note text through its knowledge tool, which is off until the person turns it on (spec 014). |
+| Paste from the paste history | refused: The paste history is what the person copied, and nothing they did not attach is handed outside. An agent types its own text with send-text. |
+| Open a tab | `tervin ctl open-tab` |
+| Open a window | refused: Windows are the person's to arrange; open-tab gives an agent a new shell in the window that is open. |
+| Split a pane, or open one beside another | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision (spec 051 Q7); open-tab gives an agent a shell of its own. |
+| Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision (spec 051 Q7); open-tab gives an agent a shell of its own. |
+| Focus a pane or a tab | in progress (#557) |
+| Close a pane or a tab | in progress (#557) |
+| Rename a pane or a tab | in progress (#557) |
+| Raise a notice on a pane | in progress (#558) |
+| Send what is typed to every pane in the tab | refused: Broadcast is one consent for many panes. send-text reaches one pane per request, each gated, so an agent sends to each pane it means. |
+| Clear the scrollback | refused: Clearing erases what the person may be reading. `clear` sent with send-text --submit clears the screen through the shell, as any command does. |
+| Change the font size | refused: The font size is the person's display setting. |
+| Approve a held request | refused: Only the window grants, by the owner's decision of 2026-11-07. answer takes deny, and a submitted command that needs approval is put to the person. |
+| Refuse a held request | `tervin ctl answer <request-id> deny` |
+<!-- parity:end -->
