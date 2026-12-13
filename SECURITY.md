@@ -121,7 +121,10 @@ because a fingerprint needs a finger.
 **Nothing leaves your machine that you did not attach.** Prompts and explicit `Attachment`s go to
 the runtime you selected. There is no code path that sends scrollback, file contents, or
 environment variables: the promise is enforced by there being no other way in. This holds for
-local endpoints too.
+local endpoints too. One exception was decided by the owner (spec 014, 2026-12-10): with
+*Project files over MCP* switched on in Settings, off by default, `tervin mcp` hands the agent
+that runs it passages of a project's text, for a project whose search you switched on, and
+records each search in the Ledger.
 
 `crates/tervin-app/tests/nothing_leaves_this_machine.rs` keeps that a fact rather than an
 intention. It **enumerates** every outbound construct in `crates/*/src`, `reqwest`, a `TcpStream`,

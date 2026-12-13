@@ -921,6 +921,14 @@ has no way to approve one. Approved notes are written to `.tervin/memory/<projec
 git, and a Task you launch finds that file in its worktree. You can add a note yourself there, or
 take an approved one back.
 
+**Project files.** A third switch, *Project files over MCP*, off by default and read only while
+the two above are on, lets that agent search a project's text (`tervin_knowledge_search`) and be
+handed the lines it finds: up to twenty passages of at most forty lines each, as the files were
+when last indexed. It answers only for a project you switched **Project search** on for in
+Diagnostics, and it is the one route by which file contents leave through `tervin mcp` (the
+owner's decision of 2026-12-10). Off, the search answers with one sentence and no text. Each
+search is a Ledger row with its first 120 bytes and how many passages went, and never a passage.
+
 A request line longer than 1 MiB is answered once, as an invalid request, and ends the
 session, because the rest of that line was never read. A line that is not UTF-8 is answered
 as a parse error, and the session carries on.

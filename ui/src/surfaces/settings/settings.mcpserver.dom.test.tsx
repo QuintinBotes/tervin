@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { SettingsSurface } from "./SettingsSurface";
-import { KNOWLEDGE_KEY, MCP_SERVER_KEY } from "./agents";
+import { KNOWLEDGE_KEY, MCP_SERVER_KEY, PASSAGES_KEY } from "./agents";
 import { useWorkspace } from "../../lib/store";
 
 /** The Bridge tab, with the host answering `stored` for the MCP key. */
@@ -132,5 +132,26 @@ describe("Serving the Ledger over MCP", () => {
     await act(async () => toggle.click());
     expect(api.settingsSet).toHaveBeenCalledWith(KNOWLEDGE_KEY, "on");
     expect(KNOWLEDGE_KEY).not.toBe(MCP_SERVER_KEY);
+  });
+
+  it("the_passages_switch_sits_beside_the_server_switch_and_says_what_it_hands_over", async () => {
+    const container = await bridge("on");
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="mcp-passages-toggle"]')).not.toBeNull(),
+    );
+    const toggle = container.querySelector<HTMLElement>('[data-testid="mcp-passages-toggle"] [role="switch"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(container.textContent).toContain("That is file contents, going to whichever agent runs the server");
+    await act(async () => toggle.click());
+    expect(api.settingsSet).toHaveBeenCalledWith(PASSAGES_KEY, "on");
+    expect(new Set([PASSAGES_KEY, KNOWLEDGE_KEY, MCP_SERVER_KEY]).size).toBe(3);
+  });
+
+  it("with_passages_off_the_notes_hint_still_says_no_file_contents", async () => {
+    const container = await bridge("on");
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="mcp-knowledge-toggle"]')).not.toBeNull(),
+    );
+    expect(container.textContent).toContain("It sends no file contents");
   });
 });

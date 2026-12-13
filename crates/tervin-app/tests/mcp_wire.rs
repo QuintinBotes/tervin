@@ -462,3 +462,60 @@ fn a_proposal_over_real_stdio_is_not_in_the_notes_file_until_approved() {
         .contains("> One worker."));
     assert!(call("tervin_memory_list", json!({})).contains("One worker."));
 }
+
+#[test]
+fn a_knowledge_search_over_real_stdio_with_passages_off_returns_no_text() {
+    let home = home();
+    let workspace = store(home.path());
+    workspace.kv_set(SERVE_KEY, "on").unwrap();
+    let project = home.path().canonicalize().unwrap().join("proj");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("a.md"), "SECRET walrus\n").unwrap();
+    let db = data_dir(home.path()).join("knowledge.sqlite3");
+    let indexing = tervin_app::knowledge::Indexing::default();
+    tervin_app::knowledge::save_switch(
+        &workspace,
+        &indexing,
+        &db,
+        &project.display().to_string(),
+        true,
+    )
+    .unwrap();
+    tervin_app::knowledge::index_text(
+        &workspace,
+        &tervin_app::tasks::Tasks::new(),
+        &indexing,
+        &db,
+        &project,
+    )
+    .unwrap();
+    let search = || {
+        let replies = converse_in(
+            home.path(),
+            &project,
+            &[json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"tervin_knowledge_search","arguments":{"query":"walrus"}}})],
+        );
+        reply(&replies, 1)["result"].clone()
+    };
+
+    let off = search();
+    assert_eq!(off["isError"], json!(true));
+    assert_eq!(
+        off["content"][0]["text"],
+        json!(tervin_app::mcp_server::NO_PASSAGES)
+    );
+    assert!(!off.to_string().contains("SECRET"), "{off}");
+
+    workspace
+        .kv_set(tervin_app::mcp_server::PASSAGES_KEY, "on")
+        .unwrap();
+    let on = search();
+    assert!(
+        on["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("SECRET walrus"),
+        "{on}"
+    );
+}

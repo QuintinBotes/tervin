@@ -1963,6 +1963,8 @@ export const STRINGS = {
   "settings.label.mcpServer": "MCP server",
   "settings.label.knowledge": "Project knowledge over MCP",
   "settings.label.serveKnowledge": "Let agents propose and read project notes",
+  "settings.label.passages": "Project files over MCP",
+  "settings.label.servePassages": "Let agents search a project's files and read the lines found",
   "settings.label.mcpServers": "MCP servers",
   "settings.label.orphanBindings": "Changes to actions that are gone",
   "settings.label.paneSupervisor": "Pane supervisor",
@@ -2143,6 +2145,8 @@ export const STRINGS = {
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":
     "Off by default, and only while the server above is on. On, an agent running `tervin mcp` can propose a note about its project and read the notes you approved. It cannot approve one: you do that in Diagnostics, and no agent is shown a note before you have. It sends no file contents, and every answer is recorded in the Ledger as an external tool, never as you.",
+  "settings.passages.hint":
+    "Off by default, and only while both switches above are on. On, an agent running `tervin mcp` can search the text of a project you switched search on for in Diagnostics, and is handed the lines it finds: up to 20 passages of a file each time, as they were when last indexed. That is file contents, going to whichever agent runs the server, so it is its own switch. Off, the search answers with no text. Every search is recorded in the Ledger as an external tool, with its words and how many passages went.",
   "settings.completion.hint": "What Tervin could not ask your shell for.",
   "settings.mcpSessions.hint":
     "Servers a session reported while it was running, with the status it reported. Not read from mcp.json: a server configured and never started is not on the bridge.",

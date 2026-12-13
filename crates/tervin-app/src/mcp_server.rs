@@ -43,7 +43,10 @@
 //!
 //! So: no command output, no file contents, no environment. A project's notes are served
 //! only while [`SERVE_KEY`] says so as well, and only the text a person approved: one
-//! agent's proposal would otherwise reach the next one through here unread. What a ledger row carries is
+//! agent's proposal would otherwise reach the next one through here unread. The one route
+//! for file contents is `tervin_knowledge_search`, which the owner allowed on 2026-12-10
+//! behind [`PASSAGES_KEY`], a third switch that is off by default, and only for a project
+//! whose search a person switched on. What a ledger row carries is
 //! the command line, where it ran, who asked, how it ended and whether a gate was real.
 //! That is a fact about the machine's history rather than its contents, and it is the
 //! thing an agent cannot get any other way. The command line is the one field that is
@@ -150,6 +153,24 @@ pub const ENABLED_KEY: &str = "mcp.server_enabled";
 /// Where the second switch lives: whether the tools about a project's own knowledge answer.
 /// Off unless this says `"on"`, exactly, as [`ENABLED_KEY`] is.
 pub const SERVE_KEY: &str = "knowledge.serve_enabled";
+
+/// Where the third switch lives: whether `tervin_knowledge_search` hands over passages of
+/// a project's files. Off unless this says `"on"`, exactly, and only read while the two
+/// above are on: the one route by which file text leaves through this server.
+pub const PASSAGES_KEY: &str = "knowledge.passages_enabled";
+
+/// What `tervin_knowledge_search` answers while [`PASSAGES_KEY`] is off.
+pub const NO_PASSAGES: &str =
+    "Passages of a project's files over MCP are switched off in Tervin. A person can turn \
+     them on in Settings › Bridge; they are off by default because they hand an agent the \
+     project's text.";
+
+/// Most passages one search answers with. Each is at most 4 KiB, so this is about 80 KiB
+/// in a model's context, which is a page of answers and not the project.
+pub const MOST_PASSAGES: usize = 20;
+
+/// Most bytes of a query a Ledger row keeps: enough to tell two searches apart.
+const QUERY_IN_LEDGER: usize = 120;
 
 /// What a knowledge tool answers while [`SERVE_KEY`] is off.
 pub const NOT_SERVING: &str =
@@ -267,6 +288,25 @@ pub fn tools() -> Value {
             }
         },
         {
+            "name": "tervin_knowledge_search",
+            "description":
+                "Search this project's files for words, best first. Each answer is whole \
+                 lines of one file with its path and line numbers, as the file was when a \
+                 person last had Tervin index it. Off unless a person switched passages \
+                 on; then it answers with no text and says so.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "The words to find. Every word is a word, never syntax."
+                    }
+                },
+                "required": ["query"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "tervin_memory_list",
             "description":
                 "The notes about this project, newest first. Only a note a person approved \
@@ -338,7 +378,11 @@ impl Caller {
 }
 
 /// The tools [`SERVE_KEY`] switches.
-const KNOWLEDGE_TOOLS: [&str; 2] = ["tervin_memory_append", "tervin_memory_list"];
+const KNOWLEDGE_TOOLS: [&str; 3] = [
+    "tervin_memory_append",
+    "tervin_knowledge_search",
+    "tervin_memory_list",
+];
 
 /// Answer one of [`KNOWLEDGE_TOOLS`]. While they are off nothing is opened.
 fn knowledge_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) -> Answer {
@@ -348,13 +392,14 @@ fn knowledge_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value)
             ..failure(NOT_SERVING.to_string())
         };
     }
-    match answer_from_knowledge(caller, name, arguments) {
+    match answer_from_knowledge(store, caller, name, arguments) {
         Ok(answer) => answer,
         Err(e) => failure(e.message),
     }
 }
 
 fn answer_from_knowledge(
+    store: &Store,
     caller: &Caller,
     name: &str,
     arguments: &Value,
@@ -366,6 +411,10 @@ fn answer_from_knowledge(
         Path::new(&caller.cwd),
     )?;
     let project = crate::work::project_key(&root);
+
+    if name == "tervin_knowledge_search" {
+        return knowledge_search(store, caller, &project, arguments);
+    }
 
     if name == "tervin_memory_append" {
         let said = arguments.get("text").and_then(Value::as_str).unwrap_or("");
@@ -408,6 +457,56 @@ fn answer_from_knowledge(
             serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".into())
         )),
         recorded: Some("mcp tervin_memory_list".to_string()),
+    })
+}
+
+/// Passages of the caller's project, behind the third switch and the project's own.
+fn knowledge_search(
+    store: &Store,
+    caller: &Caller,
+    project: &str,
+    arguments: &Value,
+) -> std::result::Result<Answer, crate::commands::CommandError> {
+    let query = arguments.get("query").and_then(Value::as_str).unwrap_or("");
+    let mut cut = query.len().min(QUERY_IN_LEDGER);
+    while !query.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let recorded = |count: &str| {
+        Some(format!(
+            "mcp tervin_knowledge_search {:?}: {count}",
+            &query[..cut]
+        ))
+    };
+    if store.kv_get(PASSAGES_KEY).ok().flatten().as_deref() != Some("on") {
+        return Ok(Answer {
+            recorded: recorded("refused, passages are off"),
+            ..failure(NO_PASSAGES.to_string())
+        });
+    }
+    if !crate::knowledge::indexing_on(store, project) {
+        return Ok(Answer {
+            recorded: recorded("refused, the project is not indexed"),
+            ..failure(format!(
+                "{project} is not indexed. A person switches search on for it in Tervin's \
+                 Diagnostics, Project search, and the index is built then (knowledge_reindex)."
+            ))
+        });
+    }
+    let db = caller.data.join("knowledge.sqlite3");
+    let found = file_index::store::Knowledge::open_to_read(&db)
+        .and_then(|k| match k {
+            Some(k) => k.search(project, query, MOST_PASSAGES),
+            None => Ok(Vec::new()),
+        })
+        .map_err(|e| crate::commands::CommandError::new("knowledge_failed", e.to_string()))?;
+    Ok(Answer {
+        result: text(&format!(
+            "{} passage(s) of {project}, best first, as the files were when last indexed.\n{}",
+            found.len(),
+            serde_json::to_string_pretty(&found).unwrap_or_else(|_| "[]".into())
+        )),
+        recorded: recorded(&format!("{} passage(s)", found.len())),
     })
 }
 
@@ -983,6 +1082,7 @@ mod tests {
                 "tervin_verify_ledger",
                 "tervin_fleet_status",
                 "tervin_memory_append",
+                "tervin_knowledge_search",
                 "tervin_memory_list",
             ]
         );
@@ -1601,11 +1701,12 @@ mod tests {
         // records its verb's argument. The tools that only read are named here, and
         // `what_it_hands_over_carries_no_output_no_files_and_no_environment` holds what they
         // serve; any other name has to be on the page's record line.
-        const READS: [&str; 4] = [
+        const READS: [&str; 5] = [
             "tervin_recent_runs",
             "tervin_verify_ledger",
             "tervin_fleet_status",
             "tervin_memory_list",
+            "tervin_knowledge_search",
         ];
         const RECORD: &str = "**Acting MCP tools recorded here:";
         let page = include_str!("../../../docs/EXTENSIBILITY.md");
@@ -1726,6 +1827,92 @@ mod tests {
             );
         }
         assert!(!knowing.data.path().join("board.sqlite3").exists());
+    }
+
+    impl Knowing {
+        /// The project's text indexed, with `files` in it, and its own switch on.
+        fn indexed(&self, files: &[(&str, String)]) {
+            for (path, text) in files {
+                std::fs::write(self.project.join(path), text).unwrap();
+            }
+            let db = self.data.path().join("knowledge.sqlite3");
+            let indexing = crate::knowledge::Indexing::default();
+            crate::knowledge::save_switch(&self.store, &indexing, &db, &self.key(), true).unwrap();
+            let walked = file_index::FileIndex::new().rebuild(&self.project);
+            file_index::store::Knowledge::open(&db)
+                .unwrap()
+                .index(&self.key(), &walked, || true)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn with_passages_off_the_answer_is_one_sentence_naming_the_switch_and_no_text() {
+        let knowing = Knowing::new();
+        knowing.indexed(&[("a.md", "SECRET walrus\n".into())]);
+        let result = knowing.call("tervin_knowledge_search", json!({"query": "walrus"}));
+        assert_eq!(result["isError"], json!(true));
+        assert_eq!(said(&result), NO_PASSAGES);
+        // And the notes switch alone does not turn them on.
+        knowing.store.kv_set(SERVE_KEY, "off").unwrap();
+        knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
+        let result = knowing.call("tervin_knowledge_search", json!({"query": "walrus"}));
+        assert_eq!(said(&result), NOT_SERVING);
+    }
+
+    #[test]
+    fn with_both_on_at_most_most_passages_return() {
+        let knowing = Knowing::new();
+        let files: Vec<(String, String)> = (0..MOST_PASSAGES + 5)
+            .map(|n| (format!("f{n}.md"), format!("walrus {n}\n")))
+            .collect();
+        let refs: Vec<(&str, String)> =
+            files.iter().map(|(p, t)| (p.as_str(), t.clone())).collect();
+        knowing.indexed(&refs);
+        knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
+        let result = knowing.call("tervin_knowledge_search", json!({"query": "walrus"}));
+        assert_eq!(result["isError"], json!(false), "{result}");
+        let (head, rows) = said(&result).split_once('\n').unwrap();
+        assert!(
+            head.starts_with(&format!("{MOST_PASSAGES} passage(s)")),
+            "{head}"
+        );
+        let rows: Vec<Value> = serde_json::from_str(rows).unwrap();
+        assert_eq!(rows.len(), MOST_PASSAGES);
+        assert!(rows[0]["text"].as_str().unwrap().starts_with("walrus"));
+        assert!(rows[0]["path"].as_str().unwrap().ends_with(".md"));
+    }
+
+    #[test]
+    fn the_ledger_intent_names_the_verb_the_first_120_bytes_and_the_count_and_never_a_passage() {
+        let knowing = Knowing::new();
+        knowing.indexed(&[("a.md", "walrus PASSAGE_TEXT\n".into())]);
+        knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
+        let query = format!("walrus {}", "é".repeat(100));
+        knowing.call("tervin_knowledge_search", json!({ "query": query }));
+        let run = &knowing.store.recent_runs(1).unwrap()[0].run;
+        assert!(matches!(&run.actor, Actor::External { tool } if tool == "mcp"));
+        assert!(matches!(run.gate, Gate::Ungated));
+        assert!(
+            run.intent
+                .starts_with("mcp tervin_knowledge_search \"walrus "),
+            "{}",
+            run.intent
+        );
+        assert!(run.intent.ends_with(": 1 passage(s)"), "{}", run.intent);
+        assert!(!run.intent.contains("PASSAGE_TEXT"), "{}", run.intent);
+        assert!(run.intent.len() < 120 + 60, "{}", run.intent);
+    }
+
+    #[test]
+    fn in_a_directory_that_is_not_indexed_the_answer_names_knowledge_reindex() {
+        let knowing = Knowing::new();
+        std::fs::create_dir_all(&knowing.project).unwrap();
+        knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
+        let result = knowing.call("tervin_knowledge_search", json!({"query": "walrus"}));
+        assert_eq!(result["isError"], json!(true));
+        assert!(said(&result).contains("knowledge_reindex"), "{result}");
+        assert!(!knowing.data.path().join("knowledge.sqlite3").exists());
     }
 
     #[test]

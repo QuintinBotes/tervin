@@ -383,6 +383,7 @@ export function BridgeSection() {
       <ExternalControl />
       <McpServer />
       <KnowledgeServer />
+      <PassagesServer />
 
       <Group
         label={t("settings.label.adapters")}
@@ -593,6 +594,8 @@ export function BridgeSection() {
 export const MCP_SERVER_KEY = "mcp.server_enabled";
 /** The second switch: whether that server answers about a project's notes as well. */
 export const KNOWLEDGE_KEY = "knowledge.serve_enabled";
+/** The third: whether it hands over passages of a project's files. The host reads the same key. */
+export const PASSAGES_KEY = "knowledge.passages_enabled";
 
 /**
  * Tervin as an MCP server: the Ledger, handed to an agent that asks.
@@ -643,6 +646,20 @@ function KnowledgeServer() {
       switchLabel={t("settings.label.serveKnowledge")}
       testId="mcp-knowledge"
       asking="Asking the host whether project notes are served…"
+    />
+  );
+}
+
+/** Whether that server hands over a project's text: the one route file contents take. */
+function PassagesServer() {
+  return (
+    <HostSwitch
+      settingKey={PASSAGES_KEY}
+      label={t("settings.label.passages")}
+      hint={t("settings.passages.hint")}
+      switchLabel={t("settings.label.servePassages")}
+      testId="mcp-passages"
+      asking="Asking the host whether passages of project files are served…"
     />
   );
 }
