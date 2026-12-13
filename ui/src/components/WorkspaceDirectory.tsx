@@ -183,9 +183,13 @@ export function WorkspaceDirectory() {
           )}
         </div>
 
-        {reviewing === null && dir?.present && (dir.entries.length > 0 || dir.problems.length > 0) && (
-          <Decision dir={dir} onAnswer={(granted) => void s.answerWorkspaceDir(granted)} />
-        )}
+        {/* Kept while an answer is stored, even with nothing left to list: restoring the
+            files puts that answer back in force, so it must stay possible to take back (#536). */}
+        {reviewing === null &&
+          dir &&
+          (listed(dir) || dir.consent.state !== "unasked") && (
+            <Decision dir={dir} onAnswer={(granted) => void s.answerWorkspaceDir(granted)} />
+          )}
       </DialogContent>
     </Dialog>
   );
@@ -574,14 +578,21 @@ function Decision({
             {/* An answer that does not cover these files is still an answer, and takes
                 effect again if they change back. */}
             {consent.state === "stale" && withdraw}
-            <Button data-testid="workspace-dir-enable" onClick={() => onAnswer(true)}>
-              {t("workspace.decision.enable")}
-            </Button>
+            {listed(dir) && (
+              <Button data-testid="workspace-dir-enable" onClick={() => onAnswer(true)}>
+                {t("workspace.decision.enable")}
+              </Button>
+            )}
           </>
         )}
       </div>
     </div>
   );
+}
+
+/** Whether `.tervin/` holds anything Tervin recognises, which is what Enable would cover. */
+function listed(dir: api.WorkspaceDirectory): boolean {
+  return dir.present && (dir.entries.length > 0 || dir.problems.length > 0);
 }
 
 /** An RFC 3339 timestamp as a date somebody can read, or as itself if it will not parse. */

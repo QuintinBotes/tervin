@@ -2681,6 +2681,24 @@ describe("the project's committed .tervin/ directory", () => {
     await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing"));
   });
 
+  it("keeps the way to take an answer back once the last recognised file is gone", async () => {
+    // #536: restoring the file puts the answer back in force, so it must stay withdrawable.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({
+        entries: [],
+        problems: [],
+        command_count: 0,
+        consent: { state: "stale", at: "2026-08-01T09:00:00Z" },
+      }),
+    );
+    const consent = vi.spyOn(api, "workspaceDirConsent").mockResolvedValue(listing());
+    const { findByTestId, queryByTestId } = render(<WorkspaceDirectory />);
+    fireEvent.click(await findByTestId("workspace-dir-withdraw"));
+    // Nothing is listed, so there is nothing to enable.
+    expect(queryByTestId("workspace-dir-enable")).toBeNull();
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing"));
+  });
+
   it("offers to take an answer back once it has been given", async () => {
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
       listing({ consent: { state: "given", at: "2026-08-12T09:00:00Z" } }),
