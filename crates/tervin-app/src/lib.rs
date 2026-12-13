@@ -62,6 +62,7 @@ pub mod speckit;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
+pub mod terminfo;
 pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
