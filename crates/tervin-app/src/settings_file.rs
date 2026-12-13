@@ -37,6 +37,8 @@ pub fn path() -> PathBuf {
 enum Kind {
     Bool,
     Str,
+    /// A CSS font-family list, which the DOM renderer puts into a stylesheet.
+    Font,
     Num(f64, f64),
     Int(i64, i64),
     OneOf(&'static [&'static str]),
@@ -61,8 +63,9 @@ struct Section {
 /// `DEFAULT_APPEARANCE` to either this list or `kept_out`.
 const APPEARANCE: &[(&str, Kind)] = &[
     ("themeId", Kind::Str),
-    ("fontFamily", Kind::Str),
-    ("fontSize", Kind::Num(9.0, 24.0)),
+    ("fontFamily", Kind::Font),
+    // To 32, the zoom chord's ceiling, so a zoomed size is written back.
+    ("fontSize", Kind::Num(9.0, 32.0)),
     ("lineHeight", Kind::Num(1.0, 2.0)),
     ("ligatures", Kind::Bool),
     ("cursorStyle", Kind::OneOf(&["block", "underline", "bar"])),
@@ -86,7 +89,6 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("explorerShowIgnored", Kind::Bool),
     ("newButtonAction", Kind::OneOf(&["tab", "pane"])),
     ("keyHints", Kind::Bool),
-    ("restoreSession", Kind::Bool),
     ("inactivePaneDim", Kind::Num(0.0, 0.5)),
     ("theme", Kind::OneOf(&["system", "dark", "light"])),
     ("terminalColours", Kind::OneOf(&["follow", "dark"])),
@@ -110,6 +112,10 @@ const SECTIONS: &[Section] = &[
                 "pasteHistory",
                 "it decides whether what you copy, credentials included, is kept",
             ),
+            (
+                "restoreSession",
+                "it decides whether pane output is saved to disk, and switching it off deletes what was",
+            ),
         ],
     },
     Section {
@@ -126,19 +132,6 @@ const SECTIONS: &[Section] = &[
                 "a chord that changes what an agent may do must be one you chose in the window",
             ),
         ],
-    },
-    Section {
-        table: "notifications",
-        key: crate::state::NOTIFICATIONS_KEY,
-        fields: &[
-            ("long_command", Kind::Bool),
-            ("approval", Kind::Bool),
-            ("thread_end", Kind::Bool),
-        ],
-        kept_out: &[(
-            "program",
-            "it lets a program in a pane post a macOS banner in its own words",
-        )],
     },
 ];
 
@@ -169,6 +162,8 @@ const KEPT_OUT: &[&str] = &[
     "permissions",
     "isolation",
     "triggers",
+    // Whether an agent's waiting request posts a banner, and whether a program may post one.
+    "notifications",
 ];
 
 /// One row the file sets: merged into the stored object, or replacing a bare word.
@@ -263,6 +258,7 @@ fn describe(kind: Kind) -> String {
     match kind {
         Kind::Bool => "true or false".into(),
         Kind::Str => "a string".into(),
+        Kind::Font => "a list of font names, without `;`, `{`, `}`, `<`, `>` or `\\`".into(),
         Kind::Num(lo, hi) => format!("a number from {lo} to {hi}"),
         Kind::Int(lo, hi) => format!("a whole number from {lo} to {hi}"),
         Kind::OneOf(words) => format!("one of {}", quoted(words)),
@@ -298,6 +294,13 @@ fn check(kind: Kind, value: &Value) -> Result<Json, String> {
     let fits = match (kind, value) {
         (Kind::Bool, Value::Boolean(b)) => Some(Json::Bool(*b.value())),
         (Kind::Str, Value::String(s)) => Some(Json::String(s.value().clone())),
+        (Kind::Font, Value::String(s))
+            if !s
+                .value()
+                .contains([';', '{', '}', '<', '>', '\\', '\n', '\r']) =>
+        {
+            Some(Json::String(s.value().clone()))
+        }
         (Kind::OneOf(words), Value::String(s)) if words.contains(&s.value().as_str()) => {
             Some(Json::String(s.value().clone()))
         }
@@ -332,6 +335,9 @@ fn switches(names: &[&str], table: &dyn toml_edit::TableLike) -> Option<Json> {
 /// line that stopped it, and then nothing was written.
 pub fn apply(store: &Store, text: &str) -> Result<bool, Vec<String>> {
     let rows = read(text)?;
+    // Held across each row's read and write, so a save from the window in between is not
+    // overwritten with the row as it was before it.
+    let _guard = lock();
     let mut changed = false;
     for (key, patch) in rows {
         let stored = store.kv_get(key).map_err(|e| vec![e.to_string()])?;
@@ -370,9 +376,19 @@ fn merge(into: &mut Json, from: Json) {
     }
 }
 
-/// Serialises write-backs, so two saves from the window cannot interleave their reads and
-/// writes of the file.
+/// Serialises every read-modify-write of the rows this file mirrors and of the file itself.
 static WRITING: Mutex<()> = Mutex::new(());
+
+/// Taken by `settings_set` around storing a row this file mirrors and writing it back, so
+/// the row's order in the store and in the file is the same order.
+pub fn lock() -> std::sync::MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether a `kv` row is one this file holds.
+pub fn mirrors(key: &str) -> bool {
+    SECTIONS.iter().any(|s| s.key == key) || SCALARS.iter().any(|(_, k, _)| *k == key)
+}
 
 const HEADER: &str = "\
 # Tervin's settings. Saving this file applies it; a line Tervin cannot read is named in
@@ -388,10 +404,15 @@ const HEADER: &str = "\
 /// After the window stored `after` under `key`, put the change into the file: only the
 /// fields that moved, each in place. A file that does not exist is written whole from the
 /// store; one that does not parse is left alone, because rewriting it would lose the
-/// person's text.
+/// person's text. The caller holds [`lock`].
 pub fn write_back(store: &Store, path: &Path, key: &str, before: Option<&str>, after: &str) {
-    let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Err(e) = write_back_locked(store, path, key, before, after) {
+    // Twice at most: an editor that saved between the read and the write is read again and
+    // the change put into what it saved, rather than renamed over.
+    let mut outcome = write_back_once(store, path, key, before, after);
+    if matches!(outcome, Ok(false)) {
+        outcome = write_back_once(store, path, key, before, after).map(|_| true);
+    }
+    if let Err(e) = outcome {
         tracing::warn!(
             "{} was not updated: {e}",
             tervin_core::paths::abbreviate(path)
@@ -399,36 +420,41 @@ pub fn write_back(store: &Store, path: &Path, key: &str, before: Option<&str>, a
     }
 }
 
-fn write_back_locked(
+/// `Ok(false)` when the file changed under it and nothing was written.
+fn write_back_once(
     store: &Store,
     path: &Path,
     key: &str,
     before: Option<&str>,
     after: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     let section = SECTIONS.iter().find(|s| s.key == key);
     let scalar = SCALARS.iter().find(|(_, k, _)| *k == key);
     if section.is_none() && scalar.is_none() {
-        return Ok(());
+        return Ok(true);
     }
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return write_whole(store, path);
+            return write_whole(store, path).map(|()| true);
         }
         Err(e) => return Err(e.into()),
     };
     let mut doc: DocumentMut = text.parse()?;
     if let Some((name, _, kind)) = scalar {
         if before == Some(after) {
-            return Ok(());
+            return Ok(true);
         }
         if let Ok(value) = to_toml(*kind, &Json::String(after.to_string())) {
             put(doc.as_table_mut(), name, value);
         }
     } else if let Some(section) = section {
-        let before = object(before);
-        let after = object(Some(after));
+        // A row that is not an object says nothing about which fields moved; reading it as
+        // empty would delete every field from the file.
+        let (Some(before), Some(after)) = (object(before.or(Some("{}"))), object(Some(after)))
+        else {
+            return Ok(true);
+        };
         let table = doc
             .entry(section.table)
             .or_insert_with(|| Item::Table(Table::new()))
@@ -454,16 +480,22 @@ fn write_back_locked(
         }
     }
     let new = doc.to_string();
-    if new != text {
-        tervin_core::paths::write_private(path, new)?;
+    if new == text {
+        return Ok(true);
     }
-    Ok(())
+    // shortcut: an editor saving between this read and the rename is still overwritten,
+    // a window of microseconds; a lock the editor honours does not exist.
+    if std::fs::read_to_string(path).ok().as_deref() != Some(text.as_str()) {
+        return Ok(false);
+    }
+    tervin_core::paths::write_private(path, new)?;
+    Ok(true)
 }
 
-fn object(raw: Option<&str>) -> Map<String, Json> {
-    match raw.and_then(|s| serde_json::from_str(s).ok()) {
-        Some(Json::Object(map)) => map,
-        _ => Map::new(),
+fn object(raw: Option<&str>) -> Option<Map<String, Json>> {
+    match serde_json::from_str(raw?).ok()? {
+        Json::Object(map) => Some(map),
+        _ => None,
     }
 }
 
@@ -494,17 +526,24 @@ fn put(table: &mut Table, field: &str, value: Value) {
 }
 
 /// Replace a field's value in place, keeping its key, its position and the comment after
-/// it; a sub-table the person wrote as `[a.b]` is updated field by field.
+/// it; a sub-table, `[a.b]` or inline, is updated field by field.
 fn put_like(table: &mut dyn toml_edit::TableLike, field: &str, mut value: Value) {
-    match table.get_mut(field) {
-        Some(Item::Table(sub)) => {
-            if let Value::InlineTable(inline) = value {
-                for (k, v) in inline.iter() {
-                    put_like(sub, k, v.clone());
-                }
+    let fields = match &value {
+        Value::InlineTable(inline) => Some(inline.clone()),
+        _ => None,
+    };
+    match (table.get_mut(field), fields) {
+        (Some(Item::Table(sub)), Some(fields)) => {
+            for (k, v) in fields.iter() {
+                put_like(sub, k, v.clone());
             }
         }
-        Some(Item::Value(old)) => {
+        (Some(Item::Value(Value::InlineTable(sub))), Some(fields)) => {
+            for (k, v) in fields.iter() {
+                put_like(sub, k, v.clone());
+            }
+        }
+        (Some(Item::Value(old)), _) => {
             *value.decor_mut() = old.decor().clone();
             *old = value;
         }
@@ -516,6 +555,10 @@ fn put_like(table: &mut dyn toml_edit::TableLike, field: &str, mut value: Value)
 
 /// The file written whole from what the store holds, for a person who has none yet.
 fn write_whole(store: &Store, path: &Path) -> anyhow::Result<()> {
+    // A link whose file is not there yet: writing would put a plain file where the link was.
+    if std::fs::symlink_metadata(path).is_ok() {
+        anyhow::bail!("it is a link to a file that does not exist, so nothing was written to it");
+    }
     let mut doc: DocumentMut = HEADER.parse()?;
     for (name, key, kind) in SCALARS {
         if let Some(word) = store.kv_get(key)? {
@@ -525,7 +568,7 @@ fn write_whole(store: &Store, path: &Path) -> anyhow::Result<()> {
         }
     }
     for section in SECTIONS {
-        let stored = object(store.kv_get(section.key)?.as_deref());
+        let stored = object(store.kv_get(section.key)?.as_deref()).unwrap_or_default();
         let mut table = Table::new();
         for (field, value) in &stored {
             let allowed = !section.kept_out.iter().any(|(f, _)| f == field);
@@ -550,7 +593,7 @@ pub fn load(store: &Store, path: &Path) -> Option<String> {
     match std::fs::read_to_string(path) {
         Ok(text) => apply(store, &text).err().map(|p| refused(path, &p)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+            let _guard = lock();
             write_whole(store, path).err().map(|e| {
                 format!(
                     "Could not write {}: {e}",
@@ -621,7 +664,7 @@ mod tests {
         assert_eq!(
             err,
             vec![
-                "line 2: `appearance.fontSize` must be a number from 9 to 24",
+                "line 2: `appearance.fontSize` must be a number from 9 to 32",
                 "line 3: `appearance.cursorStyle` must be one of \"block\", \"underline\", \"bar\"",
             ]
         );
@@ -640,12 +683,14 @@ mod tests {
             .unwrap();
         let text = "consent = true\ntouch_id = false\n[appearance]\nclipboardWrites = \"ask\"\n\
                     [notifications]\nprogram = true\n";
+        // `[notifications]` is refused whole, so its line is the table's.
         let err = apply(&store, text).unwrap_err();
         assert_eq!(err.len(), 4, "{err:?}");
         assert!(err[0].starts_with("line 1: `consent` is not read from settings.toml"));
         assert!(err[1].starts_with("line 2: `touch_id` is not read from settings.toml"));
         assert!(err[2].starts_with("line 4: `appearance.clipboardWrites` is not read"));
-        assert!(err[3].starts_with("line 6: `notifications.program` is not read"));
+        assert!(err[3].starts_with("line 5: `notifications` is not read"));
+        assert!(read("[appearance]\nrestoreSession = true\n").is_err());
         assert!(read("[keybindings]\n\"agent.approve\" = \"a\"\n").is_err());
         assert_eq!(
             appearance(&store),
@@ -760,5 +805,65 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "[appearance\nfontSize = 14\n"
         );
+    }
+
+    #[test]
+    fn a_font_family_that_could_close_the_stylesheet_is_refused() {
+        assert!(read("[appearance]\nfontFamily = \"Menlo; } body { display: none\"\n").is_err());
+        assert!(read("[appearance]\nfontFamily = \"'JetBrains Mono', Menlo\"\n").is_ok());
+    }
+
+    #[test]
+    fn a_row_that_is_not_an_object_does_not_empty_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let text = "[appearance]\nfontSize = 14 # mine\n";
+        std::fs::write(&path, text).unwrap();
+        for after in ["null", "not json"] {
+            write_back(
+                &store(),
+                &path,
+                "appearance",
+                Some(r#"{"fontSize":14}"#),
+                after,
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn an_inline_table_keeps_its_order_and_a_zoomed_size_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(
+            &path,
+            "[appearance]\nfontSize = 24\nreadouts = { versions = false, tokens = true }\n",
+        )
+        .unwrap();
+        write_back(
+            &store(),
+            &path,
+            "appearance",
+            Some(r#"{"fontSize":24,"readouts":{"tokens":true,"versions":false}}"#),
+            r#"{"fontSize":25,"readouts":{"tokens":true,"versions":true}}"#,
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[appearance]\nfontSize = 25\nreadouts = { versions = true, tokens = true }\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_file_not_there_yet_stays_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::os::unix::fs::symlink(dir.path().join("missing.toml"), &path).unwrap();
+        let notice = load(&store(), &path).expect("said");
+        assert!(notice.contains("link"), "{notice}");
+        assert!(std::fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_symlink());
     }
 }

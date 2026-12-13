@@ -151,18 +151,6 @@ impl Watched {
         }
     }
 
-    /// A file `AppState` already read before the watcher started: its stamp now is acted
-    /// on already, so the first ticks do not say again what startup said.
-    fn read_at_startup(path: PathBuf) -> Self {
-        let now = stamp(&path);
-        Self {
-            path,
-            applied: now,
-            seen: now,
-            failing: false,
-        }
-    }
-
     /// Whether this tick should re-read the file.
     ///
     /// A change has to hold still for one tick before it is acted on. Editors do not
@@ -208,7 +196,9 @@ impl WatchedConfigs {
             profiles: Watched::new(profiles_path),
             terminals: Watched::new(terminals_path),
             mcp: Watched::new(mcp_path),
-            settings: Watched::read_at_startup(crate::settings_file::path()),
+            // Read again on the first ticks although startup read it: a save between the two would
+            // otherwise be taken as applied. A file unchanged since then changes no row.
+            settings: Watched::new(crate::settings_file::path()),
         }
     }
 
@@ -414,8 +404,10 @@ fn reload_mcp(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded>
 /// The window reads those rows once; `applied` is what tells it to read them again.
 fn reload_settings(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded> {
     let path = tervin_core::paths::abbreviate(&watched.path);
-    let text = std::fs::read_to_string(&watched.path).ok()?;
-    match crate::settings_file::apply(&state.store, &text) {
+    let applied = std::fs::read_to_string(&watched.path)
+        .map_err(|e| vec![e.to_string()])
+        .and_then(|text| crate::settings_file::apply(&state.store, &text));
+    match applied {
         Ok(changed) => {
             let recovered = std::mem::replace(&mut watched.failing, false);
             if !changed && !recovered {

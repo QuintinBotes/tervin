@@ -682,11 +682,12 @@ Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 `config_dir()/settings.toml` (#333) holds preferences a person keeps in their dotfiles, and any
 program running as you, or a dotfiles repository you clone and link, can write it. So it reaches the
 store only through two lists in `crates/tervin-app/src/settings_file.rs`: the appearance record's
-fields, keybinding overrides, three notification switches and the disclosure level. Nothing that
+fields, keybinding overrides and the disclosure level. Nothing that
 loosens a guard is on them: the rules and their switches, Touch ID, the Bridge, consent to a project,
 what may leave the machine, agents' permissions, the clipboard grants and whether a program may ask
-to write the clipboard, the paste history, and whether a program's notification may post a macOS
-banner. Naming one of those, or anything else, is refused by name and line, and then nothing in the
+to write the clipboard, the paste history, whether pane output is saved to disk, and the notification
+switches, among them the banner for an agent's waiting request. A font family that could close the
+stylesheet the DOM renderer writes it into is refused. Naming one of those, or anything else, is refused by name and line, and then nothing in the
 file is applied (`a_consent_or_grant_key_in_the_file_is_ignored_and_said_to_be`). A keybinding from
 the file can move a built-in action to another chord, except the two that answer or change what an
 agent may do; it cannot add a custom binding that types text.

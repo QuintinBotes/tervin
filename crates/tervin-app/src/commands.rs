@@ -6601,16 +6601,9 @@ pub async fn notification_settings_save(
     state: State<'_, Arc<AppState>>,
     prefs: crate::macos::notify::NotificationPrefs,
 ) -> Result<NotificationSettings> {
-    let key = crate::state::NOTIFICATIONS_KEY;
-    let before = state.store.kv_get(key).map_err(CommandError::from)?;
     state
         .set_notification_prefs(prefs)
         .map_err(CommandError::from)?;
-    // Into `settings.toml` as well (#333).
-    if let Some(after) = state.store.kv_get(key).map_err(CommandError::from)? {
-        let path = crate::settings_file::path();
-        crate::settings_file::write_back(&state.store, &path, key, before.as_deref(), &after);
-    }
     notification_settings(state).await
 }
 
@@ -8499,9 +8492,15 @@ pub async fn settings_set(
 ) -> Result<()> {
     let store = state.store.clone();
     blocking(move || {
-        let before = store.kv_get(&key).map_err(CommandError::from)?;
+        if !crate::settings_file::mirrors(&key) {
+            return write_setting(&store, &key, &value);
+        }
+        // Into `settings.toml` as well (#333), under the lock its reload takes, so the row
+        // and the file change in one order. An unreadable old row only means every field
+        // is written back.
+        let _guard = crate::settings_file::lock();
+        let before = store.kv_get(&key).ok().flatten();
         write_setting(&store, &key, &value)?;
-        // Into `settings.toml` as well, for the rows it holds (#333).
         let path = crate::settings_file::path();
         crate::settings_file::write_back(&store, &path, &key, before.as_deref(), &value);
         Ok(())
