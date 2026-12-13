@@ -110,6 +110,7 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "roles", name: "Roles", line: t("settings.section.roles") },
     // Spec 012, US6: board vocabulary too, beside the Roles for the same reason.
     { id: "boardRules", name: "Board rules", line: t("settings.section.boardRules") },
+    { id: "checks", name: "Checks", line: t("settings.section.checks") },
     { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
     { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
     { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },

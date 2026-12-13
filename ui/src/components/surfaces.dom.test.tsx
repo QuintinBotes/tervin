@@ -1553,6 +1553,7 @@ describe("CommandHistory", () => {
           enumerated: true,
         },
         project_root: "/Users/dev/Projects/tervin",
+        project_key: "/Users/dev/Projects/tervin",
         home: "/Users/dev",
         notices: [],
         // A zsh has a driver, so there is no completion degradation to state. Null is

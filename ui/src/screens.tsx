@@ -316,6 +316,7 @@ const ENVIRONMENT: api.ShellEnvironment = {
   integration: [],
   aliases: { aliases: {}, functions: [], global_aliases: {}, shell: "zsh", notes: [], enumerated: true },
   project_root: API,
+  project_key: API,
   home: HOME,
   notices: [],
   completion: null,

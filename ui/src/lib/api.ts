@@ -1212,6 +1212,8 @@ export interface ShellEnvironment {
   integration: IntegrationStatus[];
   aliases: ShellAliases;
   project_root: string;
+  /** What the board calls this project. Sent back with a new Task (`taskCreate`). */
+  project_key: string;
   home: string | null;
   notices: string[];
   /**
@@ -4897,6 +4899,15 @@ export type SpecStatus = "draft" | "clarifying" | "approved" | "executing" | "do
 /** How many agents a Task launched under a Spec runs with. */
 export type ExecutionMode = "single_agent" | "supervised_multi_agent";
 
+/** What a spec-kit feature's directory holds (spec 001). */
+export interface SpeckitFacts {
+  /** The `Status` in the file's own header, as written. Not a `SpecStatus`. */
+  status: string | null;
+  plan: boolean;
+  tasks: boolean;
+  checklists: boolean;
+}
+
 /**
  * One Spec, as a row in the list.
  *
@@ -4959,6 +4970,12 @@ export interface SpecSummary {
   approved_hash: string | null;
   updated_at: string;
   approved_at: string | null;
+  /**
+   * What spec-kit's directory holds, for a row that is one of its features under `specs/`
+   * rather than a file under `.tervin/specs/`. Absent or null is Tervin's own Spec. A
+   * feature is read and never written: every command that writes a Spec refuses its id.
+   */
+  speckit?: SpeckitFacts | null;
 }
 
 /** One acceptance criterion, as the checklist item the file holds. */
@@ -5014,6 +5031,8 @@ export interface SpecDetail {
   findings: SpecFinding[];
   /** How many Tasks the board holds under this Spec. The rows are the Board's. */
   task_count: number;
+  /** The `tasks.md` of a spec-kit feature that has one. Absent for Tervin's own Specs. */
+  tasks_md?: TasksMd | null;
 }
 
 /** What `specApprove` did, or why it did nothing. */
@@ -5035,6 +5054,56 @@ export interface SpecApproval {
  * the database follows them rather than the other way round.
  */
 export const specList = () => invoke<SpecSummary[]>("spec_list");
+
+/** One check of a Task's last run. */
+export interface TaskGate {
+  position: number;
+  name: string;
+  command: string;
+  /** `unverified` is every ending that is not an exit code: refused, stopped, not started. */
+  result: "pass" | "fail" | "unverified";
+  /** What Tervin observed, in words: "exit 1". */
+  said: string;
+  /** The end of what it printed. */
+  output: string;
+  at: string;
+}
+
+/** One of a project's checks, run on a Task's branch when its Thread finishes. */
+export interface ProjectGate {
+  name: string;
+  command: string;
+}
+
+export interface ProjectGateRow extends ProjectGate {
+  /** Why the program it starts with was not found, or null. */
+  note: string | null;
+}
+
+/** A spec-kit feature's `tasks.md` beside the Tasks imported from it. */
+export interface TasksMd {
+  lines: number;
+  /** Lines that look like a Task's and could not be read. */
+  unreadable: number;
+  /** How many of its lines the board holds a Task for. */
+  imported: number;
+  /** Where the file and the board say different things, a sentence each. */
+  differences: string[];
+  /** How many of its lines `speckitSaveTicks` would tick. */
+  to_tick: number;
+}
+
+/** What importing a `tasks.md` did. */
+export interface SpeckitImported {
+  created: number;
+  already: number;
+  /** How many of those are no longer the line that was imported. */
+  changed: number;
+  done_in_file: number;
+  not_imported: number;
+  /** Whether the board already held everything, so nothing was filed. */
+  replayed: boolean;
+}
 
 /** One Spec in full, including everything validation has to say about it. */
 export const specRead = (specId: string) => invoke<SpecDetail>("spec_read", { specId });
@@ -5510,6 +5579,15 @@ export interface Criterion {
 export interface TaskCard {
   task: Task;
   criteria: Criterion[];
+  /**
+   * What it waits on, as the host's sentence, where it came from a `tasks.md` whose earlier
+   * Tasks are not done. A launch of it is refused with the same words.
+   */
+  waits_on?: string | null;
+  /** What its last run of the project's checks said, to the first that did not pass. */
+  gates?: TaskGate[];
+  /** Whether Tervin is running them now. */
+  gates_running?: boolean;
 }
 
 /**
@@ -5609,13 +5687,47 @@ export interface PlanGateResult {
  */
 export const taskList = (filter?: TaskQuery) => invoke<TaskCard[]>("task_list", { filter });
 
+/** The open project's checks, in the order they run. */
+export const projectGatesList = (expectedProject: string) =>
+  invoke<ProjectGateRow[]>("project_gates_list", { expectedProject });
+
 /**
- * File a new card.
+ * Replace them, where they are still `was`. `expectedProject` is checked as `taskCreate`
+ * checks it.
+ */
+export const projectGatesSave = (
+  expectedProject: string,
+  was: ProjectGate[],
+  gates: ProjectGate[],
+) => invoke<ProjectGateRow[]>("project_gates_save", { expectedProject, was, gates });
+
+/** Run a Task's checks now. `board://checks` says when the card has something new. */
+export const taskGatesRun = (taskId: string) => invoke<void>("task_gates_run", { taskId });
+
+/**
+ * File a Task for every line of a spec-kit feature's `tasks.md` the board holds none for.
  *
- * The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
+ * Nothing is started. `expectedProject` is checked as `taskCreate` checks it.
+ */
+export const speckitImport = (expectedProject: string, specId: string) =>
+  invoke<SpeckitImported>("speckit_import", { expectedProject, specId });
+
+/** Tick the lines of a feature's `tasks.md` whose Tasks are done, and answer how many. */
+export const speckitSaveTicks = (expectedProject: string, specId: string) =>
+  invoke<number>("speckit_save_ticks", { expectedProject, specId });
+
+/**
+ * File a new card and its criteria, in one write: both, or neither.
+ *
+ * `expectedProject` is the `project_key` of the environment the form was drawn for. The
+ * host files nothing once another project is open. The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
  * an approved Spec or under no Spec at all, `backlog` under a Spec nobody has approved.
  */
-export const taskCreate = (draft: TaskDraft) => invoke<TaskCard>("task_create", { draft });
+export const taskCreate = (
+  expectedProject: string,
+  draft: TaskDraft,
+  criteria: Pick<CriterionDraft, "text" | "testName">[] = [],
+) => invoke<TaskCard>("task_create", { expectedProject, draft, criteria });
 
 /** Edit a card, without moving it. */
 export const taskUpdate = (taskId: string, patch: TaskPatch) =>
