@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
+import { announceVerdictRequest } from "../../lib/toastverbs";
 import { short, usePullRequest } from "./usePullRequest";
 
 type Disabled = { disabled: true; disabledReason: string } | { disabled: false };
@@ -59,6 +60,11 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     try {
       const found = await api.gateList();
       if (!current()) return;
+      for (const { gate, task } of found) {
+        if (gate?.kind === "pr" && gate.answered_at === null) {
+          announceVerdictRequest(task, gate.requested_at);
+        }
+      }
       setRows(found);
       setProblem(failure ?? null);
     } catch (error) {

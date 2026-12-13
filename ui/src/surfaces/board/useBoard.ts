@@ -37,6 +37,7 @@ import {
 import type { BoardDragTarget } from "../../lib/boarddrag";
 import { threadStatus } from "../../lib/threadstate";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
+import { announceVerdictRequest, pushVerbToast } from "../../lib/toastverbs";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
@@ -557,15 +558,20 @@ export function useBoard(): BoardView {
       launchCard(id, "drag");
       return;
     }
+    let moved: api.TaskCard;
     try {
-      await api.taskMove(id, column.dropStatus);
+      moved = await api.taskMove(id, column.dropStatus);
     } catch (e: unknown) {
       pushNotice(describeError(e));
       return;
     }
     // No optimistic card: the host validates the write. A completion on a project we
     // have since left must not start a read that supersedes the new board's own read.
-    if (sameProject()) await read();
+    if (!sameProject()) return;
+    if (column.id === "review" && moved.task.status === "in_review") {
+      announceVerdictRequest(moved.task, moved.task.updated_at);
+    }
+    await read();
   };
 
   /**
@@ -869,6 +875,10 @@ export function useBoard(): BoardView {
     cancelLaunch: () => setLaunching(null),
     launched: (task) => {
       if (!sameProject()) return;
+      const thread = task.thread_id ? useWorkspace.getState().threads[task.thread_id] : undefined;
+      const agent = thread?.role?.name ?? thread?.displayName ?? thread?.runtimeId;
+      const text = agent ? `Agent launched: ${agent} on ${task.title}` : `Agent launched on ${task.title}`;
+      pushVerbToast("agentLaunched", text, task.thread_id);
       void read().then(() => {
         if (!sameProject()) return;
         // Moving columns remounts the card, so the modal's old element cannot receive
