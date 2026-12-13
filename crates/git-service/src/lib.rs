@@ -1376,7 +1376,8 @@ impl GitService {
             // The repository's own top, `.` included, is not a submodule of itself.
             .partition(|path| {
                 let at = root.join(path);
-                at.join(".git").exists() && at.canonicalize().map_or(true, |at| at != top)
+                at.join(".git").exists()
+                    && at.canonicalize().map_or(true, |at| at != top)
             });
         for (verb, paths) in [
             (&["add", "--"][..], files),

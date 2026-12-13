@@ -118,6 +118,9 @@ use crate::state::{AppState, CTL_KEY};
 
 mod ask;
 pub use ask::{Asks, News, Notify, Withdraw};
+pub mod discovery;
+pub mod parity;
+pub mod watch;
 
 /// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
 /// its separator; this is 9.
@@ -456,6 +459,8 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
+    Capabilities,
+    Watch,
 }
 
 /// What is served: how the socket is reported, and the running listener's handles.
@@ -710,6 +715,10 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         }
 
         let response = match serde_json::from_str::<Request>(text) {
+            // A stream rather than an answer, so it keeps the connection (#559).
+            Ok(Request::Watch) => {
+                return watch::serve(&mut reader, &mut write, &deps.blocks.events).await;
+            }
             Ok(request) => {
                 let deps = deps.clone();
                 // The handlers read SQLite and write to a pty, both blocking; off the
@@ -795,6 +804,8 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             outcome.as_deref(),
             tool.as_deref().unwrap_or(""),
         ),
+        Request::Capabilities => discovery::report(true),
+        Request::Watch => error("A watch is a stream and is answered on its own connection."),
     }
 }
 
@@ -1663,11 +1674,22 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_LIST_APPROVALS
             )));
         }
+        Some(verb @ (crate::cli::VERB_CAPABILITIES | crate::cli::VERB_WATCH))
+            if rest.len() == 1 =>
+        {
+            json!({ "verb": verb })
+        }
+        Some(verb @ (crate::cli::VERB_CAPABILITIES | crate::cli::VERB_WATCH)) => {
+            return Some(refused(&format!("`{verb}` takes nothing after it")));
+        }
         _ => {
             eprintln!("{}", crate::cli::ctl_usage());
             return Some(crate::cli::EXIT_USAGE);
         }
     };
+    if request["verb"] == crate::cli::VERB_WATCH {
+        return Some(watch::run_client(&request));
+    }
     Some(call(&request))
 }
 
@@ -1834,18 +1856,11 @@ fn list_blocks_request(rest: &[String]) -> Result<Value, String> {
     }
 }
 
-/// One request over the socket, and the exit code its answer earns.
-///
-/// `ok: true` prints the server's line verbatim on stdout — it is already the one
-/// JSON line a script parses, and re-serialising it here could only reorder what the
-/// server said. `ok: false` puts the server's reason on stderr, so a pipe never
-/// mistakes a refusal for data.
-fn call(request: &Value) -> i32 {
-    use std::io::{BufRead, BufReader, Write};
-
+/// Connect to the socket, or say why not and give the exit code a script branches on.
+fn connect() -> Result<std::os::unix::net::UnixStream, i32> {
     let socket = socket_path();
-    let mut stream = match std::os::unix::net::UnixStream::connect(&socket) {
-        Ok(stream) => stream,
+    match std::os::unix::net::UnixStream::connect(&socket) {
+        Ok(stream) => Ok(stream),
         // `NotFound` is no socket file; `ConnectionRefused` is a file nothing listens
         // behind, which a crashed session can leave. Both mean nothing is serving,
         // and the difference is not the caller's problem.
@@ -1856,12 +1871,32 @@ fn call(request: &Value) -> i32 {
             ) =>
         {
             eprintln!("tervin: {NOT_SERVING}");
-            return crate::cli::EXIT_NOT_RUNNING;
+            Err(crate::cli::EXIT_NOT_RUNNING)
         }
         Err(e) => {
             eprintln!("tervin: could not reach {}: {e}", socket.display());
-            return crate::cli::EXIT_FAILED;
+            Err(crate::cli::EXIT_FAILED)
         }
+    }
+}
+
+/// One request over the socket, and the exit code its answer earns.
+///
+/// `ok: true` prints the server's line verbatim on stdout — it is already the one
+/// JSON line a script parses, and re-serialising it here could only reorder what the
+/// server said. `ok: false` puts the server's reason on stderr, so a pipe never
+/// mistakes a refusal for data.
+fn call(request: &Value) -> i32 {
+    use std::io::{BufRead, BufReader, Write};
+
+    let socket = socket_path();
+    let mut stream = match connect() {
+        Ok(stream) => stream,
+        // Nothing serving is still an answer for this one: the table, every verb off (#560).
+        Err(crate::cli::EXIT_NOT_RUNNING) if request["verb"] == crate::cli::VERB_CAPABILITIES => {
+            return discovery::not_serving();
+        }
+        Err(code) => return code,
     };
     // A wait the server was asked for is added to the reply's own allowance.
     let waits = std::time::Duration::from_secs(

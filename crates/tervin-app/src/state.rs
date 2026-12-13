@@ -1337,7 +1337,8 @@ impl AppState {
         // `WorkspaceDirectory.tsx` makes for being a panel rather than a dialog. Those
         // are reported there, by `workspace_dir`.
         // Resolved once, before it is read, so the files and the key are one directory's.
-        let read_root = std::fs::canonicalize(&project_root).unwrap_or_else(|_| project_root.clone());
+        let read_root =
+            std::fs::canonicalize(&project_root).unwrap_or_else(|_| project_root.clone());
         let found = block_engine::workspace_dir::discover(&read_root);
         let project_triggers = found.triggers();
         let (compiled, problems) = compile_composed(
@@ -2160,7 +2161,11 @@ impl AppState {
 
     /// Count an answer about the project stored under `key`, once it is written.
     pub fn answered_about(&self, key: &str) {
-        *self.consent_answers.lock().entry(key.to_string()).or_insert(0) += 1;
+        *self
+            .consent_answers
+            .lock()
+            .entry(key.to_string())
+            .or_insert(0) += 1;
     }
 
     /// What stands for the project a match's trigger was read from, for the bytes that
@@ -2550,6 +2555,10 @@ struct ConsentRecord {
     /// The `Workspace::digest` the answer was given against.
     digest: String,
     at: String,
+    /// Makes each answer's record its own, for [`grant_consent`] to compare (#493). Absent
+    /// from one written before it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    answer: String,
 }
 
 /// The key one project's answer is stored under.
@@ -2600,10 +2609,22 @@ pub fn read_consent(store: &Store, project_root: &Path, digest: &str) -> Consent
 
 /// [`read_consent`], for the answer stored under `key`.
 pub fn consent_at(store: &Store, key: &str, digest: &str) -> Consent {
-    let Some(raw) = store.kv_get(key).ok().flatten() else {
+    consent_in(stored_answer(store, key).as_deref(), digest)
+}
+
+/// The answer stored under `key` as it is written, for a grant to be compared with
+/// ([`grant_consent`]). `None` where there is none, or none that can be read.
+pub fn stored_answer(store: &Store, key: &str) -> Option<String> {
+    store.kv_get(key).ok().flatten()
+}
+
+/// What `stored`, as [`stored_answer`] read it, stands for, given the digest of what is
+/// there now. A withdrawal reads as no answer.
+pub fn consent_in(stored: Option<&str>, digest: &str) -> Consent {
+    let Some(raw) = stored else {
         return Consent::Unasked;
     };
-    let Ok(record) = serde_json::from_str::<ConsentRecord>(&raw) else {
+    let Ok(record) = serde_json::from_str::<ConsentRecord>(raw) else {
         return Consent::Unasked;
     };
     if record.digest == digest {
@@ -2635,44 +2656,45 @@ fn consent_record(digest: &str) -> (String, String) {
     let record = ConsentRecord {
         digest: digest.to_string(),
         at: at.clone(),
+        answer: uuid::Uuid::new_v4().to_string(),
     };
-    // Cannot fail: two owned `String`s.
+    // Cannot fail: three owned `String`s.
     (at, serde_json::to_string(&record).unwrap_or_default())
 }
 
-/// Where an answer for this project is recorded, if one is, for these files or others.
-pub fn recorded_consent(store: &Store, project_root: &Path) -> Option<String> {
-    let key = consent_key(project_root);
-    matches!(store.kv_get(&key), Ok(Some(_))).then_some(key)
-}
-
-/// [`record_consent`], or `None` and nothing recorded where the answer that was there as
-/// the grant began is not any more: a withdrawal it must not write over (#290).
-///
-/// `earlier` is what [`recorded_consent`] said before the files were read.
-pub fn renew_consent(
+/// [`record_consent`] under `key`, or `None` and nothing recorded where the answer stored
+/// there is no longer `seen`, the one the listing the grant was pressed under was read
+/// beside: another window's withdrawal or grant since is the later answer, and stands (#290,
+/// #493). A grant of these files already stored there stands as it is. `None` is no answer,
+/// or one that cannot be read, which a grant repairs.
+pub fn grant_consent(
     store: &Store,
-    project_root: &Path,
+    key: &str,
     digest: &str,
-    earlier: Option<&str>,
+    seen: Option<&str>,
 ) -> Result<Option<Consent>, block_engine::StoreError> {
-    let key = consent_key(project_root);
     let (at, json) = consent_record(digest);
-    if earlier == Some(key.as_str()) {
-        let renewed = store.kv_replace(&key, &json)?;
-        return Ok(renewed.then_some(Consent::Given { at }));
+    if store.kv_swap(key, seen, &json)? {
+        return Ok(Some(Consent::Given { at }));
     }
-    store.kv_set(&key, &json)?;
-    Ok(Some(Consent::Given { at }))
+    Ok(match consent_at(store, key, digest) {
+        given @ Consent::Given { .. } => Some(given),
+        _ => None,
+    })
 }
 
-/// Take back an answer, leaving the question open.
+/// Take back the answer stored under `key`, leaving the question open.
+pub fn withdraw_consent(store: &Store, key: &str) -> Result<Consent, block_engine::StoreError> {
+    store.kv_delete(key)?;
+    Ok(Consent::Unasked)
+}
+
+/// [`withdraw_consent`] for `project_root`.
 pub fn forget_consent(
     store: &Store,
     project_root: &Path,
 ) -> Result<Consent, block_engine::StoreError> {
-    store.kv_delete(&consent_key(project_root))?;
-    Ok(Consent::Unasked)
+    withdraw_consent(store, &consent_key(project_root))
 }
 
 /// How long [`AppState::project_consent`] reuses an answer before reading `.tervin/`
@@ -3161,11 +3183,24 @@ impl PermissionArbiter for TervinArbiter {
             ),
         };
 
-        // Muse's subjects are rated from their kind; every other runtime's request is
-        // rated as it was, which spec 003 does not touch.
-        let subject = (runtime_id == agent_runtime::muse::RUNTIME_ID)
-            .then(|| agent_runtime::muse::protocol::rated_subject(tool_name, input))
-            .flatten();
+        // Muse's subjects are rated from their kind, and so is a file Claude Code reads: its
+        // path is a name, and read as a command line `/notes; diskutil list` was Critical
+        // (#521). Every other request is rated as it was, which spec 003 does not touch.
+        let subject = match runtime_id {
+            agent_runtime::muse::RUNTIME_ID => {
+                agent_runtime::muse::protocol::rated_subject(tool_name, input)
+            }
+            agent_runtime::claude::RUNTIME_ID if matches!(tool_name, "Read" | "NotebookRead") => {
+                Some(Subject::File {
+                    kind: tool_name,
+                    access: Some("read"),
+                    path: ["file_path", "notebook_path"]
+                        .into_iter()
+                        .find_map(|key| input.get(key).and_then(|v| v.as_str())),
+                })
+            }
+            _ => None,
+        };
         let kind = match &subject {
             Some(Subject::File { access, .. }) if *access != Some("read") => ActionKind::FileWrite,
             Some(Subject::Network { .. }) => ActionKind::NetworkRequest,
@@ -3813,28 +3848,25 @@ mod tests {
         // and writing its answer when the second withdraws the one on record.
         let (dir, first) = project_with_workspace_dir(A_WORKFLOW);
         let root = dir.path().join("project");
+        let key = consent_key(&root);
         let second = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
         let found = block_engine::workspace_dir::discover(&root);
-        let grant = |earlier: Option<String>| {
-            renew_consent(&first, &root, &found.digest, earlier.as_deref()).expect("a write")
+        let grant = |seen: Option<String>| {
+            grant_consent(&first, &key, &found.digest, seen.as_deref()).expect("a write")
         };
         record_consent(&first, &root, "what was there before").unwrap();
-        let earlier = recorded_consent(&first, &root);
-        assert!(earlier.is_some());
+        let seen = stored_answer(&first, &key);
+        assert!(seen.is_some());
 
         forget_consent(&second, &root).expect("withdraw the answer");
-        assert_eq!(grant(earlier), None);
+        assert_eq!(grant(seen), None);
         assert_eq!(
             read_consent(&second, &root, &found.digest),
             Consent::Unasked
         );
 
-        // One that begins with no answer there is recorded, and so is one over an answer
-        // that is there still.
-        let earlier = recorded_consent(&first, &root);
-        assert_eq!(earlier, None);
-        assert!(grant(earlier).is_some());
-        assert!(grant(recorded_consent(&first, &root)).is_some());
+        // One over the answer that is there still is recorded.
+        assert!(grant(stored_answer(&first, &key)).is_some());
         assert!(matches!(
             read_consent(&second, &root, &found.digest),
             Consent::Given { .. }
@@ -4539,6 +4571,26 @@ mod tests {
             "{:?}",
             held.risk
         );
+    }
+
+    #[tokio::test]
+    async fn a_file_claude_reads_is_rated_as_a_read_and_not_as_a_command() {
+        // #521: the path is a name, and nothing in it runs.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let claude = |input: &'static str| serde_json::json!({ "file_path": input });
+        for (path, expected) in [
+            ("/notes; diskutil list", "ran"),
+            ("/tmp/x$(rm -rf ~)", "ran"),
+            ("/tmp/.env", "held"),
+        ] {
+            let input = claude(path);
+            let request = ArbiterRequest {
+                runtime_id: agent_runtime::claude::RUNTIME_ID,
+                ..ask(&thread, "Read", &input)
+            };
+            assert_eq!(answered(&arbiter, request).await, expected, "{path}");
+        }
     }
 
     #[tokio::test]

@@ -70,6 +70,14 @@ import {
   type SavedPane,
 } from "./session";
 import {
+  closedPane,
+  closedTab,
+  remembered,
+  treeWithPane,
+  REOPEN_WINDOW_MS,
+  type ClosedArrangement,
+} from "./reopen";
+import {
   fromWorkspace,
   isLayoutId,
   newLayoutId,
@@ -410,6 +418,11 @@ export interface Pane {
    * by the old id and this is what maps it onto the pane that took its place.
    */
   restoreKey?: string;
+  /**
+   * Set on a pane brought back by Reopen (#563): the output its closed predecessor showed,
+   * or null when none was kept, and when that one closed. Never saved.
+   */
+  reopened?: { output: string | null; closedAt: number };
   /**
    * The supervisor's own id for the session running in this pane, or absent when
    * none is.
@@ -1136,6 +1149,8 @@ export interface Appearance {
   fontSize: number;
   lineHeight: number;
   ligatures: boolean;
+  /** Ligatures drawn in the terminal grid itself (#564); see `lib/ligatures`. Off by default. */
+  gridLigatures: boolean;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
@@ -1504,6 +1519,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   fontSize: 13,
   lineHeight: 1.4,
   ligatures: false,
+  gridLigatures: false,
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,
@@ -2419,6 +2435,8 @@ interface WorkspaceState {
    * calls with nothing but the store.
    */
   pendingClose: PendingClose | null;
+  /** Tabs and panes closed in the last `REOPEN_WINDOW_MS`, newest first (#563). */
+  recentlyClosed: ClosedArrangement[];
   /**
    * The panes a keystroke is fanned out to, or null when input goes only where it is
    * typed. Null at launch and after every restart — see {@link Broadcast}.
@@ -3505,6 +3523,17 @@ interface WorkspaceActions {
    * stays the one way a tab actually goes away, whichever route asked for it.
    */
   closeTab: (tabId: string) => void;
+  /**
+   * Keep what closing a tab or pane is about to lose, so Reopen can bring it back (#563).
+   * Called by the person's close routes in `App.tsx` only, before the close itself.
+   */
+  rememberClosed: (
+    scope: "tab" | "pane",
+    id: string,
+    serialisePane: (paneId: string) => string | null,
+  ) => void;
+  /** Bring back the newest close still within the window, or answer false. */
+  reopenClosed: (freshPane: (saved: SavedPane) => Pane) => boolean;
   /**
    * Move a tab to a position in the strip.
    *
@@ -5445,6 +5474,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   panes: {},
   activeTabId: null,
   pendingClose: null,
+  recentlyClosed: [],
   broadcast: null,
 
   appearance: DEFAULT_APPEARANCE,
@@ -6306,6 +6336,75 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       };
     });
     withdrawBroadcastNotices(get(), before);
+  },
+
+  rememberClosed: (scope, id, serialisePane) => {
+    const now = Date.now();
+    const state = get();
+    const entry =
+      scope === "tab"
+        ? closedTab(state, id, serialisePane, now)
+        : closedPane(state, id, serialisePane, now);
+    set((s) => ({ recentlyClosed: remembered(s.recentlyClosed, entry, now) }));
+  },
+
+  reopenClosed: (freshPane) => {
+    const now = Date.now();
+    const [entry, ...rest] = remembered(get().recentlyClosed, null, now);
+    set({ recentlyClosed: rest });
+    if (!entry || now - entry.closedAt >= REOPEN_WINDOW_MS) return false;
+
+    const created: Pane[] = [];
+    const plan = planRestore(entry.snapshot, (saved) => {
+      const pane = freshPane(saved);
+      created.push(pane);
+      return pane.id;
+    });
+    const byNewId = new Map(plan.panes.map((p) => [p.newId, p]));
+    const panes: Record<string, Pane> = {};
+    for (const pane of created) {
+      const planned = byNewId.get(pane.id);
+      if (!planned) continue;
+      panes[pane.id] = {
+        ...pane,
+        reopened: { output: entry.output[planned.restoreKey] ?? null, closedAt: entry.closedAt },
+      };
+    }
+    const [tab] = plan.tabs;
+    if (!tab) return false;
+
+    // One pane, back into the tab it left when that tab is still open.
+    const home = entry.pane && get().tabs.find((t) => t.id === entry.pane!.tabId);
+    const newId = tab.paneIds[0];
+    const root = entry.pane && newId ? treeWithPane(entry.pane, home, newId) : null;
+    if (home && root && newId) {
+      markReshape(home.root);
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.id === home.id ? { ...t, root, activePaneId: newId, zoomedPaneId: null } : t,
+        ),
+        panes: { ...s.panes, ...panes },
+        activeTabId: home.id,
+      }));
+      return true;
+    }
+    const id = nextTabId();
+    set((s) => ({
+      tabs: [
+        ...s.tabs,
+        {
+          id,
+          title: tab.title,
+          titlePinned: tab.titlePinned,
+          root: tab.root,
+          activePaneId: tab.activePaneId,
+          zoomedPaneId: tab.zoomedPaneId,
+        },
+      ],
+      panes: { ...s.panes, ...panes },
+      activeTabId: id,
+    }));
+    return true;
   },
 
   moveTab: (tabId, toIndex) =>
@@ -7467,8 +7566,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const listed = get().workspaceDir;
     if (!listed) return;
     try {
-      // The project the listing was about, which the host answers for (#492).
-      await api.workspaceDirConsent(granted, listed.digest, listed.consent_key);
+      // The project the listing was about, which the host answers for (#492), and the answer
+      // it was read beside (#493).
+      await api.workspaceDirConsent(
+        granted,
+        listed.digest,
+        listed.consent_key,
+        listed.answer_seen,
+      );
     } catch (e) {
       // The host refuses to enable a directory that changed while it was being read.
       // Re-reading is the whole answer: what is on screen becomes what is on disk, and
