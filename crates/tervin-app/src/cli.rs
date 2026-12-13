@@ -72,6 +72,20 @@ pub const VERB_ANSWER: &str = "answer";
 /// How a command `send-text --submit` put to the person ended (#555): read, never decided.
 pub const VERB_REQUEST_STATUS: &str = "request-status";
 
+/// Named keys sent to a pane, each rated by Tervin Rules from what it does (#556).
+pub const VERB_SEND_KEY: &str = "send-key";
+
+/// The pane and tab verbs (#557), each a verb of its own, put to Tervin Rules as itself. A tab
+/// verb names a pane and acts on the tab holding it, so there is no second kind of id.
+pub const VERB_FOCUS_PANE: &str = "focus-pane";
+pub const VERB_FOCUS_TAB: &str = "focus-tab";
+pub const VERB_CLOSE_PANE: &str = "close-pane";
+pub const VERB_CLOSE_TAB: &str = "close-tab";
+pub const VERB_RENAME_PANE: &str = "rename-pane";
+pub const VERB_RENAME_TAB: &str = "rename-tab";
+/// A notice on a pane, through the path a program's OSC 777 takes (#558).
+pub const VERB_NOTIFY: &str = "notify";
+
 /// What this surface offers and what is off (#560), and the stream of what happened (#559).
 pub const VERB_CAPABILITIES: &str = "capabilities";
 pub const VERB_WATCH: &str = "watch";
@@ -233,6 +247,15 @@ pub static DAEMON: WordSpec = WordSpec {
         },
     ],
 };
+
+/// `--pane <pane-id>` and nothing else, which is what the pane and tab verbs take.
+const PANE_ONLY: &[FlagSpec] = &[FlagSpec {
+    flag: PANE_FLAG,
+    value: "<pane-id>",
+    required: true,
+    sentence: "the pane, or for a tab verb a pane in the tab",
+    grammar: "an id exactly as list-panes prints it",
+}];
 
 /// `tervin ctl`, whose dispatch lives in `ctl.rs` beside the socket it speaks to.
 ///
@@ -415,6 +438,88 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "say how a submitted command Tervin put to you ended: waiting, \
                        allowed and whether it was sent, denied, expired after ten minutes, \
                        or withdrawn when external control went off; only the window grants",
+        },
+        VerbSpec {
+            verb: VERB_SEND_KEY,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: true,
+                sentence: "which pane the keys go to",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[OperandSpec {
+                value: "<key>...",
+                required: true,
+            }],
+            sentence: "send named keys to a pane, rated by Tervin Rules from what they do: \
+                       ctrl-c and ctrl-z stop and are let through, enter runs a line Tervin \
+                       cannot read and ctrl-d ends input, so those two are put to you; \
+                       the keys are enter, tab, escape, backspace, delete, up, down, left, \
+                       right, home, end, page-up, page-down, ctrl-c, ctrl-d, ctrl-l, \
+                       ctrl-u and ctrl-z",
+        },
+        VerbSpec {
+            verb: VERB_FOCUS_PANE,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "bring a pane's tab forward and put the keyboard in that pane",
+        },
+        VerbSpec {
+            verb: VERB_FOCUS_TAB,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "bring forward the tab holding a pane, leaving its keyboard where it was",
+        },
+        VerbSpec {
+            verb: VERB_CLOSE_PANE,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "close a pane, without asking, when Tervin saw nothing running in it; \
+                       with a command or an agent running, or no shell integration to tell, \
+                       it is refused unless a rule you wrote allows it",
+        },
+        VerbSpec {
+            verb: VERB_CLOSE_TAB,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "close the tab holding a pane, and every pane in it, held to the same \
+                       rule as close-pane for each of them",
+        },
+        VerbSpec {
+            verb: VERB_RENAME_PANE,
+            flags: PANE_ONLY,
+            operands: &[OperandSpec {
+                value: "<name>",
+                required: true,
+            }],
+            sentence: "name a pane; an empty name gives it back its number",
+        },
+        VerbSpec {
+            verb: VERB_RENAME_TAB,
+            flags: PANE_ONLY,
+            operands: &[OperandSpec {
+                value: "<name>",
+                required: true,
+            }],
+            sentence: "name the tab holding a pane and pin the name; an empty name unpins it",
+        },
+        VerbSpec {
+            verb: VERB_NOTIFY,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: false,
+                sentence: "the pane the notice is about",
+                grammar: "an id exactly as list-panes prints it; TERVIN_PANE when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<text>",
+                required: true,
+            }],
+            sentence: "raise a notice on a pane, titled with the external tool's name, on the \
+                       notice rail and as a banner only if your switch for program \
+                       notifications is on, exactly as a program's OSC 777 is",
         },
         VerbSpec {
             verb: VERB_CAPABILITIES,
@@ -1555,6 +1660,14 @@ mod tests {
                 VERB_LIST_APPROVALS,
                 VERB_ANSWER,
                 VERB_REQUEST_STATUS,
+                VERB_SEND_KEY,
+                VERB_FOCUS_PANE,
+                VERB_FOCUS_TAB,
+                VERB_CLOSE_PANE,
+                VERB_CLOSE_TAB,
+                VERB_RENAME_PANE,
+                VERB_RENAME_TAB,
+                VERB_NOTIFY,
                 VERB_CAPABILITIES,
                 VERB_WATCH
             ]

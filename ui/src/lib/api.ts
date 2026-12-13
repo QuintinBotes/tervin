@@ -6200,6 +6200,27 @@ export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabl
 export const CTL_OPEN_TAB_EVENT = "ctl://open-tab";
 
 /**
+ * Where `tervin ctl focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and
+ * `rename-tab` arrive (#557), once the host has put each to Tervin Rules, written its audit
+ * rows, and checked a close against what it saw running. `paneId` is the host's id; a tab
+ * verb acts on the tab holding that pane. `name` is set for a rename, already cleaned.
+ */
+export const CTL_WINDOW_EVENT = "ctl://window";
+
+export interface CtlWindowAct {
+  verb: "focus-pane" | "focus-tab" | "close-pane" | "close-tab" | "rename-pane" | "rename-tab";
+  paneId: string;
+  name: string | null;
+  /** Who asked, in the host's frame: `external tool “<name>”`. */
+  actor: string;
+  /** A close only: a rule the person wrote allowed ending what runs. Without one the window
+   * refuses a close that would end a command it sees running. */
+  ending?: boolean;
+  /** `close-tab` only: the tab's panes, by backend id, as the host checked them. */
+  panes?: string[] | null;
+}
+
+/**
  * Where AppleScript's `run workflow` arrives, carrying `{ name, path }`.
  *
  * `path` is relative to `.tervin/` — the spelling the Workflows surface names its own

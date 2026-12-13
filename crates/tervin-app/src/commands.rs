@@ -1241,6 +1241,41 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     ));
 }
 
+/// A notice a pane asked for, by OSC 9, 99 or 777 or by `tervin ctl notify` (#558): one path,
+/// so the person's switches decide both.
+///
+/// Always forwarded for the UI to show in its own notice rail. Raised as a system notification
+/// only when the person turned on the switch for it: a process asking for one is not the same as
+/// the person wanting one, and the sequence can arrive from a remote host. `notify_program`
+/// decides.
+pub(crate) fn raise_program_notice(
+    state: &Arc<AppState>,
+    app: &AppHandle,
+    pane_id: PaneId,
+    title: String,
+    body: String,
+) {
+    // Noted for the menu bar extra first, because the emit below is one of the events it
+    // rebuilds on (spec 050).
+    crate::macos::menu_bar::note_program_notification(state, &pane_id, &title, &body);
+    // To the pane's own window (#330): a notice in every window would say a pane is there that
+    // is not.
+    let _ = app.emit_to(
+        crate::window::owner_of(state, &pane_id),
+        "pane://notification",
+        serde_json::json!({
+            "paneId": pane_id.as_str(),
+            "title": title,
+            "body": body,
+        }),
+    );
+    // Off the caller's thread, for `notify_long_command`'s reason: the prefs are a database
+    // read and `is_focused` waits on the main thread.
+    let state = state.clone();
+    let app = app.clone();
+    std::thread::spawn(move || notify_program(&state, &app, &pane_id, &title, &body));
+}
+
 /// Persist finished Blocks and forward Block activity to the UI.
 fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<BlockEvent>) {
     for event in events {
@@ -1442,30 +1477,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 title,
                 body,
             } => {
-                // Always forwarded for the UI to show in its own notice rail. Raised as a
-                // system notification only when the person turned on the switch for it:
-                // a process asking for one is not the same as the person wanting one, and
-                // the sequence can arrive from a remote host. `notify_program` decides.
-                //
-                // Noted for the menu bar extra first, because the emit below is one of the
-                // events it rebuilds on (spec 050).
-                crate::macos::menu_bar::note_program_notification(state, &pane_id, &title, &body);
-                // To the pane's own window (#330): a notice in every window would say a
-                // pane is there that is not.
-                let _ = app.emit_to(
-                    crate::window::owner_of(state, &pane_id),
-                    "pane://notification",
-                    serde_json::json!({
-                        "paneId": pane_id.as_str(),
-                        "title": title,
-                        "body": body,
-                    }),
-                );
-                // Off the PTY pump, for `notify_long_command`'s reason: the prefs are a
-                // database read and `is_focused` waits on the main thread.
-                let state = state.clone();
-                let app = app.clone();
-                std::thread::spawn(move || notify_program(&state, &app, &pane_id, &title, &body));
+                raise_program_notice(state, app, pane_id, title, body);
             }
 
             BlockEvent::ClipboardRequested {
@@ -9075,6 +9087,7 @@ pub async fn ctl_set(
             crate::ctl::open_tab_emitter(app.clone()),
             crate::ctl::approval_resolved_emitter(app.clone()),
         )
+        .windowed(crate::ctl::window_emitter(app.clone(), Arc::clone(&state)))
         .telling(crate::ctl::requests_emitter(app, state.store.clone()));
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
