@@ -53,6 +53,7 @@ pub mod quick;
 pub mod recorder;
 pub mod review_git;
 pub mod route_cli;
+pub mod settings_file;
 mod sleepy_mode;
 pub mod speckit;
 pub mod state;

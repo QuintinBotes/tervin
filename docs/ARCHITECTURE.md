@@ -1535,6 +1535,21 @@ in `AppState::profiles`, so replacing it changes the picker and the next Thread 
 already started with a program, a directory and an environment; `mcp.json` is held nowhere, so what
 the watch adds there is only *when* the user learns the file is broken.
 
+**`settings.toml` is the fourth, and it writes rows rather than holding a value** (#333).
+`tervin-app/src/settings_file.rs` reads the person's preferences (the appearance record's fields,
+keybinding overrides and the disclosure level) into the `kv` rows the
+window already reads, at launch before the window does and on every save after, and the window reads
+them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
+line. A change in the window is written back field by field with `toml_edit`, so comments and order
+survive. The row and the file are changed under one lock the reload also takes, so neither
+overwrites the other; a missing file is written whole from the store, and one that does not parse is left alone.
+The file reaches the store only through the two lists in that module, so the rules and their switches,
+Touch ID, the Bridge, consent to a project, what may leave the machine, agents' permissions, clipboard
+writes and grants, the paste history, whether pane output is saved to disk, the chords that answer
+or change what an agent may do and the notification switches cannot be set from it: a program or a cloned
+dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
+file does not reset its setting; the row keeps what it last held.
+
 **Two of those three hold something called a profile, and they are different things.**
 `agent-runtime`'s profile names one install or account of an *agent*;
 `session-manager/src/terminal_profile.rs` names one *terminal*: a program, its arguments, a

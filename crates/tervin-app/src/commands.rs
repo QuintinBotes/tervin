@@ -8764,7 +8764,21 @@ pub async fn settings_set(
     value: String,
 ) -> Result<()> {
     let store = state.store.clone();
-    blocking(move || write_setting(&store, &key, &value)).await
+    blocking(move || {
+        if !crate::settings_file::mirrors(&key) {
+            return write_setting(&store, &key, &value);
+        }
+        // Into `settings.toml` as well (#333), under the lock its reload takes, so the row
+        // and the file change in one order. An unreadable old row only means every field
+        // is written back.
+        let _guard = crate::settings_file::lock();
+        let before = store.kv_get(&key).ok().flatten();
+        write_setting(&store, &key, &value)?;
+        let path = crate::settings_file::path();
+        crate::settings_file::write_back(&store, &path, &key, before.as_deref(), &value);
+        Ok(())
+    })
+    .await
 }
 
 /// Keys [`settings_set`] refuses, each with the writer that owns it (#261).

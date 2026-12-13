@@ -1835,7 +1835,7 @@ export const STRINGS = {
   "settings.nav.agentTools.line": "The agents Tervin found on this machine, and the profiles that launch them.",
   "settings.nav.advanced": "Advanced",
   "settings.nav.advanced.line":
-    "The keyboard, the shell hook, roles, hosts, the Ledger, macOS, and what this build is.",
+    "The keyboard, the shell hook, roles, hosts, the Ledger, macOS, and what this build is. Appearance and keys are also kept in settings.toml in Tervin's config directory.",
   "settings.theme": "Theme",
   "settings.theme.line": "Applies to the window around the terminal.",
   "settings.theme.system": "System",

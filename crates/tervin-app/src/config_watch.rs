@@ -1,4 +1,5 @@
-//! Reloading `agents.toml`, `terminals.toml` and `mcp.json` while Tervin is running.
+//! Reloading `agents.toml`, `terminals.toml` and `mcp.json` while Tervin is running, and
+//! `settings.toml`, which `crate::settings_file` reads into the store's rows.
 //!
 //! All three are read once, at startup, and all three are files the user is invited to
 //! edit by hand — Settings prints their paths and says to open them. Editing any of
@@ -85,6 +86,8 @@ pub enum ConfigFile {
     Terminals,
     /// `mcp.json`.
     Mcp,
+    /// `settings.toml` (#333).
+    Settings,
 }
 
 /// One file was re-read, and this is what came of it.
@@ -184,6 +187,7 @@ pub struct WatchedConfigs {
     profiles: Watched,
     terminals: Watched,
     mcp: Watched,
+    settings: Watched,
 }
 
 impl WatchedConfigs {
@@ -192,6 +196,9 @@ impl WatchedConfigs {
             profiles: Watched::new(profiles_path),
             terminals: Watched::new(terminals_path),
             mcp: Watched::new(mcp_path),
+            // Read again on the first ticks although startup read it: a save between the two would
+            // otherwise be taken as applied. A file unchanged since then changes no row.
+            settings: Watched::new(crate::settings_file::path()),
         }
     }
 
@@ -209,6 +216,11 @@ impl WatchedConfigs {
         }
         if self.mcp.should_read() {
             if let Some(event) = reload_mcp(state, &mut self.mcp) {
+                emit(event);
+            }
+        }
+        if self.settings.should_read() {
+            if let Some(event) = reload_settings(state, &mut self.settings) {
                 emit(event);
             }
         }
@@ -382,6 +394,45 @@ fn reload_mcp(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded>
                 path,
                 applied: false,
                 notice: Some(error),
+            })
+        }
+    }
+}
+
+/// Re-read `settings.toml` into the store's rows, or keep them as they are.
+///
+/// The window reads those rows once; `applied` is what tells it to read them again.
+fn reload_settings(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded> {
+    let path = tervin_core::paths::abbreviate(&watched.path);
+    let applied = std::fs::read_to_string(&watched.path)
+        .map_err(|e| vec![e.to_string()])
+        .and_then(|text| crate::settings_file::apply(&state.store, &text));
+    match applied {
+        Ok(changed) => {
+            let recovered = std::mem::replace(&mut watched.failing, false);
+            if !changed && !recovered {
+                return None;
+            }
+            let notice = recovered.then(|| format!("{path} applies again."));
+            if let Some(notice) = &notice {
+                state.notice(notice.clone());
+            }
+            Some(ConfigReloaded {
+                file: ConfigFile::Settings,
+                path,
+                applied: changed,
+                notice,
+            })
+        }
+        Err(problems) => {
+            watched.failing = true;
+            let notice = crate::settings_file::refused(&watched.path, &problems);
+            state.notice(notice.clone());
+            Some(ConfigReloaded {
+                file: ConfigFile::Settings,
+                path,
+                applied: false,
+                notice: Some(notice),
             })
         }
     }
