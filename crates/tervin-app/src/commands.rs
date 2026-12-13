@@ -3245,6 +3245,21 @@ pub fn evaluate_action(
         Asker::Step | Asker::Person => ActionContext::user(cwd),
     }
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
+    // Before the request can be held: a person may answer it at once, and the answer's row
+    // has to come after this one (#502). Who writes it, and why, is said below.
+    if !matches!(asker, Asker::Person) {
+        let _ = store.append_audit(
+            None,
+            &ctx.actor,
+            effective,
+            "requested",
+            None,
+            Some("tervin"),
+            None,
+            None,
+            None,
+        );
+    }
     let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
     let mut origin = None;
@@ -3268,17 +3283,6 @@ pub fn evaluate_action(
     // that point, and `rules_resolve` records it when they make it. A row saying
     // "held" here would be Tervin recording a decision nobody had taken.
     if !matches!(asker, Asker::Person) {
-        let _ = store.append_audit(
-            None,
-            &ctx.actor,
-            effective,
-            "requested",
-            None,
-            Some("tervin"),
-            None,
-            None,
-            None,
-        );
         // The answer, in the words the arbiter uses for an agent's. `recorded` is where it
         // landed, and the ledger reads the gate for this command back out of that row —
         // so the Run says which decision let it through instead of `Ungated`, which is
@@ -10513,6 +10517,9 @@ pub struct WorkspaceDirectory {
     /// Where the answer about this project is stored, handed back with an answer so it
     /// is about this project and not the one open by the time it is pressed (#492).
     pub consent_key: String,
+    /// The answer stored there as the listing read it, which `consent` is read from, handed
+    /// back with a grant so that an answer given since in another window stands (#493).
+    pub answer_seen: Option<String>,
 }
 
 /// Read `.tervin/` and pair it with the answer that stands for this project.
@@ -10531,8 +10538,9 @@ fn workspace_view(
     let shown = root;
     let root = &std::fs::canonicalize(shown).unwrap_or_else(|_| shown.to_path_buf());
     let consent_key = crate::state::consent_key(root);
+    let answer_seen = crate::state::stored_answer(store, &consent_key);
     let found = block_engine::workspace_dir::discover(root);
-    let consent = crate::state::consent_at(store, &consent_key, &found.digest);
+    let consent = crate::state::consent_in(answer_seen.as_deref(), &found.digest);
     let relative = |path: &Path| {
         path.strip_prefix(&found.root)
             .unwrap_or(path)
@@ -10542,6 +10550,7 @@ fn workspace_view(
 
     WorkspaceDirectory {
         consent_key,
+        answer_seen,
         project_root: tervin_core::paths::abbreviate(shown),
         present: found.present,
         command_count: found.command_count(),
@@ -10666,8 +10675,8 @@ pub async fn workspace_dir(state: State<'_, Arc<AppState>>) -> Result<WorkspaceD
 /// through a narrower window.
 ///
 /// Withdrawing takes no such check: taking an answer back is safe whatever the files say.
-/// A grant in place of an earlier answer is refused if that is gone by the time it is
-/// written, which is a withdrawal in another window (#290).
+/// A grant is refused where the answer stored is no longer `seen`, the one the listing was
+/// read beside: an answer given in another window since is the later one (#290, #493).
 ///
 /// What consent enables is [`workflow_plan`], the only route by which a line out of a
 /// committed workflow or notebook becomes a line the UI will submit, and the `run` and
@@ -10680,9 +10689,11 @@ pub async fn workspace_dir_consent(
     granted: bool,
     digest: String,
     project: String,
+    seen: Option<String>,
 ) -> Result<WorkspaceDirectory> {
     let state = Arc::clone(&state);
-    blocking(move || answer_workspace_dir(&state, granted, &digest, &project)).await
+    blocking(move || answer_workspace_dir(&state, granted, &digest, &project, seen.as_deref()))
+        .await
 }
 
 /// What [`workspace_dir_consent`] does, without a window.
@@ -10690,12 +10701,14 @@ pub async fn workspace_dir_consent(
 /// `project` is [`WorkspaceDirectory::consent_key`] of the listing the answer was given
 /// under. A withdrawal goes to that project whichever is open, because taking an answer
 /// back is safe anywhere. A grant is refused unless that project is the open one, so it is
-/// never given to a project nobody listed (#492).
+/// never given to a project nobody listed (#492). `seen` is
+/// [`WorkspaceDirectory::answer_seen`] of that listing.
 pub fn answer_workspace_dir(
     state: &AppState,
     granted: bool,
     digest: &str,
     project: &str,
+    seen: Option<&str>,
 ) -> Result<WorkspaceDirectory> {
     let root = state.project_root();
     let store = &state.store;
@@ -10711,8 +10724,6 @@ pub fn answer_workspace_dir(
                  the listing has been re-read so you can look at what is open now.",
             ));
         }
-        // Read before the files are, so a withdrawal made since is seen.
-        let earlier = crate::state::recorded_consent(store, &root);
         let found = block_engine::workspace_dir::discover(&root);
         if found.digest != digest {
             return Err(CommandError::new(
@@ -10725,8 +10736,7 @@ pub fn answer_workspace_dir(
             crate::state::consent_at(store, project, &found.digest),
             crate::state::Consent::Given { .. }
         );
-        overtaken = crate::state::renew_consent(store, &root, &found.digest, earlier.as_deref())?
-            .is_none();
+        overtaken = crate::state::grant_consent(store, project, &found.digest, seen)?.is_none();
     } else {
         // Only ever a key an answer is stored under: this is a delete, and the window
         // names it.
@@ -10736,7 +10746,7 @@ pub fn answer_workspace_dir(
                 "That is not where an answer about a .tervin/ is kept. Nothing was changed.",
             ));
         }
-        store.kv_delete(project)?;
+        crate::state::withdraw_consent(store, project)?;
     }
     // After the write: a match that read the answer before it is stopped by this. A grant
     // got here only where `project` is the open one's.
@@ -10751,8 +10761,9 @@ pub fn answer_workspace_dir(
     if overtaken {
         return Err(CommandError::new(
             "consent_withdrawn",
-            "The answer for .tervin/ was withdrawn in another window while you were \
-             enabling it here. Nothing was enabled.",
+            "The answer for .tervin/ was changed in another window after this listing was \
+             read. Nothing was enabled; the listing has been re-read so you can look at the \
+             answer that stands now.",
         ));
     }
     Ok(workspace_view(store, &root, &active))
@@ -14942,6 +14953,42 @@ mod tests {
                 enumerated: true,
                 ..Default::default()
             }
+        }
+
+        #[test]
+        fn a_request_is_recorded_before_anything_can_answer_it() {
+            // #502: a held request can be answered at once, and its answer's row must come
+            // after this one. The database is kept busy, so a row not yet written shows.
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("workspace.sqlite3");
+            let store = block_engine::Store::open(&path).unwrap();
+            let (rules, _, origins) = gate();
+            let other = rusqlite::Connection::open(&path).unwrap();
+            other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            std::thread::scope(|s| {
+                let asked = s.spawn(|| {
+                    evaluate_action(
+                        &rules,
+                        &store,
+                        &origins,
+                        &aliases(),
+                        "rm -rf /",
+                        "/Users/dev/proj",
+                        Asker::Trigger("Rust error"),
+                        rules_engine::Ground::default(),
+                    )
+                });
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let held = rules.pending_count();
+                other.execute_batch("COMMIT").unwrap();
+                assert_eq!(held, 0, "held before its requested row was written");
+                assert!(matches!(
+                    asked.join().unwrap().decision,
+                    Decision::RequireApproval { .. }
+                ));
+            });
+            let audit = store.recent_audit(10).unwrap();
+            assert!(audit.iter().any(|r| r.phase == "requested"));
         }
 
         #[test]

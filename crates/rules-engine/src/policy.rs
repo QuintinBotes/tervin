@@ -141,15 +141,23 @@ impl Pattern {
     /// [`Self::matches`], for a rule that holds something back: one naming a program also
     /// matches where only a later reading of the line runs it (#279). `rm</dev/null -rf ~`
     /// runs `rm`, which a rule denying `rm` let past to a question.
+    /// And in any case (#520): the disk macOS ships ignores it, so a rule denying `printf`
+    /// denies `/usr/bin/PRINTF ok`.
     fn holds_back(&self, command: &str) -> bool {
         self.matches(command)
             || match self {
                 Self::Program { program } => [
+                    crate::classify::expand_line(command),
                     crate::classify::expand_shells_line(command),
                     crate::classify::expand_bash_line(command),
                 ]
                 .iter()
-                .any(|reading| reading.segments.iter().any(|s| &s.program == program)),
+                .any(|reading| {
+                    reading
+                        .segments
+                        .iter()
+                        .any(|s| s.program.eq_ignore_ascii_case(program))
+                }),
                 _ => false,
             }
     }
@@ -214,6 +222,15 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     if let Pattern::Exact { command } = pattern {
         return command == action;
     }
+    // A character Rust trims and a shell does not split on is part of a word, and the segments
+    // lose it at their edges: after `printf ok;` a no-break space starts another program's name,
+    // which read as `printf` (#520).
+    if action
+        .chars()
+        .any(|c| c.is_whitespace() && !matches!(c, ' ' | '\t' | '\n'))
+    {
+        return false;
+    }
     // Every command that runs, wrappers looked through: a rule allowing `bash` has not
     // read the `rm -rf` its `-c` carries, and a line that runs something Tervin could
     // not read is one no rule can claim to cover.
@@ -225,7 +242,12 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     // No segments is not "every segment": an empty line, or one that is nothing but
     // `VAR=value` assignments, gives the rule nothing to have read. Such a line falls
     // through to the classifier, which is where a line with no command in it belongs.
-    if segments.is_empty() || !segments.iter().all(|s| covers(&s.raw)) {
+    // An unparsed segment's words were guessed at (a quote left open): what it runs was not
+    // read (#520).
+    let read_whole = |segments: &[crate::classify::Segment]| {
+        !segments.is_empty() && segments.iter().all(|s| !s.unparsed && covers(&s.raw))
+    };
+    if !read_whole(&segments) {
         return false;
     }
     // And as the shells hand each program its words (#269, #272), which the classifier reads
@@ -236,10 +258,7 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
         crate::classify::expand_shells_line(action),
         crate::classify::expand_bash_line(action),
     ] {
-        if !reading.fully_read()
-            || reading.segments.is_empty()
-            || !reading.segments.iter().all(|s| covers(&s.raw))
-        {
+        if !reading.fully_read() || !read_whole(&reading.segments) {
             return false;
         }
     }
@@ -2117,6 +2136,59 @@ mod tests {
         ] {
             assert!(covers_everything_that_runs(&prefix(rule), line), "{line}");
         }
+    }
+
+    #[test]
+    fn a_program_or_prefix_rule_matches_only_the_lines_it_read() {
+        // #520 cases 1 to 3.
+        let program = |text: &str| Pattern::Program {
+            program: text.to_string(),
+        };
+        let prefix = |text: &str| Pattern::Prefix {
+            prefix: text.to_string(),
+        };
+        // A quote left open: the shell reads no command, and the words were guessed at.
+        assert!(!covers_everything_that_runs(
+            &program("printf"),
+            "printf '.env.example"
+        ));
+        // A no-break space is part of the next program's name, which is not `printf`.
+        for rule in [program("printf"), prefix("printf")] {
+            assert!(
+                !covers_everything_that_runs(&rule, "printf ok;\u{a0}printf .env.example"),
+                "{rule:?}"
+            );
+            assert!(
+                !covers_everything_that_runs(&rule, "printf ok\n\u{2003}printf .env.example"),
+                "{rule:?}"
+            );
+        }
+        // A disk that ignores case runs `printf` for `PRINTF`: a rule that denies it denies both.
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "No printf",
+            program("printf"),
+            Effect::Deny,
+        ));
+        for line in ["/usr/bin/PRINTF ok", "PrintF ok", "bash -c 'PRINTF ok'"] {
+            assert!(
+                matches!(
+                    e.evaluate(line, ActionKind::Command, &ctx()),
+                    Decision::Deny { .. }
+                ),
+                "{line}"
+            );
+        }
+        // An allow rule keeps to the case it was written in.
+        assert!(!covers_everything_that_runs(
+            &program("printf"),
+            "PRINTF ok"
+        ));
+        assert!(covers_everything_that_runs(&program("printf"), "printf ok"));
+        assert!(covers_everything_that_runs(
+            &prefix("printf"),
+            "printf ok; printf b"
+        ));
     }
 
     #[test]
