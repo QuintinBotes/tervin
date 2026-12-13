@@ -706,6 +706,17 @@ const CONTROL = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/;
  */
 const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]|[^\P{Zs} ]/u;
 
+/**
+ * `text` with every character {@link UNSEEN} finds written as its escape, `\u200b`, so a line
+ * shown for approval reads as the bytes it is (#530).
+ */
+export function spellUnseen(text: string): string {
+  return text.replace(
+    new RegExp(UNSEEN.source, "gu"),
+    (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`,
+  );
+}
+
 /** The first character `pattern` finds in `text`, as `U+200B`, or null. */
 function codePoint(pattern: RegExp, text: string): string | null {
   const found = pattern.exec(text)?.[0];

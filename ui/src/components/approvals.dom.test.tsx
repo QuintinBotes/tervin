@@ -281,6 +281,23 @@ describe("Answering a permission request", () => {
     expect(button(container, "Don't run it").disabled).toBe(false);
   });
 
+  it("an_agents_request_shows_an_invisible_character_in_the_path_it_names", () => {
+    // #530: `/p/a<U+200B>b.txt` must not read as `/p/ab.txt`.
+    useWorkspace.setState({
+      pendingApprovals: [
+        {
+          ...pendingRequest(),
+          kind: "file_write",
+          action: 'Write {"file_path":"/p/a\u200bb.txt"}',
+          thread_id: "thr-agent",
+        },
+      ],
+    });
+    const { container } = render(<ApprovalSheet />);
+    const box = container.querySelector<HTMLTextAreaElement>('[data-testid="approval-action"]')!;
+    expect(box.value).toBe('Write {"file_path":"/p/a\\u200bb.txt"}');
+  });
+
   it("an_agents_request_offers_no_edit_and_keeps_its_answers", () => {
     // #153. An agent runs its own command, so an edit was never delivered to one: the
     // host took the request out of the pending set and the agent waited on nothing. The

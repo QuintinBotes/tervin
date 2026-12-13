@@ -26,6 +26,7 @@ import {
   wideningSentence,
 } from "../lib/api";
 import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
+import { spellUnseen } from "../lib/steprunner";
 import { t } from "../lib/strings";
 
 /**
@@ -314,7 +315,9 @@ export function ApprovalSheet() {
               id="approval-action"
               data-testid="approval-action"
               className="w-full resize-y rounded-md border border-terminal-border bg-terminal px-3 py-2.5 font-mono text-sm text-terminal-foreground outline-none select-text [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-ring/50"
-              value={command}
+              // A line nobody can edit here is shown with its invisible characters spelled
+              // out, so the file or command approved is the one that will be used (#530).
+              value={lineIsFixed ? spellUnseen(command) : command}
               // An agent runs its own command, so an edited one could not be sent back:
               // read-only for every agent's request (one with a Thread), as the host
               // refuses the edit (#153). A step's line stays editable.
@@ -457,7 +460,7 @@ export function ApprovalSheet() {
                     <div key={`${path.resolved}-${i}`} className="contents">
                       {/* As written, because that is the line the person is reading; the
                           resolved form is the second line of the `dd`. */}
-                      <dt className="font-mono text-muted-foreground select-text">{path.text}</dt>
+                      <dt className="font-mono text-muted-foreground select-text">{spellUnseen(path.text)}</dt>
                       <dd className="select-text">
                         {/* Outside the worktree is a warning, said with a glyph and the
                             reach's own words; inside is drawn quietly. */}
