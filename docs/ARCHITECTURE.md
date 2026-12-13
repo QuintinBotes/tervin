@@ -2223,7 +2223,11 @@ through `tervin mcp`, a person approves or refuses it in Diagnostics, and the ap
 rendered to `.tervin/memory/<project>.md`, which a launched Task is started with. The rows are
 `tervin-work`'s `memory_notes`.
 
-**What a person approves has to be what an agent reads, and no agent reads it sooner.** So the text
+**What a person approves has to be what an agent reads, and no agent reads it sooner,** against an
+agent that cannot write `board.sqlite3`: one in a Container or gVisor. A Worktree launch runs as the
+person, so it can set its own note's `state` to `approved` in the file, and Tervin has nowhere to
+keep a key or a seal that process could not also reach (#588); Settings and Diagnostics say so where
+they make the promise. So the text
 is refused, rather than cleaned, if it holds a character a window draws as nothing or draws out of
 order; the render puts each note in a fenced block longer than any run of backticks in it, so no
 note can end its block or add a heading or a tag that reads as Tervin's, in any Markdown reader; and `tervin_memory_list` gives another agent a proposal's state and none of
