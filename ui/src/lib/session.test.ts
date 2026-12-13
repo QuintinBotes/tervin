@@ -182,6 +182,17 @@ describe("buildSnapshot", () => {
     expect(p2.heldCommand).toEqual({ program: "ssh", args: ["box"] });
   });
 
+  it("never stores or takes back an ssh profile, which a banner names as Tervin's word", () => {
+    const state = twoTabs();
+    // As the window's pane carries it: the snapshot's own type has no such field.
+    state.panes.p2 = Object.assign(pane("p2", { program: "ssh", args: ["box"], remote: true }), { sshProfile: "box" });
+    const saved = buildSnapshot(state, WHEN);
+    expect(JSON.stringify(saved)).not.toContain("sshProfile");
+    const planted = saved.panes.map((p) => ({ ...p, sshProfile: "Production" }));
+    const read = parseSnapshot(JSON.stringify({ ...saved, panes: planted }))!;
+    expect(planRestore(read, fresh).panes.some((p) => "sshProfile" in p)).toBe(false);
+  });
+
   it("drops a held command that names nothing to run", () => {
     for (const heldCommand of [null, "claude", { program: "" }, { program: 1 }, { args: ["x"] }]) {
       const read = parseSnapshot(

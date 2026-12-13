@@ -1056,7 +1056,7 @@ export function useComposer() {
         handle: `@${handle}`,
         name: found.title,
         // The host's record of the Role (spec 005), and its own glyph: null draws no tile.
-        role: found.role?.glyph ?? null,
+        role: found.role?.glyph ? { glyph: found.role.glyph, colour: found.role.colour } : null,
         // Sentence case on the phrase rather than on each half: with a role this reads
         // "Coder, running" and without one "Running", and the state word is spelled the way
         // every other surface in the product spells it.

@@ -34,7 +34,9 @@ import {
 } from "../../lib/store";
 import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
+import { pushVerbToast } from "../../lib/toastverbs";
 import { placementNote } from "../../lib/placement";
+import { levelWord, roleLabel } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
 import { formatDuration, formatElapsed, formatWaited } from "../../lib/time";
 import type { EmptyRoute } from "../../design/tervin/Empty";
@@ -281,7 +283,7 @@ function lastMessage(thread: ThreadView): string | null {
 export interface AgentRow {
   id: string;
   /** The glyph of the Role the Thread was launched under, or null: none, or none kept. */
-  role: Role | null;
+  role: { glyph: Role; colour: string } | null;
   /** The profile's name, or the runtime id where no profile answers for it. */
   agent: string;
   /** The Thread's own title, under the agent's name, so two rows on one runtime differ. */
@@ -303,6 +305,8 @@ export interface AgentRow {
    */
   pill: { state: PillState; label: string };
   gate: { word: string; why: string; enforceable: boolean };
+  /** A running agent Tervin launched whose actions it can see and cannot stop. */
+  observedOnly: boolean;
   deadline: Deadline | null;
   /**
    * The observed span, or the word for a row nobody timed.
@@ -607,14 +611,18 @@ export function useAgents() {
 
       return {
         id: view.id,
-        role: view.role?.glyph ?? null,
+        role: view.role?.glyph ? { glyph: view.role.glyph, colour: view.role.colour } : null,
         agent: profile?.name ?? view.runtimeId,
         title: view.title,
         titleWhy: [view.title, cwd, placement?.claim].filter(Boolean).join("\n"),
         // The host's record of the board launch's Role (spec 005). The profile stays in
         // `agent`: it names a configuration, and a runtime id a program, not a job.
-        roleWord: view.role?.name ?? t("agents.role.none"),
-        roleWhy: view.role ? t("agents.role.why") : t("agents.role.none.why"),
+        roleWord: view.role ? roleLabel(view.role) : t("agents.role.none"),
+        roleWhy: !view.role
+          ? t("agents.role.none.why")
+          : levelWord(view.role.permission)
+            ? t("agents.role.level.why")
+            : t("agents.role.why"),
         spec: t("agents.spec.none"),
         specWhy: t("agents.spec.none.why"),
         pill: {
@@ -624,6 +632,7 @@ export function useAgents() {
           // a component that can leave it off.
           label: status.enforceable ? status.label : `${status.label} · observed`,
         },
+        observedOnly: DRAWN_GROUP[group] === "running" && !outside && !status.enforceable,
         gate: {
           word: status.enforceable ? t("gate.stoppable") : t("gate.unstoppable"),
           why: status.note ?? t("deck.gate.why"),
@@ -777,8 +786,15 @@ export function useAgents() {
           ...(api.externalName(request.actor) !== undefined
             ? { disabled: true as const, disabledReason: t("inbox.external.sheetOnly") }
             : { disabled: false as const }),
-          onClick: () =>
-            void s.resolveApproval(request.id, { outcome: "approve", scope: { scope: "once" } }),
+          onClick: () => {
+            void s.resolveApproval(request.id, { outcome: "approve", scope: { scope: "once" } }).then((resolved) => {
+              const { lastApprovalAnswer, projectSwitches } = useWorkspace.getState();
+              if (!resolved || !stoppable || projectSwitches !== s.projectSwitches) return;
+              if (lastApprovalAnswer?.requestId === request.id && lastApprovalAnswer.result === "approved") {
+                pushVerbToast("approved", "Approved.", request.thread_id);
+              }
+            });
+          },
           // "Acknowledge" where a decision could not have stopped anything, and its twin has
           // to move with it: "Don't run it" over an action Tervin already watched go past is
           // a promise about the future of something that is in the past.

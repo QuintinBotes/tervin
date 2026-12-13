@@ -28,6 +28,7 @@ import {
 } from "../lib/api";
 import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
 import { visibleRuns } from "../lib/layouts";
 import { Literal, Runs } from "@/design/tervin/Literal";
 
@@ -519,6 +520,8 @@ export function ApprovalSheet() {
               )}
             </Section>
           )}
+
+          <RaiseTokenLimit request={request} />
 
           {/* Answering will be recorded and will not reach the attempt that has already
               gone. Not a countdown and not a disabled button: the decision is still worth
