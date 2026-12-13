@@ -96,6 +96,7 @@ import { appendLogLine, type LogLine } from "./logfeed";
 // cycle at runtime. `import type` is erased before the bundler sees it, and the two
 // shapes below are the vocabulary the two modules have to agree on.
 import type { ApprovalAnswer, StepRun } from "./steprunner";
+import type { OptionAsMeta } from "./optionmeta";
 // Values, and that is safe where the line above is not: `runrecord` imports nothing at
 // runtime, so this is a leaf rather than the other half of a cycle.
 import {
@@ -1176,6 +1177,11 @@ export interface Appearance {
   /** Announce output to assistive technology. */
   screenReaderMode: boolean;
   /**
+   * Which Option keys send Meta (`ESC` and the key) rather than the character the layout
+   * puts there. `both` by default, which is what every pane did before this was a setting.
+   */
+  optionAsMeta: OptionAsMeta;
+  /**
    * Editing bindings for the prompt composer.
    *
    * `native` by default. A terminal user has muscle memory, but guessing which is a
@@ -1479,6 +1485,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   pasteHistory: true,
   wordSeparators: " ()[]{}',\"`;<>",
   screenReaderMode: false,
+  optionAsMeta: "both",
   composerMode: "native",
   tabBarPosition: "top",
   explorerVisible: false,

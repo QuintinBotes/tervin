@@ -199,6 +199,7 @@ import {
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
+import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
 import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
@@ -3644,7 +3645,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         scrollOnUserInput: a.scrollOnInput,
         theme: toXtermTheme(findPalette(paneColoursRef.current.paletteId)),
         convertEol: false,
-        macOptionIsMeta: true,
+        // Set again before every keydown, from `optionAsMeta`; see `lib/optionmeta`.
+        macOptionIsMeta: a.optionAsMeta === "both",
         rightClickSelectsWord: false,
         // What counts as a word for double-click. Configurable because a shell
         // command line tokenises differently from prose.
@@ -3673,7 +3675,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // `onData` watches: the bytes are attributed to the user, so they fan out to a
       // broadcast group exactly as typing does and are not mistaken for an answer
       // written back on a program's behalf.
+      const optionHeld: OptionHeld = { left: false, right: false };
       term.attachCustomKeyEventHandler((event) => {
+        trackOption(optionHeld, event);
+        if (event.type === "keydown") {
+          // Read from the store rather than `appearanceRef`: this handler outlives the
+          // component that built it when the pane is moved to another tab.
+          const meta = optionIsMeta(useWorkspace.getState().appearance.optionAsMeta, optionHeld);
+          if (term.options.macOptionIsMeta !== meta) term.options.macOptionIsMeta = meta;
+        }
         const bytes = newlineWithoutSubmitting(event);
         if (bytes === null) return true;
         // xterm does not do this for a key it has been told to ignore, and without it

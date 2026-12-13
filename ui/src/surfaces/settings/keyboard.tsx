@@ -35,8 +35,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { GroupedSelect, ITEM, LIST, LabelledInput, NOTE } from "./bodyparts";
-import { ACTION_COLUMN, Group, SwitchRow } from "./controls";
+import { ACTION_COLUMN, ChoiceRow, Group, SwitchRow } from "./controls";
+import type { OptionAsMeta } from "../../lib/optionmeta";
 import { collidingWith, labelFor, shadowedByGlobalHotkey } from "./useSettings";
+
+/** What each Option choice does, said under the row. */
+const OPTION_AS_META_WHY: Record<OptionAsMeta, string> = {
+  both: "Either Option key sends Meta, so ⌥B moves back a word in the shell.",
+  left: "Left Option sends Meta; right Option types the character your layout puts there.",
+  right: "Right Option sends Meta; left Option types the character your layout puts there.",
+  none: "Option types the character your layout puts there; no key sends Meta.",
+};
 
 /**
  * What `recordingBinding` holds while the global hotkey is being recorded.
@@ -827,6 +836,21 @@ export function KeysSection() {
           the keyboard, and the only one whose absence is the shipped default. */}
       <GlobalHotkeyField slot={SUMMON_SLOT} />
       <GlobalHotkeyField slot={QUICK_SLOT} />
+
+      <Group label="Option as Meta">
+        <ChoiceRow
+          label="Option as Meta"
+          options={[
+            { id: "both" as const, label: "Both" },
+            { id: "left" as const, label: "Left" },
+            { id: "right" as const, label: "Right" },
+            { id: "none" as const, label: "Neither" },
+          ]}
+          value={s.appearance.optionAsMeta}
+          onChange={(optionAsMeta) => s.setAppearance({ optionAsMeta })}
+          why={OPTION_AS_META_WHY[s.appearance.optionAsMeta]}
+        />
+      </Group>
 
       {KEY_CONTEXTS.map(([context, label, hint]) => (
         <Group key={context} label={label} hint={hint}>
