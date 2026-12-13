@@ -1773,7 +1773,11 @@ cat > /dev/null
         let refused = launched.session.set_permission_mode("acceptEdits").await;
         assert!(refused.is_err(), "a refused mode was reported as set");
         assert_ne!(
-            launched.session.session_metadata().permission_mode.as_deref(),
+            launched
+                .session
+                .session_metadata()
+                .permission_mode
+                .as_deref(),
             Some("acceptEdits")
         );
         let _ = launched.session.shutdown().await;

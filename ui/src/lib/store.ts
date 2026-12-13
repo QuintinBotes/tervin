@@ -5922,7 +5922,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const was = s.threads[threadId];
       if (!was) return {};
       const keptWorktree = outcome.kind === "kept" ? outcome.path : undefined;
-      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree } } };
+      // A Stop clears the host's launch record, so a stopped Thread is not offered back.
+      const resumable = was.resumable
+        ? { can: false as const, why: t("threads.resume.unrecorded") }
+        : undefined;
+      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree, resumable } } };
     }),
 
   forgetAllThreads: async () => {

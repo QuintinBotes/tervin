@@ -195,6 +195,11 @@ pub struct Thread {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchRecord {
     pub profile_id: String,
+    /// A digest of what the profile ran as: runtime, program, arguments, environment and the
+    /// values of the secrets it read. A profile edited since, say to another account's
+    /// configuration directory, is a different agent, and is not resumed.
+    #[serde(default)]
+    pub identity: String,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// The mode the adapter was started with, or last accepted; `None` where none was passed,
@@ -203,6 +208,10 @@ pub struct LaunchRecord {
     pub project: Option<String>,
     /// The repository the worktree was cut from, for an isolated Thread.
     pub repo: Option<String>,
+    /// The commit checked out where a Thread that shared a working tree ran, so a different
+    /// checkout put at the same path is not taken for it.
+    #[serde(default)]
+    pub commit: Option<String>,
     #[serde(default)]
     pub tier: crate::work::Isolation,
     /// The Task a board launch started this Thread for.

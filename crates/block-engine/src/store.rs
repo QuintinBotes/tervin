@@ -6154,18 +6154,22 @@ mod migration_tests {
         );
         thread.launch = Some(tervin_core::thread::LaunchRecord {
             profile_id: "codex".into(),
+            identity: "digest".into(),
             model: None,
             effort: None,
             permission_mode: Some("read-only".into()),
             project: Some("proj".into()),
             repo: None,
+            commit: None,
             tier: tervin_core::Isolation::Worktree,
             task_id: None,
             port: None,
         });
         store.upsert_thread(&thread).unwrap();
         store.set_thread_resume_id(&thread.id, "sess-1").unwrap();
-        store.set_thread_launch_mode(&thread.id, "workspace-write").unwrap();
+        store
+            .set_thread_launch_mode(&thread.id, "workspace-write")
+            .unwrap();
         let read = store.get_thread(&thread.id).unwrap().unwrap();
         assert_eq!(read.resume_id.as_deref(), Some("sess-1"));
         assert_eq!(
@@ -6183,10 +6187,18 @@ mod migration_tests {
         assert!(store.set_thread_title(&thread.id, "renamed").unwrap());
         let read = store.get_thread(&thread.id).unwrap().unwrap();
         assert_eq!(read.task_title, "renamed");
-        assert!(read.launch.is_none(), "the rename put the cleared record back");
+        assert!(
+            read.launch.is_none(),
+            "the rename put the cleared record back"
+        );
         // And a mode accepted afterwards does not make a record out of nothing.
         store.set_thread_launch_mode(&thread.id, "plan").unwrap();
-        assert!(store.get_thread(&thread.id).unwrap().unwrap().launch.is_none());
+        assert!(store
+            .get_thread(&thread.id)
+            .unwrap()
+            .unwrap()
+            .launch
+            .is_none());
     }
 
     // ------------------------------------------- two openers, one lock (spec 037 US9.2)

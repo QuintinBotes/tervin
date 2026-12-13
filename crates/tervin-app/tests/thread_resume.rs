@@ -39,9 +39,15 @@ for line in sys.stdin:
     elif method == 'session/new':
         result = {'sessionId': 'sess-fixture'}
     elif method == 'session/load':
+        if request['params']['sessionId'] != 'sess-fixture':
+            print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'error': {'code': -32002, 'message': 'no such session'}}), flush=True)
+            continue
         with open('loaded.json', 'w') as record:
             json.dump(request['params'], record)
         result = {}
+    elif method == 'session/set_mode':
+        print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'error': {'code': -32602, 'message': 'no such mode'}}), flush=True)
+        continue
     else:
         continue
     print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
@@ -68,12 +74,23 @@ struct World {
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .args(args)
         .current_dir(dir)
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 impl World {
@@ -94,7 +111,11 @@ impl World {
         let script = home.path().join("agent.py");
         std::fs::write(&script, RESUMABLE_AGENT).unwrap();
         let config = home.path().join("agents.toml");
-        std::fs::write(&config, AGENTS.replace("SCRIPT", &script.display().to_string())).unwrap();
+        std::fs::write(
+            &config,
+            AGENTS.replace("SCRIPT", &script.display().to_string()),
+        )
+        .unwrap();
         let state = Self::restart_at(home.path(), &config);
         Some(Self {
             _turn: turn,
@@ -162,7 +183,12 @@ impl World {
         thread.git_branch = started.placement.worktree().map(|w| w.branch.clone());
         thread.launch = Some(started.launch.clone());
         self.state.store.upsert_thread(&thread).unwrap();
-        let first = started.launched.events.recv().await.expect("thread.started");
+        let first = started
+            .launched
+            .events
+            .recv()
+            .await
+            .expect("thread.started");
         assert!(
             keep_session_id(&self.state.store, &thread.id, &first).unwrap(),
             "the session id was not kept: {:?}",
@@ -194,7 +220,9 @@ fn refused(result: Result<ResumedThread, CommandError>) -> CommandError {
 
 #[tokio::test]
 async fn a_launched_thread_is_resumed_after_a_restart_with_its_own_session_in_its_own_worktree() {
-    let Some(mut world) = World::start() else { return };
+    let Some(mut world) = World::start() else {
+        return;
+    };
     let (id, placement) = world.launched().await;
     let worktree = placement.worktree().expect("an isolated Thread").clone();
     world.restart();
@@ -234,14 +262,20 @@ async fn a_thread_whose_runtime_reported_no_session_says_there_is_nothing_to_res
     world.edit(&id, |t| t.resume_id = None);
     let refusal = refused(world.resume(&id).await);
     assert_eq!(refusal.code, "resume_no_session");
-    assert!(refusal.message.contains("no session id"), "{}", refusal.message);
+    assert!(
+        refusal.message.contains("no session id"),
+        "{}",
+        refusal.message
+    );
 }
 
 #[tokio::test]
 async fn a_thread_whose_profile_is_gone_is_not_resumed_under_the_default() {
     let Some(world) = World::start() else { return };
     let (id, _) = world.launched().await;
-    world.edit(&id, |t| t.launch.as_mut().unwrap().profile_id = "gone".into());
+    world.edit(&id, |t| {
+        t.launch.as_mut().unwrap().profile_id = "gone".into()
+    });
     let refusal = refused(world.resume(&id).await);
     assert_eq!(refusal.code, "resume_profile_gone", "{}", refusal.message);
 }
@@ -264,7 +298,12 @@ async fn a_thread_whose_worktree_git_no_longer_lists_is_not_resumed_anywhere() {
     let worktree = placement.worktree().unwrap();
     git(
         &world.project,
-        &["worktree", "remove", "--force", &worktree.path.display().to_string()],
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            &worktree.path.display().to_string(),
+        ],
     );
     let refusal = refused(world.resume(&id).await);
     assert_eq!(refusal.code, "resume_placement", "{}", refusal.message);
@@ -292,11 +331,19 @@ async fn a_task_thread_whose_task_no_longer_names_it_is_not_resumed() {
     let draft = serde_json::from_value(serde_json::json!({ "title": "Add dark mode" })).unwrap();
     let card = tervin_app::work::create_task(
         &world.state.work,
-        &world.state.project_root().canonicalize().unwrap().display().to_string(),
+        &world
+            .state
+            .project_root()
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string(),
         &draft,
     )
     .unwrap();
-    world.edit(&id, |t| t.launch.as_mut().unwrap().task_id = Some(card.task.id.clone()));
+    world.edit(&id, |t| {
+        t.launch.as_mut().unwrap().task_id = Some(card.task.id.clone())
+    });
     let refusal = refused(world.resume(&id).await);
     assert_eq!(refusal.code, "resume_task_moved", "{}", refusal.message);
 }
@@ -323,10 +370,14 @@ async fn a_thread_already_running_is_not_started_twice() {
 }
 
 #[test]
-fn a_session_id_that_is_not_a_short_token_is_not_kept() {
+fn a_session_id_claude_code_would_read_as_a_flag_or_a_name_is_not_kept() {
     let store = block_engine::Store::open_in_memory().unwrap();
     let thread = launched_thread(
-        tervin_core::AgentIdentity::new("fixture", "Fixture", tervin_core::Tier::Structured),
+        tervin_core::AgentIdentity::new(
+            "claude-code",
+            "Claude Code",
+            tervin_core::Tier::Structured,
+        ),
         ThreadId::new(),
         "/p".into(),
         "t".into(),
@@ -334,7 +385,14 @@ fn a_session_id_that_is_not_a_short_token_is_not_kept() {
     );
     store.upsert_thread(&thread).unwrap();
     let long = "a".repeat(129);
-    for bad in ["--dangerously-skip-permissions", "a b", "a\u{1b}]0;x", long.as_str(), ""] {
+    for bad in [
+        "--dangerously-skip-permissions",
+        "a b",
+        "release-notes",
+        "a\u{1b}]0;x",
+        long.as_str(),
+        "",
+    ] {
         let event = tervin_core::TervinEvent::new(
             thread.agent.clone(),
             "started",
@@ -344,14 +402,22 @@ fn a_session_id_that_is_not_a_short_token_is_not_kept() {
                 resume_id: Some(bad.to_string()),
             },
         );
-        assert!(!keep_session_id(&store, &thread.id, &event).unwrap(), "{bad:?} was kept");
+        assert!(
+            !keep_session_id(&store, &thread.id, &event).unwrap(),
+            "{bad:?} was kept"
+        );
     }
-    assert_eq!(store.get_thread(&thread.id).unwrap().unwrap().resume_id, None);
+    assert_eq!(
+        store.get_thread(&thread.id).unwrap().unwrap().resume_id,
+        None
+    );
 }
 
 #[tokio::test]
 async fn a_task_thread_is_resumed_held_to_its_tasks_token_limit() {
-    let Some(mut world) = World::start() else { return };
+    let Some(mut world) = World::start() else {
+        return;
+    };
     let (id, placement) = world.launched().await;
     let draft = serde_json::from_value(serde_json::json!({ "title": "Add dark mode" })).unwrap();
     let root = world.state.project_root().canonicalize().unwrap();
@@ -379,12 +445,150 @@ async fn a_task_thread_is_resumed_held_to_its_tasks_token_limit() {
         .expect("the launch's finish");
     tervin_app::work::set_token_limit(&world.state, &task.id, Some(5)).unwrap();
     world.state.work.add_tokens(&task.id, 10).unwrap();
-    world.edit(&id, |t| t.launch.as_mut().unwrap().task_id = Some(task.id.clone()));
+    world.edit(&id, |t| {
+        t.launch.as_mut().unwrap().task_id = Some(task.id.clone())
+    });
     world.restart();
-    assert_eq!(world.state.at_token_limit(&id), None, "held before the resume");
+    assert_eq!(
+        world.state.at_token_limit(&id),
+        None,
+        "held before the resume"
+    );
 
     let resumed = world.resume(&id).await.expect("the resume was refused");
-    let reached = world.state.at_token_limit(&id).expect("not held to its Task's limit");
+    let reached = world
+        .state
+        .at_token_limit(&id)
+        .expect("not held to its Task's limit");
     assert_eq!((reached.used, reached.limit), (10, 5));
     resumed.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_thread_whose_profile_now_runs_as_someone_else_is_not_resumed() {
+    let Some(mut world) = World::start() else {
+        return;
+    };
+    let (id, _) = world.launched().await;
+    // The same profile id, pointed at another account's configuration.
+    let agents = world.home.path().join("agents.toml");
+    let edited = std::fs::read_to_string(&agents).unwrap()
+        + "\n[profile.env]\nCLAUDE_CONFIG_DIR = \"/accounts/b\"\n";
+    std::fs::write(&agents, edited).unwrap();
+    world.restart();
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(
+        refusal.code, "resume_profile_changed",
+        "{}",
+        refusal.message
+    );
+}
+
+#[tokio::test]
+async fn a_different_checkout_put_where_the_worktree_was_is_not_resumed() {
+    let Some(world) = World::start() else { return };
+    let (id, placement) = world.launched().await;
+    let worktree = placement.worktree().unwrap().path.clone();
+    // Moved aside outside git, and an independent repository on a branch of the same name put
+    // at its path, while the original repository still lists the worktree.
+    std::fs::rename(&worktree, worktree.with_extension("aside")).unwrap();
+    std::fs::create_dir_all(&worktree).unwrap();
+    git(
+        &worktree,
+        &["init", "-q", "-b", &placement.worktree().unwrap().branch],
+    );
+    std::fs::write(worktree.join("README"), "other\n").unwrap();
+    git(&worktree, &["add", "."]);
+    git(&worktree, &["commit", "-q", "-m", "other"]);
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(refusal.code, "resume_placement", "{}", refusal.message);
+    assert!(!worktree.join("loaded.json").exists());
+}
+
+#[tokio::test]
+async fn a_shared_thread_is_not_resumed_in_another_checkout_at_its_path() {
+    let Some(world) = World::start() else { return };
+    let (id, _) = world.launched().await;
+    // Recorded as a Thread that shared the project's tree, on a commit this tree never had.
+    world.edit(&id, |t| {
+        t.worktree = None;
+        t.git_branch = None;
+        t.cwd = world.project.display().to_string();
+        let launch = t.launch.as_mut().unwrap();
+        launch.repo = None;
+        launch.commit = Some("0123456789abcdef0123456789abcdef01234567".into());
+    });
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(refusal.code, "resume_placement", "{}", refusal.message);
+    assert!(!world.project.join("loaded.json").exists());
+}
+
+#[tokio::test]
+async fn a_resume_whose_mode_the_agent_refuses_is_stopped_and_refused() {
+    let Some(world) = World::start() else { return };
+    let (id, _) = world.launched().await;
+    world.edit(&id, |t| {
+        t.launch.as_mut().unwrap().permission_mode = Some("plan".into())
+    });
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(refusal.code, "resume_mode", "{}", refusal.message);
+    assert!(refusal.message.contains("`plan`"), "{}", refusal.message);
+}
+
+#[tokio::test]
+async fn a_failed_resume_leaves_no_hold_on_its_task() {
+    let Some(world) = World::start() else { return };
+    let (id, placement) = world.launched().await;
+    let draft = serde_json::from_value(serde_json::json!({ "title": "Add dark mode" })).unwrap();
+    let root = world.state.project_root().canonicalize().unwrap();
+    let card =
+        tervin_app::work::create_task(&world.state.work, &root.display().to_string(), &draft)
+            .unwrap();
+    let task = world.state.work.task(&card.task.id).unwrap().unwrap();
+    world
+        .state
+        .work
+        .claim_task_launch(&task, &[], None, &id)
+        .unwrap();
+    let worktree = placement.worktree().unwrap();
+    world
+        .state
+        .work
+        .finish_task_launch(
+            &task.id,
+            &id,
+            &worktree.branch,
+            &worktree.path.display().to_string(),
+            None,
+            tervin_core::Isolation::Worktree,
+        )
+        .unwrap();
+    tervin_app::work::set_token_limit(&world.state, &task.id, Some(5)).unwrap();
+    world.state.work.add_tokens(&task.id, 10).unwrap();
+    world.edit(&id, |t| {
+        t.launch.as_mut().unwrap().task_id = Some(task.id.clone());
+        t.resume_id = Some("sess-other".into());
+    });
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(refusal.code, "resume_failed", "{}", refusal.message);
+    assert_eq!(
+        world.state.at_token_limit(&id),
+        None,
+        "a hold outlived the failed resume"
+    );
+}
+
+#[test]
+fn a_cli_session_id_is_kept_only_as_the_uuid_it_issues_and_an_acp_id_as_sent() {
+    use tervin_app::commands::is_session_token;
+    let uuid = "9443933a-9e17-4bee-9255-59879e365cca";
+    for runtime in ["claude-code", "codex"] {
+        assert!(is_session_token(runtime, uuid));
+        for name in ["release-notes", "--dangerously-skip-permissions", "a b", ""] {
+            assert!(!is_session_token(runtime, name), "{runtime}: {name:?}");
+        }
+    }
+    assert!(is_session_token("fixture-acp", "urn:session:42"));
+    assert!(!is_session_token("fixture-acp", "a\u{1b}]0;x"));
+    assert!(!is_session_token("fixture-acp", ""));
 }

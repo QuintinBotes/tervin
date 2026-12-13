@@ -64,11 +64,12 @@ async function resumeItem(): Promise<HTMLElement> {
 describe("a Thread Tervin launched, after a restart", () => {
   it("resumes_only_when_resume_is_pressed_and_says_nothing_was_sent", async () => {
     const resume = vi.spyOn(api, "threadResume").mockResolvedValue({} as api.ThreadStartResponse);
+    const history = vi.spyOn(api, "threadEvents").mockResolvedValue([]);
     useWorkspace.setState({ threads: { thr_back: stored({ resumable: { can: true } }) } });
     const { getByTestId } = render(<ThreadsColumn />);
 
     expect(getByTestId("threads-interrupted").getAttribute("title")).toContain(
-      "starts it again with its runtime's own resume, in its own worktree",
+      "starts it again with its runtime's own resume, where it ran",
     );
     expect(resume).not.toHaveBeenCalled();
 
@@ -76,9 +77,11 @@ describe("a Thread Tervin launched, after a restart", () => {
     expect(item.getAttribute("aria-disabled")).not.toBe("true");
     fireEvent.click(item);
     await waitFor(() => expect(resume).toHaveBeenCalledWith("thr_back"));
+    // Its history before the restart is read, so the resumed timeline is not only what follows.
+    await waitFor(() => expect(history).toHaveBeenCalledWith("thr_back", expect.any(Number)));
     await waitFor(() =>
       expect(JSON.stringify(useWorkspace.getState().notices)).toContain(
-        "“tidy the README” was started again with its runtime's own resume. Tervin sent it nothing.",
+        "Tervin started “tidy the README” again with its saved session id and sent it nothing.",
       ),
     );
   });
@@ -109,5 +112,11 @@ describe("a Thread Tervin launched, after a restart", () => {
     await waitFor(() =>
       expect(JSON.stringify(useWorkspace.getState().notices)).toContain("is no longer a checkout of"),
     );
+  });
+
+  it("no_longer_offers_resume_once_the_thread_was_stopped", () => {
+    useWorkspace.setState({ threads: { thr_back: stored({ resumable: { can: true } }) } });
+    useWorkspace.getState().noteStopOutcome("thr_back", { kind: "none" });
+    expect(useWorkspace.getState().threads.thr_back!.resumable).toMatchObject({ can: false });
   });
 });

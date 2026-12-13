@@ -691,6 +691,23 @@ impl GitService {
             .map_err(|e| spawn_failed(cwd, e))
     }
 
+    /// The commit checked out in the repository containing `dir`, if it has one.
+    pub fn head_commit(&self, dir: &Path) -> Option<String> {
+        let out = self
+            .run(dir, &["rev-parse", "--verify", "-q", "HEAD^{commit}"])
+            .ok()?;
+        Some(out.trim().to_string()).filter(|sha| !sha.is_empty())
+    }
+
+    /// Whether the repository containing `dir` holds the commit `sha`: what tells a checkout of
+    /// the same project from another one put at the same path.
+    pub fn has_commit(&self, dir: &Path, sha: &str) -> bool {
+        !sha.starts_with('-')
+            && self
+                .run(dir, &["cat-file", "-e", &format!("{sha}^{{commit}}")])
+                .is_ok()
+    }
+
     /// The repository root containing `path`, if any.
     pub fn repo_root(&self, path: &Path) -> Option<PathBuf> {
         let out = self

@@ -65,3 +65,45 @@ effort, mode, project, port and the profile's environment and binary. The stored
 - The turn in flight when Tervin closed is not continued by Tervin.
 - Codex app-server's fork-on-mismatch (I5) and the `exec` fallback (I4) are the adapter's, as at
   launch.
+
+## The review and what was done (review-round1.md, NO-GO at `7003b8a1`)
+
+Fixed, each with a test in `crates/tervin-app/tests/thread_resume.rs` unless named:
+- P1 profile changed to another account or program: the record keeps a digest of the profile's
+  runtime, program, arguments, environment and secret values (`execution_identity`); a change
+  refuses. One profile read serves both the checks and the launch.
+  (`a_thread_whose_profile_now_runs_as_someone_else_is_not_resumed`)
+- P1 a replacement checkout at the worktree's path: asked from inside it (`is_checkout_of` the
+  recorded repository, current branch the recorded one). A shared Thread records the commit it ran
+  on, and a directory that does not hold it is another checkout.
+  (`a_different_checkout_put_where_the_worktree_was_is_not_resumed`,
+  `a_shared_thread_is_not_resumed_in_another_checkout_at_its_path`)
+- P1 a session id read as a name: Claude Code and Codex ids are kept only as the UUID they issue;
+  an ACP id, which goes back in JSON, is kept as sent (also the P2 about `urn:` ids).
+  (`a_cli_session_id_is_kept_only_as_the_uuid_it_issues_and_an_acp_id_as_sent`)
+- P1 two agents on one Thread, same process: a Thread observed in a pane is refused. (No test: it
+  needs a pane observation.) Two Tervin processes on one database stay unsupported (055 T039).
+- P1 Task deleted, or Thread forgotten, during a resume: `task_delete`, `thread_forget` and
+  `threads_forget_all` take the verdict lock the resume holds. (No race test.)
+- P1 raw bodies overwritten: a resumed Thread's raw pointers carry a per-resume suffix. (No test:
+  it is in the drain, which needs an `AppHandle`.)
+- P1 Codex `exec` fallback and P1 ACP mode refused: after the resume the session must be in the
+  recorded mode, or accept it when asked again, and a Codex resume on `exec` it did not launch on
+  is refused; either stops the agent. (`a_resume_whose_mode_the_agent_refuses_is_stopped_and_refused`)
+- P1 a stale mode on disk: the session's mode as it is at the write, one write at a time; a failed
+  write clears the record rather than leaving an older mode.
+- P1 registration undoing Forget or Rename: a resume sets the state in place and refuses a row
+  gone meanwhile; it no longer writes the row read before the await.
+- P2 Codex tokens counted twice: a token-limited Codex Task is refused with the reason.
+- P2 Stop half done: the record is cleared before the stop, and a failure is logged, not returned.
+- P2 Resume offered after a Stop: the stop outcome takes it away
+  (`no_longer_offers_resume_once_the_thread_was_stopped`); the tooltip no longer promises a
+  worktree to a shared Thread.
+- P2 success claimed early: the notice says Tervin started it with its saved session and sent
+  nothing, and that whether the runtime took it back shows when it answers.
+- P2 history: after a resume the stored timeline is read and merged under the live one.
+- P3 hold left after a failed resume: released. (`a_failed_resume_leaves_no_hold_on_its_task`)
+
+Not fixed: ACP agents that replay old tool calls during `session/load` put them on the timeline
+again with fresh ids (the adapter's load replay, 055 I2/T034). Archived Tasks are still offered in
+the Deck and refused by the host on the press.
