@@ -132,7 +132,9 @@ const QUICK_AUDITED: &[(&str, &str)] = &[
 type Audit = &'static [(&'static str, &'static str)];
 
 const CAPABILITY_FILES: &[(&str, &str, Audit)] = &[
-    ("default.json", "main", AUDITED),
+    // Every workspace window: `main`, and the `main-2`, `main-3` ⌘N opens (#330), with one
+    // grant between them, so no window has a permission another lacks.
+    ("default.json", "main,main-*", AUDITED),
     ("quick.json", "quick", QUICK_AUDITED),
 ];
 
@@ -358,7 +360,7 @@ fn every_capability_file_is_in_the_audit_and_bound_to_its_one_window() {
             .iter()
             .map(|w| w.as_str().unwrap_or_default().to_string())
             .collect();
-        assert_eq!(windows, vec![window.to_string()], "{name}");
+        assert_eq!(windows.join(","), *window, "{name}");
         // Tauri merges every capability bound to a label, so one label in two files is a
         // window holding the union of both, which neither file says.
         if let Some(other) = bound.insert(window.to_string(), name.clone()) {

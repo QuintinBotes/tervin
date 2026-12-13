@@ -6341,7 +6341,12 @@ export function on<T>(
   handler: (payload: T) => void,
   onFailed?: () => void,
 ): Promise<UnlistenFn> {
-  return listen<T>(event, (e) => handler(e.payload)).then(
+  // Targeted at this window, so an event the host sends to one window is not heard in
+  // another (#330); one sent to every window still arrives. `WebviewWindow` rather than a
+  // bare label, which Tauri's own per-window events (the theme) filter out.
+  return listen<T>(event, (e) => handler(e.payload), {
+    target: { kind: "WebviewWindow", label: windowLabel() },
+  }).then(
     (unlisten) => releasable(unlisten, event),
     (error: unknown) => {
       uiLog(
@@ -6355,6 +6360,21 @@ export function on<T>(
     },
   );
 }
+
+/**
+ * This webview's window label: `main`, a later workspace window's `main-2`, or `quick`
+ * (#330). Read from what Tauri put in the page, which costs no call; `main` where there
+ * is none, as in a test.
+ */
+export function windowLabel(): string {
+  const internals = (window as unknown as {
+    __TAURI_INTERNALS__?: { metadata?: { currentWebview?: { label?: string } } };
+  }).__TAURI_INTERNALS__;
+  return internals?.metadata?.currentWebview?.label ?? "main";
+}
+
+/** Open another workspace window, with its own tabs and panes (#330). */
+export const windowNew = () => invoke<void>("window_new");
 
 /** User choices only. The opaque preview id binds launch to the snapshot just drawn. */
 export interface LaunchDraft {

@@ -956,10 +956,17 @@ pub struct AppState {
     pub program_banners: Mutex<HashMap<PaneId, Instant>>,
     /// Where each open pane sits, for the first line of a program's banner (#151).
     ///
-    /// The window's whole list, replaced whole by `commands::pane_places`, and not a field
+    /// Each window's whole list, keyed by its label and replaced whole by
+    /// `commands::pane_places`, and not a field
     /// of [`PaneState`]: an attach replaces that record, and a place is the window's fact
     /// about its own layout, whichever path the pane's session arrived by.
-    pub pane_places: Mutex<Vec<crate::macos::notify::program::Place>>,
+    pub pane_places: Mutex<HashMap<String, Vec<crate::macos::notify::program::Place>>>,
+    /// Workspace windows the person closed in this run (#330). Their webview's last save
+    /// is dropped, so a closed window is not offered again at the next launch.
+    pub closed_windows: Mutex<HashSet<String>>,
+    /// The pane keys each workspace window last asked `scrollback_retain` to keep (#330).
+    /// Saved output is kept for the union, so one window's save cannot delete another's.
+    pub retained_scrollback: Mutex<HashMap<String, Vec<String>>>,
     /// Spec 050: each pane's latest program notification, for the menu bar extra.
     ///
     /// Written by `macos::menu_bar::note_program_notification`, emptied by the menu's
@@ -1364,7 +1371,9 @@ impl AppState {
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
             program_banners: Mutex::new(HashMap::new()),
-            pane_places: Mutex::new(Vec::new()),
+            pane_places: Mutex::new(HashMap::new()),
+            closed_windows: Mutex::new(HashSet::new()),
+            retained_scrollback: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
             proofmesh: crate::proofmesh::Proofmesh::default(),

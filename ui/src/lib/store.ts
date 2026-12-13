@@ -61,7 +61,8 @@ import {
   buildSnapshot,
   parseSnapshot,
   planRestore,
-  SESSION_ID,
+  isWindowSessionId,
+  sessionIdFor,
   runsSsh,
   startsAgent,
   type AgentSession,
@@ -792,11 +793,27 @@ function saveAfterDelete(write: () => Promise<void>): Promise<void> {
   return asked;
 }
 
-/** Delete the saved layout and every pane's saved output. Rejects if either was refused. */
+/**
+ * Delete the saved layout and every pane's saved output. Rejects if either was refused.
+ *
+ * Every window's layout, not only this one's (#330): the switch is one setting, and a later
+ * window's session left behind would reopen that window at the next launch.
+ */
 async function deleteSavedSession(): Promise<void> {
+  const others = api
+    .workspaceList()
+    .then((rows) =>
+      Promise.all(
+        rows
+          .filter(([id]) => isWindowSessionId(id) || id === sessionIdFor("main"))
+          .filter(([id]) => id !== sessionIdFor(api.windowLabel()))
+          .map(([id]) => api.workspaceDelete(id)),
+      ),
+    );
   const answers = await Promise.allSettled([
-    api.workspaceSave(SESSION_ID, "Last session", ""),
+    api.workspaceSave(sessionIdFor(api.windowLabel()), "Last session", ""),
     api.scrollbackRetain([]),
+    others,
   ]);
   const refused = answers.find((answer) => answer.status === "rejected");
   if (refused) throw refused.reason;
@@ -5771,7 +5788,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       if (!state.appearance.restoreSession) return;
       const snapshot = buildSnapshot(state, new Date().toISOString());
       try {
-        await api.workspaceSave(SESSION_ID, "Last session", JSON.stringify(snapshot));
+        await api.workspaceSave(
+          sessionIdFor(api.windowLabel()),
+          "Last session",
+          JSON.stringify(snapshot),
+        );
       } catch {
         // A failed save costs the next restore, not this session. Not worth a notice.
         return;
@@ -6011,7 +6032,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     let snapshot;
     try {
-      snapshot = parseSnapshot(await api.workspaceLoad(SESSION_ID));
+      snapshot = parseSnapshot(await api.workspaceLoad(sessionIdFor(api.windowLabel())));
     } catch {
       return false;
     }
@@ -7774,6 +7795,28 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
 
     if (state.clipboardAllowedHosts.includes(request.host)) {
+      // Read again first: another window may have revoked this host since this one read the
+      // list (#330). Not allowed any more, or unreadable, is asked about.
+      void api
+        .settingsGet(CLIPBOARD_HOSTS_KEY)
+        .then((json) => {
+          const hosts: unknown = json ? JSON.parse(json) : [];
+          return Array.isArray(hosts) && hosts.includes(request.host);
+        })
+        .catch(() => false)
+        .then((allowed) => {
+          if (allowed) writeAllowed();
+          else {
+            set((s) => ({
+              clipboardAllowedHosts: s.clipboardAllowedHosts.filter((h) => h !== request.host),
+            }));
+            get().requestClipboardWrite(request);
+          }
+        });
+      return;
+    }
+
+    function writeAllowed() {
       // Said after the write rather than alongside it, and saying which of the two things
       // happened. The clipboard changing without anyone touching it has to be reported —
       // this line is also the only route to the control that undoes the standing answer —
@@ -7789,7 +7832,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             : `A program on ${where} asked to write ${request.bytes} bytes to the clipboard. You allow this host, but the system refused the write, so the clipboard is unchanged. The window must be focused for a write to land.`,
         );
       });
-      return;
     }
 
     set((s) => {

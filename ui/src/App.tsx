@@ -3590,6 +3590,9 @@ export function dispatchAction(
   }
 
   switch (action) {
+    case "window.new":
+      void api.windowNew().catch((e: unknown) => s.pushNotice(describeError(e)));
+      return "done";
     case "pane.new":
       s.setSurface("terminal");
       s.addPane(makePane());
