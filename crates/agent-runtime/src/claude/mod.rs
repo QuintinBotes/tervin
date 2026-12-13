@@ -231,6 +231,9 @@ pub struct ClaudeCodeRuntime {
 struct RelayReading {
     started: u64,
     level: CapabilityLevel,
+    /// Whether the Claude Code discovery found would let actions through when Tervin cannot
+    /// answer, which no token limit can hold (#111).
+    fails_open: bool,
 }
 
 impl RelayReading {
@@ -238,6 +241,7 @@ impl RelayReading {
         Mutex::new(Self {
             started: 0,
             level: relay_from_help(None),
+            fails_open: false,
         })
     }
 }
@@ -685,12 +689,20 @@ impl ClaudeCodeRuntime {
         };
         let fails_closed = version.as_deref().is_some_and(hooks::fails_closed);
         let strict = config.permission_level != tervin_core::PermissionLevel::AsRules;
-        if strict && !contained && !fails_closed {
-            return Err(crate::runtime::no_gate_for_the_role(
-                "Claude Code",
+        // A token limit is held only at the gate, so it is refused where a strict Role is.
+        let refuse = |why: &str| {
+            Err(if strict {
+                crate::runtime::no_gate_for_the_role("Claude Code", why)
+            } else {
+                crate::runtime::no_gate_for_the_limit("Claude Code", why)
+            })
+        };
+        let held = strict || config.token_limited;
+        if held && !contained && !fails_closed {
+            return refuse(
                 "it is older than 2.1.295, or gave no version, and its hook would let actions \
                  through unchecked when Tervin cannot answer.",
-            ));
+            );
         }
         let (gate, mut gate_notes) = if contained {
             (None, Vec::new())
@@ -704,13 +716,13 @@ impl ClaudeCodeRuntime {
             )
             .await
         };
-        if gate.is_none() && strict {
+        if gate.is_none() && held {
             let why = match gate_notes.first() {
                 Some(note) => note,
                 None if contained => "Tervin has no gate inside a container.",
                 None => "no Tervin Rules gate is installed for this session.",
             };
-            return Err(crate::runtime::no_gate_for_the_role("Claude Code", why));
+            return refuse(why);
         }
         if gate.is_some() && !fails_closed {
             gate_notes.push(match &version {
@@ -951,6 +963,8 @@ impl AgentRuntime for ClaudeCodeRuntime {
             let mut relay = self.relay.lock();
             if relay.started == generation {
                 relay.level = relay_from_help(help.as_deref());
+                relay.fails_open =
+                    available && !version.as_deref().is_some_and(hooks::fails_closed);
             }
         }
 
@@ -991,7 +1005,15 @@ impl AgentRuntime for ClaudeCodeRuntime {
             // (tests/shutdown_wait.rs) returns only once a real child is reaped.
             observed_termination: CapabilityLevel::Supported,
             permission_level: CapabilityLevel::Supported,
-            token_limit: CapabilityLevel::Supported,
+            token_limit: if self.relay.lock().fails_open {
+                CapabilityLevel::unsupported(
+                    "This Claude Code is older than 2.1.295, or gave no version, so its hook \
+                     lets actions through when Tervin cannot answer, and a launch of a Task with \
+                     a token limit is refused.",
+                )
+            } else {
+                CapabilityLevel::Supported
+            },
             models: model_choices(),
             models_absent: None,
             efforts: effort_choices(),
@@ -1766,6 +1788,88 @@ cat > /dev/null
         assert!(refused.is_err_and(|e| e.to_string().contains("2.1.295")));
         let ran = std::fs::read_to_string(&log).unwrap_or_default();
         assert!(!ran.contains("stream-json"), "an agent was started: {ran}");
+    }
+
+    #[tokio::test]
+    async fn a_task_with_a_token_limit_is_refused_where_no_gate_would_hold_it_and_one_without_is_not(
+    ) {
+        let ungated = ClaudeCodeRuntime {
+            arbiter: None,
+            ..gating_runtime()
+        };
+        // The gate fails open, it is not installed, and there is none inside a container.
+        for (rt, isolation, version) in [
+            (
+                gating_runtime(),
+                tervin_core::Isolation::Worktree,
+                "2.1.294",
+            ),
+            (ungated, tervin_core::Isolation::Worktree, "2.1.318"),
+            (
+                gating_runtime(),
+                tervin_core::Isolation::Container,
+                "2.1.318",
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut config, log) = wrapped_launch(dir.path(), false);
+            let program = dir.path().join("docker");
+            let script = std::fs::read_to_string(&program)
+                .unwrap()
+                .replace("2.1.318", version);
+            std::fs::write(&program, script).unwrap();
+            config.isolation = isolation;
+            config.token_limited = true;
+            let refused = rt.launch(config).await;
+            assert!(
+                refused.is_err_and(|e| e.to_string().contains("a Task with a token limit")),
+                "{version} {isolation:?}"
+            );
+            let ran = std::fs::read_to_string(&log).unwrap_or_default();
+            assert!(!ran.contains("stream-json"), "an agent was started: {ran}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (mut config, _log) = wrapped_launch(dir.path(), false);
+        let program = dir.path().join("docker");
+        let script = std::fs::read_to_string(&program)
+            .unwrap()
+            .replace("2.1.318", "2.1.294");
+        std::fs::write(&program, script).unwrap();
+        config.isolation = tervin_core::Isolation::Worktree;
+        let launched = gating_runtime()
+            .launch(config)
+            .await
+            .expect("no limit, no refusal");
+        let _ = launched.session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_claude_code_whose_hook_fails_open_says_a_token_limit_is_not_supported() {
+        use std::os::unix::fs::PermissionsExt;
+        let limit = |version: &str| {
+            let version = version.to_string();
+            async move {
+                let dir = tempfile::tempdir().unwrap();
+                let script = dir.path().join("claude");
+                std::fs::write(
+                    &script,
+                    format!("#!/bin/sh\necho '{version} (Claude Code)'\nexit 0\n"),
+                )
+                .unwrap();
+                std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+                let mut rt = ClaudeCodeRuntime::new();
+                rt.binary = script.display().to_string();
+                rt.discover().await;
+                rt.launch_options().token_limit
+            }
+        };
+        assert_eq!(limit("2.1.318").await, CapabilityLevel::Supported);
+        let old = limit("2.1.294").await;
+        assert!(old.note().is_some_and(|n| n.contains("2.1.295")), "{old:?}");
+        assert!(
+            matches!(old, CapabilityLevel::Unsupported { .. }),
+            "{old:?}"
+        );
     }
 
     #[tokio::test]

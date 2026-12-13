@@ -389,6 +389,10 @@ pub struct LaunchConfig {
     /// reads it to refuse a launch that has no arbiter in front of it (#100).
     #[serde(default)]
     pub permission_level: tervin_core::PermissionLevel,
+    /// Whether the Task this Thread is launched for has a token limit, which an adapter that
+    /// can hold one only through a gate refuses to launch without one (#111).
+    #[serde(default)]
+    pub token_limited: bool,
 }
 
 /// Apply a launch environment to a command, honouring removals.
@@ -426,6 +430,7 @@ impl LaunchConfig {
             isolation: tervin_core::Isolation::Worktree,
             container: None,
             permission_level: tervin_core::PermissionLevel::AsRules,
+            token_limited: false,
         }
     }
 
@@ -1010,6 +1015,17 @@ pub(crate) fn no_gate_for_the_role(runtime: &str, why: &str) -> RuntimeError {
         feature: format!(
             "a Role that asks or only plans here: {why} Choose a Role held as the rules say, \
              or launch it another way."
+        ),
+    }
+}
+
+/// A launch of a Task with a token limit that nothing here would hold it to (#111).
+pub(crate) fn no_gate_for_the_limit(runtime: &str, why: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: runtime.into(),
+        feature: format!(
+            "a Task with a token limit here: {why} Take the limit off the Task, or launch it \
+             another way."
         ),
     }
 }

@@ -780,9 +780,10 @@ Counted is every token the runtime reports for the Task's agents, cached ones in
 began counting them. **Claude Code** reports as it works and asks about every tool, so its next
 action waits; if you have not answered when the hook has to let go, Tervin ends the turn and the
 request stays. **Codex** does much of its work without asking, so Tervin also ends its turn at the
-next token report past the limit. **ACP agents** and `codex exec` are not counted, and **Claude Code
-in a container** has no gate: a launch of a Task with a limit says so. A handoff to another agent is
-a new Thread outside the Task and is not counted.
+next token report past the limit. **ACP agents** and `codex exec` are not counted. A Task with a
+limit is not launched on **Claude Code** where nothing would hold it: in a container, where its hook
+could not be installed, or on a release before 2.1.295, whose hook lets actions through when Tervin
+cannot answer. A handoff to another agent is a new Thread outside the Task and is not counted.
 
 ### Rules you change in Settings
 

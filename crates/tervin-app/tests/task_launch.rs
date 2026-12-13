@@ -3230,6 +3230,34 @@ fn a_launch_fixes_the_roles_permission_level_on_the_agent_and_on_the_thread() {
 }
 
 #[test]
+fn a_launch_tells_the_agent_whether_its_task_has_a_token_limit() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let limited = |limit| {
+        let f = Fixture::new();
+        let draft = held_launch(&f, tervin_core::PermissionLevel::AsRules);
+        f.board
+            .set_token_limit(&draft.task_id.clone().into(), limit)
+            .unwrap();
+        let prepared = f.preview(&draft);
+        attempt_launch(
+            &f.board,
+            &f.ledger,
+            &git_service::GitService::new(),
+            &prepared,
+            &fixture_options(),
+            &Default::default(),
+            |config| Ok(config.token_limited),
+        )
+        .unwrap()
+        .launched
+    };
+    assert!(!limited(None));
+    assert!(limited(Some(50_000)));
+}
+
+#[test]
 fn a_role_tightened_after_the_preview_is_a_stale_preview() {
     use tervin_core::PermissionLevel::{Ask, Plan};
     if !git_service::GitService::new().is_available() {

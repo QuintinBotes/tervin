@@ -5418,11 +5418,8 @@ pub fn preview_launch(
         .map_err(|e| CommandError::new("board_unreadable", e))?
         .is_some_and(|tokens| tokens.limit.is_some());
     let limit_note = match options.get(&profile.runtime_id) {
-        Some(_) if limited && ungated_claude => Some(
-            "This Task has a token limit, and Tervin has no gate on Claude Code inside a \
-             container to stop it there."
-                .to_string(),
-        ),
+        // Refused below, which says why.
+        Some(_) if limited && ungated_claude => None,
         Some(o) if limited => o
             .token_limit
             .note()
@@ -5457,6 +5454,12 @@ pub fn preview_launch(
         unmet = Some(
             "This Role asks or only plans, and Tervin has no gate on Claude Code inside a \
              container to hold it there. Launch it in a worktree, or choose another Role."
+                .into(),
+        );
+    } else if limited && ungated_claude {
+        unmet = Some(
+            "This Task has a token limit, and Tervin has no gate on Claude Code inside a \
+             container to hold it there. Launch it in a worktree, or take the limit off."
                 .into(),
         );
     } else if !options.contains_key(&profile.runtime_id) {
@@ -5919,6 +5922,10 @@ pub fn attempt_launch<T>(
             .as_ref()
             .map(|role| role.permission)
             .unwrap_or_default();
+        config.token_limited = board
+            .token_use(&prepared.task.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .is_some_and(|tokens| tokens.limit.is_some());
         config.env = prepared.env.clone();
         config.binary = view
             .profiles
