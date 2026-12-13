@@ -55,6 +55,7 @@ mod tests {
                     role_id: None,
                     execution_mode: None,
                     isolation: Isolation::Worktree,
+                    criteria: Vec::new(),
                 }],
             })
             .unwrap()

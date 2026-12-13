@@ -530,16 +530,18 @@ fn the_rules_and_their_cascade_name_no_gate_verdict_or_launch_function() {
 }
 
 #[test]
-fn a_board_file_stamped_before_board_rules_still_moves_its_cards() {
-    // A file an earlier build stamped 5 may hold no `board_rules` until it is opened here.
+fn a_board_file_stamped_5_before_board_rules_gains_them_when_it_is_opened() {
     let (dir, store) = board();
     let task = a_task(&store, "T-1", TaskStatus::Backlog);
     drop(store);
-    Connection::open(file_of(&dir))
-        .expect("the board")
-        .execute_batch("DROP TABLE board_rules; PRAGMA user_version = 5;")
+    let conn = Connection::open(file_of(&dir)).expect("the board");
+    conn.execute_batch("DROP TABLE board_rules;")
         .expect("the file an earlier build made");
+    conn.pragma_update(None, "user_version", 5)
+        .expect("stamped");
+    drop(conn);
     let store = Store::open(&file_of(&dir)).expect("the board again");
+    a_rule(&store, TaskStatus::Ready, TaskStatus::ReadyForAgent);
     let moved = store
         .move_task(
             &task.id,
@@ -549,7 +551,7 @@ fn a_board_file_stamped_before_board_rules_still_moves_its_cards() {
             tervin_core::now(),
         )
         .expect("the move");
-    assert_eq!(moved.status, TaskStatus::Ready);
+    assert_eq!(moved.status, TaskStatus::ReadyForAgent);
 }
 
 #[test]
