@@ -1380,6 +1380,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/ProjectInstructions.tsx": { sites: true },
   "components/PromptHistory.tsx": { sites: true },
   "surfaces/review/ReviewSurface.tsx": { sites: true },
+  "surfaces/review/GitViews.tsx": {
+    sites: false,
+    because: "Each view's list says in its first line what it holds or why it holds nothing, in a sentence from useGitHistory.ts or useRewrite.ts; a view opened on purpose needs no route to itself.",
+  },
   "surfaces/review/VerdictBar.tsx": {
     sites: false,
     because: "The verdict band keeps its refresh control and names the Board route when no Task awaits a verdict; it is not a replacement for the Review surface.",

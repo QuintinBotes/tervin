@@ -48,6 +48,7 @@ pub mod providers;
 pub mod pull_request;
 pub mod quick;
 pub mod recorder;
+pub mod review_git;
 pub mod route_cli;
 pub mod speckit;
 pub mod state;
@@ -1197,6 +1198,21 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_unstage,
             commands::git_apply_hunks,
             commands::review_attribution,
+            commands::overlap_report,
+            commands::git_conflicts,
+            commands::git_resolve_conflict,
+            commands::git_operation_continue,
+            commands::git_operation_abort,
+            commands::git_checkouts,
+            commands::git_graph,
+            commands::git_blame_with_agent,
+            commands::git_stash_list,
+            commands::git_stash_show,
+            commands::git_stash_apply,
+            commands::git_stash_pop,
+            commands::git_stash_drop,
+            commands::git_rebase_plan,
+            commands::git_rebase_run,
             commands::code_map_read,
             // universal search
             commands::search_all,
