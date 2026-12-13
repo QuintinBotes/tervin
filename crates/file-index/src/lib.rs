@@ -18,6 +18,10 @@
 //! **Refresh is explicit and off the hot path.** Completion reads an immutable
 //! snapshot; a rebuild replaces it atomically. Nothing that runs per keystroke
 //! ever touches the filesystem.
+//!
+//! **What the files say is another question, and somebody is asked it first.** The index
+//! above is of names. [`store`] holds a project's text, for searching it in words, and
+//! only for a project a person switched that on for.
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -37,7 +41,9 @@
     )
 )]
 
+pub mod chunk;
 pub mod fuzzy;
+pub mod store;
 
 pub use fuzzy::{rank, score, Match};
 

@@ -184,7 +184,7 @@ crates/terminal-core      PTY, OSC/CSI scanning, alternate screen, the daemon an
 crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection, completion
 crates/block-engine       commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
 crates/git-service        porcelain v2, hunk-level diffs and apply, Thread worktrees
-crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
+crates/file-index         gitignore-aware walk, fzf-style fuzzy matching, full-text search
 crates/session-manager    shells, terminal profiles, SSH, tmux
 crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
 crates/tervin-work        specs, tasks, the transition table, the board's columns, roles, gates, verdicts

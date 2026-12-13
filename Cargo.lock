@@ -1337,6 +1337,7 @@ dependencies = [
  "dirs",
  "ignore",
  "parking_lot",
+ "rusqlite",
  "serde",
  "tempfile",
  "tervin-core",

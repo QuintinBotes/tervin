@@ -61,7 +61,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── shell-integration   zsh/bash/fish/pwsh hooks, alias expansion, injection, completion
   ├── block-engine        commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
   ├── git-service         porcelain v2, hunk-level diffs and apply, Thread worktrees
-  ├── file-index          gitignore-aware walk, fzf-style fuzzy matching
+  ├── file-index          gitignore-aware walk, fzf-style fuzzy matching, full-text search
   ├── session-manager     shells, terminal profiles, SSH, tmux
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   ├── tervin-work         specs, tasks, the transition table, the board's columns, roles, gates, verdicts
@@ -2037,6 +2037,21 @@ that fails leaves the note approved and says so, and the next one renders both. 
 which Tervin did not render is somebody's and is never replaced. Beside it goes a `.gitignore`
 holding `*`, and that is load-bearing: a verdict refuses to merge into a checkout that is not clean,
 so an unignored render would have stopped every Approve in the project.
+
+### A project's text, searched in words
+
+`file-index/src/chunk.rs` cuts a file into whole-line passages of at most forty lines and 4 KiB,
+splitting first at a blank line; a file with a NUL in its first 8 KiB, one that is not UTF-8, one
+over 512 KiB or one holding a line no passage could hold whole is skipped and counted.
+`file-index/src/store.rs` keeps them in `knowledge.sqlite3`, a third database because its schema
+moves by itself, with an FTS5 table ranked by `bm25` and every query word quoted so nothing a person
+types is read as FTS5 syntax. Everything in it can be made again from the files, so a project
+switched off is deleted rather than kept, with `secure_delete` on.
+
+**No file is read for a project nobody switched on.** The switch is `knowledge.index.<root>`, one
+per project, and `tervin-app/src/knowledge.rs` asks it before the walk is read, again before each
+file, and once more under the write lock before the run commits, so a switch turned off mid-run
+keeps nothing. A run reuses the bounded walk's snapshot and does not follow a link at any step.
 
 ## Tervin as an MCP client, of one server
 
