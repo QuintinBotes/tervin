@@ -371,6 +371,10 @@ pub async fn pty_spawn(
     config.cols = request.cols.max(1);
     config.rows = request.rows.max(1);
     config.env = request.env.clone();
+    // After the request's own pairs, so a profile cannot point an agent at another binary (#560).
+    config
+        .env
+        .extend(crate::ctl::discovery::pane_env(pane_id.as_str()));
 
     // Shell integration, injected rather than requested.
     //
@@ -621,6 +625,7 @@ fn pane_sink(
             // The Threads stay on disk — the conversation happened. Only the live
             // session mapping goes, so a new agent in a reused pane id starts clean.
             state.pane_agents.forget_pane(&pane_id);
+            state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
             let _ = app.emit(
                 "pane://exited",
                 serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
@@ -3713,6 +3718,13 @@ pub fn resolve_request(
                 holds.release(&id, crate::state::HeldAnswer::Approved);
             });
             recorded.wait();
+            // After the row, so no watcher hears of a decision Tervin has not tried to record.
+            state.blocks.events.approval_answered(
+                request_id,
+                "approved",
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
@@ -3737,9 +3749,22 @@ pub fn resolve_request(
                 },
             );
             recorded.wait();
+            state.blocks.events.approval_answered(
+                request_id,
+                "denied",
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
             ("denied", None)
         }
-        rules_engine::ResolveResult::ReEvaluate { command, .. } => {
+        rules_engine::ResolveResult::ReEvaluate { request, command } => {
+            // The request is gone, answered with an edit; whatever the edit raises is its own.
+            state.blocks.events.approval_answered(
+                request_id,
+                "edited",
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
             ("re_evaluate", Some(command.clone()))
         }
         rules_engine::ResolveResult::Unknown => ("unknown", None),
@@ -5897,7 +5922,11 @@ pub async fn start_thread_agent(
     request: &mut ThreadStartRequest,
     prompt: Option<String>,
 ) -> Result<StartedThread> {
-    match_may(state, request.trigger_match, crate::state::MatchAct::StartThread)?;
+    match_may(
+        state,
+        request.trigger_match,
+        crate::state::MatchAct::StartThread,
+    )?;
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
@@ -5940,7 +5969,11 @@ pub async fn start_thread_agent(
         attachments,
     );
     // Asked again, because cutting a worktree takes a while.
-    let launched = match match_may(state, request.trigger_match, crate::state::MatchAct::StartThread) {
+    let launched = match match_may(
+        state,
+        request.trigger_match,
+        crate::state::MatchAct::StartThread,
+    ) {
         Err(refused) => Err(refused),
         Ok(()) => match &request.resume_id {
             Some(id) => runtime.resume(id, config).await,
@@ -14791,8 +14824,7 @@ mod tests {
             fn a_match_runs_its_own_triggers_command_and_not_the_one_now_at_its_id() {
                 // #471: the set was reloaded for another project between the match and
                 // this, and that project's first trigger has the same id.
-                let matched =
-                    from_the_project("Build", "error", "run = \"cargo check\"\n");
+                let matched = from_the_project("Build", "error", "run = \"cargo check\"\n");
                 let now = from_the_project("Build", "error", "run = \"rm -rf build\"\n");
                 assert_eq!(matched.id, now.id);
                 let payload = trigger_fired_payload(

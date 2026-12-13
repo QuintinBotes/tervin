@@ -1213,7 +1213,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: fourteen verbs over a local socket that a running
+`tervin ctl` is the scripting surface: sixteen verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1239,7 +1239,17 @@ tervin ctl disclosure
 tervin ctl list-approvals
 tervin ctl answer <request-id> deny
 tervin ctl request-status <request-id>
+
+tervin ctl capabilities
+tervin ctl watch
 ```
+
+`capabilities` lists every verb, whether it is answered now and why not, and what a person can do
+in a pane that an agent cannot; it prints that table even when nothing is serving, with every verb
+off. `watch` keeps the connection and prints one JSON line per approval answered, Block finished and
+pane exited, facts only, until Tervin quits or external control goes off. Every pane names the binary
+and the socket in `TERVIN_BIN` and `TERVIN_CTL_SOCKET`. [AGENT-GUIDE.md](AGENT-GUIDE.md) is the short
+version of this section, written for the agent.
 
 The break in that list is the surface's one structural decision: **reading is free and
 acting is gated.** `send-text` and `open-tab` reach a pane or a window, so `--submit` goes through

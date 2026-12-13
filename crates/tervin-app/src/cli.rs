@@ -72,6 +72,10 @@ pub const VERB_ANSWER: &str = "answer";
 /// How a command `send-text --submit` put to the person ended (#555): read, never decided.
 pub const VERB_REQUEST_STATUS: &str = "request-status";
 
+/// What this surface offers and what is off (#560), and the stream of what happened (#559).
+pub const VERB_CAPABILITIES: &str = "capabilities";
+pub const VERB_WATCH: &str = "watch";
+
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
 /// The switch that turns a fill into one command put to Tervin Rules.
@@ -407,6 +411,22 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "say how a submitted command Tervin put to you ended: waiting, \
                        allowed and whether it was sent, denied, expired after ten minutes, \
                        or withdrawn when external control went off; only the window grants",
+        },
+        VerbSpec {
+            verb: VERB_CAPABILITIES,
+            flags: &[],
+            operands: &[],
+            sentence: "print, as JSON, every verb here, whether it is answered now and why \
+                       not, what each leaves out, and what a person can do in a pane that \
+                       an agent cannot; printed even when nothing is serving",
+        },
+        VerbSpec {
+            verb: VERB_WATCH,
+            flags: &[],
+            operands: &[],
+            sentence: "print one JSON line for each approval answered, Block finished and \
+                       pane exited, until Tervin quits or external control goes off; facts \
+                       only, never what a command printed",
         },
     ],
 };
@@ -745,7 +765,7 @@ pub fn ctl_usage() -> String {
 /// what the parser refuses to run without; a flag with an empty `value` is written
 /// alone, because a placeholder for a value that does not exist would be the line
 /// documenting a grammar the parser does not have.
-fn verb_suffix(verb: &VerbSpec) -> String {
+pub(crate) fn verb_suffix(verb: &VerbSpec) -> String {
     let mut suffix = String::new();
     for flag in verb.flags {
         let part = if flag.value.is_empty() {
@@ -1471,7 +1491,9 @@ mod tests {
                 VERB_DISCLOSURE,
                 VERB_LIST_APPROVALS,
                 VERB_ANSWER,
-                VERB_REQUEST_STATUS
+                VERB_REQUEST_STATUS,
+                VERB_CAPABILITIES,
+                VERB_WATCH
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();
