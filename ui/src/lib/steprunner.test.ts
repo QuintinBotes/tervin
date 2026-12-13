@@ -646,9 +646,20 @@ describe("running a sequence of steps in a pane", () => {
     await settle();
     expect(writes).toEqual(["make test\r"]);
     finishBlock("make test", { started_at: typedAt });
-
-    expect(await handle.outcome).toEqual({ kind: "interrupted", at: 0, command: "make test" });
+    await settle();
     expect(writes).toEqual(["make test\r"]);
+
+    // Nor a manual run of another command that ended before the step, reported late.
+    finishBlock("ls", { started_at: typedAt });
+    await settle();
+    expect(writes).toEqual(["make test\r"]);
+
+    // The step's own run, which the shell starts after the line it was written.
+    finishBlock("make test");
+    await settle();
+    expect(writes).toEqual(["make test\r", "deploy\r"]);
+    finishBlock("deploy");
+    expect(await handle.outcome).toEqual({ kind: "completed" });
   });
 
   it("a_step_is_submitted_under_the_dispatch_the_gate_recorded_for_it", async () => {

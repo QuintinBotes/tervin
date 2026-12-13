@@ -1230,11 +1230,11 @@ async function beginBlockWait(
       // Over before the step was written, so it is not the step, and not something using
       // the prompt the step is written at either (#495).
       if (!submitted) return;
-      // Started before the step was written, so another run of the same line that was still
-      // going, whose end is not the step's (#534).
-      const earlier = Date.parse(block.started_at) < submittedAt;
+      // Started before the step was written, so not the step whatever it ran, and its end,
+      // reported late or still running then, is not the step's either (#534).
+      if (Date.parse(block.started_at) < submittedAt) return;
       wait.done(
-        !earlier && isThisStep(block.command, command)
+        isThisStep(block.command, command)
           ? { kind: "block", block }
           : { kind: "other", command: block.command },
       );
