@@ -592,7 +592,9 @@ fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) 
         let state = Arc::clone(state);
         let last = Arc::clone(&last);
         let listening = app.clone();
-        app.listen(signal, move |_| {
+        // `listen_any`: `pane://notification` is sent to one window since #330, and an
+        // app-target listener does not hear an event sent to a window.
+        app.listen_any(signal, move |_| {
             refresh_menu_bar(&listening, &tray, &state, &last);
         });
     }
@@ -721,14 +723,16 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
 
         // Dropped rather than logged when there is no window: the only failure an emit
         // has is that there is nothing left to tell.
-        // One window opens it (#330): every window opening the same Thread is a mess.
-        let _ = app.emit_to(
-            window::front_workspace(&app),
-            commands::LINK_OPENED_EVENT,
-            payload,
-        );
+        // A Thread opens in one window (#330), the one brought forward; a project is the
+        // process's root, so every window adopts it.
+        let front = window::front_workspace(&app);
+        if payload["kind"] == "project" {
+            let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
+        } else {
+            let _ = app.emit_to(front.as_str(), commands::LINK_OPENED_EVENT, payload);
+        }
         // Last, so the window comes forward to a workspace that has already been told.
-        hotkey::summon(&app);
+        hotkey::summon_window(&app, &front);
     });
 }
 

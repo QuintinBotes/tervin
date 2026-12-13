@@ -6214,8 +6214,11 @@ export function on<T>(
   onFailed?: () => void,
 ): Promise<UnlistenFn> {
   // Targeted at this window, so an event the host sends to one window is not heard in
-  // another (#330); one sent to every window still arrives.
-  return listen<T>(event, (e) => handler(e.payload), { target: windowLabel() }).then(
+  // another (#330); one sent to every window still arrives. `WebviewWindow` rather than a
+  // bare label, which Tauri's own per-window events (the theme) filter out.
+  return listen<T>(event, (e) => handler(e.payload), {
+    target: { kind: "WebviewWindow", label: windowLabel() },
+  }).then(
     (unlisten) => releasable(unlisten, event),
     (error: unknown) => {
       uiLog(

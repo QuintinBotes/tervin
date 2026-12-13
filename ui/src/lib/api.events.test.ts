@@ -216,13 +216,14 @@ describe("a subscription in one of several windows (#330)", () => {
     const internals = (window as unknown as Record<string, Record<string, unknown>>).__TAURI_INTERNALS__!;
     internals.metadata = { currentWebview: { label: "main-2" } };
     await api.on<string>("trigger://fired", () => {});
-    // A label target, not `Any`: an `Any` listener hears an event sent to another window.
-    expect(listenTarget()).toEqual({ kind: "AnyLabel", label: "main-2" });
+    // Not `Any`, which hears an event sent to another window; not `AnyLabel`, which
+    // Tauri's per-window theme event filters out.
+    expect(listenTarget()).toEqual({ kind: "WebviewWindow", label: "main-2" });
   });
 
   it("is_main_where_the_page_names_no_window", async () => {
     await api.on<string>("trigger://fired", () => {});
-    expect(listenTarget()).toEqual({ kind: "AnyLabel", label: "main" });
+    expect(listenTarget()).toEqual({ kind: "WebviewWindow", label: "main" });
     expect(api.windowLabel()).toBe("main");
   });
 });

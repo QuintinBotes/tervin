@@ -797,7 +797,10 @@ async function deleteSavedSession(): Promise<void> {
     .workspaceList()
     .then((rows) =>
       Promise.all(
-        rows.filter(([id]) => isWindowSessionId(id)).map(([id]) => api.workspaceDelete(id)),
+        rows
+          .filter(([id]) => isWindowSessionId(id) || id === sessionIdFor("main"))
+          .filter(([id]) => id !== sessionIdFor(api.windowLabel()))
+          .map(([id]) => api.workspaceDelete(id)),
       ),
     );
   const answers = await Promise.allSettled([
@@ -7778,6 +7781,28 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
 
     if (state.clipboardAllowedHosts.includes(request.host)) {
+      // Read again first: another window may have revoked this host since this one read the
+      // list (#330). Not allowed any more, or unreadable, is asked about.
+      void api
+        .settingsGet(CLIPBOARD_HOSTS_KEY)
+        .then((json) => {
+          const hosts: unknown = json ? JSON.parse(json) : [];
+          return Array.isArray(hosts) && hosts.includes(request.host);
+        })
+        .catch(() => false)
+        .then((allowed) => {
+          if (allowed) writeAllowed();
+          else {
+            set((s) => ({
+              clipboardAllowedHosts: s.clipboardAllowedHosts.filter((h) => h !== request.host),
+            }));
+            get().requestClipboardWrite(request);
+          }
+        });
+      return;
+    }
+
+    function writeAllowed() {
       // Said after the write rather than alongside it, and saying which of the two things
       // happened. The clipboard changing without anyone touching it has to be reported —
       // this line is also the only route to the control that undoes the standing answer —
@@ -7793,7 +7818,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             : `A program on ${where} asked to write ${request.bytes} bytes to the clipboard. You allow this host, but the system refused the write, so the clipboard is unchanged. The window must be focused for a write to land.`,
         );
       });
-      return;
     }
 
     set((s) => {

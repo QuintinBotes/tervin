@@ -110,6 +110,25 @@ describe("Switching off Reopen last session", () => {
     expect(api.workspaceDelete).toHaveBeenCalledWith("last-session@main-2");
   });
 
+  it("deletes_mains_layout_when_switched_off_in_a_later_window", async () => {
+    const internals = { metadata: { currentWebview: { label: "main-2" } } };
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = internals;
+    try {
+      vi.mocked(api.workspaceList).mockResolvedValue([
+        ["last-session", "Last session"],
+        ["last-session@main-2", "Last session"],
+      ]);
+      mountSettings();
+      switchOff();
+
+      await waitFor(() => expect(notices()).toContain(DELETED));
+      expect(api.workspaceSave).toHaveBeenCalledWith("last-session@main-2", "Last session", "");
+      expect(api.workspaceDelete).toHaveBeenCalledWith("last-session");
+    } finally {
+      delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    }
+  });
+
   it.each([
     ["the output", () => vi.mocked(api.scrollbackRetain).mockRejectedValueOnce({ code: "x", message: "the disk is full" })],
     ["the layout", () => vi.mocked(api.workspaceSave).mockRejectedValueOnce({ code: "x", message: "the disk is full" })],

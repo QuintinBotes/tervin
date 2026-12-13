@@ -2726,7 +2726,7 @@ Board and the waiting list are the process's and read the same in every window.
 `capabilities/default.json` binds `main` and `main-*` with one grant, so no workspace window holds a
 permission another lacks, and `window_new` refuses any other window.
 
-**Events.** `api.on` listens with the window's own label as target, so `emit_to` reaches one window
+**Events.** `api.on` listens with its own window as target, so `emit_to` reaches one window
 and `emit` still reaches all. What a window *acts on* goes to one window: a pane's notice and its
 triggers to the pane's owner (`window::owner_of`, `main` for the quick pane), a banner click to the
 owner, raised first; a link, `ctl open-tab`, a scripted workflow and a menu bar action to the
@@ -2743,6 +2743,11 @@ does this; quitting destroys windows without one, so every window's session surv
 window with a saved session, and each page restores its own. `scrollback_retain` keeps the union of
 every window's last list, seeded from each restored window's snapshot, so one window's save does not
 delete another's output. Switching off Reopen last session deletes every window's row.
+
+**Shared state.** The project root is the process's: a window that moves it tells the others,
+which adopt it. The host reads "Reopen last session" itself (`window::restore_enabled`), so a window
+that has not heard the switch move cannot save a session back. An allowed clipboard host is read
+again from settings before a write.
 
 **Not built.** A pane or a tab does not move between windows: its output channel is bound to the
 webview that opened it. The global hotkey, the Dock icon and "Open Tervin" raise `main`. A setting

@@ -143,6 +143,14 @@ pub fn closed(app: &AppHandle, label: &str) {
 fn forget_window(state: &crate::state::AppState, label: &str) {
     state.pane_places.lock().remove(label);
     state.retained_scrollback.lock().remove(label);
+    // Held across the read and the delete below, so no save of this window lands between.
+    let _closed = state.closed_windows.lock();
+    let saved = state
+        .store
+        .load_workspace(&session_id(label))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     let panes: Vec<tervin_core::PaneId> = state
         .panes
         .read()
@@ -150,11 +158,21 @@ fn forget_window(state: &crate::state::AppState, label: &str) {
         .filter(|(_, pane)| pane.window == label)
         .map(|(id, _)| id.clone())
         .collect();
+    // A restored tab never shown has not attached its daemon session, so it is not in
+    // `panes`; its session's backend ids are what name those.
+    let unattached = saved_backend_ids(&saved)
+        .into_iter()
+        .map(tervin_core::PaneId::from_external)
+        .filter(|id| !state.panes.read().contains_key(id));
     for id in panes {
         state.panes.write().remove(&id);
         if let Err(e) = state.pane_close(&id) {
             tracing::warn!("a closed window's pane would not close: {e}");
         }
+    }
+    for id in unattached.collect::<Vec<_>>() {
+        // Already gone is the usual answer for a pane the window owned.
+        let _ = state.pane_close(&id);
     }
     if let Err(e) = state.store.delete_workspace(&session_id(label)) {
         tracing::warn!("a closed window's session was not deleted: {e}");
@@ -174,6 +192,9 @@ pub fn workspace_visible(app: &AppHandle) -> bool {
 /// windows exist. A session written as `""` is one that was deleted, and opens nothing.
 pub fn restore_others(app: &tauri::App) {
     let state = std::sync::Arc::clone(&app.state::<std::sync::Arc<crate::state::AppState>>());
+    if !restore_enabled(&state.store) {
+        return;
+    }
     let rows = match state.store.list_workspaces() {
         Ok(rows) => rows,
         Err(e) => {
@@ -182,7 +203,11 @@ pub fn restore_others(app: &tauri::App) {
         }
     };
     for (id, _) in rows {
-        let Some(label) = saved_window(&id) else {
+        let label = if id == SESSION_ID {
+            MAIN_WINDOW
+        } else if let Some(label) = saved_window(&id) {
+            label
+        } else {
             continue;
         };
         let json = state
@@ -200,21 +225,48 @@ pub fn restore_others(app: &tauri::App) {
             .retained_scrollback
             .lock()
             .insert(label.to_string(), saved_pane_ids(&json));
+        // `main` exists already; it is seeded only, so a later window's first prune cannot
+        // delete the output of a `main` tab that has not mounted yet.
+        if label == MAIN_WINDOW {
+            continue;
+        }
         if let Err(e) = build_workspace(app, label) {
             tracing::warn!("the saved window {label} could not be opened: {e}");
         }
     }
 }
 
+/// Whether "Reopen last session" is on: the `appearance` setting's `restoreSession`, on
+/// when absent or unreadable, as `DEFAULT_APPEARANCE` has it. Read by the host so a window
+/// that has not heard the switch move cannot save a session back (#330).
+pub fn restore_enabled(store: &block_engine::Store) -> bool {
+    store
+        .kv_get("appearance")
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+        .and_then(|v| v["restoreSession"].as_bool())
+        .unwrap_or(true)
+}
+
+/// The supervisor ids a saved session's panes were running under.
+pub fn saved_backend_ids(json: &str) -> Vec<String> {
+    saved_field(json, "backendId")
+}
+
 /// The pane ids a saved session holds, which are the keys its saved output is under.
 pub fn saved_pane_ids(json: &str) -> Vec<String> {
+    saved_field(json, "id")
+}
+
+fn saved_field(json: &str, field: &str) -> Vec<String> {
     serde_json::from_str::<serde_json::Value>(json)
         .ok()
         .and_then(|v| {
             v["panes"].as_array().map(|panes| {
                 panes
                     .iter()
-                    .filter_map(|p| p["id"].as_str().map(str::to_string))
+                    .filter_map(|p| p[field].as_str().map(str::to_string))
                     .collect()
             })
         })
@@ -392,11 +444,6 @@ pub fn build_workspace<M: Manager<tauri::Wry>>(app: &M, label: &str) -> anyhow::
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("tauri.conf.json declares no `{MAIN_WINDOW}` window"))?;
     config.label = label.to_string();
-    if label != MAIN_WINDOW {
-        // A label is reused once its window is gone, and the new window is not the old one.
-        let state = app.state::<std::sync::Arc<crate::state::AppState>>();
-        state.closed_windows.lock().remove(label);
-    }
 
     let window = tauri::WebviewWindowBuilder::from_config(app, &config)?
         .on_navigation(|url| {
@@ -514,6 +561,22 @@ mod tests {
         assert_eq!(saved_pane_ids(json), vec!["a", "b"]);
         assert!(saved_pane_ids("").is_empty());
         assert!(saved_pane_ids("not json").is_empty());
+    }
+
+    #[test]
+    fn a_session_switched_off_in_any_window_is_off_for_the_host() {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        assert!(restore_enabled(&store), "on until someone switches it off");
+        store
+            .kv_set("appearance", r#"{"restoreSession":false}"#)
+            .expect("written");
+        assert!(!restore_enabled(&store));
+    }
+
+    #[test]
+    fn a_closed_windows_daemon_sessions_are_named_by_its_saved_layout() {
+        let json = r#"{"panes":[{"id":"a","backendId":"s1"},{"id":"b"}]}"#;
+        assert_eq!(saved_backend_ids(json), vec!["s1"]);
     }
 
     #[test]

@@ -3521,7 +3521,10 @@ pub async fn rules_resolve(
     // Every other workspace window's sheet asked the same question, and a sequence held in
     // one of them waits on this answer (#330). Told as a banner's answer is told, and only
     // for a decision: the window that asked reads it from this return instead.
-    if matches!(answer["result"].as_str(), Some("approved" | "denied")) {
+    if matches!(
+        answer["result"].as_str(),
+        Some("approved" | "denied" | "re_evaluate")
+    ) {
         let payload = serde_json::json!({
             "requestId": request_id,
             "result": answer["result"],
@@ -9006,12 +9009,21 @@ async fn set_chord(
 #[tauri::command]
 pub async fn scrollback_save(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     pane_key: String,
     pane_id: Option<String>,
     program: Option<String>,
     cwd: Option<String>,
     body: String,
 ) -> Result<()> {
+    // Kept from before the row exists (#330): another window's prune between this write and
+    // this window's next `scrollback_retain` would otherwise delete it.
+    state
+        .retained_scrollback
+        .lock()
+        .entry(window.label().to_string())
+        .or_default()
+        .push(pane_key.clone());
     let state = Arc::clone(&state);
     blocking(move || save_scrollback(&state, &pane_key, pane_id.as_deref(), program, cwd, &body))
         .await
@@ -9093,13 +9105,22 @@ pub async fn scrollback_retain(
     window: tauri::Window,
     pane_keys: Vec<String>,
 ) -> Result<usize> {
-    let keep = {
+    let state = Arc::clone(&state);
+    let label = window.label().to_string();
+    blocking(move || {
+        // The delete runs under the lock, so an older union cannot land after a newer one.
         let mut retained = state.retained_scrollback.lock();
-        retained.insert(window.label().to_string(), pane_keys);
-        retained_union(&retained)
-    };
-    let store = state.store.clone();
-    blocking(move || store.retain_scrollback(&keep).map_err(CommandError::from)).await
+        retained.insert(label, pane_keys);
+        if !crate::window::restore_enabled(&state.store) {
+            retained.clear();
+        }
+        let keep = retained_union(&retained);
+        state
+            .store
+            .retain_scrollback(&keep)
+            .map_err(CommandError::from)
+    })
+    .await
 }
 
 /// Every key any window asked to keep. Empty only when every window asked for none.
@@ -9123,14 +9144,21 @@ pub async fn workspace_save(
     // A window the person closed sends its session once more as it goes (`pagehide`), and
     // writing it would bring the window back at the next launch (#330). Dropped, not
     // refused: there is no one left to tell.
-    if id == crate::window::session_id(window.label())
-        && state.closed_windows.lock().contains(window.label())
-    {
-        return Ok(());
-    }
-    let store = state.store.clone();
+    let state = Arc::clone(&state);
+    let label = window.label().to_string();
     blocking(move || {
-        store
+        // Checked and written under the lock `window::closed` deletes under, so a save that
+        // passed the check cannot land after the delete.
+        let closed = state.closed_windows.lock();
+        let session = id == crate::window::SESSION_ID || crate::window::saved_window(&id).is_some();
+        if (id == crate::window::session_id(&label) && closed.contains(&label))
+            // Switched off in another window, whose setting this page has not read (#330).
+            || (session && !json.is_empty() && !crate::window::restore_enabled(&state.store))
+        {
+            return Ok(());
+        }
+        state
+            .store
             .save_workspace(&id, &name, &json)
             .map_err(CommandError::from)
     })
@@ -9167,7 +9195,14 @@ pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
         ));
     }
     let open = app.webview_windows();
-    let label = crate::window::next_label(open.keys().map(String::as_str));
+    // A closed window's label is not reused in this run (#330): its close is still being
+    // carried out, and must not act on the window that took its name.
+    let closed = app.state::<Arc<AppState>>().closed_windows.lock().clone();
+    let label = crate::window::next_label(
+        open.keys()
+            .map(String::as_str)
+            .chain(closed.iter().map(String::as_str)),
+    );
     crate::window::build_workspace(&app, &label)
         .map_err(|e| CommandError::new("window_new", e.to_string()))
 }
@@ -9179,7 +9214,12 @@ pub async fn workspace_delete(state: State<'_, Arc<AppState>>, id: String) -> Re
 }
 
 #[tauri::command]
-pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result<String> {
+pub fn set_project_root(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
+    path: String,
+) -> Result<String> {
     let path = PathBuf::from(shellexpand_tilde(&path));
     if !path.is_dir() {
         return Err(CommandError::new(
@@ -9187,7 +9227,28 @@ pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result
             "That path is not a directory.",
         ));
     }
-    Ok(open_project(&state, &path))
+    let before = state.project_root();
+    let opened = open_project(&state, &path);
+    root_moved(&app, &window, &before, &opened);
+    Ok(opened)
+}
+
+/// The project root is the process's, so a window that moved it tells the others, which
+/// adopt it as they adopt a `tervin://` project link (#330). Otherwise a window would act,
+/// in Review or the Board, on a root another window chose while showing its own.
+fn root_moved(app: &AppHandle, window: &tauri::Window, before: &Path, now: &str) {
+    if before == Path::new(now) {
+        return;
+    }
+    for label in app.webview_windows().into_keys() {
+        if crate::window::is_workspace(&label) && label != window.label() {
+            let _ = app.emit_to(
+                label,
+                LINK_OPENED_EVENT,
+                serde_json::json!({ "kind": "project", "path": now }),
+            );
+        }
+    }
 }
 
 /// Move the project root to the project enclosing a pane's working directory.
@@ -9207,8 +9268,18 @@ pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result
 /// inside the project that is already open. `Ok(Some(path))` is the root now in force,
 /// absolute, and the caller should show that rather than what it asked for.
 #[tauri::command]
-pub fn follow_project_root(state: State<'_, Arc<AppState>>, cwd: String) -> Result<Option<String>> {
-    Ok(follow_project(&state, &cwd))
+pub fn follow_project_root(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
+    cwd: String,
+) -> Result<Option<String>> {
+    let before = state.project_root();
+    let moved = follow_project(&state, &cwd);
+    if let Some(now) = &moved {
+        root_moved(&app, &window, &before, now);
+    }
+    Ok(moved)
 }
 
 /// The body of [`follow_project_root`], `pub` and reachable without a webview.
