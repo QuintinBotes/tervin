@@ -2625,11 +2625,13 @@ marks. No command was added. `macos::keep_awake` is Keep Mac Awake: an IOKit
 `PreventUserIdleSystemSleep` assertion held in `AppState::keep_awake`, the choice stored under
 `power.keep_awake`, and the checkmark reads the assertion held rather than the choice.
 
-**Sleepy Mode owns a separate fullscreen window and no saved settings** (spec 050, T020).
-`tervin-app/src/sleepy_mode.rs` opens it from the menu bar or from the palette's request on
-Tauri's existing, already-permitted event channel. The window has no capability grants.
+**Sleepy Mode owns a fullscreen window on every display and no saved settings** (spec 050, T020).
+`tervin-app/src/sleepy_mode.rs` opens one window per connected display, together, from the menu
+bar or from the palette's request on Tauri's existing, already-permitted event channel. The
+windows (`sleepy-mode-<n>`) have no capability grants. Any dismissal on any of them ends all of
+them. A display removed while it runs takes its window with it; one added is not covered.
 AppKit consumes the dismissing press before either webview or a native menu shortcut can
-receive it. The session owns a `PreventUserIdleDisplaySleep` assertion, which also prevents
+receive it. The session owns one `PreventUserIdleDisplaySleep` assertion for all its windows, which also prevents
 idle system sleep. Dismissal, close and exit release it without touching Keep Mac Awake.
 The bundled CSS enables motion only when the system has no reduced-motion preference.
 
