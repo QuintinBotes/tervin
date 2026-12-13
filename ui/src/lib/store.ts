@@ -1136,6 +1136,8 @@ export interface Appearance {
   fontSize: number;
   lineHeight: number;
   ligatures: boolean;
+  /** Ligatures drawn in the terminal grid itself (#564); see `lib/ligatures`. Off by default. */
+  gridLigatures: boolean;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
@@ -1504,6 +1506,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   fontSize: 13,
   lineHeight: 1.4,
   ligatures: false,
+  gridLigatures: false,
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,

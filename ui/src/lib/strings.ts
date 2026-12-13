@@ -2225,7 +2225,7 @@ export const STRINGS = {
     "The workspace chrome carries roles and names, and the waiting count is a live region; the terminal grid is read a different way, which is the switch below.",
   "settings.ligatures.toggle": "Renders => and != as single glyphs, where the font provides them.",
   "settings.ligatures.hint":
-    "Tervin's own monospaced text; it does not reach the terminal grid, which stays unligated whatever this says.",
+    "Tervin's own monospaced text, and the terminal grid on its own switch. The grid joins a fixed list of sequences (=> != === -> and the like), so a ligature your font has for anything else is not drawn.",
   "settings.keyHints.hint":
     "A row above the status rail naming the bindings in force, which lists what fits and says how many it left out.",
   "settings.audibleBell.hint": "Plays a short tone at your system output volume.",

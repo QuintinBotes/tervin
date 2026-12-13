@@ -201,6 +201,7 @@ import {
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
 import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
+import { setGridLigatures } from "../lib/ligatures";
 import { attachKittyKeyboard, encodeKey } from "../lib/kittykeyboard";
 import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
 
@@ -7778,6 +7779,7 @@ function applyAppearance(
   term.options.scrollOnUserInput = a.scrollOnInput;
   term.options.wordSeparator = a.wordSeparators;
   term.options.screenReaderMode = a.screenReaderMode;
+  setGridLigatures(term, a.gridLigatures);
 }
 
 export type { IViewportRange };
