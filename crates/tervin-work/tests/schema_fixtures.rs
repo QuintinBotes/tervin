@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use tervin_core::{GateKind, RoleId, SpecId, TaskId, Verdict};
 use tervin_work::{
-    GateAnswer, GateResult, MoveActor, ProjectGate, PullRequestState, Store, TaskFilter,
-    TaskPullRequest, TaskStatus,
+    GateAnswer, GateResult, MoveActor, PermissionLevel, ProjectGate, PullRequestState, Store,
+    TaskFilter, TaskPullRequest, TaskStatus, TokenUse,
 };
 
 const FIXTURES: &[(i64, &str)] = &[
@@ -18,6 +18,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (5, "v5.sqlite3"),
     (6, "v6.sqlite3"),
     (7, "v7.sqlite3"),
+    (8, "v8.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -83,6 +84,13 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             if version < 5 { "" } else { PROJECT },
             "{name}"
         );
+        // Step 8 holds every older Role as the rules say.
+        let level = if version >= 8 {
+            PermissionLevel::Ask
+        } else {
+            PermissionLevel::AsRules
+        };
+        assert_eq!(role.permission, level, "{name}");
 
         let gate = store
             .gate("fixture-gate")
@@ -173,6 +181,20 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
         }
 
         let first = TaskId::from_external("task_fixture_1");
+        // Step 8 adds both token columns empty, so every older Task has no limit.
+        let tokens = if version >= 8 {
+            (Some(100), Some(42))
+        } else {
+            (None, None)
+        };
+        assert_eq!(
+            store.token_use(&first).unwrap(),
+            Some(TokenUse {
+                limit: tokens.0,
+                used: tokens.1
+            }),
+            "{name}"
+        );
         if version >= 6 {
             let verdicts = store
                 .verdicts(&TaskId::from_external("task_fixture_2"))

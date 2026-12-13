@@ -689,7 +689,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 2 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 7 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 8 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
 | Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
