@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
+import { announceVerdictRequest } from "../../lib/toastverbs";
 import { short, usePullRequest } from "./usePullRequest";
 
 type Disabled = { disabled: true; disabledReason: string } | { disabled: false };
@@ -34,6 +35,8 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   const reading = useRef(0);
   const selection = useRef<string | null>(null);
   const writing = useRef(false);
+  // The project whose open gates Review has read once: those are not news.
+  const seenGates = useRef<string | null>(null);
   const here = `${switches}\u0000${project ?? ""}`;
   const [drawnAt, setDrawnAt] = useState(here);
   // Clear before paint, including the interval before the new environment arrives.
@@ -59,6 +62,13 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     try {
       const found = await api.gateList();
       if (!current()) return;
+      const quiet = seenGates.current !== here;
+      seenGates.current = here;
+      for (const { gate, task } of found) {
+        if (gate?.kind === "pr" && gate.answered_at === null) {
+          announceVerdictRequest(task, gate.requested_at, quiet);
+        }
+      }
       setRows(found);
       setProblem(failure ?? null);
     } catch (error) {
@@ -67,7 +77,7 @@ export function useVerdict(chooseRoot: (path: string) => void) {
       setProblem(failure ? `${failure} Pending verdicts could not be refreshed: ${describeError(error)}` : describeError(error));
     }
     if (current()) setLoading(false);
-  }, [sameProject]);
+  }, [sameProject, here]);
   useEffect(() => {
     selection.current = null;
     writing.current = false;
