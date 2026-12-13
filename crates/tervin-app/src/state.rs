@@ -953,6 +953,12 @@ pub struct AppState {
     /// cleared when a pane closes: one entry per pane that ever raised a banner in this
     /// process is the whole of what it can grow to.
     pub program_banners: Mutex<HashMap<PaneId, Instant>>,
+    /// Where each open pane sits, for the first line of a program's banner (#151).
+    ///
+    /// The window's whole list, replaced whole by `commands::pane_places`, and not a field
+    /// of [`PaneState`]: an attach replaces that record, and a place is the window's fact
+    /// about its own layout, whichever path the pane's session arrived by.
+    pub pane_places: Mutex<Vec<crate::macos::notify::program::Place>>,
     /// Spec 050: each pane's latest program notification, for the menu bar extra.
     ///
     /// Written by `macos::menu_bar::note_program_notification`, emptied by the menu's
@@ -1328,6 +1334,7 @@ impl AppState {
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
             program_banners: Mutex::new(HashMap::new()),
+            pane_places: Mutex::new(Vec::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
             proofmesh: crate::proofmesh::Proofmesh::default(),

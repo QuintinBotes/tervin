@@ -182,16 +182,27 @@ impl BuiltImage {
             dockerfile.push_str(&format!("ENTRYPOINT {entrypoint}\n"));
         }
         std::fs::write(context.join("Dockerfile"), dockerfile).unwrap();
+        Self::of(docker, what, &context, &[])
+    }
+
+    /// An image built from `context`, with `extra` arguments to the build.
+    pub fn of(
+        docker: &Docker,
+        what: &str,
+        context: &std::path::Path,
+        extra: &[&str],
+    ) -> Option<Self> {
         let tag = format!("tervin-test-{what}-{}", std::process::id());
         let built = docker
             .command()
             .args(["build", "--pull=false", "-q", "-t", &tag])
-            .arg(&context)
+            .args(extra)
+            .arg(context)
             .bounded_output()
             .expect("docker build starts");
         if !built.status.success() {
             eprintln!(
-                "skipped: an image could not be built from the local alpine:3.20.3: {}",
+                "skipped: an image could not be built from a local one: {}",
                 String::from_utf8_lossy(&built.stderr)
             );
             return None;

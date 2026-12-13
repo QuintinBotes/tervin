@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { act, cleanup, fireEvent, render, waitFor, within, type RenderResult } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
+import { ToastHost } from "../../shell/ToastHost";
 import { ReviewSurface } from "./ReviewSurface";
 
 const WT = "/Users/x/Library/Application Support/tervin/worktrees/thr_c0ffee";
@@ -333,6 +334,62 @@ describe("test results", () => {
 });
 
 describe("the verdict", () => {
+  it("a_verdict_request_raises_the_review_toast", async () => {
+    const task = {
+      id: "task_toast", project_root: "/repo", spec_id: null, key: "TERV-1", title: "Check the change",
+      body: "", status: "in_review", role_id: null, execution_mode: "single_agent", isolation: "worktree",
+      branch: null, worktree: null, port: null, thread_id: null, archived_at: null,
+      created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T10:00:00Z",
+    } satisfies api.Task;
+    const row: api.GateReview = {
+      task, thread_live: false, merge_target: "main", role_name: null, role_colour: null,
+      runtime_name: null, runtime_source: null, tests: null, tests_command: null,
+      gate: {
+        id: "gate_toast", kind: "pr", task_id: task.id, spec_id: null, thread_id: null,
+        summary: "Review TERV-1: Check the change", deadline_kind: "nothing_waiting",
+        requested_at: task.updated_at, answered_at: null, answer: null,
+      },
+    };
+    vi.spyOn(api, "gateList").mockResolvedValue([{ ...row, gate: null }]);
+    useWorkspace.setState({ surface: "board", toasts: [] });
+    const host = render(<ToastHost />).getByTestId("toast-host");
+    const view = await review();
+    await view.findByRole("button", { name: "Task awaiting verdict" });
+    expect(within(host).queryByRole("button", { name: "Review" })).toBeNull();
+
+    vi.mocked(api.gateList).mockResolvedValue([row]);
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    const message = await within(host).findByText("Verdict requested on Check the change");
+    expect(message.closest('[data-slot="toast"]')?.getAttribute("data-tone")).toBe("warn");
+    fireEvent.click(within(host).getByRole("button", { name: "Review" }));
+    expect(useWorkspace.getState().surface).toBe("review");
+  });
+
+  it("a_verdict_already_waiting_when_review_first_reads_raises_no_toast", async () => {
+    const task = {
+      id: "task_old", project_root: "/repo", spec_id: null, key: "TERV-2", title: "Old request",
+      body: "", status: "in_review", role_id: null, execution_mode: "single_agent", isolation: "worktree",
+      branch: null, worktree: null, port: null, thread_id: null, archived_at: null,
+      created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T10:00:00Z",
+    } satisfies api.Task;
+    const gateList = vi.spyOn(api, "gateList").mockResolvedValue([{
+      task, thread_live: false, merge_target: "main", role_name: null, role_colour: null,
+      runtime_name: null, runtime_source: null, tests: null, tests_command: null,
+      gate: {
+        id: "gate_old", kind: "pr", task_id: task.id, spec_id: null, thread_id: null,
+        summary: "Review TERV-2: Old request", deadline_kind: "nothing_waiting",
+        requested_at: task.updated_at, answered_at: null, answer: null,
+      },
+    }]);
+    useWorkspace.setState({ toasts: [] });
+    const host = render(<ToastHost />).getByTestId("toast-host");
+    const view = await review();
+    await view.findByRole("button", { name: "Task awaiting verdict" });
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(gateList).toHaveBeenCalledTimes(2));
+    expect(within(host).queryByText("Verdict requested on Old request")).toBeNull();
+  });
+
   it("the_verdict_bar_still_has_three_endings", async () => {
     vi.spyOn(api, "gateList").mockResolvedValue([{
       task: { id: "task_a", key: "task_a", title: "Review task_a", worktree: null, branch: null, thread_id: null },

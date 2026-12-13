@@ -762,6 +762,31 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     expect(row.textContent).not.toContain("approved");
   });
 
+  it("a_containerised_claude_thread_reads_observed_in_the_gate_cell_with_the_reason_in_its_tooltip", () => {
+    // The session's own words: `CONTAINER_GATE_NOTE` in crates/agent-runtime/src/claude/mod.rs.
+    const explanation = "Tervin's hook runs on the host and does not reach inside the container";
+    const permissions = { mode: "default", tervin_can_intercept: false, explanation, denials: [] };
+    const view = show([
+      agent("contained", {
+        state: "executing",
+        runtimeId: "claude-code",
+        permissions,
+        placement: { kind: "isolated", tier: "container", worktree: { path: "/trees/one" } } as ThreadView["placement"],
+      }),
+      agent("gated", { state: "executing", permissions: { ...permissions, tervin_can_intercept: true } }),
+      // Not answered yet, which is not a gate that was found missing.
+      agent("silent", { state: "executing", permissions: null }),
+    ]);
+    const cell = (title: string) =>
+      [...view.querySelectorAll('[data-testid="agents-row"]')]
+        .find((row) => row.querySelector('[data-testid="agents-title"]')!.textContent === title)!
+        .querySelector('[data-testid="agents-status"]')!;
+    expect(cell("task of contained").textContent).toContain("Observed");
+    expect(cell("task of contained").getAttribute("title")).toBe(explanation);
+    expect(cell("task of gated").textContent).not.toContain("Observed");
+    expect(cell("task of silent").textContent).not.toContain("Observed");
+  });
+
   it("stop_is_offered_only_where_the_runtime_can_be_interrupted", () => {
     const interrupt = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
     const view = show([

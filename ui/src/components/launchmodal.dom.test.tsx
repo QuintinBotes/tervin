@@ -344,6 +344,42 @@ it("a_container_preview_draws_the_image_docker_network_agent_git_and_level_rows"
   expect(level?.nextElementSibling?.textContent).not.toMatch(/approved|gated|safe/i);
 });
 
+it("a_container_preview_draws_the_mounts_line_and_the_image_network_agent_and_git_rows", async()=>{
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({
+    isolation: "container", mounts: ["Mounted at its own path: /trees/one (read-write)", "Working directory in the container: /trees/one"],
+    isolation_detail: {
+      image: "tervin/project", digest: "sha256:abc", destination: "unix:///s.sock", network: "network: bridge, egress open",
+      agent: "codex", agent_in_image: null, git: "git: not available inside the container", gate_note: null, widened: [],
+      level: { level: "partial", note: "not yet checked" }, evidence: null,
+    },
+  })); mount(); await flush();
+  const dialog=screen.getByRole("dialog");
+  expect(screen.getByTestId("launch-mounts").textContent).toBe(
+    "Mounts: Mounted at its own path: /trees/one (read-write); Working directory in the container: /trees/one");
+  const terms=[...dialog.querySelectorAll("dt")].map((dt)=>dt.textContent);
+  for (const term of ["Image","Network","Agent in the image","Git"]) expect(terms).toContain(term);
+  // Said once: the line above is the row.
+  expect(terms).not.toContain("Mounts");
+  expect(dialog.textContent?.split("/trees/one (read-write)")).toHaveLength(2);
+});
+
+it("a_worktree_preview_draws_no_mounts_line_above_the_details", async()=>{
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview()); mount(); await flush();
+  expect(screen.queryByTestId("launch-mounts")).toBeNull();
+  expect([...screen.getByRole("dialog").querySelectorAll("dt")].map((dt)=>dt.textContent)).toContain("Mounts");
+});
+
+it("an_unmet_tier_says_its_reason_once_and_the_modal_repeats_nothing", async()=>{
+  const why="docker found, daemon not answering: start Docker Desktop";
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({ isolation_options: [
+    { value: "worktree", label: "Worktree", unmet: null },
+    { value: "container", label: "Container", unmet: why }, { value: "gvisor", label: "gVisor", unmet: why }] }));
+  mount(); await flush();
+  const text=screen.getByRole("dialog").textContent ?? "";
+  expect(text.split(why)).toHaveLength(2);
+  expect(text).toContain(`Container and gVisor: ${why}`);
+});
+
 it("a_worktree_preview_draws_no_container_rows", async()=>{
   vi.spyOn(api,"launchPreview").mockResolvedValue(preview()); mount(); await flush();
   expect(screen.getByRole("dialog").textContent).not.toContain("Isolation level");

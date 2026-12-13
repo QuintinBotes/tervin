@@ -34,6 +34,7 @@ import {
 } from "../../lib/store";
 import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
+import { pushVerbToast } from "../../lib/toastverbs";
 import { placementNote } from "../../lib/placement";
 import { levelWord, roleLabel } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
@@ -304,6 +305,8 @@ export interface AgentRow {
    */
   pill: { state: PillState; label: string };
   gate: { word: string; why: string; enforceable: boolean };
+  /** A running agent Tervin launched whose actions it can see and cannot stop. */
+  observedOnly: boolean;
   deadline: Deadline | null;
   /**
    * The observed span, or the word for a row nobody timed.
@@ -629,6 +632,7 @@ export function useAgents() {
           // a component that can leave it off.
           label: status.enforceable ? status.label : `${status.label} · observed`,
         },
+        observedOnly: DRAWN_GROUP[group] === "running" && !outside && !status.enforceable,
         gate: {
           word: status.enforceable ? t("gate.stoppable") : t("gate.unstoppable"),
           why: status.note ?? t("deck.gate.why"),
@@ -777,8 +781,15 @@ export function useAgents() {
         approve: {
           variant: "ghost",
           testId: "approval-inbox-approve",
-          onClick: () =>
-            void s.resolveApproval(request.id, { outcome: "approve", scope: { scope: "once" } }),
+          onClick: () => {
+            void s.resolveApproval(request.id, { outcome: "approve", scope: { scope: "once" } }).then((resolved) => {
+              const { lastApprovalAnswer, projectSwitches } = useWorkspace.getState();
+              if (!resolved || !stoppable || projectSwitches !== s.projectSwitches) return;
+              if (lastApprovalAnswer?.requestId === request.id && lastApprovalAnswer.result === "approved") {
+                pushVerbToast("approved", "Approved.", request.thread_id);
+              }
+            });
+          },
           // "Acknowledge" where a decision could not have stopped anything, and its twin has
           // to move with it: "Don't run it" over an action Tervin already watched go past is
           // a promise about the future of something that is in the past.

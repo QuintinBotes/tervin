@@ -97,7 +97,7 @@ In a split the focus ring and the waiting ring have the same weight and inset an
 US4 is built with no new command: `NotificationPrefs.program` (off, and off for a stored row without the field), `macos::notify::program` (`TITLE`, `QUIET_FOR`, `FIELD_CHARS`, `should_notify_program`, `clean`, `banner`), `notify_program` in `commands.rs`, `pane://focus-request`, the rail prefix "A program in a pane: …", the fourth switch in Settings, and FR-007's three comments. `Osc99Accumulator` is `pub(crate)`. Each of the five policy tests and the DOM tests was made to fail by breaking the code, then restored.
 
 Where it does less than the stories say, because the host does not know it:
-- **AS2 and AS4.** The host is told neither a pane's tab and number nor the profile it was launched from (`pty_spawn` receives neither). The body begins "From a pane in Tervin. Clicking this goes to that pane." and never names an SSH profile. Sending both means extending `SpawnRequest` and every attach path.
+- **AS2 and AS4** (built 2026-12-10, #151; tasks.md T011 and T013 say how). As of this date, the host was told neither a pane's tab and number nor the profile it was launched from (`pty_spawn` receives neither). The body begins "From a pane in Tervin. Clicking this goes to that pane." and never names an SSH profile. Sending both means extending `SpawnRequest` and every attach path.
 - **The focused pane.** The host cannot see which pane has the keyboard, so a banner is withheld when any Tervin window is focused, the quick terminal's included, and raised otherwise.
 
 **Not observed:** a real banner, a click on one, macOS's grouping. A test binary has no bundle and posts nothing. The capability row `notify_program` is `Partial` and says so.

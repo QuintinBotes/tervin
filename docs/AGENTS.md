@@ -1417,7 +1417,7 @@ scripted agent over a real pipe.
 | `crates/agent-runtime/src/local/mod.rs:453` | model endpoint `interrupt` | pipe: `interrupting_mid_stream_is_not_reported_as_a_failure` |
 | `crates/agent-runtime/src/muse/mod.rs:1562` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`. No Muse session has been run live (spec 054 T031) |
 | `crates/agent-runtime/src/muse/mod.rs:1571` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
-| `crates/agent-runtime/src/isolation.rs:1143` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
+| `crates/agent-runtime/src/isolation.rs:1176` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
 
 ### Completions and the macOS section
 

@@ -21,12 +21,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
 import { COLUMNS, TASK_STATUSES } from "../../lib/board";
 import { useWorkspace } from "../../lib/store";
+import { ToastHost } from "../../shell/ToastHost";
 import { BoardSurface } from "./BoardSurface";
 
 /** One card, with everything the board reads and nothing it does not. */
@@ -625,6 +626,7 @@ describe("the board reads the pointer gesture", () => {
   it("dropping_in_progress_into_review_calls_the_host_to_create_the_pr_gate", async () => {
     const move = vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_review"));
     await open([card("a", "in_progress")]);
+    const host = render(<ToastHost />).getByTestId("toast-host");
     dragBoxes();
     const column = screen.getByTestId("board-column-review");
     boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector("[data-card-body]")!);
@@ -633,6 +635,7 @@ describe("the board reads the pointer gesture", () => {
     expect(column.hasAttribute("data-drop-hot")).toBe(true);
     boardPointer("pointerup", 250);
     await waitFor(() => expect(move).toHaveBeenCalledWith("a", "in_review"));
+    expect(await within(host).findByText("Verdict requested on Task a")).toBeTruthy();
   });
 
   it("a_kebab_pointerdown_never_picks_up_its_card", async () => {
@@ -856,6 +859,7 @@ describe("deleting a card asks first", () => {
   it("deletes_only_once_the_confirmation_is_answered_yes", async () => {
     const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
     const view = await open([card("a", "backlog")]);
+    const host = render(<ToastHost />).getByTestId("toast-host");
 
     choose(view, "a", "Delete");
     await act(async () => {
@@ -863,6 +867,7 @@ describe("deleting a card asks first", () => {
     });
 
     expect(remove).toHaveBeenCalledWith("a");
+    expect(within(host).queryByRole("button", { name: "Undo" })).toBeNull();
   });
 });
 
@@ -1170,6 +1175,50 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
   await waitFor(() => expect(document.activeElement).toBe(trigger(view, "a")));
   // The Thread is not in this window, so nothing on the card claims it is running.
   expect(screen.getByTestId("board-card-a").querySelector("[data-live]")).toBeNull();
+});
+
+it("a_launch_answered_by_the_host_raises_agent_launched_with_view", async () => {
+  useWorkspace.setState({ surface: "board", activeThreadId: null, toasts: [] });
+  const task = card("toast-launch", "in_progress", { thread_id: "thread-toast-launch", role_id: "coder" }).task;
+  vi.spyOn(api, "launchPreview").mockResolvedValue({
+    preview_id: "preview-toast", task_id: task.id, task_title: task.title, task_key: task.key,
+    profiles: [], roles: [{ id: "coder", name: "Coder", glyph: "coder", colour: "cyan", default_mode: "single_agent" }],
+    profile_id: "profile-a", model: "model-a", effort: null, role_id: "coder",
+    isolation: "worktree", branch: "task/toast", base_branch: "main", base_sha: "abc123",
+    base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/toast",
+    mounts: [], cost_basis: "", isolation_options: [], isolation_detail: null, isolation_note: null,
+    prompt: "Implement the Task.", launch_unmet: null, approval_note: "Merge approval required.",
+    pattern: { kind: "single", sentence: "A person gives the verdict.", warnings: [] },
+  });
+  let answer!: (task: api.Task) => void;
+  const launch = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  vi.spyOn(api, "threadInfo").mockRejectedValue(new Error("Thread details have not arrived"));
+  const view = await open([card(task.id, "backlog")]);
+  const host = render(<ToastHost />).getByTestId("toast-host");
+  choose(view, task.id, "Start agent run");
+  const button = screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect(launch).toHaveBeenCalledOnce();
+  expect(within(host).queryByRole("button", { name: "View" })).toBeNull();
+
+  await act(async () => {
+    // The host announces the managed Thread separately from the launch reply.
+    useWorkspace.getState().upsertThread({
+      id: "thread-toast-launch", profileId: "profile-a", runtimeId: "codex",
+      title: task.title, state: "starting", events: [], capabilities: null, permissions: null, info: null,
+      role: { id: "coder", name: "Coder", glyph: "coder", colour: "cyan" },
+    });
+    useWorkspace.setState({ activeThreadId: null, threadsColumnOpen: false });
+    answer(task);
+  });
+  const message = within(host).getByText(`Agent launched: Coder on ${task.title}`);
+  expect(message.closest('[data-slot="toast"]')?.getAttribute("data-tone")).toBe("good");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(within(host).getByRole("button", { name: "View" }));
+  expect(useWorkspace.getState()).toMatchObject({
+    surface: "terminal", activeThreadId: task.thread_id, threadsColumnOpen: true,
+  });
 });
 
 it("a_review_card_needs_send_back_rather_than_a_second_launch", async () => {

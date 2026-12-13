@@ -6153,6 +6153,35 @@ pub struct IsolationStatus {
     pub observed: Vec<agent_runtime::isolation::Observation>,
     pub defaults: crate::isolation_defaults::Saved,
     pub unconfirmed: Vec<UnconfirmedContainer>,
+    /// `.tervin/Dockerfile` as it was read for this answer, or `None` when there is none.
+    pub dockerfile: Option<DockerfileShown>,
+}
+
+/// What Settings shows of `.tervin/Dockerfile`, for a person deciding whether to consent to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum DockerfileShown {
+    /// The text and its digest are one read, so consent to the digest is consent to the text.
+    Read {
+        text: String,
+        digest: String,
+    },
+    Unusable {
+        reason: String,
+    },
+}
+
+/// Read `.tervin/Dockerfile` at `root` for Settings. Builds nothing and records nothing.
+pub fn dockerfile_shown(root: &Path) -> Option<DockerfileShown> {
+    Some(match block_engine::workspace_dir::dockerfile(root)? {
+        Ok(file) => DockerfileShown::Read {
+            text: file.text,
+            digest: file.digest,
+        },
+        Err(problem) => DockerfileShown::Unusable {
+            reason: problem.sentence(),
+        },
+    })
 }
 
 /// What `probe` answered for `action`, and the observations a check made. `probe` is
@@ -6262,6 +6291,7 @@ pub async fn isolation_probe(
                 .into_iter()
                 .map(|(record, said)| UnconfirmedContainer { record, said })
                 .collect(),
+            dockerfile: dockerfile_shown(&root),
         })
     })
     .await

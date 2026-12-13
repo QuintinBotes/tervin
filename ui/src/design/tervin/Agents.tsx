@@ -209,6 +209,7 @@ export function AgentRowView({ row }: { row: AgentRow }) {
     >
       <span className="w-[110px] flex-none" data-testid="agents-status" title={row.gate.why}>
         {row.glyph ? <StateGlyph state={row.glyph} /> : <span>{row.pill.label}</span>}
+        {row.observedOnly && <span className="block text-xs text-muted-foreground">{t("glyph.observed")}</span>}
       </span>
       <div className="flex w-[180px] flex-none flex-col">
         <span className="font-semibold [overflow-wrap:anywhere]" data-testid="agents-agent">
@@ -319,6 +320,7 @@ export function PinnedAgentsPanel({ rows, onClose }: { rows: AgentRow[]; onClose
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1" title={row.gate.why}>
                 {row.glyph ? <StateGlyph state={row.glyph} /> : <span>{row.pill.label}</span>}
+                {row.observedOnly && <span className="block text-xs text-muted-foreground">{t("glyph.observed")}</span>}
               </span>
               <span className="min-w-0 overflow-hidden font-semibold text-ellipsis whitespace-nowrap">{row.agent}</span>
             </div>
