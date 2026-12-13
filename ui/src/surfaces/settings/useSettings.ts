@@ -771,11 +771,15 @@ export function imageLine(status: api.IsolationStatus): string {
   if (!d?.image) return "No image set. Tervin ships none.";
   const pinned = `${d.image}, pinned to ${d.image_id ?? "no id"} when it was chosen. Tervin never pulls an image.`;
   if (d.image_source !== "dockerfile") return pinned;
-  const labelled =
-    status.probe.image?.digest === d.image_id &&
-    d.consented_digest !== null &&
-    status.probe.dockerfile_label === d.consented_digest;
-  return `${pinned} ${labelled ? "Labelled" : "Not labelled"} with the digest of the .tervin/Dockerfile you consented to.`;
+  const label = status.probe.image?.digest === d.image_id ? status.probe.dockerfile_label : null;
+  // No label read is also what a timed-out inspection returns, so it claims nothing either way.
+  const word =
+    label === null
+      ? "Could not read whether it is labelled"
+      : d.consented_digest !== null && label === d.consented_digest
+        ? "Labelled"
+        : "Not labelled";
+  return `${pinned} ${word} with the digest of the .tervin/Dockerfile you consented to.`;
 }
 
 /** What a container launch mounts, before any has: the host's own rule, in the next tense. */
@@ -786,7 +790,11 @@ export function mountsLine(saved: api.IsolationStatus["defaults"]): string {
   const extra = saved.state === "read" ? saved.defaults.extra_mounts : [];
   return [
     `Will mount: ${["the worktree, read-write", ...extra.map(mountWords)].join("; ")}.`,
-    "Nothing else is mounted, the repository's git directory included. Network: bridge, egress open.",
+    // Only without extra mounts: one of them may hold the repository's git directory.
+    extra.length === 0
+      ? "Nothing else is mounted, the repository's git directory included."
+      : "Nothing else is mounted.",
+    "Network: bridge, egress open.",
   ].join(" ");
 }
 
@@ -823,8 +831,9 @@ export function mountedLine(runs: readonly api.SealedRun[], project: string): st
  * what a person consents to is what they read: the file arrived with somebody's clone.
  */
 export function plainText(text: string): string {
+  // A literal "<U+" is written out too, so no text in the file reads as one of these escapes.
   return text.replace(
-    /(?![\n\t])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu,
+    /<(?=U\+)|(?![\n\t])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu,
     (c) => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
   );
 }
@@ -842,9 +851,13 @@ export function imageTag(project: string): string {
  * The line Build image types.
  *
  * The whole path rather than `.tervin`: the pane may stand anywhere, and a relative one would
- * build another project's file under this one's digest.
+ * build another project's file under this one's digest. Null for a path holding a quote or a
+ * backslash, which the pane's shell may read differently from the quoting here.
+ *
+ * shortcut: no line for such a path. Quote for the pane's own shell once that is known here.
  */
-export function buildLine(project: string, digest: string): string {
+export function buildLine(project: string, digest: string): string | null {
+  if (/['\\\u2018-\u201b]/.test(project)) return null;
   return `docker build --label org.tervin.dockerfile-sha256=${digest} -t ${imageTag(project)} ${shellQuote(`${project}/.tervin`)}`;
 }
 

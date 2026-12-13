@@ -12,6 +12,7 @@ import * as terminal from "../../components/TerminalPane";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { IsolationSection } from "./isolation";
+import { buildLine, mountsLine, plainText } from "./useSettings";
 
 /** The window's open project, as the store carries it. */
 function openProject(root: string) {
@@ -315,6 +316,30 @@ describe("IsolationSection", () => {
     );
   });
 
+  it("the_mounts_row_says_the_git_directory_is_not_mounted_only_when_no_extra_mount_could_hold_it", () => {
+    expect(mountsLine(saved({}))).toContain("the repository's git directory included");
+    const git = saved({ extra_mounts: [{ host: "/repos/shop/.git", guest: "/repos/shop/.git", mode: "rw" }] });
+    expect(mountsLine(git)).not.toMatch(/git directory/);
+  });
+
+  it("a_literal_escape_in_the_file_reads_differently_from_a_character_written_out", () => {
+    expect(plainText("<U+200B>")).not.toBe(plainText("\u200b"));
+    expect(plainText("a<b <U+1")).toBe("a<b <U+003C>U+1");
+  });
+
+  it("build_image_types_nothing_for_a_path_a_shell_would_quote_differently", async () => {
+    for (const root of ["/repos/O'Brien", "/repos/a\\b", "/repos/\u2019x"]) {
+      expect(buildLine(root, DIGEST)).toBeNull();
+    }
+    const sent = vi.spyOn(terminal, "writeToPane").mockReturnValue("written");
+    openProject("/projects/O'Brien");
+    pane("/projects/O'Brien");
+    const view = await shown({ dockerfile });
+    fireEvent.click(view.getByTestId("isolation-build"));
+    expect(sent).not.toHaveBeenCalled();
+    expect(view.getByRole("alert").textContent).toContain("quote or a backslash");
+  });
+
   it("build_image_fills_the_pane_with_the_build_line_and_sends_no_carriage_return", async () => {
     const sent = vi.spyOn(terminal, "writeToPane").mockReturnValue("written");
     pane("/projects/a");
@@ -387,8 +412,12 @@ describe("IsolationSection", () => {
       return text;
     };
     expect(await said(from(DIGEST))).toContain(" Labelled with the digest");
-    for (const over of [from(null), from("cd".repeat(32)), from(DIGEST, { image_id: "sha256:old" })]) {
-      expect(await said(over)).toContain("Not labelled with the digest");
+    expect(await said(from("cd".repeat(32)))).toContain("Not labelled with the digest");
+    // No label read is also a timed-out inspection, and a probe of another image says nothing of this one.
+    for (const over of [from(null), from(DIGEST, { image_id: "sha256:old" })]) {
+      const text = await said(over);
+      expect(text).toContain("Could not read whether it is labelled with the digest");
+      expect(text).not.toMatch(/Not labelled/);
     }
     expect(await said(from(DIGEST, { image_source: "settings" }))).not.toMatch(/labelled/i);
     expect(await said(from(DIGEST))).not.toMatch(/built from/i);

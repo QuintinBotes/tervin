@@ -151,7 +151,11 @@ export function IsolationSection() {
     if (pane.remote) {
       return setProblem("The focused pane is on another machine, and this project's file is not there.");
     }
-    const wrote = writeToPane(pane.id, buildLine(root, digest));
+    const line = buildLine(root, digest);
+    if (line === null) {
+      return setProblem("This project's path holds a quote or a backslash, which shells quote differently, so no line is typed.");
+    }
+    const wrote = writeToPane(pane.id, line);
     if (wrote !== "written") {
       return setProblem(paneWriteRefusal(wrote, "The focused pane has no shell to type into."));
     }
