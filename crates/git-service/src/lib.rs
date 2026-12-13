@@ -1351,11 +1351,17 @@ impl GitService {
     pub fn stage(&self, root: &Path, paths: &[String]) -> Result<()> {
         // `add` runs a submodule's own programs to see whether it changed (see [`contained`]);
         // `update-index` only reads which commit it is at.
+        let top = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         let (links, files): (Vec<&str>, Vec<&str>) = paths
             .iter()
             // `status` names an embedded repository `sub/`, which `update-index` ignores.
             .map(|path| path.trim_end_matches('/'))
-            .partition(|path| root.join(path).join(".git").exists());
+            // The repository's own top, `.` included, is not a submodule of itself.
+            .partition(|path| {
+                let at = root.join(path);
+                at.join(".git").exists()
+                    && at.canonicalize().map_or(true, |at| at != top)
+            });
         for (verb, paths) in [
             (&["add", "--"][..], files),
             (&["update-index", "--add", "--"], links),
@@ -3423,6 +3429,22 @@ mod tests {
             String::from_utf8_lossy(&child.stderr)
         );
         assert!(ran(marks.path(), "clean"), "the global filter did not run");
+    }
+
+    #[test]
+    fn staging_the_top_of_the_repository_stages_what_changed_in_it() {
+        // The top has a `.git` too, and is not a submodule of itself (#549's review).
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        std::fs::write(repo.path().join("a.txt"), "two\n").unwrap();
+        svc().stage(repo.path(), &[".".to_string()]).unwrap();
+        assert_eq!(
+            svc().status(repo.path()).unwrap().files[0].stage,
+            StageState::Staged
+        );
     }
 
     /// `.gitmodules` is not needed: a directory with its own repository in it, recorded in
