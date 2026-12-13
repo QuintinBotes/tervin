@@ -365,7 +365,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
         role: {
           id: "role_7f", project_root: "/p", name: "tester", colour: "#4ADE80", glyph: "tester",
           default_mode: "single_agent", instructions: "", handoff_rules: [], subagent_policy: "",
-          tools: ["read"], created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
+          tools: ["read"], permission: "as_rules", created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
         },
         usage: { live: 1, archived: 0 },
       },
@@ -377,6 +377,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
       return found!;
     });
     expect(avatar.getAttribute("title")).toBe("tester");
+    expect(avatar.style.color).toBe("rgb(74, 222, 128)");
     // The letter is drawn and the name is said, so neither the shape nor a hue is the statement.
     expect(avatar.textContent).toBe("TRole: tester");
   });
@@ -680,6 +681,53 @@ describe("the board reads the pointer gesture", () => {
     boardPointer("pointermove", 50);
     boardPointer("pointerup", 50);
     expect(move).not.toHaveBeenCalled();
+  });
+});
+
+describe("a task's token limit", () => {
+  const limited = (limit: number | null, used: number | null) => ({
+    ...card("a", "ready_for_agent"),
+    tokens: { limit, used },
+  });
+
+  it("draws_what_was_used_only_where_a_limit_is_set_and_says_where_nothing_was_reported", async () => {
+    await open([
+      limited(50000, 1200),
+      { ...card("b", "backlog"), tokens: { limit: 50000, used: null } },
+      { ...card("c", "backlog"), tokens: { limit: null, used: 1200 } },
+    ]);
+    const line = (id: string) =>
+      screen.getByTestId(`board-card-${id}`).querySelector('[data-testid="board-card-tokens"]')?.textContent;
+    expect(line("a")).toBe("1,200 of 50,000 tokens used");
+    expect(line("b")).toBe("Limit 50,000 tokens, none reported");
+    expect(line("c")).toBeUndefined();
+  });
+
+  it("is_set_from_the_cards_menu_and_taken_off_by_emptying_it", async () => {
+    await open([limited(50000, 1200)]);
+    const set = vi.spyOn(api, "taskTokenLimit").mockResolvedValue(limited(null, 1200));
+    const dialog = async () => {
+      fireEvent.click(screen.getByTestId("board-card-a").querySelector("button")!);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Token limit" }));
+      return (await screen.findByLabelText("Tokens")) as HTMLInputElement;
+    };
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const field = await dialog();
+    expect(field.value).toBe("50000");
+    // The second is fifty thousand in some places and fifty in others.
+    for (const unclear of ["lots", "50.000", "1e3"]) {
+      fireEvent.change(field, { target: { value: unclear } });
+      expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    }
+    fireEvent.change(field, { target: { value: "75,000" } });
+    save();
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith("a", 75000));
+
+    await waitFor(() => expect(screen.queryByLabelText("Tokens")).toBeNull());
+    fireEvent.change(await dialog(), { target: { value: "" } });
+    save();
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith("a", null));
   });
 });
 
@@ -1111,7 +1159,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
-    prompt: "Implement Task a.", launch_unmet: null, approval_note: "Merge approval required.",
+    prompt: "Implement Task a.", launch_unmet: null, permission_note: null, limit_note: null, approval_note: "Merge approval required.",
     pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
   });
   vi.spyOn(api, "taskLaunch").mockImplementation(async () => {
@@ -1193,7 +1241,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     profiles:[],roles:[],profile_id:"agent",model:"model",effort:null,role_id:null,isolation:"worktree",
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
-    prompt:"Implement Task a.",launch_unmet:null,approval_note:"Merge approval required.",
+    prompt:"Implement Task a.",launch_unmet:null,permission_note:null,limit_note:null,approval_note:"Merge approval required.",
     pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
   });
   vi.spyOn(api,"taskLaunch").mockImplementation(async()=>{

@@ -1307,6 +1307,7 @@ pub fn run() -> anyhow::Result<()> {
             work::speckit_save_ticks,
             work::task_create,
             work::task_update,
+            work::task_token_limit,
             work::task_move,
             work::task_archive,
             work::task_delete,

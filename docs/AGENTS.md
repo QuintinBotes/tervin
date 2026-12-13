@@ -748,6 +748,43 @@ outside the project the window names, or one reached through a link that lands o
 not offered "for this workspace" at all: it can be approved once, or, inside a Thread, for the
 task.
 
+### A Role's permission level
+
+A Role can hold the Threads launched under it more strictly than your rules do, and never less.
+Settings → Advanced → Roles offers three levels. **As the rules say** adds nothing. **Ask** puts
+every action that is not a read to you, each time: no allow rule or earlier yes answers it. **Plan
+only** denies every change, and asks you before anything is fetched. What your rules deny stays
+denied with its own reason. The level is fixed when the Thread is launched and shown beside its
+Role, so editing the Role changes the next Thread and not that one.
+
+A read is something Tervin recognised: one of Claude Code's own reading tools or its own to-do list,
+a file Muse asks to read, or a command line made only of commands that read, such as `rg`, `cat` or
+`git diff`. What Tervin could not read counts as a change. A program your own Git configuration adds
+to a command such as `git diff` is not looked for.
+
+The level covers what the agent asks Tervin about, so a launch says where that is not everything.
+**Claude Code** asks about every tool, and is refused under a strict Role in a container, where it
+has no gate, and on a release before 2.1.295, whose gate fails open. **Codex** is started in its
+read-only sandbox and stays there, so it asks before any change; it cannot use its own patch tool,
+its MCP servers' tools are outside the sandbox, and `codex exec` is refused. **ACP agents and Muse**
+choose for themselves what to ask about.
+
+### A Task's token limit
+
+A Task has no token limit until you set one, from the menu on its card on the Board. At that many
+tokens its agent's next action waits for you, with how much was used: raise the limit and it goes
+on, allow that one action, or stop it. Raising answers nothing else; an action your rules ask about
+is then asked as usual.
+
+Counted is every token the runtime reports for the Task's agents, cached ones included, since Tervin
+began counting them. **Claude Code** reports as it works and asks about every tool, so its next
+action waits; if you have not answered when the hook has to let go, Tervin ends the turn and the
+request stays. **Codex** does much of its work without asking, so Tervin also ends its turn at the
+next token report past the limit. **ACP agents** and `codex exec` are not counted. A Task with a
+limit is not launched on **Claude Code** where nothing would hold it: in a container, where its hook
+could not be installed, or on a release before 2.1.295, whose hook lets actions through when Tervin
+cannot answer. A handoff to another agent is a new Thread outside the Task and is not counted.
+
 ### Rules you change in Settings
 
 Settings, Approvals lists the rules in force, each marked built in or yours, and adds a rule of your

@@ -36,6 +36,7 @@ import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
 import { pushVerbToast } from "../../lib/toastverbs";
 import { placementNote } from "../../lib/placement";
+import { levelWord, roleLabel } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
 import { formatDuration, formatElapsed, formatWaited } from "../../lib/time";
 import type { EmptyRoute } from "../../design/tervin/Empty";
@@ -282,7 +283,7 @@ function lastMessage(thread: ThreadView): string | null {
 export interface AgentRow {
   id: string;
   /** The glyph of the Role the Thread was launched under, or null: none, or none kept. */
-  role: Role | null;
+  role: { glyph: Role; colour: string } | null;
   /** The profile's name, or the runtime id where no profile answers for it. */
   agent: string;
   /** The Thread's own title, under the agent's name, so two rows on one runtime differ. */
@@ -610,14 +611,18 @@ export function useAgents() {
 
       return {
         id: view.id,
-        role: view.role?.glyph ?? null,
+        role: view.role?.glyph ? { glyph: view.role.glyph, colour: view.role.colour } : null,
         agent: profile?.name ?? view.runtimeId,
         title: view.title,
         titleWhy: [view.title, cwd, placement?.claim].filter(Boolean).join("\n"),
         // The host's record of the board launch's Role (spec 005). The profile stays in
         // `agent`: it names a configuration, and a runtime id a program, not a job.
-        roleWord: view.role?.name ?? t("agents.role.none"),
-        roleWhy: view.role ? t("agents.role.why") : t("agents.role.none.why"),
+        roleWord: view.role ? roleLabel(view.role) : t("agents.role.none"),
+        roleWhy: !view.role
+          ? t("agents.role.none.why")
+          : levelWord(view.role.permission)
+            ? t("agents.role.level.why")
+            : t("agents.role.why"),
         spec: t("agents.spec.none"),
         specWhy: t("agents.spec.none.why"),
         pill: {

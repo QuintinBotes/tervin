@@ -486,6 +486,8 @@ export interface ApprovalRequest {
    * request from a build that predates it, which reads as an ordinary request.
    */
   once_only?: boolean;
+  /** The token limit that stopped this, where one did (#111). */
+  limit?: { task_id: string; used: number; limit: number } | null;
 }
 
 /** The sentence a widening shows. One per variant, never assembled from parts. */
@@ -5595,7 +5597,15 @@ export interface ThreadRole {
   name: string;
   glyph: RoleGlyph | null;
   colour: string;
+  /** Absent on a Thread stored before levels, which ran as the rules say. */
+  permission?: PermissionLevel;
 }
+
+/**
+ * What a Thread launched under a Role may do beyond what the rules decide, and only ever
+ * stricter: `ask` puts everything that is not a read to a person, `plan` denies every change.
+ */
+export type PermissionLevel = "as_rules" | "ask" | "plan";
 
 /** A kind of action a Role's tools name: `tervin_core::ToolKind`'s six words. */
 export type ToolKind = "read" | "edit" | "shell" | "web" | "mcp" | "subagent";
@@ -5641,6 +5651,8 @@ export interface Role {
    * these says they are not enforced yet, and none implies a gate.
    */
   tools: ToolKind[];
+  /** Enforced by the host: a launch fixes it on the Thread. */
+  permission: PermissionLevel;
   created_at: string;
   updated_at: string;
 }
@@ -5692,6 +5704,7 @@ export interface RoleDraft {
   subagentPolicy: string;
   /** The Role's tool kinds, `read` among them. Stored and not enforced yet (`Role.tools`). */
   tools: ToolKind[];
+  permission: PermissionLevel;
 }
 
 /**
@@ -5789,6 +5802,8 @@ export interface Criterion {
 export interface TaskCard {
   task: Task;
   criteria: Criterion[];
+  /** Its token limit and what its agents have reported using; null where off, or unreported. */
+  tokens?: { limit: number | null; used: number | null };
   /**
    * What it waits on, as the host's sentence, where it came from a `tasks.md` whose earlier
    * Tasks are not done. A launch of it is refused with the same words.
@@ -5942,6 +5957,10 @@ export const taskCreate = (
 /** Edit a card, without moving it. */
 export const taskUpdate = (taskId: string, patch: TaskPatch) =>
   invoke<TaskCard>("task_update", { taskId, patch });
+
+/** Set a Task's token limit, or take it off with null. What the old one held is asked again. */
+export const taskTokenLimit = (taskId: string, limit: number | null) =>
+  invoke<TaskCard>("task_token_limit", { taskId, limit });
 
 /**
  * Move a card, or be refused.
@@ -6251,6 +6270,7 @@ export interface LaunchRole {
   /** Null for a Role written before glyphs were kept: the picker draws its name alone. */
   glyph: RoleGlyph | null;
   default_mode: ExecutionMode;
+  permission: PermissionLevel;
 }
 
 /** All observations and all unavailable-option wording come from the host. */
@@ -6298,6 +6318,10 @@ export interface LaunchPreview {
   isolation_options: { value: Isolation; label: string; unmet: string | null }[];
   prompt: string;
   launch_unmet: string | null;
+  /** What a strict Role's level does not cover on this runtime, in the adapter's words. */
+  permission_note: string | null;
+  /** How far the Task's token limit holds this launch, where it has one and it is not all. */
+  limit_note: string | null;
   approval_note: string;
   /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
   pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };

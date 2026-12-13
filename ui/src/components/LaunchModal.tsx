@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Picker, type PickerRow } from "@/design/tervin/Picker";
 import { RoleIcon } from "@/design/tervin/roles";
+import { levelWord } from "@/lib/rolelevel";
 
 // Task 12's 150ms coalesces typing before a preview performs a network fetch.
 const PREVIEW_DELAY_MS = 150;
@@ -278,12 +279,14 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             ) : (
               <Picker label="Role" placeholder="Select a role" value={draft.roleId ?? preview.role_id}
                 groups={[{ label: "Roles", rows: preview.roles.map((entry) => ({
-                  id: entry.id, label: entry.name, note: MODE_WORD[entry.default_mode],
+                  id: entry.id, label: entry.name, note: [MODE_WORD[entry.default_mode], levelWord(entry.permission)].filter(Boolean).join(" · "),
                   // A Role written before glyphs were kept is its name alone, never `custom`.
-                  icon: entry.glyph ? <RoleIcon role={entry.glyph} size={14} /> : undefined,
+                  icon: entry.glyph ? <RoleIcon role={entry.glyph} colour={entry.colour} size={14} /> : undefined,
                 })) }]}
                 onChange={(roleId) => change({ roleId })} />
             )}
+            {preview.permission_note && <p className="text-xs text-muted-foreground">{preview.permission_note}</p>}
+            {preview.limit_note && <p className="text-xs text-muted-foreground">{preview.limit_note}</p>}
           </Choice>
           <Choice caption="Base branch">
             <Picker label="Base branch" placeholder="Select a base branch" value={draft.baseBranch ?? preview.base_branch}

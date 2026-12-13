@@ -39,6 +39,7 @@ import { overlapLines } from "../../lib/overlap";
 import { threadStatus } from "../../lib/threadstate";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import { announceVerdictRequest, pushVerbToast } from "../../lib/toastverbs";
+import { t } from "../../lib/strings";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
@@ -63,8 +64,8 @@ export type BoardAgent =
     };
 
 /** A Role's avatar from its name: the first letter, drawn beside the name said in words. */
-function roleOf(name: string | undefined): BoardCardView["role"] {
-  return name ? { name, letter: [...name][0]!.toUpperCase() } : null;
+function roleOf(role: api.Role | undefined): BoardCardView["role"] {
+  return role ? { name: role.name, colour: role.colour, letter: [...role.name][0]!.toUpperCase() } : null;
 }
 
 /** One card, with every word it draws already decided. */
@@ -93,6 +94,8 @@ export interface BoardCardView {
    * same thing with its denominator in words.
    */
   criteria: string | null;
+  /** Its token limit and what was used of it, or null where nobody set one. */
+  tokens: string | null;
   /** What it waits on, in the host's words, or null where it may start. */
   waitsOn: string | null;
   /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
@@ -119,7 +122,7 @@ export interface BoardCardView {
    * The Role the Task holds now, by the name this project's list gives it, or null: none, or
    * one the list does not hold (D:132's letter avatar; never an id as a word).
    */
-  role: { name: string; letter: string } | null;
+  role: { name: string; colour: string; letter: string } | null;
   /** Open the Spec this Task was filed under, or null for a Task filed under none. */
   openSpec: (() => void) | null;
   /** Assign an agent: the launch consent dialog. Null where a launch is not the next step. */
@@ -218,6 +221,12 @@ export interface BoardView {
   launched: (task: api.Task) => void;
   /** Put the dialog away, writing nothing at all. */
   cancelDelete: () => void;
+  /** The Task whose token limit is being set, or null. */
+  pendingLimit: { id: string; key: string; limit: number | null } | null;
+  /** Put that dialog away, writing nothing. */
+  cancelLimit: () => void;
+  /** Set that limit, or take it off with null. */
+  setLimit: (limit: number | null) => void;
   /** Perform the delete the dialog is about. */
   confirmDelete: () => void;
   /** Where the keyboard should go now, or null where nothing has asked. */
@@ -252,6 +261,15 @@ function refuseColumn(column: Column, source?: TaskStatus): string | null {
   return source === "in_review" && column.id !== "review"
     ? "A verdict is pending. Answer it in the Review verdict bar before moving this card."
     : null;
+}
+
+/** "1,200 of 50,000 tokens used", or null where the Task has no limit. */
+function limitLine(tokens: api.TaskCard["tokens"]): string | null {
+  if (!tokens?.limit) return null;
+  const limit = tokens.limit.toLocaleString();
+  return tokens.used === null
+    ? t("tokenLimit.card.none", { limit })
+    : t("tokenLimit.card", { used: tokens.used.toLocaleString(), limit });
 }
 
 /** What a check that did not pass tells the agent whose work it was. */
@@ -399,9 +417,10 @@ export function useBoard(): BoardView {
   const reading = useRef(0);
   const [cards, setCards] = useState<api.TaskCard[]>([]);
   /** This project's Role names by id, read beside the cards; null where the read failed. */
-  const [roleNames, setRoleNames] = useState<Record<string, string> | null>(null);
+  const [rolesById, setRolesById] = useState<Record<string, api.Role> | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [limitingId, setLimitingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [launching, setLaunching] = useState<BoardView["pendingLaunch"]>(null);
   /**
@@ -462,7 +481,7 @@ export function useBoard(): BoardView {
     setDeletingId(null);
     setLaunching(null);
     setFocus(null);
-    setRoleNames(null);
+    setRolesById(null);
   }
 
   /**
@@ -492,7 +511,7 @@ export function useBoard(): BoardView {
       const [found, roles] = await Promise.all([api.taskList(), api.roleList().catch(() => null)]);
       if (!wanted()) return;
       setCards(found);
-      setRoleNames(roles && Object.fromEntries(roles.map((view) => [view.role.id, view.role.name])));
+      setRolesById(roles && Object.fromEntries(roles.map((view) => [view.role.id, view.role])));
       setProblem(null);
     } catch (e: unknown) {
       if (!wanted()) return;
@@ -687,6 +706,12 @@ export function useBoard(): BoardView {
         },
       },
       {
+        label: t("tokenLimit.title"),
+        onSelect: () => {
+          if (stillThisProject()) setLimitingId(task.id);
+        },
+      },
+      {
         label: "Archive",
         disabled: task.status === "in_review",
         onSelect: () => {
@@ -842,7 +867,7 @@ export function useBoard(): BoardView {
       status: task.status,
       column,
       repo: repoOf(task.project_root),
-      role: roleOf(task.role_id === null ? undefined : roleNames?.[task.role_id]),
+      role: roleOf(task.role_id === null ? undefined : rolesById?.[task.role_id]),
       // `null` is an answer, "no word": the column title says it.
       statusWord: STATUS_WORD[task.status],
       ended,
@@ -850,6 +875,7 @@ export function useBoard(): BoardView {
         entry.criteria.length === 0
           ? null
           : `${met} of ${entry.criteria.length} criteria met`,
+      tokens: limitLine(entry.tokens),
       waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
       port: task.port === null ? null : `Port ${task.port}`,
       shared: shared[task.id] ?? [],
@@ -929,6 +955,20 @@ export function useBoard(): BoardView {
     ? null
     : cards.find((entry) => entry.task.id === deletingId) ?? null;
 
+  const limiting = cards.find((entry) => entry.task.id === limitingId);
+  const setLimit = async (limit: number | null): Promise<void> => {
+    if (!limiting || !stillThisProject()) return;
+    setLimitingId(null);
+    try {
+      await api.taskTokenLimit(limiting.task.id, limit);
+      // A raise takes back what the old limit held.
+      await useWorkspace.getState().refreshApprovals();
+    } catch (e: unknown) {
+      pushNotice(describeError(e));
+      return;
+    }
+    if (sameProject()) await read();
+  };
   const returning = sendingBack?.project === project ? sendingBack : null;
 
   return {
@@ -984,6 +1024,11 @@ export function useBoard(): BoardView {
       key: deleting.task.key,
       criteria: deleting.criteria.length,
     },
+    pendingLimit: limiting
+      ? { id: limiting.task.id, key: limiting.task.key, limit: limiting.tokens?.limit ?? null }
+      : null,
+    cancelLimit: () => setLimitingId(null),
+    setLimit: (limit) => { void setLimit(limit); },
     cancelDelete: () => setDeletingId(null),
     confirmDelete: () => {
       if (!deleting) return;

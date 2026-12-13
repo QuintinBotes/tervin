@@ -400,7 +400,27 @@ export interface RoleForm {
   subagentPolicy: string;
   /** The Role's tool kinds, in {@link ROLE_TOOL_KINDS}' order, `read` always among them. */
   tools: api.ToolKind[];
+  permission: api.PermissionLevel;
 }
+
+/** The three levels, each with what it does to a Thread launched under the Role (#100). */
+export const ROLE_LEVELS: { id: api.PermissionLevel; label: string; why: string }[] = [
+  {
+    id: "as_rules",
+    label: "As the rules say",
+    why: "Your rules decide, as they do for a Thread with no Role.",
+  },
+  {
+    id: "ask",
+    label: "Ask",
+    why: "You are asked each time about anything that isn't a read. What your rules deny stays denied.",
+  },
+  {
+    id: "plan",
+    label: "Plan only",
+    why: "Every change is denied, so the agent can read and propose. You are asked before it fetches anything.",
+  },
+];
 
 /** The six kinds a Role's tools name, in the order the editor draws a switch for each. */
 export const ROLE_TOOL_KINDS: api.ToolKind[] = ["read", "edit", "shell", "web", "mcp", "subagent"];
@@ -465,6 +485,7 @@ export const EMPTY_ROLE_FORM: RoleForm = {
   // Every kind, which is what a Role written before Tervin kept tools holds, so a new Role
   // starts as wide as an existing one and narrowing is somebody's choice.
   tools: [...ROLE_TOOL_KINDS],
+  permission: "as_rules",
 };
 
 /** A stored Role as the form shows it. */
@@ -479,6 +500,7 @@ export function roleFormOf(role: api.Role): RoleForm {
     handoffRules: role.handoff_rules.join("\n"),
     subagentPolicy: role.subagent_policy,
     tools: ROLE_TOOL_KINDS.filter((kind) => role.tools.includes(kind)),
+    permission: role.permission,
   };
 }
 
@@ -515,6 +537,7 @@ export function roleFromForm(form: RoleForm): { draft: api.RoleDraft } | { probl
         .map((rule: string) => rule.trim())
         .filter(Boolean),
       subagentPolicy: form.subagentPolicy.trim(),
+      permission: form.permission,
       tools: form.tools,
     },
   };

@@ -184,6 +184,7 @@ impl Workspace {
             self.cwd.clone(),
             ThreadId::from_external("thr_observed"),
             false,
+            rules_engine::Terms::default(),
         );
         match self
             .state

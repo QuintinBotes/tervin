@@ -474,13 +474,6 @@ kbd {
   flex: none;
   width: 18px;
   height: 18px;
-  border-radius: 5px;
-  background: currentColor;
-  border: 0;
-}
-
-.block-card-avatar > svg {
-  color: var(--terminal);
 }
 
 .block-card-role {
