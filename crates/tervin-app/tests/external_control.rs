@@ -985,6 +985,26 @@ fn read_block_returns_the_block_over_the_socket_and_names_an_id_it_does_not_have
     block.exit_code = Some(101);
     block.output.inline = b"error[E0308]: mismatched types\n".to_vec();
     block.output.total_bytes = block.output.inline.len() as u64;
+    // Everything a Block carries that is not a fact about the run, populated so that an
+    // accidental field would carry it out (review round 1, finding 12).
+    block.output.spill_path = Some("/tmp/spill-secret.log".into());
+    block
+        .parsed
+        .urls
+        .push("http://localhost:4000/secret".into());
+    block
+        .parsed
+        .diagnostics
+        .push(block_engine::ParsedDiagnostic {
+            severity: tervin_core::events::Severity::Error,
+            message: "diagnostic-secret".into(),
+            path: None,
+            line: None,
+            column: None,
+            source: None,
+        });
+    block.note = Some("note-secret".into());
+    block.tags = vec!["tag-secret".into()];
     ws.state
         .store
         .upsert_block(&block)
@@ -1016,8 +1036,34 @@ fn read_block_returns_the_block_over_the_socket_and_names_an_id_it_does_not_have
     let encoded = base64::engine::general_purpose::STANDARD.encode(&block.output.inline);
     let wire = response.to_string();
     assert!(
-        !wire.contains("mismatched types") && !wire.contains(&encoded),
+        !wire.contains("mismatched types") && !wire.contains(&encoded) && !wire.contains("secret"),
         "read-block served what the command printed: {wire}"
+    );
+    let mut keys: Vec<&str> = returned
+        .as_object()
+        .expect("the Block is not an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "command",
+            "cwd",
+            "duration_ms",
+            "ended_at",
+            "exit_code",
+            "git",
+            "host",
+            "id",
+            "output",
+            "pane_id",
+            "parsed",
+            "started_at",
+            "status",
+            "thread_id"
+        ]
     );
 
     // An id this workspace has no Block for is the stated refusal, naming the id back:
@@ -2614,6 +2660,14 @@ fn wait_block_answers_how_a_block_ended_or_that_it_was_still_running() {
     assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
     let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
     assert_eq!(piped["exit_code"], json!(0));
+
+    // Refused before any wait is computed (review round 1, finding 8).
+    let (code, _, stderr) = run_ctl(
+        ws.home(),
+        &["wait-block", "b1", "--timeout", "18446744073709551615"],
+    );
+    assert_eq!(code, Some(cli::EXIT_USAGE), "{stderr}");
+    assert!(stderr.contains("up to 600"), "{stderr}");
 }
 
 #[test]
@@ -2632,7 +2686,8 @@ fn list_blocks_names_a_panes_blocks_and_never_what_they_printed() {
     );
     stored.status = block_engine::BlockStatus::Failed;
     stored.exit_code = Some(101);
-    stored.output.inline = b"thread 'main' panicked at secret".to_vec();
+    // Not UTF-8: the list must not depend on output it never serves (review round 1, 5).
+    stored.output.inline = b"thread 'main' panicked at secret \xff\xfe".to_vec();
     stored.output.total_bytes = stored.output.inline.len() as u64;
     ws.state.store.upsert_block(&stored).unwrap();
     std::thread::sleep(Duration::from_millis(2));

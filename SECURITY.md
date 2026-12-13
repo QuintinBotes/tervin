@@ -427,9 +427,11 @@ and an honest name can never read as you or as an agent in the audit table.
 **Two verbs are ungated because a gate would change nothing.** `list-panes` and `read-block`
 disclose and cannot act, and what they disclose is already on disk under your account: a caller
 that can connect to the socket can open the workspace's SQLite file itself. `wait-block` and
-`list-blocks` are reads of the same kind. None of the three serves what a command printed:
-`read-block` reports a Block's command, directory, status and exit code and the size of its output,
-and `list-blocks` only ids, commands, statuses and exit codes.
+`list-blocks` are reads of the same kind; a Block still running is answered from memory, where
+it is held with its output cleared, and the database has its row once it ends. None of the three
+serves what a command printed: `read-block` reports a Block's command, directory, times, status and
+exit code and the size of its output, and `list-blocks` only ids, commands, statuses, exit codes and
+start times.
 
 **`send-text` fills a prompt, and a payload that could run itself is refused whole.** Every
 control character is refused, not only `\r` and `\n`, with nothing sent and nothing trimmed:

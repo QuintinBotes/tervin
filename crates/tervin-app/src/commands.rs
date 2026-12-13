@@ -1217,6 +1217,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 block_id,
                 total_bytes,
             } => {
+                state.blocks.progress(&block_id, total_bytes);
                 // Progress is high-frequency; the UI throttles its own redraw.
                 let _ = app.emit(
                     "block://progress",
@@ -1340,7 +1341,12 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         if let Some(thread_id) = &event.thread_id {
                             let update = state.agent_blocks.observe(thread_id, event);
                             if update.started.is_some() || update.finished.is_some() {
-                                crate::agent_blocks::apply(&state.store, &app, update);
+                                crate::agent_blocks::apply(
+                                    &state.store,
+                                    &state.blocks,
+                                    &app,
+                                    update,
+                                );
                             }
                         }
                     }
@@ -1818,6 +1824,8 @@ pub fn pty_resize(
 pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
     let id = PaneId::from_external(pane_id);
     state.panes.write().remove(&id);
+    // The builder is gone, so no end will be reported for a command still running here.
+    state.blocks.pane_closed(id.as_str());
     state
         .pane_close(&id)
         .map_err(|e| CommandError::new("pty_close", e))
@@ -5965,8 +5973,9 @@ pub(crate) async fn register_launched_thread(
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
                 if update.started.is_some() || update.finished.is_some() {
                     let (store, app) = (store.clone(), app.clone());
+                    let watch = app_state.blocks.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        crate::agent_blocks::apply(&store, &app, update);
+                        crate::agent_blocks::apply(&store, &watch, &app, update);
                     })
                     .await;
                 }

@@ -1214,12 +1214,13 @@ approval is refused outright rather than left waiting on a sheet the script cann
 see, and the refusal says nothing was sent and to run it in Tervin.
 
 An allowed `--submit` answers with the Block its command started, `{"ok":true,
-"submitted":true,"block_id":"…"}`, once the pane's shell announces the command, which it does
-within milliseconds where shell integration is on. Where no Block is seen within two seconds,
-`block_id` is `null` and `block` says so in a sentence: the pane may have no shell integration,
-or its shell was not at a prompt. The Block is matched by pane, by the line sent and by starting
-after the send, so a person typing the byte-identical line at that prompt in that moment is the
-one case it can name wrongly. With the id:
+"submitted":true,"block_id":"…"}`, once the pane's shell announces the command: zsh, bash and fish
+do so as it starts, PowerShell only at the next prompt. Where no Block is seen within two
+seconds, `block_id` is `null` and `block` says so in a sentence: the pane may have no shell
+integration, its shell was not at a prompt, or it announces late, and a Block that appears later
+is listed by `list-blocks`. Submits are paired with Blocks in the order they were sent, by pane
+and by the line sent, so a person typing the byte-identical line at that prompt in that moment
+is the one case it can name wrongly. With the id:
 
 ```sh
 id=$(tervin ctl send-text --pane "$pane" --submit "cargo test" | jq -r .block_id)

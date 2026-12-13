@@ -937,8 +937,9 @@ const SUBMIT_BLOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2)
 
 /// What a submit says when no Block was seen for it, in place of an id.
 const NO_BLOCK_SEEN: &str = "The command was sent, and no Block was seen starting for it within \
-     two seconds: the pane may have no shell integration, or its shell was not at a prompt. \
-     Nothing can be read or waited on for it.";
+     two seconds: the pane may have no shell integration, its shell was not at a prompt, or \
+     it announces a command only at the next prompt (PowerShell). A Block that appears later \
+     is listed by list-blocks.";
 
 /// `wait-block`'s wait when none is asked for, in seconds.
 pub const DEFAULT_WAIT_S: u64 = 60;
@@ -992,19 +993,32 @@ fn wait_block(deps: &CtlDeps, block_id: &str, timeout_s: Option<u64>) -> Value {
     }
     let block = match known_block(deps, block_id) {
         Ok(block) if block.status != block_engine::BlockStatus::Running => block,
-        Ok(running) => match deps
-            .blocks
-            .until_finished(&running.id, std::time::Duration::from_secs(timeout_s))
-        {
-            Some(block) => block,
-            // A row left `running` by an earlier session: nothing is watching for its end.
-            None => {
+        Ok(running) => {
+            let Some(_slot) = deps.blocks.wait_slot() else {
                 return error(format!(
-                    "Block {block_id} is recorded as running and Tervin is not watching it, \
-                     so its end cannot be seen."
-                ))
+                    "Tervin is already answering {} waits; ask again when one ends.",
+                    crate::block_watch::MOST_WAITS
+                ));
+            };
+            match deps
+                .blocks
+                .until_finished(&running.id, std::time::Duration::from_secs(timeout_s))
+            {
+                Some(block) => block,
+                // Let go of by the watch while waiting: the ended row is on disk by then.
+                None => match known_block(deps, block_id) {
+                    Ok(block) if block.status != block_engine::BlockStatus::Running => block,
+                    // A row left `running` by an earlier session: nothing watches for its end.
+                    Ok(_) => {
+                        return error(format!(
+                            "Block {block_id} is recorded as running and Tervin is not \
+                             watching it, so its end cannot be seen."
+                        ))
+                    }
+                    Err(refusal) => return refusal,
+                },
             }
-        },
+        }
         Err(refusal) => return refusal,
     };
     if block.status == block_engine::BlockStatus::Running {
@@ -1029,12 +1043,11 @@ fn wait_block(deps: &CtlDeps, block_id: &str, timeout_s: Option<u64>) -> Value {
 
 /// A pane's newest Blocks: id, command, how each ended. Never what any of them printed.
 fn list_blocks(deps: &CtlDeps, pane_id: &str) -> Value {
-    let filter = block_engine::BlockFilter {
-        pane_id: Some(tervin_core::PaneId::from_external(pane_id)),
-        limit: MOST_BLOCKS,
-        ..Default::default()
-    };
-    let stored = match deps.store.query_blocks(&filter) {
+    // Only the five columns served: no output column is read, so no output can fail the read.
+    let stored = match deps
+        .store
+        .pane_block_facts(&tervin_core::PaneId::from_external(pane_id), MOST_BLOCKS)
+    {
         Ok(stored) => stored,
         Err(e) => return error(format!("Tervin could not read its Blocks: {e}.")),
     };
@@ -1225,6 +1238,9 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             // write fails, so a dispatch left behind there would be sitting waiting to put
             // an external tool's name on whatever the user typed next.
             let at = tervin_core::now();
+            // Expected before the write, so the Block it starts is this submit's and not a
+            // later one's of the same line.
+            let ticket = deps.blocks.expect(pane_id, text, at);
             match (deps.pane_write)(pane_id, &bytes) {
                 Ok(()) => {
                     // Audited before the dispatch is filed, so the origin can carry the id
@@ -1243,7 +1259,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                         recorded.as_deref(),
                         at,
                     );
-                    match deps.blocks.started_by(pane_id, text, at, SUBMIT_BLOCK_WAIT) {
+                    match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
                         Some(block_id) => json!({
                             "ok": true,
                             "submitted": true,
@@ -1259,10 +1275,13 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 }
                 // Allowed and then not delivered is two facts; the reply carries the
                 // second and claims nothing about a command that never arrived.
-                Err(e) => error(format!(
-                    "Tervin Rules allowed the command, but the pane could not be \
-                     written: {e}. Nothing ran."
-                )),
+                Err(e) => {
+                    deps.blocks.withdraw(ticket);
+                    error(format!(
+                        "Tervin Rules allowed the command, but the pane could not be \
+                         written: {e}. Nothing ran."
+                    ))
+                }
             }
         }
         Decision::Deny { reason, .. } => {
@@ -1683,12 +1702,17 @@ fn wait_block_request(rest: &[String]) -> Result<Value, String> {
                     crate::cli::TIMEOUT_FLAG
                 )
             })?;
-            timeout_s = value.parse().map_err(|_| {
-                format!(
-                    "{} takes a whole number of seconds, and `{value}` is not one",
-                    crate::cli::TIMEOUT_FLAG
-                )
-            })?;
+            timeout_s = value
+                .parse()
+                .ok()
+                .filter(|s| *s <= MOST_WAIT_S)
+                .ok_or_else(|| {
+                    format!(
+                        "{} takes a whole number of seconds up to {MOST_WAIT_S}, and `{value}` \
+                         is not one",
+                        crate::cli::TIMEOUT_FLAG
+                    )
+                })?;
         } else if block.is_none() && !word.starts_with('-') {
             block = Some(word);
         } else {
@@ -1763,7 +1787,8 @@ fn call(request: &Value) -> i32 {
         request
             .get("timeout_s")
             .and_then(Value::as_u64)
-            .unwrap_or(0),
+            .unwrap_or(0)
+            .min(MOST_WAIT_S),
     );
     if stream
         .set_read_timeout(Some(REPLY_TIMEOUT + waits))
@@ -1844,6 +1869,50 @@ mod tests {
             resolved: Arc::new(|_, _| {}),
         };
         (deps, calls)
+    }
+
+    #[test]
+    fn a_block_let_go_of_while_waited_on_is_answered_from_the_database() {
+        // Review round 1, finding 7: the watch can drop a Block a waiter is holding out for,
+        // and its end is then on disk rather than nowhere.
+        let (deps, _) = recording();
+        let pane = tervin_core::PaneId::new();
+        let running = block_engine::Block::new(
+            pane.clone(),
+            tervin_core::SessionId::new(),
+            "cargo build",
+            "/tmp",
+            "local",
+        );
+        deps.blocks.started(&running);
+        let mut ended = running.clone();
+        ended.status = block_engine::BlockStatus::Failed;
+        ended.exit_code = Some(101);
+        let (store, watch) = (Arc::clone(&deps.store), Arc::clone(&deps.blocks));
+        let churn = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            store.upsert_block(&ended).unwrap();
+            // A watch full of running Blocks lets go of its oldest, which is this one.
+            for _ in 0..300 {
+                watch.started(&block_engine::Block::new(
+                    pane.clone(),
+                    tervin_core::SessionId::new(),
+                    "sleep 1",
+                    "/tmp",
+                    "local",
+                ));
+            }
+        });
+        let reply = handle(
+            Request::WaitBlock {
+                block_id: running.id.as_str().to_string(),
+                timeout_s: Some(10),
+            },
+            &deps,
+        );
+        churn.join().unwrap();
+        assert_eq!(reply["finished"], json!(true), "{reply}");
+        assert_eq!(reply["exit_code"], json!(101));
     }
 
     fn answer(outcome: Option<&str>) -> Request {

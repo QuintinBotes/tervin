@@ -13,7 +13,7 @@ use crate::model::{
     Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedOutput, RecentDir,
     MAX_ANNOTATION,
 };
-use crate::query::{BlockFilter, BlockSummary, SortOrder};
+use crate::query::{BlockFact, BlockFilter, BlockSummary, SortOrder};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use std::path::{Path, PathBuf};
@@ -1064,6 +1064,27 @@ impl Store {
             out.push(r?);
         }
         Ok(out)
+    }
+
+    /// One pane's newest Blocks, newest first, reading no output column: what was printed
+    /// cannot be served from here, and cannot make the read fail either.
+    pub fn pane_block_facts(&self, pane_id: &PaneId, limit: usize) -> Result<Vec<BlockFact>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, command, status, exit_code, started_at FROM blocks \
+             WHERE pane_id = ?1 ORDER BY started_at DESC, rowid DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![pane_id.as_str(), limit as i64], |row| {
+            Ok(BlockFact {
+                id: BlockId::from_external(row.get::<_, String>(0)?),
+                command: row.get(1)?,
+                status: status_from(&row.get::<_, String>(2)?),
+                exit_code: row.get(3)?,
+                started_at: parse_ts(&row.get::<_, String>(4)?),
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(StoreError::from)
     }
 
     pub fn count_blocks(&self) -> Result<u64> {
