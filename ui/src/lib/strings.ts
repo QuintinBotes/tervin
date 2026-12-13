@@ -1571,10 +1571,14 @@ export const STRINGS = {
   "review.empty.project":
     "No agent's own copy of the repo has any either. Each copy with changes is listed here as a change set of its own. Tervin never commits on your behalf.",
 
-  // Accept stages a file's changes and Reject discards them from the working tree. Both
-  // act on whole files: an index names a hunk only in the diff it was read from (#156).
+  // Accept stages a file's changes, or one hunk's, and Reject discards them from the working
+  // tree. A hunk is named by its digest, never its index (#156).
   "review.acceptFile": "Accept file",
   "review.rejectFile": "Reject file",
+  "review.acceptHunk": "Accept hunk",
+  "review.rejectHunk": "Reject hunk",
+  "review.reject.hunk.confirm":
+    "Discard this hunk of {path}? It is in no commit and not in the index, so Tervin cannot bring it back.",
   "review.acceptAll": "{n, plural, one {Accept # file} other {Accept all # files}}",
   "review.rejectAll": "Reject all",
   "review.reject.file.confirm":

@@ -233,6 +233,8 @@ export interface Hunk {
   new_lines: number;
   section: string | null;
   lines: DiffLine[];
+  /** What names this hunk to `git_apply_hunks`; empty where it cannot be applied. */
+  digest: string;
 }
 
 export interface FileDiff {
@@ -2272,11 +2274,14 @@ export const gitStage = (paths: string[]) => invoke<void>("git_stage", { paths }
 
 export const gitUnstage = (paths: string[]) => invoke<void>("git_unstage", { paths });
 
-/** Stage or revert selected hunks, in the same tree the diff was read from. */
+/**
+ * Stage or revert selected hunks, in the same tree the diff was read from. Each is named by
+ * its `digest`, and the host refuses with `diff_changed` when the file changed since (#156).
+ */
 export const gitApplyHunks = (
   path: string,
   mode: DiffMode,
-  hunks: number[],
+  hunks: string[],
   reverse: boolean,
   cached: boolean,
   root?: string,

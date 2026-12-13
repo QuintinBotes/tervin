@@ -47,7 +47,10 @@ export function hunkPatch(hunk: api.Hunk): string {
   return [hunkHeader(hunk), ...hunk.lines.map((line) => `${PREFIX[line.kind]}${line.content}`)].join("\n");
 }
 
-const sameHunk = (a: api.Hunk, b: api.Hunk) => JSON.stringify(a) === JSON.stringify(b);
+// Without the digest, which moves with every change anywhere in the file (#156): a comment
+// is about the lines it was written on.
+const shown = ({ digest: _, ...hunk }: api.Hunk) => JSON.stringify(hunk);
+const sameHunk = (a: api.Hunk, b: api.Hunk) => shown(a) === shown(b);
 
 const address = (c: Pick<LineComment, "path" | "line" | "side">) => `${c.path}:${c.line} (${c.side})`;
 
