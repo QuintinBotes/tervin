@@ -84,6 +84,7 @@ impl Fixture {
                 task_id: task.id.clone(),
                 verdict,
                 note: Some(note.to_string()),
+                head: None,
                 actor: MoveActor::Person,
                 created_at: at,
             })
