@@ -304,7 +304,7 @@ the DOM, with no pseudo-class involved. It is an observation rather than a readi
 
 A finished command is an `article` in a `feed` named "Finished commands", with `aria-posinset`
 and `aria-setsize`, named by its command, how it ended in words, and its duration ("npm test,
-exit 1, 8.4 s"). Its body is text, one element per line. A folded card says "Showing the last 4
+exit 1, 8.4 s"). Its body is text, one element per line. A folded card says "Showing the last 10
 of 45 lines" and its button says what pressing it does. ⌘↑ from the grid's first command moves
 focus to the newest card, ⌘↑ and ⌘↓ walk the cards, and ⌘↓ past the newest or Escape returns
 to the grid. Observed in `historycolumn.dom.test.tsx`, `commandcard.dom.test.tsx` and

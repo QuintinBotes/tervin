@@ -40,6 +40,7 @@ import {
 } from "../lib/editing";
 import { borderForKind, deckGroup, threadStatus, turnInFlight } from "../lib/threadstate";
 import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
+import { overlapLines } from "../lib/overlap";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
 // The profile list is `lib/profiles.ts` now: four places draw it, and three of them were
@@ -1010,6 +1011,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         <div className={cn(META, "flex-none border-b px-3 py-1 text-foreground select-text")} data-testid="thread-placement">
           {placement.claim} <span className="text-muted-foreground">{placement.detail}</span>
         </div>
+      )}
+      {thread?.placement?.kind === "isolated" && (
+        <OverlapLine key={thread.id} threadId={thread.id} turnActive={thread.info?.turn_active ?? false} />
       )}
 
       {/* Timeline. */}
@@ -2285,6 +2289,29 @@ function EndThreadButton({ threadId }: { threadId: string }) {
         {t("thread.end.cancel")}
       </Button>
     </>
+  );
+}
+
+/**
+ * The files this Thread's copy and another checkout both changed, from the report Review and
+ * the Board draw (spec 013 FR-005). Read again as a turn starts and ends, which is when the
+ * files move; a read that fails draws no line, which says nothing either way.
+ */
+function OverlapLine({ threadId, turnActive }: { threadId: string; turnActive: boolean }) {
+  const [lines, setLines] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.overlapReport().then(
+      (report) => { if (live) setLines(overlapLines(report, (checkout) => checkout.thread_id === threadId)); },
+      () => { if (live) setLines([]); },
+    );
+    return () => { live = false; };
+  }, [threadId, turnActive]);
+  if (lines.length === 0) return null;
+  return (
+    <div className={cn(META, "flex-none border-b px-3 py-1 text-foreground select-text")} data-testid="thread-overlap">
+      {lines.join(". ")}.
+    </div>
   );
 }
 

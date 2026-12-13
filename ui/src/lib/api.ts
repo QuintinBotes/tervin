@@ -15,7 +15,7 @@
  */
 
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 // The board's transition table lives in `lib/board.ts`, which mirrors
 // `crates/tervin-work/src/status.rs`. `TaskStatus` is re-exported from here so a caller
 // that already imports `api` does not import the same union from two modules, and so
@@ -2310,6 +2310,200 @@ export interface PathAttribution {
  */
 export const reviewAttribution = (root?: string) =>
   invoke<PathAttribution[]>("review_attribution", { root: root ?? null });
+
+// ------------------------------------------------------------------ Review's git views
+
+/** One checkout of this project, and whose it is. Mirrors `Checkout` in `review_git.rs`. */
+export interface Checkout {
+  /** The path that names it to the host; null is the project's own checkout. */
+  root: string | null;
+  task_key: string | null;
+  task_id: string | null;
+  role_name: string | null;
+  thread_id: string | null;
+  /** Null where this window does not hold the Thread. */
+  runtime_name: string | null;
+  /** Whether its session can take another prompt, as observed in this window. */
+  live: boolean;
+}
+
+/** Mirrors `OverlapReport`. */
+export interface OverlapReport {
+  /** RFC3339, when git was asked. */
+  observed_at: string;
+  rows: { path: string; changed_in: Checkout[] }[];
+  /** Checkouts git could not be asked about, in git's words. */
+  unread: { checkout: Checkout; why: string }[];
+}
+
+/** Which files more than one live checkout of this project changed, per git. */
+export const overlapReport = () => invoke<OverlapReport>("overlap_report");
+
+/** One conflicted region, each side's lines as git wrote them. `base` is null where git
+ * wrote none, which is not "empty". */
+export interface ConflictBlock {
+  index: number;
+  ours: string;
+  base: string | null;
+  theirs: string;
+}
+
+/** Mirrors `ConflictedFile` in `crates/git-service/src/conflict.rs`. */
+export interface ConflictedFile {
+  path: string;
+  /** Handed back with a resolution, so one made after the file moved is refused. */
+  snapshot: string;
+  binary: boolean;
+  blocks: ConflictBlock[];
+  /** Why its blocks cannot be resolved one at a time, when they cannot. */
+  problem: string | null;
+  /** Whether taking one whole side is offered. */
+  whole: boolean;
+  ours_exists: boolean;
+  theirs_exists: boolean;
+  /** Nothing in it reads as a conflict any more. */
+  settled: boolean;
+}
+
+/** What is unmerged in one checkout. Mirrors `Conflicts`. */
+export interface Conflicts {
+  /** `token` is null for an operation Tervin does not finish; `runs` is what Continue would run. */
+  operation: { label: string; token: string | null; runs: string[] } | null;
+  files: ConflictedFile[];
+  /** Every other tracked path that differs from HEAD. */
+  changed: string[];
+}
+
+export type Choice =
+  | { kind: "ours" }
+  | { kind: "theirs" }
+  | { kind: "both" }
+  | { kind: "edited"; text: string };
+
+/** Mirrors `Resolution`. */
+export type Resolution =
+  | { kind: "block"; index: number; choice: Choice }
+  | { kind: "ours" }
+  | { kind: "theirs" }
+  | { kind: "as_it_stands" };
+
+export interface ConflictReport {
+  /** Only checkouts with something to settle. */
+  checkouts: { checkout: Checkout; conflicts: Conflicts }[];
+  unread: { checkout: Checkout; why: string }[];
+}
+
+/** What is unmerged in every checkout of this project. */
+export const gitConflicts = () => invoke<ConflictReport>("git_conflicts");
+
+/** Settle one block or a whole file; true once git has the file marked resolved. */
+export const gitResolveConflict = (root: string | null, path: string, snapshot: string, resolution: Resolution) =>
+  invoke<boolean>("git_resolve_conflict", { root, path, snapshot, resolution });
+
+/** `git merge --continue` or `git rebase --continue`, as drawn under `token`. */
+export const gitOperationContinue = (root: string | null, token: string) =>
+  invoke<void>("git_operation_continue", { root, token });
+
+export const gitOperationAbort = (root: string | null, token: string) =>
+  invoke<void>("git_operation_abort", { root, token });
+
+/** Every checkout of this project Review's git views may name, the project's own first. */
+export const gitCheckouts = () => invoke<Checkout[]>("git_checkouts");
+
+/** Mirrors `GraphCommit` in `crates/git-service/src/history.rs`. */
+export interface GraphCommit {
+  sha: string;
+  parents: string[];
+  author: string;
+  date: string;
+  subject: string;
+  /** From a trailer in the message, which anyone can type. */
+  runtime_id: string | null;
+}
+
+/** A Task on this board that a commit's own message names. Mirrors `CommitRecord`. */
+export interface CommitRecord {
+  task_key: string;
+  /** The Role that Task holds now. */
+  role_name: string | null;
+  runtime_id: string;
+  /** The newest Run recorded for that Task. */
+  run_id: string | null;
+}
+
+export interface GraphReport {
+  tips: { sha: string; checkout: Checkout }[];
+  rows: (GraphCommit & { record: CommitRecord | null })[];
+  capped: boolean;
+}
+
+/** The commits behind the project and every live Task. */
+export const gitGraph = () => invoke<GraphReport>("git_graph");
+
+export interface BlameReport {
+  /** Consecutive lines one commit last changed; `start` counts from 1. */
+  rows: { commit: GraphCommit; record: CommitRecord | null; start: number; lines: string[] }[];
+  binary: boolean;
+  capped: boolean;
+}
+
+/** Who last changed each line of `path`, as last committed in that checkout. */
+export const gitBlame = (root: string | null, path: string) =>
+  invoke<BlameReport>("git_blame_with_agent", { root, path });
+
+/** One stash, newest first. Mirrors `Stash` in `crates/git-service/src/rewrite.rs`. */
+export interface Stash {
+  sha: string;
+  date: string;
+  subject: string;
+}
+
+export const gitStashList = () => invoke<Stash[]>("git_stash_list");
+
+export const gitStashShow = (sha: string) => invoke<FileDiff[]>("git_stash_show", { sha });
+
+/** Put a stash's changes into one checkout, and keep it. */
+export const gitStashApply = (root: string | null, sha: string) => invoke<void>("git_stash_apply", { root, sha });
+
+/** The same, and drop it once all of it has applied. */
+export const gitStashPop = (root: string | null, sha: string) => invoke<void>("git_stash_pop", { root, sha });
+
+/** Refused without `confirm`. */
+export const gitStashDrop = (sha: string, confirm: boolean) => invoke<void>("git_stash_drop", { sha, confirm });
+
+/** What becomes of one commit. `message` is read for `reword` alone. */
+export interface RebaseStep {
+  sha: string;
+  verb: "pick" | "squash" | "reword" | "drop";
+  message: string;
+}
+
+/** Mirrors `RebasePlan`: the commits a rebase would replay, oldest first. */
+export interface RebasePlan {
+  branch: string;
+  head_sha: string;
+  target_sha: string;
+  rows: { sha: string; subject: string; message: string }[];
+  /** The one command that runs these steps; null where `problem` says why none does. */
+  command_line: string | null;
+  problem: string | null;
+}
+
+export interface Rebased {
+  /** The branch's tip before it ran. */
+  before: string;
+  /** git's words where it stopped partway. */
+  stopped: string | null;
+}
+
+/** What rebasing one agent's branch onto the project would replay; every commit picked where
+ * `steps` is null. */
+export const gitRebasePlan = (root: string, steps: RebaseStep[] | null) =>
+  invoke<RebasePlan>("git_rebase_plan", { root, steps });
+
+/** Run `steps`, refused unless they still come to the command line `shown`. */
+export const gitRebaseRun = (root: string, steps: RebaseStep[], shown: string) =>
+  invoke<Rebased>("git_rebase_run", { root, steps, shown });
 
 // ------------------------------------------------------------------ code map
 
@@ -5881,6 +6075,12 @@ export const SCRIPTING_RUN_WORKFLOW_EVENT = "scripting://run-workflow";
  * receive the event.
  */
 export const WINDOW_HIDDEN_EVENT = "window://hidden";
+
+/** Sleepy Mode needs a native window and power assertion, but no new Tauri command. */
+export const startSleepyMode = () => emit("sleepy-mode://start");
+
+/** A refusal from the host, shown in the same rail as the other workspace notices. */
+export const SLEEPY_MODE_NOTICE_EVENT = "sleepy-mode://notice";
 
 // -------------------------------------------------------------- ui logging
 

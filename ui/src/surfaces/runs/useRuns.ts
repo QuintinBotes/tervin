@@ -112,6 +112,15 @@ export function useRuns() {
     }
   }, [clearTrace]);
 
+  // A line of a commit graph or of blame asked for one Run. Read by its id, so it opens
+  // whether or not the first page of the list holds it.
+  const wanted = useWorkspace((s) => s.wantedRun);
+  useEffect(() => {
+    if (wanted === null) return;
+    void select(wanted);
+    useWorkspace.getState().runShown();
+  }, [wanted, select]);
+
   const copy = useCallback(async () => {
     if (!trace || copying) return;
     const generation = traceGeneration.current;
