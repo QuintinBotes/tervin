@@ -1507,26 +1507,12 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 );
 
                 // Asked only when the trigger that matched came from a project's
-                // `.tervin/`, and of that project, which need not be the one open by now
-                // (#491). A match from a trigger the user wrote in Settings has no reason
-                // to pay for it, nor to be gated by an answer about somebody else's
-                // repository. The count of answers is read first, so one given after the
-                // read is seen by the write (#470).
+                // `.tervin/`. A match from a trigger the user wrote in Settings has no
+                // reason to pay for it, nor to be gated by an answer about somebody else's
+                // repository.
                 let (project_consent, answers) = match &project {
                     Some(read) if trigger.source == block_engine::TriggerSource::Project => {
-                        let answers = state.consent_answers(&read.key);
-                        let consent = match state.match_consent(read) {
-                            // The open project's answer is read against the files on disk
-                            // as well, which is what turns a pulled rewrite off.
-                            crate::state::Consent::Given { .. }
-                                if crate::state::consent_key(&state.project_root())
-                                    == read.key =>
-                            {
-                                state.project_consent()
-                            }
-                            other => other,
-                        };
-                        (consent, answers)
+                        state.match_answer(read)
                     }
                     _ => (crate::state::Consent::Unasked, 0),
                 };
@@ -10291,8 +10277,13 @@ fn workspace_view(
     root: &Path,
     active: &crate::state::ActiveTriggers,
 ) -> WorkspaceDirectory {
+    // Resolved once, before anything is read, so the files listed, the answer shown and the
+    // key an answer is sent back to are one directory's.
+    let shown = root;
+    let root = &std::fs::canonicalize(shown).unwrap_or_else(|_| shown.to_path_buf());
+    let consent_key = crate::state::consent_key(root);
     let found = block_engine::workspace_dir::discover(root);
-    let consent = crate::state::read_consent(store, root, &found.digest);
+    let consent = crate::state::consent_at(store, &consent_key, &found.digest);
     let relative = |path: &Path| {
         path.strip_prefix(&found.root)
             .unwrap_or(path)
@@ -10301,8 +10292,8 @@ fn workspace_view(
     };
 
     WorkspaceDirectory {
-        consent_key: crate::state::consent_key(root),
-        project_root: tervin_core::paths::abbreviate(root),
+        consent_key,
+        project_root: tervin_core::paths::abbreviate(shown),
         present: found.present,
         command_count: found.command_count(),
         entries: found
@@ -10460,6 +10451,9 @@ pub fn answer_workspace_dir(
     let root = state.project_root();
     let store = &state.store;
     let mut overtaken = false;
+    // Whether this changes the answer: enabling what is already enabled for these files
+    // stops nothing that waits on it.
+    let mut changed = true;
     if granted {
         if crate::state::consent_key(&root) != project {
             return Err(CommandError::new(
@@ -10478,6 +10472,10 @@ pub fn answer_workspace_dir(
                  the listing has been re-read so you can look at what is there now.",
             ));
         }
+        changed = !matches!(
+            crate::state::consent_at(store, project, &found.digest),
+            crate::state::Consent::Given { .. }
+        );
         overtaken = crate::state::renew_consent(store, &root, &found.digest, earlier.as_deref())?
             .is_none();
     } else {
@@ -10493,7 +10491,9 @@ pub fn answer_workspace_dir(
     }
     // After the write: a match that read the answer before it is stopped by this. A grant
     // got here only where `project` is the open one's.
-    state.answered_about(project);
+    if changed {
+        state.answered_about(project);
+    }
     // Whatever the answer was, the directory has just been read by somebody who was
     // looking at it, so the triggers in force become the ones in the file they read.
     // Withdrawing reloads for the same reason granting does: a listing is what the
@@ -14408,7 +14408,7 @@ mod tests {
                     consent,
                     &PaneId::from_external("pane-1".to_string()),
                     Some(&BlockId::new()),
-                    &trigger,
+                    trigger,
                     None,
                     Some(3),
                     "error[E0308]: mismatched types",

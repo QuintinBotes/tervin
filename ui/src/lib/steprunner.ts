@@ -890,6 +890,7 @@ async function drive(
         request.triggerMatch ?? null,
       );
       // Not awaited: the Block that ends the wait can arrive before the write is answered.
+      let refusedWith: string | null = null;
       const answered = written?.then(
         () => null,
         (e: unknown) => {
@@ -897,16 +898,19 @@ async function drive(
             void Promise.reject(e);
             return null;
           }
-          const reason = describeError(e);
-          wait.refused(reason);
-          return reason;
+          refusedWith = describeError(e);
+          wait.refused(refusedWith);
+          return refusedWith;
         },
       );
       let arrived = await wait.done;
-      // Whatever ended the wait first, a write the host refused is what happened to this
-      // step: a Block, a closed pane or the timeout is not this step's if it never ran.
-      // The answer always comes, and soon: the host's check reads no file.
-      const withheld = await answered;
+      // A Block that arrived first is not this step's if the host then would not write it,
+      // so a trigger's run waits for that answer. Nothing else does: a write that stalls must
+      // not hold up a cancel or a timeout. A refusal already in is said whatever ended it.
+      const withheld =
+        (arrived.kind === "block" || arrived.kind === "other") && request.triggerMatch != null
+          ? await answered
+          : refusedWith;
       if (withheld) arrived = { kind: "refused", reason: withheld };
 
       switch (arrived.kind) {

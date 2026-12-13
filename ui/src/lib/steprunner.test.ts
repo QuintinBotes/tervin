@@ -524,6 +524,20 @@ describe("running a sequence of steps in a pane", () => {
     expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("U+000D");
   });
 
+  it("a_write_that_never_answers_does_not_hold_up_a_cancel", async () => {
+    // A pane whose supervisor stopped reading: the run is still called off when asked.
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(new Promise(() => {}));
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true")] },
+      ports(),
+    );
+    await settle();
+    expect(api.ptyWrite).toHaveBeenCalled();
+
+    handle.cancel();
+    expect(await handle.outcome).toEqual({ kind: "cancelled", at: 0 });
+  });
+
   it("an_abandoned_run_resolves_every_approval_it_created", async () => {
     verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
 

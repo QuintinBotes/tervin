@@ -53,8 +53,8 @@ fn match_now(state: &AppState) -> usize {
         .expect("the project's trigger is in force")
         .clone();
     let read = compiled.project.clone().expect("the set names its project");
-    let answers = state.consent_answers(&read.key);
-    assert!(matches!(state.match_consent(&read), Consent::Given { .. }));
+    let (consent, answers) = state.match_answer(&read);
+    assert!(matches!(consent, Consent::Given { .. }));
     state.note_match(MatchedTrigger {
         trigger,
         project: Some(read),
@@ -109,6 +109,34 @@ fn opening_another_project_does_not_stop_a_match_whose_own_answer_stands() {
     state.reload_project_triggers();
 
     assert_eq!(state.match_refusal(from_a, MatchAct::Run), None);
+}
+
+#[test]
+fn a_set_left_behind_by_a_project_switch_runs_nothing_in_the_project_opened() {
+    // A pane's builder still holds A's set for a moment after B is opened; a match it makes
+    // then is in B's pane, and A's answer is not one about B.
+    let _serial = one_at_a_time();
+    let (state, home) = app_state();
+    let a = project(home.path(), "a", "make");
+    let b = project(home.path(), "b", "make");
+    open_and_enable(&state, &a);
+    let read = state.triggers().compiled.project.clone().expect("A's read");
+    open_and_enable(&state, &b);
+
+    assert!(!matches!(state.match_answer(&read).0, Consent::Given { .. }));
+}
+
+#[test]
+fn enabling_what_is_already_enabled_stops_nothing_that_waits() {
+    let _serial = one_at_a_time();
+    let (state, home) = app_state();
+    let a = project(home.path(), "a", "make");
+    open_and_enable(&state, &a);
+    let waiting = match_now(&state);
+    let digest = block_engine::workspace_dir::discover(&a).digest;
+    answer_workspace_dir(&state, true, &digest, &consent_key(&a)).expect("enable again");
+
+    assert_eq!(state.match_refusal(waiting, MatchAct::Run), None);
 }
 
 #[test]

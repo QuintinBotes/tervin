@@ -1130,7 +1130,7 @@ pub struct AppState {
     /// `trigger://fired` carried, so the write or the launch can ask whether it still may
     /// (#470, #471, #491). Equal ones are kept once, so this grows with the definitions
     /// and answers seen, not with the matches.
-    matches: Mutex<Vec<MatchedTrigger>>,
+    matches: RwLock<Vec<MatchedTrigger>>,
     /// How many answers this process has given about each project's `.tervin/`, by
     /// [`consent_key`]. A match notes the count before it reads the answer, and a write
     /// for it is refused once the count has moved: a withdrawal then stops what waits.
@@ -1307,12 +1307,14 @@ impl AppState {
         // reading the rail has just cloned their repository — the argument
         // `WorkspaceDirectory.tsx` makes for being a panel rather than a dialog. Those
         // are reported there, by `workspace_dir`.
-        let found = block_engine::workspace_dir::discover(&project_root);
+        // Resolved once, before it is read, so the files and the key are one directory's.
+        let read_root = std::fs::canonicalize(&project_root).unwrap_or_else(|_| project_root.clone());
+        let found = block_engine::workspace_dir::discover(&read_root);
         let project_triggers = found.triggers();
         let (compiled, problems) = compile_composed(
             &stored_triggers,
             &project_triggers,
-            Some(project_read(&project_root, found.digest)),
+            Some(project_read(&read_root, found.digest)),
         );
         for problem in problems
             .iter()
@@ -1378,7 +1380,7 @@ impl AppState {
             project_triggers: RwLock::new(Arc::new(project_triggers)),
             trigger_change: Mutex::new(()),
             project_consent: Mutex::new(None),
-            matches: Mutex::new(Vec::new()),
+            matches: RwLock::new(Vec::new()),
             consent_answers: Mutex::new(HashMap::new()),
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
@@ -1900,7 +1902,9 @@ impl AppState {
     /// see [`AppState::project_consent`].
     pub fn reload_project_triggers(&self) -> Arc<ActiveTriggers> {
         let _turn = self.trigger_change.lock();
-        let root = self.project_root();
+        // Resolved once, before it is read, so the files and the key are one directory's.
+        let shown = self.project_root();
+        let root = std::fs::canonicalize(&shown).unwrap_or(shown);
         let found = block_engine::workspace_dir::discover(&root);
         let project = found.triggers();
         let read = Some(project_read(&root, found.digest));
@@ -1983,12 +1987,33 @@ impl AppState {
         consent_at(&self.store, &read.key, &read.digest)
     }
 
+    /// What stands for a match of a trigger read from `read`, and the count of answers about
+    /// that project as it was read, for [`MatchedTrigger::answers`].
+    ///
+    /// Given only where that project is the one open, its answer covers the files on disk now,
+    /// and covers the ones that were read: a set left behind by a project switch acts in
+    /// nobody's pane, and one read from other bytes runs nothing (#471, #491). The count is
+    /// read first, so an answer given after the read is seen by the write (#470).
+    pub fn match_answer(&self, read: &ProjectRead) -> (Consent, u64) {
+        let answers = self.consent_answers(&read.key);
+        let open = consent_key(&self.project_root()) == read.key;
+        let consent = match self.project_consent() {
+            Consent::Given { .. } if open => self.match_consent(read),
+            Consent::Given { .. } => Consent::Unasked,
+            other => other,
+        };
+        (consent, answers)
+    }
+
     /// Keep a match that asked to run something, and answer the number it is kept under.
+    ///
+    /// Searched under a read lock, so a write asking [`Self::match_refusal`] meanwhile does not
+    /// wait for the search.
     pub fn note_match(&self, matched: MatchedTrigger) -> usize {
-        let mut matches = self.matches.lock();
-        if let Some(at) = matches.iter().position(|m| *m == matched) {
+        if let Some(at) = self.matches.read().iter().position(|m| *m == matched) {
             return at;
         }
+        let mut matches = self.matches.write();
         matches.push(matched);
         matches.len() - 1
     }
@@ -2000,7 +2025,7 @@ impl AppState {
     /// a trigger from Settings stops once the set in force no longer asks for this under its
     /// id. An answer given by another process is not seen here (#470, #471, #491).
     pub fn match_refusal(&self, number: usize, act: MatchAct) -> Option<String> {
-        let Some(matched) = self.matches.lock().get(number).cloned() else {
+        let Some(matched) = self.matches.read().get(number).cloned() else {
             return Some("Tervin has no record of the trigger match that asked for this.".into());
         };
         let name = &matched.trigger.name;
@@ -2385,7 +2410,7 @@ pub fn read_consent(store: &Store, project_root: &Path, digest: &str) -> Consent
 }
 
 /// [`read_consent`], for the answer stored under `key`.
-fn consent_at(store: &Store, key: &str, digest: &str) -> Consent {
+pub fn consent_at(store: &Store, key: &str, digest: &str) -> Consent {
     let Some(raw) = store.kv_get(key).ok().flatten() else {
         return Consent::Unasked;
     };
