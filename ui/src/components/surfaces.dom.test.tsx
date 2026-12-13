@@ -2396,6 +2396,7 @@ describe("the project's committed .tervin/ directory", () => {
       consent: { state: "unasked" },
       digest: "d1d1d1",
       consent_key: "workspace_dir.consent:/p/thing",
+      answer_seen: null,
       ...over,
     };
   }
@@ -2652,14 +2653,23 @@ describe("the project's committed .tervin/ directory", () => {
     // The narrow window the digest closes: a file rewritten between the listing being
     // drawn and the button being pressed would otherwise be approved by a click that
     // was about different text.
-    vi.spyOn(api, "workspaceDir").mockResolvedValue(listing({ digest: "abc123" }));
+    // And the answer it was read beside, so one given in another window since stands (#493).
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({ digest: "abc123", answer_seen: '{"withdrawn_at":"x"}' }),
+    );
     const consent = vi
       .spyOn(api, "workspaceDirConsent")
       .mockResolvedValue(listing({ digest: "abc123", consent: { state: "given", at: "2026-08-12T09:00:00Z" } }));
 
     const { findByTestId } = render(<WorkspaceDirectory />);
     fireEvent.click(await findByTestId("workspace-dir-enable"));
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(true, "abc123", "workspace_dir.consent:/p/thing"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(
+        true,
+        "abc123",
+        "workspace_dir.consent:/p/thing",
+        '{"withdrawn_at":"x"}',
+      ),
+    );
   });
 
   it("says an answer is no longer in force once the files have changed", async () => {
@@ -2676,7 +2686,8 @@ describe("the project's committed .tervin/ directory", () => {
     // The answer is still there, and can still be taken back (#492).
     expect(getByTestId("workspace-dir-enable")).toBeTruthy();
     fireEvent.click(getByTestId("workspace-dir-withdraw"));
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing", null),
+    );
   });
 
   it("keeps the way to take an answer back once the last recognised file is gone", async () => {
@@ -2694,7 +2705,8 @@ describe("the project's committed .tervin/ directory", () => {
     fireEvent.click(await findByTestId("workspace-dir-withdraw"));
     // Nothing is listed, so there is nothing to enable.
     expect(queryByTestId("workspace-dir-enable")).toBeNull();
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing", null),
+    );
   });
 
   it("offers to take an answer back once it has been given", async () => {
@@ -2707,7 +2719,8 @@ describe("the project's committed .tervin/ directory", () => {
     // Enabled, so the rows say so and the control is the way back out.
     expect(getAllByText("enabled", { exact: true }).length).toBe(3);
     fireEvent.click(withdraw);
-    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1", "workspace_dir.consent:/p/thing", null),
+    );
   });
 
   it("says on the notice rail that a project has one, and that nothing in it is enabled", async () => {

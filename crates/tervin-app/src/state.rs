@@ -2532,6 +2532,10 @@ struct ConsentRecord {
     /// The `Workspace::digest` the answer was given against.
     digest: String,
     at: String,
+    /// Makes each answer's record its own, for [`grant_consent`] to compare (#493). Absent
+    /// from one written before it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    answer: String,
 }
 
 /// The key one project's answer is stored under.
@@ -2582,10 +2586,22 @@ pub fn read_consent(store: &Store, project_root: &Path, digest: &str) -> Consent
 
 /// [`read_consent`], for the answer stored under `key`.
 pub fn consent_at(store: &Store, key: &str, digest: &str) -> Consent {
-    let Some(raw) = store.kv_get(key).ok().flatten() else {
+    consent_in(stored_answer(store, key).as_deref(), digest)
+}
+
+/// The answer stored under `key` as it is written, for a grant to be compared with
+/// ([`grant_consent`]). `None` where there is none, or none that can be read.
+pub fn stored_answer(store: &Store, key: &str) -> Option<String> {
+    store.kv_get(key).ok().flatten()
+}
+
+/// What `stored`, as [`stored_answer`] read it, stands for, given the digest of what is
+/// there now. A withdrawal reads as no answer.
+pub fn consent_in(stored: Option<&str>, digest: &str) -> Consent {
+    let Some(raw) = stored else {
         return Consent::Unasked;
     };
-    let Ok(record) = serde_json::from_str::<ConsentRecord>(&raw) else {
+    let Ok(record) = serde_json::from_str::<ConsentRecord>(raw) else {
         return Consent::Unasked;
     };
     if record.digest == digest {
@@ -2617,44 +2633,52 @@ fn consent_record(digest: &str) -> (String, String) {
     let record = ConsentRecord {
         digest: digest.to_string(),
         at: at.clone(),
+        answer: uuid::Uuid::new_v4().to_string(),
     };
-    // Cannot fail: two owned `String`s.
+    // Cannot fail: three owned `String`s.
     (at, serde_json::to_string(&record).unwrap_or_default())
 }
 
-/// Where an answer for this project is recorded, if one is, for these files or others.
-pub fn recorded_consent(store: &Store, project_root: &Path) -> Option<String> {
-    let key = consent_key(project_root);
-    matches!(store.kv_get(&key), Ok(Some(_))).then_some(key)
-}
-
-/// [`record_consent`], or `None` and nothing recorded where the answer that was there as
-/// the grant began is not any more: a withdrawal it must not write over (#290).
-///
-/// `earlier` is what [`recorded_consent`] said before the files were read.
-pub fn renew_consent(
+/// [`record_consent`] under `key`, or `None` and nothing recorded where the answer stored
+/// there is no longer `seen`, the one the listing the grant was pressed under was read
+/// beside: another window's withdrawal or grant since is the later answer, and stands (#290,
+/// #493). A grant of these files already stored there stands as it is.
+pub fn grant_consent(
     store: &Store,
-    project_root: &Path,
+    key: &str,
     digest: &str,
-    earlier: Option<&str>,
+    seen: Option<&str>,
 ) -> Result<Option<Consent>, block_engine::StoreError> {
-    let key = consent_key(project_root);
     let (at, json) = consent_record(digest);
-    if earlier == Some(key.as_str()) {
-        let renewed = store.kv_replace(&key, &json)?;
-        return Ok(renewed.then_some(Consent::Given { at }));
+    if store.kv_swap(key, seen, &json)? {
+        return Ok(Some(Consent::Given { at }));
     }
-    store.kv_set(&key, &json)?;
-    Ok(Some(Consent::Given { at }))
+    Ok(match consent_at(store, key, digest) {
+        given @ Consent::Given { .. } => Some(given),
+        _ => None,
+    })
 }
 
-/// Take back an answer, leaving the question open.
+/// Take back the answer stored under `key`, leaving the question open.
+///
+/// Written over it rather than deleted, with when, so every answer leaves a record a grant
+/// pressed before it can tell from the one it was read beside: a grant and a withdrawal in
+/// another window would otherwise leave what was there before them (#493).
+pub fn withdraw_consent(store: &Store, key: &str) -> Result<Consent, block_engine::StoreError> {
+    let withdrawn = serde_json::json!({
+        "withdrawn_at": chrono::Utc::now().to_rfc3339(),
+        "answer": uuid::Uuid::new_v4().to_string(),
+    });
+    store.kv_set(key, &withdrawn.to_string())?;
+    Ok(Consent::Unasked)
+}
+
+/// [`withdraw_consent`] for `project_root`.
 pub fn forget_consent(
     store: &Store,
     project_root: &Path,
 ) -> Result<Consent, block_engine::StoreError> {
-    store.kv_delete(&consent_key(project_root))?;
-    Ok(Consent::Unasked)
+    withdraw_consent(store, &consent_key(project_root))
 }
 
 /// How long [`AppState::project_consent`] reuses an answer before reading `.tervin/`
@@ -3805,28 +3829,25 @@ mod tests {
         // and writing its answer when the second withdraws the one on record.
         let (dir, first) = project_with_workspace_dir(A_WORKFLOW);
         let root = dir.path().join("project");
+        let key = consent_key(&root);
         let second = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
         let found = block_engine::workspace_dir::discover(&root);
-        let grant = |earlier: Option<String>| {
-            renew_consent(&first, &root, &found.digest, earlier.as_deref()).expect("a write")
+        let grant = |seen: Option<String>| {
+            grant_consent(&first, &key, &found.digest, seen.as_deref()).expect("a write")
         };
         record_consent(&first, &root, "what was there before").unwrap();
-        let earlier = recorded_consent(&first, &root);
-        assert!(earlier.is_some());
+        let seen = stored_answer(&first, &key);
+        assert!(seen.is_some());
 
         forget_consent(&second, &root).expect("withdraw the answer");
-        assert_eq!(grant(earlier), None);
+        assert_eq!(grant(seen), None);
         assert_eq!(
             read_consent(&second, &root, &found.digest),
             Consent::Unasked
         );
 
-        // One that begins with no answer there is recorded, and so is one over an answer
-        // that is there still.
-        let earlier = recorded_consent(&first, &root);
-        assert_eq!(earlier, None);
-        assert!(grant(earlier).is_some());
-        assert!(grant(recorded_consent(&first, &root)).is_some());
+        // One over the answer that is there still is recorded.
+        assert!(grant(stored_answer(&first, &key)).is_some());
         assert!(matches!(
             read_consent(&second, &root, &found.digest),
             Consent::Given { .. }
@@ -3846,11 +3867,14 @@ mod tests {
             Consent::Unasked,
             "withdrawing should leave nothing enabled and nothing remembered"
         );
-        assert_eq!(
-            store.kv_get(&consent_key(&root)).unwrap(),
-            None,
-            "the row itself should be gone, not set to a sentinel"
+        // What is kept is when it was taken back, for a grant pressed before it to tell
+        // (#493), and no answer about any files.
+        let kept = store.kv_get(&consent_key(&root)).unwrap().unwrap();
+        assert!(
+            kept.contains("withdrawn_at") && !kept.contains("digest"),
+            "{kept}"
         );
+        assert_eq!(read_consent(&store, &root, "any"), Consent::Unasked);
     }
 
     /// The answer a project trigger's `run` and `start_thread` actions wait on.

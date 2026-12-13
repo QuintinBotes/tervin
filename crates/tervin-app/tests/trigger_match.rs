@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tervin_app::commands::{answer_workspace_dir, open_project};
-use tervin_app::state::{consent_key, AppState, Consent, MatchAct, MatchedTrigger};
+use tervin_app::state::{consent_key, stored_answer, AppState, Consent, MatchAct, MatchedTrigger};
 
 /// `HOME` is process-wide, and it names the database.
 fn one_at_a_time() -> MutexGuard<'static, ()> {
@@ -36,12 +36,24 @@ fn project(home: &Path, name: &str, command: &str) -> PathBuf {
     root
 }
 
+/// The answer a listing of `root` read now would carry.
+fn listed(state: &AppState, root: &Path) -> Option<String> {
+    stored_answer(&state.store, &consent_key(root))
+}
+
 /// Open `root` and enable its `.tervin/`, as the panel does.
 fn open_and_enable(state: &Arc<AppState>, root: &Path) {
     open_project(state, root);
     state.reload_project_triggers();
     let digest = block_engine::workspace_dir::discover(root).digest;
-    answer_workspace_dir(state, true, &digest, &consent_key(root)).expect("enable");
+    answer_workspace_dir(
+        state,
+        true,
+        &digest,
+        &consent_key(root),
+        listed(state, root).as_deref(),
+    )
+    .expect("enable");
 }
 
 /// What the match handler keeps for a match of the open project's trigger, read now.
@@ -72,10 +84,12 @@ fn withdrawing_consent_stops_a_match_that_is_already_waiting() {
     let waiting = match_now(&state);
     assert_eq!(state.match_refusal(waiting, MatchAct::Run), None);
 
-    answer_workspace_dir(&state, false, "", &consent_key(&a)).expect("withdraw");
+    answer_workspace_dir(&state, false, "", &consent_key(&a), None).expect("withdraw");
 
     assert!(state.match_refusal(waiting, MatchAct::Run).is_some());
-    assert!(state.match_refusal(waiting, MatchAct::StartThread).is_some());
+    assert!(state
+        .match_refusal(waiting, MatchAct::StartThread)
+        .is_some());
 }
 
 #[test]
@@ -87,7 +101,7 @@ fn a_waiting_match_is_judged_by_its_own_projects_answer_and_not_the_open_ones() 
     let b = project(home.path(), "b", "make");
     open_and_enable(&state, &a);
     let from_a = match_now(&state);
-    answer_workspace_dir(&state, false, "", &consent_key(&a)).expect("withdraw A");
+    answer_workspace_dir(&state, false, "", &consent_key(&a), None).expect("withdraw A");
     open_and_enable(&state, &b);
 
     assert!(state.match_refusal(from_a, MatchAct::Run).is_some());
@@ -128,7 +142,10 @@ fn a_set_left_behind_by_a_project_switch_runs_nothing_in_the_project_opened() {
     let read = state.triggers().compiled.project.clone().expect("A's read");
     open_and_enable(&state, &b);
 
-    assert!(!matches!(state.match_answer(&read).0, Consent::Given { .. }));
+    assert!(!matches!(
+        state.match_answer(&read).0,
+        Consent::Given { .. }
+    ));
 }
 
 #[test]
@@ -139,7 +156,14 @@ fn enabling_what_is_already_enabled_stops_nothing_that_waits() {
     open_and_enable(&state, &a);
     let waiting = match_now(&state);
     let digest = block_engine::workspace_dir::discover(&a).digest;
-    answer_workspace_dir(&state, true, &digest, &consent_key(&a)).expect("enable again");
+    answer_workspace_dir(
+        &state,
+        true,
+        &digest,
+        &consent_key(&a),
+        listed(&state, &a).as_deref(),
+    )
+    .expect("enable again");
 
     assert_eq!(state.match_refusal(waiting, MatchAct::Run), None);
 }
@@ -163,8 +187,14 @@ fn an_answer_goes_to_the_project_that_was_listed_and_not_the_one_open_since() {
     let y_digest = block_engine::workspace_dir::discover(&y).digest;
 
     // Enable pressed under X's listing does not enable Y.
-    let refused = answer_workspace_dir(&state, true, &y_digest, &consent_key(&x))
-        .expect_err("a grant for X while Y is open");
+    let refused = answer_workspace_dir(
+        &state,
+        true,
+        &y_digest,
+        &consent_key(&x),
+        listed(&state, &x).as_deref(),
+    )
+    .expect_err("a grant for X while Y is open");
     assert_eq!(refused.code, "project_changed");
     assert_eq!(
         tervin_app::state::read_consent(&state.store, &y, &y_digest),
@@ -173,7 +203,7 @@ fn an_answer_goes_to_the_project_that_was_listed_and_not_the_one_open_since() {
 
     // Withdraw pressed under X's listing withdraws X, and leaves Y as it was.
     open_and_enable(&state, &y);
-    answer_workspace_dir(&state, false, "", &consent_key(&x)).expect("withdraw X");
+    answer_workspace_dir(&state, false, "", &consent_key(&x), None).expect("withdraw X");
     let x_digest = block_engine::workspace_dir::discover(&x).digest;
     assert_eq!(
         tervin_app::state::read_consent(&state.store, &x, &x_digest),
@@ -190,10 +220,90 @@ fn a_withdrawal_only_ever_deletes_an_answer_about_a_tervin_directory() {
     let _serial = one_at_a_time();
     let (state, _home) = app_state();
     state.store.kv_set("ctl.enabled", "on").expect("set");
-    let refused = answer_workspace_dir(&state, false, "", "ctl.enabled").expect_err("refused");
+    let refused =
+        answer_workspace_dir(&state, false, "", "ctl.enabled", None).expect_err("refused");
     assert_eq!(refused.code, "not_a_project");
     assert_eq!(
         state.store.kv_get("ctl.enabled").expect("read").as_deref(),
         Some("on")
     );
+}
+
+#[test]
+fn a_grant_stands_only_over_the_answer_its_listing_was_read_beside() {
+    // #493: an answer given in another window after the listing was read is the later one.
+    use tervin_app::state::{read_consent, record_consent, withdraw_consent};
+    let _serial = one_at_a_time();
+    let (state, home) = app_state();
+    let a = project(home.path(), "a", "make");
+    open_project(&state, &a);
+    let digest = block_engine::workspace_dir::discover(&a).digest;
+    let key = consent_key(&a);
+    let elsewhere = block_engine::Store::open(&tervin_core::paths::workspace_db()).unwrap();
+    let grant = |seen: Option<String>| {
+        answer_workspace_dir(&state, true, &digest, &key, seen.as_deref()).map(|_| ())
+    };
+    let given = || {
+        matches!(
+            read_consent(&state.store, &a, &digest),
+            Consent::Given { .. }
+        )
+    };
+
+    // Withdrawn elsewhere after a listing that showed an answer.
+    record_consent(&elsewhere, &a, "older files").unwrap();
+    let seen = listed(&state, &a);
+    withdraw_consent(&elsewhere, &key).unwrap();
+    assert!(grant(seen).is_err());
+    assert!(!given());
+
+    // Granted and withdrawn elsewhere, both after a listing that found no answer.
+    elsewhere.kv_delete(&key).unwrap();
+    let seen = listed(&state, &a);
+    assert_eq!(seen, None);
+    record_consent(&elsewhere, &a, &digest).unwrap();
+    withdraw_consent(&elsewhere, &key).unwrap();
+    assert!(grant(seen).is_err());
+    assert!(!given());
+
+    // A newer answer elsewhere, about other files.
+    let seen = listed(&state, &a);
+    record_consent(&elsewhere, &a, "other files").unwrap();
+    assert!(grant(seen).is_err());
+    assert!(matches!(
+        read_consent(&state.store, &a, &digest),
+        Consent::Stale { .. }
+    ));
+
+    // Over the answer it was read beside it is recorded, and pressing it twice changes nothing.
+    let seen = listed(&state, &a);
+    grant(seen.clone()).expect("enable");
+    assert!(given());
+    grant(seen).expect("enable again");
+    assert!(given());
+}
+
+#[test]
+fn an_answer_that_cannot_be_read_is_not_written_over_by_a_grant_and_can_be_withdrawn() {
+    // #493, review of fix-triggers-2: a stored answer that is not text.
+    let _serial = one_at_a_time();
+    let (state, home) = app_state();
+    let a = project(home.path(), "a", "make");
+    open_project(&state, &a);
+    let digest = block_engine::workspace_dir::discover(&a).digest;
+    let key = consent_key(&a);
+    let other = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    other
+        .execute(
+            "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, x'00ff')",
+            [&key],
+        )
+        .unwrap();
+    let seen = listed(&state, &a);
+    assert_eq!(seen, None);
+    assert!(answer_workspace_dir(&state, true, &digest, &key, seen.as_deref()).is_err());
+
+    answer_workspace_dir(&state, false, "", &key, None).expect("withdraw");
+    let seen = listed(&state, &a);
+    answer_workspace_dir(&state, true, &digest, &key, seen.as_deref()).expect("enable");
 }

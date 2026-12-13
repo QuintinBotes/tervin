@@ -10323,6 +10323,9 @@ pub struct WorkspaceDirectory {
     /// Where the answer about this project is stored, handed back with an answer so it
     /// is about this project and not the one open by the time it is pressed (#492).
     pub consent_key: String,
+    /// The answer stored there as the listing read it, which `consent` is read from, handed
+    /// back with a grant so that an answer given since in another window stands (#493).
+    pub answer_seen: Option<String>,
 }
 
 /// Read `.tervin/` and pair it with the answer that stands for this project.
@@ -10341,8 +10344,9 @@ fn workspace_view(
     let shown = root;
     let root = &std::fs::canonicalize(shown).unwrap_or_else(|_| shown.to_path_buf());
     let consent_key = crate::state::consent_key(root);
+    let answer_seen = crate::state::stored_answer(store, &consent_key);
     let found = block_engine::workspace_dir::discover(root);
-    let consent = crate::state::consent_at(store, &consent_key, &found.digest);
+    let consent = crate::state::consent_in(answer_seen.as_deref(), &found.digest);
     let relative = |path: &Path| {
         path.strip_prefix(&found.root)
             .unwrap_or(path)
@@ -10352,6 +10356,7 @@ fn workspace_view(
 
     WorkspaceDirectory {
         consent_key,
+        answer_seen,
         project_root: tervin_core::paths::abbreviate(shown),
         present: found.present,
         command_count: found.command_count(),
@@ -10476,8 +10481,8 @@ pub async fn workspace_dir(state: State<'_, Arc<AppState>>) -> Result<WorkspaceD
 /// through a narrower window.
 ///
 /// Withdrawing takes no such check: taking an answer back is safe whatever the files say.
-/// A grant in place of an earlier answer is refused if that is gone by the time it is
-/// written, which is a withdrawal in another window (#290).
+/// A grant is refused where the answer stored is no longer `seen`, the one the listing was
+/// read beside: an answer given in another window since is the later one (#290, #493).
 ///
 /// What consent enables is [`workflow_plan`], the only route by which a line out of a
 /// committed workflow or notebook becomes a line the UI will submit, and the `run` and
@@ -10490,9 +10495,11 @@ pub async fn workspace_dir_consent(
     granted: bool,
     digest: String,
     project: String,
+    seen: Option<String>,
 ) -> Result<WorkspaceDirectory> {
     let state = Arc::clone(&state);
-    blocking(move || answer_workspace_dir(&state, granted, &digest, &project)).await
+    blocking(move || answer_workspace_dir(&state, granted, &digest, &project, seen.as_deref()))
+        .await
 }
 
 /// What [`workspace_dir_consent`] does, without a window.
@@ -10500,12 +10507,14 @@ pub async fn workspace_dir_consent(
 /// `project` is [`WorkspaceDirectory::consent_key`] of the listing the answer was given
 /// under. A withdrawal goes to that project whichever is open, because taking an answer
 /// back is safe anywhere. A grant is refused unless that project is the open one, so it is
-/// never given to a project nobody listed (#492).
+/// never given to a project nobody listed (#492). `seen` is
+/// [`WorkspaceDirectory::answer_seen`] of that listing.
 pub fn answer_workspace_dir(
     state: &AppState,
     granted: bool,
     digest: &str,
     project: &str,
+    seen: Option<&str>,
 ) -> Result<WorkspaceDirectory> {
     let root = state.project_root();
     let store = &state.store;
@@ -10521,8 +10530,6 @@ pub fn answer_workspace_dir(
                  the listing has been re-read so you can look at what is open now.",
             ));
         }
-        // Read before the files are, so a withdrawal made since is seen.
-        let earlier = crate::state::recorded_consent(store, &root);
         let found = block_engine::workspace_dir::discover(&root);
         if found.digest != digest {
             return Err(CommandError::new(
@@ -10535,8 +10542,7 @@ pub fn answer_workspace_dir(
             crate::state::consent_at(store, project, &found.digest),
             crate::state::Consent::Given { .. }
         );
-        overtaken = crate::state::renew_consent(store, &root, &found.digest, earlier.as_deref())?
-            .is_none();
+        overtaken = crate::state::grant_consent(store, project, &found.digest, seen)?.is_none();
     } else {
         // Only ever a key an answer is stored under: this is a delete, and the window
         // names it.
@@ -10546,7 +10552,7 @@ pub fn answer_workspace_dir(
                 "That is not where an answer about a .tervin/ is kept. Nothing was changed.",
             ));
         }
-        store.kv_delete(project)?;
+        crate::state::withdraw_consent(store, project)?;
     }
     // After the write: a match that read the answer before it is stopped by this. A grant
     // got here only where `project` is the open one's.
@@ -10561,8 +10567,9 @@ pub fn answer_workspace_dir(
     if overtaken {
         return Err(CommandError::new(
             "consent_withdrawn",
-            "The answer for .tervin/ was withdrawn in another window while you were \
-             enabling it here. Nothing was enabled.",
+            "The answer for .tervin/ was changed in another window after this listing was \
+             read. Nothing was enabled; the listing has been re-read so you can look at the \
+             answer that stands now.",
         ));
     }
     Ok(workspace_view(store, &root, &active))

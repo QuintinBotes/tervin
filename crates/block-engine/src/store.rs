@@ -2661,6 +2661,26 @@ impl Store {
         Ok(set == 1)
     }
 
+    /// Set a key only if it still holds `expected`, absent included, and say whether it did.
+    ///
+    /// One statement, so no other connection can change the key in between. A value that is
+    /// not text is never `expected`.
+    pub fn kv_swap(&self, key: &str, expected: Option<&str>, value: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        let set = match expected {
+            Some(expected) => conn.execute(
+                "UPDATE kv SET value = ?3 WHERE key = ?1 AND value = ?2",
+                params![key, expected, value],
+            )?,
+            None => conn.execute(
+                "INSERT INTO kv (key, value) SELECT ?1, ?2 \
+                 WHERE NOT EXISTS (SELECT 1 FROM kv WHERE key = ?1)",
+                params![key, value],
+            )?,
+        };
+        Ok(set == 1)
+    }
+
     pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
         let conn = self.conn.lock();
         conn.query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| {

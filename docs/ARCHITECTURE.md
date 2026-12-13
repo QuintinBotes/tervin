@@ -1689,11 +1689,13 @@ field length-prefixed so a file named `ab` beside one named `c` cannot feed the 
 beside `bc` does. It is computed inside the same read that produced the listing, so the fingerprint
 is of the bytes the user was shown, and it covers file *contents* rather than parsed documents,
 because a notebook's fenced commands and a layout's panes are not parsed at that stage. The states
-are `unasked`, `given` and `stale`, with deliberately no `declined`: withdrawal deletes the row,
-because "never asked" and "taken back" have to lead to the same place. An unreadable record reads as
-`unasked`, which errs toward asking twice, and a `git pull` that rewrites a workflow reads as
-`stale`. A grant given in place of an earlier answer is written only over a row still there: if
-another Tervin withdrew that answer meanwhile, the grant is refused. An answer names the project it
+are `unasked`, `given` and `stale`, with deliberately no `declined`: a withdrawal reads as
+`unasked`, because "never asked" and "taken back" have to lead to the same place. It writes a row
+saying when, naming no files, so that every answer leaves a row of its own. An unreadable record
+reads as `unasked`, which errs toward asking twice, and a `git pull` that rewrites a workflow reads
+as `stale`. A listing carries the row it read, and a grant is written only where that row is still
+the one stored: an answer given in another window or another Tervin since is the later one, and the
+grant is refused (#493). An answer names the project it
 was listed for: a withdrawal goes there whichever is open, and a grant is refused once another
 project is open.
 
