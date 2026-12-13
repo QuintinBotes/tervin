@@ -80,6 +80,7 @@ import { roleLabel } from "../lib/rolelevel";
 import { programStatusLabel, t } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
+import { inlineSuggestion, isAcceptKey } from "../lib/suggest";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
   apply as applyScrollback,
@@ -570,6 +571,12 @@ interface Handles {
    * for the rest of the pane's life.
    */
   markedCommandOpen: boolean;
+  /**
+   * The rest of a command from this project's history drawn dim after the cursor, or null
+   * (#567). On the handles rather than in the effect, because the key handler that types it
+   * is attached once with the terminal and outlives the effect when the pane moves tabs.
+   */
+  suggestion: string | null;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -3371,6 +3378,62 @@ function promptMoveKeys(
   return key.repeat(count);
 }
 
+/**
+ * The commands each project has run, in the history's frecency order, as last read (#567).
+ *
+ * Keyed by the project name a Block is recorded under, which is the last component of the
+ * project root, as History's "this project only" filter reads it. One read per prompt is
+ * enough: history changes only when a command finishes, and a prompt follows that.
+ */
+const suggestionHistory = new Map<string, readonly string[]>();
+const suggestionReads = new Set<string>();
+
+/** The project the workspace is in, as a Block names it, or null outside one. */
+function suggestionProject(): string | null {
+  const root = useWorkspace.getState().environment?.project_root ?? "";
+  return root.split("/").filter(Boolean).pop() ?? null;
+}
+
+/** Read this project's history for suggestions, if they are on. `again` re-reads it. */
+function loadSuggestionHistory(again: boolean): void {
+  if (!useWorkspace.getState().appearance.inlineSuggestions) return;
+  const project = suggestionProject();
+  if (!project || suggestionReads.has(project)) return;
+  if (!again && suggestionHistory.has(project)) return;
+  suggestionReads.add(project);
+  // 200 is the most `command_history` returns, and more than a prefix match needs.
+  api
+    .commandHistory("", project, 200)
+    .then((hits) => suggestionHistory.set(project, hits.map((hit) => hit.command)))
+    // A history that cannot be read suggests nothing, which is what the pane shows.
+    .catch(() => {})
+    .finally(() => suggestionReads.delete(project));
+}
+
+/**
+ * The rest of a command to draw after the cursor, or null where nothing may be drawn.
+ *
+ * Only in the focused pane, at a prompt `currentLine` can read, with no command running,
+ * scrolled to the bottom, and with nothing after the cursor: text there is the shell's own,
+ * whether the tail of the line or its own autosuggestion, and drawing over it would hide it.
+ */
+function suggestionFor(paneId: string, handles: Handles, term: Terminal): string | null {
+  if (!useWorkspace.getState().appearance.inlineSuggestions || handles.markedCommandOpen) {
+    return null;
+  }
+  if (!term.textarea || document.activeElement !== term.textarea) return null;
+  const line = currentLine(paneId);
+  if (!line) return null;
+  const buffer = term.buffer.active;
+  if (buffer.viewportY !== buffer.baseY) return null;
+  const row = buffer.getLine(buffer.baseY + buffer.cursorY);
+  if (!row || row.translateToString(true, buffer.cursorX) !== "") return null;
+  const project = suggestionProject();
+  if (!project) return null;
+  loadSuggestionHistory(false);
+  return inlineSuggestion(line, suggestionHistory.get(project) ?? []);
+}
+
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
 }
@@ -3876,6 +3939,21 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const kitty = attachKittyKeyboard(term).flags;
       term.attachCustomKeyEventHandler((event) => {
         trackOption(optionHeld, event);
+        // An inline suggestion is typed only on its accept key, and only while it is drawn;
+        // otherwise the key goes on to the shell exactly as before (#567).
+        const owner = handlesByPane.get(paneId);
+        const suggested = owner?.suggestion;
+        if (
+          owner &&
+          suggested &&
+          isAcceptKey(event, useWorkspace.getState().appearance.suggestionAcceptKey)
+        ) {
+          event.preventDefault();
+          owner.suggestion = null;
+          term.element?.querySelector("[data-inline-suggestion]")?.remove();
+          writeToPane(paneId, suggested);
+          return false;
+        }
         if (event.type === "keydown") {
           // Read from the store rather than `appearanceRef`: this handler outlives the
           // component that built it when the pane is moved to another tab.
@@ -3993,6 +4071,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         },
         pairingReported: false,
         markedCommandOpen: false,
+        suggestion: null,
         selectionFrom: null,
         prompt: null,
         blockOpenedOnPrompt: null,
@@ -5181,9 +5260,49 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * moved in and not at all in a frame where nothing did: `refreshPaths` is a no-op for
      * a viewport that has not moved.
      */
+    // ------------------------------------------------------ inline suggestions
+    //
+    // #567. Drawn as an element over the grid rather than written into it: the text is not
+    // the shell's until the accept key types it, and an element is the one thing that can be
+    // on screen without reaching the PTY. Not React state, for the reason scrollback is not.
+    const ghost = document.createElement("span");
+    ghost.dataset.inlineSuggestion = "";
+    ghost.setAttribute("aria-hidden", "true");
+    Object.assign(ghost.style, {
+      position: "absolute",
+      pointerEvents: "none",
+      whiteSpace: "pre",
+      color: "var(--terminal-muted)",
+      zIndex: "5",
+    });
+    const refreshSuggestion = () => {
+      const rest = suggestionFor(paneId, handles, term);
+      handles.suggestion = rest;
+      const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+      if (!rest || !screen) {
+        ghost.remove();
+        return;
+      }
+      const rect = screen.getBoundingClientRect();
+      const cellWidth = rect.width / term.cols;
+      const cellHeight = rect.height / term.rows;
+      const buffer = term.buffer.active;
+      ghost.textContent = rest;
+      Object.assign(ghost.style, {
+        left: `${buffer.cursorX * cellWidth}px`,
+        top: `${buffer.cursorY * cellHeight}px`,
+        height: `${cellHeight}px`,
+        lineHeight: `${cellHeight}px`,
+        fontFamily: term.options.fontFamily ?? "",
+        fontSize: `${term.options.fontSize}px`,
+      });
+      if (ghost.parentElement !== screen) screen.appendChild(ghost);
+    };
+
     const pathSub = term.onRender(() => {
       if (handles.disposed) return;
       refreshPaths(term);
+      refreshSuggestion();
     });
 
     // Fires immediately before every `onData` that xterm attributes to the user, and not
@@ -5697,6 +5816,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         if (handles.prompt === at) handles.prompt = null;
       });
       offerStoredCommand();
+      // The command that just ran is history now, so the next suggestion can offer it.
+      loadSuggestionHistory(true);
       return false;
     });
 
@@ -5972,6 +6093,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       host.removeEventListener("mousedown", onExpandClick, true);
       host.removeEventListener("mousedown", onPromptPress, true);
       host.removeEventListener("mouseup", onPromptRelease, true);
+      ghost.remove();
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());

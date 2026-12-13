@@ -70,6 +70,7 @@ import {
   type SavedPane,
   type TabColour,
 } from "./session";
+import type { SuggestionAcceptKey } from "./suggest";
 import {
   closedPane,
   closedTab,
@@ -1154,6 +1155,14 @@ export interface Appearance {
   ligatures: boolean;
   /** Ligatures drawn in the terminal grid itself (#564); see `lib/ligatures`. Off by default. */
   gridLigatures: boolean;
+  /**
+   * Draw the rest of a command this project has run, dim after the cursor, and type it on
+   * the accept key (#567). Off by default: a suggestion is a guess, and a terminal that
+   * starts guessing at every keystroke is one the person did not ask for.
+   */
+  inlineSuggestions: boolean;
+  /** The key that types a suggestion. See `lib/suggest`. */
+  suggestionAcceptKey: SuggestionAcceptKey;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
@@ -1523,6 +1532,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   lineHeight: 1.4,
   ligatures: false,
   gridLigatures: false,
+  inlineSuggestions: false,
+  suggestionAcceptKey: "right",
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,
