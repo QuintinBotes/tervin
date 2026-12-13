@@ -475,9 +475,29 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
                     why.trim_end_matches('.')
                 ));
             }
+            // A held key answers the prompt the person was shown; a shell that has since moved
+            // directory has run something, so the prompt is not that one any more.
+            if matches!(act, super::acting::Act::Keys { .. }) && pane.cwd != d.cwd {
+                return not_sent(format!(
+                    "the shell in pane {} moved to another directory, so its prompt is not the \
+                     one shown when it was asked",
+                    d.pane_id
+                ));
+            }
             return match super::acting::carry_out(deps, &d.pane_id, &d.tool, act) {
                 Ok(()) => {
-                    let said = format!("Approved in Tervin, then done at pane {}.", d.pane_id);
+                    // "Handed", not "done": the window does not answer, and a pane gone from
+                    // it by then is skipped there.
+                    let said = match act {
+                        super::acting::Act::Keys { .. } => {
+                            format!("Approved in Tervin, then sent to pane {}.", d.pane_id)
+                        }
+                        super::acting::Act::Window { act, .. } => format!(
+                            "Approved in Tervin, then {} for pane {} was handed to the window.",
+                            act.verb(),
+                            d.pane_id
+                        ),
+                    };
                     decided(&deps.store, &d.action, "allowed", &said);
                     deps.asks
                         .settle(id, State::Sending, State::Sent, Some(said));
@@ -642,6 +662,28 @@ mod tests {
             later(),
         );
         assert!(writes.lock().unwrap().is_empty());
+        let said = deps.asks.status("r1").unwrap();
+        assert_eq!(said["sent"], json!(false), "{said}");
+        assert!(
+            said["detail"].as_str().unwrap().contains("directory"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_held_return_is_not_sent_once_the_shell_has_moved() {
+        let (deps, writes) = deps("/work/b", true);
+        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        let held = Delivery {
+            action: "send-key enter".to_string(),
+            what: What::Act(super::super::acting::Act::Keys {
+                bytes: b"\r".to_vec(),
+                stops_only: false,
+            }),
+            ..delivery("/work/a")
+        };
+        answered(&deps, "r1", Some(HeldAnswer::Approved), &held, later());
+        assert!(writes.lock().unwrap().is_empty(), "the Return was sent");
         let said = deps.asks.status("r1").unwrap();
         assert_eq!(said["sent"], json!(false), "{said}");
         assert!(

@@ -1813,7 +1813,7 @@ impl AppState {
         if pane.builder.open_block_id().is_some() {
             return Some("a command is running in it".to_string());
         }
-        if !pane.builder.is_synced() {
+        if !pane.builder.reports_commands() {
             return Some(
                 "it has no shell integration, so Tervin cannot see whether anything runs in it"
                     .to_string(),

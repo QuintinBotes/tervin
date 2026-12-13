@@ -78,6 +78,7 @@ import {
   type Keymap,
 } from "./lib/keymap";
 import {
+  backendPaneId,
   checkpointSerialiser,
   clearPane,
   currentLine,
@@ -871,6 +872,20 @@ export default function App() {
           if (p.verb === "focus-pane") s.setActivePane(paneId);
           s.setSurface("terminal");
           return;
+        }
+        // Checked again here, where the close happens: a command may have started, or a pane
+        // joined the tab, between the host's look and this event. Only a rule that allowed
+        // ending work lets a close past something running.
+        if (p.verb === "close-pane" || p.verb === "close-tab") {
+          const panes = p.verb === "close-pane" ? [paneId] : listPanes(tab.root!);
+          const moved =
+            p.verb === "close-tab" &&
+            (p.panes ?? []).slice().sort().join("\n") !==
+              panes.map((id) => backendPaneId(id) ?? id).sort().join("\n");
+          if (moved || (!p.ending && runningInPanes(s, panes).length > 0)) {
+            s.pushNotice(t("app.notice.ctlCloseRefused", { actor: p.actor, verb: p.verb }));
+            return;
+          }
         }
         if (p.verb === "close-pane") s.removePane(paneId);
         if (p.verb === "close-tab") s.closeTab(tab.id);

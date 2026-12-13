@@ -6201,6 +6201,11 @@ export interface CtlWindowAct {
   name: string | null;
   /** Who asked, in the host's frame: `external tool “<name>”`. */
   actor: string;
+  /** A close only: a rule the person wrote allowed ending what runs. Without one the window
+   * refuses a close that would end a command it sees running. */
+  ending?: boolean;
+  /** `close-tab` only: the tab's panes, by backend id, as the host checked them. */
+  panes?: string[] | null;
 }
 
 /**

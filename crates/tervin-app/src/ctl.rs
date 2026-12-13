@@ -231,8 +231,18 @@ pub type OpenTab = Arc<dyn Fn(Option<&Path>) + Send + Sync>;
 pub enum WindowAct {
     FocusPane,
     FocusTab,
-    ClosePane,
-    CloseTab,
+    /// `ending`: a rule the person wrote allowed ending what runs in it. Without one the
+    /// window refuses the close if it sees a command running when the event arrives, since
+    /// one may have started after Tervin looked.
+    ClosePane {
+        ending: bool,
+    },
+    /// `panes`: the tab's panes as Tervin checked them. The window closes the tab only if they
+    /// are still the panes in it, so a pane that joined the tab since is not closed unchecked.
+    CloseTab {
+        ending: bool,
+        panes: Vec<String>,
+    },
     /// The name, already cleaned; empty gives the pane back its ordinal.
     RenamePane(String),
     /// The name, already cleaned; empty unpins it so it follows its panes again.
@@ -248,8 +258,8 @@ impl WindowAct {
         match self {
             Self::FocusPane => crate::cli::VERB_FOCUS_PANE,
             Self::FocusTab => crate::cli::VERB_FOCUS_TAB,
-            Self::ClosePane => crate::cli::VERB_CLOSE_PANE,
-            Self::CloseTab => crate::cli::VERB_CLOSE_TAB,
+            Self::ClosePane { .. } => crate::cli::VERB_CLOSE_PANE,
+            Self::CloseTab { .. } => crate::cli::VERB_CLOSE_TAB,
             Self::RenamePane(_) => crate::cli::VERB_RENAME_PANE,
             Self::RenameTab(_) => crate::cli::VERB_RENAME_TAB,
             Self::Notify(_) => crate::cli::VERB_NOTIFY,
@@ -266,7 +276,7 @@ pub type Occupied = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 /// The panes sharing a pane's tab; see [`CtlDeps::tab_of`].
 pub type TabOf = Arc<dyn Fn(&str) -> Option<Vec<String>> + Send + Sync>;
 
-/// The event [`window_emitter`] emits: `{ verb, paneId, name, actor }`.
+/// The event [`window_emitter`] emits: `{ verb, paneId, name, actor, ending, panes }`.
 pub const WINDOW_EVENT: &str = "ctl://window";
 
 /// The `window` closure production uses: [`WINDOW_EVENT`] at the window that owns the pane, or
@@ -288,10 +298,18 @@ pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor
             WindowAct::RenamePane(name) | WindowAct::RenameTab(name) => Some(name.as_str()),
             _ => None,
         };
+        let (ending, panes) = match act {
+            WindowAct::ClosePane { ending } => (*ending, None),
+            WindowAct::CloseTab { ending, panes } => (*ending, Some(panes)),
+            _ => (false, None),
+        };
         let _ = app.emit_to(
             crate::window::owner_of(&state, &pane),
             WINDOW_EVENT,
-            json!({ "verb": act.verb(), "paneId": pane_id, "name": name, "actor": actor }),
+            json!({
+                "verb": act.verb(), "paneId": pane_id, "name": name, "actor": actor,
+                "ending": ending, "panes": panes,
+            }),
         );
     })
 }
@@ -926,7 +944,7 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             pane_id,
             keys,
             tool,
-        } => acting::send_key(deps, &pane_id, &keys, tool.as_deref().unwrap_or("")),
+        } => acting::send_key(deps, &pane_id, &keys, &clean(tool.as_deref().unwrap_or(""))),
         Request::FocusPane { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::FocusPane, tool)
         }
@@ -934,11 +952,17 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             window_verb(deps, &pane_id, WindowAct::FocusTab, tool)
         }
         Request::ClosePane { pane_id, tool } => {
-            window_verb(deps, &pane_id, WindowAct::ClosePane, tool)
+            window_verb(deps, &pane_id, WindowAct::ClosePane { ending: false }, tool)
         }
-        Request::CloseTab { pane_id, tool } => {
-            window_verb(deps, &pane_id, WindowAct::CloseTab, tool)
-        }
+        Request::CloseTab { pane_id, tool } => window_verb(
+            deps,
+            &pane_id,
+            WindowAct::CloseTab {
+                ending: false,
+                panes: Vec::new(),
+            },
+            tool,
+        ),
         // Cleaned as a program's notice is, so a name can carry no control or bidi character.
         Request::RenamePane {
             pane_id,
@@ -971,8 +995,10 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
     }
 }
 
+/// The tool's own name is cleaned too: it frames the notice's title and the window's
+/// "did" notice, and a bidi override in it would turn what the person reads around.
 fn window_verb(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: Option<String>) -> Value {
-    acting::window(deps, pane_id, act, tool.as_deref().unwrap_or(""))
+    acting::window(deps, pane_id, act, &clean(tool.as_deref().unwrap_or("")))
 }
 
 fn clean(text: &str) -> String {

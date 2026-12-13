@@ -1370,9 +1370,12 @@ $ tervin ctl send-key --pane <pane-id> enter
 ```
 
 A rule you write decides first, as for a command: a deny rule for the program `send-key` refuses
-every key, and an allow rule for `send-key enter` lets that one through. At a pane reading a
-password only a sequence of stopping keys is sent, because it abandons the read rather than answering
-it. The arrows are sent in their normal-mode form; a program that reads only the application-mode
+every key, and an allow rule for `send-key enter` lets that one through. A rule about one key holds
+inside a sequence: with `send-key ctrl-z` denied, `up ctrl-z` is refused whole. A held key is not
+sent once the shell has moved directory since it was asked. At a pane reading a password only a
+sequence of stopping keys is sent, since under ordinary terminal settings they interrupt the read
+rather than answering it. The ratings assume a shell's default key bindings; a binding of yours
+that, say, makes Tab accept the line changes what Tab does from here as it would from your keyboard. The arrows are sent in their normal-mode form; a program that reads only the application-mode
 form does not see them.
 
 ### Panes and tabs
@@ -1389,15 +1392,19 @@ $ tervin ctl close-pane --pane <pane-id>
 tervin: Nothing was closed: a command is running in it. Close it in Tervin, or write a rule that allows `close-pane`.
 ```
 
-A focus or a rename runs nothing (Low) and is let through; a name is cleaned of control and
-bidirectional characters and capped at 80 characters, and an empty one gives the pane back its
+A focus or a rename runs nothing (Low) and is let through; a name has control characters and
+bidirectional overrides and isolates removed and is cut at 80 characters with an ellipsis, and an empty one gives the pane back its
 number or unpins the tab. A close is rated by what it would end. Where Tervin saw nothing running it
 is let through (Moderate: the scrollback goes with it), and the window closes it without its own
 question and says on the notice rail who did it. Where a command or an agent Tervin started is
 running, the pane has no shell integration so nothing seen is not nothing there, or Tervin has lost
 sight of it, the close is **refused**, not put to you, unless a rule you wrote allows it: closing it
 yourself is the way without a rule. `close-tab` holds every pane in the tab to that, and is refused
-until the window has said which panes share the tab. The quick terminal's pane is in no tab and
+until the window has said which panes share the tab. The window checks again when the close
+arrives: it refuses one that would end a command it now sees running, unless your rule allowed
+ending it, and a tab close whose panes are not the ones Tervin checked. A held verb, once approved,
+is handed to the window; the window does not answer, so `request-status` says so rather than
+"done". The quick terminal's pane is in no tab and
 takes none of the six. A rule that asks about one of them puts it to you as a held command is.
 
 ### Notices
@@ -1407,9 +1414,12 @@ takes none of the six. A rule that asks about one of them puts it to you as a he
 decide it: always on the notice rail and as a ring on the pane, in that pane's window, and as a
 macOS banner only when Settings' switch for program notifications is on, Tervin is not in front, and
 that pane has not had a banner in the last ten seconds. Its title is the actor, `external tool
-“<name>”`, which is Tervin's frame around the name the tool gave; its text is cleaned of control and
-bidirectional characters and capped at 80 characters. It is rated Low, audited as `notify <text>`,
-and a rule can deny it. The pane is the caller's claim, as the tool's name is.
+“<name>”`, which is Tervin's frame around the name the tool gave, cleaned as the text is; its text
+has control characters and bidirectional overrides and isolates removed and is cut at 80 characters
+with an ellipsis. It is rated Low, audited as `notify <text>`,
+and a rule can deny it. The pane is the caller's claim, as the tool's name is. A notice for the
+quick terminal's pane lands on the main window's rail with no ring, as a program's own notice from
+there does.
 
 ```sh
 $ tervin ctl notify "tests passed"

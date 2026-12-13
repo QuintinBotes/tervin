@@ -1037,6 +1037,27 @@ impl RulesEngine {
         self.pending.write().remove(request_id).is_some()
     }
 
+    /// What a rule the person wrote says about `action` on its own, in the order
+    /// [`Self::evaluate`] reads them: a deny rule that holds it back, then a rule that asks,
+    /// then an allow rule that covers it, each with its reason. `None` where no enabled rule
+    /// speaks.
+    ///
+    /// For a caller that must learn this without putting a request in the pending set, where
+    /// a window or `list-approvals` could see it before it was taken back out.
+    pub fn rule_for(&self, action: &str) -> Option<(Effect, String)> {
+        let rules = self.rules.read();
+        let of = |effect| {
+            rules
+                .iter()
+                .filter(move |r| r.enabled && r.effect == effect)
+        };
+        of(Effect::Deny)
+            .find(|r| r.pattern.holds_back(action))
+            .or_else(|| of(Effect::RequireApproval).find(|r| r.pattern.holds_back(action)))
+            .or_else(|| of(Effect::Allow).find(|r| covers_everything_that_runs(&r.pattern, action)))
+            .map(|r| (r.effect, r.reason.clone()))
+    }
+
     pub fn pending_requests(&self) -> Vec<ApprovalRequest> {
         let mut out: Vec<ApprovalRequest> = self
             .pending
@@ -1291,6 +1312,37 @@ pub fn default_rules() -> Vec<PolicyRule> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rule_for_answers_deny_before_ask_before_allow_and_puts_nothing_in_the_pending_set() {
+        let engine = RulesEngine::new();
+        assert!(engine.rule_for("close-pane").is_none());
+        let rule = |name: &str, effect| {
+            PolicyRule::new(
+                name,
+                Pattern::Exact {
+                    command: "close-pane".to_string(),
+                },
+                effect,
+            )
+        };
+        engine.add_rule(rule("allow", Effect::Allow));
+        assert_eq!(
+            engine.rule_for("close-pane").map(|r| r.0),
+            Some(Effect::Allow)
+        );
+        engine.add_rule(rule("ask", Effect::RequireApproval));
+        assert_eq!(
+            engine.rule_for("close-pane").map(|r| r.0),
+            Some(Effect::RequireApproval)
+        );
+        engine.add_rule(rule("deny", Effect::Deny));
+        assert_eq!(
+            engine.rule_for("close-pane").map(|r| r.0),
+            Some(Effect::Deny)
+        );
+        assert!(engine.pending_requests().is_empty());
+    }
+
     use super::*;
     use tervin_core::{RiskCategory, RiskLevel};
 

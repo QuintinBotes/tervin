@@ -3293,6 +3293,41 @@ fn a_key_a_rule_denies_is_not_sent_and_the_caller_is_told_why() {
 }
 
 #[test]
+fn a_key_a_rule_denies_is_not_sent_inside_a_sequence_either() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell_running(STOPPABLE);
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "No interrupts from outside",
+        rules_engine::Pattern::Exact {
+            command: "send-key ctrl-c".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    ));
+    let mut client = ws.serve();
+    wait_for_output(&output, "ready");
+
+    let reply = send_key(&mut client, &pane_id, &["up", "ctrl-c"]);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("send-key ctrl-c"),
+        "{reply}"
+    );
+    std::thread::sleep(GRACE);
+    assert!(
+        !snapshot(&output).contains("stopped-by-int"),
+        "the denied key was sent inside the sequence"
+    );
+    assert_eq!(
+        rows_for(&ws, "send-key up ctrl-c"),
+        vec![external("requested"), by_tervin("denied")]
+    );
+}
+
+#[test]
 fn a_return_from_outside_is_put_to_the_person_and_sent_only_on_approval() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
@@ -3576,7 +3611,11 @@ fn a_close_a_rule_allows_is_handed_to_the_window_with_something_running() {
 
     let reply = on_pane(&mut client, "close-pane", &pane_id);
     assert_eq!(reply["ok"], json!(true), "{reply}");
-    assert_eq!(handed(&record)[0].2, ctl::WindowAct::ClosePane);
+    // Told to the window, so it closes what runs there rather than refusing on sight of it.
+    assert_eq!(
+        handed(&record)[0].2,
+        ctl::WindowAct::ClosePane { ending: true }
+    );
 }
 
 #[test]
@@ -3590,7 +3629,10 @@ fn a_close_tab_closes_without_asking_only_when_nothing_in_the_tab_runs() {
     // The window has not placed them yet: no tab to speak of, and nothing is asked.
     let unplaced = on_pane(&mut client, "close-tab", &first);
     assert_eq!(unplaced["ok"], json!(false), "{unplaced}");
-    assert!(rows_for(&ws, "close-tab").is_empty());
+    assert_eq!(
+        rows_for(&ws, "close-tab"),
+        vec![external("requested"), by_tervin("denied")]
+    );
 
     ws.one_tab(&[&first, &second]);
     ws.exited(&first);
@@ -3602,7 +3644,73 @@ fn a_close_tab_closes_without_asking_only_when_nothing_in_the_tab_runs() {
     ws.exited(&second);
     let closed = on_pane(&mut client, "close-tab", &first);
     assert_eq!(closed["ok"], json!(true), "{closed}");
-    assert_eq!(handed(&record)[0].2, ctl::WindowAct::CloseTab);
+    // The panes Tervin checked go with it, for the window to close only those.
+    assert_eq!(
+        handed(&record)[0].2,
+        ctl::WindowAct::CloseTab {
+            ending: false,
+            panes: vec![first.as_str().to_string(), second.as_str().to_string()]
+        }
+    );
+}
+
+#[test]
+fn a_held_close_tab_is_not_done_once_another_pane_has_joined_the_tab() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (first, _a) = ws.open_shell();
+    let (second, _b) = ws.open_shell();
+    ws.exited(&first);
+    ws.exited(&second);
+    ws.one_tab(&[&first]);
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "Ask about closing tabs",
+        rules_engine::Pattern::Program {
+            program: "close-tab".to_string(),
+        },
+        rules_engine::Effect::RequireApproval,
+    ));
+    let (mut client, record) = ws.serve_windowed();
+
+    let reply = on_pane(&mut client, "close-tab", &first);
+    assert_eq!(reply["held"], json!(true), "{reply}");
+    let id = reply["request_id"]
+        .as_str()
+        .expect("no request id")
+        .to_string();
+    // A pane joins the tab while the person reads the sheet: it was never checked.
+    ws.one_tab(&[&first, &second]);
+
+    assert_eq!(approve(&ws, &id)["result"], json!("approved"));
+    let said = wait_for_state(&mut client, &id, "allowed");
+    assert_eq!(said["sent"], json!(false), "{said}");
+    assert!(handed(&record).is_empty(), "the changed tab was closed");
+}
+
+#[test]
+fn an_audit_row_names_the_pane_it_was_about() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let (mut client, _record) = ws.serve_windowed();
+
+    assert_eq!(
+        on_pane(&mut client, "focus-pane", &pane_id)["ok"],
+        json!(true)
+    );
+    let decided = ws
+        .state
+        .store
+        .recent_audit(10)
+        .expect("could not read the audit")
+        .into_iter()
+        .find(|r| r.action == "focus-pane" && r.phase == "decided")
+        .expect("no decided row");
+    let detail = decided.detail.unwrap_or_default();
+    assert!(
+        detail.contains(&format!("At pane {}.", pane_id.as_str())),
+        "{detail}"
+    );
 }
 
 #[test]
@@ -3670,6 +3778,21 @@ fn a_notice_from_outside_is_titled_with_the_actor_and_cleaned_before_the_window_
     }));
     assert_eq!(empty["ok"], json!(false), "{empty}");
     assert_eq!(handed(&record).len(), 1);
+}
+
+#[test]
+fn a_tool_name_is_cleaned_before_it_titles_a_notice() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let (mut client, record) = ws.serve_windowed();
+
+    let reply = client.call(json!({
+        "verb": "notify", "pane_id": pane_id.as_str(), "text": "done",
+        "tool": "build\u{202E}cba\u{7}",
+    }));
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    assert_eq!(handed(&record)[0].1, "external tool “buildcba”");
 }
 
 #[test]

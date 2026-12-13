@@ -2981,9 +2981,12 @@ path unchanged except for what is done on approval, which is a `What` rather tha
 The six pane and tab verbs (#557) hand a `WindowAct` to the window as `ctl://window`, a pane id
 and no tab id, because the host knows tabs only from the places the window reports
 (`AppState::ctl_tab_of`). A close is rated `Discards` where `AppState::ctl_occupied` finds nothing
-running and `Ends` otherwise, and an `Ends` close is refused rather than held, which
-`ask::evaluate` takes as `on_approval: None`: no waiter, no `held` row, the request resolved before
-anybody is told of it. `notify` (#558) is a seventh `WindowAct`, and its production door is
+running and `Ends` otherwise. An `Ends` close is decided by a rule the person wrote or not at all:
+`RulesEngine::rule_for` reads the rules without evaluating, so nothing enters the pending set; with
+no allow rule the close is refused there, and with one the `WindowAct` carries `ending: true`. A
+`close-tab` carries the panes it checked, and the window checks both again when the event arrives,
+since a command can start or a pane join the tab in between. `send-key` asks `rule_for` about each
+key of a sequence the same way, so a rule about one key is not lost inside a longer action. `notify` (#558) is a seventh `WindowAct`, and its production door is
 `commands::raise_program_notice`, the function a program's OSC 9, 99 or 777 reaches, so there is one
 path and one set of switches for both.
 

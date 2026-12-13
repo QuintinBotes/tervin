@@ -79,13 +79,28 @@ async function twoTabs(): Promise<{ first: string; second: string; secondBackend
   return { first, second: second.id, secondBackend: `backend-${second.cwd}` };
 }
 
-async function fromTheHost(verb: api.CtlWindowAct["verb"], paneId: string, name?: string) {
+async function fromTheHost(
+  verb: api.CtlWindowAct["verb"],
+  paneId: string,
+  name?: string,
+  close: Pick<api.CtlWindowAct, "ending" | "panes"> = {},
+) {
   const handler = handlers.get(api.CTL_WINDOW_EVENT);
   if (!handler) throw new Error("App registered no ctl://window listener");
   await act(async () =>
-    handler({ verb, paneId, name: name ?? null, actor: "external tool “agent-x”" }),
+    handler({ verb, paneId, name: name ?? null, actor: "external tool “agent-x”", ...close }),
   );
   await settle();
+}
+
+/** A command the window sees running in `paneId`, as `block://started` leaves it. */
+function running(paneId: string): void {
+  useWorkspace.setState((s) => ({
+    runningBlocks: {
+      ...s.runningBlocks,
+      [`block-${paneId}`]: { blockId: `block-${paneId}`, paneId, command: "make", startedAt: 1 },
+    },
+  }));
 }
 
 function tabOf(paneId: string) {
@@ -134,11 +149,33 @@ describe("a pane or tab verb from outside", () => {
     await fromTheHost("rename-tab", secondBackend, "build");
     expect(tabOf(second)!.title).toBe("build");
     expect(tabOf(second)!.titlePinned).toBe(true);
-    await fromTheHost("close-tab", secondBackend);
+    await fromTheHost("close-tab", secondBackend, undefined, {
+      panes: [`backend-.`, secondBackend],
+    });
     const s = useWorkspace.getState();
     expect(s.panes[first]).toBeUndefined();
     expect(s.panes[second]).toBeUndefined();
     expect(s.tabs).toHaveLength(1);
+  });
+
+  it("a_close_is_refused_when_a_command_started_after_the_host_looked", async () => {
+    await mountApp();
+    const { second, secondBackend } = await twoTabs();
+    running(second);
+    await fromTheHost("close-pane", secondBackend);
+    expect(useWorkspace.getState().panes[second]).toBeDefined();
+    expect(useWorkspace.getState().notices.some((n) => n.startsWith("Nothing was closed"))).toBe(true);
+    // A rule that allowed ending work is what lets it through.
+    await fromTheHost("close-pane", secondBackend, undefined, { ending: true });
+    expect(useWorkspace.getState().panes[second]).toBeUndefined();
+  });
+
+  it("a_close_tab_is_refused_when_the_tab_is_not_the_one_the_host_checked", async () => {
+    await mountApp();
+    const { first, second, secondBackend } = await twoTabs();
+    await fromTheHost("close-tab", secondBackend, undefined, { panes: [secondBackend] });
+    expect(useWorkspace.getState().panes[first]).toBeDefined();
+    expect(useWorkspace.getState().panes[second]).toBeDefined();
   });
 
   it("a_verb_naming_a_pane_this_window_does_not_hold_changes_nothing", async () => {
