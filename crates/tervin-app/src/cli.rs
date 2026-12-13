@@ -250,7 +250,8 @@ pub static CTL: WordSpec = WordSpec {
                     sentence: "the text is one command to run, put to Tervin Rules as \
                                an external actor; only an allow reaches the pane, and \
                                it lands on a line cleared first, so what runs is the \
-                               command the rules read",
+                               command the rules read; the answer names the Block it \
+                               started, or says none was seen",
                     grammar: "",
                 },
             ],
@@ -269,7 +270,8 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<block-id>",
                 required: true,
             }],
-            sentence: "print one Block as JSON, by its id",
+            sentence: "print one Block as JSON, by its id: the command, where and when it \
+                       ran, and how it ended, running or not; never what it printed",
         },
         VerbSpec {
             verb: VERB_OPEN_TAB,

@@ -231,6 +231,8 @@ const SERVES: &[&str] = &[
     "Permission requests still held: the action as the approval sheet shows it, its risk, \
      its deadline and the Thread holding it.",
     "Paths of files a Thread changed, and diffs Tervin had already computed.",
+    "Blocks: the command, where and when it ran, and how it ended; how much it printed, \
+     never what.",
 ];
 
 /// Most events one `read-thread` may return.
@@ -356,6 +358,44 @@ pub fn run_row(sealed: &SealedRun) -> Value {
         row["block_id"] = json!(block_id.as_str());
     }
     row
+}
+
+/// One Block, as `read-block` serves it: facts about the command, never what it printed.
+///
+/// Field by field for [`run_row`]'s reason. Left out on purpose: the output and its spill
+/// file, and the paths, URLs and diagnostic messages parsed out of it, because all of them
+/// are what the command printed (spec 040 T032, the owner's decision of 2026-12-10); and the
+/// person's own note and tags, which are their words rather than facts about the run.
+pub fn block_row(block: &block_engine::Block) -> Value {
+    json!({
+        "id": block.id.as_str(),
+        "pane_id": block.pane_id.as_str(),
+        "thread_id": block.thread_id.as_ref().map(|t| t.as_str()),
+        "command": block.command,
+        "cwd": block.cwd,
+        "host": block.host,
+        "started_at": block.started_at.to_rfc3339(),
+        "ended_at": block.ended_at.map(|t| t.to_rfc3339()),
+        "duration_ms": block.duration_ms,
+        "exit_code": block.exit_code,
+        "status": block.status,
+        "git": {
+            "repo_root": block.git.repo_root,
+            "branch": block.git.branch,
+            "dirty": block.git.dirty,
+            "head_sha": block.git.head_sha,
+        },
+        "output": {
+            "total_bytes": block.output.total_bytes,
+            "truncated": block.output.truncated,
+            "withheld": Wider::CommandOutput,
+        },
+        "parsed": {
+            "error_count": block.parsed.error_count,
+            "warning_count": block.parsed.warning_count,
+            "tests": block.parsed.tests,
+        },
+    })
 }
 
 /// One event of a Thread's timeline, as a reader outside sees it.

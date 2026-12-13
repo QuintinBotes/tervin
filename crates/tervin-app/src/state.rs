@@ -1141,6 +1141,9 @@ pub struct AppState {
     /// queue — one dispatcher writes into it and one reader spends it, and a second queue
     /// would be a second answer to "who ran this". See [`crate::origin`].
     pub origins: Arc<crate::origin::PendingOrigins>,
+    /// Blocks seen starting and finishing, without their output, so `ctl` can answer about a
+    /// Block before its row is written. See [`crate::block_watch`].
+    pub blocks: Arc<crate::block_watch::BlockWatch>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
@@ -1363,6 +1366,7 @@ impl AppState {
             project_consent: Mutex::new(None),
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
+            blocks: Arc::new(crate::block_watch::BlockWatch::default()),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test

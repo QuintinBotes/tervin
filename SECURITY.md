@@ -426,7 +426,9 @@ and an honest name can never read as you or as an agent in the audit table.
 
 **Two verbs are ungated because a gate would change nothing.** `list-panes` and `read-block`
 disclose and cannot act, and what they disclose is already on disk under your account: a caller
-that can connect to the socket can open the workspace's SQLite file itself.
+that can connect to the socket can open the workspace's SQLite file itself. `read-block`
+does not serve what a command printed: it reports a Block's command, directory, status and exit
+code and the size of its output.
 
 **`send-text` fills a prompt, and a payload that could run itself is refused whole.** Every
 control character is refused, not only `\r` and `\n`, with nothing sent and nothing trimmed:

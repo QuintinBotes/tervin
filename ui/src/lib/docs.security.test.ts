@@ -640,7 +640,8 @@ describe("SECURITY.md against the code it describes", () => {
     // by the rules, even though what it ends in is a shell; a submitted `send-text` is
     // gated. Each is read back out of the function itself, because the strings are all
     // in `ctl.rs` either way and a file-wide search cannot tell them apart.
-    const readBlock = rustFn(CTL, "read_block");
+    // `known_block` is where `read_block` reads, the store first and then the running Blocks.
+    const readBlock = rustFn(CTL, "read_block") + rustFn(CTL, "known_block");
     const openTab = rustFn(CTL, "open_tab");
     const sendText = rustFn(CTL, "send_text");
 

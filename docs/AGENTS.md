@@ -1186,7 +1186,7 @@ tervin ctl answer <request-id> deny
 ```
 
 The break in that list is the surface's one structural decision: **reading is free and
-acting is gated.** The four above it reach a pane or a window, so `--submit` goes through
+acting is gated.** `send-text` and `open-tab` reach a pane or a window, so `--submit` goes through
 Tervin Rules and the rest are held to the picker rule. The five below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
@@ -1210,6 +1210,22 @@ audit log can never attribute a script's command to a person. A rule that denies
 actually denies it: the bytes never reach the pane. A command that would need an
 approval is refused outright rather than left waiting on a sheet the script cannot
 see, and the refusal says nothing was sent and to run it in Tervin.
+
+An allowed `--submit` answers with the Block its command started, `{"ok":true,
+"submitted":true,"block_id":"…"}`, once the pane's shell announces the command, which it does
+within milliseconds where shell integration is on. Where no Block is seen within two seconds,
+`block_id` is `null` and `block` says so in a sentence: the pane may have no shell integration,
+or its shell was not at a prompt. The Block is matched by pane, by the line sent and by starting
+after the send, so a person typing the byte-identical line at that prompt in that moment is the
+one case it can name wrongly. With the id:
+
+```sh
+id=$(tervin ctl send-text --pane "$pane" --submit "cargo test" | jq -r .block_id)
+tervin ctl read-block "$id"                 # status, exit_code, cwd; running or not
+```
+
+`read-block` reads and never acts, like the five below, and does not
+serve what a command printed: it gives its size and whether it was cut off, and says `"withheld": "command_output"`.
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract
@@ -1246,8 +1262,8 @@ is the whole list:
 What it cannot see, and will not be able to see by configuring anything:
 
 - **Pane scrollback and command output.** `command.output` events report which stream and
-  which Block, and never the bytes. The Block is `read-block`'s business, and that is a
-  separate verb somebody has to ask for by id.
+  which Block, and never the bytes. `read-block` reports a Block's command, status and exit
+  code, and how much it printed, never what.
 - **File contents.** A `file.read` says which file and how many lines. It never says what
   was in it.
 - **The environment.** Nothing on this surface reports an environment variable.

@@ -266,6 +266,9 @@ pub struct CtlDeps {
     /// user's. The same queue [`crate::ledger::record_block`] spends — see
     /// [`crate::origin`], which is why it is shared rather than owned here.
     pub origins: Arc<crate::origin::PendingOrigins>,
+    /// Blocks seen starting and finishing, so a submit can name the Block it started and
+    /// `read-block` can answer before the row is written. See [`crate::block_watch`].
+    pub blocks: Arc<crate::block_watch::BlockWatch>,
     /// `answer`'s one way to a request. See [`Deny`].
     pub deny: Deny,
     /// Called for a `denied` result and for nothing else: an `unknown` answer decided
@@ -300,6 +303,7 @@ impl CtlDeps {
             project_root: Arc::new(move || root.project_root()),
             open_tab,
             origins: Arc::clone(&state.origins),
+            blocks: Arc::clone(&state.blocks),
             deny: Arc::new(move |request_id, actor| {
                 let reason = socket_denial_reason(actor);
                 crate::commands::resolve_request(
@@ -911,16 +915,41 @@ fn list_runs(deps: &CtlDeps, thread_id: Option<&str>) -> Value {
     json!({ "ok": true, "runs": runs, "capped": rows_capped(scanned, read) })
 }
 
+/// How long an allowed submit waits to be told which Block its command started.
+///
+/// What has to fit is the shell echoing the line and its `preexec` hook announcing it:
+/// milliseconds, hundreds on a loaded machine. A pane with no shell integration announces
+/// nothing, and this is what such a submit's reply is delayed by.
+const SUBMIT_BLOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What a submit says when no Block was seen for it, in place of an id.
+const NO_BLOCK_SEEN: &str = "The command was sent, and no Block was seen starting for it within \
+     two seconds: the pane may have no shell integration, or its shell was not at a prompt. \
+     Nothing can be read or waited on for it.";
+
 /// Read-only, so ungated: the Block is already on disk under this user, and a reader
-/// that can connect to the socket can read the database file itself.
+/// that can connect to the socket can read the database file itself. A running Block is
+/// not on disk yet and is answered from [`CtlDeps::blocks`].
+///
+/// Served field by field through [`crate::disclosure::block_row`], never whole: what the
+/// command printed is withheld (spec 040 T032, the owner's decision of 2026-12-10).
 fn read_block(deps: &CtlDeps, block_id: &str) -> Value {
-    match deps.store.get_block(&BlockId::from_external(block_id)) {
-        Ok(Some(block)) => match serde_json::to_value(&block) {
-            Ok(block) => json!({ "ok": true, "block": block }),
-            Err(e) => error(format!("Block {block_id} could not be serialised: {e}.")),
-        },
-        Ok(None) => error(format!("No Block {block_id} in this workspace.")),
-        Err(e) => error(format!("Block {block_id} could not be read: {e}.")),
+    match known_block(deps, block_id) {
+        Ok(block) => json!({ "ok": true, "block": crate::disclosure::block_row(&block) }),
+        Err(refusal) => refusal,
+    }
+}
+
+/// A Block from the database, or from the watch while it has no row yet.
+fn known_block(deps: &CtlDeps, block_id: &str) -> Result<block_engine::Block, Value> {
+    let id = BlockId::from_external(block_id);
+    match deps.store.get_block(&id) {
+        Ok(Some(block)) => Ok(block),
+        Ok(None) => deps
+            .blocks
+            .get(&id)
+            .ok_or_else(|| error(format!("No Block {block_id} in this workspace."))),
+        Err(e) => Err(error(format!("Block {block_id} could not be read: {e}."))),
     }
 }
 
@@ -1087,7 +1116,19 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                         recorded.as_deref(),
                         at,
                     );
-                    json!({ "ok": true, "submitted": true })
+                    match deps.blocks.started_by(pane_id, text, at, SUBMIT_BLOCK_WAIT) {
+                        Some(block_id) => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": block_id.as_str(),
+                        }),
+                        None => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": Value::Null,
+                            "block": NO_BLOCK_SEEN,
+                        }),
+                    }
                 }
                 // Allowed and then not delivered is two facts; the reply carries the
                 // second and claims nothing about a command that never arrived.
@@ -1590,6 +1631,7 @@ mod tests {
             project_root: Arc::new(std::env::temp_dir),
             open_tab: Arc::new(|_| panic!("an answer opened a tab")),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
+            blocks: Arc::new(crate::block_watch::BlockWatch::default()),
             deny: Arc::new(move |id, actor| {
                 seen.lock()
                     .unwrap()

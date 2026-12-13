@@ -1210,6 +1210,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
     for event in events {
         match event {
             BlockEvent::Started(block) => {
+                state.blocks.started(&block);
                 let _ = app.emit("block://started", &block);
             }
             BlockEvent::Progress {
@@ -1223,6 +1224,8 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 );
             }
             BlockEvent::Finished(block) => {
+                // Before the write, so `ctl wait-block` hears the end without waiting on disk.
+                state.blocks.finished(&block);
                 // Writing is blocking; keep it off the PTY pump thread's caller.
                 let store = state.store.clone();
                 let app = app.clone();

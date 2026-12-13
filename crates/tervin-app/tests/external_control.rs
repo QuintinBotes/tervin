@@ -998,23 +998,26 @@ fn read_block_returns_the_block_over_the_socket_and_names_an_id_it_does_not_have
     assert_eq!(response["ok"], json!(true), "{response}");
 
     // The fields a script branches on, in the shape `docs/AGENTS.md` and the manual
-    // page document: the command, how it ended, and the output as base64 rather than
-    // as a per-byte array.
+    // page document: the command and how it ended. What it printed is withheld and said
+    // to be (spec 040 T032): its size is served, its bytes are not.
     let returned = &response["block"];
     assert_eq!(returned["id"], json!(block.id.as_str()));
     assert_eq!(returned["command"], json!("cargo test --workspace"));
+    assert_eq!(returned["cwd"], json!("/tmp/a-project"));
     assert_eq!(returned["status"], json!("failed"));
     assert_eq!(returned["exit_code"], json!(101));
-    let inline = returned["output"]["inline"]
-        .as_str()
-        .expect("the output is not a base64 string");
-    use base64::Engine as _;
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(inline)
-        .expect("the output did not decode");
+    assert_eq!(returned["output"]["withheld"], json!("command_output"));
     assert_eq!(
-        String::from_utf8_lossy(&decoded),
-        "error[E0308]: mismatched types\n"
+        returned["output"]["total_bytes"],
+        json!(block.output.total_bytes)
+    );
+    assert!(returned["output"].get("inline").is_none(), "{returned}");
+    use base64::Engine as _;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&block.output.inline);
+    let wire = response.to_string();
+    assert!(
+        !wire.contains("mismatched types") && !wire.contains(&encoded),
+        "read-block served what the command printed: {wire}"
     );
 
     // An id this workspace has no Block for is the stated refusal, naming the id back:
@@ -2450,5 +2453,106 @@ fn an_answer_to_a_request_already_answered_writes_nothing_and_tells_the_window_n
         ws.told_the_window().len(),
         1,
         "the window was told about an answer that decided nothing"
+    );
+}
+
+/// A Block reported to the host the way `commands::handle_block_events` reports one.
+///
+/// `/bin/sh` here has no shell integration, so nothing announces a command start on its own;
+/// this stands where the shell's `preexec` mark would, once the line has reached the pane.
+fn report_started(ws: &Workspace, pane_id: &PaneId, command: &str) -> block_engine::Block {
+    let block = block_engine::Block::new(
+        pane_id.clone(),
+        SessionId::new(),
+        command,
+        std::env::temp_dir().display().to_string(),
+        "local",
+    );
+    ws.state.blocks.started(&block);
+    block
+}
+
+fn report_finished(ws: &Workspace, block: &block_engine::Block, exit_code: i32) {
+    let mut done = block.clone();
+    done.exit_code = Some(exit_code);
+    done.status = block_engine::BlockStatus::from_exit_code(Some(exit_code));
+    done.ended_at = Some(tervin_core::now());
+    done.output.inline = b"what the command printed".to_vec();
+    done.output.total_bytes = 24;
+    ws.state.blocks.finished(&done);
+}
+
+#[test]
+fn a_submit_answers_with_the_block_it_started_and_read_block_follows_that_block() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+    let command = "printf 'block proof %s\\n' ok";
+
+    let started: Arc<Mutex<Option<block_engine::Block>>> = Arc::new(Mutex::new(None));
+    let shell = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait_for_output(&output, "block proof ok");
+            *started.lock().unwrap() = Some(report_started(&ws, &pane_id, command));
+        });
+        client.call(json!({
+            "verb": "send-text",
+            "pane_id": pane_id.as_str(),
+            "text": command,
+            "submit": true,
+            "tool": "external-control-test",
+        }))
+    });
+    let block = started
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("no Block was reported");
+    assert_eq!(shell["ok"], json!(true), "{shell}");
+    assert_eq!(shell["submitted"], json!(true));
+    assert_eq!(shell["block_id"], json!(block.id.as_str()), "{shell}");
+
+    // Running and not yet in the database, and still answered: where, and not yet how.
+    let running = client.call(json!({ "verb": "read-block", "block_id": block.id.as_str() }));
+    assert_eq!(running["ok"], json!(true), "{running}");
+    assert_eq!(running["block"]["status"], json!("running"));
+    assert_eq!(running["block"]["exit_code"], Value::Null);
+    assert_eq!(running["block"]["cwd"], json!(block.cwd));
+
+    report_finished(&ws, &block, 0);
+    let ended = client.call(json!({ "verb": "read-block", "block_id": block.id.as_str() }));
+    assert_eq!(ended["block"]["status"], json!("succeeded"), "{ended}");
+    assert_eq!(ended["block"]["exit_code"], json!(0));
+    assert!(
+        !ended.to_string().contains("what the command printed"),
+        "{ended}"
+    );
+}
+
+#[test]
+fn a_submit_that_started_no_block_says_so_rather_than_naming_one() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    // A Block that started before this submit, with the same line, is not its Block.
+    report_started(&ws, &pane_id, "printf 'no block %s\\n' seen");
+    let response = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": "printf 'no block %s\\n' seen",
+        "submit": true,
+        "tool": "external-control-test",
+    }));
+    wait_for_output(&output, "no block seen");
+    assert_eq!(response["ok"], json!(true), "{response}");
+    assert_eq!(response["block_id"], Value::Null, "{response}");
+    assert!(
+        response["block"]
+            .as_str()
+            .is_some_and(|s| s.contains("shell integration")),
+        "{response}"
     );
 }
