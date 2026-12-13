@@ -121,8 +121,9 @@ export function DiagnosticsFrame({ status, knowledge, search, children }: {
             ))}
           </StatusCard>
         </div>
-        <TextSearchCard search={search} />
-        <KnowledgeCard knowledge={knowledge} />
+        {/* Keyed by project, so a draft typed for one is never submitted to the next. */}
+        <TextSearchCard key={`search:${search.project ?? ""}`} search={search} />
+        <KnowledgeCard key={`notes:${knowledge.project ?? ""}`} knowledge={knowledge} />
         <div className="flex min-h-112 flex-1 flex-col">{children}</div>
       </div>
     </div>

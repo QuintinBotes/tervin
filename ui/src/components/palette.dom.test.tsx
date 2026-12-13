@@ -287,6 +287,9 @@ describe("the project's text in the palette (spec 014)", () => {
     ]);
     const written = vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
     const view = await mountApp();
+    act(() => useWorkspace.setState((st) => ({
+      environment: { aliases: [], ...st.environment, project_root: "/proj" } as unknown as typeof st.environment,
+    })));
     const dialog = open(view, "brown fox");
     await waitFor(() => expect(labels(dialog)).toContain("docs/fox.md:3–9"));
     expect(search).toHaveBeenCalledWith("brown fox");
@@ -294,7 +297,7 @@ describe("the project's text in the palette (spec 014)", () => {
     const row = within(dialog).getAllByTestId("palette-result").find((each) => label(each) === "docs/fox.md:3–9")!;
     expect(row.textContent).toContain("The quick brown fox.");
     act(() => { fireEvent.click(row); });
-    expect(useWorkspace.getState().markdownFile).toBe("docs/fox.md");
+    expect(useWorkspace.getState().markdownFile).toBe("/proj/docs/fox.md");
     expect(written).not.toHaveBeenCalled();
   });
 

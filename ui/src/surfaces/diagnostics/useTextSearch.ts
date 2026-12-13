@@ -21,6 +21,8 @@ export function useTextSearch() {
   const [said, setSaid] = useState<string | null>(null);
   const [found, setFound] = useState<api.KnowledgePassage[] | null>(null);
   const turn = useRef(0);
+  /** Which query's answer may still be drawn: a project change or a newer query ends one. */
+  const asked = useRef(0);
 
   const reread = useCallback(() => {
     const mine = ++turn.current;
@@ -29,6 +31,7 @@ export function useTextSearch() {
   }, []);
 
   useEffect(() => {
+    asked.current += 1;
     setSaid(null);
     setFound(null);
   }, [project]);
@@ -52,6 +55,7 @@ export function useTextSearch() {
   }
 
   return {
+    project,
     status: held,
     problem: read !== null && "problem" in read ? read.problem : held?.problem ?? null,
     said,
@@ -63,12 +67,15 @@ export function useTextSearch() {
     },
     reindex: () => press(api.knowledgeReindex()),
     search: async (query: string) => {
+      const mine = ++asked.current;
       if (query.trim() === "") return setFound(null);
       try {
-        setFound(await api.knowledgeSearch(query));
+        const next = await api.knowledgeSearch(query);
+        if (mine !== asked.current) return;
+        setFound(next);
         setSaid(null);
       } catch (error) {
-        setSaid(describeError(error));
+        if (mine === asked.current) setSaid(describeError(error));
       }
     },
   };

@@ -101,6 +101,18 @@ describe("Project notes", () => {
     expect(within(screen.getByTestId("notes-proposed")).queryByRole("button", { name: "Promote to skill" })).toBeNull();
   });
 
+  it("a_draft_typed_for_one_project_is_gone_when_another_opens", async () => {
+    const card = await open();
+    fireEvent.change(within(card).getByLabelText("A note for the agents on this project"), { target: { value: "For A." } });
+    await act(async () => {
+      useWorkspace.setState({ environment: { project_root: "/other" } as unknown as ReturnType<typeof useWorkspace.getState>["environment"] });
+    });
+    const box = (await screen.findByLabelText("A note for the agents on this project")) as HTMLTextAreaElement;
+    expect(box.value).toBe("");
+    await press(screen.getByTestId("diagnostics-knowledge"), "Add note");
+    expect(calls.filter(([command]) => command === "memory_append")).toEqual([["memory_append", { project: "/proj", text: "" }]]);
+  });
+
   it("refuse_asks_for_a_reason", async () => {
     notes = [note({})];
     await open();

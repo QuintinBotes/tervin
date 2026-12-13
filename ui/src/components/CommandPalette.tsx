@@ -1601,7 +1601,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       mono: true,
       hint: passage.text.split("\n").find((line) => line.trim() !== "")?.trim().slice(0, 80) ?? "",
       run: () => {
-        s.setMarkdownFile(passage.path);
+        // From the project's root: the host resolves a bare relative path against its own
+        // working directory, which is not the project.
+        const root = s.environment?.project_root;
+        s.setMarkdownFile(root ? `${root.replace(/\/+$/, "")}/${passage.path}` : passage.path);
         return true;
       },
     }));

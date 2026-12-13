@@ -334,7 +334,7 @@ describe("the project's skills (spec 014)", () => {
     vi.spyOn(api, "memoryList").mockResolvedValue(listed(["one-worker"]));
     const view = render(<SettingsSurface />);
     await waitFor(() =>
-      expect(view.container.textContent).toContain("1 skill in .tervin/skills/, each promoted from a note you approved: one-worker."),
+      expect(view.container.textContent).toContain("1 skill in .tervin/skills/: one-worker."),
     );
     fireEvent.click(view.getByTestId("settings-skills"));
     expect(useWorkspace.getState().surface).toBe("diagnostics");

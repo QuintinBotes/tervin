@@ -54,6 +54,7 @@ export function useKnowledge() {
   const held = read !== null && "value" in read ? read.value : null;
   const notes = (state: api.NoteState) => (held?.notes ?? []).filter((note) => note.state === state);
   return {
+    project,
     sentence: read === null ? t("diagnostics.knowledge.reading")
       : "problem" in read ? t("diagnostics.knowledge.unread", { detail: read.problem })
         : t("diagnostics.knowledge.line", { path: read.value.path }),

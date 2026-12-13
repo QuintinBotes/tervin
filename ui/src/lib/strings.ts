@@ -1919,7 +1919,7 @@ export const STRINGS = {
   "settings.skills.none":
     "Tervin writes .tervin/skills/ only when you promote an approved note to a skill in Diagnostics, and there is none in this project.",
   "settings.skills.some":
-    "{n, plural, one {# skill} other {# skills}} in .tervin/skills/, each promoted from a note you approved: {names}.",
+    "{n, plural, one {# skill} other {# skills}} in .tervin/skills/: {names}. Tervin adds one only when you promote an approved note.",
   "settings.skills.reading": "Reading .tervin/skills/…",
   "settings.skills.open": "Open Diagnostics",
   "settings.decisions": "Decision history",
