@@ -406,6 +406,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
     keys: "mod+shift+space",
     when: "terminal",
   },
+  // ⇧⌘U, unclaimed, for URLs: a letter copies what it labels and Shift with it opens (#565).
+  { id: "terminal.hints", label: "Hint links, paths and hashes", keys: "mod+shift+u", when: "terminal" },
 
   // Blocks.
   { id: "block.prev", label: "Previous block", keys: "mod+up", when: "terminal" },
@@ -520,6 +522,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "window.new": { where: "window" },
   "tab.close": { where: "window" },
   "tab.reopen": { where: "window" },
+  "terminal.hints": { where: "window" },
   "tab.next": { where: "window" },
   "tab.prev": { where: "window" },
   "tab.move.prev": { where: "window" },

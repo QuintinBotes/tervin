@@ -86,6 +86,8 @@ import {
   paneIdForBackendPane,
   paneObservability,
   scrollbackKey,
+  hintKey,
+  toggleHints,
   selectAllInPane,
   serialisePane,
   stepPaneAccess,
@@ -1122,7 +1124,7 @@ export default function App() {
       // rather than one here and another there.
       const tab = store.tabs.find((t) => t.id === store.activeTabId);
       const pane = tab?.activePaneId ?? null;
-      if (pane && scrollbackKey(pane, e)) {
+      if (pane && (scrollbackKey(pane, e) || hintKey(pane, e))) {
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -4031,6 +4033,13 @@ export function dispatchAction(
     // other being Escape. Handled either way, including the refusal: the pane says why it
     // declined, and a chord that fell through to the shell instead would send ⇧⌘Space
     // into whatever is running there.
+    // Labels over every link, path and hash on screen (#565). Toggles, as vi-mode does.
+    case "terminal.hints": {
+      if (!pane) return "unhandled";
+      const outcome = toggleHints(pane);
+      if (outcome.kind === "refused") s.pushNotice(outcome.reason);
+      return "done";
+    }
     case "scrollback.vi": {
       if (!pane) return "unhandled";
       const outcome = toggleScrollback(pane);

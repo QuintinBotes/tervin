@@ -139,6 +139,7 @@ import {
   type Expansion,
   type LinkMatch,
 } from "../lib/links";
+import { hintTargets, resolveHint, type HintTarget } from "../lib/hints";
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
 import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
@@ -677,6 +678,8 @@ interface Handles {
    * that reached its own mode through the component tree could not answer them.
    */
   scrollback: ScrollbackMode | null;
+  /** The labels hint mode drew over this pane, or null when it is off (#565). */
+  hints: HintMode | null;
   /**
    * Told whenever the mode's state changes, so the pane can draw its strip.
    *
@@ -2699,6 +2702,119 @@ export function useAltScreen(paneId: string | null): boolean {
 // mode when `active` goes false or an overlay opens, and `scrollbackKey` answers only
 // for a keystroke that resolved in `terminal` context.
 
+// ------------------------------------------------------------------ hint mode
+//
+// One chord labels every link, path and hash on screen; a letter copies one and Shift with
+// it opens it (#565). `lib/hints` finds and labels the targets. The keys arrive at `App`'s
+// window listener beside vi-mode's, for the reason given there, and the mode ends with the
+// pane's focus as vi-mode does.
+
+interface HintMode {
+  targets: HintTarget[];
+  typed: string;
+  marks: { marker: IMarker; decoration: IDecoration | null }[];
+}
+
+/** Turn hint mode on for a pane, or off again; the same answers vi-mode's toggle gives. */
+export function toggleHints(paneId: string): ScrollbackOutcome {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) {
+    return { kind: "refused", reason: "This pane has no terminal yet, so there is nothing to hint." };
+  }
+  if (handles.hints) {
+    exitHints(paneId);
+    return { kind: "left" };
+  }
+  const term = handles.term;
+  const buffer = term.buffer.active;
+  if (buffer.type !== "normal") {
+    // xterm draws no decoration on the alternate screen, so there would be no labels to read.
+    return {
+      kind: "refused",
+      reason: "Hint mode is not available while a full-screen program is running: the labels cannot be drawn there.",
+    };
+  }
+  const rows = Array.from({ length: term.rows }, (_, i) => buffer.viewportY + i).map((row) => ({
+    row,
+    text: buffer.getLine(row)?.translateToString(true) ?? "",
+  }));
+  const targets = hintTargets(rows);
+  if (targets.length === 0) {
+    return { kind: "refused", reason: "Nothing on screen is a link, a path or a hash, so there is nothing to hint." };
+  }
+  const fromCursor = (row: number) => row - (buffer.baseY + buffer.cursorY);
+  const marks = targets.map(({ row, match, label }) => {
+    const marker = term.registerMarker(fromCursor(row));
+    const decoration =
+      (marker && term.registerDecoration({ marker, x: match.start, width: label.length })) ?? null;
+    decoration?.onRender((element) => paintHint(element, label));
+    return { marker: marker!, decoration };
+  });
+  handles.hints = { targets, typed: "", marks: marks.filter((m) => m.marker) };
+  return { kind: "entered" };
+}
+
+function paintHint(element: HTMLElement, label: string): void {
+  element.dataset.tervin = "hint";
+  element.textContent = label;
+  element.style.background = "var(--primary)";
+  element.style.color = "var(--primary-foreground)";
+  element.style.fontWeight = "700";
+  element.style.pointerEvents = "none";
+}
+
+function exitHints(paneId: string): void {
+  const handles = handlesByPane.get(paneId);
+  const mode = handles?.hints;
+  if (!handles || !mode) return;
+  handles.hints = null;
+  for (const { marker, decoration } of mode.marks) {
+    decoration?.dispose();
+    marker.dispose();
+  }
+}
+
+/**
+ * Answer a keystroke while hint mode is on, or return false to let it go.
+ *
+ * Letters type a label and are always taken. Escape leaves. Any other key leaves the mode
+ * and goes on to wherever it was going, so ⌘K or Return is never swallowed by a mode the
+ * person has stopped looking at.
+ */
+export function hintKey(paneId: string, event: KeyboardEvent): boolean {
+  const handles = handlesByPane.get(paneId);
+  const mode = handles?.hints;
+  if (!handles || handles.disposed || !mode) return false;
+  if (keyContextFor(event.target as Element | null, useWorkspace.getState()) !== "terminal") {
+    return false;
+  }
+  const letter = /^[a-z]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey;
+  if (!letter) {
+    exitHints(paneId);
+    return event.key === "Escape";
+  }
+  const typed = mode.typed + event.key.toLowerCase();
+  const found = resolveHint(mode.targets, typed);
+  if (found.kind === "partial") {
+    mode.typed = typed;
+    return true;
+  }
+  // A label that names nothing starts again rather than ending the mode on a typo.
+  mode.typed = "";
+  if (found.kind === "none") return true;
+  exitHints(paneId);
+  const { match } = found.target;
+  if (event.shiftKey) {
+    void activateLink(match, paneId);
+  } else {
+    noteClipboardText(match.text);
+    void writeClipboard(match.text).then((wrote) => {
+      if (!wrote) useWorkspace.getState().pushNotice(t("pane.copy.refused"));
+    });
+  }
+  return true;
+}
+
 /** What asking for the mode did, and what the user should be told about it. */
 export type ScrollbackOutcome =
   | { kind: "entered" }
@@ -3831,6 +3947,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         started: false,
         disposed: false,
         scrollback: null,
+        hints: null,
         onScrollback: null,
         userInput: false,
         pointerGesture: false,
@@ -5887,7 +6004,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // and the chord are the ways out that a user performs; this is the one the workspace
   // performs on their behalf, and it is the same condition that decides focus above.
   useEffect(() => {
-    if (!active || blocked) exitScrollback(paneId);
+    if (!active || blocked) {
+      exitScrollback(paneId);
+      exitHints(paneId);
+    }
   }, [active, blocked, paneId]);
 
   // The pattern field takes the keyboard the moment it opens, and starts empty. Keyed on
