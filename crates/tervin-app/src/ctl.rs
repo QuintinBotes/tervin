@@ -15,7 +15,7 @@
 //!
 //! ## Reading and acting are two different questions
 //!
-//! Seven more verbs answer and never act: `wait-block`, `list-threads`,
+//! Eight more verbs answer and never act: `wait-block`, `list-blocks`, `list-threads`,
 //! `read-thread`, `read-plan`, `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
 //! nothing reaches a pane, and a process that can connect to a 0600 socket in a 0700
 //! directory can read the database file itself — so the thing that bounds them is not
@@ -364,6 +364,9 @@ enum Request {
         #[serde(default)]
         timeout_s: Option<u64>,
     },
+    ListBlocks {
+        pane_id: String,
+    },
     SendText {
         pane_id: String,
         text: String,
@@ -688,6 +691,7 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             block_id,
             timeout_s,
         } => wait_block(deps, &block_id, timeout_s),
+        Request::ListBlocks { pane_id } => list_blocks(deps, &pane_id),
         Request::SendText {
             pane_id,
             text,
@@ -946,6 +950,9 @@ pub const DEFAULT_WAIT_S: u64 = 60;
 /// wanting longer asks again.
 const MOST_WAIT_S: u64 = 600;
 
+/// Most Blocks one `list-blocks` returns.
+const MOST_BLOCKS: usize = 50;
+
 /// Read-only, so ungated: the Block is already on disk under this user, and a reader
 /// that can connect to the socket can read the database file itself. A running Block is
 /// not on disk yet and is answered from [`CtlDeps::blocks`].
@@ -1018,6 +1025,59 @@ fn wait_block(deps: &CtlDeps, block_id: &str, timeout_s: Option<u64>) -> Value {
         "ended_at": block.ended_at,
         "duration_ms": block.duration_ms,
     })
+}
+
+/// A pane's newest Blocks: id, command, how each ended. Never what any of them printed.
+fn list_blocks(deps: &CtlDeps, pane_id: &str) -> Value {
+    let filter = block_engine::BlockFilter {
+        pane_id: Some(tervin_core::PaneId::from_external(pane_id)),
+        limit: MOST_BLOCKS,
+        ..Default::default()
+    };
+    let stored = match deps.store.query_blocks(&filter) {
+        Ok(stored) => stored,
+        Err(e) => return error(format!("Tervin could not read its Blocks: {e}.")),
+    };
+    let mut rows: Vec<(tervin_core::Timestamp, Value)> = stored
+        .iter()
+        .map(|b| {
+            (
+                b.started_at,
+                crate::disclosure::block_list_row(
+                    &b.id,
+                    &b.command,
+                    b.status,
+                    b.exit_code,
+                    b.started_at,
+                ),
+            )
+        })
+        .collect();
+    for b in deps.blocks.in_pane(pane_id) {
+        if !stored.iter().any(|s| s.id == b.id) {
+            rows.push((
+                b.started_at,
+                crate::disclosure::block_list_row(
+                    &b.id,
+                    &b.command,
+                    b.status,
+                    b.exit_code,
+                    b.started_at,
+                ),
+            ));
+        }
+    }
+    if rows.is_empty() && !(deps.panes)().iter().any(|p| p.id == pane_id) {
+        // Refused rather than answered empty, so a mistyped id is not read as a quiet pane.
+        return error(format!(
+            "No pane {pane_id} in this window, and no Block recorded from one."
+        ));
+    }
+    rows.sort_by_key(|row| std::cmp::Reverse(row.0));
+    let capped = rows_capped(rows.len(), MOST_BLOCKS);
+    rows.truncate(MOST_BLOCKS);
+    let blocks: Vec<Value> = rows.into_iter().map(|(_, row)| row).collect();
+    json!({ "ok": true, "pane_id": pane_id, "blocks": blocks, "capped": capped })
 }
 
 /// The two audit rows every mutating verb leaves — the same rows, in the same words,
@@ -1423,6 +1483,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
+        Some(crate::cli::VERB_LIST_BLOCKS) => match list_blocks_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_SEND_TEXT) => match send_text_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
@@ -1636,9 +1700,10 @@ fn wait_block_request(rest: &[String]) -> Result<Value, String> {
     }
     let Some(block) = block else {
         return Err(format!(
-            "`{}` needs a Block id, as `{}` --submit prints one",
+            "`{}` needs a Block id, as `{}` --submit or `{}` prints one",
             crate::cli::VERB_WAIT_BLOCK,
-            crate::cli::VERB_SEND_TEXT
+            crate::cli::VERB_SEND_TEXT,
+            crate::cli::VERB_LIST_BLOCKS
         ));
     };
     Ok(json!({
@@ -1646,6 +1711,22 @@ fn wait_block_request(rest: &[String]) -> Result<Value, String> {
         "block_id": block,
         "timeout_s": timeout_s,
     }))
+}
+
+/// What `ctl list-blocks`'s remaining words ask for. Anything else is refused by name.
+fn list_blocks_request(rest: &[String]) -> Result<Value, String> {
+    match rest {
+        [flag, pane] if flag == crate::cli::PANE_FLAG => Ok(json!({
+            "verb": crate::cli::VERB_LIST_BLOCKS,
+            "pane_id": pane,
+        })),
+        _ => Err(format!(
+            "`{}` takes {} <pane-id> and nothing else; the ids come from `{}`",
+            crate::cli::VERB_LIST_BLOCKS,
+            crate::cli::PANE_FLAG,
+            crate::cli::VERB_LIST_PANES
+        )),
+    }
 }
 
 /// One request over the socket, and the exit code its answer earns.

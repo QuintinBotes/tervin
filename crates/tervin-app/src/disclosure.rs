@@ -398,6 +398,23 @@ pub fn block_row(block: &block_engine::Block) -> Value {
     })
 }
 
+/// One row of `list-blocks`: which Block, what was run, how it ended.
+pub fn block_list_row(
+    id: &tervin_core::BlockId,
+    command: &str,
+    status: block_engine::BlockStatus,
+    exit_code: Option<i32>,
+    started_at: tervin_core::Timestamp,
+) -> Value {
+    json!({
+        "id": id.as_str(),
+        "command": command,
+        "status": status,
+        "exit_code": exit_code,
+        "started_at": started_at.to_rfc3339(),
+    })
+}
+
 /// One event of a Thread's timeline, as a reader outside sees it.
 ///
 /// The largest decision in this module, and it is a `match` rather than a serialisation

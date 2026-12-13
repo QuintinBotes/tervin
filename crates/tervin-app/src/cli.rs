@@ -62,6 +62,8 @@ pub const VERB_DISCLOSURE: &str = "disclosure";
 pub const VERB_LIST_APPROVALS: &str = "list-approvals";
 /// Wait for one Block to end and say how, read like `read-block` (#553).
 pub const VERB_WAIT_BLOCK: &str = "wait-block";
+/// A pane's newest Blocks, without their output (#554).
+pub const VERB_LIST_BLOCKS: &str = "list-blocks";
 
 /// The one verb that decides a permission, and it can only refuse one (spec 030): a grant
 /// over the socket waits on a confirmation an agent cannot give.
@@ -292,6 +294,19 @@ pub static CTL: WordSpec = WordSpec {
             }],
             sentence: "wait for one Block to end and print, as JSON, its status and exit \
                        code, or that it was still running when the wait ran out",
+        },
+        VerbSpec {
+            verb: VERB_LIST_BLOCKS,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: true,
+                sentence: "whose Blocks to list",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[],
+            sentence: "list the newest Blocks of one pane as JSON, newest first: the id, command, \
+                       status and exit code of each, and never what it printed",
         },
         VerbSpec {
             verb: VERB_OPEN_TAB,
@@ -1424,6 +1439,7 @@ mod tests {
                 VERB_SEND_TEXT,
                 VERB_READ_BLOCK,
                 VERB_WAIT_BLOCK,
+                VERB_LIST_BLOCKS,
                 VERB_OPEN_TAB,
                 VERB_LIST_THREADS,
                 VERB_READ_THREAD,

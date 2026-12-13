@@ -2615,3 +2615,51 @@ fn wait_block_answers_how_a_block_ended_or_that_it_was_still_running() {
     let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
     assert_eq!(piped["exit_code"], json!(0));
 }
+
+#[test]
+fn list_blocks_names_a_panes_blocks_and_never_what_they_printed() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    let mut stored = block_engine::Block::new(
+        pane_id.clone(),
+        SessionId::new(),
+        "cargo test",
+        "/tmp",
+        "local",
+    );
+    stored.status = block_engine::BlockStatus::Failed;
+    stored.exit_code = Some(101);
+    stored.output.inline = b"thread 'main' panicked at secret".to_vec();
+    stored.output.total_bytes = stored.output.inline.len() as u64;
+    ws.state.store.upsert_block(&stored).unwrap();
+    std::thread::sleep(Duration::from_millis(2));
+    let running = report_started(&ws, &pane_id, "cargo build");
+    // Another pane's Block is not this pane's.
+    report_started(&ws, &PaneId::new(), "elsewhere");
+
+    let response = client.call(json!({ "verb": "list-blocks", "pane_id": pane_id.as_str() }));
+    assert_eq!(response["ok"], json!(true), "{response}");
+    let blocks = response["blocks"].as_array().expect("no blocks array");
+    assert_eq!(blocks.len(), 2, "{response}");
+    assert_eq!(blocks[0]["id"], json!(running.id.as_str()));
+    assert_eq!(blocks[0]["status"], json!("running"));
+    assert_eq!(blocks[1]["id"], json!(stored.id.as_str()));
+    assert_eq!(blocks[1]["command"], json!("cargo test"));
+    assert_eq!(blocks[1]["exit_code"], json!(101));
+    let wire = response.to_string();
+    assert!(
+        !wire.contains("panicked") && !wire.contains("preview"),
+        "{wire}"
+    );
+
+    let unknown = client.call(json!({ "verb": "list-blocks", "pane_id": "pane_not_here" }));
+    assert_eq!(unknown["ok"], json!(false), "{unknown}");
+
+    let (code, stdout, stderr) = run_ctl(ws.home(), &["list-blocks", "--pane", pane_id.as_str()]);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(piped["blocks"].as_array().map(Vec::len), Some(2));
+}

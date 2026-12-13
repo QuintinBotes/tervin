@@ -1160,7 +1160,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: twelve verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirteen verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1172,6 +1172,7 @@ here asks who is calling except to write the self-reported name into the audit r
 tervin ctl list-panes
 tervin ctl read-block <block-id>
 tervin ctl wait-block <block-id> [--timeout <seconds>]
+tervin ctl list-blocks --pane <pane-id>
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl open-tab [<directory>]
@@ -1224,11 +1225,12 @@ one case it can name wrongly. With the id:
 id=$(tervin ctl send-text --pane "$pane" --submit "cargo test" | jq -r .block_id)
 tervin ctl read-block "$id"                 # status, exit_code, cwd; running or not
 tervin ctl wait-block "$id" --timeout 300   # {"finished":true,"status":"failed","exit_code":101,…}
+tervin ctl list-blocks --pane "$pane"       # each recent Block's id, command, status, exit code
 ```
 
 `wait-block` answers `"finished": false`, and how long it waited, when the Block is still running
 at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask again to wait
-longer). `read-block` and `wait-block` read and never act, like the five below,
+longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
 and none of them serves what a command printed: `read-block` gives its size and whether it was
 cut off, and says `"withheld": "command_output"`.
 
