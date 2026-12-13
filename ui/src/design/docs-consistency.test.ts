@@ -597,12 +597,17 @@ describe("one version, in both places a build takes one from", () => {
     expect(versionDisagreement(read) ?? "").toBe("");
   });
 
+  it("package_json_carries_the_version_cargo_toml_declares", () => {
+    const pkg = JSON.parse(read("package.json")) as { version?: string };
+    expect(pkg.version, "Move package.json's version with Cargo.toml's version").toBe(builtVersion());
+  });
+
   it("the_workspace_package_json_publishes_nothing_so_its_version_is_not_in_that_set", () => {
     // Deliberately outside the rule above. `versionSites` is the files a *build* is composed
     // from, and this is not one of them: nothing reads this number to name an artefact. It
     // used to be held to the other two by the workflow that refused to cut a tag until all
-    // three agreed, and that workflow went with the release pipeline on 2026-09-01, so
-    // nothing holds it now and nothing needs to.
+    // three agreed. The check above keeps that agreement without treating package.json
+    // as a version source for the binary or bundle.
     //
     // `private` is what keeps it reaching no registry. The npm channel was retired on
     // 2026-08-29 and this flag outlived it, because what it prevents is an accidental
