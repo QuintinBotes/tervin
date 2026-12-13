@@ -1175,16 +1175,21 @@ fn notify_thread_end(
     });
 }
 
-/// Where every open pane of the main window sits, sent whenever that changes (#151).
+/// Where every open pane of the calling window sits, sent whenever that changes (#151).
 ///
 /// The whole list each time, so a closed pane leaves it and no attach path has to carry a
-/// place of its own. Its one reader is [`notify_program`].
+/// place of its own. Kept per window (#330), so one window's list does not replace
+/// another's. Its one reader is [`notify_program`].
 #[tauri::command]
 pub fn pane_places(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     places: Vec<crate::macos::notify::program::Place>,
 ) {
-    *state.pane_places.lock() = places;
+    state
+        .pane_places
+        .lock()
+        .insert(window.label().to_string(), places);
 }
 
 /// Raise a program's notification as a banner, when the person switched that on.
@@ -1217,7 +1222,8 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     let place = {
         let places = state.pane_places.lock();
         places
-            .iter()
+            .values()
+            .flatten()
             .find(|p| p.pane_id == pane_id.as_str())
             .cloned()
     };
@@ -1429,7 +1435,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // Noted for the menu bar extra first, because the emit below is one of the
                 // events it rebuilds on (spec 050).
                 crate::macos::menu_bar::note_program_notification(state, &pane_id, &title, &body);
-                let _ = app.emit(
+                // To the pane's own window (#330): a notice in every window would say a
+                // pane is there that is not.
+                let _ = app.emit_to(
+                    crate::window::owner_of(state, &pane_id),
                     "pane://notification",
                     serde_json::json!({
                         "paneId": pane_id.as_str(),
@@ -1545,7 +1554,11 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // Emitted synchronously, unlike the store writes above: a match is a few
                 // hundred bytes the UI already has a rail for, and a thread per match
                 // would cost more than the match did.
-                let _ = app.emit(
+                // To the pane's own window only (#330): a trigger's `run` and
+                // `start_thread` are carried out by whichever window hears this, so two
+                // windows hearing it would run them twice.
+                let _ = app.emit_to(
+                    crate::window::owner_of(state, &pane_id),
                     "trigger://fired",
                     trigger_fired_payload(
                         &triggers.compiled,
@@ -1566,7 +1579,8 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // count is here for a surface that wants the number; the rail says one
                 // fixed sentence, because a notice per chunk carrying a different
                 // number is the same flood one layer up.
-                let _ = app.emit(
+                let _ = app.emit_to(
+                    crate::window::owner_of(state, &pane_id),
                     "trigger://suppressed",
                     serde_json::json!({ "paneId": pane_id.as_str(), "count": count }),
                 );
@@ -2990,10 +3004,11 @@ fn confirm_loosening(state: &AppState, what: &str) -> std::result::Result<(), Co
     ))
 }
 
-/// Refuses a change that loosens the rules from anywhere but the main window. What calls a
-/// command is a page Tervin ships, and the quick terminal's has no rules on it.
+/// Refuses a change that loosens the rules from anywhere but a workspace window. What calls
+/// a command is a page Tervin ships, and the quick terminal's has no rules on it. Every
+/// workspace window is the same page with the same Settings (#330).
 fn from_the_main_window(window: &tauri::Window) -> Result<()> {
-    if window.label() == crate::window::MAIN_WINDOW {
+    if crate::window::is_workspace(window.label()) {
         return Ok(());
     }
     Err(CommandError::new(
@@ -3495,11 +3510,32 @@ fn mark_observed(risk: &mut tervin_core::RiskAssessment) {
 #[tauri::command]
 pub async fn rules_resolve(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
     request_id: String,
     outcome: ApprovalOutcome,
 ) -> Result<serde_json::Value> {
-    let app = state.inner().clone();
-    blocking(move || Ok(resolve_request(&app, &request_id, outcome, "user"))).await
+    let shared = state.inner().clone();
+    let id = request_id.clone();
+    let answer = blocking(move || Ok(resolve_request(&shared, &id, outcome, "user"))).await?;
+    // Every other workspace window's sheet asked the same question, and a sequence held in
+    // one of them waits on this answer (#330). Told as a banner's answer is told, and only
+    // for a decision: the window that asked reads it from this return instead.
+    if matches!(answer["result"].as_str(), Some("approved" | "denied")) {
+        let payload = serde_json::json!({
+            "requestId": request_id,
+            "result": answer["result"],
+            "command": answer["command"],
+            "notice": serde_json::Value::Null,
+            "via": serde_json::Value::Null,
+        });
+        for label in app.webview_windows().into_keys() {
+            if crate::window::is_workspace(&label) && label != window.label() {
+                let _ = app.emit_to(label, APPROVAL_RESOLVED_EVENT, &payload);
+            }
+        }
+    }
+    Ok(answer)
 }
 
 /// The body of [`rules_resolve`], reachable without a webview.
@@ -9048,27 +9084,50 @@ pub async fn scrollback_load(
 ///
 /// Called after a session is saved, so closing a pane stops its output being kept. An
 /// empty list clears everything, which is what turning session restore off must do.
+///
+/// Per window (#330): what is kept is the union of every workspace window's last list, so
+/// one window's save does not delete the output another is about to restore.
 #[tauri::command]
 pub async fn scrollback_retain(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     pane_keys: Vec<String>,
 ) -> Result<usize> {
+    let keep = {
+        let mut retained = state.retained_scrollback.lock();
+        retained.insert(window.label().to_string(), pane_keys);
+        retained_union(&retained)
+    };
     let store = state.store.clone();
-    blocking(move || {
-        store
-            .retain_scrollback(&pane_keys)
-            .map_err(CommandError::from)
-    })
-    .await
+    blocking(move || store.retain_scrollback(&keep).map_err(CommandError::from)).await
+}
+
+/// Every key any window asked to keep. Empty only when every window asked for none.
+pub(crate) fn retained_union(
+    retained: &std::collections::HashMap<String, Vec<String>>,
+) -> Vec<String> {
+    let mut keep: Vec<String> = retained.values().flatten().cloned().collect();
+    keep.sort();
+    keep.dedup();
+    keep
 }
 
 #[tauri::command]
 pub async fn workspace_save(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     id: String,
     name: String,
     json: String,
 ) -> Result<()> {
+    // A window the person closed sends its session once more as it goes (`pagehide`), and
+    // writing it would bring the window back at the next launch (#330). Dropped, not
+    // refused: there is no one left to tell.
+    if id == crate::window::session_id(window.label())
+        && state.closed_windows.lock().contains(window.label())
+    {
+        return Ok(());
+    }
     let store = state.store.clone();
     blocking(move || {
         store
@@ -9093,6 +9152,24 @@ pub async fn workspace_load(state: State<'_, Arc<AppState>>, id: String) -> Resu
 pub async fn workspace_list(state: State<'_, Arc<AppState>>) -> Result<Vec<(String, String)>> {
     let store = state.store.clone();
     blocking(move || store.list_workspaces().map_err(CommandError::from)).await
+}
+
+/// Open another workspace window, with its own tabs and panes (#330).
+///
+/// Only a workspace window may ask: the quick terminal has no ⌘N. `async` because a window
+/// built from a synchronous command waits on the thread that has to build it.
+#[tauri::command]
+pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
+    if !crate::window::is_workspace(window.label()) {
+        return Err(CommandError::new(
+            "not_a_workspace_window",
+            "A new window is opened from a Tervin workspace window.",
+        ));
+    }
+    let open = app.webview_windows();
+    let label = crate::window::next_label(open.keys().map(String::as_str));
+    crate::window::build_workspace(&app, &label)
+        .map_err(|e| CommandError::new("window_new", e.to_string()))
 }
 
 #[tauri::command]

@@ -316,9 +316,14 @@ fn summon_or_hide(app: &AppHandle) {
 /// their order is what makes them work, which is why the two callers share them rather
 /// than each writing out the sequence.
 pub fn summon(app: &AppHandle) {
+    summon_window(app, MAIN_WINDOW);
+}
+
+/// [`summon`] for one workspace window by label: the one holding a pane a banner names (#330).
+pub fn summon_window(app: &AppHandle, label: &str) {
     // No window is not an error: on macOS the application keeps running with none open,
     // and there is nothing to raise until one exists.
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+    let Some(window) = app.get_webview_window(label) else {
         return;
     };
     // Unminimise first: `show` on a minimised window puts it back in the dock's shelf

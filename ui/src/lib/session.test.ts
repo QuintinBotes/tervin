@@ -17,6 +17,8 @@ import {
   heldCommandLine,
   startsAgent,
   SESSION_VERSION,
+  isWindowSessionId,
+  sessionIdFor,
   type SavedPane,
   type SnapshotSource,
 } from "./session";
@@ -690,5 +692,19 @@ describe("heldCommandLine", () => {
       "env '/opt/tools/Review Assistant' 'go on'",
     );
     expect(heldCommandLine({ program: "claude", args: [] })).toBe("claude");
+  });
+});
+
+describe("each window's own saved session (#330)", () => {
+  it("keeps_main_on_the_id_saved_before_there_were_windows", () => {
+    expect(sessionIdFor("main")).toBe("last-session");
+    expect(isWindowSessionId(sessionIdFor("main"))).toBe(false);
+  });
+
+  it("gives_a_later_window_its_own_id_the_host_can_read_back", () => {
+    // `window::saved_window` in the host reads this spelling.
+    expect(sessionIdFor("main-2")).toBe("last-session@main-2");
+    expect(isWindowSessionId(sessionIdFor("main-2"))).toBe(true);
+    expect(isWindowSessionId("layout:abc")).toBe(false);
   });
 });

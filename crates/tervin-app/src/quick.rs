@@ -108,10 +108,8 @@ fn put_away(app: &AppHandle, window: &WebviewWindow) {
     if let Err(e) = window.hide() {
         tracing::warn!("could not hide the quick terminal: {e}");
     }
-    let workspace_showing = app
-        .get_webview_window(crate::window::MAIN_WINDOW)
-        .and_then(|main| main.is_visible().ok())
-        .unwrap_or(false);
+    // Any workspace window (#330): hiding the application would hide `main-2` too.
+    let workspace_showing = crate::window::workspace_visible(app);
     #[cfg(target_os = "macos")]
     if !workspace_showing {
         let _ = app.hide();

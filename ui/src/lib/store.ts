@@ -61,7 +61,8 @@ import {
   buildSnapshot,
   parseSnapshot,
   planRestore,
-  SESSION_ID,
+  isWindowSessionId,
+  sessionIdFor,
   runsSsh,
   startsAgent,
   type AgentSession,
@@ -785,11 +786,24 @@ function saveAfterDelete(write: () => Promise<void>): Promise<void> {
   return asked;
 }
 
-/** Delete the saved layout and every pane's saved output. Rejects if either was refused. */
+/**
+ * Delete the saved layout and every pane's saved output. Rejects if either was refused.
+ *
+ * Every window's layout, not only this one's (#330): the switch is one setting, and a later
+ * window's session left behind would reopen that window at the next launch.
+ */
 async function deleteSavedSession(): Promise<void> {
+  const others = api
+    .workspaceList()
+    .then((rows) =>
+      Promise.all(
+        rows.filter(([id]) => isWindowSessionId(id)).map(([id]) => api.workspaceDelete(id)),
+      ),
+    );
   const answers = await Promise.allSettled([
-    api.workspaceSave(SESSION_ID, "Last session", ""),
+    api.workspaceSave(sessionIdFor(api.windowLabel()), "Last session", ""),
     api.scrollbackRetain([]),
+    others,
   ]);
   const refused = answers.find((answer) => answer.status === "rejected");
   if (refused) throw refused.reason;
@@ -5758,7 +5772,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       if (!state.appearance.restoreSession) return;
       const snapshot = buildSnapshot(state, new Date().toISOString());
       try {
-        await api.workspaceSave(SESSION_ID, "Last session", JSON.stringify(snapshot));
+        await api.workspaceSave(
+          sessionIdFor(api.windowLabel()),
+          "Last session",
+          JSON.stringify(snapshot),
+        );
       } catch {
         // A failed save costs the next restore, not this session. Not worth a notice.
         return;
@@ -5998,7 +6016,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     let snapshot;
     try {
-      snapshot = parseSnapshot(await api.workspaceLoad(SESSION_ID));
+      snapshot = parseSnapshot(await api.workspaceLoad(sessionIdFor(api.windowLabel())));
     } catch {
       return false;
     }

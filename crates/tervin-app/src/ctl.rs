@@ -340,7 +340,8 @@ pub fn open_tab_emitter(app: tauri::AppHandle) -> OpenTab {
     Arc::new(move |cwd| {
         // Dropped rather than logged when there is no window: the only failure an
         // emit has is that there is nothing left to tell.
-        let _ = app.emit(
+        let _ = app.emit_to(
+            crate::window::front_workspace(&app),
             OPEN_TAB_EVENT,
             json!({ "cwd": cwd.map(|p| p.display().to_string()) }),
         );

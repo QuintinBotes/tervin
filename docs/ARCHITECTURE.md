@@ -669,12 +669,12 @@ again.
 - **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never fed to a fresh
   `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The line under the replay states that.
-- **A second window is not built, and nothing decides who would own a pane if there were one.**
-  `two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_neither` shows the
-  supervisor takes more than one subscriber and prefers neither, so nothing chooses which window's
-  `BlockBuilder` records the command. Two windows in two processes would each record it into one
-  database; two in one process would collide, because `AppState::panes` is keyed on the pane id alone.
-  An ownership rule on the socket is what a second window would take.
+- **A pane belongs to the window that opened it, and cannot move to another.** Workspace windows
+  (#330) are webviews of one process, so there is one `AppState::panes`, keyed on ids `pty_spawn`
+  mints and no two windows share, and one `BlockBuilder` per pane. `PaneState::window` records the
+  owner. `two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_neither` still
+  holds: two *processes* attached to one pane would each record its commands, and nothing on the
+  socket decides between them.
 
 ## Blocks
 
@@ -2570,7 +2570,7 @@ that no helper starts anything.
 ## macOS integration is a table of levels, not a panel of switches
 
 The mockup's Settings has a macOS tab with four groups and nineteen switches; this build has two
-Tauri plugins and one workspace window. Drawing those switches would be the fake feature parity `DESIGN.md`
+Tauri plugins and one kind of workspace window. Drawing those switches would be the fake feature parity `DESIGN.md`
 rejects by name, and leaving the tab out would make the largest designed-and-unbuilt surface in the
 project a silent absence rather than a stated one.
 
@@ -2717,6 +2717,37 @@ defines `window.ipc` in every page; with no handler registered nothing receives 
 it (`wry-0.55.1/src/wkwebview/mod.rs:553`). No command of the main window opens a preview yet, so
 the IPC surface is unchanged; it is typed at a prompt.
 
+### Workspace windows are webviews of one process (#330)
+
+⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
+(`window::build_workspace`). One process, so the store, the Rules engine and the Ledger stay
+single-writer; each webview has its own store, so tabs and panes are per window, and Threads, the
+Board and the waiting list are the process's and read the same in every window.
+`capabilities/default.json` binds `main` and `main-*` with one grant, so no workspace window holds a
+permission another lacks, and `window_new` refuses any other window.
+
+**Events.** `api.on` listens with the window's own label as target, so `emit_to` reaches one window
+and `emit` still reaches all. What a window *acts on* goes to one window: a pane's notice and its
+triggers to the pane's owner (`window::owner_of`, `main` for the quick pane), a banner click to the
+owner, raised first; a link, `ctl open-tab`, a scripted workflow and a menu bar action to the
+workspace window in front (`window::front_workspace`, `main` when none is). An approval answered in
+one window is sent to the others as `rules://resolved`, as a banner's answer is.
+
+**Closing and quitting.** Closing `main` hides it, as before. Closing a later window is
+`window::closed`: its panes end, its pane places and kept output are dropped, its session row is
+deleted, and the webview's last `pagehide` save is dropped by `workspace_save`. Only a close request
+does this; quitting destroys windows without one, so every window's session survives a quit.
+
+**Restore.** `main` saves under `last-session` and a later window under `last-session@main-N`
+(`window::session_id`, `sessionIdFor`). At launch `window::restore_others` opens every later
+window with a saved session, and each page restores its own. `scrollback_retain` keeps the union of
+every window's last list, seeded from each restored window's snapshot, so one window's save does not
+delete another's output. Switching off Reopen last session deletes every window's row.
+
+**Not built.** A pane or a tab does not move between windows: its output channel is bound to the
+webview that opened it. The global hotkey, the Dock icon and "Open Tervin" raise `main`. A setting
+changed in one window reaches another at its next launch.
+
 ### The quick terminal is a second window with a page of its own
 
 Spec 035. `tervin-app/src/quick.rs` builds a borderless, always-on-top window labelled `quick` on
@@ -2747,7 +2778,8 @@ capability file, `capabilities/quick.json`, grants only what that code calls, an
 the store bootstrapped, so `saveSession` refuses, and it has no tab, so the store's focus-follower
 never moves the project root. It *is* in `ctl list-panes`, because that lists the host's pane
 registry, which holds every pane; each row carries `window`, `main` or `quick`, so a script can tell
-them apart. `ctl open-tab` and triggers act only in `main`, the one window with listeners for them.
+them apart. `ctl open-tab` acts in the workspace window in front, and a trigger in the quick pane
+acts in `main`, because the quick page has no listeners for either.
 It opens in the home directory rather than the workspace's project.
 
 ## The CLI surface is one table, and the binary documents itself

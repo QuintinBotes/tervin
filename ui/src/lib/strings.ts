@@ -1291,9 +1291,9 @@ export const STRINGS = {
   "palette.placeholder": "Type a command or search",
   "palette.results": "Results",
   "palette.detach": "Detach this pane to its own window",
-  "palette.detach.reason": "Refused: Tervin builds one window.",
+  "palette.detach.reason": "Refused: a pane cannot move to another window yet.",
   "palette.detach.sentence":
-    "Refused: Tervin builds one window, so there is nowhere for a detached pane to go. Detach pane to new tab (⌥⌘T) moves it into a tab of this one.",
+    "Refused: a running pane cannot move to another window yet. Detach pane to new tab (⌥⌘T) moves it into a tab of this one, and New window (⌘N) opens a window with a fresh shell.",
   "palette.workflows": "Workflows: committed sequences of commands",
   "palette.notebooks": "Notebooks: committed prose and commands",
   "palette.pasteHistory": "Paste history: copied and pasted in Tervin",
