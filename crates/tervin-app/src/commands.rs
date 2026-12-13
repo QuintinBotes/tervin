@@ -3645,12 +3645,22 @@ pub fn resolve_request(
                     Some("approved"),
                 )
             };
-            // Wake the agent, if one is blocked on this, once the row is attempted: an
+            // Wake the agent, if one is blocked on this, in the job that writes the row: an
             // approval waits for its row (the owner's rule of 2026-12-10), so nothing may run
-            // on one Tervin has not tried to record. A job that panicked is answered no rather
-            // than left waiting (#502).
-            if state.recorder.start(move |rows| rows.audit(row)).wait() {
-                if state.holds.release(&id, crate::state::HeldAnswer::Approved) {
+            // on one Tervin has not tried to record, and nothing between the two moves it past
+            // the hold's end. A job that panicked is answered no rather than left waiting (#502).
+            let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (holds, waking, told) = (Arc::clone(&state.holds), id.clone(), Arc::clone(&heard));
+            let recorded = state.recorder.start(move |rows| {
+                rows.audit(row);
+                let answer = crate::state::HeldAnswer::Approved;
+                told.store(
+                    holds.release(&waking, answer),
+                    std::sync::atomic::Ordering::SeqCst,
+                );
+            });
+            if recorded.wait() {
+                if heard.load(std::sync::atomic::Ordering::SeqCst) {
                     ("approved", Some(command.clone()))
                 } else {
                     // The agent had stopped waiting, or gone: the record and the person are
