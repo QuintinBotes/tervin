@@ -2249,6 +2249,18 @@ export function replayedBanner(): string {
 }
 
 /**
+ * The line under a reopened pane's old output (#563): what was closed, and that this is not it.
+ *
+ * Always drawn, with or without output above it, because the prompt below is a new shell in a
+ * pane that looks like the closed one, and nothing that pane ran is running or was run again.
+ */
+function reopenedBanner(closedAt: number): string {
+  return `\r\n${paneNote(
+    `reopened; the pane closed at ${formatClock(new Date(closedAt).toISOString())} ended, nothing above is running, and this is a new shell`,
+  )}`;
+}
+
+/**
  * Restored output, drawn faint so it reads as old (spec 055, US4).
  *
  * Dim is written in front of it and appended to every SGR inside it, because the output
@@ -4050,6 +4062,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     let sayStarted: (() => void) | null = null;
     const restoreScrollback = async () => {
       if (handles.disposed) return;
+      // A pane brought back by Reopen holds its output in memory, and its banner says the rest.
+      const reopened = useWorkspace.getState().panes[paneId]?.reopened;
+      if (reopened) {
+        if (reopened.output) term.write(faintRestored(reopened.output));
+        term.write(reopenedBanner(reopened.closedAt));
+        return;
+      }
       // The first pane of a window with nothing to restore can hold a command too (#487).
       if (!restoreKey) return offerKeptBack();
       try {

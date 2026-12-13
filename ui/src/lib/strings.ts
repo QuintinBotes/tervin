@@ -158,6 +158,7 @@ export const STRINGS = {
 
   "app.notice.noPaneToClose": "No pane is focused, so there is none to close.",
   "app.notice.noTabToClose": "No tab is open, so there is none to close.",
+  "app.notice.nothingToReopen": "Nothing was closed in the last minute, so there is nothing to reopen.",
   "app.notice.noPaneForText": "No pane is focused, so there is nowhere to send the text.",
   "app.notice.noShellForText":
     "The focused pane has no shell this window can reach, so nothing was sent.",
@@ -2800,6 +2801,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // The shell's refusals: an action that could not run, and the reason it could not.
   "app.notice.noPaneToClose",
   "app.notice.noTabToClose",
+  "app.notice.nothingToReopen",
   "app.notice.noPaneForText",
   "app.notice.noShellForText",
   "app.notice.notOneLine",
