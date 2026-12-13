@@ -1025,6 +1025,23 @@ event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
 
+Usage (spec 011) reads cost snapshots already loaded in the window. Codex exec reads the
+`usage` object on `turn.completed`, which is scoped to one turn. Codex app-server reads
+`thread/tokenUsage/updated` at `tokenUsage.total`, the thread's running count. The adapter
+test inputs exercise both shapes, including an app-server example where `last` and `total`
+differ. The checked-in captures do not establish the billing totals of a live multi-turn
+session. Legacy snapshots shared the same model-less shape across the two paths (issue #194).
+
+Only the app-server marks the scope. It attributes a complete total to a model selected
+at fresh launch and loses that attribution on reroute. Resume and fork can inherit earlier
+work with an unknown model. Usage applies the Standard short-context rates in
+`crates/tervin-core/prices.toml` to the newest eligible snapshot and labels the amount with
+the price date. Cached input is already subtracted from fresh input by the adapter. Local
+inference has a zero token rate. A model endpoint can proxy remote models, and its reports
+carry no running-total or local execution proof, so Usage leaves those reports as tokens.
+The window's cost sum and terminal readout use runtime-reported money. The ledger continues
+to seal its stored cost JSON bytes.
+
 ### Muse Code has a runtime, and nothing registers it
 
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability

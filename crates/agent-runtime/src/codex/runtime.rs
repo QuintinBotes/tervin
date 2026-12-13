@@ -288,7 +288,7 @@ pub fn codex_capabilities() -> Capabilities {
             note: "Images can be attached to the first prompt with `-i`, but not to a resumed turn.".to_string(),
         },
         cost_reporting: CapabilityLevel::Partial {
-            note: "Codex reports token counts, never money. Tervin shows the tokens rather than deriving a price from a list that changes.".to_string(),
+            note: "Codex reports token counts, never money. Usage can estimate a cost from complete app-server totals when one listed model covers the whole thread.".to_string(),
         },
         // Observed: the 2026-11-16 live runs launched codex-cli 0.169.0 with `gpt-6-luna`.
         model_selection: CapabilityLevel::Supported,

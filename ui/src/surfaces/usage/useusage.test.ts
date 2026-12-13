@@ -116,6 +116,34 @@ describe("this window's agents", () => {
     expect(JSON.stringify(rows[0])).not.toMatch(/"(0|100|180)"/);
   });
 
+  it("only_the_newest_complete_single_model_total_receives_an_estimate", () => {
+    const total = {
+      token_scope: "running_total", model: "gpt-5.4",
+      input_tokens: 1_000_000, cache_read_tokens: 1_000_000, output_tokens: 1_000_000,
+    };
+    const seen = (snapshot: Record<string, unknown>, extra: Partial<ThreadView> = {}) =>
+      agentRows([thread("t1", [costEvent(total), costEvent(snapshot, "2026-11-16T10:05:00Z")], {
+        runtimeId: "codex", ...extra,
+      })])[0]!;
+
+    expect(seen(total)).toMatchObject({
+      cost: "$17.75 estimated at prices as of 2026-12-10",
+      costAt: at("2026-11-16T10:05:00Z"),
+      usd: null,
+    });
+    for (const snapshot of [
+      { ...total, token_scope: undefined },
+      { ...total, model: undefined },
+      { ...total, model: "GPT-5.4" },
+      { ...total, cache_read_tokens: undefined },
+      { ...total, cache_write_tokens: 1 },
+      { ...total, input_tokens: -1 },
+    ]) {
+      expect(seen(snapshot)).toMatchObject({ cost: "no cost reported", costAt: null, usd: null });
+    }
+    expect(seen(total, { eventsCut: true }).cost).toBe("no cost reported");
+  });
+
   it("an_agent_that_reported_nothing_is_not_a_row_and_not_a_zero", () => {
     // A Claude Code hook reports no usage at all. A row of zeroes would be a measurement
     // nobody took.
@@ -166,10 +194,10 @@ describe("the cost sentence", () => {
     const pricedToo = thread("c", [costEvent({ total_cost_usd: 0.3 })]);
 
     expect(costSentence(agentRows([tokens]))).toBe(
-      "No agent in this window has reported a cost. Most runtimes report tokens and no price.",
+      "No agent in this window has reported a cost.",
     );
     expect(costSentence(agentRows([priced, tokens]))).toBe(
-      "$1.20 reported by 1 of 2 agents in this window. The rest reported tokens and no price.",
+      "$1.20 reported by 1 of 2 agents in this window.",
     );
     expect(costSentence(agentRows([priced, pricedToo]))).toBe(
       "$1.50 reported by all 2 agents in this window.",

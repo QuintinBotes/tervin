@@ -58,7 +58,7 @@ export function UsageSurface() {
   const { ledger } = usage;
   return (
     <div className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground" data-testid="usage-surface">
-      <PageHeader title="Usage" note={t("usage.note")} />
+      <PageHeader title="Usage" note={usage.agents.some((row) => row.estimated) ? t("usage.note") : undefined} />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-5 py-4">
         <Section title={t("usage.agents")} testId="usage-agents">
           <p className={SENTENCE}>{t("usage.agents.about")}</p>

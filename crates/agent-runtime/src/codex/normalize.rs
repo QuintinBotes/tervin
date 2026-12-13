@@ -37,7 +37,9 @@
 //! adapters follow.
 
 use serde::Deserialize;
-use tervin_core::events::{FileChange, FileChangeKind, OutputStream, Severity, TestOutcome};
+use tervin_core::events::{
+    FileChange, FileChangeKind, OutputStream, Severity, TestOutcome, TokenScope,
+};
 use tervin_core::{AgentIdentity, EventPayload, TervinEvent, ThreadState};
 
 /// Longest text kept on a single event.
@@ -61,6 +63,8 @@ pub struct CodexNormalizer {
     project: Option<String>,
     /// The id Codex reported for its own session, which is also its resume handle.
     codex_session: Option<String>,
+    /// A fresh app-server thread's explicit launch model, until a reroute mixes rates.
+    app_server_cost_model: Option<String>,
     /// Lines that were not JSON, or were JSON of a shape this build cannot use.
     unrecognised: usize,
     /// Codex's own hook runs, by the id Codex gave each, so `hook/completed` replaces
@@ -88,12 +92,18 @@ impl CodexNormalizer {
             cwd: cwd.into(),
             project,
             codex_session: None,
+            app_server_cost_model: None,
             unrecognised: 0,
             hook_runs: Vec::new(),
             raws: None,
             raw_seq: 0,
             tokens: None,
         }
+    }
+
+    pub(super) fn with_app_server_cost_model(mut self, model: Option<String>) -> Self {
+        self.app_server_cost_model = model;
+        self
     }
 
     /// Keep the whole body of every unclassified message for [`Self::take_raws`]. The
@@ -184,6 +194,8 @@ impl CodexNormalizer {
                         usage.input_tokens,
                         usage.cached_input_tokens,
                         usage.output_tokens,
+                        None,
+                        None,
                     ));
                 }
                 out.push(self.event(
@@ -247,6 +259,8 @@ impl CodexNormalizer {
         input_tokens: Option<u64>,
         cached: Option<u64>,
         output_tokens: Option<u64>,
+        token_scope: Option<TokenScope>,
+        model: Option<&str>,
     ) -> TervinEvent {
         // Codex counts the cached prefix *inside* `input_tokens`; Anthropic
         // counts it beside them, and `CostSnapshot`'s four token fields are
@@ -286,13 +300,12 @@ impl CodexNormalizer {
                     output_tokens,
                     cache_read_tokens: cached,
                     cache_write_tokens: None,
-                    // Codex reports tokens, not money. Deriving a figure from
-                    // a price list that changes would be worse than none.
+                    // Codex reports tokens. Usage can price a complete, single-model total.
                     total_cost_usd: None,
                     context_window: None,
                     context_used: None,
-                    // Codex reports the model on the turn, not on usage.
-                    model: None,
+                    model: model.map(str::to_owned),
+                    token_scope,
                 },
             },
         )
@@ -359,8 +372,7 @@ impl CodexNormalizer {
                 )]
             }
             "thread/tokenUsage/updated" => {
-                // `total` is the thread's running count, which is what a snapshot is: the
-                // reader takes the difference between consecutive ones.
+                // `total` keeps the same thread-wide baseline across reports.
                 let total = params.pointer("/tokenUsage/total");
                 let count = |key: &str| total.and_then(|t| t.get(key)).and_then(|v| v.as_u64());
                 let (input, cached, output) = (
@@ -373,7 +385,16 @@ impl CodexNormalizer {
                 }
                 // The cached prefix is inside `inputTokens`, so this is every token once.
                 self.tokens = Some(input.unwrap_or(0) + output.unwrap_or(0));
-                vec![self.cost_event(input, cached, output)]
+                let thread = params.get("threadId").and_then(|v| v.as_str());
+                // Saturation keeps the token display usable, but contradictory counts
+                // cannot support a price.
+                let invalid_cache = input
+                    .zip(cached)
+                    .is_some_and(|(input, cached)| cached > input);
+                let model = self.app_server_cost_model.as_deref().filter(|_| {
+                    thread.is_some() && thread == self.codex_session.as_deref() && !invalid_cache
+                });
+                vec![self.cost_event(input, cached, output, Some(TokenScope::RunningTotal), model)]
             }
             "turn/plan/updated" => {
                 let steps: Vec<tervin_core::events::PlanStep> = params
@@ -431,6 +452,13 @@ impl CodexNormalizer {
             "hook/started" | "hook/completed" => self.hook(method, params),
             "item/autoApprovalReview/completed" => self.auto_review(method, params),
             "model/rerouted" => {
+                let thread = params.get("threadId").and_then(|v| v.as_str());
+                if self.codex_session.is_none()
+                    || thread.is_none()
+                    || thread == self.codex_session.as_deref()
+                {
+                    self.app_server_cost_model = None;
+                }
                 let Some((from, to)) = reroute(params) else {
                     self.unrecognised += 1;
                     return vec![self.unclassified(method, &raw())];
@@ -1672,6 +1700,8 @@ mod tests {
             [e] => match &e.payload {
                 EventPayload::CostUpdated { snapshot } => {
                     // The running total, with the cached prefix taken out of input.
+                    assert_eq!(snapshot.token_scope, Some(TokenScope::RunningTotal));
+                    assert_eq!(snapshot.model, None);
                     assert_eq!(snapshot.input_tokens, Some(20));
                     assert_eq!(snapshot.cache_read_tokens, Some(100));
                     assert_eq!(snapshot.output_tokens, Some(30));
@@ -1685,6 +1715,38 @@ mod tests {
         assert!(n
             .app_server_notification("thread/tokenUsage/updated", &empty)
             .is_empty());
+    }
+
+    #[test]
+    fn a_rerouted_thread_cannot_attribute_any_later_total_to_one_model() {
+        let mut n = normalizer().with_app_server_cost_model(Some("gpt-5.4".into()));
+        n.app_server_thread("t");
+        let usage = serde_json::json!({"threadId":"t","tokenUsage":{
+            "total":{"inputTokens":120,"cachedInputTokens":100,"outputTokens":30}}});
+        let model = |n: &mut CodexNormalizer| {
+            let events = n.app_server_notification("thread/tokenUsage/updated", &usage);
+            let EventPayload::CostUpdated { snapshot } = &events[0].payload else {
+                panic!("expected a cost report");
+            };
+            snapshot.model.clone()
+        };
+
+        assert_eq!(model(&mut n).as_deref(), Some("gpt-5.4"));
+        n.app_server_notification(
+            "model/rerouted",
+            &serde_json::json!({"threadId":"other","fromModel":"gpt-5.4","toModel":"gpt-5-mini"}),
+        );
+        assert_eq!(model(&mut n).as_deref(), Some("gpt-5.4"));
+        n.app_server_notification(
+            "model/rerouted",
+            &serde_json::json!({"threadId":"t","fromModel":"gpt-5.4","toModel":"gpt-5-mini"}),
+        );
+        assert_eq!(model(&mut n), None);
+        n.app_server_notification(
+            "model/rerouted",
+            &serde_json::json!({"threadId":"t","fromModel":"gpt-5-mini","toModel":"gpt-5.4"}),
+        );
+        assert_eq!(model(&mut n), None);
     }
 
     #[test]
@@ -1795,6 +1857,8 @@ mod tests {
         assert_eq!(kinds(&events), vec!["cost.updated", "thread.completed"]);
         match &events[0].payload {
             EventPayload::CostUpdated { snapshot } => {
+                assert_eq!(snapshot.token_scope, None);
+                assert_eq!(snapshot.model, None);
                 assert_eq!(snapshot.input_tokens, Some(300));
                 assert_eq!(snapshot.cache_read_tokens, Some(900));
                 // Codex reports tokens, never money.
