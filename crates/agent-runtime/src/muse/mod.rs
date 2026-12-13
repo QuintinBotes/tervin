@@ -584,6 +584,10 @@ impl AgentRuntime for MuseRuntime {
                 .as_ref()
                 .map(protocol::ModelList::launch_choices)
                 .unwrap_or_default(),
+            token_limit: CapabilityLevel::partial(
+                "Muse decides for itself what to ask Tervin about, so past the limit its turn is \
+                 stopped at its next token report.",
+            ),
             ..crate::runtime::LaunchOptions::default()
         }
     }
@@ -1588,6 +1592,10 @@ impl AgentSession for MuseSession {
             declared.steer = CapabilityLevel::Supported;
         }
         declared
+    }
+
+    fn tokens_used(&self) -> Option<u64> {
+        self.shared.normalizer.lock().tokens
     }
 
     fn is_running(&self) -> bool {

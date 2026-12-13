@@ -1,12 +1,10 @@
 /**
  * The five agent roles' glyphs, on the new system.
  *
- * The theme has no role hues, so a role is told apart by its glyph and by the name a
- * caller draws beside it, never by colour.
+ * The glyph is the design's shape and the colour is the Role's own, which its author chose, so
+ * it arrives as data rather than from the theme. It may be unreadable on either ground, so a
+ * caller always draws the name beside it in ink.
  */
-
-import type { CSSProperties } from "react";
-import { cn } from "@/lib/utils";
 
 export const ROLE_ICONS = {
   planner: "M9 3h6v4H9zM3 17h6v4H3zM15 17h6v4h-6zM12 7v4M6 17v-3h12v3",
@@ -37,25 +35,22 @@ function Glyph({ role, size, stroke }: { role: Role; size: number; stroke: numbe
   );
 }
 
-/** One role's glyph in the ink around it. */
-export function RoleIcon({ role, size = 16, className }: { role: Role; size?: number; className?: string }) {
+/** One role's glyph in its Role's colour. */
+export function RoleIcon({ role, colour, size = 16 }: { role: Role; colour: string; size?: number }) {
   return (
-    <span data-role={role} className={cn("inline-flex flex-none", className)}>
+    <span data-role={role} style={{ color: colour }} className="inline-flex flex-none">
       <Glyph role={role} size={size} stroke={1.6} />
     </span>
   );
 }
 
 /** The glyph in a 24px tile, which is what the design draws beside an agent's name. */
-export function RoleTile({ role, className, style }: { role: Role; className?: string; style?: CSSProperties }) {
+export function RoleTile({ role, colour }: { role: Role; colour: string }) {
   return (
     <span
       data-role={role}
-      style={style}
-      className={cn(
-        "inline-flex size-6 flex-none items-center justify-center rounded-md bg-muted text-foreground",
-        className,
-      )}
+      style={{ color: colour }}
+      className="inline-flex size-6 flex-none items-center justify-center rounded-md bg-muted"
     >
       <Glyph role={role} size={14} stroke={2} />
     </span>

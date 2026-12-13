@@ -141,6 +141,48 @@ describe("an approval drawn in its pane", () => {
     expect(document.querySelector('[data-testid="approval-sheet"]')).toBeNull();
   });
 
+  it("an_agent_at_its_tasks_token_limit_is_let_on_by_a_higher_limit_or_stopped", async () => {
+    await paneWithAgent();
+    const raise = vi.spyOn(api, "taskTokenLimit").mockResolvedValue({} as api.TaskCard);
+    ask(
+      request({
+        reason: "This Task's agents have used 120 tokens, and its limit is 100.",
+        limit: { task_id: "task_1", used: 120, limit: 100 },
+      }),
+    );
+    expect(card()!.textContent).toContain("have used 120 tokens, and its limit is 100");
+    const button = (name: string) =>
+      [...card()!.querySelectorAll("button")].find((b) => b.textContent === name)!;
+    const field = card()!.querySelector("input")!;
+    // What is already used would be held again at once.
+    fireEvent.change(field, { target: { value: "120" } });
+    expect(button("Raise the limit").disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "5,000" } });
+    fireEvent.click(button("Raise the limit"));
+    await waitFor(() => expect(raise).toHaveBeenCalledWith("task_1", 5000));
+
+    ask(request({ id: "req_2", limit: { task_id: "task_1", used: 120, limit: 100 } }));
+    const answer = vi.spyOn(api, "rulesResolve").mockResolvedValue({ result: "unknown", command: null });
+    const stop = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
+    // Answered in another window first: what the agent is doing now is not what was asked.
+    fireEvent.click(button("Stop the agent"));
+    await waitFor(() => expect(answer).toHaveBeenCalled());
+    await waitFor(() => expect(card()).toBeNull());
+    expect(stop).not.toHaveBeenCalled();
+
+    ask(request({ id: "req_2", limit: { task_id: "task_1", used: 120, limit: 100 } }));
+    answer.mockResolvedValue({ result: "denied", command: null });
+    fireEvent.click(button("Stop the agent"));
+    await waitFor(() => expect(stop).toHaveBeenCalledWith(THREAD));
+    expect(answer).toHaveBeenCalledWith("req_2", expect.objectContaining({ outcome: "deny" }));
+  });
+
+  it("any_other_request_offers_no_token_limit", async () => {
+    await paneWithAgent();
+    ask(request());
+    expect(card()!.querySelector("input")).toBeNull();
+  });
+
   it("the_card_draws_no_key_caps_and_no_edit_rule_link", async () => {
     // The chords wait for a review, and nothing in the host saves a rule: a key cap for a
     // chord that does nothing and a link to an editor that does not exist would each be a

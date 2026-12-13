@@ -335,6 +335,7 @@ fn a_claim_names_the_task_key_the_role_and_the_runtime_resolved_host_side() {
             handoff_rules: Vec::new(),
             subagent_policy: String::new(),
             tools: vec!["read".into()],
+            permission: tervin_core::PermissionLevel::AsRules,
         },
         tervin_core::now(),
     )

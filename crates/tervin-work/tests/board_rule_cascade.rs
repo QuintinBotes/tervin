@@ -787,3 +787,28 @@ fn an_open_handle_refuses_board_rule_reads_and_writes_once_a_later_build_has_sta
         .expect("the rules");
     assert_eq!(stored, (1, "blocked".to_string()), "nothing was written");
 }
+
+#[test]
+fn a_rule_saves_on_a_file_made_before_board_rules() {
+    let (dir, store) = board();
+    drop(store);
+    Connection::open(file_of(&dir))
+        .expect("the board")
+        .execute_batch("DROP TABLE board_rules; PRAGMA user_version = 5;")
+        .expect("the file an earlier build made");
+    let store = Store::open(&file_of(&dir)).expect("the board again");
+    store
+        .save_board_rule(
+            PROJECT,
+            &BoardRuleDraft {
+                id: None,
+                when_status: TaskStatus::Ready,
+                move_to: TaskStatus::Blocked,
+                enabled: true,
+                seen_tripped_at: None,
+            },
+            tervin_core::now(),
+        )
+        .expect("the save");
+    assert_eq!(store.board_rules(PROJECT).expect("the rules").len(), 1);
+}
