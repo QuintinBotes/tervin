@@ -39,7 +39,7 @@ function twoHunks(first = "let a = 2;"): api.FileDiff {
     raw_header: ["diff --git a/src/lib.rs b/src/lib.rs"],
     hunks: [
       {
-        old_start: 1, old_lines: 2, new_start: 1, new_lines: 2, section: null,
+        digest: "d41", old_start: 1, old_lines: 2, new_start: 1, new_lines: 2, section: null,
         lines: [
           line("removed", "let a = 1;", 1, null),
           line("added", first, null, 1),
@@ -47,7 +47,7 @@ function twoHunks(first = "let a = 2;"): api.FileDiff {
         ],
       },
       {
-        old_start: 40, old_lines: 1, new_start: 40, new_lines: 1, section: "fn far_away()",
+        digest: "d49", old_start: 40, old_lines: 1, new_start: 40, new_lines: 1, section: "fn far_away()",
         lines: [
           line("removed", "SECRET_OLD", 40, null),
           line("added", "SECRET_NEW", null, 40),
@@ -186,6 +186,18 @@ describe("a comment on a diff line", () => {
     expect(content).toContain("src/lib.rs:1 (new), written against an earlier diff: Use a constant.");
     // The hunk it was written on, not the one on screen now.
     expect(JSON.stringify(attachments)).toContain("+let a = 2;");
+  });
+
+  it("a_comment_stays_current_when_only_another_hunk_of_its_file_changed", async () => {
+    const view = await mounted();
+    comment(view, "Comment on new line 1", "Use a constant.");
+    // Another hunk was accepted: every digest of the file moves, and these lines did not.
+    diff = { ...twoHunks(), hunks: twoHunks().hunks.map((h) => ({ ...h, digest: `${h.digest}-after` })) };
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(api.gitDiff).toHaveBeenCalledTimes(4));
+
+    expect(view.queryByText(/Written against an earlier diff/)).toBeNull();
+    expect(within(view.getByTestId("review-comments")).getByRole("button", { name: "Send 1 comment to Claude Code" })).toBeTruthy();
   });
 
   it("a_comment_on_a_file_renamed_since_is_matched_by_its_old_path", async () => {

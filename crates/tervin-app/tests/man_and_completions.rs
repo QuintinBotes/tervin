@@ -170,10 +170,38 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
             }
+            "wait-block" => {
+                let ran = run(home.path(), &["ctl", "wait-block"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("Block id"), "{}", ran.stderr);
+            }
+            "list-blocks" => {
+                let ran = run(home.path(), &["ctl", "list-blocks"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
             "answer" => {
                 let ran = run(home.path(), &["ctl", "answer"]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
+            }
+            "request-status" => {
+                let ran = run(home.path(), &["ctl", "request-status"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
+            }
+            // Reaches the connect like the read verbs, and with nothing serving still prints
+            // the table on stdout, every verb off (#560).
+            "capabilities" => {
+                let ran = run(home.path(), &["ctl", "capabilities"]);
+                assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
+                assert!(ran.stderr.contains("external control"), "{}", ran.stderr);
+                assert!(ran.stdout.contains("\"serving\":false"), "{}", ran.stdout);
+            }
+            "watch" => {
+                let ran = run(home.path(), &["ctl", "watch"]);
+                assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
+                assert!(ran.stderr.contains("external control"), "{}", ran.stderr);
             }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \

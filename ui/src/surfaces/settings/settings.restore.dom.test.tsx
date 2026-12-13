@@ -56,6 +56,8 @@ beforeEach(() => {
   writes = [];
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+  vi.spyOn(api, "workspaceList").mockResolvedValue([]);
+  vi.spyOn(api, "workspaceDelete").mockResolvedValue(undefined);
   vi.spyOn(api, "scrollbackSave").mockImplementation(async (key) => void writes.push(`save ${key}`));
   vi.spyOn(api, "scrollbackRetain").mockImplementation(async (keys) => {
     if (keys.length === 0) writes.push("clear");
@@ -90,6 +92,41 @@ describe("Switching off Reopen last session", () => {
 
     await act(async () => clear.resolve(3));
     await waitFor(() => expect(notices()).toContain(DELETED));
+  });
+
+  // #330: the switch is one setting, so a later window's session must not reopen it.
+  it("deletes_every_windows_saved_layout_and_leaves_launch_configurations", async () => {
+    vi.mocked(api.workspaceList).mockResolvedValue([
+      ["last-session", "Last session"],
+      ["last-session@main-2", "Last session"],
+      ["layout:abc", "Mine"],
+    ]);
+    mountSettings();
+    switchOff();
+
+    await waitFor(() => expect(notices()).toContain(DELETED));
+    expect(api.workspaceSave).toHaveBeenCalledWith("last-session", "Last session", "");
+    expect(api.workspaceDelete).toHaveBeenCalledTimes(1);
+    expect(api.workspaceDelete).toHaveBeenCalledWith("last-session@main-2");
+  });
+
+  it("deletes_mains_layout_when_switched_off_in_a_later_window", async () => {
+    const internals = { metadata: { currentWebview: { label: "main-2" } } };
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = internals;
+    try {
+      vi.mocked(api.workspaceList).mockResolvedValue([
+        ["last-session", "Last session"],
+        ["last-session@main-2", "Last session"],
+      ]);
+      mountSettings();
+      switchOff();
+
+      await waitFor(() => expect(notices()).toContain(DELETED));
+      expect(api.workspaceSave).toHaveBeenCalledWith("last-session@main-2", "Last session", "");
+      expect(api.workspaceDelete).toHaveBeenCalledWith("last-session");
+    } finally {
+      delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    }
   });
 
   it.each([

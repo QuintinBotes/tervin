@@ -640,7 +640,8 @@ describe("SECURITY.md against the code it describes", () => {
     // by the rules, even though what it ends in is a shell; a submitted `send-text` is
     // gated. Each is read back out of the function itself, because the strings are all
     // in `ctl.rs` either way and a file-wide search cannot tell them apart.
-    const readBlock = rustFn(CTL, "read_block");
+    // `known_block` is where `read_block` reads, the store first and then the running Blocks.
+    const readBlock = rustFn(CTL, "read_block") + rustFn(CTL, "known_block");
     const openTab = rustFn(CTL, "open_tab");
     const sendText = rustFn(CTL, "send_text");
 
@@ -655,7 +656,8 @@ describe("SECURITY.md against the code it describes", () => {
         `now understating what the verb does, which is the good direction to move in ` +
         `and the wrong document to leave behind.`,
     ).not.toContain(".evaluate(");
-    expect(sendText).toContain("deps.rules.evaluate(");
+    // Through `ask::evaluate`, which holds a command that needs approval for the person (#555).
+    expect(sendText).toContain("ask::evaluate(");
 
     const ungated = passage(
       LOCAL_SURFACE,
@@ -678,7 +680,7 @@ describe("SECURITY.md against the code it describes", () => {
   it("the_refusal_at_an_unechoed_prompt_is_stated_for_both_forms_and_asked_first", () => {
     const sendText = rustFn(CTL, "send_text");
     const asked = sendText.indexOf("(deps.secure_input)(");
-    const gated = sendText.indexOf("deps.rules.evaluate(");
+    const gated = sendText.indexOf("ask::evaluate(");
     expect(asked, "ctl::send_text no longer asks whether the pane is echoing").toBeGreaterThan(-1);
     expect(
       asked,

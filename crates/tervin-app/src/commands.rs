@@ -226,8 +226,9 @@
 //! - [`theme_import`] — the file the user chose in the open dialog, which is anywhere
 //!   they keep files; confining it to the project would leave a theme importable only
 //!   from inside a checkout. What comes back is not the file: the text is returned only
-//!   if it parses as a theme document, so a path that is not one yields an error naming
-//!   it rather than its contents. That is the bound, and it is narrower than a check on
+//!   if it parses as a theme document, a Ghostty theme of colours alone or an iTerm2
+//!   colour scheme, so a path that is not one yields an error naming it rather than its
+//!   contents. That is the bound, and it is narrower than a check on
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
@@ -371,6 +372,10 @@ pub async fn pty_spawn(
     config.cols = request.cols.max(1);
     config.rows = request.rows.max(1);
     config.env = request.env.clone();
+    // After the request's own pairs, so a profile cannot point an agent at another binary (#560).
+    config
+        .env
+        .extend(crate::ctl::discovery::pane_env(pane_id.as_str()));
 
     // Shell integration, injected rather than requested.
     //
@@ -621,6 +626,7 @@ fn pane_sink(
             // The Threads stay on disk — the conversation happened. Only the live
             // session mapping goes, so a new agent in a reused pane id starts clean.
             state.pane_agents.forget_pane(&pane_id);
+            state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
             let _ = app.emit(
                 "pane://exited",
                 serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
@@ -1183,16 +1189,21 @@ fn notify_thread_end(
     });
 }
 
-/// Where every open pane of the main window sits, sent whenever that changes (#151).
+/// Where every open pane of the calling window sits, sent whenever that changes (#151).
 ///
 /// The whole list each time, so a closed pane leaves it and no attach path has to carry a
-/// place of its own. Its one reader is [`notify_program`].
+/// place of its own. Kept per window (#330), so one window's list does not replace
+/// another's. Its one reader is [`notify_program`].
 #[tauri::command]
 pub fn pane_places(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     places: Vec<crate::macos::notify::program::Place>,
 ) {
-    *state.pane_places.lock() = places;
+    state
+        .pane_places
+        .lock()
+        .insert(window.label().to_string(), places);
 }
 
 /// Raise a program's notification as a banner, when the person switched that on.
@@ -1225,7 +1236,8 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     let place = {
         let places = state.pane_places.lock();
         places
-            .iter()
+            .values()
+            .flatten()
             .find(|p| p.pane_id == pane_id.as_str())
             .cloned()
     };
@@ -1242,12 +1254,14 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
     for event in events {
         match event {
             BlockEvent::Started(block) => {
+                state.blocks.started(&block);
                 let _ = app.emit("block://started", &block);
             }
             BlockEvent::Progress {
                 block_id,
                 total_bytes,
             } => {
+                state.blocks.progress(&block_id, total_bytes);
                 // Progress is high-frequency; the UI throttles its own redraw.
                 let _ = app.emit(
                     "block://progress",
@@ -1255,6 +1269,8 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 );
             }
             BlockEvent::Finished(block) => {
+                // Before the write, so `ctl wait-block` hears the end without waiting on disk.
+                state.blocks.finished(&block);
                 // Writing is blocking; keep it off the PTY pump thread's caller.
                 let store = state.store.clone();
                 let app = app.clone();
@@ -1369,7 +1385,12 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         if let Some(thread_id) = &event.thread_id {
                             let update = state.agent_blocks.observe(thread_id, event);
                             if update.started.is_some() || update.finished.is_some() {
-                                crate::agent_blocks::apply(&state.store, &app, update);
+                                crate::agent_blocks::apply(
+                                    &state.store,
+                                    &state.blocks,
+                                    &app,
+                                    update,
+                                );
                             }
                         }
                     }
@@ -1437,7 +1458,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // Noted for the menu bar extra first, because the emit below is one of the
                 // events it rebuilds on (spec 050).
                 crate::macos::menu_bar::note_program_notification(state, &pane_id, &title, &body);
-                let _ = app.emit(
+                // To the pane's own window (#330): a notice in every window would say a
+                // pane is there that is not.
+                let _ = app.emit_to(
+                    crate::window::owner_of(state, &pane_id),
                     "pane://notification",
                     serde_json::json!({
                         "paneId": pane_id.as_str(),
@@ -1552,7 +1576,11 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // Emitted synchronously, unlike the store writes above: a match is a few
                 // hundred bytes the UI already has a rail for, and a thread per match
                 // would cost more than the match did.
-                let _ = app.emit(
+                // To the pane's own window only (#330): a trigger's `run` and
+                // `start_thread` are carried out by whichever window hears this, so two
+                // windows hearing it would run them twice.
+                let _ = app.emit_to(
+                    crate::window::owner_of(state, &pane_id),
                     "trigger://fired",
                     trigger_fired_payload(
                         &triggers.compiled,
@@ -1580,7 +1608,8 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // count is here for a surface that wants the number; the rail says one
                 // fixed sentence, because a notice per chunk carrying a different
                 // number is the same flood one layer up.
-                let _ = app.emit(
+                let _ = app.emit_to(
+                    crate::window::owner_of(state, &pane_id),
                     "trigger://suppressed",
                     serde_json::json!({ "paneId": pane_id.as_str(), "count": count }),
                 );
@@ -1900,6 +1929,8 @@ pub fn pty_resize(
 pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
     let id = PaneId::from_external(pane_id);
     state.panes.write().remove(&id);
+    // The builder is gone, so no end will be reported for a command still running here.
+    state.blocks.pane_closed(id.as_str());
     state
         .pane_close(&id)
         .map_err(|e| CommandError::new("pty_close", e))
@@ -2332,7 +2363,11 @@ pub async fn git_unstage(state: State<'_, Arc<AppState>>, paths: Vec<String>) ->
     .await
 }
 
-/// Apply or revert selected hunks.
+/// Apply or revert selected hunks, each named by its [`git_service::Hunk::digest`].
+///
+/// The file's diff is read again and every digest must name a hunk of it, or nothing is
+/// applied and the answer is `diff_changed`: a digest binds the file's whole content on
+/// both sides, so this refuses any file that changed since Review drew it (#156).
 ///
 /// Reverting is a destructive edit to the working tree. It is gated by a confirmation in
 /// Review and by `confined_to_project`, and deliberately **not** by Tervin Rules: the
@@ -2345,7 +2380,7 @@ pub async fn git_apply_hunks(
     state: State<'_, Arc<AppState>>,
     path: String,
     mode: DiffMode,
-    hunks: Vec<usize>,
+    hunks: Vec<String>,
     reverse: bool,
     cached: bool,
     root: Option<String>,
@@ -2366,9 +2401,22 @@ pub async fn git_apply_hunks(
             .diff_file(&repo, mode, &path)
             .map_err(CommandError::from)?
             .ok_or_else(|| CommandError::new("no_diff", "That file has no diff any more."))?;
-        let patch = diff
-            .patch_for_hunks(&hunks)
-            .ok_or_else(|| CommandError::new("no_hunks", "No applicable hunks were selected."))?;
+        let selected = diff.select(&hunks).ok_or_else(|| {
+            CommandError::new(
+                "diff_changed",
+                "The file changed after Review read it, so nothing was applied.",
+            )
+        })?;
+        let patch = diff.patch_for_hunks(&selected, reverse).ok_or_else(|| {
+            if selected.is_empty() {
+                CommandError::new("no_hunks", "No applicable hunks were selected.")
+            } else {
+                CommandError::new(
+                    "whole_file",
+                    "This change also renames or copies the file, which one hunk cannot carry. Accept or reject the whole file.",
+                )
+            }
+        })?;
         git.apply_patch(&repo, &patch, reverse, cached)
             .map_err(CommandError::from)
     })
@@ -3051,10 +3099,11 @@ fn confirm_loosening(state: &AppState, what: &str) -> std::result::Result<(), Co
     ))
 }
 
-/// Refuses a change that loosens the rules from anywhere but the main window. What calls a
-/// command is a page Tervin ships, and the quick terminal's has no rules on it.
+/// Refuses a change that loosens the rules from anywhere but a workspace window. What calls
+/// a command is a page Tervin ships, and the quick terminal's has no rules on it. Every
+/// workspace window is the same page with the same Settings (#330).
 fn from_the_main_window(window: &tauri::Window) -> Result<()> {
-    if window.label() == crate::window::MAIN_WINDOW {
+    if crate::window::is_workspace(window.label()) {
         return Ok(());
     }
     Err(CommandError::new(
@@ -3560,11 +3609,35 @@ fn mark_observed(risk: &mut tervin_core::RiskAssessment) {
 #[tauri::command]
 pub async fn rules_resolve(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
     request_id: String,
     outcome: ApprovalOutcome,
 ) -> Result<serde_json::Value> {
-    let app = state.inner().clone();
-    blocking(move || Ok(resolve_request(&app, &request_id, outcome, "user"))).await
+    let shared = state.inner().clone();
+    let id = request_id.clone();
+    let answer = blocking(move || Ok(resolve_request(&shared, &id, outcome, "user"))).await?;
+    // Every other workspace window's sheet asked the same question, and a sequence held in
+    // one of them waits on this answer (#330). Told as a banner's answer is told, and only
+    // for a decision: the window that asked reads it from this return instead.
+    if matches!(
+        answer["result"].as_str(),
+        Some("approved" | "denied" | "re_evaluate")
+    ) {
+        let payload = serde_json::json!({
+            "requestId": request_id,
+            "result": answer["result"],
+            "command": answer["command"],
+            "notice": serde_json::Value::Null,
+            "via": serde_json::Value::Null,
+        });
+        for label in app.webview_windows().into_keys() {
+            if crate::window::is_workspace(&label) && label != window.label() {
+                let _ = app.emit_to(label, APPROVAL_RESOLVED_EVENT, &payload);
+            }
+        }
+    }
+    Ok(answer)
 }
 
 /// The body of [`rules_resolve`], reachable without a webview.
@@ -3659,7 +3732,7 @@ pub fn resolve_request(
                     std::sync::atomic::Ordering::SeqCst,
                 );
             });
-            if recorded.wait() {
+            let answered = if recorded.wait() {
                 if heard.load(std::sync::atomic::Ordering::SeqCst) {
                     ("approved", Some(command.clone()))
                 } else {
@@ -3684,7 +3757,15 @@ pub fn resolve_request(
                     .holds
                     .release(&id, crate::state::HeldAnswer::Denied { reason });
                 ("denied", None)
-            }
+            };
+            // After the row, so no watcher hears of a decision Tervin has not tried to record.
+            state.blocks.events.approval_answered(
+                request_id,
+                answered.0,
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
+            answered
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
             let row = AuditRecord {
@@ -3709,9 +3790,22 @@ pub fn resolve_request(
             );
             // Delivered already, so whether its row was written changes nothing here.
             let _ = recorded.wait();
+            state.blocks.events.approval_answered(
+                request_id,
+                "denied",
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
             ("denied", None)
         }
-        rules_engine::ResolveResult::ReEvaluate { command, .. } => {
+        rules_engine::ResolveResult::ReEvaluate { request, command } => {
+            // The request is gone, answered with an edit; whatever the edit raises is its own.
+            state.blocks.events.approval_answered(
+                request_id,
+                "edited",
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
             ("re_evaluate", Some(command.clone()))
         }
         rules_engine::ResolveResult::Unknown => ("unknown", None),
@@ -6108,8 +6202,9 @@ pub(crate) async fn register_launched_thread(
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
                 if update.started.is_some() || update.finished.is_some() {
                     let (store, app) = (store.clone(), app.clone());
+                    let watch = app_state.blocks.clone();
                     off_the_loop("recording an agent's command as a Block", move || {
-                        crate::agent_blocks::apply(&store, &app, update);
+                        crate::agent_blocks::apply(&store, &watch, &app, update);
                     })
                     .await;
                 }
@@ -8939,7 +9034,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::mcp_server::SEEN_KEY, "tervin mcp"),
 ];
 
-/// The two prefixes every project's consent record is stored under.
+/// The prefixes a command of its own writes, each with that command.
 const OWNED_PREFIXES: &[(&str, &str)] = &[
     (
         crate::state::WORKSPACE_CONSENT_PREFIX,
@@ -8951,6 +9046,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
+    (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
 ];
 
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
@@ -9005,8 +9101,9 @@ pub async fn ctl_set(
         let deps = crate::ctl::CtlDeps::for_state(
             &state,
             crate::ctl::open_tab_emitter(app.clone()),
-            crate::ctl::approval_resolved_emitter(app),
-        );
+            crate::ctl::approval_resolved_emitter(app.clone()),
+        )
+        .telling(crate::ctl::requests_emitter(app, state.store.clone()));
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await
@@ -9110,12 +9207,21 @@ async fn set_chord(
 #[tauri::command]
 pub async fn scrollback_save(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     pane_key: String,
     pane_id: Option<String>,
     program: Option<String>,
     cwd: Option<String>,
     body: String,
 ) -> Result<()> {
+    // Kept from before the row exists (#330): another window's prune between this write and
+    // this window's next `scrollback_retain` would otherwise delete it.
+    state
+        .retained_scrollback
+        .lock()
+        .entry(window.label().to_string())
+        .or_default()
+        .push(pane_key.clone());
     let state = Arc::clone(&state);
     blocking(move || save_scrollback(&state, &pane_key, pane_id.as_deref(), program, cwd, &body))
         .await
@@ -9188,30 +9294,69 @@ pub async fn scrollback_load(
 ///
 /// Called after a session is saved, so closing a pane stops its output being kept. An
 /// empty list clears everything, which is what turning session restore off must do.
+///
+/// Per window (#330): what is kept is the union of every workspace window's last list, so
+/// one window's save does not delete the output another is about to restore.
 #[tauri::command]
 pub async fn scrollback_retain(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     pane_keys: Vec<String>,
 ) -> Result<usize> {
-    let store = state.store.clone();
+    let state = Arc::clone(&state);
+    let label = window.label().to_string();
     blocking(move || {
-        store
-            .retain_scrollback(&pane_keys)
+        // The delete runs under the lock, so an older union cannot land after a newer one.
+        let mut retained = state.retained_scrollback.lock();
+        retained.insert(label, pane_keys);
+        if !crate::window::restore_enabled(&state.store) {
+            retained.clear();
+        }
+        let keep = retained_union(&retained);
+        state
+            .store
+            .retain_scrollback(&keep)
             .map_err(CommandError::from)
     })
     .await
 }
 
+/// Every key any window asked to keep. Empty only when every window asked for none.
+pub(crate) fn retained_union(
+    retained: &std::collections::HashMap<String, Vec<String>>,
+) -> Vec<String> {
+    let mut keep: Vec<String> = retained.values().flatten().cloned().collect();
+    keep.sort();
+    keep.dedup();
+    keep
+}
+
 #[tauri::command]
 pub async fn workspace_save(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     id: String,
     name: String,
     json: String,
 ) -> Result<()> {
-    let store = state.store.clone();
+    // A window the person closed sends its session once more as it goes (`pagehide`), and
+    // writing it would bring the window back at the next launch (#330). Dropped, not
+    // refused: there is no one left to tell.
+    let state = Arc::clone(&state);
+    let label = window.label().to_string();
     blocking(move || {
-        store
+        // Checked and written under the lock `window::closed` deletes under, so a save that
+        // passed the check cannot land after the delete.
+        let closed = state.closed_windows.lock();
+        let session = id == crate::window::SESSION_ID || crate::window::saved_window(&id).is_some();
+        if (id == crate::window::session_id(&label) && closed.contains(&label))
+            // Switched off in another window, whose setting this page has not read (#330).
+            || (session && !json.is_empty() && !crate::window::restore_enabled(&state.store))
+        {
+            return Ok(());
+        }
+        state
+            .store
             .save_workspace(&id, &name, &json)
             .map_err(CommandError::from)
     })
@@ -9235,6 +9380,31 @@ pub async fn workspace_list(state: State<'_, Arc<AppState>>) -> Result<Vec<(Stri
     blocking(move || store.list_workspaces().map_err(CommandError::from)).await
 }
 
+/// Open another workspace window, with its own tabs and panes (#330).
+///
+/// Only a workspace window may ask: the quick terminal has no ⌘N. `async` because a window
+/// built from a synchronous command waits on the thread that has to build it.
+#[tauri::command]
+pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
+    if !crate::window::is_workspace(window.label()) {
+        return Err(CommandError::new(
+            "not_a_workspace_window",
+            "A new window is opened from a Tervin workspace window.",
+        ));
+    }
+    let open = app.webview_windows();
+    // A closed window's label is not reused in this run (#330): its close is still being
+    // carried out, and must not act on the window that took its name.
+    let closed = app.state::<Arc<AppState>>().closed_windows.lock().clone();
+    let label = crate::window::next_label(
+        open.keys()
+            .map(String::as_str)
+            .chain(closed.iter().map(String::as_str)),
+    );
+    crate::window::build_workspace(&app, &label)
+        .map_err(|e| CommandError::new("window_new", e.to_string()))
+}
+
 #[tauri::command]
 pub async fn workspace_delete(state: State<'_, Arc<AppState>>, id: String) -> Result<()> {
     let store = state.store.clone();
@@ -9242,7 +9412,12 @@ pub async fn workspace_delete(state: State<'_, Arc<AppState>>, id: String) -> Re
 }
 
 #[tauri::command]
-pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result<String> {
+pub fn set_project_root(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
+    path: String,
+) -> Result<String> {
     let path = PathBuf::from(shellexpand_tilde(&path));
     if !path.is_dir() {
         return Err(CommandError::new(
@@ -9250,7 +9425,28 @@ pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result
             "That path is not a directory.",
         ));
     }
-    Ok(open_project(&state, &path))
+    let before = state.project_root();
+    let opened = open_project(&state, &path);
+    root_moved(&app, &window, &before, &opened);
+    Ok(opened)
+}
+
+/// The project root is the process's, so a window that moved it tells the others, which
+/// adopt it as they adopt a `tervin://` project link (#330). Otherwise a window would act,
+/// in Review or the Board, on a root another window chose while showing its own.
+fn root_moved(app: &AppHandle, window: &tauri::Window, before: &Path, now: &str) {
+    if before == Path::new(now) {
+        return;
+    }
+    for label in app.webview_windows().into_keys() {
+        if crate::window::is_workspace(&label) && label != window.label() {
+            let _ = app.emit_to(
+                label,
+                LINK_OPENED_EVENT,
+                serde_json::json!({ "kind": "project", "path": now }),
+            );
+        }
+    }
 }
 
 /// Move the project root to the project enclosing a pane's working directory.
@@ -9270,8 +9466,18 @@ pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result
 /// inside the project that is already open. `Ok(Some(path))` is the root now in force,
 /// absolute, and the caller should show that rather than what it asked for.
 #[tauri::command]
-pub fn follow_project_root(state: State<'_, Arc<AppState>>, cwd: String) -> Result<Option<String>> {
-    Ok(follow_project(&state, &cwd))
+pub fn follow_project_root(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    window: tauri::Window,
+    cwd: String,
+) -> Result<Option<String>> {
+    let before = state.project_root();
+    let moved = follow_project(&state, &cwd);
+    if let Some(now) = &moved {
+        root_moved(&app, &window, &before, now);
+    }
+    Ok(moved)
 }
 
 /// The body of [`follow_project_root`], `pub` and reachable without a webview.
@@ -9359,6 +9565,7 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
 /// walk runs on a thread of its own and does not come through here — which is why
 /// `FileIndex::rebuild` carries a ticket as well.
 fn reindex_project(state: &Arc<AppState>, root: &Path) {
+    crate::knowledge::spawn_index(state);
     {
         let mut pending = state.index_pending.lock();
         let walking = pending.is_some();
@@ -11385,6 +11592,12 @@ pub(crate) const SPEC_SAVE: Saving = Saving {
     what: "a Spec",
 };
 
+/// A project's notes file, or a skill made from a note, written by `crate::knowledge`.
+pub(crate) const KNOWLEDGE_SAVE: Saving = Saving {
+    code: "knowledge_not_written",
+    what: "a note",
+};
+
 /// Make the directory `target` goes in, under the project's `.tervin/`, refusing a link
 /// anywhere between the project and it.
 ///
@@ -13032,13 +13245,151 @@ fn looks_like_a_theme(document: &serde_json::Value) -> bool {
     named && tabled && flat
 }
 
+/// `#rrggbb`, the one spelling of a colour the two foreign readers in `theme-file.ts` take.
+fn hex_colour(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A Ghostty theme's colour lines and nothing else, or None when it is not one.
+///
+/// Every line blank, a comment, or `key = colour` for a colour key `readGhosttyTheme`
+/// accepts, so an ssh key, an `.env` or a whole Ghostty config is refused here. What is
+/// returned is rebuilt from the colours alone, so a comment or anything else on a line the
+/// check skipped never reaches the webview (review of #574).
+fn ghostty_colours(text: &str) -> Option<String> {
+    const KEYS: [&str; 6] = [
+        "background",
+        "foreground",
+        "cursor-color",
+        "cursor-text",
+        "selection-background",
+        "selection-foreground",
+    ];
+    let mut kept = String::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (key, value) = line.split_once('=')?;
+        let (key, value) = (key.trim(), value.trim());
+        if key == "palette" {
+            let (index, colour) = value.split_once('=')?;
+            let (index, colour) = (index.trim(), colour.trim());
+            let numbered =
+                (1..=2).contains(&index.len()) && index.bytes().all(|b| b.is_ascii_digit());
+            if !numbered || !hex_colour(colour) {
+                return None;
+            }
+            kept.push_str(&format!("palette = {index}={colour}\n"));
+        } else if KEYS.contains(&key) && hex_colour(value) {
+            kept.push_str(&format!("{key} = {value}\n"));
+        } else {
+            return None;
+        }
+    }
+    (!kept.is_empty()).then_some(kept)
+}
+
+/// Whether `key` names one of the colours iTerm2 writes into a scheme, in either of the
+/// light and dark variants it can also write.
+fn iterm_colour_key(key: &str) -> bool {
+    const NAMED: [&str; 13] = [
+        "Background",
+        "Foreground",
+        "Bold",
+        "Cursor",
+        "Cursor Text",
+        "Cursor Guide",
+        "Selection",
+        "Selected Text",
+        "Link",
+        "Badge",
+        "Tab",
+        "Underline",
+        "Match Background",
+    ];
+    let key = key
+        .strip_suffix(" (Light)")
+        .or_else(|| key.strip_suffix(" (Dark)"))
+        .unwrap_or(key);
+    let Some(name) = key.strip_suffix(" Color") else {
+        return false;
+    };
+    match name.strip_prefix("Ansi ") {
+        Some(n) => (1..=2).contains(&n.len()) && n.parse::<u8>().is_ok_and(|n| n < 16),
+        None => NAMED.contains(&name),
+    }
+}
+
+/// An iTerm2 colour scheme rebuilt from its colours alone, or None when it is not one.
+///
+/// Parsed rather than matched, because a property list can spell one value several ways and
+/// a pattern over its text would be a second, weaker parser. Every entry must be a colour
+/// iTerm2 names, holding red, green and blue numbers and nothing but those, alpha and a short
+/// colour space name, so iTerm2's whole preferences file is refused. The answer is the parsed
+/// dictionary written out again, so a comment or a value a duplicate key overwrote never
+/// reaches the webview (review of #574).
+///
+/// The nesting is bounded before the parse, because a parsed value is dropped recursively and
+/// arrays nested a few hundred thousand deep fit under the size cap. A scheme is a plist, a
+/// dictionary and a dictionary in it, and holds no array.
+fn itermcolors_colours(text: &str) -> Option<String> {
+    if text.contains("<array") {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (at, _) in text.match_indices('<') {
+        let rest = &text[at..];
+        if rest.starts_with("</dict") {
+            depth = depth.saturating_sub(1);
+        } else if rest.starts_with("<dict") && !rest.starts_with("<dict/") {
+            depth += 1;
+            if depth > 2 {
+                return None;
+            }
+        }
+    }
+    let Ok(plist::Value::Dictionary(top)) = plist::Value::from_reader_xml(text.as_bytes()) else {
+        return None;
+    };
+    let component = |(key, value): (&String, &plist::Value)| match key.as_str() {
+        "Red Component" | "Green Component" | "Blue Component" | "Alpha Component" => {
+            value.as_real().is_some() || value.as_signed_integer().is_some()
+        }
+        "Color Space" => value.as_string().is_some_and(|space| {
+            space.len() <= 32 && space.bytes().all(|b| b.is_ascii_alphanumeric())
+        }),
+        _ => false,
+    };
+    let colours = !top.is_empty()
+        && top.iter().all(|(key, value)| {
+            iterm_colour_key(key)
+                && value.as_dictionary().is_some_and(|colour| {
+                    ["Red Component", "Green Component", "Blue Component"]
+                        .iter()
+                        .all(|c| colour.contains_key(c))
+                        && colour.iter().all(component)
+                })
+        });
+    if !colours {
+        return None;
+    }
+    let mut written = Vec::new();
+    plist::Value::Dictionary(top)
+        .to_writer_xml(&mut written)
+        .ok()?;
+    String::from_utf8(written).ok()
+}
+
 /// Read a theme file the user picked, and return it only if it is one.
 ///
 /// The narrowing is the whole point of the command existing. Handing back whatever bytes
 /// are at a path would put a general "read any file" primitive on the webview's side of
 /// the boundary, which is a far wider grant than importing a theme needs — so the text
-/// comes back only when it parses as JSON shaped like a theme. Pointed at an ssh key or
-/// an `.env`, this returns an error naming the file and never a byte of its contents.
+/// comes back only when it parses as JSON shaped like a theme, or is one of the two
+/// foreign formats, rebuilt from their colours alone: [`ghostty_colours`] and
+/// [`itermcolors_colours`]. Pointed at an ssh key or an `.env`, this returns an error
+/// naming the file and never a byte of its contents.
 ///
 /// Not a claim about a hostile webview, for the reason [`open_path`] states about
 /// itself: anything that can call this can call it again with another path. What it
@@ -13076,12 +13427,20 @@ fn read_theme_file(path: &Path) -> Result<String> {
             format!("{} cannot be read as text: {e}", path.display()),
         )
     })?;
-    let document: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-        CommandError::new(
+    // Not JSON: the two formats other terminals write, each held to colours alone (#574).
+    let Ok(document) = serde_json::from_str::<serde_json::Value>(&text) else {
+        if let Some(colours) = ghostty_colours(&text).or_else(|| itermcolors_colours(&text)) {
+            return Ok(colours);
+        }
+        return Err(CommandError::new(
             "not_a_theme",
-            format!("{} is not a theme file: {e}", path.display()),
-        )
-    })?;
+            format!(
+                "{} is not a theme file: Tervin reads its own palette files, Ghostty themes \
+                 and iTerm2 .itermcolors schemes.",
+                path.display()
+            ),
+        ));
+    };
     if !looks_like_a_theme(&document) {
         return Err(CommandError::new(
             "not_a_theme",
@@ -18446,12 +18805,111 @@ mod tests {
     }
 
     #[test]
+    fn a_ghostty_theme_and_an_itermcolors_scheme_come_through_and_nothing_else_like_them() {
+        // #574. The fixtures the editor's readers are tested on, unedited, so the gate and
+        // the readers are held to the same published files.
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = scratch(&dir);
+        let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/design");
+        let ghostty = std::fs::read_to_string(design.join("ghostty-dracula.fixture.txt")).unwrap();
+        let iterm =
+            std::fs::read_to_string(design.join("iterm-dracula.fixture.itermcolors")).unwrap();
+        // What comes back is the colours rebuilt, so a comment in a file that passes stays
+        // behind (review of #574).
+        let commented = [
+            (
+                "ghostty",
+                format!("# private note\n{ghostty}"),
+                "palette = 0=#21222c\n",
+            ),
+            (
+                "iterm.itermcolors",
+                iterm.replacen("<dict>", "<dict><!-- private note -->", 1),
+                "<key>Ansi 0 Color</key>",
+            ),
+        ];
+        for (name, text, kept) in commented {
+            let path = root.join(name);
+            std::fs::write(&path, text).unwrap();
+            let read = read_theme_file(&path).expect(name);
+            assert!(read.contains(kept), "{name}: {read}");
+            assert!(
+                !read.contains("private note"),
+                "{name} handed back a comment: {read}"
+            );
+        }
+
+        let refused = [
+            // A whole Ghostty config, and a colour key carrying something that is not one.
+            (
+                "config",
+                "background = #282a36\nfont-size = 14\n".to_string(),
+            ),
+            ("leaky", "foreground = sk-live-1234\n".to_string()),
+            ("env", "TOKEN=sk-live-1234\n".to_string()),
+            ("empty", "# nothing\n".to_string()),
+            // iTerm2's preferences are a property list as well; one key that is not a colour.
+            (
+                "prefs.plist",
+                iterm.replacen(
+                    "<dict>",
+                    "<dict><key>Token</key><string>sk-live-1234</string>",
+                    1,
+                ),
+            ),
+            (
+                "hidden.itermcolors",
+                iterm.replacen("<string>sRGB</string>", "<string>sk-live-1234!</string>", 1),
+            ),
+            // A colour iTerm2 does not name, and one with no components.
+            (
+                "favourite.itermcolors",
+                "<plist version=\"1.0\"><dict><key>sk-live-1234 Color</key><dict>\
+                 <key>Red Component</key><real>1</real><key>Green Component</key><real>1</real>\
+                 <key>Blue Component</key><real>1</real></dict></dict></plist>"
+                    .to_string(),
+            ),
+            (
+                "spaceonly.itermcolors",
+                "<plist version=\"1.0\"><dict><key>Background Color</key><dict>\
+                 <key>Color Space</key><string>sRGB</string></dict></dict></plist>"
+                    .to_string(),
+            ),
+            // Nesting deeper than a scheme's, refused before it is parsed.
+            (
+                "deep.itermcolors",
+                format!(
+                    "<plist>{}{}</plist>",
+                    "<array>".repeat(10_000),
+                    "</array>".repeat(10_000)
+                ),
+            ),
+            (
+                "deepdict.itermcolors",
+                format!(
+                    "<plist>{}{}</plist>",
+                    "<dict>".repeat(3),
+                    "</dict>".repeat(3)
+                ),
+            ),
+        ];
+        for (name, text) in refused {
+            let path = root.join(name);
+            std::fs::write(&path, text).unwrap();
+            let error = read_theme_file(&path).expect_err(&format!("{name} was returned"));
+            assert_eq!(error.code, "not_a_theme", "{}", error.message);
+            assert!(!error.message.contains("sk-live"), "{}", error.message);
+        }
+    }
+
+    #[test]
     fn a_file_too_large_to_be_a_theme_is_refused_by_its_size() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = scratch(&dir).join("huge.json");
         // Valid JSON of the right shape, and one byte over the cap: the size is what
         // decides, not the contents, so this must fail even though it would parse.
         let padding = "x".repeat(MAX_THEME_FILE as usize);
+
         std::fs::write(
             &path,
             format!(

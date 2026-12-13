@@ -61,6 +61,7 @@ import {
   heldIfAgent,
 } from "./lib/store";
 import type { LaunchConfiguration } from "./lib/layouts";
+import type { SavedPane } from "./lib/session";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { programStatusLabel, t } from "./lib/strings";
@@ -85,6 +86,8 @@ import {
   paneIdForBackendPane,
   paneObservability,
   scrollbackKey,
+  hintKey,
+  toggleHints,
   selectAllInPane,
   serialisePane,
   stepPaneAccess,
@@ -651,39 +654,7 @@ export default function App() {
       void s.refreshGit();
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
-      const restored = await s.restoreSession((saved) => ({
-        ...makePane(saved.cwd || undefined),
-        title: saved.title,
-        // The name somebody typed on this pane, which is the person's rather than the
-        // process's — so unlike `oscTitle` it comes back. A rename that survives until
-        // the next launch and then quietly reverts is worse than no rename at all, which
-        // is the argument `titlePinned` is restored under one line of the snapshot up.
-        name: saved.name,
-        // What the pane ran, from the snapshot rather than resolved again: a pane comes
-        // back even after the profile that opened it was deleted.
-        program: saved.program,
-        args: saved.args,
-        env: saved.env,
-        profileId: saved.profileId,
-        // How it is drawn, decided again by the profile if it is still there. The
-        // appearance follows the current configuration everywhere else — a theme
-        // changed while panes are open repaints them — and a restored pane is a fresh
-        // process, so pinning last week's colours to it would be the odd one out.
-        //
-        // Cleared first, because `makePane` above starts from the *default* profile and
-        // `profileAppearance` only writes the keys this pane's own profile set. Without
-        // the reset, an SSH pane that named no profile would come back painted in the
-        // default's theme at the default's size — an appearance nothing about that pane
-        // ever asked for — and a pane from a profile setting only a theme would keep the
-        // default's font size underneath it.
-        themeId: undefined,
-        fontFamily: undefined,
-        fontSize: undefined,
-        ...profileAppearance(useWorkspace.getState().terminalProfiles, saved.profileId),
-        remote: saved.remote,
-        // No SSH profile: a banner's "launched from" is only what Tervin opened in this run,
-        // and a session file is one any program run as the person can write (#151).
-      }));
+      const restored = await s.restoreSession(paneFromSaved);
       if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
 
       // The window now holds what it is going to hold, so it may start saving. Before
@@ -786,6 +757,11 @@ export default function App() {
         (p) => store().setThreadState(p.threadId, p.state),
         threadFeedLost,
       ),
+      // A command from outside put to the person, or ended unanswered (#555).
+      api.on<{ notice: string | null }>(api.CTL_REQUESTS_EVENT, (p) => {
+        void store().refreshApprovals();
+        if (p.notice) store().pushNotice(p.notice);
+      }),
       // A check may be waiting on a person, whichever surface is open.
       api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
         void store().refreshApprovals();
@@ -1148,7 +1124,7 @@ export default function App() {
       // rather than one here and another there.
       const tab = store.tabs.find((t) => t.id === store.activeTabId);
       const pane = tab?.activePaneId ?? null;
-      if (pane && scrollbackKey(pane, e)) {
+      if (pane && (scrollbackKey(pane, e) || hintKey(pane, e))) {
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -1513,9 +1489,13 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             className="btn btn-danger"
             data-testid="close-confirm"
             onClick={() => {
-              if (pending.scope === "pane" && pending.paneId) return s.removePane(pending.paneId);
+              if (pending.scope === "pane" && pending.paneId) {
+                s.rememberClosed("pane", pending.paneId, serialisePane);
+                return s.removePane(pending.paneId);
+              }
               // The layout first, so the window is never left with no tab in between.
               if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
+              s.rememberClosed("tab", pending.tabId, serialisePane);
               s.closeTab(pending.tabId);
             }}
           >
@@ -3385,6 +3365,43 @@ function duplicateOf(source: Pane): Pane {
   };
 }
 
+/** A pane for one a saved session or a Reopen names, started the way that one was drawn. */
+function paneFromSaved(saved: SavedPane): Pane {
+  return {
+    ...makePane(saved.cwd || undefined),
+    title: saved.title,
+    // The name somebody typed on this pane, which is the person's rather than the
+    // process's — so unlike `oscTitle` it comes back. A rename that survives until
+    // the next launch and then quietly reverts is worse than no rename at all, which
+    // is the argument `titlePinned` is restored under one line of the snapshot up.
+    name: saved.name,
+    // What the pane ran, from the snapshot rather than resolved again: a pane comes
+    // back even after the profile that opened it was deleted.
+    program: saved.program,
+    args: saved.args,
+    env: saved.env,
+    profileId: saved.profileId,
+    // How it is drawn, decided again by the profile if it is still there. The
+    // appearance follows the current configuration everywhere else — a theme
+    // changed while panes are open repaints them — and a restored pane is a fresh
+    // process, so pinning last week's colours to it would be the odd one out.
+    //
+    // Cleared first, because `makePane` above starts from the *default* profile and
+    // `profileAppearance` only writes the keys this pane's own profile set. Without
+    // the reset, an SSH pane that named no profile would come back painted in the
+    // default's theme at the default's size — an appearance nothing about that pane
+    // ever asked for — and a pane from a profile setting only a theme would keep the
+    // default's font size underneath it.
+    themeId: undefined,
+    fontFamily: undefined,
+    fontSize: undefined,
+    ...profileAppearance(useWorkspace.getState().terminalProfiles, saved.profileId),
+    remote: saved.remote,
+    // No SSH profile: a banner's "launched from" is only what Tervin opened in this run,
+    // and a session file is one any program run as the person can write (#151).
+  };
+}
+
 /**
  * Close a tab, asking first when Tervin has something to say about what is in it.
  *
@@ -3406,6 +3423,7 @@ function requestCloseTab(tabId: string): void {
   const { running, unobserved } = whatEndsWith(tab);
 
   if (running.length === 0 && unobserved.length === 0) {
+    s.rememberClosed("tab", tabId, serialisePane);
     s.closeTab(tabId);
     return;
   }
@@ -3495,6 +3513,7 @@ function requestClosePane(paneId: string): void {
   const unobserved = observability.kind === "unobserved" ? [observability.reason] : [];
 
   if (running.length === 0 && unobserved.length === 0) {
+    s.rememberClosed("pane", paneId, serialisePane);
     s.removePane(paneId);
     return;
   }
@@ -3585,6 +3604,9 @@ export function dispatchAction(
   }
 
   switch (action) {
+    case "window.new":
+      void api.windowNew().catch((e: unknown) => s.pushNotice(describeError(e)));
+      return "done";
     case "pane.new":
       s.setSurface("terminal");
       s.addPane(makePane());
@@ -3636,6 +3658,12 @@ export function dispatchAction(
     // The tab and everything in it, which ⌘W above cannot express: it removes one pane,
     // and a tab with panes left keeps them. Held even when there is no tab to close,
     // and saying so for the same reason ⌘W says it.
+    // A tab or pane closed in the last minute, as a new shell under its old output (#563).
+    case "tab.reopen":
+      s.setSurface("terminal");
+      if (s.reopenClosed(paneFromSaved)) return "done";
+      s.pushNotice(t("app.notice.nothingToReopen"));
+      return "held";
     case "tab.close":
       if (s.activeTabId) {
         requestCloseTab(s.activeTabId);
@@ -4005,6 +4033,13 @@ export function dispatchAction(
     // other being Escape. Handled either way, including the refusal: the pane says why it
     // declined, and a chord that fell through to the shell instead would send ⇧⌘Space
     // into whatever is running there.
+    // Labels over every link, path and hash on screen (#565). Toggles, as vi-mode does.
+    case "terminal.hints": {
+      if (!pane) return "unhandled";
+      const outcome = toggleHints(pane);
+      if (outcome.kind === "refused") s.pushNotice(outcome.reason);
+      return "done";
+    }
     case "scrollback.vi": {
       if (!pane) return "unhandled";
       const outcome = toggleScrollback(pane);

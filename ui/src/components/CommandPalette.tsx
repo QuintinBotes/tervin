@@ -131,6 +131,7 @@ const GROUP_BY_CATEGORY: Record<string, PaletteGroup> = {
   Task: "show",
   Workflow: "show",
   Notebook: "show",
+  Text: "show",
 };
 
 function groupOf(entry: Entry): PaletteGroup {
@@ -372,6 +373,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [files, setFiles] = useState<api.Completion[]>([]);
+  const [passages, setPassages] = useState<api.KnowledgePassage[]>([]);
   const [branches, setBranches] = useState<api.Branch[]>([]);
   const [commits, setCommits] = useState<api.Commit[]>([]);
   const [saved, setSaved] = useState<api.SavedConnection[]>([]);
@@ -394,6 +396,31 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           if (!cancelled) setFiles([]);
         });
     }, 60);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [query]);
+
+  // Passages of the project's text (spec 014). A project not switched on is refused by
+  // the host before anything is read, and that refusal is an empty list here: the
+  // Diagnostics section is where the switch is named.
+  useEffect(() => {
+    let cancelled = false;
+    if (query.trim().length < 3) {
+      setPassages([]);
+      return;
+    }
+    const handle = setTimeout(() => {
+      void api
+        .knowledgeSearch(query)
+        .then((next) => {
+          if (!cancelled) setPassages(next.slice(0, 8));
+        })
+        .catch(() => {
+          if (!cancelled) setPassages([]);
+        });
+    }, 150);
     return () => {
       cancelled = true;
       clearTimeout(handle);
@@ -1586,6 +1613,23 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       },
     }));
 
+    // Whole lines of a file that hold the words. Choosing one opens the file to read and
+    // writes nothing to a pane.
+    const textEntries: Entry[] = passages.map((passage) => ({
+      id: `text.${passage.path}:${passage.start_line}`,
+      label: `${passage.path}:${passage.start_line}–${passage.end_line}`,
+      category: "Text",
+      mono: true,
+      hint: passage.text.split("\n").find((line) => line.trim() !== "")?.trim().slice(0, 80) ?? "",
+      run: () => {
+        // From the project's root: the host resolves a bare relative path against its own
+        // working directory, which is not the project.
+        const root = s.environment?.project_root;
+        s.setMarkdownFile(root ? `${root.replace(/\/+$/, "")}/${passage.path}` : passage.path);
+        return true;
+      },
+    }));
+
     // Interleave: when the query looks like a path, files lead.
     const looksLikePath = query.includes("/") || query.includes(".");
     const typed = query.trim().length > 0;
@@ -1593,6 +1637,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     const matched = looksLikePath
       ? [...fileEntries, ...ranked]
       : [...(typed ? ranked : entries.filter((entry) => !entry.typedOnly)), ...fileEntries];
+    matched.push(...textEntries);
 
     // Into the four groups. Each keeps the order its rows already had, which is the
     // ranking; the groups themselves are in the design's order while nothing is typed and
@@ -1625,7 +1670,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       room -= group.rows.length;
     }
     return groups.filter((group) => group.rows.length > 0);
-  }, [entries, query, files, s]);
+  }, [entries, query, files, passages, s]);
 
   const typed = query.trim().length > 0;
 

@@ -13,18 +13,19 @@
 //! same transaction as the steps so the two cannot disagree. What is *not* copied is
 //! `block-engine`'s `ADOPTED_VERSION`, and [`Store::version_to_upgrade_from`] says why.
 //!
-//! Six tables of spec section 8.3 are absent from this file, and their absence is the
-//! point: `notifications`, `knowledge_chunks`, `knowledge_vectors`, `memory_notes`,
-//! `identity` and `integrations` belong to phase 8. A table with no reader looks like a
-//! feature that exists.
+//! Five tables of spec section 8.3 are absent from this file, and their absence is the
+//! point: `notifications`, `identity` and `integrations` have no reader, and a table with
+//! no reader looks like a feature that exists. `knowledge_chunks` and `knowledge_vectors`
+//! are spec 014's, whose index of a project's text is a file of its own.
 
 use crate::board_rules::{
     check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
 };
 use crate::model::{
-    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, ProjectGate,
-    Role, RoleGlyph, Spec, SpecQuestion, Task, TaskGate, TaskPullRequest, TaskTransition,
-    VerdictCounts, VerdictRecord,
+    mint_id, note_text, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MemoryNote,
+    MoveActor, NoteAuthor, NoteDecision, NoteState, ProjectGate, Role, RoleGlyph, Spec,
+    SpecQuestion, Task, TaskGate, TaskPullRequest, TaskTransition, VerdictCounts, VerdictRecord,
+    MOST_PROPOSED,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
@@ -37,7 +38,7 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Five since ruling R11 and R12, and it is its own number rather than a continuation of
+/// Nine since spec 014's `memory_notes`, and it is its own number rather than a continuation of
 /// `block-engine`'s: this is a different file with a version of its own, and borrowing
 /// that crate's number would make two unrelated schemas move together for the rest of
 /// the product's life.
@@ -54,7 +55,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 /// What one numbered step does.
 ///
@@ -127,6 +128,10 @@ enum Upgrade {
 /// Two columns and a different unique key, none of which the batch can express on a file
 /// that already exists. What each one means for a row written before it is argued at the
 /// step itself, because that is the part of a migration nobody can undo.
+///
+/// **Step 9 is spec 014's `memory_notes`.** Seven and eight are taken by two branches landing
+/// beside this one, and the numbers are settled when they merge; the step is one function so
+/// a renumber moves one line.
 const UPGRADES: &[(i64, Upgrade)] = &[
     (
         2,
@@ -240,6 +245,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     ),
     (6, Upgrade::Shaped(pull_request_step)),
     (8, Upgrade::Shaped(roles_and_limits_step)),
+    (9, Upgrade::Shaped(memory_notes_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -348,6 +354,30 @@ fn pull_request_step(conn: &Connection) -> Result<()> {
         "#,
     )?;
     add_column_if_missing(conn, "verdicts", "head", "TEXT")
+}
+
+/// Spec 014's notes about a project, proposed by an agent over `tervin mcp` or added by a
+/// person. A refused one is kept: the person said why. The batch runs this too, so a fresh
+/// file has it without the step.
+fn memory_notes_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS memory_notes (
+            id           TEXT PRIMARY KEY,
+            project_root TEXT NOT NULL,
+            state        TEXT NOT NULL,
+            author_kind  TEXT NOT NULL,
+            author_name  TEXT NOT NULL,
+            text         TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            decided_at   TEXT,
+            decided_by   TEXT,
+            reason       TEXT
+        );
+        CREATE INDEX IF NOT EXISTS memory_notes_project ON memory_notes(project_root, state);
+        "#,
+    )?;
+    Ok(())
 }
 
 /// Add `column` to `table` unless it is already there.
@@ -1168,6 +1198,7 @@ impl Store {
             "#,
         )?;
         Self::factory_tables(&tx)?;
+        memory_notes_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -3013,6 +3044,142 @@ impl Store {
         rules_of(&tx, project_root, false)
     }
 
+    // ----------------------------------------------------------------- notes
+
+    /// Record what a program proposes about a project. A person decides later, in the
+    /// window, and until then no agent is shown it.
+    pub fn propose_note(
+        &self,
+        project_root: &str,
+        author_name: &str,
+        text: &str,
+        at: Timestamp,
+    ) -> Result<MemoryNote> {
+        let note = MemoryNote {
+            id: mint_id("note"),
+            project_root: project_root.to_string(),
+            state: NoteState::Proposed,
+            author_kind: NoteAuthor::External,
+            author_name: author_name.to_string(),
+            text: note_text(text).map_err(WorkError::Invalid)?,
+            created_at: at,
+            decided_at: None,
+            decided_by: None,
+            reason: None,
+        };
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        // Counted under the write lock, so two agents cannot both take the last place.
+        let pending: i64 = tx.query_row(
+            "SELECT count(*) FROM memory_notes WHERE project_root = ?1 AND state = 'proposed'",
+            params![project_root],
+            |row| row.get(0),
+        )?;
+        if pending >= MOST_PROPOSED as i64 {
+            return Err(WorkError::Invalid(format!(
+                "{pending} notes about this project already wait for a person, which is as \
+                 many as Tervin holds. This one was not recorded."
+            )));
+        }
+        insert_note(&tx, &note)?;
+        tx.commit()?;
+        Ok(note)
+    }
+
+    /// Record a note a person wrote. Writing it is approving it.
+    pub fn add_note(
+        &self,
+        project_root: &str,
+        person: &str,
+        text: &str,
+        at: Timestamp,
+    ) -> Result<MemoryNote> {
+        let note = MemoryNote {
+            id: mint_id("note"),
+            project_root: project_root.to_string(),
+            state: NoteState::Approved,
+            author_kind: NoteAuthor::Human,
+            author_name: person.to_string(),
+            text: note_text(text).map_err(WorkError::Invalid)?,
+            created_at: at,
+            decided_at: Some(at),
+            decided_by: Some(person.to_string()),
+            reason: None,
+        };
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        insert_note(&tx, &note)?;
+        tx.commit()?;
+        Ok(note)
+    }
+
+    /// Record a person's answer about one note of one project.
+    ///
+    /// A proposal is approved or refused once. An approved note may still be refused,
+    /// which is how a person takes one back; nothing leaves `refused`.
+    pub fn decide_note(
+        &self,
+        project_root: &str,
+        id: &str,
+        decision: &NoteDecision,
+        person: &str,
+        at: Timestamp,
+    ) -> Result<MemoryNote> {
+        let (to, reason) = match decision {
+            NoteDecision::Approve => (NoteState::Approved, None),
+            NoteDecision::Refuse { reason } => (
+                NoteState::Refused,
+                Some(note_text(reason).map_err(|_| {
+                    WorkError::Invalid("Say in a sentence why the note is refused.".into())
+                })?),
+            ),
+        };
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE memory_notes
+                SET state = ?1, decided_at = ?2, decided_by = ?3, reason = ?4
+              WHERE id = ?5 AND project_root = ?6
+                AND (state = 'proposed' OR (state = 'approved' AND ?1 = 'refused'))",
+            params![wire(to)?, rfc3339(&at), person, reason, id, project_root],
+        )?;
+        let note = tx
+            .query_row(
+                "SELECT * FROM memory_notes WHERE id = ?1 AND project_root = ?2",
+                params![id, project_root],
+                |row| Ok(note_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::NotFound {
+                kind: "note",
+                id: id.to_string(),
+            })?;
+        if changed == 0 {
+            return Err(WorkError::Invalid(format!(
+                "This note was already {}.",
+                wire(note.state)?
+            )));
+        }
+        tx.commit()?;
+        Ok(note)
+    }
+
+    /// One project's notes, newest first.
+    pub fn notes(&self, project_root: &str) -> Result<Vec<MemoryNote>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let mut stmt = tx.prepare(
+            "SELECT * FROM memory_notes WHERE project_root = ?1
+              ORDER BY created_at DESC, rowid DESC",
+        )?;
+        let rows = stmt.query_map(params![project_root], |row| Ok(note_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
     // -------------------------------------------------------------- verdicts
 
     /// Decide the reviewed snapshot, answer its Pr gate and record its transition
@@ -4258,6 +4425,28 @@ fn rules_of(conn: &Connection, project_root: &str, enabled_only: bool) -> Result
     Ok(rules)
 }
 
+fn insert_note(conn: &Connection, note: &MemoryNote) -> Result<()> {
+    conn.execute(
+        "INSERT INTO memory_notes
+            (id, project_root, state, author_kind, author_name, text, created_at,
+             decided_at, decided_by, reason)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            note.id,
+            note.project_root,
+            wire(note.state)?,
+            wire(note.author_kind)?,
+            note.author_name,
+            note.text,
+            rfc3339(&note.created_at),
+            note.decided_at.as_ref().map(rfc3339),
+            note.decided_by,
+            note.reason,
+        ],
+    )?;
+    Ok(())
+}
+
 /// The word serde gives a closed enum, which is the word the column stores.
 ///
 /// One conversion rather than a `match` per enum in this file. Every enum reaching it is
@@ -4715,6 +4904,37 @@ fn gate_from_row(row: &Row<'_>) -> Result<GateRequest> {
         )?,
         answered_at: parse_ts_opt("gate_requests", "answered_at", &id, row.get("answered_at")?)?,
         answer,
+        id,
+    })
+}
+
+fn note_from_row(row: &Row<'_>) -> Result<MemoryNote> {
+    let id: String = row.get("id")?;
+    Ok(MemoryNote {
+        project_root: row.get("project_root")?,
+        state: unwire(
+            "memory_notes",
+            "state",
+            &id,
+            &row.get::<_, String>("state")?,
+        )?,
+        author_kind: unwire(
+            "memory_notes",
+            "author_kind",
+            &id,
+            &row.get::<_, String>("author_kind")?,
+        )?,
+        author_name: row.get("author_name")?,
+        text: row.get("text")?,
+        created_at: parse_ts(
+            "memory_notes",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        decided_at: parse_ts_opt("memory_notes", "decided_at", &id, row.get("decided_at")?)?,
+        decided_by: row.get("decided_by")?,
+        reason: row.get("reason")?,
         id,
     })
 }
@@ -9730,6 +9950,150 @@ mod tests {
             "a refused write moved the Spec"
         );
         assert_eq!(store.questions(&spec_id).expect("read")[0].resolution, None);
+    }
+
+    // ------------------------------------------------------------ spec 014: notes
+
+    fn proposed(store: &Store, text: &str) -> MemoryNote {
+        store
+            .propose_note("/proj", "claude-code", text, Utc::now())
+            .expect("a proposal")
+    }
+
+    #[test]
+    fn a_board_file_before_the_memory_step_upgrades_with_no_notes() {
+        let (dir, first) = store();
+        let task = a_task("TSK-1", TaskStatus::Backlog);
+        first
+            .create_task(&task, &MoveActor::Person)
+            .expect("a task");
+        drop(first);
+        let path = dir.path().join("work.sqlite3");
+        Connection::open(&path)
+            .expect("the board")
+            .execute_batch("DROP TABLE memory_notes; PRAGMA user_version = 6;")
+            .expect("the shape an earlier build wrote");
+
+        let store = Store::open(&path).expect("the older file");
+        assert_eq!(store.notes("/proj").expect("the notes"), vec![]);
+        assert!(store.task(&task.id).expect("a read").is_some());
+        proposed(&store, "The table arrived with the open.");
+    }
+
+    #[test]
+    fn a_note_is_proposed_approved_or_refused_and_never_two_of_them() {
+        let (_dir, store) = store();
+        let refuse = NoteDecision::Refuse {
+            reason: "Not true any more.".into(),
+        };
+        let decide = |id: &str, decision: &NoteDecision| {
+            store.decide_note("/proj", id, decision, "person", Utc::now())
+        };
+        let note = proposed(&store, "Run the tests with one worker.");
+        assert_eq!(note.state, NoteState::Proposed);
+
+        let approved = decide(&note.id, &NoteDecision::Approve).expect("an approval");
+        assert_eq!(approved.state, NoteState::Approved);
+        assert_eq!(approved.decided_by.as_deref(), Some("person"));
+        assert!(decide(&note.id, &NoteDecision::Approve).is_err());
+
+        let taken_back = decide(&note.id, &refuse).expect("an approved note is taken back");
+        assert_eq!(taken_back.state, NoteState::Refused);
+        assert_eq!(taken_back.reason.as_deref(), Some("Not true any more."));
+        assert!(
+            decide(&note.id, &NoteDecision::Approve).is_err(),
+            "a refused note came back"
+        );
+        assert_eq!(store.notes("/proj").expect("the notes"), vec![taken_back]);
+
+        let other = proposed(&store, "Another.");
+        assert!(
+            store
+                .decide_note("/elsewhere", &other.id, &refuse, "person", Utc::now())
+                .is_err(),
+            "one project's person decided another project's note"
+        );
+        let silent = NoteDecision::Refuse {
+            reason: "  ".into(),
+        };
+        assert!(
+            decide(&other.id, &silent).is_err(),
+            "a refusal with no reason"
+        );
+    }
+
+    #[test]
+    fn a_note_with_a_nul_or_over_the_byte_cap_is_refused_before_any_row() {
+        let (_dir, store) = store();
+        for text in [
+            "",
+            " \n ",
+            "a\0b",
+            "a\u{1b}[2Kb",
+            "a\u{202e}b",
+            "a\u{200b}b",
+            "a\u{2028}# b",
+            "a\u{e0041}b",
+            &"x".repeat(crate::MAX_NOTE_BYTES + 1),
+        ] {
+            let refused = store.propose_note("/proj", "mcp", text, Utc::now());
+            assert!(matches!(refused, Err(WorkError::Invalid(_))), "{text:?}");
+        }
+        assert_eq!(store.notes("/proj").expect("the notes"), vec![]);
+        assert_eq!(
+            proposed(&store, "one\r\ntwo\rthree").text,
+            "one\ntwo\nthree"
+        );
+    }
+
+    #[test]
+    fn past_most_proposed_a_proposal_is_refused_with_the_count_and_no_row() {
+        let (_dir, store) = store();
+        for n in 0..MOST_PROPOSED {
+            proposed(&store, &format!("note {n}"));
+        }
+        let refused = store
+            .propose_note("/proj", "mcp", "one more", Utc::now())
+            .expect_err("a refusal");
+        assert!(refused.to_string().starts_with("20 notes"), "{refused}");
+        assert_eq!(
+            store.notes("/proj").expect("the notes").len(),
+            MOST_PROPOSED
+        );
+        store
+            .propose_note("/elsewhere", "mcp", "another project's", Utc::now())
+            .expect("the count is one project's");
+        store
+            .add_note("/proj", "person", "A person's own.", Utc::now())
+            .expect("a person is not held to it");
+    }
+
+    #[test]
+    fn a_second_process_writing_one_proposal_does_not_lose_a_board_write() {
+        let (dir, window) = store();
+        let mcp = Store::open(&dir.path().join("work.sqlite3")).expect("a second handle");
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for n in 0..MOST_PROPOSED {
+                    proposed(&mcp, &format!("note {n}"));
+                }
+            });
+            for n in 0..MOST_PROPOSED {
+                let task = a_task(&format!("TSK-{n}"), TaskStatus::Backlog);
+                window
+                    .create_task(&task, &MoveActor::Person)
+                    .expect("a task");
+            }
+        });
+        assert_eq!(
+            window.notes("/proj").expect("the notes").len(),
+            MOST_PROPOSED
+        );
+        let filter = TaskFilter {
+            project_root: Some("/proj".into()),
+            ..TaskFilter::default()
+        };
+        assert_eq!(window.tasks(&filter).expect("tasks").len(), MOST_PROPOSED);
     }
 }
 

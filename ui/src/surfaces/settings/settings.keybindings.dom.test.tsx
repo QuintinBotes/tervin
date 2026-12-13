@@ -674,3 +674,16 @@ describe("bindings the user authors whole", () => {
     expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();
   });
 });
+
+describe("Option as Meta (#562)", () => {
+  it("option_as_meta_is_both_until_chosen_and_the_choice_is_stored", async () => {
+    const view = await keyboardSection();
+    expect(useWorkspace.getState().appearance.optionAsMeta).toBe("both");
+
+    fireEvent.click(view.getByRole("button", { name: "Left" }));
+
+    expect(useWorkspace.getState().appearance.optionAsMeta).toBe("left");
+    expect(JSON.parse(written("appearance") ?? "{}").optionAsMeta).toBe("left");
+    view.getByText(/right Option types the character/);
+  });
+});

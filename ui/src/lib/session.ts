@@ -41,6 +41,20 @@ export const SESSION_VERSION = 1;
 export const SESSION_ID = "last-session";
 
 /**
+ * The workspace id one window's snapshot is stored under (#330): `main` keeps
+ * {@link SESSION_ID}, so a session saved before there were windows is still restored, and
+ * each later window has its own. `window::session_id` in the host spells the same rule.
+ */
+export function sessionIdFor(label: string): string {
+  return label === "main" ? SESSION_ID : `${SESSION_ID}@${label}`;
+}
+
+/** Whether a workspace row is a later window's saved session. */
+export function isWindowSessionId(id: string): boolean {
+  return id.startsWith(`${SESSION_ID}@`);
+}
+
+/**
  * Who owns the pseudo-terminals behind this window's panes, as far as this copy cares.
  *
  * `null` is "nobody has said yet" — the environment is fetched after the first paint —

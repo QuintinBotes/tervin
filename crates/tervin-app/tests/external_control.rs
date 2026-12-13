@@ -985,6 +985,26 @@ fn read_block_returns_the_block_over_the_socket_and_names_an_id_it_does_not_have
     block.exit_code = Some(101);
     block.output.inline = b"error[E0308]: mismatched types\n".to_vec();
     block.output.total_bytes = block.output.inline.len() as u64;
+    // Everything a Block carries that is not a fact about the run, populated so that an
+    // accidental field would carry it out (review round 1, finding 12).
+    block.output.spill_path = Some("/tmp/spill-secret.log".into());
+    block
+        .parsed
+        .urls
+        .push("http://localhost:4000/secret".into());
+    block
+        .parsed
+        .diagnostics
+        .push(block_engine::ParsedDiagnostic {
+            severity: tervin_core::events::Severity::Error,
+            message: "diagnostic-secret".into(),
+            path: None,
+            line: None,
+            column: None,
+            source: None,
+        });
+    block.note = Some("note-secret".into());
+    block.tags = vec!["tag-secret".into()];
     ws.state
         .store
         .upsert_block(&block)
@@ -998,23 +1018,52 @@ fn read_block_returns_the_block_over_the_socket_and_names_an_id_it_does_not_have
     assert_eq!(response["ok"], json!(true), "{response}");
 
     // The fields a script branches on, in the shape `docs/AGENTS.md` and the manual
-    // page document: the command, how it ended, and the output as base64 rather than
-    // as a per-byte array.
+    // page document: the command and how it ended. What it printed is withheld and said
+    // to be (spec 040 T032): its size is served, its bytes are not.
     let returned = &response["block"];
     assert_eq!(returned["id"], json!(block.id.as_str()));
     assert_eq!(returned["command"], json!("cargo test --workspace"));
+    assert_eq!(returned["cwd"], json!("/tmp/a-project"));
     assert_eq!(returned["status"], json!("failed"));
     assert_eq!(returned["exit_code"], json!(101));
-    let inline = returned["output"]["inline"]
-        .as_str()
-        .expect("the output is not a base64 string");
-    use base64::Engine as _;
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(inline)
-        .expect("the output did not decode");
+    assert_eq!(returned["output"]["withheld"], json!("command_output"));
     assert_eq!(
-        String::from_utf8_lossy(&decoded),
-        "error[E0308]: mismatched types\n"
+        returned["output"]["total_bytes"],
+        json!(block.output.total_bytes)
+    );
+    assert!(returned["output"].get("inline").is_none(), "{returned}");
+    use base64::Engine as _;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&block.output.inline);
+    let wire = response.to_string();
+    assert!(
+        !wire.contains("mismatched types") && !wire.contains(&encoded) && !wire.contains("secret"),
+        "read-block served what the command printed: {wire}"
+    );
+    let mut keys: Vec<&str> = returned
+        .as_object()
+        .expect("the Block is not an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "command",
+            "cwd",
+            "duration_ms",
+            "ended_at",
+            "exit_code",
+            "git",
+            "host",
+            "id",
+            "output",
+            "pane_id",
+            "parsed",
+            "started_at",
+            "status",
+            "thread_id"
+        ]
     );
 
     // An id this workspace has no Block for is the stated refusal, naming the id back:
@@ -2452,4 +2501,695 @@ fn an_answer_to_a_request_already_answered_writes_nothing_and_tells_the_window_n
         1,
         "the window was told about an answer that decided nothing"
     );
+}
+
+/// A Block reported to the host the way `commands::handle_block_events` reports one.
+///
+/// `/bin/sh` here has no shell integration, so nothing announces a command start on its own;
+/// this stands where the shell's `preexec` mark would, once the line has reached the pane.
+fn report_started(ws: &Workspace, pane_id: &PaneId, command: &str) -> block_engine::Block {
+    let block = block_engine::Block::new(
+        pane_id.clone(),
+        SessionId::new(),
+        command,
+        std::env::temp_dir().display().to_string(),
+        "local",
+    );
+    ws.state.blocks.started(&block);
+    block
+}
+
+fn report_finished(ws: &Workspace, block: &block_engine::Block, exit_code: i32) {
+    let mut done = block.clone();
+    done.exit_code = Some(exit_code);
+    done.status = block_engine::BlockStatus::from_exit_code(Some(exit_code));
+    done.ended_at = Some(tervin_core::now());
+    done.output.inline = b"what the command printed".to_vec();
+    done.output.total_bytes = 24;
+    ws.state.blocks.finished(&done);
+}
+
+#[test]
+fn a_submit_answers_with_the_block_it_started_and_read_block_follows_that_block() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+    let command = "printf 'block proof %s\\n' ok";
+
+    let started: Arc<Mutex<Option<block_engine::Block>>> = Arc::new(Mutex::new(None));
+    let shell = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait_for_output(&output, "block proof ok");
+            *started.lock().unwrap() = Some(report_started(&ws, &pane_id, command));
+        });
+        client.call(json!({
+            "verb": "send-text",
+            "pane_id": pane_id.as_str(),
+            "text": command,
+            "submit": true,
+            "tool": "external-control-test",
+        }))
+    });
+    let block = started
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("no Block was reported");
+    assert_eq!(shell["ok"], json!(true), "{shell}");
+    assert_eq!(shell["submitted"], json!(true));
+    assert_eq!(shell["block_id"], json!(block.id.as_str()), "{shell}");
+
+    // Running and not yet in the database, and still answered: where, and not yet how.
+    let running = client.call(json!({ "verb": "read-block", "block_id": block.id.as_str() }));
+    assert_eq!(running["ok"], json!(true), "{running}");
+    assert_eq!(running["block"]["status"], json!("running"));
+    assert_eq!(running["block"]["exit_code"], Value::Null);
+    assert_eq!(running["block"]["cwd"], json!(block.cwd));
+
+    report_finished(&ws, &block, 0);
+    let ended = client.call(json!({ "verb": "read-block", "block_id": block.id.as_str() }));
+    assert_eq!(ended["block"]["status"], json!("succeeded"), "{ended}");
+    assert_eq!(ended["block"]["exit_code"], json!(0));
+    assert!(
+        !ended.to_string().contains("what the command printed"),
+        "{ended}"
+    );
+}
+
+#[test]
+fn a_submit_that_started_no_block_says_so_rather_than_naming_one() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    // A Block that started before this submit, with the same line, is not its Block.
+    report_started(&ws, &pane_id, "printf 'no block %s\\n' seen");
+    let response = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": "printf 'no block %s\\n' seen",
+        "submit": true,
+        "tool": "external-control-test",
+    }));
+    wait_for_output(&output, "no block seen");
+    assert_eq!(response["ok"], json!(true), "{response}");
+    assert_eq!(response["block_id"], Value::Null, "{response}");
+    assert!(
+        response["block"]
+            .as_str()
+            .is_some_and(|s| s.contains("shell integration")),
+        "{response}"
+    );
+}
+
+#[test]
+fn wait_block_answers_how_a_block_ended_or_that_it_was_still_running() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let block = report_started(&ws, &pane_id, "cargo build");
+
+    let early = client.call(json!({
+        "verb": "wait-block", "block_id": block.id.as_str(), "timeout_s": 0,
+    }));
+    assert_eq!(early["ok"], json!(true), "{early}");
+    assert_eq!(early["finished"], json!(false));
+    assert_eq!(early["timed_out_after_s"], json!(0));
+
+    let waited = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            report_finished(&ws, &block, 3);
+        });
+        client.call(json!({
+            "verb": "wait-block", "block_id": block.id.as_str(), "timeout_s": 10,
+        }))
+    });
+    assert_eq!(waited["finished"], json!(true), "{waited}");
+    assert_eq!(waited["exit_code"], json!(3));
+    assert_eq!(waited["status"], json!("failed"));
+    assert!(!waited.to_string().contains("what the command printed"));
+
+    // A Block only the database holds is already over, and answered at once.
+    let mut stored =
+        block_engine::Block::new(pane_id.clone(), SessionId::new(), "ls", "/tmp", "local");
+    stored.status = block_engine::BlockStatus::Succeeded;
+    stored.exit_code = Some(0);
+    ws.state.store.upsert_block(&stored).unwrap();
+    let at_once = client.call(json!({ "verb": "wait-block", "block_id": stored.id.as_str() }));
+    assert_eq!(at_once["finished"], json!(true), "{at_once}");
+    assert_eq!(at_once["exit_code"], json!(0));
+
+    let unknown = client.call(json!({ "verb": "wait-block", "block_id": "blk_not_here" }));
+    assert_eq!(
+        unknown["error"],
+        json!("No Block blk_not_here in this workspace.")
+    );
+    let too_long = client.call(json!({
+        "verb": "wait-block", "block_id": stored.id.as_str(), "timeout_s": 601,
+    }));
+    assert_eq!(too_long["ok"], json!(false), "{too_long}");
+
+    // From the binary a script runs.
+    let (code, stdout, stderr) = run_ctl(
+        ws.home(),
+        &["wait-block", stored.id.as_str(), "--timeout", "1"],
+    );
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(piped["exit_code"], json!(0));
+
+    // Refused before any wait is computed (review round 1, finding 8).
+    let (code, _, stderr) = run_ctl(
+        ws.home(),
+        &["wait-block", "b1", "--timeout", "18446744073709551615"],
+    );
+    assert_eq!(code, Some(cli::EXIT_USAGE), "{stderr}");
+    assert!(stderr.contains("up to 600"), "{stderr}");
+}
+
+#[test]
+fn list_blocks_names_a_panes_blocks_and_never_what_they_printed() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    let mut stored = block_engine::Block::new(
+        pane_id.clone(),
+        SessionId::new(),
+        "cargo test",
+        "/tmp",
+        "local",
+    );
+    stored.status = block_engine::BlockStatus::Failed;
+    stored.exit_code = Some(101);
+    // Not UTF-8: the list must not depend on output it never serves (review round 1, 5).
+    stored.output.inline = b"thread 'main' panicked at secret \xff\xfe".to_vec();
+    stored.output.total_bytes = stored.output.inline.len() as u64;
+    ws.state.store.upsert_block(&stored).unwrap();
+    std::thread::sleep(Duration::from_millis(2));
+    let running = report_started(&ws, &pane_id, "cargo build");
+    // Another pane's Block is not this pane's.
+    report_started(&ws, &PaneId::new(), "elsewhere");
+
+    let response = client.call(json!({ "verb": "list-blocks", "pane_id": pane_id.as_str() }));
+    assert_eq!(response["ok"], json!(true), "{response}");
+    let blocks = response["blocks"].as_array().expect("no blocks array");
+    assert_eq!(blocks.len(), 2, "{response}");
+    assert_eq!(blocks[0]["id"], json!(running.id.as_str()));
+    assert_eq!(blocks[0]["status"], json!("running"));
+    assert_eq!(blocks[1]["id"], json!(stored.id.as_str()));
+    assert_eq!(blocks[1]["command"], json!("cargo test"));
+    assert_eq!(blocks[1]["exit_code"], json!(101));
+    let wire = response.to_string();
+    assert!(
+        !wire.contains("panicked") && !wire.contains("preview"),
+        "{wire}"
+    );
+
+    let unknown = client.call(json!({ "verb": "list-blocks", "pane_id": "pane_not_here" }));
+    assert_eq!(unknown["ok"], json!(false), "{unknown}");
+
+    let (code, stdout, stderr) = run_ctl(ws.home(), &["list-blocks", "--pane", pane_id.as_str()]);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(piped["blocks"].as_array().map(Vec::len), Some(2));
+}
+
+// ------------------------------------------------------ a command put to the person (#555)
+//
+// A submitted command Tervin Rules hold is no longer refused: it waits on the person in the
+// pending set, the caller gets its id at once and asks `request-status` about it, and only the
+// window grants it.
+
+/// A line the person's own rule asks about, harmless when it runs. Its output, `asked ok`, is
+/// never in the echo of the line itself.
+const ASKED: &str = "printf 'asked %s\\n' ok";
+const ASKED_OUTPUT: &str = "asked ok";
+
+/// The rule that makes [`ASKED`] wait on the person.
+fn ask_about_asked(ws: &Workspace) {
+    let mut rule = rules_engine::PolicyRule::new(
+        "Ask about asked",
+        rules_engine::Pattern::Prefix {
+            prefix: "printf 'asked".to_string(),
+        },
+        rules_engine::Effect::RequireApproval,
+    );
+    rule.reason = "The person asked to see this one first.".to_string();
+    ws.state.rules.add_rule(rule);
+}
+
+fn submit_asked(client: &mut Client, pane_id: &PaneId, tool: &str) -> Value {
+    client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": ASKED,
+        "submit": true,
+        "tool": tool,
+    }))
+}
+
+fn status_of(client: &mut Client, request_id: &str) -> Value {
+    client.call(json!({ "verb": "request-status", "request_id": request_id }))
+}
+
+/// Ask until the request reaches `state` with its sending settled, or fail with the last answer.
+fn wait_for_state(client: &mut Client, request_id: &str, state: &str) -> Value {
+    let deadline = Instant::now() + TIMEOUT;
+    let mut last = Value::Null;
+    while Instant::now() < deadline {
+        last = status_of(client, request_id);
+        if last["state"] == json!(state) && !last["sent"].is_null() {
+            return last;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("{request_id} never reached {state}; it said {last}");
+}
+
+fn pending(ws: &Workspace, request_id: &str) -> Option<rules_engine::ApprovalRequest> {
+    ws.state
+        .rules
+        .pending_requests()
+        .into_iter()
+        .find(|r| r.id.as_str() == request_id)
+}
+
+/// Every audit row for [`ASKED`], oldest first.
+fn asked_rows(ws: &Workspace) -> Vec<block_engine::AuditRecord> {
+    let mut rows: Vec<_> = ws
+        .state
+        .store
+        .recent_audit(1000)
+        .expect("could not read the audit table")
+        .into_iter()
+        .filter(|row| row.action == ASKED)
+        .collect();
+    rows.reverse();
+    rows
+}
+
+fn approve(ws: &Workspace, request_id: &str) -> Value {
+    tervin_app::commands::resolve_request(
+        &ws.state,
+        request_id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    )
+}
+
+/// Nothing ran: the line's output never reached the pane, after the chance it would have had.
+fn ran_nothing(output: &Arc<Mutex<String>>) {
+    std::thread::sleep(GRACE);
+    let seen = snapshot(output);
+    assert!(!seen.contains(ASKED_OUTPUT), "the held line ran:\n{seen}");
+}
+
+#[test]
+fn a_submit_that_needs_approval_is_put_to_the_person_and_runs_as_shown_once_approved() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let mut client = ws.serve();
+
+    let reply = submit_asked(&mut client, &pane_id, "agent-x");
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    assert_eq!(reply["held"], json!(true), "{reply}");
+    assert_eq!(reply["submitted"], json!(false), "{reply}");
+    assert_eq!(reply["state"], json!("waiting"), "{reply}");
+    let id = reply["request_id"]
+        .as_str()
+        .expect("no request id")
+        .to_string();
+
+    // In the pending set the sheet draws, as the tool's own claim, once-only, with a deadline,
+    // naming the pane it will be typed into.
+    let request = pending(&ws, &id).expect("the request is not pending");
+    assert_eq!(request.action, ASKED);
+    assert_eq!(request.actor, "external tool “agent-x”");
+    assert!(request.thread_id.is_none());
+    assert!(request.once_only);
+    assert_eq!(
+        request.available_scopes,
+        vec![rules_engine::ApprovalScope::Once]
+    );
+    assert!(request.holds_until.is_some());
+    assert!(
+        request
+            .risk
+            .reasons
+            .iter()
+            .any(|r| r.contains(pane_id.as_str())),
+        "{:?}",
+        request.risk.reasons
+    );
+
+    let waiting = status_of(&mut client, &id);
+    assert_eq!(waiting["state"], json!("waiting"), "{waiting}");
+    assert_eq!(waiting["sent"], json!(false), "{waiting}");
+    ran_nothing(&output);
+
+    assert_eq!(approve(&ws, &id)["result"], json!("approved"));
+    wait_for_output(&output, ASKED_OUTPUT);
+    let done = wait_for_state(&mut client, &id, "allowed");
+    assert_eq!(done["sent"], json!(true), "{done}");
+    assert!(pending(&ws, &id).is_none());
+
+    // The ask, the hold, the person's answer, and what Tervin did with it, in that order.
+    let rows: Vec<(String, String, Option<String>)> = asked_rows(&ws)
+        .into_iter()
+        .map(|r| (r.actor, r.phase, r.decision))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "external tool “agent-x”".to_string(),
+                "requested".to_string(),
+                None
+            ),
+            (
+                "tervin".to_string(),
+                "decided".to_string(),
+                Some("held".to_string())
+            ),
+            (
+                "user".to_string(),
+                "decided".to_string(),
+                Some("approved".to_string())
+            ),
+            (
+                "tervin".to_string(),
+                "decided".to_string(),
+                Some("allowed".to_string())
+            ),
+        ]
+    );
+}
+
+#[test]
+fn nobody_outside_the_window_can_grant_a_command_put_to_the_person() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let mut requester = ws.serve();
+    let reply = submit_asked(&mut requester, &pane_id, "agent-x");
+    let id = reply["request_id"]
+        .as_str()
+        .expect("no request id")
+        .to_string();
+
+    // Not the requester, and not another client, by any word for a grant.
+    let mut other = Client::connect();
+    for client in [&mut requester, &mut other] {
+        for outcome in ["allow_once", "approve", "allow", "allow_always"] {
+            let answered = client.call(json!({
+                "verb": "answer", "request_id": id, "outcome": outcome, "tool": "agent-x",
+            }));
+            assert_eq!(answered["ok"], json!(false), "{outcome}: {answered}");
+        }
+    }
+    // Nor by a wider scope or an edit in the window's own path: the request is once-only.
+    for outcome in [
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Workspace,
+        },
+        rules_engine::ApprovalOutcome::EditAndRun {
+            command: "printf 'other'".to_string(),
+        },
+    ] {
+        let answered = tervin_app::commands::resolve_request(&ws.state, &id, outcome, "user");
+        assert_eq!(answered["result"], json!("once_only"), "{answered}");
+    }
+
+    // A forged id reaches nothing, and an agent's real request is not this verb's to report.
+    let forged = format!("req_{}", "0".repeat(32));
+    assert_eq!(status_of(&mut other, &forged)["ok"], json!(false));
+    let agents = hold_for(&ws, &tervin_core::ThreadId::new());
+    let theirs = status_of(&mut other, agents.id.as_str());
+    assert_eq!(theirs["ok"], json!(false), "{theirs}");
+    assert!(!theirs.to_string().contains("rm -rf"), "{theirs}");
+
+    assert!(
+        pending(&ws, &id).is_some(),
+        "an answer from outside took it"
+    );
+    assert_eq!(status_of(&mut requester, &id)["state"], json!("waiting"));
+    ran_nothing(&output);
+}
+
+#[test]
+fn the_request_id_is_random_and_says_nothing_about_the_request() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let mut client = ws.serve();
+    let ids: Vec<String> = (0..2)
+        .map(|_| {
+            submit_asked(&mut client, &pane_id, "agent-x")["request_id"]
+                .as_str()
+                .expect("no request id")
+                .to_string()
+        })
+        .collect();
+    for id in &ids {
+        // `req_` and a version 4 UUID: 122 random bits, no time, no counter, no content.
+        let hex = id.strip_prefix("req_").expect(id);
+        assert_eq!(hex.len(), 32, "{id}");
+        assert!(hex.chars().all(|c| c.is_ascii_hexdigit()), "{id}");
+        assert_eq!(&hex[12..13], "4", "{id} is not a version 4 UUID");
+        assert!(!id.contains("asked") && !id.contains("agent"), "{id}");
+    }
+    assert_ne!(ids[0], ids[1]);
+}
+
+#[test]
+fn a_denied_command_runs_nothing_and_the_caller_learns_who_refused() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let mut client = ws.serve();
+    let id = submit_asked(&mut client, &pane_id, "agent-x")["request_id"]
+        .as_str()
+        .expect("no request id")
+        .to_string();
+
+    let refused = Client::connect().call(json!({
+        "verb": "answer", "request_id": id, "outcome": "deny", "tool": "telegram-bridge",
+    }));
+    assert_eq!(refused["result"], json!("denied"), "{refused}");
+
+    let said = wait_for_state(&mut client, &id, "denied");
+    assert_eq!(said["sent"], json!(false), "{said}");
+    assert!(
+        said["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("telegram-bridge"),
+        "{said}"
+    );
+    ran_nothing(&output);
+    let last = asked_rows(&ws).pop().expect("no rows");
+    assert_eq!(last.decision.as_deref(), Some("denied"));
+}
+
+#[test]
+fn a_command_nobody_answers_expires_and_runs_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let mut deps = ws.deps();
+    deps.asks = Arc::new(deps.asks.lasting(Duration::from_millis(300)));
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    let mut client = Client::connect();
+    let id = submit_asked(&mut client, &pane_id, "agent-x")["request_id"]
+        .as_str()
+        .expect("no request id")
+        .to_string();
+
+    let said = wait_for_state(&mut client, &id, "expired");
+    assert_eq!(said["sent"], json!(false), "{said}");
+    assert!(
+        pending(&ws, &id).is_none(),
+        "an expired request is still asking"
+    );
+    // A press arriving after it reaches nothing.
+    assert_eq!(approve(&ws, &id)["result"], json!("unknown"));
+    ran_nothing(&output);
+    let last = asked_rows(&ws).pop().expect("no rows");
+    assert_eq!(last.decision.as_deref(), Some("denied"));
+    assert!(
+        last.detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("expired"),
+        "{:?}",
+        last.detail
+    );
+}
+
+#[test]
+fn switching_external_control_off_withdraws_what_is_waiting() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let told: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorder = Arc::clone(&told);
+    let deps = ws.deps().telling(Arc::new(move |news| {
+        recorder
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(match news {
+                ctl::News::Asked(_) => None,
+                ctl::News::Ended(said) => Some(said.to_string()),
+            })
+    }));
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    let mut client = Client::connect();
+    let id = submit_asked(&mut client, &pane_id, "agent-x")["request_id"]
+        .as_str()
+        .expect("no request id")
+        .to_string();
+    assert!(pending(&ws, &id).is_some());
+
+    ctl::apply(&ws.state, ws.deps(), false).expect("could not switch it off");
+
+    assert!(
+        pending(&ws, &id).is_none(),
+        "a withdrawn request is still asking"
+    );
+    assert_eq!(approve(&ws, &id)["result"], json!("unknown"));
+    ran_nothing(&output);
+    let last = asked_rows(&ws).pop().expect("no rows");
+    assert_eq!(last.decision.as_deref(), Some("denied"));
+    assert!(
+        last.detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("withdrawn"),
+        "{:?}",
+        last.detail
+    );
+    let told = told.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert_eq!(told[0], None);
+    assert!(told[1].as_deref().unwrap_or_default().contains("withdrawn"));
+}
+
+#[test]
+fn tervin_ctl_hands_back_a_request_id_and_request_status_reports_the_answer() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let _client = ws.serve();
+
+    let (code, stdout, stderr) = run_ctl(
+        ws.home(),
+        &["send-text", "--pane", pane_id.as_str(), "--submit", ASKED],
+    );
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["held"], json!(true), "{reply}");
+    let id = reply["request_id"].as_str().expect("no request id");
+
+    let (code, stdout, stderr) = run_ctl(ws.home(), &["request-status", id]);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    assert!(stdout.contains("\"waiting\""), "{stdout}");
+
+    assert_eq!(approve(&ws, id)["result"], json!("approved"));
+    wait_for_output(&output, ASKED_OUTPUT);
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let (_, stdout, _) = run_ctl(ws.home(), &["request-status", id]);
+        if stdout.contains("\"sent\":true") {
+            assert!(stdout.contains("\"allowed\""), "{stdout}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "never reported sent: {stdout}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let (code, _, stderr) = run_ctl(ws.home(), &["request-status", "req_nothing"]);
+    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+}
+
+#[test]
+fn a_held_line_is_pointed_from_the_panes_directory_on_the_sheet() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "Ask about reports",
+        rules_engine::Pattern::Prefix {
+            prefix: "ls ./reports".to_string(),
+        },
+        rules_engine::Effect::RequireApproval,
+    ));
+    let mut client = ws.serve();
+    let reply = client.call(json!({
+        "verb": "send-text", "pane_id": pane_id.as_str(), "text": "ls ./reports",
+        "submit": true, "tool": "agent-x",
+    }));
+    let id = reply["request_id"].as_str().expect("no request id");
+    let request = pending(&ws, id).expect("not pending");
+    let cwd = std::env::temp_dir().display().to_string();
+    let named: Vec<&str> = request
+        .blast
+        .named
+        .iter()
+        .map(|p| p.resolved.as_str())
+        .collect();
+    assert!(
+        !named.is_empty()
+            && named
+                .iter()
+                .all(|p| p.starts_with(cwd.trim_end_matches('/'))),
+        "{named:?} is not under {cwd}"
+    );
+    drop(output);
+}
+
+#[test]
+fn a_held_line_an_alias_changes_is_refused_rather_than_shown_as_another() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let mut deps = ws.deps();
+    deps.aliases = Arc::new(|| {
+        let mut aliases = shell_integration::ShellAliases::default();
+        aliases
+            .aliases
+            .insert("report".to_string(), ASKED.to_string());
+        aliases
+    });
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    let reply = Client::connect().call(json!({
+        "verb": "send-text", "pane_id": pane_id.as_str(), "text": "report",
+        "submit": true, "tool": "agent-x",
+    }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("alias"),
+        "{reply}"
+    );
+    assert!(ws.state.rules.pending_requests().is_empty());
+    ran_nothing(&output);
 }

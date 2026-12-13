@@ -3,8 +3,8 @@
 //! A Block is one command in one pane. A Thread is an agent conversation with a
 //! permission surface and a timeline. A task is the third thing `spec_file.md`
 //! names — work Tervin started that outlives the keystroke asking for it, has a
-//! beginning and an end, and is worth looking at while it runs. Indexing a project
-//! and pruning old history are the two Tervin performs today.
+//! beginning and an end, and is worth looking at while it runs. Indexing a project's
+//! names, reading its text and pruning old history are the three Tervin performs today.
 //!
 //! ## Progress is a count. There is no bar
 //!
@@ -47,6 +47,8 @@ pub enum TaskKind {
     ProjectIndex,
     /// Deleting agent history that has passed the retention window.
     HistoryRetention,
+    /// Reading a project's files into the text search (spec 014).
+    KnowledgeIndex,
 }
 
 /// Where a task got to.
@@ -157,6 +159,18 @@ mod tests {
             .map(String::as_str)
             .collect();
         assert_eq!(fields, vec!["done", "unit"]);
+    }
+
+    #[test]
+    fn knowledge_index_counts_chunks_and_carries_no_total() {
+        let mut task = Task::new(TaskKind::KnowledgeIndex, "Read /proj into search");
+        task.progress = Some(TaskProgress::new(42, "chunks"));
+        let json = serde_json::to_value(&task).expect("task should serialise");
+        assert_eq!(json["kind"], serde_json::json!("knowledge_index"));
+        assert_eq!(
+            json["progress"],
+            serde_json::json!({"done": 42, "unit": "chunks"})
+        );
     }
 
     #[test]

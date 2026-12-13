@@ -956,10 +956,17 @@ pub struct AppState {
     pub program_banners: Mutex<HashMap<PaneId, Instant>>,
     /// Where each open pane sits, for the first line of a program's banner (#151).
     ///
-    /// The window's whole list, replaced whole by `commands::pane_places`, and not a field
+    /// Each window's whole list, keyed by its label and replaced whole by
+    /// `commands::pane_places`, and not a field
     /// of [`PaneState`]: an attach replaces that record, and a place is the window's fact
     /// about its own layout, whichever path the pane's session arrived by.
-    pub pane_places: Mutex<Vec<crate::macos::notify::program::Place>>,
+    pub pane_places: Mutex<HashMap<String, Vec<crate::macos::notify::program::Place>>>,
+    /// Workspace windows the person closed in this run (#330). Their webview's last save
+    /// is dropped, so a closed window is not offered again at the next launch.
+    pub closed_windows: Mutex<HashSet<String>>,
+    /// The pane keys each workspace window last asked `scrollback_retain` to keep (#330).
+    /// Saved output is kept for the union, so one window's save cannot delete another's.
+    pub retained_scrollback: Mutex<HashMap<String, Vec<String>>>,
     /// Spec 050: each pane's latest program notification, for the menu bar extra.
     ///
     /// Written by `macos::menu_bar::note_program_notification`, emptied by the menu's
@@ -1004,6 +1011,8 @@ pub struct AppState {
     /// nothing cancelling the last; with a slot, N hops cost at most two walks and the
     /// second is the project the window ended up in.
     pub(crate) index_pending: Mutex<Option<PathBuf>>,
+    /// Which run of the project's text search should finish (spec 014).
+    pub(crate) indexing_text: crate::knowledge::Indexing,
     pub rules: Arc<RulesEngine>,
     pub agents: RwLock<RuntimeRegistry>,
     /// The discovery the window last asked for, which Model providers draws its endpoints
@@ -1166,6 +1175,9 @@ pub struct AppState {
     /// queue — one dispatcher writes into it and one reader spends it, and a second queue
     /// would be a second answer to "who ran this". See [`crate::origin`].
     pub origins: Arc<crate::origin::PendingOrigins>,
+    /// Blocks seen starting and finishing, without their output, so `ctl` can answer about a
+    /// Block before its row is written. See [`crate::block_watch`].
+    pub blocks: Arc<crate::block_watch::BlockWatch>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
@@ -1371,7 +1383,9 @@ impl AppState {
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
             program_banners: Mutex::new(HashMap::new()),
-            pane_places: Mutex::new(Vec::new()),
+            pane_places: Mutex::new(HashMap::new()),
+            closed_windows: Mutex::new(HashSet::new()),
+            retained_scrollback: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
             proofmesh: crate::proofmesh::Proofmesh::default(),
@@ -1384,6 +1398,7 @@ impl AppState {
             git: GitService::new(),
             files: FileIndex::new(),
             index_pending: Mutex::new(None),
+            indexing_text: Default::default(),
             rules: rules.clone(),
             // Populated below, once the arbiter can reference the finished state.
             agents: RwLock::new(RuntimeRegistry::new(None)),
@@ -1417,6 +1432,7 @@ impl AppState {
             consent_answers: Mutex::new(HashMap::new()),
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
+            blocks: Arc::new(crate::block_watch::BlockWatch::default()),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test
@@ -1440,6 +1456,7 @@ impl AppState {
             std::thread::spawn(move || {
                 let snapshot =
                     crate::tasks::index_project_with(&indexing.tasks, &files, &root, ticket);
+                crate::knowledge::spawn_index(&indexing);
                 tracing::info!(
                     "indexed {} files and {} directories in {}ms{}",
                     snapshot.file_count(),
@@ -2837,7 +2854,10 @@ pub fn project_consent(store: &Store, project_root: &Path) -> Consent {
 /// wanted the whole repo and silently got one crate has no way to even notice.
 ///
 /// Never above the home directory. Rooting at `~` means indexing the account.
-fn enclosing_project(start: &std::path::Path, home: Option<&std::path::Path>) -> Option<PathBuf> {
+pub(crate) fn enclosing_project(
+    start: &std::path::Path,
+    home: Option<&std::path::Path>,
+) -> Option<PathBuf> {
     // Markers that mean "a repository starts here", as opposed to the many that
     // only mean "a package lives here" and appear at every level of a workspace.
     const VCS: [&str; 3] = [".git", ".hg", ".jj"];

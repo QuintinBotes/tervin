@@ -123,7 +123,10 @@ because a fingerprint needs a finger.
 **Nothing leaves your machine that you did not attach.** Prompts and explicit `Attachment`s go to
 the runtime you selected. There is no code path that sends scrollback, file contents, or
 environment variables: the promise is enforced by there being no other way in. This holds for
-local endpoints too.
+local endpoints too. One exception was decided by the owner (spec 014, 2026-12-10): with
+*Project files over MCP* switched on in Settings, off by default, `tervin mcp` hands the agent
+that runs it passages of a project's text, for a project whose search you switched on, and
+records each search in the Ledger.
 
 `crates/tervin-app/tests/nothing_leaves_this_machine.rs` keeps that a fact rather than an
 intention. It **enumerates** every outbound construct in `crates/*/src`, `reqwest`, a `TcpStream`,
@@ -454,7 +457,12 @@ and an honest name can never read as you or as an agent in the audit table.
 
 **Two verbs are ungated because a gate would change nothing.** `list-panes` and `read-block`
 disclose and cannot act, and what they disclose is already on disk under your account: a caller
-that can connect to the socket can open the workspace's SQLite file itself.
+that can connect to the socket can open the workspace's SQLite file itself. `wait-block` and
+`list-blocks` are reads of the same kind; a Block still running is answered from memory, where
+it is held with its output cleared, and the database has its row once it ends. None of the three
+serves what a command printed: `read-block` reports a Block's command, directory, times, status and
+exit code and the size of its output, and `list-blocks` only ids, commands, statuses, exit codes and
+start times.
 
 **`send-text` fills a prompt, and a payload that could run itself is refused whole.** Every
 control character is refused, not only `\r` and `\n`, with nothing sent and nothing trimmed:
@@ -464,8 +472,15 @@ A fill sends the text and nothing else; what your line editor then does with typ
 bindings included, is your configuration, as it would be had you typed it.
 `submit: true` is the one way Tervin sends a Return from here, classified, gated and audited
 exactly as a trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
-refused on the spot and said in full, because the caller is a script that will not be there when
-somebody answers a sheet. What reaches the pty for an allowed command is a kill-line byte, then
+put to you rather than refused (#555): the command waits in the pending set, the caller gets a random
+version 4 UUID id at once and asks `request-status` about it, and only an answer in the window grants
+it. It is held once-only, so no grant is made for the tool's self-reported name and no edit is taken;
+the socket's `answer` still takes only `deny`; it expires after ten minutes and is withdrawn when
+external control is switched off, refused through `resolve_request` either way; and every step leaves
+an audit row (`nobody_outside_the_window_can_grant_a_command_put_to_the_person`,
+`a_command_nobody_answers_expires_and_runs_nothing`,
+`switching_external_control_off_withdraws_what_is_waiting`). What the approval runs is the line
+shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command is a kill-line byte, then
 the command, then the return Tervin appends after the rules have answered, so what runs is the
 line that was judged (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`).
 

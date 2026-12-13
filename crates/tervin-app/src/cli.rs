@@ -60,10 +60,21 @@ pub const VERB_LIST_RUNS: &str = "list-runs";
 pub const VERB_DISCLOSURE: &str = "disclosure";
 /// The held permission requests, read like the five above (spec 030).
 pub const VERB_LIST_APPROVALS: &str = "list-approvals";
+/// Wait for one Block to end and say how, read like `read-block` (#553).
+pub const VERB_WAIT_BLOCK: &str = "wait-block";
+/// A pane's newest Blocks, without their output (#554).
+pub const VERB_LIST_BLOCKS: &str = "list-blocks";
 
 /// The one verb that decides a permission, and it can only refuse one (spec 030): a grant
 /// over the socket waits on a confirmation an agent cannot give.
 pub const VERB_ANSWER: &str = "answer";
+
+/// How a command `send-text --submit` put to the person ended (#555): read, never decided.
+pub const VERB_REQUEST_STATUS: &str = "request-status";
+
+/// What this surface offers and what is off (#560), and the stream of what happened (#559).
+pub const VERB_CAPABILITIES: &str = "capabilities";
+pub const VERB_WATCH: &str = "watch";
 
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
@@ -71,6 +82,8 @@ pub const PANE_FLAG: &str = "--pane";
 pub const SUBMIT_FLAG: &str = "--submit";
 /// The Thread `ctl list-runs` narrows to. Optional: without it, every actor's runs.
 pub const THREAD_FLAG: &str = "--thread";
+/// How long `ctl wait-block` waits, in seconds.
+pub const TIMEOUT_FLAG: &str = "--timeout";
 
 /// The word that prints the manual page, answered by [`run_subcommand`].
 pub const WORD_MCP: &str = "mcp";
@@ -252,7 +265,8 @@ pub static CTL: WordSpec = WordSpec {
                     sentence: "the text is one command to run, put to Tervin Rules as \
                                an external actor; only an allow reaches the pane, and \
                                it lands on a line cleared first, so what runs is the \
-                               command the rules read",
+                               command the rules read; the answer names the Block it \
+                               started, or says none was seen",
                     grammar: "",
                 },
             ],
@@ -271,7 +285,37 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<block-id>",
                 required: true,
             }],
-            sentence: "print one Block as JSON, by its id",
+            sentence: "print one Block as JSON, by its id: the command, where and when it \
+                       ran, and how it ended, running or not; never what it printed",
+        },
+        VerbSpec {
+            verb: VERB_WAIT_BLOCK,
+            flags: &[FlagSpec {
+                flag: TIMEOUT_FLAG,
+                value: "<seconds>",
+                required: false,
+                sentence: "how long to wait before answering that it is still running",
+                grammar: "a whole number up to 600; 60 when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<block-id>",
+                required: true,
+            }],
+            sentence: "wait for one Block to end and print, as JSON, its status and exit \
+                       code, or that it was still running when the wait ran out",
+        },
+        VerbSpec {
+            verb: VERB_LIST_BLOCKS,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: true,
+                sentence: "whose Blocks to list",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[],
+            sentence: "list the newest Blocks of one pane as JSON, newest first: the id, command, \
+                       status and exit code of each, and never what it printed",
         },
         VerbSpec {
             verb: VERB_OPEN_TAB,
@@ -356,6 +400,33 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "refuse one held request, by its id from list-approvals; deny is the \
                        only outcome taken here, and the audit row names tervin ctl as the \
                        tool that refused",
+        },
+        VerbSpec {
+            verb: VERB_REQUEST_STATUS,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<request-id>",
+                required: true,
+            }],
+            sentence: "say how a submitted command Tervin put to you ended: waiting, \
+                       allowed and whether it was sent, denied, expired after ten minutes, \
+                       or withdrawn when external control went off; only the window grants",
+        },
+        VerbSpec {
+            verb: VERB_CAPABILITIES,
+            flags: &[],
+            operands: &[],
+            sentence: "print, as JSON, every verb here, whether it is answered now and why \
+                       not, what each leaves out, and what a person can do in a pane that \
+                       an agent cannot; printed even when nothing is serving",
+        },
+        VerbSpec {
+            verb: VERB_WATCH,
+            flags: &[],
+            operands: &[],
+            sentence: "print one JSON line for each approval answered, Block finished and \
+                       pane exited, until Tervin quits or external control goes off; facts \
+                       only, never what a command printed",
         },
     ],
 };
@@ -694,7 +765,7 @@ pub fn ctl_usage() -> String {
 /// what the parser refuses to run without; a flag with an empty `value` is written
 /// alone, because a placeholder for a value that does not exist would be the line
 /// documenting a grammar the parser does not have.
-fn verb_suffix(verb: &VerbSpec) -> String {
+pub(crate) fn verb_suffix(verb: &VerbSpec) -> String {
     let mut suffix = String::new();
     for flag in verb.flags {
         let part = if flag.value.is_empty() {
@@ -1410,6 +1481,8 @@ mod tests {
                 VERB_LIST_PANES,
                 VERB_SEND_TEXT,
                 VERB_READ_BLOCK,
+                VERB_WAIT_BLOCK,
+                VERB_LIST_BLOCKS,
                 VERB_OPEN_TAB,
                 VERB_LIST_THREADS,
                 VERB_READ_THREAD,
@@ -1417,7 +1490,10 @@ mod tests {
                 VERB_LIST_RUNS,
                 VERB_DISCLOSURE,
                 VERB_LIST_APPROVALS,
-                VERB_ANSWER
+                VERB_ANSWER,
+                VERB_REQUEST_STATUS,
+                VERB_CAPABILITIES,
+                VERB_WATCH
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();

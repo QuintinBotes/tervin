@@ -141,6 +141,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 - [COMPONENTS.md](docs/COMPONENTS.md): the stock components, the edits made to them, and Tervin's own.
 - [INDICATION.md](docs/INDICATION.md): what may be said about work in progress.
 - [AGENTS.md](docs/AGENTS.md): runtimes, accounts, permission status, MCP, handoff.
+- [AGENT-GUIDE.md](docs/AGENT-GUIDE.md): for an agent in a pane: finding `tervin ctl`, waiting for a command, asking for an approval, and what it cannot do.
 - [ACCESSIBILITY.md](docs/ACCESSIBILITY.md): what a screen reader and a keyboard can reach.
 - [PERFORMANCE.md](docs/PERFORMANCE.md): where a launch goes.
 - [EXTENSIBILITY.md](docs/EXTENSIBILITY.md): why there is no plugin API.
@@ -168,7 +169,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 
 Deliberately incomplete, and tracked rather than hidden:
 
-- **Attaching to one pane from two windows.** The supervisor takes more than one client; Tervin builds a single window.
+- **Moving a pane or a tab to another window.** ⌘N opens another window with its own tabs and panes; a running pane stays in the window that opened it.
 - **A Thread does not survive the window.** Only the pseudo-terminals move into the daemon.
 - **Flag completions for a command your shell does not know.** ⌘E asks your shell; there is no curated corpus.
 - **An SSH latency number.** SSH exposes none, so Tervin shows none.

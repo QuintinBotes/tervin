@@ -139,6 +139,7 @@ import {
   type Expansion,
   type LinkMatch,
 } from "../lib/links";
+import { hintTargets, resolveHint, type HintTarget } from "../lib/hints";
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
 import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
@@ -200,6 +201,9 @@ import {
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
+import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
+import { setGridLigatures } from "../lib/ligatures";
+import { attachKittyKeyboard, encodeKey } from "../lib/kittykeyboard";
 import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
@@ -674,6 +678,8 @@ interface Handles {
    * that reached its own mode through the component tree could not answer them.
    */
   scrollback: ScrollbackMode | null;
+  /** The labels hint mode drew over this pane, or null when it is off (#565). */
+  hints: HintMode | null;
   /**
    * Told whenever the mode's state changes, so the pane can draw its strip.
    *
@@ -2246,6 +2252,18 @@ export function replayedBanner(): string {
 }
 
 /**
+ * The line under a reopened pane's old output (#563): what was closed, and that this is not it.
+ *
+ * Always drawn, with or without output above it, because the prompt below is a new shell in a
+ * pane that looks like the closed one, and nothing that pane ran is running or was run again.
+ */
+function reopenedBanner(closedAt: number): string {
+  return `\r\n${paneNote(
+    `reopened; the pane closed at ${formatClock(new Date(closedAt).toISOString())} ended, nothing above is running, and this is a new shell`,
+  )}`;
+}
+
+/**
  * Restored output, drawn faint so it reads as old (spec 055, US4).
  *
  * Dim is written in front of it and appended to every SGR inside it, because the output
@@ -2683,6 +2701,119 @@ export function useAltScreen(paneId: string | null): boolean {
 // happen with no mark on screen to explain it. So `TerminalPane`'s focus effect ends the
 // mode when `active` goes false or an overlay opens, and `scrollbackKey` answers only
 // for a keystroke that resolved in `terminal` context.
+
+// ------------------------------------------------------------------ hint mode
+//
+// One chord labels every link, path and hash on screen; a letter copies one and Shift with
+// it opens it (#565). `lib/hints` finds and labels the targets. The keys arrive at `App`'s
+// window listener beside vi-mode's, for the reason given there, and the mode ends with the
+// pane's focus as vi-mode does.
+
+interface HintMode {
+  targets: HintTarget[];
+  typed: string;
+  marks: { marker: IMarker; decoration: IDecoration | null }[];
+}
+
+/** Turn hint mode on for a pane, or off again; the same answers vi-mode's toggle gives. */
+export function toggleHints(paneId: string): ScrollbackOutcome {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) {
+    return { kind: "refused", reason: "This pane has no terminal yet, so there is nothing to hint." };
+  }
+  if (handles.hints) {
+    exitHints(paneId);
+    return { kind: "left" };
+  }
+  const term = handles.term;
+  const buffer = term.buffer.active;
+  if (buffer.type !== "normal") {
+    // xterm draws no decoration on the alternate screen, so there would be no labels to read.
+    return {
+      kind: "refused",
+      reason: "Hint mode is not available while a full-screen program is running: the labels cannot be drawn there.",
+    };
+  }
+  const rows = Array.from({ length: term.rows }, (_, i) => buffer.viewportY + i).map((row) => ({
+    row,
+    text: buffer.getLine(row)?.translateToString(true) ?? "",
+  }));
+  const targets = hintTargets(rows);
+  if (targets.length === 0) {
+    return { kind: "refused", reason: "Nothing on screen is a link, a path or a hash, so there is nothing to hint." };
+  }
+  const fromCursor = (row: number) => row - (buffer.baseY + buffer.cursorY);
+  const marks = targets.map(({ row, match, label }) => {
+    const marker = term.registerMarker(fromCursor(row));
+    const decoration =
+      (marker && term.registerDecoration({ marker, x: match.start, width: label.length })) ?? null;
+    decoration?.onRender((element) => paintHint(element, label));
+    return { marker: marker!, decoration };
+  });
+  handles.hints = { targets, typed: "", marks: marks.filter((m) => m.marker) };
+  return { kind: "entered" };
+}
+
+function paintHint(element: HTMLElement, label: string): void {
+  element.dataset.tervin = "hint";
+  element.textContent = label;
+  element.style.background = "var(--primary)";
+  element.style.color = "var(--primary-foreground)";
+  element.style.fontWeight = "700";
+  element.style.pointerEvents = "none";
+}
+
+function exitHints(paneId: string): void {
+  const handles = handlesByPane.get(paneId);
+  const mode = handles?.hints;
+  if (!handles || !mode) return;
+  handles.hints = null;
+  for (const { marker, decoration } of mode.marks) {
+    decoration?.dispose();
+    marker.dispose();
+  }
+}
+
+/**
+ * Answer a keystroke while hint mode is on, or return false to let it go.
+ *
+ * Letters type a label and are always taken. Escape leaves. Any other key leaves the mode
+ * and goes on to wherever it was going, so ⌘K or Return is never swallowed by a mode the
+ * person has stopped looking at.
+ */
+export function hintKey(paneId: string, event: KeyboardEvent): boolean {
+  const handles = handlesByPane.get(paneId);
+  const mode = handles?.hints;
+  if (!handles || handles.disposed || !mode) return false;
+  if (keyContextFor(event.target as Element | null, useWorkspace.getState()) !== "terminal") {
+    return false;
+  }
+  const letter = /^[a-z]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey;
+  if (!letter) {
+    exitHints(paneId);
+    return event.key === "Escape";
+  }
+  const typed = mode.typed + event.key.toLowerCase();
+  const found = resolveHint(mode.targets, typed);
+  if (found.kind === "partial") {
+    mode.typed = typed;
+    return true;
+  }
+  // A label that names nothing starts again rather than ending the mode on a typo.
+  mode.typed = "";
+  if (found.kind === "none") return true;
+  exitHints(paneId);
+  const { match } = found.target;
+  if (event.shiftKey) {
+    void activateLink(match, paneId);
+  } else {
+    noteClipboardText(match.text);
+    void writeClipboard(match.text).then((wrote) => {
+      if (!wrote) useWorkspace.getState().pushNotice(t("pane.copy.refused"));
+    });
+  }
+  return true;
+}
 
 /** What asking for the mode did, and what the user should be told about it. */
 export type ScrollbackOutcome =
@@ -3650,7 +3781,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         scrollOnUserInput: a.scrollOnInput,
         theme: toXtermTheme(findPalette(paneColoursRef.current.paletteId)),
         convertEol: false,
-        macOptionIsMeta: true,
+        // Set again before every keydown, from `optionAsMeta`; see `lib/optionmeta`.
+        macOptionIsMeta: a.optionAsMeta === "both",
         rightClickSelectsWord: false,
         // What counts as a word for double-click. Configurable because a shell
         // command line tokenises differently from prose.
@@ -3679,15 +3811,29 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // `onData` watches: the bytes are attributed to the user, so they fan out to a
       // broadcast group exactly as typing does and are not mistaken for an answer
       // written back on a program's behalf.
+      const optionHeld: OptionHeld = { left: false, right: false };
+      // Its parser hooks go when the terminal is disposed, so nothing holds the disposable.
+      const kitty = attachKittyKeyboard(term).flags;
       term.attachCustomKeyEventHandler((event) => {
-        const bytes = newlineWithoutSubmitting(event);
+        trackOption(optionHeld, event);
+        if (event.type === "keydown") {
+          // Read from the store rather than `appearanceRef`: this handler outlives the
+          // component that built it when the pane is moved to another tab.
+          const meta = optionIsMeta(useWorkspace.getState().appearance.optionAsMeta, optionHeld);
+          if (term.options.macOptionIsMeta !== meta) term.options.macOptionIsMeta = meta;
+        }
+        // A key the kitty flags in force do not change falls through to the legacy
+        // encoding, ⇧Enter's newline included. See `lib/kittykeyboard`.
+        const bytes =
+          encodeKey(event, kitty.current, term.options.macOptionIsMeta ?? true) ??
+          newlineWithoutSubmitting(event);
         if (bytes === null) return true;
         // xterm does not do this for a key it has been told to ignore, and without it
         // the newline is also typed into the helper textarea that backs composition.
         event.preventDefault();
         term.input(bytes);
-        // False, so xterm does not go on to send its own `\r` and submit the line this
-        // has just added a newline to.
+        // False, so xterm does not go on to send its own bytes for the key, a `\r` that
+        // would submit the line this has just added a newline to.
         return false;
       });
 
@@ -3801,6 +3947,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         started: false,
         disposed: false,
         scrollback: null,
+        hints: null,
         onScrollback: null,
         userInput: false,
         pointerGesture: false,
@@ -4032,6 +4179,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     let sayStarted: (() => void) | null = null;
     const restoreScrollback = async () => {
       if (handles.disposed) return;
+      // A pane brought back by Reopen holds its output in memory, and its banner says the rest.
+      const reopened = useWorkspace.getState().panes[paneId]?.reopened;
+      if (reopened) {
+        if (reopened.output) term.write(faintRestored(reopened.output));
+        term.write(reopenedBanner(reopened.closedAt));
+        return;
+      }
       // The first pane of a window with nothing to restore can hold a command too (#487).
       if (!restoreKey) return offerKeptBack();
       try {
@@ -5850,7 +6004,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // and the chord are the ways out that a user performs; this is the one the workspace
   // performs on their behalf, and it is the same condition that decides focus above.
   useEffect(() => {
-    if (!active || blocked) exitScrollback(paneId);
+    if (!active || blocked) {
+      exitScrollback(paneId);
+      exitHints(paneId);
+    }
   }, [active, blocked, paneId]);
 
   // The pattern field takes the keyboard the moment it opens, and starts empty. Keyed on
@@ -7761,6 +7918,7 @@ function applyAppearance(
   term.options.scrollOnUserInput = a.scrollOnInput;
   term.options.wordSeparator = a.wordSeparators;
   term.options.screenReaderMode = a.screenReaderMode;
+  setGridLigatures(term, a.gridLigatures);
 }
 
 export type { IViewportRange };

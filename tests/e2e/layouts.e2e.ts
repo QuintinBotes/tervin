@@ -509,7 +509,7 @@ describe("Pane layouts in the real window (spec 051)", () => {
     const routes: { name: string; open: () => Promise<unknown> }[] = [
       { name: "⌘D split right", open: () => pressHandled("pane.split.right") },
       { name: "⇧⌘D split down", open: () => pressHandled("pane.split.down") },
-      { name: "⇧⌘T duplicate", open: () => pressHandled("pane.duplicate") },
+      { name: "⌥⇧⌘T duplicate", open: () => pressHandled("pane.duplicate") },
       {
         name: "the pane header's split",
         open: () => $(`[data-pane="${origin}"] [data-testid="pane-head-split"]`).click(),

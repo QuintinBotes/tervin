@@ -177,11 +177,16 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "pane.move.right", label: "Move pane right", keys: "mod+option+shift+right", when: "global" },
   { id: "pane.move.up", label: "Move pane up", keys: "mod+option+shift+up", when: "global" },
   { id: "pane.move.down", label: "Move pane down", keys: "mod+option+shift+down", when: "global" },
-  { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+shift+t", when: "global" },
-  // ⌥⌘T beside ⇧⌘T on purpose: both take the focused pane and give you a second place to
+  // ⌥⇧⌘T since #563 gave ⇧⌘T to Reopen, which is the chord every browser and Warp use for it.
+  // `option` for `alt`, for the secret scanner's reason given above.
+  { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+option+shift+t", when: "global" },
+  { id: "tab.reopen", label: "Reopen closed tab or pane", keys: "mod+shift+t", when: "global" },
+  // ⌥⌘T beside ⌥⇧⌘T on purpose: both take the focused pane and give you a second place to
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
   { id: "tab.new", label: "New tab", keys: "mod+t", when: "global" },
+  // ⌘N, as Terminal.app, iTerm2 and Ghostty spell a new window (#330).
+  { id: "window.new", label: "New window", keys: "mod+n", when: "global" },
   // ⇧⌘W rather than ⌘W, which is Close pane above. ⌘W already ends a single-pane tab
   // by way of removing its only pane, so a second global ⌘W would be a conflict rather
   // than a fallback — and the thing that had no chord at all is the tab holding several
@@ -401,6 +406,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
     keys: "mod+shift+space",
     when: "terminal",
   },
+  // ⇧⌘U, unclaimed, for URLs: a letter copies what it labels and Shift with it opens (#565).
+  { id: "terminal.hints", label: "Hint links, paths and hashes", keys: "mod+shift+u", when: "terminal" },
 
   // Blocks.
   { id: "block.prev", label: "Previous block", keys: "mod+up", when: "terminal" },
@@ -512,7 +519,10 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
   "tab.new": { where: "window" },
+  "window.new": { where: "window" },
   "tab.close": { where: "window" },
+  "tab.reopen": { where: "window" },
+  "terminal.hints": { where: "window" },
   "tab.next": { where: "window" },
   "tab.prev": { where: "window" },
   "tab.move.prev": { where: "window" },

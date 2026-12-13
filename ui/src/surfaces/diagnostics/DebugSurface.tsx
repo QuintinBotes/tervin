@@ -9,10 +9,12 @@ import { Empty } from "../../design/tervin/Empty";
 import { DiagnosticsFrame } from "../../design/tervin/Diagnostics";
 import { FilterChip } from "../../design/tervin/History";
 import { useDebug } from "./useDebug";
+import { useKnowledge } from "./useKnowledge";
+import { useTextSearch } from "./useTextSearch";
 import { useStatus } from "./useStatus";
 
 /**
- * Diagnostics (spec 048, T081). The page, the header and the four status cards are drawn by
+ * Diagnostics (spec 048, T081). The page, the header, the status cards and the notes are drawn by
  * `design/tervin/Diagnostics.tsx`, which Tailwind reads. The event log and the diagnostics
  * dock below them are drawn here, and the empty states `components/empty.dom.test.tsx`
  * reads stay in this file.
@@ -69,8 +71,10 @@ function DataTable({ columns, label, id, children }: {
 export function DebugSurface() {
   const debug = useDebug();
   const status = useStatus();
+  const knowledge = useKnowledge();
+  const search = useTextSearch();
   return (
-    <DiagnosticsFrame status={status}>
+    <DiagnosticsFrame status={status} knowledge={knowledge} search={search}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
         <div className="flex flex-none flex-wrap items-end gap-3">
           <header className="min-w-0 flex-1" data-testid="debug-header">

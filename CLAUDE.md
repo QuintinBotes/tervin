@@ -184,7 +184,7 @@ crates/terminal-core      PTY, OSC/CSI scanning, alternate screen, the daemon an
 crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection, completion
 crates/block-engine       commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
 crates/git-service        porcelain v2, hunk-level diffs and apply, Thread worktrees
-crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
+crates/file-index         gitignore-aware walk, fzf-style fuzzy matching, full-text search
 crates/session-manager    shells, terminal profiles, SSH, tmux
 crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
 crates/tervin-work        specs, tasks, the transition table, the board's columns, roles, gates, verdicts
@@ -258,7 +258,9 @@ capable than it is gets declined even when the code is good.
   skips the runtime's own checks.
 - **Never add a code path that sends anything the user did not attach.** No scrollback,
   no file contents, no environment. This holds for local endpoints too: they feel safe,
-  which is what makes the temptation real.
+  which is what makes the temptation real. The one exception is the owner's (spec 014,
+  2026-12-10): `tervin_knowledge_search` hands an agent running `tervin mcp` passages of a
+  project's files, only behind a switch of its own that is off by default.
 
 ## The testing standard
 
@@ -538,7 +540,7 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v2.2.0 was the last published release. **Phase 3 of the v3 build landed the work model on 2026-09-18**: `tervin-work` is the eleventh crate, the board, Specs and Runs are built, a Task can be launched into its own worktree, and a verdict has three endings. The board's SQLite file is separate from the workspace's and is at schema 8. The repository is private and built from source:
+v2.2.0 was the last published release. **Phase 3 of the v3 build landed the work model on 2026-09-18**: `tervin-work` is the eleventh crate, the board, Specs and Runs are built, a Task can be launched into its own worktree, and a verdict has three endings. The board's SQLite file is separate from the workspace's and is at schema 9. The repository is private and built from source:
 this tree builds v2.2.0 with `pnpm app:build`, and the `curl` installer, Homebrew and the
 `.dmg` were removed on 2026-09-01; the npm channel had gone at 2.0.0. The number is not a
 stability promise: local data formats are still not stable and the SQLite schema gains
@@ -557,6 +559,7 @@ apart from the pixels a turning spinner changes between any two runs.
 - [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) — what a screen reader and a keyboard can reach, what the terminal's canvas publishes instead, and the honest list of what nobody has listened to
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — where a launch with several panes open goes, measured against the real app, and which of it is the user's login shell rather than Tervin
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
+- [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) — written for an agent in a pane: finding `tervin ctl`, waiting, asking for approval, the parity table
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
 - [docs/TESTING.md](docs/TESTING.md): what `node scripts/warden.mjs` feeds Warden about this tree, and the six things it deliberately does not claim

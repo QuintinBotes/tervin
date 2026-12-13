@@ -33,10 +33,10 @@
  * Paper or Graphite now and a background silently discarded is a setting somebody would
  * go looking for.
  *
- * A **Ghostty theme file** is the third shape, read by `readGhosttyTheme`. The same gate
- * still refuses one today: it lets JSON theme documents through and nothing else, so the
- * reader is reachable from the editor only once that gate is widened, which is a change
- * to the IPC surface and is reviewed on its own.
+ * A **Ghostty theme file** is the third shape, read by `readGhosttyTheme`, and an **iTerm2
+ * `.itermcolors` scheme** the fourth, read by `readItermColors` (#574). The host's gate lets
+ * each through rebuilt from its colours alone (`ghostty_colours` and
+ * `itermcolors_colours` in `commands.rs`); this module still decides what is applicable.
  */
 
 import {
@@ -353,6 +353,95 @@ export function readGhosttyTheme(text: string, name: string): PaletteOrProblem {
     note: `Imported from a Ghostty theme drawn for ${background}.`,
     drawnFor: relativeLuminance(background) > LIGHT_BACKGROUND ? "light" : "dark",
     text: { foreground: seen.get("foreground")!, cursor: seen.get("cursor-color")! },
+    ansi,
+  });
+}
+
+/**
+ * An iTerm2 `.itermcolors` file's text as a palette, or the sentence naming what is wrong.
+ *
+ * The file is a property list: one dictionary of `<name> Color` entries, each a dictionary of
+ * red, green and blue components between 0 and 1. `name` is the palette's name and the seed
+ * of its id, as for a Ghostty theme, because the format carries no name of its own.
+ *
+ * What is kept and dropped follows `readGhosttyTheme`: the sixteen slots, the foreground and
+ * the cursor are kept, the background decides `drawnFor` and is named in the note, and every
+ * other `… Color` entry (bold, selection, link, badge) is read as a colour and dropped. A key
+ * that is not a colour refuses the file, so iTerm2's whole preferences file is not half used.
+ *
+ * shortcut: components are read as sRGB whatever `Color Space` says (absent is Calibrated, as
+ * iTerm2 reads it); the note names any other space, and any alpha below 1 that was dropped.
+ * Convert Calibrated and P3 components if a scheme someone uses looks wrong.
+ */
+export function readItermColors(text: string, name: string): PaletteOrProblem {
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  const top = doc.documentElement.tagName === "plist" ? doc.documentElement.firstElementChild : null;
+  if (doc.getElementsByTagName("parsererror").length > 0 || top?.tagName !== "dict") {
+    return { problem: "That file is not a property list holding one dictionary, so it is not an iTerm2 colour scheme." };
+  }
+  const colours = new Map<string, string>();
+  const spaces = new Set<string>();
+  const translucent: string[] = [];
+  const entries = [...top.children];
+  for (let at = 0; at < entries.length; at += 2) {
+    const key = entries[at]!;
+    const value = entries[at + 1];
+    const slot = key.textContent ?? "";
+    // iTerm2 can write a light and a dark variant of each colour as well; they are dropped.
+    if (/ Color \((Light|Dark)\)$/.test(slot) && value?.tagName === "dict") continue;
+    if (key.tagName !== "key" || value?.tagName !== "dict" || !slot.endsWith(" Color")) {
+      return {
+        problem:
+          `That file holds ${JSON.stringify(slot)}, which is not a colour. Only an iTerm2 colour ` +
+          `scheme is read, so a whole preferences file is refused rather than half used.`,
+      };
+    }
+    if (colours.has(slot)) {
+      return { problem: `That file sets ${slot} twice, and there is no way to know which was meant.` };
+    }
+    const parts = new Map<string, string>();
+    const fields = [...value.children];
+    for (let f = 0; f < fields.length; f += 2) {
+      const field = fields[f]?.textContent ?? "";
+      if (parts.has(field)) {
+        return { problem: `That file gives ${slot} its ${field} twice, and there is no way to know which was meant.` };
+      }
+      parts.set(field, fields[f + 1]?.textContent ?? "");
+    }
+    const rgb = ["Red", "Green", "Blue"].map((c) => Number(parts.get(`${c} Component`) ?? Number.NaN));
+    if (!rgb.every((c) => c >= 0 && c <= 1)) {
+      return { problem: `That file gives ${slot} without a red, green and blue component between 0 and 1.` };
+    }
+    colours.set(slot, `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`);
+    // iTerm2 reads a colour that names no space as Calibrated.
+    const space = parts.get("Color Space") ?? "Calibrated";
+    if (space !== "sRGB") spaces.add(space);
+    if (Number(parts.get("Alpha Component") ?? 1) < 1) translucent.push(slot);
+  }
+
+  const required = [
+    ...ANSI_REQUIRED.map((_, index) => `Ansi ${index} Color`),
+    "Background Color",
+    "Foreground Color",
+    "Cursor Color",
+  ];
+  const missing = required.find((key) => !colours.has(key));
+  if (missing) return { problem: `That iTerm2 colour scheme has no ${missing}.` };
+
+  const background = colours.get("Background Color")!;
+  const ansi: Record<string, string> = {};
+  ANSI_REQUIRED.forEach((key, index) => {
+    ansi[key] = colours.get(`Ansi ${index} Color`)!;
+  });
+  const read =
+    (spaces.size > 0 ? ` Its colours are given in ${[...spaces].join(" and ")} and read as sRGB.` : "") +
+    (translucent.length > 0 ? ` ${translucent.join(", ")} carried transparency, which a palette has none of.` : "");
+  return paletteFromDraft({
+    id: themeIdFromName(name) || "iterm-theme",
+    name: name.trim() || "iTerm2 theme",
+    note: `Imported from an iTerm2 colour scheme drawn for ${background}.${read}`,
+    drawnFor: relativeLuminance(background) > LIGHT_BACKGROUND ? "light" : "dark",
+    text: { foreground: colours.get("Foreground Color")!, cursor: colours.get("Cursor Color")! },
     ansi,
   });
 }

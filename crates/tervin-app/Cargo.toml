@@ -82,6 +82,10 @@ toml = "1.1.4"
 # losing the person's comments or order (#333), which `toml` cannot. Already locked at this
 # version, so the lock file gains an edge and no crate.
 toml_edit = "0.25.13"
+# `theme_import`'s gate reads an iTerm2 `.itermcolors` file as the property list it is, so
+# only a dictionary of colours is handed to the webview (#574). Already locked through Tauri,
+# so the lock file gains an edge and no crate.
+plist = "1.10.5"
 
 # The embedded W3C WebDriver server that drives the app in E2E tests. Optional and
 # off by default: a shipped Tervin must not carry a socket that can script the

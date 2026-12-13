@@ -108,6 +108,17 @@ impl BlockFilter {
     }
 }
 
+/// A Block as facts only: which, what was run, how it ended. Read without any output column,
+/// for a reader outside the window (`tervin ctl list-blocks`).
+#[derive(Debug, Clone)]
+pub struct BlockFact {
+    pub id: BlockId,
+    pub command: String,
+    pub status: BlockStatus,
+    pub exit_code: Option<i32>,
+    pub started_at: Timestamp,
+}
+
 /// A Block projected for list rendering.
 ///
 /// Carries a bounded preview instead of full output, so scrolling a long history
