@@ -1177,6 +1177,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write,
             commands::pty_resize,
             commands::pty_close,
+            commands::pane_places,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
@@ -1306,6 +1307,7 @@ pub fn run() -> anyhow::Result<()> {
             work::speckit_save_ticks,
             work::task_create,
             work::task_update,
+            work::task_token_limit,
             work::task_move,
             work::task_archive,
             work::task_delete,

@@ -73,9 +73,9 @@ describe("the Block card's header", () => {
     // **This test used to be `draws_the_role_pair_only_for_a_block_a_thread_ran` and its
     // claim is overturned by R5.** It required the word `agent` in grey for every Block a
     // Thread ran, which is not a role: it is "an agent, and we cannot say which". A role
-    // is now drawn from a role or not at all. Role hues went in phase 7: a role is its
-    // glyph and its word, so neither element carries a per-role class.
-    draw({ role: { icon: "tester", label: "Tester" } });
+    // is now drawn from a role or not at all. The colour is the Role's data, so neither
+    // element carries a per-role class.
+    draw({ role: { icon: "tester", colour: "#4ADE80", label: "Tester" } });
     const label = screen.getByText("Tester");
     expect(label.className).toBe("block-card-role");
     // The avatar is a picture beside the word rather than the word itself, which is why
@@ -83,6 +83,10 @@ describe("the Block card's header", () => {
     const avatar = document.querySelector(".block-card-avatar");
     expect(avatar?.getAttribute("aria-hidden")).toBe("true");
     expect(avatar?.querySelector("svg")).not.toBeNull();
+    // In the Role's own colour, against a ground of the terminal's (005 T024).
+    expect(avatar?.querySelector<HTMLElement>('[data-role="tester"]')?.style.color).toBe(
+      "rgb(74, 222, 128)",
+    );
   });
 
   it("draws_no_role_element_at_all_for_a_block_that_has_no_role_behind_it", () => {
@@ -98,7 +102,7 @@ describe("the Block card's header", () => {
   it("a_role_written_before_glyphs_were_kept_draws_its_word_and_no_tile", () => {
     // Spec 005: the shape comes from the Thread's record, and a Role with none is its name
     // alone. A `custom` tile in its place would be the shape somebody picks.
-    draw({ role: { icon: null, label: "Archaeologist" } });
+    draw({ role: { icon: null, colour: "#4ADE80", label: "Archaeologist" } });
     expect(screen.getByText("Archaeologist").className).toBe("block-card-role");
     expect(document.querySelector(".block-card-avatar")).toBeNull();
   });

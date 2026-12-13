@@ -770,7 +770,8 @@ fn no_mount_reaches_a_claude_config_location_by_any_spelling() {
 // ------------------------------------------------------------ the two commands (T036)
 
 use tervin_app::work::{
-    keep_observations, read_docker, save_defaults, IsolationDefaultsDraft, ProbeAction,
+    dockerfile_shown, keep_observations, read_docker, save_defaults, DockerfileShown,
+    IsolationDefaultsDraft, ProbeAction,
 };
 
 /// A stand-in `docker` that appends each call to `calls.log` beside it and answers as a docker
@@ -1009,6 +1010,41 @@ fn a_save_whose_file_changed_after_it_was_shown_is_refused_and_stores_nothing() 
             .and_then(|d| d.consented_digest.clone()),
         Some(now)
     );
+}
+
+#[test]
+fn settings_shows_the_text_a_consent_is_to_and_says_why_when_it_cannot() {
+    if !git_available() {
+        return;
+    }
+    let f = Fixture::new();
+    assert_eq!(dockerfile_shown(&f.repo()), None);
+    let text = "FROM alpine:3.20.3\nRUN echo hello\n";
+    let digest = f.dockerfile(text);
+    assert_eq!(
+        dockerfile_shown(&f.repo()),
+        Some(DockerfileShown::Read {
+            text: text.into(),
+            digest: digest.clone()
+        })
+    );
+    // The digest it was shown with is the one a save accepts.
+    save_defaults(
+        &f.defaults_file(),
+        &f.repo(),
+        &draft_of(Some(digest), None),
+        &ready_probe(),
+    )
+    .unwrap();
+
+    std::fs::remove_file(f.repo().join(".tervin/Dockerfile")).unwrap();
+    std::fs::write(f.repo().join("secret"), "not for the window").unwrap();
+    std::os::unix::fs::symlink(f.repo().join("secret"), f.repo().join(".tervin/Dockerfile"))
+        .unwrap();
+    let Some(DockerfileShown::Unusable { reason }) = dockerfile_shown(&f.repo()) else {
+        panic!("a link out of .tervin/ was read");
+    };
+    assert!(reason.contains("points outside .tervin/"), "{reason}");
 }
 
 #[test]

@@ -1175,6 +1175,18 @@ fn notify_thread_end(
     });
 }
 
+/// Where every open pane of the main window sits, sent whenever that changes (#151).
+///
+/// The whole list each time, so a closed pane leaves it and no attach path has to carry a
+/// place of its own. Its one reader is [`notify_program`].
+#[tauri::command]
+pub fn pane_places(
+    state: State<'_, Arc<AppState>>,
+    places: Vec<crate::macos::notify::program::Place>,
+) {
+    *state.pane_places.lock() = places;
+}
+
 /// Raise a program's notification as a banner, when the person switched that on.
 ///
 /// The rule is [`crate::macos::notify::program::should_notify_program`] and the banner
@@ -1202,7 +1214,19 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     }
     last.insert(pane_id.clone(), std::time::Instant::now());
     drop(last);
-    let _ = notify::post(&program::banner(pane_id.as_str(), title, body));
+    let place = {
+        let places = state.pane_places.lock();
+        places
+            .iter()
+            .find(|p| p.pane_id == pane_id.as_str())
+            .cloned()
+    };
+    let _ = notify::post(&program::banner(
+        pane_id.as_str(),
+        place.as_ref(),
+        title,
+        body,
+    ));
 }
 
 /// Persist finished Blocks and forward Block activity to the UI.
@@ -5892,14 +5916,6 @@ pub(crate) async fn register_launched_thread(
     // worktree came from. Both fields already existed and were never filled.
     thread.worktree = placement.worktree().map(|w| w.path.display().to_string());
     thread.git_branch = placement.worktree().map(|w| w.branch.clone());
-    let persistence_problem = {
-        let store = state.store.clone();
-        let saved = thread.clone();
-        blocking(move || store.upsert_thread(&saved).map_err(CommandError::from))
-            .await
-            .err()
-    };
-
     let capabilities = launched.session.capabilities();
     let permissions = launched.session.permissions();
 
@@ -5908,7 +5924,9 @@ pub(crate) async fn register_launched_thread(
     let mut raw_rx = launched.session.take_raw_stream();
 
     // A window can ask for runtime metadata as soon as the launch announcement
-    // arrives. Own the session before publishing it or draining its first event.
+    // arrives. Own the session before publishing it or draining its first event, and before
+    // the wait on the database: what it has reported is looked up here to hold it to its
+    // Task's token limit.
     state.threads.write().insert(
         thread_id.clone(),
         ThreadRuntime {
@@ -5920,6 +5938,14 @@ pub(crate) async fn register_launched_thread(
             placement: placement.clone(),
         },
     );
+
+    let persistence_problem = {
+        let store = state.store.clone();
+        let saved = thread.clone();
+        blocking(move || store.upsert_thread(&saved).map_err(CommandError::from))
+            .await
+            .err()
+    };
 
     if announce || persistence_problem.is_some() {
         // Even a composer launch must be announced when its response will be an
@@ -6010,6 +6036,35 @@ pub(crate) async fn register_launched_thread(
                     })
                     .await;
                 }
+                let past_limit = match &event.payload {
+                    tervin_core::EventPayload::CostUpdated { .. } => {
+                        app_state.stop_past_limit(&thread_id)
+                    }
+                    _ => None,
+                };
+                if let Some(reason) = past_limit {
+                    let said = tervin_core::TervinEvent::new(
+                        event.agent.clone(),
+                        format!("{reason} Tervin told it to stop."),
+                        tervin_core::EventPayload::DiagnosticDetected {
+                            diagnostic_id: tervin_core::DiagnosticId::new(),
+                            severity: tervin_core::events::Severity::Warning,
+                            message: format!(
+                                "{reason} Tervin told it to stop. Raise the limit on the \
+                                 Task's card, then tell it to go on."
+                            ),
+                            path: None,
+                            line: None,
+                            source: Some("tervin/token-limit".to_string()),
+                        },
+                    )
+                    .with_thread(thread_id.clone());
+                    let _ = app.emit("thread://event", &said);
+                    let store = store.clone();
+                    let _ =
+                        tokio::task::spawn_blocking(move || store.append_event(&said, None)).await;
+                }
+
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
                 // question asked of a surprising event — what did the runtime

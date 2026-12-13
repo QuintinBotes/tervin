@@ -471,6 +471,14 @@ export interface Pane {
    */
   remote?: boolean;
   /**
+   * The SSH profile Tervin launched this pane's `ssh` from: an alias in `~/.ssh/config`, or
+   * the name somebody gave a saved connection or a terminal profile.
+   *
+   * Told to the host for a program's banner (#151), so it is taken at creation and never
+   * from anything a program in the pane writes. Goes when {@link Pane.remote} does.
+   */
+  sshProfile?: string;
+  /**
    * Why command boundaries are not being recorded in this pane, when something says
    * they are not. Absent means nothing has said so, which is not the same as a pane
    * that has been observed working.
@@ -4818,6 +4826,8 @@ function connectionPane(
     args: spec.args,
     env: spec.env,
     remote,
+    // A connection's title is its alias or the name it was saved under.
+    ...(remote ? { sshProfile: title } : {}),
   };
 }
 
@@ -4842,10 +4852,34 @@ export function defaultPaneFields(
     ...(launch.cwd ? { cwd: launch.cwd } : {}),
     ...(launch.program ? { program: launch.program, args: launch.args } : {}),
     ...(launch.env.length > 0 ? { env: launch.env } : {}),
-    ...(runsSsh(launch.program) ? { remote: true } : {}),
+    ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
     profileId: profile.id,
     ...paneOverrides(profile),
   };
+}
+
+/**
+ * Where every pane with a session sits, as the host is told it for a program's banner (#151).
+ *
+ * Numbered as the window numbers them: a tab's place in the strip, which is what "Go to tab
+ * 2" counts, and a pane's place in its tab, which is its header's "pane 1".
+ */
+export function panePlaces(s: Pick<WorkspaceState, "tabs" | "panes">): api.PanePlace[] {
+  return s.tabs.flatMap((tab, t) =>
+    (tab.root ? listPanes(tab.root) : []).flatMap((id, p) => {
+      const pane = s.panes[id];
+      return pane?.backendId
+        ? [
+            {
+              paneId: pane.backendId,
+              tab: t + 1,
+              pane: p + 1,
+              ...(pane.sshProfile ? { sshProfile: pane.sshProfile } : {}),
+            },
+          ]
+        : [];
+    }),
+  );
 }
 
 /**
@@ -6800,7 +6834,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => {
       const pane = s.panes[paneId];
       if (!pane?.remote) return {};
-      const { remote: _was, ...rest } = pane;
+      const { remote: _was, sshProfile: _from, ...rest } = pane;
       return { panes: { ...s.panes, [paneId]: rest } };
     }),
 
@@ -7870,7 +7904,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // session is built from.
       ...(launch.program ? { program: launch.program, args: launch.args } : {}),
       ...(launch.env.length > 0 ? { env: launch.env } : {}),
-      ...(runsSsh(launch.program) ? { remote: true } : {}),
+      ...(runsSsh(launch.program) ? { remote: true, sshProfile: profile.name } : {}),
       profileId: profile.id,
       ...paneOverrides(profile),
     });

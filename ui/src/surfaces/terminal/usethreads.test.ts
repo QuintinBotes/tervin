@@ -306,14 +306,25 @@ describe("the role a card may name (spec 005)", () => {
         }),
       },
     });
-    expect(only().card.role).toEqual({ icon: "tester", name: "Reviewer" });
+    expect(only().card.role).toEqual({ icon: "tester", colour: "#4ADE80", name: "Reviewer" });
+  });
+
+  it("a_thread_held_stricter_than_the_rules_says_so_beside_its_role", () => {
+    const role = { id: "r", name: "Reviewer", glyph: null, colour: "#4ADE80" };
+    const named = (permission: "as_rules" | "ask" | "plan") => {
+      useWorkspace.setState({ threads: { thr_one: thread({ role: { ...role, permission } }) } });
+      return only().card.role.name;
+    };
+    expect(named("as_rules")).toBe("Reviewer");
+    expect(named("ask")).toBe("Reviewer · asks before changes");
+    expect(named("plan")).toBe("Reviewer · plan only");
   });
 
   it("a_thread_with_no_role_draws_no_tile_and_no_word", () => {
     // Ruling R5: a Thread started in the composer has none, and `custom` is a shape somebody
     // picks, never the absence of a Role.
     useWorkspace.setState({ threads: { thr_one: thread() } });
-    expect(only().card.role).toEqual({ icon: null, name: null });
+    expect(only().card.role).toEqual({ icon: null, colour: "", name: null });
   });
 
   it("a_role_written_before_glyphs_were_kept_draws_its_name_and_no_tile", () => {
@@ -324,7 +335,7 @@ describe("the role a card may name (spec 005)", () => {
         }),
       },
     });
-    expect(only().card.role).toEqual({ icon: null, name: "Archaeologist" });
+    expect(only().card.role).toEqual({ icon: null, colour: "#888888", name: "Archaeologist" });
   });
 });
 

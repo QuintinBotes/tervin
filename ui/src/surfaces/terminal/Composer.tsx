@@ -227,7 +227,7 @@ export function Composer() {
                           The library's 24px tile rather than the design's 18: `RoleTile` is
                           the one role tile the product has and its size is the design's own
                           figure for the Threads card. */}
-                      {mention.role !== null && <RoleTile role={mention.role} />}
+                      {mention.role !== null && <RoleTile role={mention.role.glyph} colour={mention.role.colour} />}
                       <span
                         data-slot="composer-mention-handle"
                         className="min-w-0 flex-1 overflow-hidden text-left font-mono text-ellipsis whitespace-nowrap"

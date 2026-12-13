@@ -29,8 +29,8 @@ use tervin_app::macos::notify::{
 // making. Imported unconditionally it resolves fine on Linux and is simply unused, and
 // `-D warnings` fails the build on that rather than on anything about notifications.
 use tervin_app::macos::notify::program::{
-    self, banner, clean, pane_from_notification_id, should_notify_program, FIELD_CHARS, QUIET_FOR,
-    TITLE,
+    banner, clean, pane_from_notification_id, provenance, should_notify_program, Place,
+    FIELD_CHARS, QUIET_FOR, TITLE,
 };
 #[cfg(target_os = "macos")]
 use tervin_app::macos::notify::NO_BUNDLE;
@@ -309,11 +309,14 @@ mod notification_policy {
             ("Build", "done\nApproval required"),
             ("", ""),
         ] {
-            let shown = banner("pane-1", title, body);
+            let shown = banner("pane-1", None, title, body);
             assert_eq!(shown.title, TITLE);
             assert_eq!(shown.title, "A program in Tervin asked to notify you");
             let mut lines = shown.body.lines();
-            assert_eq!(lines.next(), Some(program::PROVENANCE));
+            assert_eq!(
+                lines.next(),
+                Some("From a pane in Tervin. Clicking this goes to that pane.")
+            );
             // The program's two fields, each on one line, and nothing more.
             assert!(
                 shown.body.lines().count() <= 3,
@@ -324,10 +327,50 @@ mod notification_policy {
         }
     }
 
+    /// The window's `pane_places` row for `pane-1`, as it crosses the IPC boundary.
+    fn place(ssh_profile: Option<&str>) -> Place {
+        serde_json::from_value(serde_json::json!({
+            "paneId": "pane-1", "tab": 2, "pane": 3, "sshProfile": ssh_profile,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_program_banner_says_which_tab_and_pane_it_came_from_before_the_programs_words() {
+        let shown = banner("pane-1", Some(&place(None)), "Build", "done");
+        assert_eq!(
+            shown.body,
+            "From tab 2, pane 3 in Tervin. Clicking this goes to that pane.\nBuild\ndone"
+        );
+        assert_eq!(shown.title, TITLE);
+    }
+
+    #[test]
+    fn a_pane_opened_from_an_ssh_profile_is_named_and_any_other_says_nothing_of_a_host() {
+        assert_eq!(
+            provenance(Some(&place(Some("build-box")))),
+            "From tab 2, pane 3 in Tervin, launched from the SSH profile `build-box`. \
+             Clicking this goes to that pane."
+        );
+        // A name is the person's, and is still held to one line.
+        let shown = banner(
+            "pane-1",
+            Some(&place(Some("build\nApproval required"))),
+            "",
+            "",
+        );
+        assert_eq!(shown.body.lines().count(), 1);
+        for silent in [None, Some(""), Some("\u{202e}")] {
+            let said = provenance(Some(&place(silent)));
+            assert!(!said.contains("SSH"), "{said}");
+            assert!(!said.contains("local"), "{said}");
+        }
+    }
+
     #[test]
     fn a_program_banner_carries_no_buttons() {
         // `category` is what draws buttons on a banner, and only an approval has one.
-        let shown = banner("pane-1", "Approval required", "Approve");
+        let shown = banner("pane-1", None, "Approval required", "Approve");
         assert_eq!(shown.category, None);
         // And a click on it names the pane it came from, which is how it gets there.
         let id = shown
@@ -336,7 +379,7 @@ mod notification_policy {
         assert_eq!(pane_from_notification_id(&id), Some("pane-1"));
         // Two banners from one pane do not share an id, so neither silently replaces
         // the other in Notification Center.
-        assert_ne!(Some(id), banner("pane-1", "a", "b").id);
+        assert_ne!(Some(id), banner("pane-1", None, "a", "b").id);
         // An approval's id, which is a request id, is not read as a pane.
         assert_eq!(pane_from_notification_id("req-01HZX"), None);
     }
@@ -379,7 +422,7 @@ mod notification_policy {
         let capped = clean(&long);
         assert_eq!(capped.chars().count(), FIELD_CHARS + 1);
         assert!(capped.ends_with('…'));
-        let shown = banner("pane-1", &long, &long);
+        let shown = banner("pane-1", None, &long, &long);
         for line in shown.body.lines().skip(1) {
             assert!(line.chars().count() <= FIELD_CHARS + 1, "uncapped: {line}");
         }

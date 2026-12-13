@@ -145,6 +145,38 @@ fn probe_of(tag: &str, agent: &str) -> isolation::Probe {
     )
 }
 
+/// The example Dockerfile builds, and the label Settings' build line puts on an image is read
+/// back from it, and only when it holds a digest.
+#[test]
+fn the_example_dockerfile_builds_and_the_build_lines_label_is_read_back() {
+    // The image the example is built from.
+    let Some((docker, _)) = docker_with("alpine:3.20") else {
+        return;
+    };
+    let (_dir, context) = scratch();
+    std::fs::write(
+        context.join("Dockerfile"),
+        include_str!("../../../docs/isolation/Dockerfile.example"),
+    )
+    .unwrap();
+    let digest = "0123456789abcdef".repeat(4);
+    for (value, read) in [(digest.as_str(), Some(digest.clone())), ("approved", None)] {
+        let label = format!("{}={value}", isolation::DOCKERFILE_LABEL);
+        // Docker and the base image are here, so a build that fails is the example's fault.
+        let built = BuiltImage::of(&docker, "example", &context, &["--label", label.as_str()])
+            .expect("the example Dockerfile builds");
+        let probe = isolation::probe_with(
+            tervin_core::binaries::locate("docker"),
+            &|name| std::env::var_os(name),
+            Some(&built.tag),
+            None,
+            Instant::now() + isolation::CHECK_DEADLINE,
+        );
+        assert_eq!(probe.image.as_ref(), Some(&built.image));
+        assert_eq!(probe.dockerfile_label, read, "{value}");
+    }
+}
+
 /// #283: a docker command that never answers fails the test that ran it, by name, instead
 /// of holding the workspace run until someone kills it.
 #[test]

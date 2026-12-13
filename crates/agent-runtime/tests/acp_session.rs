@@ -2142,6 +2142,7 @@ impl PermissionArbiter for RulesWithNobodyHome {
             request.cwd,
             request.thread_id.clone(),
             true,
+            rules_engine::Terms::default(),
         );
         match self.rules.evaluate_with(
             &action,

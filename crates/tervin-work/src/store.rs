@@ -32,7 +32,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
 use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
-    ToolKind, Verdict,
+    Verdict,
 };
 
 /// The schema this build writes, and the highest one it will open.
@@ -54,7 +54,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 /// What one numbered step does.
 ///
@@ -239,7 +239,33 @@ const UPGRADES: &[(i64, Upgrade)] = &[
         ),
     ),
     (6, Upgrade::Shaped(pull_request_step)),
+    (8, Upgrade::Shaped(roles_and_limits_step)),
 ];
+
+/// Give every Role its permission level (#100), which is what the rules say until somebody
+/// chooses a stricter one, so no Thread is held differently by the upgrade; and every Task a
+/// token limit nobody has set and a count nothing has been added to (#111), both nullable,
+/// because off and "nothing was reported" are answers a zero would misstate.
+///
+/// `tools` is added beside them because a file stamped 5 may have been created without it,
+/// and this is the first step after that to touch `roles`. Step 7 is spec 001's tables, which
+/// are the batch's alone.
+fn roles_and_limits_step(conn: &Connection) -> Result<()> {
+    add_column_if_missing(
+        conn,
+        "roles",
+        "tools",
+        &format!("TEXT NOT NULL DEFAULT '{ROLE_TOOLS_DEFAULT}'"),
+    )?;
+    add_column_if_missing(
+        conn,
+        "roles",
+        "permission",
+        "TEXT NOT NULL DEFAULT 'as_rules'",
+    )?;
+    add_column_if_missing(conn, "tasks", "token_limit", "INTEGER")?;
+    add_column_if_missing(conn, "tasks", "tokens_used", "INTEGER")
+}
 
 /// Bring either version-3 shape to version 4.
 ///
@@ -613,6 +639,15 @@ impl TaskEdit {
     }
 }
 
+/// A Task's token limit, and how much of it its agents have reported using (#111).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+pub struct TokenUse {
+    /// `None` until somebody sets a number.
+    pub limit: Option<u64>,
+    /// `None` until a runtime reports any.
+    pub used: Option<u64>,
+}
+
 /// How many Tasks hold one Role, split by whether they are still on the board.
 ///
 /// **The split is the whole of why this is a struct and not a number.** `task_archive`
@@ -953,6 +988,9 @@ impl Store {
                 branch         TEXT,
                 worktree       TEXT,
                 port           INTEGER,
+                -- NULL is off, and NULL is nothing reported (#111).
+                token_limit    INTEGER,
+                tokens_used    INTEGER,
                 thread_id      TEXT,
                 created_at     TEXT NOT NULL,
                 updated_at     TEXT NOT NULL,
@@ -1042,9 +1080,10 @@ impl Store {
                 handoff_rules   TEXT NOT NULL,
                 subagent_policy TEXT NOT NULL,
                 -- Spec 012's tool kinds, a JSON array of `ROLE_TOOLS_DEFAULT`'s words.
-                -- Stored and not enforced (plan.md D17). In the batch with no step yet,
-                -- for `board_rules`' reason below; `save_role` carries the shortcut.
+                -- Stored and not enforced (plan.md D17).
                 tools           TEXT NOT NULL DEFAULT '["read","edit","shell","web","mcp","subagent"]',
+                -- `PermissionLevel`'s word. Enforced: the launch fixes it on the Thread.
+                permission      TEXT NOT NULL DEFAULT 'as_rules',
                 created_at      TEXT NOT NULL,
                 updated_at      TEXT NOT NULL
             );
@@ -2192,6 +2231,53 @@ impl Store {
         Ok(())
     }
 
+    /// A Task's token limit and what has been used of it. `None` where the Task is gone.
+    pub fn token_use(&self, id: &TaskId) -> Result<Option<TokenUse>> {
+        let count = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
+        Ok(self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT token_limit, tokens_used FROM tasks WHERE id = ?1",
+                params![id.as_str()],
+                |row| {
+                    Ok(TokenUse {
+                        limit: count(row.get(0)?),
+                        used: count(row.get(1)?),
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Set a Task's token limit, or take it off.
+    pub fn set_token_limit(&self, id: &TaskId, limit: Option<u64>) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET token_limit = ?2 WHERE id = ?1",
+            params![id.as_str(), limit.map(stored_count)],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::TaskNotFound(id.clone()));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Add tokens an agent on this Task reported since the last time. No row is no error: the
+    /// Task was deleted while its agent ran.
+    pub fn add_tokens(&self, id: &TaskId, tokens: u64) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "UPDATE tasks SET tokens_used = COALESCE(tokens_used, 0) + ?2 WHERE id = ?1",
+            params![id.as_str(), stored_count(tokens)],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Change only the fields an edit names, atomically.
     ///
     /// **The whole of finding 5**, and the difference from [`Store::update_task`] is not
@@ -2660,19 +2746,11 @@ impl Store {
     pub fn save_role(&self, role: &Role) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        // shortcut: a file an earlier build stamped 5 has no `tools`, so its first save adds
-        // the column with the six as its default; remove once the tools step is numbered.
-        add_column_if_missing(
-            &tx,
-            "roles",
-            "tools",
-            &format!("TEXT NOT NULL DEFAULT '{ROLE_TOOLS_DEFAULT}'"),
-        )?;
         tx.execute(
             "INSERT INTO roles
                 (id, project_root, name, colour, glyph, default_mode, instructions,
-                 handoff_rules, subagent_policy, tools, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?10, ?11)
+                 handoff_rules, subagent_policy, tools, permission, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?13, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
                 project_root = excluded.project_root,
                 name = excluded.name,
@@ -2683,6 +2761,7 @@ impl Store {
                 handoff_rules = excluded.handoff_rules,
                 subagent_policy = excluded.subagent_policy,
                 tools = excluded.tools,
+                permission = excluded.permission,
                 updated_at = excluded.updated_at",
             params![
                 role.id.as_str(),
@@ -2697,6 +2776,7 @@ impl Store {
                 rfc3339(&role.created_at),
                 rfc3339(&role.updated_at),
                 serde_json::to_string(&role.tools)?,
+                wire(role.permission)?,
             ],
         )
         .map_err(|error| {
@@ -4339,6 +4419,11 @@ fn question_from_row(row: &Row<'_>) -> Result<SpecQuestion> {
     })
 }
 
+/// A count as SQLite holds one, which stops at the largest signed integer.
+fn stored_count(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
 fn task_from_row(row: &Row<'_>) -> Result<Task> {
     let id: String = row.get("id")?;
     let status_word: String = row.get("status")?;
@@ -4491,17 +4576,18 @@ fn role_from_row(row: &Row<'_>) -> Result<Role> {
         subagent_policy: row.get("subagent_policy")?,
         // A word outside the six is reported, as a glyph is: dropping it would narrow the
         // set and reading it as another kind would widen it (plan.md A1, item 2).
-        tools: match row.get::<_, String>("tools") {
-            Ok(json) => serde_json::from_str::<Vec<String>>(&json)?
-                .iter()
-                .map(|word| unwire("roles", "tools", &id, word))
-                .collect::<Result<_>>()?,
-            // shortcut: a file an earlier build stamped 5 has no `tools`, and such a Role
-            // holds all six, the column's default;
-            // remove with `save_role`'s once the tools step is numbered.
-            Err(rusqlite::Error::InvalidColumnName(_)) => ToolKind::ALL.into_iter().collect(),
-            Err(other) => return Err(other.into()),
-        },
+        tools: serde_json::from_str::<Vec<String>>(&row.get::<_, String>("tools")?)?
+            .iter()
+            .map(|word| unwire("roles", "tools", &id, word))
+            .collect::<Result<_>>()?,
+        // A level this build does not know is reported: reading it as any other could
+        // launch a Thread looser than somebody asked for.
+        permission: unwire(
+            "roles",
+            "permission",
+            &id,
+            &row.get::<_, String>("permission")?,
+        )?,
         created_at: parse_ts(
             "roles",
             "created_at",
@@ -4635,7 +4721,7 @@ mod tests {
     use super::*;
     use crate::model::{GateResult, PullRequestState};
     use tempfile::TempDir;
-    use tervin_core::{ExecutionMode, Isolation};
+    use tervin_core::{ExecutionMode, Isolation, PermissionLevel, ToolKind};
 
     /// A real database in a real directory.
     ///
@@ -4701,6 +4787,7 @@ mod tests {
             handoff_rules: Vec::new(),
             subagent_policy: "none".to_string(),
             tools: ToolKind::ALL.into_iter().collect(),
+            permission: PermissionLevel::AsRules,
             created_at: now,
             updated_at: now,
         }
@@ -8120,7 +8207,11 @@ mod tests {
         let path = dir.path().join("work.sqlite3");
         Connection::open(&path)
             .expect("the board")
-            .execute_batch("ALTER TABLE roles DROP COLUMN tools;")
+            .execute_batch(
+                "ALTER TABLE roles DROP COLUMN tools;
+                 ALTER TABLE roles DROP COLUMN permission;
+                 PRAGMA user_version = 5;",
+            )
             .expect("the shape an earlier build wrote");
         (dir, path)
     }
@@ -8143,8 +8234,7 @@ mod tests {
             );
         }
 
-        // The first save on such a file is where the column arrives, with the six as its
-        // default, so the Role nobody touched still holds all six beside the one narrowed.
+        // A Role nobody touched still holds all six beside the one narrowed.
         store
             .save_role(&Role {
                 tools: three_kinds(),
@@ -8158,7 +8248,91 @@ mod tests {
             .expect("the board")
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("the stamp");
-        assert_eq!(stamp, SCHEMA_VERSION, "the tools step moved the stamp");
+        assert_eq!(stamp, SCHEMA_VERSION, "the open left the old stamp");
+    }
+
+    #[test]
+    fn a_board_file_before_permission_levels_upgrades_and_every_role_is_held_as_the_rules_say() {
+        // No launch may be held differently because the app was updated (#100).
+        let coder = a_role("Coder");
+        let (_dir, path) = a_file_before_the_tools_step(std::slice::from_ref(&coder));
+        let store = Store::open(&path).expect("the file an earlier build stamped");
+        let read = || store.role("/proj", &coder.id).expect("a read").expect("it");
+        assert_eq!(read().permission, PermissionLevel::AsRules);
+
+        store
+            .save_role(&Role {
+                permission: PermissionLevel::Plan,
+                ..coder.clone()
+            })
+            .expect("a stricter save");
+        assert_eq!(read().permission, PermissionLevel::Plan);
+    }
+
+    #[test]
+    fn a_board_file_before_token_limits_upgrades_with_every_limit_off() {
+        let (dir, store) = store();
+        let task = a_task("TERV-1", TaskStatus::Ready);
+        store
+            .create_task(&task, &MoveActor::Person)
+            .expect("a task");
+        let filed = task.id;
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        Connection::open(&path)
+            .expect("the board")
+            .execute_batch(
+                "ALTER TABLE tasks DROP COLUMN token_limit;
+                 ALTER TABLE tasks DROP COLUMN tokens_used;
+                 PRAGMA user_version = 7;",
+            )
+            .expect("the shape the step before wrote");
+
+        let store = Store::open(&path).expect("the upgrade");
+        let used = || store.token_use(&filed).expect("a read");
+        assert_eq!(used(), Some(TokenUse::default()));
+
+        store.set_token_limit(&filed, Some(100)).expect("a limit");
+        store.add_tokens(&filed, 30).expect("a report");
+        store.add_tokens(&filed, 12).expect("another");
+        let held = TokenUse {
+            limit: Some(100),
+            used: Some(42),
+        };
+        assert_eq!(used(), Some(held));
+        store.set_token_limit(&filed, None).expect("off");
+        assert_eq!(used().and_then(|u| u.limit), None);
+    }
+
+    #[test]
+    fn a_token_limit_on_a_task_that_is_gone_is_refused_and_its_tokens_are_not() {
+        let (_dir, store) = store();
+        let gone = TaskId::from_external("task_gone");
+        assert!(matches!(
+            store.set_token_limit(&gone, Some(1)),
+            Err(WorkError::TaskNotFound(_))
+        ));
+        store.add_tokens(&gone, 1).expect("an agent outliving it");
+        assert_eq!(store.token_use(&gone).expect("a read"), None);
+    }
+
+    #[test]
+    fn a_permission_word_this_build_does_not_know_is_reported_and_never_read_as_a_looser_level() {
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        Connection::open(dir.path().join("work.sqlite3"))
+            .expect("the board")
+            .execute("UPDATE roles SET permission = 'reads'", [])
+            .expect("a word no build writes");
+        assert!(matches!(
+            store.role("/proj", &role.id),
+            Err(WorkError::Unreadable {
+                table: "roles",
+                column: "permission",
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -9483,6 +9657,8 @@ mod tests {
         refused_as_later("archive_task", store.archive_task(&task.id, now));
         refused_as_later("delete_task", store.delete_task(&task.id));
         refused_as_later("set_criteria", store.set_criteria(&task.id, &[]));
+        refused_as_later("set_token_limit", store.set_token_limit(&task.id, Some(1)));
+        refused_as_later("add_tokens", store.add_tokens(&task.id, 1));
         refused_as_later("save_role", store.save_role(&role));
         refused_as_later("delete_role", store.delete_role("/proj", &role.id));
         refused_as_later(
