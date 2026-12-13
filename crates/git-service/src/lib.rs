@@ -358,10 +358,10 @@ fn contained(
     let mut command = git(cwd);
     command
         .env("GIT_OPTIONAL_LOCKS", "0")
-        // A partial clone fetches a missing object from its remote on demand, and a
-        // refresh is nobody asking to reach the network. Read by git 2.44 and later; an
-        // older git still fetches.
-        .env("GIT_NO_LAZY_FETCH", "1")
+        // Even Git versions without GIT_NO_LAZY_FETCH honor an empty transport allowlist.
+        // Let Git report a refused transport rather than silently skipping the fetch.
+        .env("GIT_ALLOW_PROTOCOL", "")
+        .env_remove("GIT_NO_LAZY_FETCH")
         .env("GIT_CONFIG_COUNT", settings.len().to_string());
     // As variables rather than `-c`, which splits at the first `=` and so cannot name a
     // driver with `=` in it. git hands them on to the git processes it starts itself.
@@ -384,7 +384,7 @@ fn contained(
 /// reads the same configuration and fails on it the same way. One past `limit` is an error,
 /// because the command after it may get through and run what was not read. A git older than 2.26 has no
 /// `--show-scope`, and one older than 2.31 does not read `GIT_CONFIG_COUNT`; on either,
-/// [`contained`] turns nothing off.
+/// [`contained`] cannot turn off repository-configured programs.
 fn program_keys(dir: &Path, limit: Duration) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
     let mut config = git(dir);
     config.args([
@@ -414,7 +414,10 @@ fn program_keys(dir: &Path, limit: Duration) -> Result<Vec<(Vec<u8>, Vec<u8>)>> 
 /// emptied (git writes `clean filter 'x' failed` and `smudge filter x failed`), or an
 /// object a partial clone would have fetched.
 fn contained_refusal(emptied: &[String], stderr: &str) -> Option<GitError> {
-    if stderr.contains("lazy fetching disabled") {
+    if stderr
+        .lines()
+        .any(|line| line.starts_with("fatal: transport '") && line.ends_with("' not allowed"))
+    {
         return Some(GitError::NotFetched {
             stderr: stderr.to_string(),
         });
@@ -3301,6 +3304,57 @@ mod tests {
             !ran(marks.path(), "configured-hook"),
             "a hook.<name>.command ran"
         );
+    }
+
+    #[test]
+    fn a_missing_commit_is_not_fetched_even_without_the_lazy_fetch_switch() {
+        let source = TempRepo::new();
+        source.commit_file("a.txt", "one\n", "first");
+        source.git(&["config", "uploadpack.allowFilter", "true"]);
+        source.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+        let place = scratch();
+        let clone = place.path().join("clone");
+        let url = format!("file://{}", source.path().display());
+        source.git(&[
+            "clone",
+            "--no-checkout",
+            "--filter=blob:none",
+            &url,
+            clone.to_str().unwrap(),
+        ]);
+        source.commit_file("a.txt", "two\n", "only on the remote");
+        let missing = source.read_git(&["rev-parse", "HEAD"]);
+        std::fs::write(clone.join(".git/HEAD"), format!("{missing}\n")).unwrap();
+        source.git(&[
+            "-C",
+            clone.to_str().unwrap(),
+            "config",
+            "protocol.file.allow",
+            "always",
+        ]);
+
+        let args = ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"];
+        let Contained {
+            mut command,
+            emptied,
+        } = contained(&clone, &args, &[&clone], GIT_LIMIT).unwrap();
+        let output = command.env_remove("GIT_NO_LAZY_FETCH").output().unwrap();
+        assert!(
+            !output.status.success(),
+            "a contained read fetched {missing}"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            matches!(
+                contained_refusal(&emptied, &stderr),
+                Some(GitError::NotFetched { .. })
+            ),
+            "{stderr}"
+        );
+        assert!(matches!(
+            svc().resolve_commit(&clone, "HEAD"),
+            Err(GitError::NotFetched { .. })
+        ));
     }
 
     #[test]

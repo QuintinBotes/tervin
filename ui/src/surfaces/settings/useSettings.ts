@@ -130,8 +130,8 @@ export function groupsOf(id: SettingsSectionId): SettingsGroup[] {
  *
  * The four arms of the engine's `Pattern` (`crates/rules-engine/src/policy.rs`): the whole
  * command, a prefix (drawn with the `*` the design writes), a program by name, and a
- * regular expression between slashes. A pattern this build does not know is drawn as the
- * engine sent it rather than dropped.
+ * regular expression between slashes. A built-in rule over the classifier's own checks has no
+ * pattern to draw. One this build does not know is drawn as the engine sent it.
  */
 export function rulePattern(pattern: Record<string, unknown>): string {
   const text = (key: string) => (typeof pattern[key] === "string" ? (pattern[key] as string) : null);
@@ -144,10 +144,50 @@ export function rulePattern(pattern: Record<string, unknown>): string {
       return text("program") !== null ? `${text("program")} (any use)` : JSON.stringify(pattern);
     case "regex":
       return text("pattern") !== null ? `/${text("pattern")}/` : JSON.stringify(pattern);
+    case "classified":
+      return "";
     default:
       return JSON.stringify(pattern);
   }
 }
+
+/** How a rule the form writes matches, in the order the form offers them. */
+export type RuleKind = api.DraftPattern["match"];
+export const RULE_KINDS: ReadonlyArray<{ id: RuleKind; label: StringKey }> = [
+  { id: "prefix", label: "settings.rules.kind.prefix" },
+  { id: "exact", label: "settings.rules.kind.exact" },
+  { id: "program", label: "settings.rules.kind.program" },
+  { id: "regex", label: "settings.rules.kind.regex" },
+];
+
+/** The pattern the form's kind and text are, tagged as the host reads it. */
+export function rulePatternOf(kind: RuleKind, text: string): api.DraftPattern {
+  switch (kind) {
+    case "exact":
+      return { match: "exact", command: text };
+    case "prefix":
+      return { match: "prefix", prefix: text };
+    case "program":
+      return { match: "program", program: text };
+    case "regex":
+      return { match: "regex", pattern: text };
+  }
+}
+
+/** The switches over the built-in rules, in the order the design draws them. */
+export const RULE_CATEGORIES: ReadonlyArray<{ id: api.RuleCategory; label: StringKey; line: StringKey }> = [
+  { id: "deleting_files", label: "settings.rules.category.deleting", line: "settings.rules.category.deleting.line" },
+  { id: "git_history", label: "settings.rules.category.git", line: "settings.rules.category.git.line" },
+  { id: "installing_packages", label: "settings.rules.category.installing", line: "settings.rules.category.installing.line" },
+  { id: "publishing_packages", label: "settings.rules.category.publishing", line: "settings.rules.category.publishing.line" },
+  { id: "sudo", label: "settings.rules.category.sudo", line: "settings.rules.category.sudo.line" },
+  { id: "ssh_keys", label: "settings.rules.category.ssh", line: "settings.rules.category.ssh.line" },
+  { id: "network", label: "settings.rules.category.network", line: "settings.rules.category.network.line" },
+];
+
+/** Whether a rule has a switch: a built-in one that asks. One that blocks stays on. */
+export const ruleSwitches = (rule: api.PolicyRule) =>
+  rule.source === "built_in" && rule.effect === "require_approval";
 
 /** A rule's effect as the word the design uses. */
 export function ruleEffect(effect: api.PolicyRule["effect"]): string {

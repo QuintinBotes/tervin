@@ -398,8 +398,28 @@ pub struct VerdictRecord {
     /// The note the verdict bar carried. A Send back's note becomes the next prompt when
     /// the Thread is alive and is attached to the Task when it is not.
     pub note: Option<String>,
+    /// The commit an Approve on an open pull request was given on. `None` on every other
+    /// verdict, and on one from before the column: neither is an approval of any commit.
+    pub head: Option<String>,
     pub actor: MoveActor,
     pub created_at: Timestamp,
+}
+
+/// The pull request GitHub last reported for a Task's branch (spec 043 US3). It decides what
+/// Approve does, so it is kept here rather than asked for at the press.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskPullRequest {
+    pub number: u32,
+    pub url: String,
+    pub state: PullRequestState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PullRequestState {
+    Open,
+    Closed,
+    Merged,
 }
 
 /// What is waiting on a person, and what happens while it waits.

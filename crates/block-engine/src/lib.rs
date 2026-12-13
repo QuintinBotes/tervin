@@ -61,7 +61,8 @@ pub use run::{verify, Actor, Gate, Outcome, Run, SealedRun, Verification, GENESI
 pub use saved::{Parameter, SavedCommand};
 pub use spec_file::{Criterion, Frontmatter, ParsedSpec, Question};
 pub use store::{
-    AuditRecord, FileAttribution, PromptFilter, PromptHit, Store, StoreError, UnclassifiedRuntime,
+    AuditRecord, FileAttribution, PromptFilter, PromptHit, RecordedSetting, Store, StoreError,
+    UnclassifiedRuntime,
 };
 pub use trigger::{
     CompiledTriggers, Fired, Trigger, TriggerAction, TriggerHit, TriggerProblem, TriggerScanner,
