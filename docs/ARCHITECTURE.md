@@ -2739,7 +2739,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|read-block|open-tab|list-threads|read-thread|
+start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|open-tab|list-threads|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer`, `route preview|run`, `man`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -2768,12 +2768,12 @@ something that never ran. An approval it would need is resolved as a refusal rat
 pending, because the caller is a script that will not be there when a person answers.
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
-Six more verbs, `list-threads`, `read-thread`, `read-plan`,
+Seven more verbs, `wait-block`, `list-threads`, `read-thread`, `read-plan`,
 `list-runs`, `disclosure` and `list-approvals`, **answer and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
 process that can connect to a 0600 socket inside a 0700 directory can open the database file itself.
 A verb that cannot act cannot be denied, so making it safe is a question about *which fields leave*.
 A Block reaches the database only when it ends, so `tervin-app/src/block_watch.rs` keeps the Blocks
-seen starting and ending, with their output cleared, for `read-block`
+seen starting and ending, with their output cleared, for `read-block`, `wait-block`
 and for the Block id an allowed `send-text --submit` answers with (#552 to #554).
 
 `answer` (spec 030) is the one verb that decides a permission, and it can only refuse one: `deny` is

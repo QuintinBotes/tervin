@@ -170,6 +170,11 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
             }
+            "wait-block" => {
+                let ran = run(home.path(), &["ctl", "wait-block"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("Block id"), "{}", ran.stderr);
+            }
             "answer" => {
                 let ran = run(home.path(), &["ctl", "answer"]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);

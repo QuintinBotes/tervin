@@ -60,6 +60,8 @@ pub const VERB_LIST_RUNS: &str = "list-runs";
 pub const VERB_DISCLOSURE: &str = "disclosure";
 /// The held permission requests, read like the five above (spec 030).
 pub const VERB_LIST_APPROVALS: &str = "list-approvals";
+/// Wait for one Block to end and say how, read like `read-block` (#553).
+pub const VERB_WAIT_BLOCK: &str = "wait-block";
 
 /// The one verb that decides a permission, and it can only refuse one (spec 030): a grant
 /// over the socket waits on a confirmation an agent cannot give.
@@ -71,6 +73,8 @@ pub const PANE_FLAG: &str = "--pane";
 pub const SUBMIT_FLAG: &str = "--submit";
 /// The Thread `ctl list-runs` narrows to. Optional: without it, every actor's runs.
 pub const THREAD_FLAG: &str = "--thread";
+/// How long `ctl wait-block` waits, in seconds.
+pub const TIMEOUT_FLAG: &str = "--timeout";
 
 /// The word that prints the manual page, answered by [`run_subcommand`].
 pub const WORD_MCP: &str = "mcp";
@@ -272,6 +276,22 @@ pub static CTL: WordSpec = WordSpec {
             }],
             sentence: "print one Block as JSON, by its id: the command, where and when it \
                        ran, and how it ended, running or not; never what it printed",
+        },
+        VerbSpec {
+            verb: VERB_WAIT_BLOCK,
+            flags: &[FlagSpec {
+                flag: TIMEOUT_FLAG,
+                value: "<seconds>",
+                required: false,
+                sentence: "how long to wait before answering that it is still running",
+                grammar: "a whole number up to 600; 60 when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<block-id>",
+                required: true,
+            }],
+            sentence: "wait for one Block to end and print, as JSON, its status and exit \
+                       code, or that it was still running when the wait ran out",
         },
         VerbSpec {
             verb: VERB_OPEN_TAB,
@@ -1403,6 +1423,7 @@ mod tests {
                 VERB_LIST_PANES,
                 VERB_SEND_TEXT,
                 VERB_READ_BLOCK,
+                VERB_WAIT_BLOCK,
                 VERB_OPEN_TAB,
                 VERB_LIST_THREADS,
                 VERB_READ_THREAD,

@@ -2556,3 +2556,62 @@ fn a_submit_that_started_no_block_says_so_rather_than_naming_one() {
         "{response}"
     );
 }
+
+#[test]
+fn wait_block_answers_how_a_block_ended_or_that_it_was_still_running() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let block = report_started(&ws, &pane_id, "cargo build");
+
+    let early = client.call(json!({
+        "verb": "wait-block", "block_id": block.id.as_str(), "timeout_s": 0,
+    }));
+    assert_eq!(early["ok"], json!(true), "{early}");
+    assert_eq!(early["finished"], json!(false));
+    assert_eq!(early["timed_out_after_s"], json!(0));
+
+    let waited = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            report_finished(&ws, &block, 3);
+        });
+        client.call(json!({
+            "verb": "wait-block", "block_id": block.id.as_str(), "timeout_s": 10,
+        }))
+    });
+    assert_eq!(waited["finished"], json!(true), "{waited}");
+    assert_eq!(waited["exit_code"], json!(3));
+    assert_eq!(waited["status"], json!("failed"));
+    assert!(!waited.to_string().contains("what the command printed"));
+
+    // A Block only the database holds is already over, and answered at once.
+    let mut stored =
+        block_engine::Block::new(pane_id.clone(), SessionId::new(), "ls", "/tmp", "local");
+    stored.status = block_engine::BlockStatus::Succeeded;
+    stored.exit_code = Some(0);
+    ws.state.store.upsert_block(&stored).unwrap();
+    let at_once = client.call(json!({ "verb": "wait-block", "block_id": stored.id.as_str() }));
+    assert_eq!(at_once["finished"], json!(true), "{at_once}");
+    assert_eq!(at_once["exit_code"], json!(0));
+
+    let unknown = client.call(json!({ "verb": "wait-block", "block_id": "blk_not_here" }));
+    assert_eq!(
+        unknown["error"],
+        json!("No Block blk_not_here in this workspace.")
+    );
+    let too_long = client.call(json!({
+        "verb": "wait-block", "block_id": stored.id.as_str(), "timeout_s": 601,
+    }));
+    assert_eq!(too_long["ok"], json!(false), "{too_long}");
+
+    // From the binary a script runs.
+    let (code, stdout, stderr) = run_ctl(
+        ws.home(),
+        &["wait-block", stored.id.as_str(), "--timeout", "1"],
+    );
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(piped["exit_code"], json!(0));
+}

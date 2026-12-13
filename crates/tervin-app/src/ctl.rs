@@ -15,8 +15,8 @@
 //!
 //! ## Reading and acting are two different questions
 //!
-//! Six more verbs answer and never act: `list-threads`, `read-thread`, `read-plan`,
-//! `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
+//! Seven more verbs answer and never act: `wait-block`, `list-threads`,
+//! `read-thread`, `read-plan`, `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
 //! nothing reaches a pane, and a process that can connect to a 0600 socket in a 0700
 //! directory can read the database file itself — so the thing that bounds them is not
 //! the gate but [`crate::disclosure`], which is the one place deciding what a reader
@@ -267,7 +267,7 @@ pub struct CtlDeps {
     /// [`crate::origin`], which is why it is shared rather than owned here.
     pub origins: Arc<crate::origin::PendingOrigins>,
     /// Blocks seen starting and finishing, so a submit can name the Block it started and
-    /// `read-block` can answer before the row is written. See [`crate::block_watch`].
+    /// `wait-block` can answer before the row is written. See [`crate::block_watch`].
     pub blocks: Arc<crate::block_watch::BlockWatch>,
     /// `answer`'s one way to a request. See [`Deny`].
     pub deny: Deny,
@@ -358,6 +358,11 @@ enum Request {
     ListPanes,
     ReadBlock {
         block_id: String,
+    },
+    WaitBlock {
+        block_id: String,
+        #[serde(default)]
+        timeout_s: Option<u64>,
     },
     SendText {
         pane_id: String,
@@ -679,6 +684,10 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
     match request {
         Request::ListPanes => json!({ "ok": true, "panes": (deps.panes)() }),
         Request::ReadBlock { block_id } => read_block(deps, &block_id),
+        Request::WaitBlock {
+            block_id,
+            timeout_s,
+        } => wait_block(deps, &block_id, timeout_s),
         Request::SendText {
             pane_id,
             text,
@@ -927,6 +936,16 @@ const NO_BLOCK_SEEN: &str = "The command was sent, and no Block was seen startin
      two seconds: the pane may have no shell integration, or its shell was not at a prompt. \
      Nothing can be read or waited on for it.";
 
+/// `wait-block`'s wait when none is asked for, in seconds.
+pub const DEFAULT_WAIT_S: u64 = 60;
+
+/// The longest `wait-block` waits, in seconds.
+///
+/// Each wait holds one of the server's blocking threads, and a caller that has gone away is
+/// not noticed until the wait ends, so it is bounded. Ten minutes covers a build; a caller
+/// wanting longer asks again.
+const MOST_WAIT_S: u64 = 600;
+
 /// Read-only, so ungated: the Block is already on disk under this user, and a reader
 /// that can connect to the socket can read the database file itself. A running Block is
 /// not on disk yet and is answered from [`CtlDeps::blocks`].
@@ -951,6 +970,54 @@ fn known_block(deps: &CtlDeps, block_id: &str) -> Result<block_engine::Block, Va
             .ok_or_else(|| error(format!("No Block {block_id} in this workspace."))),
         Err(e) => Err(error(format!("Block {block_id} could not be read: {e}."))),
     }
+}
+
+/// Wait for a Block to finish and say how it ended, or that it had not by the deadline.
+///
+/// A read like `read-block`: nothing reaches a pane, so it is not put to the rules.
+fn wait_block(deps: &CtlDeps, block_id: &str, timeout_s: Option<u64>) -> Value {
+    let timeout_s = timeout_s.unwrap_or(DEFAULT_WAIT_S);
+    if timeout_s > MOST_WAIT_S {
+        return error(format!(
+            "`{}` waits at most {MOST_WAIT_S} seconds; ask again to wait longer.",
+            crate::cli::VERB_WAIT_BLOCK
+        ));
+    }
+    let block = match known_block(deps, block_id) {
+        Ok(block) if block.status != block_engine::BlockStatus::Running => block,
+        Ok(running) => match deps
+            .blocks
+            .until_finished(&running.id, std::time::Duration::from_secs(timeout_s))
+        {
+            Some(block) => block,
+            // A row left `running` by an earlier session: nothing is watching for its end.
+            None => {
+                return error(format!(
+                    "Block {block_id} is recorded as running and Tervin is not watching it, \
+                     so its end cannot be seen."
+                ))
+            }
+        },
+        Err(refusal) => return refusal,
+    };
+    if block.status == block_engine::BlockStatus::Running {
+        return json!({
+            "ok": true,
+            "block_id": block_id,
+            "finished": false,
+            "status": block.status,
+            "timed_out_after_s": timeout_s,
+        });
+    }
+    json!({
+        "ok": true,
+        "block_id": block_id,
+        "finished": true,
+        "status": block.status,
+        "exit_code": block.exit_code,
+        "ended_at": block.ended_at,
+        "duration_ms": block.duration_ms,
+    })
 }
 
 /// The two audit rows every mutating verb leaves — the same rows, in the same words,
@@ -1352,6 +1419,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_READ_BLOCK
             )));
         }
+        Some(crate::cli::VERB_WAIT_BLOCK) => match wait_block_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_SEND_TEXT) => match send_text_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
@@ -1535,6 +1606,48 @@ fn list_runs_request(rest: &[String]) -> Result<Value, String> {
     Ok(request)
 }
 
+/// What `ctl wait-block`'s remaining words ask for. Anything else is refused by name.
+fn wait_block_request(rest: &[String]) -> Result<Value, String> {
+    let mut block: Option<&str> = None;
+    let mut timeout_s = DEFAULT_WAIT_S;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::TIMEOUT_FLAG {
+            let value = words.next().ok_or_else(|| {
+                format!(
+                    "{} needs a number of seconds after it",
+                    crate::cli::TIMEOUT_FLAG
+                )
+            })?;
+            timeout_s = value.parse().map_err(|_| {
+                format!(
+                    "{} takes a whole number of seconds, and `{value}` is not one",
+                    crate::cli::TIMEOUT_FLAG
+                )
+            })?;
+        } else if block.is_none() && !word.starts_with('-') {
+            block = Some(word);
+        } else {
+            return Err(format!(
+                "`{word}` is not something `{}` takes",
+                crate::cli::VERB_WAIT_BLOCK
+            ));
+        }
+    }
+    let Some(block) = block else {
+        return Err(format!(
+            "`{}` needs a Block id, as `{}` --submit prints one",
+            crate::cli::VERB_WAIT_BLOCK,
+            crate::cli::VERB_SEND_TEXT
+        ));
+    };
+    Ok(json!({
+        "verb": crate::cli::VERB_WAIT_BLOCK,
+        "block_id": block,
+        "timeout_s": timeout_s,
+    }))
+}
+
 /// One request over the socket, and the exit code its answer earns.
 ///
 /// `ok: true` prints the server's line verbatim on stdout — it is already the one
@@ -1564,7 +1677,16 @@ fn call(request: &Value) -> i32 {
             return crate::cli::EXIT_FAILED;
         }
     };
-    if stream.set_read_timeout(Some(REPLY_TIMEOUT)).is_err()
+    // A wait the server was asked for is added to the reply's own allowance.
+    let waits = std::time::Duration::from_secs(
+        request
+            .get("timeout_s")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    );
+    if stream
+        .set_read_timeout(Some(REPLY_TIMEOUT + waits))
+        .is_err()
         || stream.set_write_timeout(Some(REPLY_TIMEOUT)).is_err()
     {
         eprintln!("tervin: could not bound the wait on {}", socket.display());
