@@ -1596,6 +1596,11 @@ impl AppState {
     }
 
     /// The token limit this Thread's Task has reached, counting first what its runtime has
+    /// Stop holding a Thread whose agent did not start, as [`Self::hold_to`] held it.
+    pub fn release_hold(&self, thread_id: &ThreadId) {
+        self.launch_terms.write().threads.remove(thread_id);
+    }
+
     /// reported since the last look.
     ///
     /// From memory, and the board is written to elsewhere: this is asked on the way to every
