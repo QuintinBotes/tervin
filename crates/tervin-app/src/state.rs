@@ -1237,8 +1237,10 @@ impl AppState {
         if let Some(err) = profile_error {
             notices.push(err);
         }
-        // Write the file on first run so there is something to edit.
-        if !ProfileConfig::path().exists() {
+        // Write the file on first run so there is something to edit. Only where nothing is
+        // there, not even a link whose target is missing: that is the person's file on a
+        // disk that is not mounted, and `load` has said it cannot be read (#532).
+        if ProfileConfig::path().symlink_metadata().is_err() {
             if let Err(e) = profiles.save() {
                 notices.push(format!("Could not write the agent profile file: {e}"));
             }
@@ -1250,7 +1252,7 @@ impl AppState {
         if let Some(err) = terminal_error {
             notices.push(err);
         }
-        if !TerminalProfileConfig::path().exists() {
+        if TerminalProfileConfig::path().symlink_metadata().is_err() {
             if let Err(e) = terminal_profiles.save() {
                 notices.push(format!("Could not write the terminal profile file: {e}"));
             }
@@ -1259,7 +1261,7 @@ impl AppState {
         // Same for MCP: an empty file that explains itself beats a feature nobody
         // discovers because it has no visible surface.
         let mcp_path = agent_runtime::McpConfig::path();
-        if !mcp_path.exists() {
+        if mcp_path.symlink_metadata().is_err() {
             let _ = agent_runtime::McpConfig::write_example(&mcp_path);
         }
         if let (_, Some(error)) = agent_runtime::McpConfig::load() {
