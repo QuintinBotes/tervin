@@ -3179,6 +3179,11 @@ impl Holds {
         }
     }
 
+    /// Forget `id` without answering it, for a request answered somewhere that wakes nothing.
+    pub fn abandon(&self, id: &RequestId) {
+        self.waiting.lock().remove(id);
+    }
+
     /// How many agents are blocked on a person right now.
     ///
     /// Not the same number as `RulesEngine::pending_count`, and the difference is worth

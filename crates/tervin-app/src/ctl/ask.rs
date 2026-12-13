@@ -20,7 +20,7 @@ use block_engine::Store;
 use parking_lot::Mutex;
 use rules_engine::{ActionContext, ActionKind, ApprovalRequest, ApprovalScope, Decision};
 use serde_json::{json, Value};
-use tervin_core::Timestamp;
+use tervin_core::{RequestId, Timestamp};
 
 use super::{audit, error, CtlDeps, PaneRow, CLEAR_LINE};
 use crate::state::{HeldAnswer, Holds};
@@ -374,11 +374,17 @@ pub(super) fn put_to_person(
 }
 
 async fn wait(deps: CtlDeps, id: String, held: Held, delivery: Delivery) {
-    let answer = tokio::time::timeout_at(held.until, held.answer).await;
+    let mut woken = held.answer;
+    // One moment with the answer, as the arbiter's hold is (#498): an answer sent before this
+    // took the hold back is in the receiver, and none is sent after.
+    let answer = match tokio::time::timeout_at(held.until, &mut woken).await {
+        Ok(answer) => answer.ok(),
+        Err(_) if deps.asks.holds.stop_waiting(&RequestId::from_external(&id)) => None,
+        Err(_) => woken.try_recv().ok(),
+    };
     let expires_at = held.expires_at;
     let _ = tokio::task::spawn_blocking(move || {
         // No word at all is `Holds::release` dropping an approval that came after the deadline.
-        let answer = answer.ok().and_then(Result::ok);
         answered(&deps, &id, answer, &delivery, expires_at)
     })
     .await;
