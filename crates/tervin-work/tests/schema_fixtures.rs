@@ -3,8 +3,11 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
-use tervin_core::{GateKind, RoleId, SpecId};
-use tervin_work::{GateAnswer, MoveActor, Store, TaskFilter, TaskStatus};
+use tervin_core::{GateKind, RoleId, SpecId, TaskId, Verdict};
+use tervin_work::{
+    GateAnswer, GateResult, MoveActor, ProjectGate, PullRequestState, Store, TaskFilter,
+    TaskPullRequest, TaskStatus,
+};
 
 const FIXTURES: &[(i64, &str)] = &[
     (1, "v1.sqlite3"),
@@ -13,6 +16,11 @@ const FIXTURES: &[(i64, &str)] = &[
     (3, "v3-plan.sqlite3"),
     (4, "v4.sqlite3"),
     (5, "v5.sqlite3"),
+    (6, "v6.sqlite3"),
+    (7, "v7.sqlite3"),
+    // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
+    // step 6 adds and a file this build already stamped 6 never runs.
+    (6, "v6-factory.sqlite3"),
 ];
 const PROJECT: &str = "/fixture/project";
 
@@ -92,8 +100,16 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
         );
         assert_eq!(gate.answered_at.is_some(), has_plan, "{name}");
 
+        // Two builds stamped 6: the pull-request one, and the factory one before the merge
+        // that renumbered its tables to 7.
+        let has_factory = version >= 7 || name == "v6-factory.sqlite3";
+        let has_pull_request = version >= 7 || name == "v6.sqlite3";
         let tasks = store.tasks(&TaskFilter::default()).unwrap();
-        assert_eq!(tasks.len(), if has_plan { 3 } else { 2 }, "{name}");
+        assert_eq!(
+            tasks.len(),
+            2 + usize::from(has_plan) + usize::from(has_factory),
+            "{name}"
+        );
         for n in 1..=2 {
             let id = format!("task_fixture_{n}");
             let task = tasks
@@ -154,6 +170,57 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
                 digest, "16bab0cbf04cd133a11c5781e3796f37bda9262cf7bf7b7fce6c1ea78bdbddf0",
                 "{name}"
             );
+        }
+
+        let first = TaskId::from_external("task_fixture_1");
+        if version >= 6 {
+            let verdicts = store
+                .verdicts(&TaskId::from_external("task_fixture_2"))
+                .unwrap_or_else(|err| panic!("{name} cannot read its verdicts: {err}"));
+            assert_eq!(verdicts.len(), 1, "{name}");
+            assert_eq!(verdicts[0].verdict, Verdict::Approve, "{name}");
+            assert_eq!(
+                verdicts[0].note.as_deref(),
+                Some("Preserve the verdict note"),
+                "{name}"
+            );
+            assert_eq!(
+                verdicts[0].head.as_deref(),
+                has_pull_request.then_some("fixture-head"),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            store.pull_request(&first).unwrap(),
+            has_pull_request.then(|| TaskPullRequest {
+                number: 7,
+                url: "https://github.com/fixture/project/pull/7".into(),
+                state: PullRequestState::Open,
+            }),
+            "{name}"
+        );
+        if has_factory {
+            assert_eq!(
+                store.project_gates(PROJECT).unwrap(),
+                [ProjectGate {
+                    name: "Fixture check".into(),
+                    command: "cargo test".into(),
+                }],
+                "{name}"
+            );
+            let gates = store.task_gates(&first).unwrap();
+            assert_eq!(gates.len(), 1, "{name}");
+            assert_eq!(gates[0].result, GateResult::Pass, "{name}");
+            assert_eq!(gates[0].output, "ok", "{name}");
+            let imported = store.speckit_tasks(PROJECT).unwrap();
+            assert_eq!(imported.len(), 1, "{name}");
+            assert_eq!(imported[0].feature, "001-fixture", "{name}");
+            assert_eq!(imported[0].t_id, "T001", "{name}");
+            let task = tasks
+                .iter()
+                .find(|task| task.id == imported[0].task_id)
+                .unwrap_or_else(|| panic!("{name} lost the imported task"));
+            assert_eq!(task.title, "Fixture imported task", "{name}");
         }
     }
 }

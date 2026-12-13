@@ -50,7 +50,10 @@ describe("local format claims", () => {
         return { crate, file: `v${version}.sqlite3`, version };
       });
     });
-    fixtures.push({ crate: "tervin-work", file: "v3-plan.sqlite3", version: 3 });
+    fixtures.push(
+      { crate: "tervin-work", file: "v3-plan.sqlite3", version: 3 },
+      { crate: "tervin-work", file: "v6-factory.sqlite3", version: 6 },
+    );
 
     const missingOrWrong: string[] = [];
     for (const { crate, file, version } of fixtures) {
