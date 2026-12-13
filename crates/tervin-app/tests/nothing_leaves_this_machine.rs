@@ -93,7 +93,7 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
     (
         "TcpListener",
         "a listening port. Inbound rather than outbound, and here because SECURITY.md \
-         claims there is no listening port in any downloadable build.",
+         claims a downloadable build opens none but the browser preview's guard.",
     ),
     ("UdpSocket", "UDP, which needs no connection to send"),
     ("connect_timeout", "the bounded form of a TCP connect"),
@@ -173,7 +173,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Thirteen rows, nine of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Fourteen rows, ten of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -204,6 +204,9 @@ struct Site {
 /// machine, asked over a pipe. Its row is the owner's condition for starting it at all.
 ///
 /// The thirteenth is spec 043's `gh`, the person's own, asked about a Task's pull request.
+///
+/// The fourteenth is spec 044's network guard for a browser preview, which is here the other
+/// way round from the rest: it opens connections so that a page cannot.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
@@ -317,6 +320,17 @@ const OUTBOUND: &[Site] = &[
                   screen at the press, the body on stdin. On Merge, the number and the \
                   approved commit. `gh` adds its own token, which Tervin never reads. \
                   Nothing is pushed.",
+    },
+    Site {
+        path: "crates/tervin-app/src/preview_guard.rs",
+        constructs: &["TcpListener", "TcpStream"],
+        reaches: "this machine only: the loopback addresses and ports a preview was opened \
+                  on, or named with `--also`, dialled as `127.0.0.1` and `::1` and never \
+                  looked up by name. It is the proxy a preview's page is given, listening \
+                  on `127.0.0.1` while that preview is open and answering nobody without \
+                  the password made for it. Every other address is refused.",
+        carries: "what the page in the preview sends to the dev server it came from. \
+                  Nothing of Tervin's.",
     },
     Site {
         path: "crates/session-manager/src/sshd_fixture.rs",
@@ -763,9 +777,9 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 14] = [
+    const NUMERAL: [&str; 15] = [
         "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-        "Eleven", "Twelve", "Thirteen",
+        "Eleven", "Twelve", "Thirteen", "Fourteen",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

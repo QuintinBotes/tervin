@@ -43,6 +43,9 @@ pub mod origin;
 pub mod pane_agents;
 pub mod ports;
 pub mod preview;
+pub mod preview_guard;
+#[cfg(target_os = "macos")]
+mod preview_window;
 pub mod proofmesh;
 pub mod providers;
 pub mod pull_request;

@@ -1,0 +1,494 @@
+//! The preview's walls, pushed on by a real page in the real preview process.
+//!
+//! Spec 044's security design, step A. Each test runs `tervin preview open` on a page served
+//! from here, and what decides it is a socket in this file: the page tries to reach it, and
+//! it either hears something or does not. `specs/044-agent-driven-browser/spikes.md` is
+//! where each of these routes was first watched with nothing in the way.
+//!
+//! The window is real, so these need a window server, and macOS 14 for the proxy. They run
+//! with `TERVIN_PREVIEW_REHEARSAL` set, which only a debug build reads: it keeps the window
+//! behind whatever the person at this Mac is doing, gives the page WebKit's pretend camera,
+//! and presses the page's `#rehearsal` button, since a file chooser needs a press.
+
+//! Only a debug build has the rehearsal, so these are compiled out of a release test run.
+
+#![cfg(all(target_os = "macos", debug_assertions))]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// One window at a time: several views starting at once on a loaded machine is a wait that
+/// reads as a failure.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The proxy a web view can be given arrived in macOS 14. Below it a local window is
+/// unguarded and says so in its title, so there is nothing here to hold it to.
+fn no_guard_on_this_mac() -> bool {
+    let out = Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .expect("sw_vers");
+    let version = String::from_utf8_lossy(&out.stdout).into_owned();
+    let major: u32 = version
+        .split('.')
+        .next()
+        .and_then(|n| n.trim().parse().ok())
+        .expect("a macOS version");
+    major < 14
+}
+
+fn wait_for(what: &str, limit: u64, mut seen: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(limit);
+    while !seen() {
+        assert!(Instant::now() < end, "never happened: {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A web server on loopback, and every request line it was sent.
+struct Site {
+    port: u16,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Site {
+    /// `away` is where `/away` redirects to.
+    fn serving(page: impl Fn(u16) -> String, away: &str) -> Site {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
+        let port = listener.local_addr().expect("its address").port();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (page, away, log) = (page(port), away.to_string(), asked.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (page, away, log) = (page.clone(), away.clone(), log.clone());
+                std::thread::spawn(move || answer(stream, &page, &away, &log));
+            }
+        });
+        Site { port, asked }
+    }
+
+    fn was_asked(&self, what: &str) -> bool {
+        self.asked.lock().unwrap().iter().any(|l| l.contains(what))
+    }
+
+    fn count(&self) -> usize {
+        self.asked.lock().unwrap().len()
+    }
+}
+
+fn answer(stream: TcpStream, page: &str, away: &str, log: &Mutex<Vec<String>>) {
+    let mut reader = BufReader::new(stream.try_clone().expect("a second handle"));
+    let mut stream = stream;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        let mut length = 0;
+        loop {
+            let mut header = String::new();
+            if reader.read_line(&mut header).unwrap_or(0) <= 2 {
+                break;
+            }
+            let header = header.to_ascii_lowercase();
+            if let Some(n) = header.strip_prefix("content-length:") {
+                length = n.trim().parse().unwrap_or(0);
+            }
+        }
+        let mut body = vec![0; length];
+        if reader.read_exact(&mut body).is_err() {
+            return;
+        }
+        log.lock().unwrap().push(line.trim().to_string());
+
+        let path = line.split(' ').nth(1).unwrap_or("/");
+        let (status, kind, extra, body) = if path == "/" {
+            ("200 OK", "text/html", String::new(), page)
+        } else if path.starts_with("/away") {
+            (
+                "302 Found",
+                "text/plain",
+                format!("Location: {away}\r\n"),
+                "",
+            )
+        } else if path.starts_with("/worker.js") {
+            let script = "onmessage = e => fetch(e.data, {mode: 'no-cors'}).catch(() => {})";
+            ("200 OK", "text/javascript", String::new(), script)
+        } else {
+            ("200 OK", "text/plain", String::new(), "ok")
+        };
+        let head = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{extra}Content-Length: {}\r\n\r\n",
+            body.len()
+        );
+        if stream.write_all(head.as_bytes()).is_err() || stream.write_all(body.as_bytes()).is_err()
+        {
+            return;
+        }
+    }
+}
+
+/// A port the page should never reach, over TCP and UDP, and what reached it.
+struct Elsewhere {
+    at: SocketAddr,
+    heard: Arc<Mutex<Vec<String>>>,
+}
+
+impl Elsewhere {
+    fn at(address: std::net::IpAddr) -> Elsewhere {
+        let tcp = TcpListener::bind((address, 0)).expect("a port");
+        let at = tcp.local_addr().expect("its address");
+        let udp = UdpSocket::bind(at).expect("the same port over UDP");
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let (by_tcp, by_udp) = (heard.clone(), heard.clone());
+        std::thread::spawn(move || {
+            for mut stream in tcp.incoming().flatten() {
+                let log = by_tcp.clone();
+                // Heard on arrival: a connection that sends nothing is still one that got out.
+                log.lock().unwrap().push("TCP connection".to_string());
+                std::thread::spawn(move || {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut first = [0; 64];
+                    let n = stream.read(&mut first).unwrap_or(0);
+                    let first = String::from_utf8_lossy(&first[..n]).into_owned();
+                    log.lock().unwrap().push(format!("TCP {first:?}"));
+                });
+            }
+        });
+        std::thread::spawn(move || {
+            let mut packet = [0; 2048];
+            while let Ok((n, _)) = udp.recv_from(&mut packet) {
+                by_udp.lock().unwrap().push(format!("UDP, {n} bytes"));
+            }
+        });
+        Elsewhere { at, heard }
+    }
+
+    fn heard(&self) -> Vec<String> {
+        self.heard.lock().unwrap().clone()
+    }
+
+    /// That it hears at all. Silence from a listener nothing could reach proves nothing.
+    fn is_listening(&self) {
+        TcpStream::connect(self.at)
+            .and_then(|mut s| s.write_all(b"control"))
+            .expect("the listener does not take a connection");
+        UdpSocket::bind((self.at.ip(), 0))
+            .and_then(|s| s.send_to(b"control", self.at))
+            .expect("the listener does not take a packet");
+        wait_for("the listener hearing both controls", 5, || {
+            let heard = self.heard();
+            heard.iter().any(|h| h.starts_with("TCP")) && heard.iter().any(|h| h.starts_with("UDP"))
+        });
+    }
+}
+
+/// This Mac's address on its network, which is the one off-loopback address that can be
+/// listened on without sending anything to anybody. It is also the hard case: macOS sends
+/// it round any proxy (`spikes.md`). Connecting a UDP socket picks a route and sends nothing.
+fn this_macs_own_address() -> Option<std::net::IpAddr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
+}
+
+/// The preview's process, ended with the test however the test ends.
+struct Preview(Option<Child>);
+
+impl Preview {
+    fn open(args: &[&str], rehearsal: &str) -> Preview {
+        // A low ceiling on open files, so `with_the_guard_gone` can reach it.
+        let child = Command::new("/bin/sh")
+            .args(["-c", "ulimit -n 160; exec \"$0\" preview open \"$@\""])
+            .arg(env!("CARGO_BIN_EXE_tervin"))
+            .args(args)
+            .env("TERVIN_PREVIEW_REHEARSAL", rehearsal)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("could not run the tervin binary");
+        Preview(Some(child))
+    }
+
+    fn pid(&self) -> u32 {
+        self.0.as_ref().expect("still running").id()
+    }
+
+    fn ended_by_itself(&mut self) -> bool {
+        let child = self.0.as_mut().expect("still running");
+        child.try_wait().expect("its status").is_some()
+    }
+
+    fn end(&mut self) -> Output {
+        let mut child = self.0.take().expect("still running");
+        let _ = child.kill();
+        child.wait_with_output().expect("what it said")
+    }
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+#[test]
+fn a_local_window_loads_nothing_from_off_this_machine() {
+    let _alone = alone();
+    if no_guard_on_this_mac() {
+        return;
+    }
+    let Some(address) = this_macs_own_address() else {
+        eprintln!("skipped: this Mac has no network address to listen on");
+        return;
+    };
+    let elsewhere = Elsewhere::at(address);
+    let out = elsewhere.at;
+    let site = Site::serving(
+        |own| {
+            format!(
+                r#"<!doctype html><body><script>
+const out = 'http://{out}';
+const add = html => document.body.insertAdjacentHTML('beforeend', html);
+const quietly = f => {{ try {{ const r = f(); r && r.catch && r.catch(() => {{}}) }} catch {{}} }};
+// What a page may still do, or the silence below is the whole view being dead.
+add('<img src="/own.png">');
+new WebSocket('ws://127.0.0.1:{own}/own-socket');
+// And what it may not.
+quietly(() => fetch(out + '/fetch', {{mode: 'no-cors'}}));
+quietly(() => fetch(out + '/post', {{mode: 'no-cors', method: 'POST', body: 'x', keepalive: true}}));
+quietly(() => fetch('/away', {{mode: 'no-cors'}}));
+quietly(() => navigator.sendBeacon(out + '/beacon', 'x'));
+quietly(() => new WebSocket('ws://{out}/socket'));
+quietly(() => new EventSource(out + '/events'));
+quietly(() => new Worker('/worker.js').postMessage(out + '/worker'));
+quietly(() => import(out + '/module.js'));
+add(`<img src="${{out}}/img"><img src="/away"><iframe src="${{out}}/frame"></iframe>
+  <iframe src="/away"></iframe><video autoplay muted src="${{out}}/video"></video>
+  <video autoplay muted src="/away"></video><link rel=preconnect href="${{out}}">
+  <link rel=stylesheet href="${{out}}/css"><iframe name=f></iframe>
+  <form id=form method=post target=f action="${{out}}/form"></form>`);
+form.submit();
+quietly(async () => {{
+  const peer = new RTCPeerConnection({{iceServers: [
+    {{urls: 'stun:{out}'}}, {{urls: 'turn:{out}?transport=tcp', username: 'a', credential: 'b'}}]}});
+  peer.createDataChannel('x');
+  await peer.setLocalDescription(await peer.createOffer());
+}});
+setTimeout(() => fetch('/done?' + typeof RTCPeerConnection), 4000);
+</script>"#
+            )
+        },
+        &format!("http://{out}/redirected"),
+    );
+
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    wait_for("the page finishing", 40, || site.was_asked("/done"));
+    preview.end();
+
+    assert!(site.was_asked("/own.png"), "the page's own image was lost");
+    assert!(site.was_asked("/own-socket"), "its own socket was lost");
+    assert!(site.was_asked("/away"), "the redirect was never followed");
+    assert!(
+        site.was_asked("/done?undefined"),
+        "WebRTC is on, and it reaches any address without asking the proxy"
+    );
+    assert_eq!(elsewhere.heard(), Vec::<String>::new(), "the page got out");
+    elsewhere.is_listening();
+}
+
+#[test]
+fn a_local_page_cannot_reach_another_port_until_it_is_allowed() {
+    let _alone = alone();
+    if no_guard_on_this_mac() {
+        return;
+    }
+    let elsewhere = Elsewhere::at(Ipv4Addr::LOCALHOST.into());
+    let other = elsewhere.at;
+    let site = Site::serving(
+        |_| {
+            format!(
+                r#"<!doctype html><iframe name=f></iframe>
+<form id=form method=post target=f action="http://{other}/form"></form><script>
+form.submit();
+fetch('http://{other}/fetch', {{mode: 'no-cors'}}).catch(() => {{}});
+setTimeout(() => {{ fetch('/done'); location = 'http://{other}/whole-page' }}, 2000);
+</script>"#
+            )
+        },
+        "",
+    );
+    let own = format!("127.0.0.1:{}", site.port);
+
+    let mut preview = Preview::open(&[&own], "1");
+    wait_for("the page finishing", 40, || site.was_asked("/done"));
+    std::thread::sleep(Duration::from_secs(1));
+    let said = String::from_utf8_lossy(&preview.end().stderr).into_owned();
+    assert_eq!(elsewhere.heard(), Vec::<String>::new());
+    assert!(
+        said.contains(&format!("--also {other}")),
+        "the person was not told how to allow it: {said}"
+    );
+
+    let mut preview = Preview::open(&[&own, "--also", &other.to_string()], "1");
+    wait_for("the allowed port being reached", 40, || {
+        let heard = elsewhere.heard();
+        heard.iter().any(|h| h.contains("POST /form"))
+            && heard.iter().any(|h| h.contains("GET /fetch"))
+    });
+    preview.end();
+}
+
+#[test]
+fn with_the_guard_gone_the_page_loads_nothing() {
+    let _alone = alone();
+    if no_guard_on_this_mac() {
+        return;
+    }
+    let site = Site::serving(
+        |_| "<script>setInterval(() => fetch('/tick'), 100)</script>".to_string(),
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    wait_for("the page loading", 40, || site.count() > 5);
+
+    // The guard is a listener on loopback. Taking every file the process may have open is
+    // a way for it to stop that needs nothing from the preview.
+    let listening = Command::new("/usr/sbin/lsof")
+        .args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fn", "-p"])
+        .arg(preview.pid().to_string())
+        .output()
+        .expect("lsof");
+    let listening = String::from_utf8_lossy(&listening.stdout).into_owned();
+    let port: u16 = listening
+        .lines()
+        .find_map(|l| l.strip_prefix("n127.0.0.1:")?.parse().ok())
+        .unwrap_or_else(|| panic!("the preview has no guard: {listening:?}"));
+    let mut held = Vec::new();
+    for _ in 0..200 {
+        match TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
+            Ok(stream) => held.push(stream),
+            Err(_) => break,
+        }
+    }
+
+    wait_for("the window closing", 20, || preview.ended_by_itself());
+    std::thread::sleep(Duration::from_millis(500));
+    let after = site.count();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(site.count(), after, "the page went on loading");
+    let out = preview.end();
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(said.contains("guard stopped"), "it did not say why: {said}");
+}
+
+/// The guard's port, from what the preview's process is listening on.
+fn guard_port(preview: &Preview) -> u16 {
+    let listening = Command::new("/usr/sbin/lsof")
+        .args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fn", "-p"])
+        .arg(preview.pid().to_string())
+        .output()
+        .expect("lsof");
+    let listening = String::from_utf8_lossy(&listening.stdout).into_owned();
+    listening
+        .lines()
+        .find_map(|l| l.strip_prefix("n127.0.0.1:")?.parse().ok())
+        .unwrap_or_else(|| panic!("the preview has no guard: {listening:?}"))
+}
+
+#[test]
+fn the_guard_gone_closes_the_window_when_nobody_reads_what_it_says() {
+    let _alone = alone();
+    if no_guard_on_this_mac() {
+        return;
+    }
+    // Two thousand refused frames, each a line on stderr that nobody reads: more than its pipe
+    // holds, so the window's own thread is stuck writing when the guard goes.
+    let site = Site::serving(
+        |_| {
+            r#"<body><script>setInterval(() => fetch('/tick'), 100);
+for (let p = 20000; p < 22000; p++)
+  document.body.insertAdjacentHTML('beforeend', `<iframe src="http://127.0.0.1:${p}/"></iframe>`)
+</script>"#
+                .to_string()
+        },
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    wait_for("the page loading", 40, || site.count() > 5);
+    std::thread::sleep(Duration::from_secs(3));
+
+    let port = guard_port(&preview);
+    let mut held = Vec::new();
+    for _ in 0..200 {
+        match TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
+            Ok(stream) => held.push(stream),
+            Err(_) => break,
+        }
+    }
+    wait_for("the window closing", 20, || preview.ended_by_itself());
+}
+
+#[test]
+fn the_view_loads_nothing_until_the_guard_and_both_delegates_are_in() {
+    let _alone = alone();
+    if no_guard_on_this_mac() {
+        return;
+    }
+    let site = Site::serving(|_| "<p>hello".to_string(), "");
+    // Rules that do not compile: one wall that cannot be put up.
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "unguarded");
+    wait_for("the preview giving up", 40, || preview.ended_by_itself());
+    assert!(!preview.end().status.success());
+    assert_eq!(site.count(), 0, "it loaded the page anyway");
+}
+
+#[test]
+fn a_page_asking_for_the_camera_or_a_file_is_refused_and_nobody_is_asked() {
+    let _alone = alone();
+    let site = Site::serving(
+        |_| {
+            r#"<!doctype html><input type=file id=file><button id=rehearsal>go</button><script>
+const said = (what, how) => fetch('/said/' + what + '/' + how);
+file.addEventListener('cancel', () => said('file', 'refused'));
+file.addEventListener('change', () => said('file', 'given'));
+rehearsal.onclick = () => { file.click(); said('popup', window.open('/popup') === null ? 'refused' : 'given') };
+said('dialog', confirm('yes?'));
+navigator.mediaDevices.getUserMedia({video: true, audio: true})
+  .then(() => said('camera', 'given'), e => said('camera', e.name));
+</script>"#
+                .to_string()
+        },
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    for what in ["camera", "file", "popup", "dialog"] {
+        wait_for(
+            &format!("the page being answered about its {what}"),
+            30,
+            || site.was_asked(&format!("/said/{what}/")),
+        );
+    }
+    preview.end();
+    for answer in [
+        "/said/camera/NotAllowedError",
+        "/said/file/refused",
+        "/said/popup/refused",
+        "/said/dialog/false",
+    ] {
+        assert!(site.was_asked(answer), "{:?}", site.asked.lock().unwrap());
+    }
+    assert!(!site.was_asked("GET /popup"));
+}
