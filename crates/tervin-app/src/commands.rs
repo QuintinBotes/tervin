@@ -6601,9 +6601,16 @@ pub async fn notification_settings_save(
     state: State<'_, Arc<AppState>>,
     prefs: crate::macos::notify::NotificationPrefs,
 ) -> Result<NotificationSettings> {
+    let key = crate::state::NOTIFICATIONS_KEY;
+    let before = state.store.kv_get(key).map_err(CommandError::from)?;
     state
         .set_notification_prefs(prefs)
         .map_err(CommandError::from)?;
+    // Into `settings.toml` as well (#333).
+    if let Some(after) = state.store.kv_get(key).map_err(CommandError::from)? {
+        let path = crate::settings_file::path();
+        crate::settings_file::write_back(&state.store, &path, key, before.as_deref(), &after);
+    }
     notification_settings(state).await
 }
 
@@ -8491,7 +8498,15 @@ pub async fn settings_set(
     value: String,
 ) -> Result<()> {
     let store = state.store.clone();
-    blocking(move || write_setting(&store, &key, &value)).await
+    blocking(move || {
+        let before = store.kv_get(&key).map_err(CommandError::from)?;
+        write_setting(&store, &key, &value)?;
+        // Into `settings.toml` as well, for the rows it holds (#333).
+        let path = crate::settings_file::path();
+        crate::settings_file::write_back(&store, &path, &key, before.as_deref(), &value);
+        Ok(())
+    })
+    .await
 }
 
 /// Keys [`settings_set`] refuses, each with the writer that owns it (#261).

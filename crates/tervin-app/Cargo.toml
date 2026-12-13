@@ -76,6 +76,10 @@ globset = "0.4.19"
 # version agent-runtime, block-engine and session-manager already use, so the lock file gains
 # an edge and no crate.
 toml = "1.1.4"
+# `src/settings_file.rs` writes a change made in the window back into `settings.toml` without
+# losing the person's comments or order (#333), which `toml` cannot. Already locked at this
+# version, so the lock file gains an edge and no crate.
+toml_edit = "0.25.13"
 
 # The embedded W3C WebDriver server that drives the app in E2E tests. Optional and
 # off by default: a shipped Tervin must not carry a socket that can script the

@@ -858,7 +858,8 @@ export interface AgentsOverview {
  * edited by hand, and until this existed an edit did nothing until the next launch.
  */
 export interface ConfigReloaded {
-  file: "profiles" | "terminals" | "mcp";
+  /** `settings` is `settings.toml`, applied by the host into the rows the window reads (#333). */
+  file: "profiles" | "terminals" | "mcp" | "settings";
   /** Already abbreviated by the host. The real location differs by platform. */
   path: string;
   /**

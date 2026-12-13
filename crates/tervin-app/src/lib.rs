@@ -48,6 +48,7 @@ pub mod pull_request;
 pub mod quick;
 pub mod recorder;
 pub mod route_cli;
+pub mod settings_file;
 pub mod state;
 pub mod system_load;
 pub mod tasks;

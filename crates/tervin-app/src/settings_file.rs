@@ -1,0 +1,764 @@
+//! `settings.toml`: the preferences a person keeps in their dotfiles (#333).
+//!
+//! The store's `kv` rows stay what the window reads. This file is a second way to write the
+//! few rows that are only preference: saving it applies it, and a change made in the window
+//! is written back into it, field by field, so the person's comments and order survive.
+//!
+//! ## What the file cannot set
+//!
+//! A file in the config directory can be written by any program the person runs and by any
+//! dotfiles repository they clone, so nothing that loosens what Tervin guards is read from
+//! it: the rules and their switches, Touch ID, the Bridge, consent to a project, what may
+//! leave the machine, agents' permissions, clipboard grants. Those stay rows only their own
+//! commands write. The file reaches the store through [`SECTIONS`] and [`SCALARS`] alone, so
+//! a key not listed there has no way in; [`KEPT_OUT`] only names the refusal.
+//!
+//! ## All or nothing
+//!
+//! A file with any line Tervin cannot read applies nothing, and every such line is named
+//! with its number. An editor is half-typed between keystrokes, and a file that applied the
+//! half it could read would leave the window in a state no version of the file described.
+
+use block_engine::Store;
+use serde_json::{Map, Value as Json};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use toml_edit::{DocumentMut, Item, Table, Value};
+
+/// The file's name in the config directory.
+pub const FILE_NAME: &str = "settings.toml";
+
+pub fn path() -> PathBuf {
+    tervin_core::paths::config_dir().join(FILE_NAME)
+}
+
+/// What one field may hold.
+#[derive(Clone, Copy)]
+enum Kind {
+    Bool,
+    Str,
+    Num(f64, f64),
+    Int(i64, i64),
+    OneOf(&'static [&'static str]),
+    /// A table of these switches, each a bool.
+    Switches(&'static [&'static str]),
+    /// Any action id to a chord, or `false` for unbound: the keymap is the window's to read.
+    Chords,
+}
+
+/// One table of the file and the `kv` row it is stored in, as a JSON object merged field
+/// by field.
+struct Section {
+    table: &'static str,
+    key: &'static str,
+    fields: &'static [(&'static str, Kind)],
+    /// Fields of the same row the file does not set, each with why.
+    kept_out: &'static [(&'static str, &'static str)],
+}
+
+/// The appearance record's fields, as `ui/src/lib/store.ts` declares them; the bounds are
+/// the window's own controls'. `ui/src/lib/settingsfile.test.ts` holds every field of
+/// `DEFAULT_APPEARANCE` to either this list or `kept_out`.
+const APPEARANCE: &[(&str, Kind)] = &[
+    ("themeId", Kind::Str),
+    ("fontFamily", Kind::Str),
+    ("fontSize", Kind::Num(9.0, 24.0)),
+    ("lineHeight", Kind::Num(1.0, 2.0)),
+    ("ligatures", Kind::Bool),
+    ("cursorStyle", Kind::OneOf(&["block", "underline", "bar"])),
+    ("cursorBlink", Kind::Bool),
+    ("copyOnSelect", Kind::Bool),
+    ("visualBell", Kind::Bool),
+    ("audibleBell", Kind::Bool),
+    ("blocksEnabled", Kind::Bool),
+    ("scrollback", Kind::Int(1_000, 100_000)),
+    ("scrollOnInput", Kind::Bool),
+    ("wordSeparators", Kind::Str),
+    ("screenReaderMode", Kind::Bool),
+    ("composerMode", Kind::OneOf(&["native", "emacs", "vim"])),
+    (
+        "tabBarPosition",
+        Kind::OneOf(&["top", "bottom", "left", "right"]),
+    ),
+    ("explorerVisible", Kind::Bool),
+    ("explorerSide", Kind::OneOf(&["left", "right"])),
+    ("explorerShowHidden", Kind::Bool),
+    ("explorerShowIgnored", Kind::Bool),
+    ("newButtonAction", Kind::OneOf(&["tab", "pane"])),
+    ("keyHints", Kind::Bool),
+    ("restoreSession", Kind::Bool),
+    ("inactivePaneDim", Kind::Num(0.0, 0.5)),
+    ("theme", Kind::OneOf(&["system", "dark", "light"])),
+    ("terminalColours", Kind::OneOf(&["follow", "dark"])),
+    (
+        "readouts",
+        Kind::Switches(&["tokens", "cost", "load", "versions"]),
+    ),
+];
+
+const SECTIONS: &[Section] = &[
+    Section {
+        table: "appearance",
+        key: "appearance",
+        fields: APPEARANCE,
+        kept_out: &[
+            (
+                "clipboardWrites",
+                "it decides whether a program may ask to write your clipboard",
+            ),
+            (
+                "pasteHistory",
+                "it decides whether what you copy, credentials included, is kept",
+            ),
+        ],
+    },
+    Section {
+        table: "keybindings",
+        key: "keybindings",
+        fields: &[("*", Kind::Chords)],
+        kept_out: &[
+            (
+                "agent.approve",
+                "a chord that answers an agent's request must be one you chose in the window",
+            ),
+            (
+                "agent.mode",
+                "a chord that changes what an agent may do must be one you chose in the window",
+            ),
+        ],
+    },
+    Section {
+        table: "notifications",
+        key: crate::state::NOTIFICATIONS_KEY,
+        fields: &[
+            ("long_command", Kind::Bool),
+            ("approval", Kind::Bool),
+            ("thread_end", Kind::Bool),
+        ],
+        kept_out: &[(
+            "program",
+            "it lets a program in a pane post a macOS banner in its own words",
+        )],
+    },
+];
+
+/// Top-level keys stored as a bare word in their own row.
+const SCALARS: &[(&str, &str, Kind)] = &[(
+    "disclosure",
+    "disclosureLevel",
+    Kind::OneOf(&["guided", "standard", "expert"]),
+)];
+
+/// Top-level names a person may reasonably try, each refused by name rather than as a typo.
+const KEPT_OUT: &[&str] = &[
+    "rules",
+    "approvals",
+    "touch_id",
+    "security",
+    "bridge",
+    "ctl",
+    "external_control",
+    "consent",
+    "projects",
+    "clipboard",
+    "network",
+    "providers",
+    "mcp",
+    "mcp_server",
+    "agents",
+    "permissions",
+    "isolation",
+    "triggers",
+];
+
+/// One row the file sets: merged into the stored object, or replacing a bare word.
+#[derive(Debug, PartialEq)]
+enum Patch {
+    Merge(Map<String, Json>),
+    Word(String),
+}
+
+/// The rows a file sets, or every line it cannot be applied for.
+fn read(text: &str) -> Result<Vec<(&'static str, Patch)>, Vec<String>> {
+    let doc = toml_edit::Document::parse(text).map_err(|e| {
+        vec![format!(
+            "line {}: {}",
+            line_of(text, e.span()),
+            e.message().trim_end()
+        )]
+    })?;
+    let mut problems = Vec::new();
+    let mut rows = Vec::new();
+    for (name, item) in doc.as_table().iter() {
+        let line = line_of(text, doc.as_table().key(name).and_then(|k| k.span()));
+        if let Some(section) = SECTIONS.iter().find(|s| s.table == name) {
+            let Some(table) = item.as_table_like() else {
+                problems.push(format!("line {line}: `{name}` must be a table"));
+                continue;
+            };
+            let mut fields = Map::new();
+            for (field, item) in table.iter() {
+                let line = line_of(text, table.key(field).and_then(|k| k.span()));
+                let path = format!("{name}.{field}");
+                if let Some((_, why)) = section.kept_out.iter().find(|(f, _)| *f == field) {
+                    problems.push(kept_out(line, &path, Some(why)));
+                    continue;
+                }
+                let Some(kind) = kind_of(section, field) else {
+                    problems.push(format!(
+                        "line {line}: `{path}` is not a setting Tervin knows"
+                    ));
+                    continue;
+                };
+                match read_item(kind, item) {
+                    Ok(json) => {
+                        fields.insert(field.to_string(), json);
+                    }
+                    Err(want) => problems.push(format!("line {line}: `{path}` must be {want}")),
+                }
+            }
+            rows.push((section.key, Patch::Merge(fields)));
+        } else if let Some((_, key, kind)) = SCALARS.iter().find(|(n, _, _)| *n == name) {
+            match read_item(*kind, item) {
+                Ok(Json::String(word)) => rows.push((*key, Patch::Word(word))),
+                _ => problems.push(format!("line {line}: `{name}` must be {}", describe(*kind))),
+            }
+        } else if KEPT_OUT.contains(&name) {
+            problems.push(kept_out(line, name, None));
+        } else {
+            problems.push(format!(
+                "line {line}: `{name}` is not a setting Tervin knows"
+            ));
+        }
+    }
+    if problems.is_empty() {
+        Ok(rows)
+    } else {
+        Err(problems)
+    }
+}
+
+fn kept_out(line: usize, path: &str, why: Option<&str>) -> String {
+    let why = why.map(|w| format!(", because {w}")).unwrap_or_default();
+    format!(
+        "line {line}: `{path}` is not read from {FILE_NAME}{why}; a file a program can write \
+         must not loosen what Tervin guards. Set it in Settings"
+    )
+}
+
+fn kind_of(section: &Section, field: &str) -> Option<Kind> {
+    section
+        .fields
+        .iter()
+        .find(|(f, _)| *f == field || *f == "*")
+        .map(|(_, k)| *k)
+}
+
+fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> usize {
+    let at = span.map_or(0, |s| s.start.min(text.len()));
+    text[..at].matches('\n').count() + 1
+}
+
+fn describe(kind: Kind) -> String {
+    match kind {
+        Kind::Bool => "true or false".into(),
+        Kind::Str => "a string".into(),
+        Kind::Num(lo, hi) => format!("a number from {lo} to {hi}"),
+        Kind::Int(lo, hi) => format!("a whole number from {lo} to {hi}"),
+        Kind::OneOf(words) => format!("one of {}", quoted(words)),
+        Kind::Switches(names) => format!("a table of true or false for {}", quoted(names)),
+        Kind::Chords => "a chord such as \"Cmd+K\", or false to unbind it".into(),
+    }
+}
+
+fn quoted(words: &[&str]) -> String {
+    words
+        .iter()
+        .map(|w| format!("\"{w}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A field as the row stores it; a set of switches may be written inline or as its own
+/// `[a.b]` table.
+fn read_item(kind: Kind, item: &Item) -> Result<Json, String> {
+    match (kind, item.as_table_like()) {
+        (Kind::Switches(names), Some(table)) => {
+            switches(names, table).ok_or_else(|| describe(kind))
+        }
+        _ => item
+            .as_value()
+            .ok_or_else(|| describe(kind))
+            .and_then(|v| check(kind, v)),
+    }
+}
+
+/// A value as the row stores it, or what it should have been.
+fn check(kind: Kind, value: &Value) -> Result<Json, String> {
+    let fits = match (kind, value) {
+        (Kind::Bool, Value::Boolean(b)) => Some(Json::Bool(*b.value())),
+        (Kind::Str, Value::String(s)) => Some(Json::String(s.value().clone())),
+        (Kind::OneOf(words), Value::String(s)) if words.contains(&s.value().as_str()) => {
+            Some(Json::String(s.value().clone()))
+        }
+        (Kind::Int(lo, hi), Value::Integer(i)) if (lo..=hi).contains(i.value()) => {
+            Some(Json::from(*i.value()))
+        }
+        (Kind::Num(lo, hi), Value::Integer(i)) if (lo..=hi).contains(&(*i.value() as f64)) => {
+            Some(Json::from(*i.value()))
+        }
+        (Kind::Num(lo, hi), Value::Float(f)) if (lo..=hi).contains(f.value()) => {
+            serde_json::Number::from_f64(*f.value()).map(Json::Number)
+        }
+        (Kind::Chords, Value::String(s)) => Some(Json::String(s.value().clone())),
+        (Kind::Chords, Value::Boolean(b)) if !*b.value() => Some(Json::Null),
+        (Kind::Switches(names), Value::InlineTable(t)) => switches(names, t),
+        _ => None,
+    };
+    fits.ok_or_else(|| describe(kind))
+}
+
+fn switches(names: &[&str], table: &dyn toml_edit::TableLike) -> Option<Json> {
+    let mut out = Map::new();
+    for (name, item) in table.iter() {
+        let on = item.as_value()?.as_bool()?;
+        names.contains(&name).then_some(())?;
+        out.insert(name.to_string(), Json::Bool(on));
+    }
+    Some(Json::Object(out))
+}
+
+/// Apply the file's text to the store. `Ok(true)` when a row changed; `Err` names every
+/// line that stopped it, and then nothing was written.
+pub fn apply(store: &Store, text: &str) -> Result<bool, Vec<String>> {
+    let rows = read(text)?;
+    let mut changed = false;
+    for (key, patch) in rows {
+        let stored = store.kv_get(key).map_err(|e| vec![e.to_string()])?;
+        let next = match patch {
+            Patch::Word(word) => word,
+            Patch::Merge(fields) => {
+                let before: Json = stored
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .filter(Json::is_object)
+                    .unwrap_or_else(|| Json::Object(Map::new()));
+                let mut after = before.clone();
+                merge(&mut after, Json::Object(fields));
+                if after == before {
+                    continue;
+                }
+                after.to_string()
+            }
+        };
+        if stored.as_deref() != Some(next.as_str()) {
+            store.kv_set(key, &next).map_err(|e| vec![e.to_string()])?;
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
+fn merge(into: &mut Json, from: Json) {
+    match (into, from) {
+        (Json::Object(into), Json::Object(from)) => {
+            for (k, v) in from {
+                merge(into.entry(k).or_insert(Json::Null), v);
+            }
+        }
+        (into, from) => *into = from,
+    }
+}
+
+/// Serialises write-backs, so two saves from the window cannot interleave their reads and
+/// writes of the file.
+static WRITING: Mutex<()> = Mutex::new(());
+
+const HEADER: &str = "\
+# Tervin's settings. Saving this file applies it; a line Tervin cannot read is named in
+# the window, and then nothing in the file is applied until it is fixed.
+# A change made in Settings is written back here, keeping your comments and order.
+# This file may be a link into your dotfiles; it stays a link.
+#
+# Not read from here, because a file a program can write must not loosen what Tervin
+# guards: the rules and their switches, Touch ID, the Bridge, consent to a project, what
+# may leave the machine, agents' permissions and clipboard grants. Set those in Settings.
+";
+
+/// After the window stored `after` under `key`, put the change into the file: only the
+/// fields that moved, each in place. A file that does not exist is written whole from the
+/// store; one that does not parse is left alone, because rewriting it would lose the
+/// person's text.
+pub fn write_back(store: &Store, path: &Path, key: &str, before: Option<&str>, after: &str) {
+    let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = write_back_locked(store, path, key, before, after) {
+        tracing::warn!(
+            "{} was not updated: {e}",
+            tervin_core::paths::abbreviate(path)
+        );
+    }
+}
+
+fn write_back_locked(
+    store: &Store,
+    path: &Path,
+    key: &str,
+    before: Option<&str>,
+    after: &str,
+) -> anyhow::Result<()> {
+    let section = SECTIONS.iter().find(|s| s.key == key);
+    let scalar = SCALARS.iter().find(|(_, k, _)| *k == key);
+    if section.is_none() && scalar.is_none() {
+        return Ok(());
+    }
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return write_whole(store, path);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let mut doc: DocumentMut = text.parse()?;
+    if let Some((name, _, kind)) = scalar {
+        if before == Some(after) {
+            return Ok(());
+        }
+        if let Ok(value) = to_toml(*kind, &Json::String(after.to_string())) {
+            put(doc.as_table_mut(), name, value);
+        }
+    } else if let Some(section) = section {
+        let before = object(before);
+        let after = object(Some(after));
+        let table = doc
+            .entry(section.table)
+            .or_insert_with(|| Item::Table(Table::new()))
+            .as_table_like_mut()
+            .ok_or_else(|| anyhow::anyhow!("`{}` is not a table", section.table))?;
+        for (field, value) in &after {
+            if before.get(field) == Some(value) {
+                continue;
+            }
+            // A field the file may not hold, or a value it would refuse, stays out of it.
+            let Some(kind) = kind_of(section, field) else {
+                continue;
+            };
+            if section.kept_out.iter().any(|(f, _)| f == field) {
+                continue;
+            }
+            if let Ok(value) = to_toml(kind, value) {
+                put_like(table, field, value);
+            }
+        }
+        for field in before.keys().filter(|f| !after.contains_key(*f)) {
+            table.remove(field);
+        }
+    }
+    let new = doc.to_string();
+    if new != text {
+        tervin_core::paths::write_private(path, new)?;
+    }
+    Ok(())
+}
+
+fn object(raw: Option<&str>) -> Map<String, Json> {
+    match raw.and_then(|s| serde_json::from_str(s).ok()) {
+        Some(Json::Object(map)) => map,
+        _ => Map::new(),
+    }
+}
+
+/// The value as the file writes it, once it is one the file would read back.
+fn to_toml(kind: Kind, json: &Json) -> Result<Value, ()> {
+    let value = match json {
+        Json::Bool(b) => Value::from(*b),
+        Json::String(s) => Value::from(s.as_str()),
+        Json::Null => Value::from(false),
+        Json::Number(n) => match n.as_i64() {
+            Some(i) => Value::from(i),
+            None => Value::from(n.as_f64().ok_or(())?),
+        },
+        Json::Object(map) => {
+            let mut table = toml_edit::InlineTable::new();
+            for (k, v) in map {
+                table.insert(k, to_toml(Kind::Bool, v)?);
+            }
+            Value::InlineTable(table)
+        }
+        Json::Array(_) => return Err(()),
+    };
+    check(kind, &value).map(|_| value).map_err(|_| ())
+}
+
+fn put(table: &mut Table, field: &str, value: Value) {
+    put_like(table, field, value)
+}
+
+/// Replace a field's value in place, keeping its key, its position and the comment after
+/// it; a sub-table the person wrote as `[a.b]` is updated field by field.
+fn put_like(table: &mut dyn toml_edit::TableLike, field: &str, mut value: Value) {
+    match table.get_mut(field) {
+        Some(Item::Table(sub)) => {
+            if let Value::InlineTable(inline) = value {
+                for (k, v) in inline.iter() {
+                    put_like(sub, k, v.clone());
+                }
+            }
+        }
+        Some(Item::Value(old)) => {
+            *value.decor_mut() = old.decor().clone();
+            *old = value;
+        }
+        _ => {
+            table.insert(field, Item::Value(value));
+        }
+    }
+}
+
+/// The file written whole from what the store holds, for a person who has none yet.
+fn write_whole(store: &Store, path: &Path) -> anyhow::Result<()> {
+    let mut doc: DocumentMut = HEADER.parse()?;
+    for (name, key, kind) in SCALARS {
+        if let Some(word) = store.kv_get(key)? {
+            if let Ok(value) = to_toml(*kind, &Json::String(word)) {
+                put(doc.as_table_mut(), name, value);
+            }
+        }
+    }
+    for section in SECTIONS {
+        let stored = object(store.kv_get(section.key)?.as_deref());
+        let mut table = Table::new();
+        for (field, value) in &stored {
+            let allowed = !section.kept_out.iter().any(|(f, _)| f == field);
+            if let (true, Some(kind)) = (allowed, kind_of(section, field)) {
+                if let Ok(value) = to_toml(kind, value) {
+                    table.insert(field, Item::Value(value));
+                }
+            }
+        }
+        doc.insert(section.table, Item::Table(table));
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    tervin_core::paths::write_private(path, doc.to_string())?;
+    Ok(())
+}
+
+/// At launch: apply the file, or write one from the store when there is none, so there is
+/// something to edit. What went wrong is a sentence for the notice rail.
+pub fn load(store: &Store, path: &Path) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => apply(store, &text).err().map(|p| refused(path, &p)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+            write_whole(store, path).err().map(|e| {
+                format!(
+                    "Could not write {}: {e}",
+                    tervin_core::paths::abbreviate(path)
+                )
+            })
+        }
+        Err(e) => Some(format!(
+            "Could not read {}: {e}. The settings in use are unchanged.",
+            tervin_core::paths::abbreviate(path)
+        )),
+    }
+}
+
+/// The sentence for a file that was not applied.
+pub fn refused(path: &Path, problems: &[String]) -> String {
+    format!(
+        "{} was not applied: {}. The settings in use are unchanged.",
+        tervin_core::paths::abbreviate(path),
+        problems.join("; ")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> Store {
+        Store::open_in_memory().expect("store")
+    }
+
+    fn appearance(store: &Store) -> Json {
+        serde_json::from_str(&store.kv_get("appearance").unwrap().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_saved_font_size_is_merged_into_the_stored_appearance() {
+        let store = store();
+        store
+            .kv_set("appearance", r#"{"fontSize":13,"clipboardWrites":"deny"}"#)
+            .unwrap();
+        assert_eq!(apply(&store, "[appearance]\nfontSize = 16\n"), Ok(true));
+        assert_eq!(
+            appearance(&store),
+            serde_json::json!({"fontSize":16,"clipboardWrites":"deny"})
+        );
+        assert_eq!(apply(&store, "[appearance]\nfontSize = 16\n"), Ok(false));
+    }
+
+    #[test]
+    fn a_typo_is_named_with_its_line_and_nothing_is_applied() {
+        let store = store();
+        let err = apply(
+            &store,
+            "disclosure = \"expert\"\n[appearance]\nfontSise = 14\n",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            vec!["line 3: `appearance.fontSise` is not a setting Tervin knows"]
+        );
+        assert_eq!(store.kv_get("disclosureLevel").unwrap(), None);
+    }
+
+    #[test]
+    fn a_value_out_of_range_or_of_the_wrong_kind_is_named() {
+        let err = read("[appearance]\nfontSize = 99\ncursorStyle = \"blob\"\n").unwrap_err();
+        assert_eq!(
+            err,
+            vec![
+                "line 2: `appearance.fontSize` must be a number from 9 to 24",
+                "line 3: `appearance.cursorStyle` must be one of \"block\", \"underline\", \"bar\"",
+            ]
+        );
+        let err = read("[appearance\n").unwrap_err();
+        assert!(err[0].starts_with("line 1: "), "{err:?}");
+    }
+
+    #[test]
+    fn a_consent_or_grant_key_in_the_file_is_ignored_and_said_to_be() {
+        let store = store();
+        store
+            .kv_set(
+                "appearance",
+                r#"{"clipboardWrites":"deny","pasteHistory":false}"#,
+            )
+            .unwrap();
+        let text = "consent = true\ntouch_id = false\n[appearance]\nclipboardWrites = \"ask\"\n\
+                    [notifications]\nprogram = true\n";
+        let err = apply(&store, text).unwrap_err();
+        assert_eq!(err.len(), 4, "{err:?}");
+        assert!(err[0].starts_with("line 1: `consent` is not read from settings.toml"));
+        assert!(err[1].starts_with("line 2: `touch_id` is not read from settings.toml"));
+        assert!(err[2].starts_with("line 4: `appearance.clipboardWrites` is not read"));
+        assert!(err[3].starts_with("line 6: `notifications.program` is not read"));
+        assert!(read("[keybindings]\n\"agent.approve\" = \"a\"\n").is_err());
+        assert_eq!(
+            appearance(&store),
+            serde_json::json!({"clipboardWrites":"deny","pasteHistory":false})
+        );
+        assert_eq!(store.kv_get(crate::state::NOTIFICATIONS_KEY).unwrap(), None);
+        // No key the file could name reaches a row outside its own sections.
+        for key in [
+            "security.touch_id_high_risk",
+            crate::state::CTL_KEY,
+            crate::state::USER_RULE_PREFIX,
+        ] {
+            assert!(read(&format!("\"{key}\" = true\n")).is_err());
+        }
+    }
+
+    #[test]
+    fn keybindings_and_readouts_read_in_either_table_form() {
+        let store = store();
+        let text = "[keybindings]\n\"palette.open\" = \"Cmd+P\"\n\"tab.close\" = false\n\
+                    [appearance.readouts]\ntokens = true\n";
+        assert_eq!(apply(&store, text), Ok(true));
+        assert_eq!(
+            store.kv_get("keybindings").unwrap().unwrap(),
+            r#"{"palette.open":"Cmd+P","tab.close":null}"#
+        );
+        assert_eq!(
+            appearance(&store),
+            serde_json::json!({"readouts":{"tokens":true}})
+        );
+    }
+
+    #[test]
+    fn a_change_in_the_window_keeps_the_files_comments_and_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let text =
+            "# mine\n[appearance]\n# big\nfontSize = 14 # for the laptop\ntheme = \"dark\"\n";
+        std::fs::write(&path, text).unwrap();
+        let store = store();
+        write_back(
+            &store,
+            &path,
+            "appearance",
+            Some(r#"{"fontSize":14,"theme":"dark","clipboardWrites":"deny"}"#),
+            r#"{"fontSize":16,"theme":"dark","clipboardWrites":"ask","cursorBlink":false}"#,
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# mine\n[appearance]\n# big\nfontSize = 16 # for the laptop\ntheme = \"dark\"\ncursorBlink = false\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_a_link_into_dotfiles_stays_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("dotfiles.toml");
+        std::fs::write(&real, "disclosure = \"standard\"\n").unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::os::unix::fs::symlink(&real, &path).unwrap();
+        write_back(&store(), &path, "disclosureLevel", None, "expert");
+        assert!(std::fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(
+            std::fs::read_to_string(&real).unwrap(),
+            "disclosure = \"expert\"\n"
+        );
+    }
+
+    #[test]
+    fn a_first_launch_writes_the_file_from_the_store_and_it_reads_back_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let first = store();
+        first
+            .kv_set(
+                "appearance",
+                r#"{"fontSize":15,"lineHeight":1.2,"pasteHistory":false,"readouts":{"tokens":true,"cost":false,"load":false,"versions":false}}"#,
+            )
+            .unwrap();
+        first
+            .kv_set("keybindings", r#"{"palette.open":"Cmd+P"}"#)
+            .unwrap();
+        first.kv_set("disclosureLevel", "guided").unwrap();
+        assert_eq!(load(&first, &path), None);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("pasteHistory"), "{text}");
+
+        let fresh = store();
+        assert_eq!(load(&fresh, &path), None);
+        assert_eq!(
+            appearance(&fresh),
+            serde_json::json!({"fontSize":15,"lineHeight":1.2,"readouts":{"tokens":true,"cost":false,"load":false,"versions":false}})
+        );
+        assert_eq!(
+            fresh.kv_get("keybindings").unwrap().unwrap(),
+            r#"{"palette.open":"Cmd+P"}"#
+        );
+        assert_eq!(fresh.kv_get("disclosureLevel").unwrap().unwrap(), "guided");
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_is_not_rewritten_by_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, "[appearance\nfontSize = 14\n").unwrap();
+        write_back(&store(), &path, "appearance", None, r#"{"fontSize":16}"#);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[appearance\nfontSize = 14\n"
+        );
+    }
+}

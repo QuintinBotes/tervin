@@ -666,3 +666,37 @@ fn the_desktop_app_starts_the_watcher() {
         "the watcher's events must be emitted, or the reload happens where nobody sees it"
     );
 }
+
+#[test]
+fn a_font_size_saved_in_settings_toml_reaches_the_store_and_a_typo_changes_nothing() {
+    // #333. The window reads these rows again on an applied reload.
+    let _serial = one_at_a_time();
+    let app = start(ONE_PROFILE, ONE_TERMINAL, "{}");
+    let settings = app.config_dir.join("settings.toml");
+    assert!(settings.exists(), "the first launch writes a file to edit");
+    let font = || {
+        let raw = app
+            .state
+            .store
+            .kv_get("appearance")
+            .unwrap()
+            .unwrap_or_default();
+        serde_json::from_str::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|v| v["fontSize"].as_i64())
+    };
+
+    app.write(settings.clone(), "# mine\n[appearance]\nfontSize = 18\n");
+    assert!(app.next_reload(ConfigFile::Settings).applied);
+    assert_eq!(font(), Some(18));
+
+    app.write(
+        settings.clone(),
+        "[appearance]\nfontSize = 20\nfontSise = 12\n",
+    );
+    let refused = app.next_reload(ConfigFile::Settings);
+    assert!(!refused.applied);
+    let notice = refused.notice.expect("the typo is named");
+    assert!(notice.contains("line 3: `appearance.fontSise`"), "{notice}");
+    assert_eq!(font(), Some(18), "nothing in the file was applied");
+}
