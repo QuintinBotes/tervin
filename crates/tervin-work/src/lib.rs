@@ -66,13 +66,13 @@ pub use status::{
 };
 pub use store::{
     unticked, Filed, Filing, NewCard, NewCriterion, RoleUsage, SpeckitImport, SpeckitImported,
-    SpeckitLine, SpeckitTask, Store, TaskEdit, TaskFilter, WorkError,
+    SpeckitLine, SpeckitTask, Store, TaskEdit, TaskFilter, TokenUse, WorkError,
 };
 
 // Re-exported rather than re-declared: a caller of this crate needs the whole
 // vocabulary, and a second `SpecStatus` defined here would be the drift the one-list
 // rule exists to prevent.
 pub use tervin_core::{
-    ExecutionMode, GateKind, Isolation, RoleGlyph, RoleId, SpecId, SpecStatus, TaskId, ToolKind,
-    Verdict,
+    ExecutionMode, GateKind, Isolation, PermissionLevel, RoleGlyph, RoleId, SpecId, SpecStatus,
+    TaskId, ToolKind, Verdict,
 };

@@ -20,6 +20,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use tervin_app::work::{self, RoleDraft, TaskDraft, TaskQuery};
+use tervin_core::PermissionLevel;
 use tervin_work::{ExecutionMode, Role, RoleGlyph, RoleId, Store as Board, ToolKind};
 
 /// One board, and as many project directories as a claim needs.
@@ -67,6 +68,7 @@ impl Fixture {
             handoff_rules: vec!["hand to Reviewer when the tests pass".to_string()],
             subagent_policy: "none".to_string(),
             tools: ToolKind::ALL.into_iter().collect(),
+            permission: tervin_core::PermissionLevel::AsRules,
             created_at: now,
             updated_at: now,
         };
@@ -90,6 +92,7 @@ fn draft(name: &str) -> RoleDraft {
         handoff_rules: Vec::new(),
         subagent_policy: String::new(),
         tools: ALL_KINDS.iter().map(|word| word.to_string()).collect(),
+        permission: PermissionLevel::AsRules,
     }
 }
 
@@ -233,6 +236,7 @@ fn an_edit_keeps_the_creation_time_and_every_column_the_form_carried() {
             ],
             subagent_policy: "one, for search".to_string(),
             tools: ALL_KINDS.iter().map(|word| word.to_string()).collect(),
+            permission: PermissionLevel::Plan,
         },
         later,
     )
@@ -240,6 +244,7 @@ fn an_edit_keeps_the_creation_time_and_every_column_the_form_carried() {
     .role;
 
     assert_eq!(edited.id, first.id, "the edit minted a second Role");
+    assert_eq!(edited.permission, PermissionLevel::Plan);
     assert_eq!(
         edited.created_at, first.created_at,
         "the edit moved the creation time forward"
@@ -351,6 +356,7 @@ fn a_role_written_before_the_column_keeps_no_tile_through_a_rename_and_is_bound_
             handoff_rules: vec!["hand to Reviewer when the tests pass".to_string()],
             subagent_policy: "none".to_string(),
             tools: ALL_KINDS.iter().map(|word| word.to_string()).collect(),
+            permission: PermissionLevel::AsRules,
         },
         tervin_core::now(),
     )

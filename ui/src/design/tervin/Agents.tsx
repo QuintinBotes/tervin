@@ -222,7 +222,7 @@ export function AgentRowView({ row }: { row: AgentRow }) {
           data-testid="agents-role"
           title={row.roleWhy}
         >
-          {row.role && <RoleIcon role={row.role} size={12} />}
+          {row.role && <RoleIcon role={row.role.glyph} colour={row.role.colour} size={12} />}
           {row.roleWord}
         </span>
       </div>

@@ -5916,14 +5916,6 @@ pub(crate) async fn register_launched_thread(
     // worktree came from. Both fields already existed and were never filled.
     thread.worktree = placement.worktree().map(|w| w.path.display().to_string());
     thread.git_branch = placement.worktree().map(|w| w.branch.clone());
-    let persistence_problem = {
-        let store = state.store.clone();
-        let saved = thread.clone();
-        blocking(move || store.upsert_thread(&saved).map_err(CommandError::from))
-            .await
-            .err()
-    };
-
     let capabilities = launched.session.capabilities();
     let permissions = launched.session.permissions();
 
@@ -5932,7 +5924,9 @@ pub(crate) async fn register_launched_thread(
     let mut raw_rx = launched.session.take_raw_stream();
 
     // A window can ask for runtime metadata as soon as the launch announcement
-    // arrives. Own the session before publishing it or draining its first event.
+    // arrives. Own the session before publishing it or draining its first event, and before
+    // the wait on the database: what it has reported is looked up here to hold it to its
+    // Task's token limit.
     state.threads.write().insert(
         thread_id.clone(),
         ThreadRuntime {
@@ -5944,6 +5938,14 @@ pub(crate) async fn register_launched_thread(
             placement: placement.clone(),
         },
     );
+
+    let persistence_problem = {
+        let store = state.store.clone();
+        let saved = thread.clone();
+        blocking(move || store.upsert_thread(&saved).map_err(CommandError::from))
+            .await
+            .err()
+    };
 
     if announce || persistence_problem.is_some() {
         // Even a composer launch must be announced when its response will be an
@@ -6034,6 +6036,35 @@ pub(crate) async fn register_launched_thread(
                     })
                     .await;
                 }
+                let past_limit = match &event.payload {
+                    tervin_core::EventPayload::CostUpdated { .. } => {
+                        app_state.stop_past_limit(&thread_id)
+                    }
+                    _ => None,
+                };
+                if let Some(reason) = past_limit {
+                    let said = tervin_core::TervinEvent::new(
+                        event.agent.clone(),
+                        format!("{reason} Tervin told it to stop."),
+                        tervin_core::EventPayload::DiagnosticDetected {
+                            diagnostic_id: tervin_core::DiagnosticId::new(),
+                            severity: tervin_core::events::Severity::Warning,
+                            message: format!(
+                                "{reason} Tervin told it to stop. Raise the limit on the \
+                                 Task's card, then tell it to go on."
+                            ),
+                            path: None,
+                            line: None,
+                            source: Some("tervin/token-limit".to_string()),
+                        },
+                    )
+                    .with_thread(thread_id.clone());
+                    let _ = app.emit("thread://event", &said);
+                    let store = store.clone();
+                    let _ =
+                        tokio::task::spawn_blocking(move || store.append_event(&said, None)).await;
+                }
+
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
                 // question asked of a surprising event — what did the runtime
