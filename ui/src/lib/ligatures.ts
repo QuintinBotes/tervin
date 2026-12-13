@@ -16,7 +16,7 @@
 import type { Terminal } from "@xterm/xterm";
 
 /** Longest first, so `===` is one unit rather than `==` and a stray `=`. */
-export const LIGATURE_SEQUENCES = [
+const LIGATURE_SEQUENCES = [
   "<!--", "<==>", "<-->", "<<=", ">>=", "===", "!==", "=/=", "<=>", "<->", "-->", "<--", "==>",
   "<==", "...", "::=", "|||", "&&&", ">>>", "<<<", "->", "<-", "=>", "<=", ">=", "==", "!=",
   "::", ":=", "=:", "&&", "||", "|>", "<|", "++", "--", "**", "//", "/*", "*/", "..", "?.",
