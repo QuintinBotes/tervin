@@ -2015,6 +2015,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.pasteHistoryOpen ||
     state.completionMenu !== null ||
     state.referenceOpen ||
+    state.welcomeOpen ||
     state.profileMenuOpen ||
     state.pendingClose !== null ||
     // The sheet, not the request. The guard exists because a dialog is holding the
@@ -2410,6 +2411,8 @@ interface WorkspaceState {
    * typed into the field went to the shell instead.
    */
   referenceOpen: boolean;
+  /** The first-run page, in `overlayOpen` for the reference sheet's reason. */
+  welcomeOpen: boolean;
   /**
    * The agent-profile menu in the top bar.
    *
@@ -3433,6 +3436,7 @@ interface WorkspaceActions {
   /** Open the completion menu on a command line, or close it with null. */
   setCompletionMenu: (subject: CompletionSubject | null) => void;
   setReference: (open: boolean) => void;
+  setWelcome: (open: boolean) => void;
   setProfileMenu: (open: boolean) => void;
 
   addPane: (pane: Pane, tabId?: string) => void;
@@ -5467,6 +5471,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   pasteHistoryOpen: false,
   completionMenu: null,
   referenceOpen: false,
+  welcomeOpen: false,
   profileMenuOpen: false,
   bootstrapped: false,
 
@@ -5754,6 +5759,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
   setCompletionMenu: (completionMenu) => set({ completionMenu }),
   setReference: (referenceOpen) => set({ referenceOpen }),
+  setWelcome: (welcomeOpen) => set({ welcomeOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
 
   markBootstrapped: () => set({ bootstrapped: true }),
@@ -8361,6 +8367,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   resolveApproval: async (requestId, outcome) => {
     try {
       const answered = await api.rulesResolve(requestId, outcome);
+      if (answered.notice) get().pushNotice(answered.notice);
       // Published before the refresh below, so a caller waiting on this request hears
       // the answer at the moment the host gives it rather than one round trip later.
       // `result` goes through as the host wrote it: a word this build does not know is

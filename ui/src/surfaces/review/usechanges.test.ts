@@ -85,6 +85,22 @@ describe("what the hook can say about a change", () => {
     expect(result.current.detail!.file!.onAccept).toBeNull();
     expect(result.current.detail!.file!.cannot).toContain("binary");
   });
+
+  it("a_file_drawn_as_binary_offers_no_reject_of_text_hunks_it_never_drew", async () => {
+    // #589 case 6: the whole change is binary and the unstaged part is text.
+    const normal = ipc.getMockImplementation()!;
+    ipc.mockImplementation((command, args) =>
+      command === "git_diff" && (args as { mode: string }).mode === "working_tree"
+        ? Promise.resolve([{ ...FILE, binary: true, hunks: [] }])
+        : normal(command, args));
+    const { result } = await loaded();
+    await waitFor(() => expect(result.current.detail?.file).toBeTruthy());
+    expect(result.current.detail!.file!.onReject).toBeNull();
+    expect(result.current.detail!.file!.onAccept).toBeNull();
+    expect(result.current.detail!.file!.hunk).toBeNull();
+    expect(result.current.detail!.rejectAll).toBeNull();
+    expect(result.current.detail!.file!.cannot).toContain("binary");
+  });
 });
 
 describe("the route out of an empty Review", () => {

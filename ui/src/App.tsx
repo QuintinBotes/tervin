@@ -115,6 +115,7 @@ import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
+import { closeWelcome, Welcome, welcomed } from "./components/Welcome";
 // The tab strip's finished marker and a Block's own row have to agree about what
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
@@ -583,6 +584,11 @@ export default function App() {
     // Swapping the listener costs a pair of calls and happens on a zoom step or a drag of
     // the explorer's edge, both of which already write to the store on every step.
   }, [inspectorMin]);
+
+  // The first-run page, at a launch on a machine that has never closed it.
+  useEffect(() => {
+    if (!welcomed()) useWorkspace.getState().setWelcome(true);
+  }, []);
 
   // Startup. Guarded by a ref, not state: StrictMode runs effect → cleanup →
   // effect within one commit, so a state flag still reads its old value.
@@ -1341,6 +1347,7 @@ export default function App() {
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
       {s.referenceOpen && <KeyReference />}
+      {s.welcomeOpen && <Welcome />}
       {/* Derived, so that a request the user moved into the inspector cannot end up
           with two renderings on screen or none at all. */}
       {approvalSheetOpen(s) && <ApprovalSheet />}
@@ -3860,6 +3867,7 @@ export function dispatchAction(
       // Settings is not answered here any more: it is a surface, and Escape does not
       // leave a surface any more than it leaves the terminal.
       s.setReference(false);
+      if (s.welcomeOpen) closeWelcome();
       // The profile menu is in `overlayOpen` too, and Escape is the only way out of it
       // that does not need the mouse.
       s.setProfileMenu(false);

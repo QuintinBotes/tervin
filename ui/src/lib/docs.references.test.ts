@@ -258,11 +258,19 @@ describe("what the documentation says ships", () => {
  * and a list of eighty of them in the README would be the file listing a product tour
  * must not become.
  *
- * There is deliberately no exemption table yet. A document that genuinely belongs in one
- * list and not the other has not appeared, and an empty table is a hole with a lid on it;
- * the first real case can add one with its reason, which is the shape every other excuse
- * in this repository takes.
+ * `NOT_LISTED` is the exemption table, and a row in it is a document that genuinely belongs
+ * in one list and not the other, with the reason. The first was `docs/USER-GUIDE.md` (#571).
  */
+
+/** Documents left out of one list on purpose: `[document, list file, why]`. */
+const NOT_LISTED: readonly (readonly [string, string, string])[] = [
+  [
+    "docs/USER-GUIDE.md",
+    "CLAUDE.md",
+    "written for the person using the app; an agent working on this tree learns nothing from it " +
+      "that ARCHITECTURE.md and AGENTS.md do not say with the reasons",
+  ],
+];
 describe("the two lists that lead a reader into docs/", () => {
   /** Every document at the top level of `docs/`, as the lists would link it. */
   const SHIPPED = readdirSync(join(REPO, "docs"), { withFileTypes: true })
@@ -300,7 +308,9 @@ describe("the two lists that lead a reader into docs/", () => {
 
     const unreachable = lists.flatMap(([file, heading]) => {
       const list = listUnder(file, heading);
-      return SHIPPED.filter((doc) => !list.includes(doc)).map((doc) => `${file} does not link ${doc}`);
+      return SHIPPED.filter((doc) => !list.includes(doc))
+        .filter((doc) => !NOT_LISTED.some(([exempt, from]) => exempt === doc && from === file))
+        .map((doc) => `${file} does not link ${doc}`);
     });
 
     expect(

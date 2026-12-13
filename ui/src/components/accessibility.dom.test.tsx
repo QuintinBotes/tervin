@@ -763,6 +763,7 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
   ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],
   ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],
+  ["Welcome", "the first-run page", () => useWorkspace.setState({ welcomeOpen: true })],
   ["SearchOverlay", "find in pane", () => useWorkspace.setState({ searchOpen: true })],
   [
     "CloseDialog",

@@ -34,10 +34,15 @@ pub struct Rows {
 
 impl Rows {
     /// Attempt one audit row, and say so if SQLite would not take it.
+    pub fn audit(&self, row: AuditRecord) {
+        let _ = self.record(row);
+    }
+
+    /// [`Self::audit`], handing back why SQLite would not take the row.
     ///
-    /// Said rather than returned: whether a decision nobody could record should stand is the
-    /// owner's question (#441), and until it is answered no caller may act on the failure.
-    pub fn audit(&self, mut row: AuditRecord) {
+    /// For the allows: what Tervin does on its own is not done unrecorded, and what a person
+    /// decided stands and they are told (#587). See [`NOT_RECORDED`].
+    pub fn record(&self, mut row: AuditRecord) -> Result<(), String> {
         let thread_id = row.thread_id.as_ref().map(ThreadId::from_external);
         if let Err(e) = self.store.append_audit(
             thread_id.as_ref(),
@@ -59,7 +64,9 @@ impl Rows {
             let mut unrecorded = self.unrecorded.lock();
             unrecorded.insert(0, row);
             unrecorded.truncate(MOST_UNRECORDED);
+            return Err(e.to_string());
         }
+        Ok(())
     }
 
     /// The rows SQLite refused since launch, newest first.
@@ -87,12 +94,25 @@ pub fn audit_row(
     }
 }
 
+/// Why an allow Tervin would have acted on by itself was refused instead (#587): its audit row
+/// could not be written, and an unattended action the Ledger cannot show is not taken.
+pub const NOT_RECORDED: &str = "Tervin could not write this decision to its audit log, so it \
+     did not carry it out. Nothing was sent or run.";
+
+/// What a person is told when their own approval stood but could not be written down.
+pub fn approval_not_recorded(why: &str) -> String {
+    format!(
+        "Your approval stood, but Tervin could not write it to the audit log: {why}. Settings, \
+         Rules lists it until Tervin quits."
+    )
+}
+
 const LOST: &str = "a permission decision was not recorded: its job panicked";
 
-/// A queued job.
-pub struct Started(mpsc::Receiver<()>);
+/// A queued job, and what it handed back.
+pub struct Started<T = ()>(mpsc::Receiver<T>);
 
-impl Started {
+impl<T> Started<T> {
     /// Block until it has run.
     ///
     /// # Panics
@@ -102,8 +122,8 @@ impl Started {
         clippy::expect_used,
         reason = "a release build aborts when the job panics, so nothing is left to see this"
     )]
-    pub fn wait(self) {
-        self.0.recv().expect(LOST);
+    pub fn wait(self) -> T {
+        self.0.recv().expect(LOST)
     }
 }
 
@@ -153,27 +173,49 @@ impl Recorder {
         clippy::expect_used,
         reason = "a release build aborts when the job panics, so nothing is left to see this"
     )]
-    pub async fn attempted(&self, job: impl FnOnce(&Rows) + Send + 'static) {
+    pub async fn attempted<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&Rows) -> T + Send + 'static,
+    ) -> T {
         let (done, ran) = tokio::sync::oneshot::channel();
         self.queue(move |rows| {
-            job(rows);
-            let _ = done.send(());
+            let _ = done.send(job(rows));
         });
-        ran.await.expect(LOST);
+        ran.await.expect(LOST)
     }
 
     /// Queue `job`, and hand back what says it has run.
-    pub fn start(&self, job: impl FnOnce(&Rows) + Send + 'static) -> Started {
+    pub fn start<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&Rows) -> T + Send + 'static,
+    ) -> Started<T> {
         let (done, ran) = mpsc::channel();
         self.queue(move |rows| {
-            job(rows);
-            let _ = done.send(());
+            let _ = done.send(job(rows));
         });
         Started(ran)
     }
 
     /// Block until everything queued so far has run, for at most `within`. Whether it has.
     pub fn settle(&self, within: Duration) -> bool {
-        self.start(|_| {}).0.recv_timeout(within).is_ok()
+        self.start(|_| ()).0.recv_timeout(within).is_ok()
     }
+}
+
+/// A real database whose `decided` rows SQLite refuses, as a full disk does. Kept alive by
+/// the directory beside it.
+#[cfg(test)]
+pub(crate) fn will_not_record() -> (Store, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("workspace.db");
+    let store = Store::open(&path).expect("a database");
+    rusqlite::Connection::open(&path)
+        .and_then(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON audit WHEN NEW.phase = 'decided'
+                 BEGIN SELECT RAISE(ABORT, 'no room'); END",
+            )
+        })
+        .expect("a trigger");
+    (store, dir)
 }

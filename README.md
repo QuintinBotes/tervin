@@ -136,6 +136,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 
 ## Documentation
 
+- [USER-GUIDE.md](docs/USER-GUIDE.md): using Tervin, for the person at the keyboard: the first launch, agents and what "observed" means, the switches that are off, terminfo, crash reports.
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): the crate graph and the decisions behind it.
 - [DESIGN.md](docs/DESIGN.md): the two themes, every token, and what the interface may not do.
 - [COMPONENTS.md](docs/COMPONENTS.md): the stock components, the edits made to them, and Tervin's own.

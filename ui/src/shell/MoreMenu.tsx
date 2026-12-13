@@ -84,6 +84,7 @@ export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boo
           <span className="flex-1">{t("menu.keyboard")}</span>
           {referenceChord && <Kbd>{referenceChord}</Kbd>}
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => s.setWelcome(true)}>{t("menu.welcome")}</DropdownMenuItem>
         {about.links.map((link) => (
           // Disabled with the reason below, never omitted: a row that is not there says
           // nothing about why, and these three are the only rows that leave the window.

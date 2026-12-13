@@ -1209,6 +1209,11 @@ pub fn permit(state: &Arc<AppState>, command: &str) -> Result<Gate> {
                 "user",
             );
             if answer["result"] == "approved" {
+                // Approved, and nowhere written down: the press is refused rather than run
+                // unrecorded (#587).
+                if answer["notice"].is_string() {
+                    return Err(refused(crate::recorder::NOT_RECORDED));
+                }
                 return Ok(Gate::EnforcedAllow);
             }
             // Nobody is going to answer it: the press that asked is being refused here.
