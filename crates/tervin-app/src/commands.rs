@@ -13130,73 +13130,112 @@ fn looks_like_a_theme(document: &serde_json::Value) -> bool {
     named && tabled && flat
 }
 
-/// Read a theme file the user picked, and return it only if it is one.
-///
-/// The narrowing is the whole point of the command existing. Handing back whatever bytes
-/// are at a path would put a general "read any file" primitive on the webview's side of
-/// the boundary, which is a far wider grant than importing a theme needs — so the text
-/// comes back only when it parses as JSON shaped like a theme, or is one of the two
-/// foreign formats held to colours alone: [`looks_like_a_ghostty_theme`] and
-/// [`looks_like_itermcolors`]. Pointed at an ssh key or
-/// an `.env`, this returns an error naming the file and never a byte of its contents.
-///
 /// `#rrggbb`, the one spelling of a colour the two foreign readers in `theme-file.ts` take.
 fn hex_colour(value: &str) -> bool {
     value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Whether text is a Ghostty theme holding nothing but its colours.
+/// A Ghostty theme's colour lines and nothing else, or None when it is not one.
 ///
 /// Every line blank, a comment, or `key = colour` for a colour key `readGhosttyTheme`
-/// accepts, so an ssh key, an `.env` or a whole Ghostty config is refused here and never
-/// reaches the webview. The values are held to `#rrggbb` too, because a key that may carry
-/// any string is a way to hand back any line of a file.
-fn looks_like_a_ghostty_theme(text: &str) -> bool {
-    const KEYS: [&str; 7] = [
+/// accepts, so an ssh key, an `.env` or a whole Ghostty config is refused here. What is
+/// returned is rebuilt from the colours alone, so a comment or anything else on a line the
+/// check skipped never reaches the webview (review of #574).
+fn ghostty_colours(text: &str) -> Option<String> {
+    const KEYS: [&str; 6] = [
         "background",
         "foreground",
         "cursor-color",
         "cursor-text",
         "selection-background",
         "selection-foreground",
-        "palette",
     ];
-    let mut colours = 0;
+    let mut kept = String::new();
     for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let Some((key, value)) = line.split_once('=') else {
-            return false;
-        };
+        let (key, value) = line.split_once('=')?;
         let (key, value) = (key.trim(), value.trim());
-        let colour = if key == "palette" {
-            value.split_once('=').is_some_and(|(index, colour)| {
-                let index = index.trim();
-                (1..=2).contains(&index.len())
-                    && index.bytes().all(|b| b.is_ascii_digit())
-                    && hex_colour(colour.trim())
-            })
+        if key == "palette" {
+            let (index, colour) = value.split_once('=')?;
+            let (index, colour) = (index.trim(), colour.trim());
+            let numbered =
+                (1..=2).contains(&index.len()) && index.bytes().all(|b| b.is_ascii_digit());
+            if !numbered || !hex_colour(colour) {
+                return None;
+            }
+            kept.push_str(&format!("palette = {index}={colour}\n"));
+        } else if KEYS.contains(&key) && hex_colour(value) {
+            kept.push_str(&format!("{key} = {value}\n"));
         } else {
-            KEYS.contains(&key) && hex_colour(value)
-        };
-        if !colour {
-            return false;
+            return None;
         }
-        colours += 1;
     }
-    colours > 0
+    (!kept.is_empty()).then_some(kept)
 }
 
-/// Whether text is an iTerm2 colour scheme: a property list holding one dictionary whose
-/// every entry is a `… Color` made of numeric components and a colour space's name.
+/// Whether `key` names one of the colours iTerm2 writes into a scheme, in either of the
+/// light and dark variants it can also write.
+fn iterm_colour_key(key: &str) -> bool {
+    const NAMED: [&str; 13] = [
+        "Background",
+        "Foreground",
+        "Bold",
+        "Cursor",
+        "Cursor Text",
+        "Cursor Guide",
+        "Selection",
+        "Selected Text",
+        "Link",
+        "Badge",
+        "Tab",
+        "Underline",
+        "Match Background",
+    ];
+    let key = key
+        .strip_suffix(" (Light)")
+        .or_else(|| key.strip_suffix(" (Dark)"))
+        .unwrap_or(key);
+    let Some(name) = key.strip_suffix(" Color") else {
+        return false;
+    };
+    match name.strip_prefix("Ansi ") {
+        Some(n) => (1..=2).contains(&n.len()) && n.parse::<u8>().is_ok_and(|n| n < 16),
+        None => NAMED.contains(&name),
+    }
+}
+
+/// An iTerm2 colour scheme rebuilt from its colours alone, or None when it is not one.
 ///
 /// Parsed rather than matched, because a property list can spell one value several ways and
-/// a pattern over its text would be a second, weaker parser. iTerm2's whole preferences file
-/// is a property list too, and its first key that is not a colour refuses it.
-fn looks_like_itermcolors(text: &str) -> bool {
+/// a pattern over its text would be a second, weaker parser. Every entry must be a colour
+/// iTerm2 names, holding red, green and blue numbers and nothing but those, alpha and a short
+/// colour space name, so iTerm2's whole preferences file is refused. The answer is the parsed
+/// dictionary written out again, so a comment or a value a duplicate key overwrote never
+/// reaches the webview (review of #574).
+///
+/// The nesting is bounded before the parse, because a parsed value is dropped recursively and
+/// arrays nested a few hundred thousand deep fit under the size cap. A scheme is a plist, a
+/// dictionary and a dictionary in it, and holds no array.
+fn itermcolors_colours(text: &str) -> Option<String> {
+    if text.contains("<array") {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (at, _) in text.match_indices('<') {
+        let rest = &text[at..];
+        if rest.starts_with("</dict") {
+            depth = depth.saturating_sub(1);
+        } else if rest.starts_with("<dict") && !rest.starts_with("<dict/") {
+            depth += 1;
+            if depth > 2 {
+                return None;
+            }
+        }
+    }
     let Ok(plist::Value::Dictionary(top)) = plist::Value::from_reader_xml(text.as_bytes()) else {
-        return false;
+        return None;
     };
     let component = |(key, value): (&String, &plist::Value)| match key.as_str() {
         "Red Component" | "Green Component" | "Blue Component" | "Alpha Component" => {
@@ -13207,16 +13246,36 @@ fn looks_like_itermcolors(text: &str) -> bool {
         }),
         _ => false,
     };
-    !top.is_empty()
+    let colours = !top.is_empty()
         && top.iter().all(|(key, value)| {
-            key.ends_with(" Color")
-                && key.len() <= 64
-                && value
-                    .as_dictionary()
-                    .is_some_and(|colour| !colour.is_empty() && colour.iter().all(component))
-        })
+            iterm_colour_key(key)
+                && value.as_dictionary().is_some_and(|colour| {
+                    ["Red Component", "Green Component", "Blue Component"]
+                        .iter()
+                        .all(|c| colour.contains_key(c))
+                        && colour.iter().all(component)
+                })
+        });
+    if !colours {
+        return None;
+    }
+    let mut written = Vec::new();
+    plist::Value::Dictionary(top)
+        .to_writer_xml(&mut written)
+        .ok()?;
+    String::from_utf8(written).ok()
 }
 
+/// Read a theme file the user picked, and return it only if it is one.
+///
+/// The narrowing is the whole point of the command existing. Handing back whatever bytes
+/// are at a path would put a general "read any file" primitive on the webview's side of
+/// the boundary, which is a far wider grant than importing a theme needs — so the text
+/// comes back only when it parses as JSON shaped like a theme, or is one of the two
+/// foreign formats, rebuilt from their colours alone: [`ghostty_colours`] and
+/// [`itermcolors_colours`]. Pointed at an ssh key or an `.env`, this returns an error
+/// naming the file and never a byte of its contents.
+///
 /// Not a claim about a hostile webview, for the reason [`open_path`] states about
 /// itself: anything that can call this can call it again with another path. What it
 /// removes is a standing ability to read arbitrary files that nothing here needs.
@@ -13255,8 +13314,8 @@ fn read_theme_file(path: &Path) -> Result<String> {
     })?;
     // Not JSON: the two formats other terminals write, each held to colours alone (#574).
     let Ok(document) = serde_json::from_str::<serde_json::Value>(&text) else {
-        if looks_like_a_ghostty_theme(&text) || looks_like_itermcolors(&text) {
-            return Ok(text);
+        if let Some(colours) = ghostty_colours(&text).or_else(|| itermcolors_colours(&text)) {
+            return Ok(colours);
         }
         return Err(CommandError::new(
             "not_a_theme",
@@ -18596,31 +18655,40 @@ mod tests {
     }
 
     #[test]
-    fn a_file_too_large_to_be_a_theme_is_refused_by_its_size() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let path = scratch(&dir).join("huge.json");
-        // Valid JSON of the right shape, and one byte over the cap: the size is what
-        // decides, not the contents, so this must fail even though it would parse.
-        let padding = "x".repeat(MAX_THEME_FILE as usize);
-    #[test]
     fn a_ghostty_theme_and_an_itermcolors_scheme_come_through_and_nothing_else_like_them() {
         // #574. The fixtures the editor's readers are tested on, unedited, so the gate and
         // the readers are held to the same published files.
         let dir = tempfile::TempDir::new().unwrap();
         let root = scratch(&dir);
         let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/design");
-        for fixture in [
-            "ghostty-dracula.fixture.txt",
-            "iterm-dracula.fixture.itermcolors",
-        ] {
-            let text = std::fs::read_to_string(design.join(fixture)).unwrap();
-            let path = root.join(fixture);
-            std::fs::write(&path, &text).unwrap();
-            assert_eq!(read_theme_file(&path).expect(fixture), text);
-        }
-
+        let ghostty = std::fs::read_to_string(design.join("ghostty-dracula.fixture.txt")).unwrap();
         let iterm =
             std::fs::read_to_string(design.join("iterm-dracula.fixture.itermcolors")).unwrap();
+        // What comes back is the colours rebuilt, so a comment in a file that passes stays
+        // behind (review of #574).
+        let commented = [
+            (
+                "ghostty",
+                format!("# private note\n{ghostty}"),
+                "palette = 0=#21222c\n",
+            ),
+            (
+                "iterm.itermcolors",
+                iterm.replacen("<dict>", "<dict><!-- private note -->", 1),
+                "<key>Ansi 0 Color</key>",
+            ),
+        ];
+        for (name, text, kept) in commented {
+            let path = root.join(name);
+            std::fs::write(&path, text).unwrap();
+            let read = read_theme_file(&path).expect(name);
+            assert!(read.contains(kept), "{name}: {read}");
+            assert!(
+                !read.contains("private note"),
+                "{name} handed back a comment: {read}"
+            );
+        }
+
         let refused = [
             // A whole Ghostty config, and a colour key carrying something that is not one.
             (
@@ -18643,6 +18711,37 @@ mod tests {
                 "hidden.itermcolors",
                 iterm.replacen("<string>sRGB</string>", "<string>sk-live-1234!</string>", 1),
             ),
+            // A colour iTerm2 does not name, and one with no components.
+            (
+                "favourite.itermcolors",
+                "<plist version=\"1.0\"><dict><key>sk-live-1234 Color</key><dict>\
+                 <key>Red Component</key><real>1</real><key>Green Component</key><real>1</real>\
+                 <key>Blue Component</key><real>1</real></dict></dict></plist>"
+                    .to_string(),
+            ),
+            (
+                "spaceonly.itermcolors",
+                "<plist version=\"1.0\"><dict><key>Background Color</key><dict>\
+                 <key>Color Space</key><string>sRGB</string></dict></dict></plist>"
+                    .to_string(),
+            ),
+            // Nesting deeper than a scheme's, refused before it is parsed.
+            (
+                "deep.itermcolors",
+                format!(
+                    "<plist>{}{}</plist>",
+                    "<array>".repeat(10_000),
+                    "</array>".repeat(10_000)
+                ),
+            ),
+            (
+                "deepdict.itermcolors",
+                format!(
+                    "<plist>{}{}</plist>",
+                    "<dict>".repeat(3),
+                    "</dict>".repeat(3)
+                ),
+            ),
         ];
         for (name, text) in refused {
             let path = root.join(name);
@@ -18652,6 +18751,14 @@ mod tests {
             assert!(!error.message.contains("sk-live"), "{}", error.message);
         }
     }
+
+    #[test]
+    fn a_file_too_large_to_be_a_theme_is_refused_by_its_size() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = scratch(&dir).join("huge.json");
+        // Valid JSON of the right shape, and one byte over the cap: the size is what
+        // decides, not the contents, so this must fail even though it would parse.
+        let padding = "x".repeat(MAX_THEME_FILE as usize);
 
         std::fs::write(
             &path,

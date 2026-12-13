@@ -51,6 +51,23 @@ describe("an iTerm2 colour scheme", () => {
     expect(read.palette.note).toContain("given in P3 and read as sRGB");
   });
 
+  it("says_what_it_could_not_keep_rather_than_changing_a_colour_quietly", () => {
+    // Found by the review of #574: each of these produced a draft and said nothing.
+    const noSpace = readItermColors(DRACULA.replaceAll(/\s*<key>Color Space<\/key>\s*<string>sRGB<\/string>/g, ""), "D");
+    if ("problem" in noSpace) throw new Error(noSpace.problem);
+    expect(noSpace.palette.note).toContain("given in Calibrated and read as sRGB");
+
+    const clear = readItermColors(DRACULA.replace("<real>1</real>", "<real>0</real>"), "D");
+    if ("problem" in clear) throw new Error(clear.problem);
+    expect(clear.palette.note).toContain("Ansi 0 Color carried transparency");
+
+    const twice = DRACULA.replace(
+      "<key>Alpha Component</key>",
+      "<key>Red Component</key><real>1</real><key>Alpha Component</key>",
+    );
+    expect(problemOf(twice)).toContain("its Red Component twice");
+  });
+
   it("refuses_a_file_that_is_not_only_colours_by_the_key", () => {
     const prefs = DRACULA.replace("<dict>", "<dict><key>Normal Font</key><string>Menlo 12</string>");
     expect(problemOf(prefs)).toContain('"Normal Font"');

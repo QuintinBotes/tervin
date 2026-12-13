@@ -35,8 +35,8 @@
  *
  * A **Ghostty theme file** is the third shape, read by `readGhosttyTheme`, and an **iTerm2
  * `.itermcolors` scheme** the fourth, read by `readItermColors` (#574). The host's gate lets
- * each through only while it holds colours alone (`looks_like_a_ghostty_theme` and
- * `looks_like_itermcolors` in `commands.rs`); this module still decides what is applicable.
+ * each through rebuilt from its colours alone (`ghostty_colours` and
+ * `itermcolors_colours` in `commands.rs`); this module still decides what is applicable.
  */
 
 import {
@@ -369,8 +369,9 @@ export function readGhosttyTheme(text: string, name: string): PaletteOrProblem {
  * other `… Color` entry (bold, selection, link, badge) is read as a colour and dropped. A key
  * that is not a colour refuses the file, so iTerm2's whole preferences file is not half used.
  *
- * shortcut: components are read as sRGB whatever `Color Space` says; the note names any other
- * space. Convert Calibrated and P3 components if a scheme someone uses looks wrong.
+ * shortcut: components are read as sRGB whatever `Color Space` says (absent is Calibrated, as
+ * iTerm2 reads it); the note names any other space, and any alpha below 1 that was dropped.
+ * Convert Calibrated and P3 components if a scheme someone uses looks wrong.
  */
 export function readItermColors(text: string, name: string): PaletteOrProblem {
   const doc = new DOMParser().parseFromString(text, "application/xml");
@@ -380,11 +381,14 @@ export function readItermColors(text: string, name: string): PaletteOrProblem {
   }
   const colours = new Map<string, string>();
   const spaces = new Set<string>();
+  const translucent: string[] = [];
   const entries = [...top.children];
   for (let at = 0; at < entries.length; at += 2) {
     const key = entries[at]!;
     const value = entries[at + 1];
     const slot = key.textContent ?? "";
+    // iTerm2 can write a light and a dark variant of each colour as well; they are dropped.
+    if (/ Color \((Light|Dark)\)$/.test(slot) && value?.tagName === "dict") continue;
     if (key.tagName !== "key" || value?.tagName !== "dict" || !slot.endsWith(" Color")) {
       return {
         problem:
@@ -398,15 +402,21 @@ export function readItermColors(text: string, name: string): PaletteOrProblem {
     const parts = new Map<string, string>();
     const fields = [...value.children];
     for (let f = 0; f < fields.length; f += 2) {
-      parts.set(fields[f]?.textContent ?? "", fields[f + 1]?.textContent ?? "");
+      const field = fields[f]?.textContent ?? "";
+      if (parts.has(field)) {
+        return { problem: `That file gives ${slot} its ${field} twice, and there is no way to know which was meant.` };
+      }
+      parts.set(field, fields[f + 1]?.textContent ?? "");
     }
     const rgb = ["Red", "Green", "Blue"].map((c) => Number(parts.get(`${c} Component`) ?? Number.NaN));
     if (!rgb.every((c) => c >= 0 && c <= 1)) {
       return { problem: `That file gives ${slot} without a red, green and blue component between 0 and 1.` };
     }
     colours.set(slot, `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`);
-    const space = parts.get("Color Space");
-    if (space && space !== "sRGB") spaces.add(space);
+    // iTerm2 reads a colour that names no space as Calibrated.
+    const space = parts.get("Color Space") ?? "Calibrated";
+    if (space !== "sRGB") spaces.add(space);
+    if (Number(parts.get("Alpha Component") ?? 1) < 1) translucent.push(slot);
   }
 
   const required = [
@@ -423,7 +433,9 @@ export function readItermColors(text: string, name: string): PaletteOrProblem {
   ANSI_REQUIRED.forEach((key, index) => {
     ansi[key] = colours.get(`Ansi ${index} Color`)!;
   });
-  const read = spaces.size > 0 ? ` Its colours are given in ${[...spaces].join(" and ")} and read as sRGB.` : "";
+  const read =
+    (spaces.size > 0 ? ` Its colours are given in ${[...spaces].join(" and ")} and read as sRGB.` : "") +
+    (translucent.length > 0 ? ` ${translucent.join(", ")} carried transparency, which a palette has none of.` : "");
   return paletteFromDraft({
     id: themeIdFromName(name) || "iterm-theme",
     name: name.trim() || "iTerm2 theme",
