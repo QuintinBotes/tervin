@@ -1211,10 +1211,12 @@ async function beginBlockWait(
     wait = beginWait<BlockWait>(settle);
   });
   let submitted = false;
+  let submittedAt = Infinity;
   const handle = {
     done,
     submitting: () => {
       submitted = true;
+      submittedAt = Date.now();
     },
     refused: (reason: string) => wait.done({ kind: "refused", reason }),
   };
@@ -1228,8 +1230,11 @@ async function beginBlockWait(
       // Over before the step was written, so it is not the step, and not something using
       // the prompt the step is written at either (#495).
       if (!submitted) return;
+      // Started before the step was written, so another run of the same line that was still
+      // going, whose end is not the step's (#534).
+      const earlier = Date.parse(block.started_at) < submittedAt;
       wait.done(
-        isThisStep(block.command, command)
+        !earlier && isThisStep(block.command, command)
           ? { kind: "block", block }
           : { kind: "other", command: block.command },
       );

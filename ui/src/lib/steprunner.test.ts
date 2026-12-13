@@ -166,7 +166,8 @@ function finishBlock(
     cwd: "/proj",
     host: "local",
     project: "proj",
-    started_at: "2026-08-12T09:30:00.000Z",
+    // Now, which is after the step was written: one that started before it is not the step.
+    started_at: new Date().toISOString(),
     duration_ms: 40,
     exit_code: 0,
     status: "succeeded",
@@ -632,6 +633,22 @@ describe("running a sequence of steps in a pane", () => {
     finishBlock("true 2");
 
     expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
+  it("a_command_still_running_when_the_step_was_written_is_not_the_step", async () => {
+    // #534: `make test` typed by hand is running; the step writes the same line, and the
+    // person's run ends with status 0.
+    const typedAt = new Date(Date.now() - 5000).toISOString();
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("make test"), step("deploy")] },
+      ports(),
+    );
+    await settle();
+    expect(writes).toEqual(["make test\r"]);
+    finishBlock("make test", { started_at: typedAt });
+
+    expect(await handle.outcome).toEqual({ kind: "interrupted", at: 0, command: "make test" });
+    expect(writes).toEqual(["make test\r"]);
   });
 
   it("a_step_is_submitted_under_the_dispatch_the_gate_recorded_for_it", async () => {
