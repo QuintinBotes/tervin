@@ -1,0 +1,14 @@
+# Tervin's terminfo entry: xterm-256color, plus what xterm.js 6 draws and Tervin passes on.
+# Install for yourself with `tervin terminfo install`; on another machine with
+# `tervin terminfo show | ssh <host> -- tic -x -`. Use it by setting TERM=tervin in a
+# terminal profile's env.
+tervin|Tervin terminal,
+	Tc,
+	Su,
+	Smulx=\E[4:%p1%dm,
+	Setulc=\E[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%dm,
+	Ss=\E[%p1%d q, Se=\E[2 q,
+	BE=\E[?2004h, BD=\E[?2004l, PS=\E[200~, PE=\E[201~,
+	fe=\E[?1004h, fd=\E[?1004l, kxIN=\E[I, kxOUT=\E[O,
+	Sync=\E[?2026%?%p1%{1}%-%tl%eh%;,
+	use=xterm-256color,

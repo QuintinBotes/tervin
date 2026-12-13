@@ -30,6 +30,7 @@ pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
 pub mod containers;
+pub mod crash;
 pub mod ctl;
 pub mod disclosure;
 pub mod gates;
@@ -61,6 +62,7 @@ pub mod speckit;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
+pub mod terminfo;
 pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
@@ -972,6 +974,11 @@ pub fn run() -> anyhow::Result<()> {
         .with_target(false)
         .init();
 
+    // Read before the hook goes in, so a panic in this launch is never taken for the last.
+    let crashes = crash::dir();
+    let crash_notice = crash::take_unread_notice(&crashes);
+    crash::install(crashes);
+
     // Who owns the panes, decided here and nowhere else.
     //
     // A daemon already listening is used; nothing else is. Tervin does not start one —
@@ -987,6 +994,9 @@ pub fn run() -> anyhow::Result<()> {
     let supervisor_notice = terminals.startup_notice();
     let state = state::AppState::with_terminals(terminals)?;
     if let Some(notice) = supervisor_notice {
+        state.notice(notice);
+    }
+    if let Some(notice) = crash_notice {
         state.notice(notice);
     }
 

@@ -2945,7 +2945,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status`, `route preview|run`, `man`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs` and `cli.rs` match on the table's own
@@ -3022,6 +3022,18 @@ emitted page cannot describe a build other than the one that wrote it. `tervin m
 `tervin completions <shell>` print them from whatever binary a build from source produced, and
 nothing writes into a user's `fpath` or `bashrc` on their behalf: the output says where the file
 belongs and leaves putting it there to the reader.
+
+`tervin-app/src/terminfo.rs` is `tervin terminfo` (#568): `show` prints the entry `tervin`, which is
+`xterm-256color` plus what xterm.js 6 implements, and `install` compiles it with the system's `tic`
+into `~/.terminfo` when the person types it. A pane keeps `TERM=xterm-256color` unless a terminal
+profile sets `TERM=tervin`, because an `ssh` from the pane carries `TERM` to machines without the
+entry; installing it there is the pipe the person runs, `tervin terminfo show | ssh <host> -- tic -x -`.
+
+`tervin-app/src/crash.rs` is the panic hook (#569). It writes a report under the data directory's
+`crashes/` with the version, time, thread, location and the first line of the message, capped, and
+nothing else, because a panic message is formatted from whatever values the code held. It sends
+nothing. The next launch names the file once on the notice rail. It runs before `panic = "abort"` ends
+the process; a signal from native code runs no Rust and leaves no report of Tervin's.
 
 ## The UI
 

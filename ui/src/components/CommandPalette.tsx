@@ -1278,6 +1278,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       run: () => s.setReference(true),
     });
     out.push({
+      id: "help.welcome",
+      label: "Welcome to Tervin",
+      category: "Help",
+      run: () => s.setWelcome(true),
+    });
+    out.push({
       id: "settings",
       label: "Open settings",
       category: "Workspace",
