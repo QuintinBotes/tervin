@@ -293,9 +293,19 @@ describe("Answering a permission request", () => {
         },
       ],
     });
-    const { container } = render(<ApprovalSheet />);
-    const box = container.querySelector<HTMLTextAreaElement>('[data-testid="approval-action"]')!;
-    expect(box.value).toBe('Write {"file_path":"/p/a\\u200bb.txt"}');
+    const { getByTestId } = render(<ApprovalSheet />);
+    expect(getByTestId("approval-unseen").textContent).toContain("U+200B");
+  });
+
+  it("says_nothing_of_the_kind_for_a_line_that_only_spells_an_escape", () => {
+    // Typed as six characters, it draws as itself and is what it looks like.
+    useWorkspace.setState({
+      pendingApprovals: [
+        { ...pendingRequest(), action: "cat 'a\\u200bb.txt'", thread_id: "thr-agent" },
+      ],
+    });
+    const { queryByTestId } = render(<ApprovalSheet />);
+    expect(queryByTestId("approval-unseen")).toBeNull();
   });
 
   it("an_agents_request_offers_no_edit_and_keeps_its_answers", () => {

@@ -707,13 +707,14 @@ const CONTROL = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/;
 const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]|[^\P{Zs} ]/u;
 
 /**
- * `text` with every character {@link UNSEEN} finds written as its escape, `\u200b`, so a line
- * shown for approval reads as the bytes it is (#530).
+ * Each character {@link UNSEEN} finds in `text`, once, as `U+200B`, so a line shown for
+ * approval can say what it holds that draws nothing (#530). Said beside the line rather than
+ * written into it, where an escape would read the same as those characters typed.
  */
-export function spellUnseen(text: string): string {
-  return text.replace(
-    new RegExp(UNSEEN.source, "gu"),
-    (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`,
+export function unseenIn(text: string): string[] {
+  const found = text.match(new RegExp(UNSEEN.source, "gu")) ?? [];
+  return [...new Set(found)].map(
+    (c) => `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`,
   );
 }
 
