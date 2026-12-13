@@ -200,6 +200,7 @@ import {
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
 import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
+import { attachKittyKeyboard, encodeKey } from "../lib/kittykeyboard";
 import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
@@ -3676,6 +3677,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // broadcast group exactly as typing does and are not mistaken for an answer
       // written back on a program's behalf.
       const optionHeld: OptionHeld = { left: false, right: false };
+      // Its parser hooks go when the terminal is disposed, so nothing holds the disposable.
+      const kitty = attachKittyKeyboard(term).flags;
       term.attachCustomKeyEventHandler((event) => {
         trackOption(optionHeld, event);
         if (event.type === "keydown") {
@@ -3684,14 +3687,18 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           const meta = optionIsMeta(useWorkspace.getState().appearance.optionAsMeta, optionHeld);
           if (term.options.macOptionIsMeta !== meta) term.options.macOptionIsMeta = meta;
         }
-        const bytes = newlineWithoutSubmitting(event);
+        // A key the kitty flags in force do not change falls through to the legacy
+        // encoding, ⇧Enter's newline included. See `lib/kittykeyboard`.
+        const bytes =
+          encodeKey(event, kitty.current, term.options.macOptionIsMeta ?? true) ??
+          newlineWithoutSubmitting(event);
         if (bytes === null) return true;
         // xterm does not do this for a key it has been told to ignore, and without it
         // the newline is also typed into the helper textarea that backs composition.
         event.preventDefault();
         term.input(bytes);
-        // False, so xterm does not go on to send its own `\r` and submit the line this
-        // has just added a newline to.
+        // False, so xterm does not go on to send its own bytes for the key, a `\r` that
+        // would submit the line this has just added a newline to.
         return false;
       });
 
