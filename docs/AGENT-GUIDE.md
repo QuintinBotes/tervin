@@ -97,6 +97,8 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Raise a notice on a pane | in progress (#558) |
 | Send what is typed to every pane in the tab | refused: Broadcast is one consent for many panes. send-text reaches one pane per request, each gated, so an agent sends to each pane it means. |
 | Clear the scrollback | refused: Clearing erases what the person may be reading. `clear` sent with send-text --submit clears the screen through the shell, as any command does. |
+| Reopen a closed tab or pane | refused: Reopening brings back what the person closed, in their window. open-tab gives an agent a new shell of its own. |
+| Label the links, paths and hashes on screen | refused: Hints read what is on the screen, which is served only when the person attaches the pane (spec 040 T028). list-blocks and read-block give each command's facts. |
 | Change the font size | refused: The font size is the person's display setting. |
 | Approve a held request | refused: Only the window grants, by the owner's decision of 2026-11-07. answer takes deny, and a submitted command that needs approval is put to the person. |
 | Refuse a held request | `tervin ctl answer <request-id> deny` |

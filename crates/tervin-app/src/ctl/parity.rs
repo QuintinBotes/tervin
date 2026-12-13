@@ -213,6 +213,22 @@ pub static PARITY: &[Row] = &[
         ),
     },
     Row {
+        person: "Reopen a closed tab or pane",
+        actions: &["tab.reopen"],
+        agent: Agent::Refused(
+            "Reopening brings back what the person closed, in their window. open-tab gives an \
+             agent a new shell of its own.",
+        ),
+    },
+    Row {
+        person: "Label the links, paths and hashes on screen",
+        actions: &["terminal.hints"],
+        agent: Agent::Refused(
+            "Hints read what is on the screen, which is served only when the person attaches \
+             the pane (spec 040 T028). list-blocks and read-block give each command's facts.",
+        ),
+    },
+    Row {
         person: "Change the font size",
         actions: &["terminal.zoomIn", "terminal.zoomOut", "terminal.zoomReset"],
         agent: Agent::Refused("The font size is the person's display setting."),
