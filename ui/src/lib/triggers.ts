@@ -885,7 +885,12 @@ export function startTriggerThreads(
   state.waiting.add(blockId);
   state.said.clear();
 
-  const done = waitAndStart(fired, blockId, attaching, ports).finally(() => {
+  // From the moment a launch is asked for as well: a launch takes seconds, and a match in
+  // another pane meanwhile started a second Thread (#535).
+  const launching = () => {
+    state.quietUntil = ports.now() + TRIGGER_THREAD_COOLDOWN_MS;
+  };
+  const done = waitAndStart(fired, blockId, attaching, ports, launching).finally(() => {
     // Released whichever way it went. A guard that stays set is a trigger that appears
     // to have been switched off, with nothing on screen saying so.
     state.waiting.delete(blockId);
@@ -911,6 +916,7 @@ async function waitAndStart(
   blockId: string,
   actions: api.TriggerThreadStart[],
   ports: TriggerThreadPorts,
+  launching: () => void,
 ): Promise<TriggerThreadResult[]> {
   const waited = await awaitBlock(blockId, ports, TRIGGER_BLOCK_WAIT_MS);
   if (waited.kind !== "finished") {
@@ -941,6 +947,7 @@ async function waitAndStart(
   }
 
   const attachment = capOutput(output);
+  launching();
   const results: TriggerThreadResult[] = [];
   for (const action of actions) {
     results.push(await startOne(fired, action, block, attachment, ports));
