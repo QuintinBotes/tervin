@@ -620,6 +620,9 @@ fn a_claude_code_request_matching_a_user_deny_rule_is_denied_with_its_reason_and
         }
         other => panic!("the agent's request was not refused: {other:?}"),
     }
+    // A denial reaches the agent before its row is written, by the owner's rule of 2026-12-10
+    // (`recorder.rs`), so the row is read once the recorder has caught up (#575).
+    assert!(ws.state.recorder.settle(std::time::Duration::from_secs(10)));
     let runs = ws.state.store.recent_runs(5).unwrap();
     let refusal = runs
         .iter()

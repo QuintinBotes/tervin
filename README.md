@@ -141,6 +141,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 - [COMPONENTS.md](docs/COMPONENTS.md): the stock components, the edits made to them, and Tervin's own.
 - [INDICATION.md](docs/INDICATION.md): what may be said about work in progress.
 - [AGENTS.md](docs/AGENTS.md): runtimes, accounts, permission status, MCP, handoff.
+- [AGENT-GUIDE.md](docs/AGENT-GUIDE.md): for an agent in a pane: finding `tervin ctl`, waiting for a command, asking for an approval, and what it cannot do.
 - [ACCESSIBILITY.md](docs/ACCESSIBILITY.md): what a screen reader and a keyboard can reach.
 - [PERFORMANCE.md](docs/PERFORMANCE.md): where a launch goes.
 - [EXTENSIBILITY.md](docs/EXTENSIBILITY.md): why there is no plugin API.

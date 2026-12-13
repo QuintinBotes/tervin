@@ -135,6 +135,7 @@ function directory(): api.WorkspaceDirectory {
     consent,
     digest: "fixture-digest",
     consent_key: "workspace_dir.consent:/fixture",
+    answer_seen: null,
   };
 }
 

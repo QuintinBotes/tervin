@@ -33,6 +33,10 @@ marked superseded. Each entry below says what a person who used one of them does
   colours from an image, have both been removed**; Tervin's own theme file is unchanged,
   so a palette from elsewhere is now written by hand as one of those and loaded with
   *Import from a file…*, which offers the one format the host actually parses.
+- **Two of those formats are read again since 2026-12-13**: a Ghostty theme (#337) and an
+  iTerm2 `.itermcolors` scheme (#574) open in the palette editor through the same *Import
+  from a file…*, as a draft with its contrast measured, when the file holds colours and
+  nothing else. `.terminal` and Alacritty profiles and the picture are still gone.
 
 ### Installing the shell hook on a remote host is gone
 
