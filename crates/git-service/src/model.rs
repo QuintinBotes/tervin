@@ -240,6 +240,14 @@ impl FileDiff {
         if self.binary {
             return None;
         }
+        // `rename from` and `copy from` in the header move the whole file, with the hunks left out.
+        let moves = self
+            .raw_header
+            .iter()
+            .any(|l| l.starts_with("rename from ") || l.starts_with("copy from "));
+        if moves && (0..self.hunks.len()).any(|i| !indices.contains(&i)) {
+            return None;
+        }
         let mut out = Vec::new();
         for line in &self.raw_header {
             if line.starts_with("old mode ") || line.starts_with("new mode ") {
@@ -270,12 +278,8 @@ impl FileDiff {
             } else {
                 (i64::from(hunk.old_start), to)
             };
-            // From the closing `@@` on, the section and every line, as git printed them. The
-            // parser kept only hunks whose header has one.
-            let close = hunk.raw[2..]
-                .windows(2)
-                .position(|w| w == b"@@")
-                .map_or(0, |n| n + 2);
+            // From the closing `@@` on, the section and every line, as git printed them.
+            let close = hunk.raw.get(2..)?.windows(2).position(|w| w == b"@@")? + 2;
             out.extend_from_slice(
                 format!("@@ -{old},{} +{new},{} ", hunk.old_lines, hunk.new_lines).as_bytes(),
             );

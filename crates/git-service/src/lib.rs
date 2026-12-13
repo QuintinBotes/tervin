@@ -322,6 +322,11 @@ const DIFF: [&str; 6] = [
     "--dst-prefix=b/",
 ];
 
+/// What Review's diffs add to [`DIFF`]: the whole blob ids, which a hunk's digest binds
+/// (`Hunk::digest`), and git's default context whatever `diff.context` says, because
+/// `git apply` reads a hunk without trailing context as one at the end of the file.
+const REVIEW_DIFF: [&str; 2] = ["--full-index", "--unified=3"];
+
 /// Settings under which git starts none of the programs it would otherwise start on its
 /// own, for [`contained`].
 const NO_PROGRAMS: [(&str, &str); 3] = [
@@ -815,8 +820,7 @@ impl GitService {
     pub fn diff(&self, root: &Path, mode: DiffMode) -> Result<Vec<FileDiff>> {
         let mut args = DIFF.to_vec();
         args.push("--find-renames");
-        // The whole blob ids, which a hunk's digest binds (`Hunk::digest`).
-        args.push("--full-index");
+        args.extend(REVIEW_DIFF);
         match mode {
             DiffMode::Unstaged => {}
             DiffMode::Staged => args.push("--cached"),
@@ -829,7 +833,7 @@ impl GitService {
                 if stderr.contains("unknown revision")
                     || stderr.contains("ambiguous argument 'HEAD'") =>
             {
-                self.run_bytes(root, &[&DIFF[..], &["--full-index"]].concat(), &[root])?
+                self.run_bytes(root, &[&DIFF[..], &REVIEW_DIFF[..]].concat(), &[root])?
             }
             Err(e) => return Err(e),
         };
@@ -848,7 +852,7 @@ impl GitService {
             DiffMode::Staged => args.push("--cached"),
             DiffMode::WorkingTree => args.push("HEAD"),
         }
-        args.push("--full-index");
+        args.extend(REVIEW_DIFF);
         args.push("--");
         args.push(path);
         let raw = self.run_bytes(root, &args, &[root])?;
@@ -2012,6 +2016,30 @@ mod tests {
     }
 
     #[test]
+    fn a_hunk_read_under_zero_context_is_staged_where_it_was_drawn() {
+        if !have_git() {
+            return;
+        }
+        // Review of feat-review-hunks: with `diff.context=0` a hunk has no context, and
+        // `git apply` takes the missing trailing context to mean the end of the file.
+        let repo = TempRepo::new();
+        repo.git(&["config", "diff.context", "0"]);
+        let original: String = (1..=66).map(|i| format!("line {i}\n")).collect();
+        repo.commit_file("a.txt", &original, "initial");
+        let edited = original.replace("line 8\n", "line 8\ninserted\n");
+        repo.write("a.txt", &edited);
+
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
+            .unwrap()
+            .unwrap();
+        let patch = file.patch_for_hunks(&[0], false).unwrap();
+        svc().apply_patch(repo.path(), &patch, false, true).unwrap();
+
+        assert_eq!(repo.read_git(&["show", ":a.txt"]), edited.trim_end());
+    }
+
+    #[test]
     fn a_revert_after_the_file_changed_discards_the_hunk_that_was_shown_or_nothing() {
         if !have_git() {
             return;
@@ -2055,7 +2083,7 @@ mod tests {
             std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
             now.replace("THIRTY-FIVE\n", "line 35\n")
         );
-        assert_eq!(fresh.select(&[first.clone()]), Some(vec![0]));
+        assert_eq!(fresh.select(std::slice::from_ref(&first)), Some(vec![0]));
         let after = svc()
             .diff_file(repo.path(), DiffMode::Unstaged, "a.txt")
             .unwrap()

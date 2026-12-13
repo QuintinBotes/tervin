@@ -436,8 +436,10 @@ export function useChanges() {
           onConfirm: () => void apply([{ file: openPending }], false, false),
           onCancel: () => setConfirming(null),
         } : null,
-        // One hunk of the changes not yet accepted: drawn only where the file's can be applied.
-        hunk: openPending && !cannotApply(openPending) ? (hunk: api.Hunk) => {
+        // One hunk of the changes not yet accepted: drawn only where the file's can be applied,
+        // and not on a rename or copy, whose header moves the whole file with any one hunk.
+        hunk: openPending && !cannotApply(openPending)
+          && (openPending.kind === "modified" || openPending.kind === "type_changed") ? (hunk: api.Hunk) => {
           const key = `hunk\u0000${hunk.digest}`;
           return {
             onAccept: () => void apply([{ file: openPending, hunks: [hunk] }], true, false),

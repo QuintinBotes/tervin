@@ -2315,9 +2315,16 @@ pub async fn git_apply_hunks(
                 "The file changed after Review read it, so nothing was applied.",
             )
         })?;
-        let patch = diff
-            .patch_for_hunks(&selected, reverse)
-            .ok_or_else(|| CommandError::new("no_hunks", "No applicable hunks were selected."))?;
+        let patch = diff.patch_for_hunks(&selected, reverse).ok_or_else(|| {
+            if selected.is_empty() {
+                CommandError::new("no_hunks", "No applicable hunks were selected.")
+            } else {
+                CommandError::new(
+                    "whole_file",
+                    "This change also renames or copies the file, which one hunk cannot carry. Accept or reject the whole file.",
+                )
+            }
+        })?;
         git.apply_patch(&repo, &patch, reverse, cached)
             .map_err(CommandError::from)
     })

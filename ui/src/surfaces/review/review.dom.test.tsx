@@ -303,6 +303,13 @@ describe("accepting and rejecting", () => {
     }
   });
 
+  it("a_renamed_file_offers_its_answers_for_the_whole_file_only", async () => {
+    repo[""]!.pending[0] = file("src/a.ts", { kind: "renamed", old_path: "src/old.ts" });
+    const view = await review();
+    expect(view.getByRole("button", { name: "Accept file" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: /hunk/ })).toBeNull();
+  });
+
   it("an_accepted_file_offers_no_hunk_answers", async () => {
     repo[""]!.pending = [file("src/b.ts")];
     const view = await review();

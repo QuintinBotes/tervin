@@ -188,6 +188,18 @@ describe("a comment on a diff line", () => {
     expect(JSON.stringify(attachments)).toContain("+let a = 2;");
   });
 
+  it("a_comment_stays_current_when_only_another_hunk_of_its_file_changed", async () => {
+    const view = await mounted();
+    comment(view, "Comment on new line 1", "Use a constant.");
+    // Another hunk was accepted: every digest of the file moves, and these lines did not.
+    diff = { ...twoHunks(), hunks: twoHunks().hunks.map((h) => ({ ...h, digest: `${h.digest}-after` })) };
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(api.gitDiff).toHaveBeenCalledTimes(4));
+
+    expect(view.queryByText(/Written against an earlier diff/)).toBeNull();
+    expect(within(view.getByTestId("review-comments")).getByRole("button", { name: "Send 1 comment to Claude Code" })).toBeTruthy();
+  });
+
   it("a_comment_on_a_file_renamed_since_is_matched_by_its_old_path", async () => {
     const view = await mounted();
     comment(view, "Comment on new line 1", "Use a constant.");
