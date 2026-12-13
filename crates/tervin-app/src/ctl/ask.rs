@@ -405,6 +405,16 @@ fn answered(
             deps.asks
                 .settle(id, State::Waiting, State::Denied, Some(reason));
         }
+        // Sent for a Task's token limit, which a command from outside never carries; were it
+        // sent, the request is gone from the pending set, so nothing is sent and the caller asks again.
+        Some(HeldAnswer::AskAgain) => {
+            deps.asks.settle(
+                id,
+                State::Waiting,
+                State::Denied,
+                Some("Tervin took the request back to ask it afresh. Nothing was sent; submit it again.".into()),
+            );
+        }
         Some(HeldAnswer::Approved) | None => expire(deps, id, &delivery.effective),
     }
 }
