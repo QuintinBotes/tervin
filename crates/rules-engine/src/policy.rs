@@ -18,7 +18,7 @@
 //! grant at all. The actor is a runtime, not a session: a workspace grant covers every
 //! Thread of that runtime anywhere in the same place, and never the person's own
 //! requests, nor another runtime's. A file tool's grant is also keyed on the file it names,
-//! resolved against the request's `cwd`, because its text is a path shortened against that
+//! made absolute against the request's `cwd`, because its text is a path shortened against that
 //! `cwd` and `Read .env` reads alike in every directory (#598). Grants live in memory, so
 //! none from a build before that key outlives the restart into this one.
 //!
@@ -699,12 +699,13 @@ struct Pending {
 /// that could not be told, which no grant covers.
 type File = Option<Option<PathBuf>>;
 
-/// The file a file tool names, resolved against the request's `cwd`: canonical where it, or
-/// failing that its directory, exists, and otherwise as written with `//` and `.` folded.
+/// The file a file tool names, made absolute against the request's `cwd` with `//` and `.`
+/// folded and `..` kept, because a link can take it anywhere.
 ///
 /// Only ever narrower than the action's text: two files that render alike resolve apart, and
-/// two spellings of one file that do not resolve alike are asked about again. A `..` is left in
-/// a path that cannot be resolved, because a link can take it anywhere.
+/// two spellings of one file that do not resolve alike are asked about again. Read from the
+/// text alone: a call to the filesystem here could stall on a share past the hook's deadline,
+/// before anything is held (fix-security-9 review, finding 1).
 fn file_of(ctx: &ActionContext) -> File {
     let path = Path::new(ctx.file.as_deref()?);
     let path = if path.is_absolute() {
@@ -714,12 +715,7 @@ fn file_of(ctx: &ActionContext) -> File {
     } else {
         return Some(None);
     };
-    let path: PathBuf = path.components().collect();
-    let resolved = std::fs::canonicalize(&path).ok().or_else(|| {
-        let name = path.file_name()?;
-        Some(std::fs::canonicalize(path.parent()?).ok()?.join(name))
-    });
-    Some(Some(resolved.unwrap_or(path)))
+    Some(Some(path.components().collect()))
 }
 
 /// Where a request stands, for a workspace grant: the Thread's own worktree or the
