@@ -237,6 +237,9 @@ pub enum WindowAct {
     RenamePane(String),
     /// The name, already cleaned; empty unpins it so it follows its panes again.
     RenameTab(String),
+    /// A notice on the pane (#558): the actor as its title, the text, already cleaned, as its
+    /// body, raised through the path a program's OSC 777 takes.
+    Notify(String),
 }
 
 impl WindowAct {
@@ -249,6 +252,7 @@ impl WindowAct {
             Self::CloseTab => crate::cli::VERB_CLOSE_TAB,
             Self::RenamePane(_) => crate::cli::VERB_RENAME_PANE,
             Self::RenameTab(_) => crate::cli::VERB_RENAME_TAB,
+            Self::Notify(_) => crate::cli::VERB_NOTIFY,
         }
     }
 }
@@ -256,14 +260,30 @@ impl WindowAct {
 /// Hand an allowed act to the window holding the pane: the pane id, the actor, the act.
 pub type WindowDoor = Arc<dyn Fn(&str, &str, &WindowAct) + Send + Sync>;
 
+/// Why closing a pane would end something; see [`CtlDeps::occupied`].
+pub type Occupied = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+/// The panes sharing a pane's tab; see [`CtlDeps::tab_of`].
+pub type TabOf = Arc<dyn Fn(&str) -> Option<Vec<String>> + Send + Sync>;
+
 /// The event [`window_emitter`] emits: `{ verb, paneId, name, actor }`.
 pub const WINDOW_EVENT: &str = "ctl://window";
 
-/// The `window` closure production uses: [`WINDOW_EVENT`] at the window that owns the pane.
+/// The `window` closure production uses: [`WINDOW_EVENT`] at the window that owns the pane, or
+/// for a notice the path a program's own takes.
 pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor {
     use tauri::Emitter;
     Arc::new(move |pane_id, actor, act| {
         let pane = tervin_core::PaneId::from_external(pane_id);
+        if let WindowAct::Notify(text) = act {
+            return crate::commands::raise_program_notice(
+                &state,
+                &app,
+                pane,
+                actor.to_string(),
+                text.clone(),
+            );
+        }
         let name = match act {
             WindowAct::RenamePane(name) | WindowAct::RenameTab(name) => Some(name.as_str()),
             _ => None,
@@ -330,10 +350,10 @@ pub struct CtlDeps {
     pub window: WindowDoor,
     /// Why closing this pane would end something, or `None` where Tervin saw nothing running
     /// in it. See [`AppState::ctl_occupied`].
-    pub occupied: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    pub occupied: Occupied,
     /// The panes sharing a tab with this one, itself included, as the window last said, or
     /// `None` where it has not said.
-    pub tab_of: Arc<dyn Fn(&str) -> Option<Vec<String>> + Send + Sync>,
+    pub tab_of: TabOf,
 }
 
 impl CtlDeps {
@@ -549,6 +569,12 @@ enum Request {
     RenameTab {
         pane_id: String,
         name: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    Notify {
+        pane_id: String,
+        text: String,
         #[serde(default)]
         tool: Option<String>,
     },
@@ -924,6 +950,14 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             name,
             tool,
         } => window_verb(deps, &pane_id, WindowAct::RenameTab(clean(&name)), tool),
+        Request::Notify {
+            pane_id,
+            text,
+            tool,
+        } => match clean(&text) {
+            text if text.is_empty() => error("`notify` needs some text to show."),
+            text => window_verb(deps, &pane_id, WindowAct::Notify(text), tool),
+        },
         Request::Answer {
             request_id,
             outcome,
@@ -1763,6 +1797,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 }
             }
         }
+        Some(crate::cli::VERB_NOTIFY) => match notify_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_SEND_KEY) => match send_key_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
@@ -1971,6 +2009,38 @@ fn send_key_request(rest: &[String]) -> Result<Value, String> {
         "verb": crate::cli::VERB_SEND_KEY,
         "pane_id": pane,
         "keys": keys,
+        "tool": CLI_TOOL,
+    }))
+}
+
+/// What `ctl notify`'s remaining words ask for. The pane defaults to `TERVIN_PANE`, which every
+/// pane Tervin spawns carries, so an agent's notice lands on its own pane; it is the caller's
+/// claim either way, as the tool's name is.
+fn notify_request(rest: &[String]) -> Result<Value, String> {
+    let (pane, text) = match rest {
+        [flag, pane, text] if flag == crate::cli::PANE_FLAG => (pane.clone(), text),
+        [text] if !text.starts_with("--") => match std::env::var("TERVIN_PANE") {
+            Ok(pane) if !pane.is_empty() => (pane, text),
+            _ => {
+                return Err(format!(
+                    "`{}` needs {} <pane-id> outside a Tervin pane",
+                    crate::cli::VERB_NOTIFY,
+                    crate::cli::PANE_FLAG
+                ))
+            }
+        },
+        _ => {
+            return Err(format!(
+                "`{}` takes [{} <pane-id>] and one text; quote it if it has spaces",
+                crate::cli::VERB_NOTIFY,
+                crate::cli::PANE_FLAG
+            ))
+        }
+    };
+    Ok(json!({
+        "verb": crate::cli::VERB_NOTIFY,
+        "pane_id": pane,
+        "text": text,
         "tool": CLI_TOOL,
     }))
 }

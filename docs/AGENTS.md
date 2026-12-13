@@ -1213,7 +1213,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: twenty-one verbs over a local socket that a running
+`tervin ctl` is the scripting surface: twenty-two verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1236,6 +1236,7 @@ tervin ctl close-pane --pane <pane-id>
 tervin ctl close-tab --pane <pane-id>
 tervin ctl rename-pane --pane <pane-id> <name>
 tervin ctl rename-tab --pane <pane-id> <name>
+tervin ctl notify [--pane <pane-id>] <text>
 
 tervin ctl list-threads
 tervin ctl read-thread <thread-id>
@@ -1398,6 +1399,22 @@ sight of it, the close is **refused**, not put to you, unless a rule you wrote a
 yourself is the way without a rule. `close-tab` holds every pane in the tab to that, and is refused
 until the window has said which panes share the tab. The quick terminal's pane is in no tab and
 takes none of the six. A rule that asks about one of them puts it to you as a held command is.
+
+### Notices
+
+`notify` raises a notice on a pane: inside a Tervin pane it is that pane, from `TERVIN_PANE`, unless
+`--pane` names another. It takes the path a program's OSC 9, 99 or 777 takes, so the same switches
+decide it: always on the notice rail and as a ring on the pane, in that pane's window, and as a
+macOS banner only when Settings' switch for program notifications is on, Tervin is not in front, and
+that pane has not had a banner in the last ten seconds. Its title is the actor, `external tool
+“<name>”`, which is Tervin's frame around the name the tool gave; its text is cleaned of control and
+bidirectional characters and capped at 80 characters. It is rated Low, audited as `notify <text>`,
+and a rule can deny it. The pane is the caller's claim, as the tool's name is.
+
+```sh
+$ tervin ctl notify "tests passed"
+{"ok":true,"done":true,"detail":"Handed notify for pane … to the window."}
+```
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract

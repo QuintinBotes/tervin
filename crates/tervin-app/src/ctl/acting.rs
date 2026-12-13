@@ -135,7 +135,8 @@ const NO_TAB: &str = "the window has not yet said which panes share that tab";
 
 /// Why a pane or tab verb has nowhere to act: the quick terminal's one pane is in no tab.
 fn not_in_a_tab(pane: &PaneRow, act: &WindowAct) -> Option<String> {
-    (pane.window == "quick").then(|| {
+    let in_no_tab = pane.window == "quick" && !matches!(act, WindowAct::Notify(_));
+    in_no_tab.then(|| {
         format!(
             "Pane {} is the quick terminal's, which is in no tab, so `{}` has nothing to act on.",
             pane.id,
@@ -183,7 +184,7 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
         _ => None,
     };
     let action = match &act {
-        WindowAct::RenamePane(name) | WindowAct::RenameTab(name) => {
+        WindowAct::RenamePane(name) | WindowAct::RenameTab(name) | WindowAct::Notify(name) => {
             format!("{} {name}", act.verb())
         }
         _ => act.verb().to_string(),
@@ -261,7 +262,10 @@ pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &s
 ///
 /// `refuse_held` is a refusal in place of a hold: an act the rules would put to the person
 /// that is refused outright instead, with this sentence.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument is one fact the three outcomes read"
+)]
 pub(super) fn acted(
     deps: &CtlDeps,
     tool: &str,

@@ -83,6 +83,8 @@ pub const VERB_CLOSE_PANE: &str = "close-pane";
 pub const VERB_CLOSE_TAB: &str = "close-tab";
 pub const VERB_RENAME_PANE: &str = "rename-pane";
 pub const VERB_RENAME_TAB: &str = "rename-tab";
+/// A notice on a pane, through the path a program's OSC 777 takes (#558).
+pub const VERB_NOTIFY: &str = "notify";
 
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
@@ -493,6 +495,23 @@ pub static CTL: WordSpec = WordSpec {
                 required: true,
             }],
             sentence: "name the tab holding a pane and pin the name; an empty name unpins it",
+        },
+        VerbSpec {
+            verb: VERB_NOTIFY,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: false,
+                sentence: "the pane the notice is about",
+                grammar: "an id exactly as list-panes prints it; TERVIN_PANE when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<text>",
+                required: true,
+            }],
+            sentence: "raise a notice on a pane, titled with the external tool's name, on the \
+                       notice rail and as a banner only if your switch for program \
+                       notifications is on, exactly as a program's OSC 777 is",
         },
     ],
 };
@@ -1564,7 +1583,8 @@ mod tests {
                 VERB_CLOSE_PANE,
                 VERB_CLOSE_TAB,
                 VERB_RENAME_PANE,
-                VERB_RENAME_TAB
+                VERB_RENAME_TAB,
+                VERB_NOTIFY
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();

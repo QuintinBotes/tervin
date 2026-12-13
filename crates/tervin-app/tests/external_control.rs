@@ -3635,3 +3635,89 @@ fn a_pane_verb_a_person_asked_to_see_waits_for_them_and_is_done_on_approval() {
     wait_for_state(&mut client, &id, "allowed");
     assert_eq!(handed(&record)[0].2, ctl::WindowAct::FocusTab);
 }
+
+// -------------------------------------------------------------------- notify (#558)
+
+#[test]
+fn a_notice_from_outside_is_titled_with_the_actor_and_cleaned_before_the_window_sees_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let (mut client, record) = ws.serve_windowed();
+
+    let reply = client.call(json!({
+        "verb": "notify",
+        "pane_id": pane_id.as_str(),
+        "text": "tests\u{202E} passed\u{7}",
+        "tool": "agent-x",
+    }));
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    assert_eq!(
+        handed(&record),
+        vec![(
+            pane_id.as_str().to_string(),
+            "external tool “agent-x”".to_string(),
+            ctl::WindowAct::Notify("tests passed".to_string())
+        )]
+    );
+    assert_eq!(
+        rows_for(&ws, "notify tests passed"),
+        vec![external("requested"), by_tervin("allowed")]
+    );
+
+    let empty = client.call(json!({
+        "verb": "notify", "pane_id": pane_id.as_str(), "text": "\u{7}", "tool": "agent-x",
+    }));
+    assert_eq!(empty["ok"], json!(false), "{empty}");
+    assert_eq!(handed(&record).len(), 1);
+}
+
+#[test]
+fn a_notice_a_rule_denies_is_never_raised() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "No notices from outside",
+        rules_engine::Pattern::Program {
+            program: "notify".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    ));
+    let (mut client, record) = ws.serve_windowed();
+
+    let reply = client.call(json!({
+        "verb": "notify", "pane_id": pane_id.as_str(), "text": "hello", "tool": "agent-x",
+    }));
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(handed(&record).is_empty(), "a denied notice was raised");
+    assert_eq!(
+        rows_for(&ws, "notify hello"),
+        vec![external("requested"), by_tervin("denied")]
+    );
+}
+
+#[test]
+fn tervin_ctl_notify_lands_on_the_pane_named_by_tervin_pane() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let (_client, record) = ws.serve_windowed();
+
+    let out = std::process::Command::new(tervin())
+        .args(["ctl", "notify", "build done"])
+        .env("HOME", ws.home())
+        .env("TERVIN_PANE", pane_id.as_str())
+        .output()
+        .expect("could not run the tervin binary");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let seen = handed(&record);
+    assert_eq!(seen[0].0, pane_id.as_str());
+    assert_eq!(seen[0].1, "external tool “tervin ctl”");
+    assert_eq!(seen[0].2, ctl::WindowAct::Notify("build done".to_string()));
+}

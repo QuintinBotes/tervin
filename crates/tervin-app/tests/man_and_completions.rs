@@ -191,6 +191,11 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
             }
+            "notify" => {
+                let ran = run(home.path(), &["ctl", "notify"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
             "send-key" => {
                 let ran = run(home.path(), &["ctl", "send-key", "ctrl-c"]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);

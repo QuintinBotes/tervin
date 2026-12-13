@@ -31,7 +31,7 @@ already arrives from outside the binary along four routes:
   why the gate can stand between them. The instruction files and MCP config the ecosystem
   already writes are read where they are, not through a
   Tervin-shaped registry.
-- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is twenty-one
+- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is twenty-two
   verbs over a local socket, off by default, and off means there is no socket. A fill
   sends no Return; `--submit` is evaluated by the real Rules engine as `external tool
   "tervin ctl"` — attributable, audited before it is decided, and a denial means the
@@ -47,7 +47,9 @@ already arrives from outside the binary along four routes:
   `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and `rename-tab` (#557)
   are six verbs, each rated and audited as itself; the promise of the two closes is that one
   ending something Tervin saw running, or could not see into, is refused unless a rule the
-  person wrote allows it.
+  person wrote allows it. `notify` (#558) promises one path with a program's OSC 777: the
+  person's notification switches decide it, and its title is Tervin's frame around the tool's
+  self-reported name.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay

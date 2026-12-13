@@ -520,6 +520,15 @@ says who asked (`a_close_of_a_pane_tervin_cannot_see_into_is_refused_and_nothing
 a tab is what the window last reported, so a pane moved between tabs in that instant is held to
 the old tab's panes.
 
+**`notify` takes a program's path, and cannot pass for Tervin** (#558). It is rated Low and
+audited, and reaches `commands::raise_program_notice`, the function OSC 9, 99 and 777 reach: the
+notice rail always, a macOS banner only behind the person's program-notification switch, under the
+fixed title a program's banner has and with no buttons. The notice's own title is the actor in
+Tervin's frame, `external tool “<name>”`, and its text is cleaned of control and bidirectional
+characters and capped. The pane it lands on is the caller's claim
+(`a_notice_from_outside_is_titled_with_the_actor_and_cleaned_before_the_window_sees_it`,
+`a_notice_a_rule_denies_is_never_raised`).
+
 **`open-tab` is held by the containment rule and by the audit, and not by Tervin Rules.** What the
 verb ends in is a shell, a pane running the shell you configured in a directory the caller named,
 so this is stated rather than left to be found. What holds it is the rule a `tervin://project`
