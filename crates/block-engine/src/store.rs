@@ -2661,10 +2661,10 @@ impl Store {
         Ok(set == 1)
     }
 
-    /// Set a key only if it still holds `expected`, absent included, and say whether it did.
+    /// Set a key only if it still holds `expected`, and say whether it did. `None` expects it
+    /// absent, or holding what [`Self::kv_get`] cannot read as text.
     ///
-    /// One statement, so no other connection can change the key in between. A value that is
-    /// not text is never `expected`.
+    /// One statement, so no other connection can change the key in between.
     pub fn kv_swap(&self, key: &str, expected: Option<&str>, value: &str) -> Result<bool> {
         let conn = self.conn.lock();
         let set = match expected {
@@ -2673,8 +2673,8 @@ impl Store {
                 params![key, expected, value],
             )?,
             None => conn.execute(
-                "INSERT INTO kv (key, value) SELECT ?1, ?2 \
-                 WHERE NOT EXISTS (SELECT 1 FROM kv WHERE key = ?1)",
+                "INSERT OR REPLACE INTO kv (key, value) SELECT ?1, ?2 \
+                 WHERE NOT EXISTS (SELECT 1 FROM kv WHERE key = ?1 AND typeof(value) = 'text')",
                 params![key, value],
             )?,
         };

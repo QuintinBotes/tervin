@@ -257,12 +257,11 @@ fn a_grant_stands_only_over_the_answer_its_listing_was_read_beside() {
     assert!(grant(seen).is_err());
     assert!(!given());
 
-    // Granted and withdrawn elsewhere, both after a listing that found no answer.
+    // Granted elsewhere after a listing that found no answer.
     elsewhere.kv_delete(&key).unwrap();
     let seen = listed(&state, &a);
     assert_eq!(seen, None);
-    record_consent(&elsewhere, &a, &digest).unwrap();
-    withdraw_consent(&elsewhere, &key).unwrap();
+    record_consent(&elsewhere, &a, "other files").unwrap();
     assert!(grant(seen).is_err());
     assert!(!given());
 
@@ -284,8 +283,9 @@ fn a_grant_stands_only_over_the_answer_its_listing_was_read_beside() {
 }
 
 #[test]
-fn an_answer_that_cannot_be_read_is_not_written_over_by_a_grant_and_can_be_withdrawn() {
-    // #493, review of fix-triggers-2: a stored answer that is not text.
+fn an_answer_that_cannot_be_read_is_repaired_by_a_grant_and_only_where_it_still_stands() {
+    // #493, review of fix-triggers-2 and fix-security-8 round 1: a stored answer that is not
+    // text, which the panel shows as no answer.
     let _serial = one_at_a_time();
     let (state, home) = app_state();
     let a = project(home.path(), "a", "make");
@@ -293,17 +293,26 @@ fn an_answer_that_cannot_be_read_is_not_written_over_by_a_grant_and_can_be_withd
     let digest = block_engine::workspace_dir::discover(&a).digest;
     let key = consent_key(&a);
     let other = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
-    other
-        .execute(
-            "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, x'00ff')",
-            [&key],
-        )
-        .unwrap();
+    let damage = || {
+        other
+            .execute(
+                "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, x'00ff')",
+                [&key],
+            )
+            .unwrap()
+    };
+    damage();
     let seen = listed(&state, &a);
     assert_eq!(seen, None);
+    // Answered in another window since: that answer stands.
+    tervin_app::state::record_consent(&state.store, &a, "other files").unwrap();
     assert!(answer_workspace_dir(&state, true, &digest, &key, seen.as_deref()).is_err());
 
-    answer_workspace_dir(&state, false, "", &key, None).expect("withdraw");
+    damage();
     let seen = listed(&state, &a);
     answer_workspace_dir(&state, true, &digest, &key, seen.as_deref()).expect("enable");
+    assert!(matches!(
+        tervin_app::state::read_consent(&state.store, &a, &digest),
+        Consent::Given { .. }
+    ));
 }

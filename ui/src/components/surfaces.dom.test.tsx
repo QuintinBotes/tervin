@@ -2655,7 +2655,7 @@ describe("the project's committed .tervin/ directory", () => {
     // was about different text.
     // And the answer it was read beside, so one given in another window since stands (#493).
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
-      listing({ digest: "abc123", answer_seen: '{"withdrawn_at":"x"}' }),
+      listing({ digest: "abc123", answer_seen: '{"digest":"old","at":"x"}' }),
     );
     const consent = vi
       .spyOn(api, "workspaceDirConsent")
@@ -2667,7 +2667,7 @@ describe("the project's committed .tervin/ directory", () => {
         true,
         "abc123",
         "workspace_dir.consent:/p/thing",
-        '{"withdrawn_at":"x"}',
+        '{"digest":"old","at":"x"}',
       ),
     );
   });

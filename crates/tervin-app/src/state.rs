@@ -2642,7 +2642,8 @@ fn consent_record(digest: &str) -> (String, String) {
 /// [`record_consent`] under `key`, or `None` and nothing recorded where the answer stored
 /// there is no longer `seen`, the one the listing the grant was pressed under was read
 /// beside: another window's withdrawal or grant since is the later answer, and stands (#290,
-/// #493). A grant of these files already stored there stands as it is.
+/// #493). A grant of these files already stored there stands as it is. `None` is no answer,
+/// or one that cannot be read, which a grant repairs.
 pub fn grant_consent(
     store: &Store,
     key: &str,
@@ -2660,16 +2661,8 @@ pub fn grant_consent(
 }
 
 /// Take back the answer stored under `key`, leaving the question open.
-///
-/// Written over it rather than deleted, with when, so every answer leaves a record a grant
-/// pressed before it can tell from the one it was read beside: a grant and a withdrawal in
-/// another window would otherwise leave what was there before them (#493).
 pub fn withdraw_consent(store: &Store, key: &str) -> Result<Consent, block_engine::StoreError> {
-    let withdrawn = serde_json::json!({
-        "withdrawn_at": chrono::Utc::now().to_rfc3339(),
-        "answer": uuid::Uuid::new_v4().to_string(),
-    });
-    store.kv_set(key, &withdrawn.to_string())?;
+    store.kv_delete(key)?;
     Ok(Consent::Unasked)
 }
 
@@ -3867,14 +3860,11 @@ mod tests {
             Consent::Unasked,
             "withdrawing should leave nothing enabled and nothing remembered"
         );
-        // What is kept is when it was taken back, for a grant pressed before it to tell
-        // (#493), and no answer about any files.
-        let kept = store.kv_get(&consent_key(&root)).unwrap().unwrap();
-        assert!(
-            kept.contains("withdrawn_at") && !kept.contains("digest"),
-            "{kept}"
+        assert_eq!(
+            store.kv_get(&consent_key(&root)).unwrap(),
+            None,
+            "the row itself should be gone, not set to a sentinel"
         );
-        assert_eq!(read_consent(&store, &root, "any"), Consent::Unasked);
     }
 
     /// The answer a project trigger's `run` and `start_thread` actions wait on.
