@@ -528,18 +528,19 @@ pub async fn memory_decide(
 
 // ------------------------------------------------------------------ text search
 
+/// Where every project's switch is kept. Only [`save_switch`] writes under it, so a switch
+/// never goes off without the text being forgotten.
+pub const INDEX_PREFIX: &str = "knowledge.index.";
+
 /// One project's switch, `"on"` or absent. Per project, because saying yes to one
 /// project's text is not saying yes to the next one opened.
 fn index_key(project: &str) -> String {
-    format!("knowledge.index.{project}")
+    format!("{INDEX_PREFIX}{project}")
 }
 
 /// What is said where a project's text was never switched on.
 pub const SWITCHED_OFF: &str = "Search of this project's text is off. Switch it on in \
     Diagnostics, Project search, and Tervin reads the project's files into an index on this machine.";
-
-/// Most passages one search answers with.
-pub const MOST_PASSAGES: usize = 20;
 
 pub fn indexing_on(settings: &block_engine::Store, project: &str) -> bool {
     settings
@@ -624,6 +625,9 @@ pub fn index_text(
 }
 
 /// Switch one project's text search on or off. Off forgets what was read.
+///
+/// Forgetting also runs before a switch goes on, so text kept by an off that did not finish,
+/// because the database was busy or the app quit, is never served again.
 pub fn save_switch(
     settings: &block_engine::Store,
     indexing: &Indexing,
@@ -631,20 +635,25 @@ pub fn save_switch(
     project: &str,
     on: bool,
 ) -> Result<()> {
+    if !on {
+        // First, so search refuses at once; a run under way sees it at its next file.
+        settings.kv_delete(&index_key(project))?;
+    }
+    forget(indexing, db, project)?;
     if on {
         settings.kv_set(&index_key(project), "on")?;
-        return Ok(());
-    }
-    settings.kv_delete(&index_key(project))?;
-    // A run under way is told to stop, and its write lock is waited for before forgetting.
-    indexing.latest.fetch_add(1, Ordering::SeqCst);
-    if db.exists() {
-        let _writing = indexing.writing.lock();
-        Knowledge::open(db)
-            .and_then(|mut k| k.forget(project))
-            .map_err(|e| CommandError::new("knowledge_failed", e.to_string()))?;
     }
     Ok(())
+}
+
+fn forget(indexing: &Indexing, db: &Path, project: &str) -> Result<()> {
+    if !db.exists() {
+        return Ok(());
+    }
+    let _writing = indexing.writing.lock();
+    Knowledge::open(db)
+        .and_then(|mut k| k.forget(project))
+        .map_err(|e| CommandError::new("knowledge_failed", e.to_string()))
 }
 
 /// The passages of `root` that answer `query`, best first. Reads no file.
@@ -658,13 +667,27 @@ pub fn search(
     if !indexing_on(settings, &project) {
         return Err(CommandError::new("knowledge_off", SWITCHED_OFF));
     }
-    let found = Knowledge::open_to_read(db)
-        .and_then(|k| match k {
-            Some(k) => k.search(&project, query, MOST_PASSAGES),
-            None => Ok(Vec::new()),
-        })
-        .map_err(|e| CommandError::new("knowledge_failed", e.to_string()))?;
-    Ok(found)
+    indexed_passages(db, &project, query)
+}
+
+/// What answers `query` in a project that has been indexed, or `not_indexed` saying how
+/// to index it: an empty answer would read as "nothing matches".
+pub(crate) fn indexed_passages(db: &Path, project: &str, query: &str) -> Result<Vec<Passage>> {
+    let failed =
+        |e: file_index::store::KnowledgeError| CommandError::new("knowledge_failed", e.to_string());
+    let knowledge = Knowledge::open_to_read(db).map_err(failed)?;
+    match knowledge {
+        Some(k) if k.indexed(project).map_err(failed)?.is_some() => k
+            .search(project, query, crate::mcp_server::MOST_PASSAGES)
+            .map_err(failed),
+        _ => Err(CommandError::new(
+            "not_indexed",
+            format!(
+                "{project} is not indexed yet. Press Reindex in Tervin's Diagnostics, Project \
+                 search (knowledge_reindex)."
+            ),
+        )),
+    }
 }
 
 /// The open project's text search, as the window draws it.
@@ -700,15 +723,23 @@ pub fn status(settings: &block_engine::Store, db: &Path, root: &Path) -> Knowled
     }
 }
 
-/// Start a run on a thread of its own, where the open project is switched on.
+/// Start a run on a thread of its own, where the open project is switched on. The root is
+/// the one open when this is asked, not when the thread runs.
+///
+/// A project switched off whose text is still held, because an off did not finish, is
+/// forgotten here instead.
 pub(crate) fn spawn_index(state: &Arc<AppState>) {
     let state = state.clone();
+    let root = state.project_root();
     std::thread::spawn(move || {
-        let root = state.project_root();
-        if !indexing_on(&state.store, &project_key(&root)) {
+        let db = tervin_core::paths::knowledge_db();
+        let project = project_key(&root);
+        if !indexing_on(&state.store, &project) {
+            if let Err(e) = forget(&state.indexing_text, &db, &project) {
+                tracing::warn!("a project switched off kept its text: {}", e.message);
+            }
             return;
         }
-        let db = tervin_core::paths::knowledge_db();
         if let Err(e) = index_text(&state.store, &state.tasks, &state.indexing_text, &db, &root) {
             tracing::warn!("the project's text was not indexed: {}", e.message);
         }

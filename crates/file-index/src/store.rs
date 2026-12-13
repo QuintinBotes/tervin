@@ -73,10 +73,16 @@ impl Knowledge {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        private(path, true)?;
         let mut conn = Connection::open(path)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         refuse_another_version(&conn)?;
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
+        for sidecar in ["-wal", "-shm"] {
+            let mut name = path.as_os_str().to_owned();
+            name.push(sidecar);
+            private(Path::new(&name), false)?;
+        }
         // Load-bearing: a file's chunks go with it, and the triggers below take each one
         // out of the search.
         conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -308,6 +314,35 @@ fn indexed(conn: &Connection, project: &str) -> Result<Option<Indexed>> {
         .optional()?)
 }
 
+/// Readable by this user alone. The file holds copies of a project's text, and a copy must
+/// not be readable by an account the original was not. Made with that mode where it is
+/// missing (`make`), so it is never briefly wider; a file already there is narrowed. SQLite
+/// gives the sidecars the mode of the file they serve.
+#[cfg(unix)]
+fn private(path: &Path, make: bool) -> Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && make => std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .map(drop)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn private(_path: &Path, _make: bool) -> Result<()> {
+    Ok(())
+}
+
 fn refuse_another_version(conn: &Connection) -> Result<()> {
     let found: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if found > SCHEMA_VERSION {
@@ -409,6 +444,36 @@ mod tests {
         let none = f.dir.path().join("none.sqlite3");
         assert!(Knowledge::open_to_read(&none).expect("no file").is_none());
         assert!(!none.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_and_its_sidecars_are_readable_by_this_user_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut f = Fixture::new();
+        f.write("a.txt", "walrus\n");
+        f.index();
+        let path = f.dir.path().join("knowledge.sqlite3");
+        for name in [
+            "knowledge.sqlite3",
+            "knowledge.sqlite3-wal",
+            "knowledge.sqlite3-shm",
+        ] {
+            let mode = std::fs::metadata(f.dir.path().join(name))
+                .expect("a file")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "{name}");
+        }
+        // One an earlier build left wider is narrowed when it is next opened.
+        drop(f.knowledge);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("widened");
+        Knowledge::open(&path).expect("reopened");
+        let mode = std::fs::metadata(&path)
+            .expect("a file")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

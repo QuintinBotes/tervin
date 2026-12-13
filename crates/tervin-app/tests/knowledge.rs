@@ -414,7 +414,8 @@ mod text {
 
         t.switch(false);
         t.switch(true);
-        assert!(t.found("walrus").is_empty(), "switching off kept the text");
+        let said = search(&t.settings, &t.db(), &t.root, "walrus").unwrap_err();
+        assert_eq!(said.code, "not_indexed", "switching off kept the text");
         assert_eq!(status(&t.settings, &t.db(), &t.root).indexed, None);
     }
 
@@ -441,6 +442,48 @@ mod text {
         assert!(states.contains(&TaskState::Succeeded), "{states:?}");
         assert!(!states.contains(&TaskState::Failed), "{states:?}");
         assert_eq!(t.found("badger").len(), 20);
+    }
+
+    #[test]
+    fn the_switch_is_written_by_its_own_command_and_never_by_settings_set() {
+        let t = Text::new();
+        t.switch(true);
+        t.index().unwrap();
+        let key = format!("knowledge.index.{}", t.key());
+        let refused = tervin_app::commands::write_setting(&t.settings, &key, "off").unwrap_err();
+        assert!(
+            refused.message.contains("knowledge_settings_save"),
+            "{}",
+            refused.message
+        );
+        assert_eq!(t.found("walrus noon"), ["notes.md"]);
+    }
+
+    #[test]
+    fn an_off_that_did_not_finish_is_finished_before_the_switch_goes_on_again() {
+        let t = Text::new();
+        t.switch(true);
+        t.index().unwrap();
+        // The switch went, and the app quit before the text did.
+        t.settings
+            .kv_delete(&format!("knowledge.index.{}", t.key()))
+            .unwrap();
+        t.switch(true);
+        let said = search(&t.settings, &t.db(), &t.root, "walrus").unwrap_err();
+        assert_eq!(said.code, "not_indexed");
+    }
+
+    #[test]
+    fn a_project_switched_on_and_never_indexed_says_so_rather_than_finding_nothing() {
+        let t = Text::new();
+        t.switch(true);
+        let said = search(&t.settings, &t.db(), &t.root, "walrus").unwrap_err();
+        assert_eq!(said.code, "not_indexed");
+        assert!(
+            said.message.contains("knowledge_reindex"),
+            "{}",
+            said.message
+        );
     }
 
     #[test]

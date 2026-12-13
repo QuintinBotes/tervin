@@ -494,12 +494,15 @@ fn knowledge_search(
         });
     }
     let db = caller.data.join("knowledge.sqlite3");
-    let found = file_index::store::Knowledge::open_to_read(&db)
-        .and_then(|k| match k {
-            Some(k) => k.search(project, query, MOST_PASSAGES),
-            None => Ok(Vec::new()),
-        })
-        .map_err(|e| crate::commands::CommandError::new("knowledge_failed", e.to_string()))?;
+    let found = match crate::knowledge::indexed_passages(&db, project, query) {
+        Ok(found) => found,
+        Err(e) => {
+            return Ok(Answer {
+                recorded: recorded(&format!("refused, {}", e.code)),
+                ..failure(e.message)
+            })
+        }
+    };
     Ok(Answer {
         result: text(&format!(
             "{} passage(s) of {project}, best first, as the files were when last indexed.\n{}",
@@ -1913,6 +1916,20 @@ mod tests {
         assert_eq!(result["isError"], json!(true));
         assert!(said(&result).contains("knowledge_reindex"), "{result}");
         assert!(!knowing.data.path().join("knowledge.sqlite3").exists());
+    }
+
+    #[test]
+    fn a_project_switched_on_and_not_yet_indexed_is_not_answered_with_nothing_found() {
+        let knowing = Knowing::new();
+        std::fs::create_dir_all(&knowing.project).unwrap();
+        let db = knowing.data.path().join("knowledge.sqlite3");
+        let indexing = crate::knowledge::Indexing::default();
+        crate::knowledge::save_switch(&knowing.store, &indexing, &db, &knowing.key(), true)
+            .unwrap();
+        knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
+        let result = knowing.call("tervin_knowledge_search", json!({"query": "walrus"}));
+        assert_eq!(result["isError"], json!(true));
+        assert!(said(&result).contains("knowledge_reindex"), "{result}");
     }
 
     #[test]

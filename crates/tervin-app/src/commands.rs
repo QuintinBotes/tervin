@@ -8526,7 +8526,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::mcp_server::SEEN_KEY, "tervin mcp"),
 ];
 
-/// The two prefixes every project's consent record is stored under.
+/// The prefixes a command of its own writes, each with that command.
 const OWNED_PREFIXES: &[(&str, &str)] = &[
     (
         crate::state::WORKSPACE_CONSENT_PREFIX,
@@ -8538,6 +8538,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
+    (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
 ];
 
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
