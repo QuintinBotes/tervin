@@ -2500,6 +2500,21 @@ export const gitStashPop = (root: string | null, sha: string) => invoke<void>("g
 /** Refused without `confirm`. */
 export const gitStashDrop = (sha: string, confirm: boolean) => invoke<void>("git_stash_drop", { sha, confirm });
 
+/**
+ * One checkpoint of an agent's copy of the repo, newest first (spec 017). Mirrors
+ * `Checkpoint` in `crates/git-service/src/checkpoint.rs`.
+ */
+export interface Checkpoint {
+  sha: string;
+  date: string;
+  label: string;
+}
+
+export const checkpointList = (root: string) => invoke<Checkpoint[]>("checkpoint_list", { root });
+
+/** Answers with the checkpoint of what was there before, which restoring puts back. */
+export const checkpointRestore = (root: string, sha: string) => invoke<string>("checkpoint_restore", { root, sha });
+
 /** What becomes of one commit. `message` is read for `reword` alone. */
 export interface RebaseStep {
   sha: string;

@@ -7,10 +7,10 @@ import type { ReactNode } from "react";
 import { Button } from "../../components/ui/button";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { BlameRows, GitPage, GraphRows } from "../../design/tervin/ReviewHistory";
-import { RebaseRows, StashRows } from "../../design/tervin/ReviewRewrite";
+import { CheckpointRows, RebaseRows, StashRows } from "../../design/tervin/ReviewRewrite";
 import { useWorkspace } from "../../lib/store";
 import { useBlame, useGraph } from "./useGitHistory";
-import { useRebase, useStashes } from "./useRewrite";
+import { useCheckpoints, useRebase, useStashes } from "./useRewrite";
 
 function View({ title, onRefresh, children }: { title: string; onRefresh: () => void; children: ReactNode }) {
   const showReview = useWorkspace((s) => s.showReview);
@@ -46,4 +46,9 @@ export function StashesView() {
 export function RebaseView() {
   const rebase = useRebase();
   return <View title="Rebase" onRefresh={rebase.again}><RebaseRows rebase={rebase} /></View>;
+}
+
+export function CheckpointsView() {
+  const checkpoints = useCheckpoints();
+  return <View title="Checkpoints" onRefresh={checkpoints.again}><CheckpointRows checkpoints={checkpoints} /></View>;
 }

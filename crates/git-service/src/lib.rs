@@ -39,6 +39,7 @@
     )
 )]
 
+pub mod checkpoint;
 pub mod conflict;
 pub mod diff;
 pub mod history;
@@ -46,6 +47,7 @@ pub mod identity;
 pub mod model;
 pub mod rewrite;
 
+pub use checkpoint::Checkpoint;
 pub use conflict::{Choice, ConflictBlock, ConflictedFile, Conflicts, Operation, Resolution};
 pub use diff::parse_unified_diff;
 pub use history::{Blame, BlameGroup, GraphCommit};
@@ -1374,8 +1376,7 @@ impl GitService {
             // The repository's own top, `.` included, is not a submodule of itself.
             .partition(|path| {
                 let at = root.join(path);
-                at.join(".git").exists()
-                    && at.canonicalize().map_or(true, |at| at != top)
+                at.join(".git").exists() && at.canonicalize().map_or(true, |at| at != top)
             });
         for (verb, paths) in [
             (&["add", "--"][..], files),

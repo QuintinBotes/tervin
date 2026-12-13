@@ -66,10 +66,11 @@
 //!   The `path` arguments beside it stay bounded by git, as below.
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
-//!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`] and
-//!   [`git_blame_with_agent`]: their `root` is exactly one of the checkouts
-//!   `crate::review_git` lists. The `path` of the first is one git lists as unmerged
-//!   there, and of the last one HEAD holds, so neither reaches a file outside it.
+//!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],
+//!   [`checkpoint_list`], [`checkpoint_restore`] and [`git_blame_with_agent`]: their `root` is
+//!   exactly one of the checkouts `crate::review_git` lists. The `path` of the first is one git
+//!   lists as unmerged there, and of the last one HEAD holds, so neither reaches a file
+//!   outside it.
 //!
 //! The second root exists because a Thread's edits are outside the project on
 //! purpose — [`place_thread`] checks each one out under
@@ -2678,6 +2679,32 @@ pub async fn git_stash_drop(
 ) -> Result<()> {
     in_checkout(&state, None, move |git, checkout| {
         crate::review_git::stash_drop(git, checkout, &sha, confirm)
+    })
+    .await
+}
+
+/// The checkpoints of one agent's copy of the repo, newest first (spec 017).
+#[tauri::command]
+pub async fn checkpoint_list(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+) -> Result<Vec<git_service::Checkpoint>> {
+    in_checkout(&state, Some(root), |git, checkout| {
+        crate::review_git::checkpoints(git, checkout)
+    })
+    .await
+}
+
+/// Put one agent's copy of the repo back as a checkpoint holds it. The answer is the
+/// checkpoint of what was there before, which restoring puts back (spec 017).
+#[tauri::command]
+pub async fn checkpoint_restore(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    sha: String,
+) -> Result<String> {
+    in_checkout(&state, Some(root), move |git, checkout| {
+        crate::review_git::checkpoint_restore(git, checkout, &sha)
     })
     .await
 }
@@ -5893,7 +5920,11 @@ pub async fn start_thread_agent(
     request: &mut ThreadStartRequest,
     prompt: Option<String>,
 ) -> Result<StartedThread> {
-    match_may(state, request.trigger_match, crate::state::MatchAct::StartThread)?;
+    match_may(
+        state,
+        request.trigger_match,
+        crate::state::MatchAct::StartThread,
+    )?;
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
@@ -5921,10 +5952,19 @@ pub async fn start_thread_agent(
         .await?
     };
     let cwd = placement.cwd().display().to_string();
-    let (attachments, attachment_notices) = rebase_attachments(
+    let (attachments, mut attachment_notices) = rebase_attachments(
         std::mem::take(&mut request.attachments),
         placement.worktree(),
     );
+    if let (Some(worktree), Some(prompt)) = (placement.worktree(), &prompt) {
+        let taken = crate::checkpoints::before_prompt_in_data(
+            state.git.clone(),
+            worktree.path.clone(),
+            thread_id.as_str().to_string(),
+            prompt.clone(),
+        );
+        attachment_notices.extend(taken.await);
+    }
 
     let config = thread_launch_config(
         profile,
@@ -5936,7 +5976,11 @@ pub async fn start_thread_agent(
         attachments,
     );
     // Asked again, because cutting a worktree takes a while.
-    let launched = match match_may(state, request.trigger_match, crate::state::MatchAct::StartThread) {
+    let launched = match match_may(
+        state,
+        request.trigger_match,
+        crate::state::MatchAct::StartThread,
+    ) {
         Err(refused) => Err(refused),
         Ok(()) => match &request.resume_id {
             Some(id) => runtime.resume(id, config).await,
@@ -6269,7 +6313,17 @@ pub async fn thread_send(
     let session = session_for(&state, &thread_id)?;
     let id = ThreadId::from_external(thread_id);
     let worktree = state.thread_worktree(&id);
-    let (attachments, notices) = rebase_attachments(attachments, worktree.as_ref());
+    let (attachments, mut notices) = rebase_attachments(attachments, worktree.as_ref());
+    if let Some(worktree) = &worktree {
+        let (git, path) = (state.git.clone(), worktree.path.clone());
+        let taken = crate::checkpoints::before_prompt_in_data(
+            git,
+            path,
+            id.as_str().to_string(),
+            content.clone(),
+        );
+        notices.extend(taken.await);
+    }
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
         .map_err(|e| CommandError::new("send", e))?;
@@ -10725,8 +10779,8 @@ pub fn answer_workspace_dir(
             crate::state::consent_at(store, project, &found.digest),
             crate::state::Consent::Given { .. }
         );
-        overtaken = crate::state::renew_consent(store, &root, &found.digest, earlier.as_deref())?
-            .is_none();
+        overtaken =
+            crate::state::renew_consent(store, &root, &found.digest, earlier.as_deref())?.is_none();
     } else {
         // Only ever a key an answer is stored under: this is a delete, and the window
         // names it.
@@ -14780,8 +14834,7 @@ mod tests {
             fn a_match_runs_its_own_triggers_command_and_not_the_one_now_at_its_id() {
                 // #471: the set was reloaded for another project between the match and
                 // this, and that project's first trigger has the same id.
-                let matched =
-                    from_the_project("Build", "error", "run = \"cargo check\"\n");
+                let matched = from_the_project("Build", "error", "run = \"cargo check\"\n");
                 let now = from_the_project("Build", "error", "run = \"rm -rf build\"\n");
                 assert_eq!(matched.id, now.id);
                 let payload = trigger_fired_payload(

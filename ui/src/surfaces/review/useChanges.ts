@@ -398,7 +398,10 @@ export function useChanges() {
         { label: "Commit graph", onPress: () => showReview("graph") },
         { label: "Stashes", onPress: () => showReview("stashes") },
         // Tervin rebases an agent's copy of the repo, and not the project directory.
-        ...(selectedKey ? [{ label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) }] : []),
+        ...(selectedKey ? [
+          { label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) },
+          { label: "Checkpoints", onPress: () => showReview("checkpoints", { root: selectedKey, path: null }) },
+        ] : []),
       ],
       none: files.length === 0 ? t("review.empty.worktree", { branch: name.where ?? name.title }) : null,
       tests,

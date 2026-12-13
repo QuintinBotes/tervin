@@ -13,7 +13,7 @@ import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
 import { ConflictsSection, OverlapSection } from "../../design/tervin/ReviewGit";
 import { useWorkspace } from "../../lib/store";
-import { BlameView, GraphView, RebaseView, StashesView } from "./GitViews";
+import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
 import { useOverlap } from "./useOverlap";
@@ -26,6 +26,7 @@ export function ReviewSurface() {
   if (view === "blame") return <BlameView />;
   if (view === "stashes") return <StashesView />;
   if (view === "rebase") return <RebaseView />;
+  if (view === "checkpoints") return <CheckpointsView />;
   return <Changes />;
 }
 

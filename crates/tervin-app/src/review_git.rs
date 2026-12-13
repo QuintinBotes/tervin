@@ -458,6 +458,38 @@ fn not_mid_turn(checkout: &Checkout) -> Result<()> {
     Ok(())
 }
 
+/// Where `checkout`'s checkpoints are kept. Only a copy Tervin cut for a Thread has any: the
+/// project directory is the person's, and nothing Tervin may put back.
+fn checkpoint_store(checkout: &Checkout) -> Result<std::path::PathBuf> {
+    checkout
+        .root
+        .as_ref()
+        .and(checkout.thread_id.as_deref())
+        .and_then(crate::checkpoints::store)
+        .ok_or_else(|| {
+            CommandError::new(
+                "outside_project",
+                "Tervin keeps checkpoints of an agent's copy of the repo, and not of your project directory.",
+            )
+        })
+}
+
+/// The newest of `checkout`'s checkpoints, newest first.
+pub fn checkpoints(git: &GitService, checkout: &Checkout) -> Result<Vec<git_service::Checkpoint>> {
+    let store = checkpoint_store(checkout)?;
+    Ok(git.checkpoints(&store, crate::checkpoints::LISTED)?)
+}
+
+/// Put `checkout`'s files back as checkpoint `sha` holds them, answering with the checkpoint
+/// of what was there before.
+pub fn checkpoint_restore(git: &GitService, checkout: &Checkout, sha: &str) -> Result<String> {
+    let store = checkpoint_store(checkout)?;
+    not_mid_turn(checkout)?;
+    let lock = crate::checkpoints::held(checkout.thread_id.as_deref().unwrap_or_default());
+    let _held = lock.lock();
+    Ok(git.restore_checkpoint(&store, &checkout.path, sha)?)
+}
+
 /// What a Task's branch is rebased onto: the commit the project's own checkout stands on,
 /// found here and never taken from the window. Only a copy Tervin cut is rebased.
 fn rebase_target(git: &GitService, project_root: &Path, checkout: &Checkout) -> Result<String> {
