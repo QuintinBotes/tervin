@@ -2403,6 +2403,12 @@ pub async fn git_apply_hunks(
                 )
             }
         })?;
+        // A Reject edits the working tree, which the unstaged and whole diffs end at (#589).
+        if reverse && !cached && mode != DiffMode::Staged {
+            return git
+                .reject_hunks(&repo, &diff, &selected, &patch)
+                .map_err(CommandError::from);
+        }
         git.apply_patch(&repo, &patch, reverse, cached)
             .map_err(CommandError::from)
     })
