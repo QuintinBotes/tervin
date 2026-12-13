@@ -59,3 +59,9 @@ version = 8
 file = "v8.sqlite3"
 commit = "a701f6bb507a1d90f18453d7f617abdf92c57f5a"
 reason = "Latest commit at fixture selection, still stamping 8. It adds a Role's permission level and a Task's token limit and use; the fixture has a Role at Ask and a Task with a limit of 100 and 42 used."
+
+[[fixture]]
+version = 9
+file = "v9.sqlite3"
+commit = "f1b79668"
+reason = "v8.sqlite3 opened by integration-22's own Store (fix-gate-22 f1b79668, the first tree stamping 9: feat-knowledge's memory_notes step), then one note proposed and one proposed and approved through Store::propose_note and Store::decide_note; checkpointed, WAL as v8."

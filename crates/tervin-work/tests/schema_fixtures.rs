@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use tervin_core::{GateKind, RoleId, SpecId, TaskId, Verdict};
 use tervin_work::{
-    GateAnswer, GateResult, MoveActor, PermissionLevel, ProjectGate, PullRequestState, Store,
-    TaskFilter, TaskPullRequest, TaskStatus, TokenUse,
+    GateAnswer, GateResult, MoveActor, NoteState, PermissionLevel, ProjectGate, PullRequestState,
+    Store, TaskFilter, TaskPullRequest, TaskStatus, TokenUse,
 };
 
 const FIXTURES: &[(i64, &str)] = &[
@@ -19,6 +19,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (6, "v6.sqlite3"),
     (7, "v7.sqlite3"),
     (8, "v8.sqlite3"),
+    (9, "v9.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -195,6 +196,25 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             }),
             "{name}"
         );
+        // Step 9 adds the notes table empty; v9 holds one note waiting and one a person approved.
+        let notes = store.notes("/fixture/project").unwrap();
+        let states: Vec<_> = notes
+            .iter()
+            .map(|n| (n.author_name.as_str(), n.state))
+            .collect();
+        if version >= 9 {
+            assert_eq!(notes.len(), 2, "{name}: {states:?}");
+            assert!(
+                notes.iter().any(|n| n.state == NoteState::Approved),
+                "{name}: {states:?}"
+            );
+            assert!(
+                notes.iter().any(|n| n.state == NoteState::Proposed),
+                "{name}: {states:?}"
+            );
+        } else {
+            assert!(notes.is_empty(), "{name}: {states:?}");
+        }
         if version >= 6 {
             let verdicts = store
                 .verdicts(&TaskId::from_external("task_fixture_2"))
