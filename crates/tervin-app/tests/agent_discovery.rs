@@ -288,6 +288,34 @@ fn capabilities_lists_every_verb_on_when_served_and_off_with_the_reason_when_not
 }
 
 #[test]
+fn capabilities_shows_an_agent_the_mcp_servers_a_person_configured_and_no_secret() {
+    // #176: what a person can configure, an agent can see, served or not.
+    let _guard = one_at_a_time();
+    let ws = Workspace::open();
+    let path = agent_runtime::McpConfig::path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        r#"{"mcpServers":{
+             "forge":{"type":"http","url":"https://forge.example/mcp?k=sk-q","bearerTokenEnv":"FORGE_TOKEN"},
+             "files":{"command":"files-mcp","env":{"KEY":"sk-env"}}}}"#,
+    )
+    .unwrap();
+    for serving in [false, true] {
+        ws.switch(serving);
+        let (_, out, err) = tervin(ws.home.path(), &["ctl", "capabilities"]);
+        let answer: Value = serde_json::from_str(out.trim()).unwrap_or_else(|_| panic!("{err}"));
+        let servers = &answer["mcp"]["servers"];
+        assert_eq!(servers[0]["name"], "files", "{answer}");
+        assert_eq!(servers[0]["transport"], "stdio");
+        assert_eq!(servers[1]["name"], "forge");
+        assert_eq!(servers[1]["url"], "https://forge.example/mcp");
+        assert_eq!(servers[1]["bearer_token_env"], "FORGE_TOKEN");
+        assert!(!out.contains("sk-"), "{out}");
+    }
+}
+
+#[test]
 fn the_pane_exit_arm_tells_the_watch() {
     let source = include_str!("../src/commands.rs");
     let arm = source

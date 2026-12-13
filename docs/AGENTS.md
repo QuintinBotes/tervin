@@ -922,6 +922,18 @@ silently changing an agent's available tools is not something a terminal should 
 
 Set `"disabled": true` to turn a server off without losing its configuration.
 
+A server reached over HTTP (streamable HTTP, one endpoint) takes `"type": "http"` and a `url`,
+and optional `headers`. Its token is never in the file: `"bearerTokenEnv": "NAME"` names the
+environment variable it is read from as each session starts, and it is sent only to the agent,
+as an `Authorization` header. A variable that is not set leaves that server out of the session
+and says so on the Thread, naming the variable, rather than letting the agent call it
+unauthenticated. The file is refused, naming the server, for plain `http` to any host but this
+machine, a user name or password in the URL, or an `Authorization` header written into
+`headers`. An HTTP server goes only to an agent that declares HTTP MCP support; any other is
+told it was left out. Stdio entries are read and passed on exactly as before.
+
+`tervin ctl capabilities` shows an agent the same list, without a token or an `env` value.
+
 Editing `mcp.json` needs no relaunch, and needs no reload either: every ACP session reads
 the file as it starts, so a change is in force for the next session. What Tervin adds by
 watching it is *when you find out it is broken* — a file that stops parsing is reported at

@@ -131,7 +131,21 @@ pub fn report(serving: bool) -> Value {
         "pane_env": { "pane": PANE_VAR, "binary": BIN_VAR, "socket": SOCKET_VAR },
         "verbs": verbs,
         "parity": super::parity::rows(),
+        "mcp": mcp(),
         "guide": GUIDE,
+    })
+}
+
+/// The MCP servers a person configured for agents, as `mcp.json` holds them now, so an
+/// agent sees what the person sees in the file without a value that could be a secret.
+fn mcp() -> Value {
+    let path = agent_runtime::McpConfig::path();
+    let (config, error) = agent_runtime::McpConfig::load();
+    json!({
+        "path": tervin_core::paths::abbreviate(&path),
+        "passed_to": "agents that speak the Agent Client Protocol, as each session starts",
+        "servers": config.describe(),
+        "error": error,
     })
 }
 
