@@ -5458,6 +5458,8 @@ export interface ProjectNotes {
   project: string;
   path: string;
   notes: MemoryNote[];
+  /** Folders under `.tervin/skills/` holding a `SKILL.md`, by name. */
+  skills: string[];
 }
 
 /** Mirrors `tervin_app::knowledge::NoteChange`: the row is kept when the file is not written. */
@@ -5474,6 +5476,8 @@ export const memoryAppend = (project: string, text: string) =>
 /** `reason` is read only when the note is refused. */
 export const memoryDecide = (id: string, approve: boolean, reason: string) =>
   invoke<NoteChange>("memory_decide", { id, approve, reason });
+/** An approved note as `.tervin/skills/<name>/SKILL.md`; answers the path written. */
+export const memoryPromote = (id: string, name: string) => invoke<string>("memory_promote", { id, name });
 
 /** Mirrors `file_index::store::Indexed`: what one project's last run read. */
 export interface KnowledgeIndexed {

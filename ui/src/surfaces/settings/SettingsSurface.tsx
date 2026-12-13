@@ -392,6 +392,7 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
             testId="settings-open-diagnostics"
             onGo={() => s.setSurface("diagnostics")}
           />
+          <SkillsRow onGo={() => s.setSurface("diagnostics")} />
           <GoRow
             label={t("settings.decisions")}
             description={t("settings.decisions.line")}
@@ -402,6 +403,24 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
         </>
       );
   }
+}
+
+/** What `.tervin/skills/` holds: only what a person promoted from an approved note. */
+function SkillsRow({ onGo }: { onGo: () => void }) {
+  const [skills, setSkills] = useState<string[] | null>(null);
+  const project = useWorkspace((st) => st.environment?.project_root ?? null);
+  useEffect(() => {
+    let live = true;
+    api.memoryList().then((notes) => { if (live) setSkills(notes.skills); }, () => { if (live) setSkills([]); });
+    return () => { live = false; };
+  }, [project]);
+  const description = skills === null ? t("settings.skills.reading")
+    : skills.length === 0 ? t("settings.skills.none")
+      : t("settings.skills.some", { n: skills.length, names: skills.join(", ") });
+  return (
+    <GoRow label={t("settings.skills")} description={description} action={t("settings.skills.open")}
+      testId="settings-skills" onGo={onGo} />
+  );
 }
 
 /** The groups a section files, with one open at a time across the page. */

@@ -30,8 +30,9 @@
 //!     that a person's press started, `Unobserved` where Tervin stopped waiting for it. A read
 //!     of GitHub writes nothing.
 //!  6. **A person's press writes a notes file** (`knowledge.rs`). A note approved, added or
-//!     taken back in the window is rendered under `.tervin/`, and the row names the file. A
-//!     write that failed has no row: the window says so, and no file changed.
+//!     taken back in the window is rendered under `.tervin/`, or an approved one promoted to
+//!     a skill there, and the row names the file. A write that failed has no row: the window
+//!     says so, and no file changed.
 //!
 //! Nothing else writes here; a seventh moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one

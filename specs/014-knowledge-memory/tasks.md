@@ -87,8 +87,8 @@ listing the folders sent.
 
 ## Phase 7: User Story 5 - Promote a note to a skill (Priority: P3)
 
-- [ ] T030 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [REVIEW] [US5] [was BLOCKED: owner Q4] Failing tests in `crates/tervin-app/tests/knowledge.rs` (after T002): `promote_writes_one_skill_md_with_the_notes_text_and_a_human_ledger_row`, `a_proposed_note_cannot_be_promoted_and_nothing_is_written`, `a_skill_name_that_is_not_a_plain_folder_name_is_refused`, `before_any_promote_no_skills_directory_exists`. Then `memory_promote` writing `.tervin/skills/<name>/SKILL.md` in agentskills.io's shape (name and description frontmatter, the note as the body); `block-engine` stays a reader and `no_route_here_writes_or_runs_anything` stays green.
-- [ ] T031 [US5] [UI: after 048 phase 6] Failing tests in `ui/src/surfaces/settings/settings.dom.test.tsx`: `with_no_skills_directory_the_row_says_tervin_writes_one_only_from_a_promoted_note`, `after_one_promote_the_row_says_one_skill`. Then the `.tervin/skills/` row in Settings, Advanced and Promote on an approved note's row.
+- [x] T030 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [REVIEW] [US5] [was BLOCKED: owner Q4] Failing tests in `crates/tervin-app/tests/knowledge.rs` (after T002): `promote_writes_one_skill_md_with_the_notes_text_and_a_human_ledger_row`, `a_proposed_note_cannot_be_promoted_and_nothing_is_written`, `a_skill_name_that_is_not_a_plain_folder_name_is_refused`, `before_any_promote_no_skills_directory_exists`. Then `memory_promote` writing `.tervin/skills/<name>/SKILL.md` in agentskills.io's shape (name and description frontmatter, the note as the body); `block-engine` stays a reader and `no_route_here_writes_or_runs_anything` stays green.
+- [x] T031 [US5] [UI: after 048 phase 6] Failing tests in `ui/src/surfaces/settings/settings.dom.test.tsx`: `with_no_skills_directory_the_row_says_tervin_writes_one_only_from_a_promoted_note`, `after_one_promote_the_row_says_one_skill`. Then the `.tervin/skills/` row in Settings, Advanced and Promote on an approved note's row.
 
 ---
 

@@ -66,6 +66,26 @@ function Note({ note, refuseWord, onRefuse, children }: {
   );
 }
 
+/** Promote an approved note to a skill, under a folder name the person types. */
+function Promote({ onPromote }: { onPromote: (name: string) => Promise<boolean> }) {
+  const [name, setName] = useState<string | null>(null);
+  if (name === null) {
+    return <Button variant="outline" size="sm" onClick={() => setName("")}>{t("diagnostics.knowledge.promote")}</Button>;
+  }
+  return (
+    <form className="flex flex-wrap items-center gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onPromote(name).then((done) => { if (done) setName(null); });
+      }}>
+      <Input autoFocus aria-label={t("diagnostics.knowledge.skillName")} placeholder={t("diagnostics.knowledge.skillName")}
+        value={name} onChange={(event) => setName(event.target.value)} className="max-w-[240px] flex-1 font-mono" />
+      <Button type="submit" variant="outline" size="sm">{t("diagnostics.knowledge.promote")}</Button>
+      <Button type="button" variant="ghost" size="sm" onClick={() => setName(null)}>{t("diagnostics.knowledge.keep")}</Button>
+    </form>
+  );
+}
+
 function List({ title, count, testId, children }: { title: string; count: number; testId: string; children: ReactNode }) {
   return (
     <section aria-label={title} data-testid={testId} className="flex min-w-0 flex-col">
@@ -106,7 +126,9 @@ export function KnowledgeCard({ knowledge }: { knowledge: Knowledge }) {
         <List title={t("diagnostics.knowledge.approved")} count={approved.length} testId="notes-approved">
           {approved.map((note) => (
             <Note key={note.id} note={note} refuseWord={t("diagnostics.knowledge.takeBack")}
-              onRefuse={(reason) => knowledge.refuse(note.id, reason)} />
+              onRefuse={(reason) => knowledge.refuse(note.id, reason)}>
+              <Promote onPromote={(name) => knowledge.promote(note.id, name)} />
+            </Note>
           ))}
         </List>
       )}

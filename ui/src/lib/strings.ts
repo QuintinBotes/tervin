@@ -1915,6 +1915,13 @@ export const STRINGS = {
   "settings.diagnostics": "Diagnostics",
   "settings.diagnostics.line": "Logs, the daemon, the path index, and tool versions.",
   "settings.diagnostics.open": "Open diagnostics",
+  "settings.skills": "Project skills",
+  "settings.skills.none":
+    "Tervin writes .tervin/skills/ only when you promote an approved note to a skill in Diagnostics, and there is none in this project.",
+  "settings.skills.some":
+    "{n, plural, one {# skill} other {# skills}} in .tervin/skills/, each promoted from a note you approved: {names}.",
+  "settings.skills.reading": "Reading .tervin/skills/…",
+  "settings.skills.open": "Open Diagnostics",
   "settings.decisions": "Decision history",
   "settings.decisions.line": "Every Allow once, Deny, and observed command, with the seal check and the export.",
   "settings.decisions.open": "Open in History",
@@ -2545,6 +2552,8 @@ export const STRINGS = {
   "diagnostics.knowledge.keep": "Cancel",
   "diagnostics.knowledge.draft": "A note for the agents on this project",
   "diagnostics.knowledge.add": "Add note",
+  "diagnostics.knowledge.promote": "Promote to skill",
+  "diagnostics.knowledge.skillName": "Skill folder name, a-z, 0-9 and hyphens",
 
   /* ------------------------------------------------------------------ the agent graph */
 

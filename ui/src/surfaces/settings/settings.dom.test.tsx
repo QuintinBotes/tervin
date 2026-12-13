@@ -321,6 +321,26 @@ describe("the rows the design draws", () => {
   });
 });
 
+describe("the project's skills (spec 014)", () => {
+  const listed = (skills: string[]): api.ProjectNotes => ({ project: "/proj", path: ".tervin/memory/proj.md", notes: [], skills });
+
+  it("with_no_skills_directory_the_row_says_tervin_writes_one_only_from_a_promoted_note", async () => {
+    vi.spyOn(api, "memoryList").mockResolvedValue(listed([]));
+    const view = render(<SettingsSurface />);
+    await waitFor(() => expect(view.container.textContent).toContain("only when you promote an approved note to a skill"));
+  });
+
+  it("after_one_promote_the_row_says_one_skill", async () => {
+    vi.spyOn(api, "memoryList").mockResolvedValue(listed(["one-worker"]));
+    const view = render(<SettingsSurface />);
+    await waitFor(() =>
+      expect(view.container.textContent).toContain("1 skill in .tervin/skills/, each promoted from a note you approved: one-worker."),
+    );
+    fireEvent.click(view.getByTestId("settings-skills"));
+    expect(useWorkspace.getState().surface).toBe("diagnostics");
+  });
+});
+
 describe("the reads a section makes on mount", () => {
   it("a_rules_read_that_failed_says_so_rather_than_drawing_an_empty_table", async () => {
     vi.mocked(api.rulesList).mockRejectedValue(new Error("no engine"));

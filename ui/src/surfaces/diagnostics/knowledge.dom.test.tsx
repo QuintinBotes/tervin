@@ -29,7 +29,11 @@ beforeEach(() => {
   change = () => Promise.resolve({ note: note({}), written: ".tervin/memory/proj.md", problem: null });
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: (command: string, args: Record<string, unknown>) => {
-      if (command === "memory_list") return Promise.resolve({ project: "/proj", path: ".tervin/memory/proj.md", notes });
+      if (command === "memory_list") return Promise.resolve({ project: "/proj", path: ".tervin/memory/proj.md", notes, skills: [] });
+      if (command === "memory_promote") {
+        calls.push([command, args]);
+        return Promise.resolve(`.tervin/skills/${String(args.name)}/SKILL.md`);
+      }
       if (command === "knowledge_status") return Promise.resolve(searchStatus);
       if (command.startsWith("knowledge_")) {
         calls.push([command, args]);
@@ -78,6 +82,23 @@ describe("Project notes", () => {
     await press(proposed, "Approve");
     expect(calls).toEqual([["memory_decide", { id: "note_1", approve: true, reason: "" }]]);
     await waitFor(() => expect(screen.getByTestId("knowledge-said").textContent).toBe("Wrote .tervin/memory/proj.md."));
+  });
+
+  it("an_approved_note_is_promoted_under_the_name_typed", async () => {
+    notes = [note({ state: "approved", author_kind: "human" })];
+    await open();
+    const approved = screen.getByTestId("notes-approved");
+    await press(approved, "Promote to skill");
+    expect(calls).toEqual([]);
+    fireEvent.change(within(approved).getByLabelText("Skill folder name, a-z, 0-9 and hyphens"), { target: { value: "one-worker" } });
+    await press(approved, "Promote to skill");
+    expect(calls).toEqual([["memory_promote", { id: "note_1", name: "one-worker" }]]);
+    await waitFor(() => expect(screen.getByTestId("knowledge-said").textContent).toBe("Wrote .tervin/skills/one-worker/SKILL.md."));
+    // A proposal has no Promote: only what a person approved can become a skill.
+    notes = [note({})];
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(screen.queryByTestId("notes-approved")).toBeNull());
+    expect(within(screen.getByTestId("notes-proposed")).queryByRole("button", { name: "Promote to skill" })).toBeNull();
   });
 
   it("refuse_asks_for_a_reason", async () => {

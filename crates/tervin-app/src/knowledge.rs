@@ -181,6 +181,8 @@ pub struct Notes {
     pub path: String,
     /// Newest first.
     pub notes: Vec<MemoryNote>,
+    /// The skills promoted from notes, by folder name, under [`SKILLS`].
+    pub skills: Vec<String>,
 }
 
 /// What a person's press did. The row is committed before the file is written and stays
@@ -199,8 +201,86 @@ pub fn notes(board: &Board, root: &Path) -> Result<Notes> {
     Ok(Notes {
         notes: board.notes(&project)?,
         path: notes_path(root),
+        skills: promoted(root),
         project,
     })
+}
+
+/// Where a promoted note goes, from the project's root.
+pub const SKILLS: &str = ".tervin/skills";
+
+/// The folders under [`SKILLS`] holding a `SKILL.md`, by name. Reads names, not files.
+fn promoted(root: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root.join(SKILLS)) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter(|entry| {
+            std::fs::symlink_metadata(entry.path().join("SKILL.md")).is_ok_and(|m| m.is_file())
+        })
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Most characters of a note's first line a skill's `description` keeps. The specification
+/// allows 1024.
+const MOST_DESCRIPTION: usize = 200;
+
+/// Write an approved note as `.tervin/skills/<name>/SKILL.md`, in agentskills.io's shape.
+///
+/// Refuses a note nobody approved, a name that is not a plain folder name, and a skill that
+/// is already there, which is somebody's and is never replaced.
+pub fn promote_note(
+    board: &Board,
+    ledger: &block_engine::Store,
+    root: &Path,
+    id: &str,
+    name: &str,
+) -> Result<String> {
+    if let Some(wrong) = agent_runtime::skills::name_rule(name) {
+        return Err(CommandError::new(
+            "skill_name",
+            format!("The name {name:?} {wrong}, so no skill was written."),
+        ));
+    }
+    let project = project_key(root);
+    let Some(note) = approved(board, &project)?
+        .into_iter()
+        .find(|note| note.id == id)
+    else {
+        return Err(CommandError::new(
+            "not_approved",
+            "Only a note a person approved can become a skill, so nothing was written.",
+        ));
+    };
+    let relative = format!("{SKILLS}/{name}/SKILL.md");
+    if read_plain(&root.join(&relative))?.is_some() {
+        return Err(CommandError::new(
+            "skill_exists",
+            format!("{relative} is already there, so it was not replaced."),
+        ));
+    }
+    let first: String = note
+        .text
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(MOST_DESCRIPTION)
+        .collect();
+    // A JSON string is a YAML one, so nothing in the note can end the frontmatter's value.
+    let description = serde_json::to_string(&first).unwrap_or_else(|_| "\"\"".into());
+    let text = format!(
+        "---\nname: {name}\ndescription: {description}\n---\n\n{}\n",
+        note.text.trim_end()
+    );
+    write_below(root, &relative, &text, None)?;
+    record_write(ledger, root, &format!("note {id} promoted to {relative}"));
+    Ok(relative)
 }
 
 /// Make one change to a project's notes, then bring the file to what the rows now say.
@@ -625,6 +705,21 @@ pub async fn knowledge_settings_save(
         spawn_index(&state);
     }
     Ok(())
+}
+
+/// Make an approved note a skill in the project the window is showing.
+#[tauri::command]
+pub async fn memory_promote(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    name: String,
+) -> Result<String> {
+    let (board, store, root) = (
+        state.work.clone(),
+        state.store.clone(),
+        state.project_root(),
+    );
+    blocking(move || promote_note(&board, &store, &root, &id, &name)).await
 }
 
 #[cfg(test)]

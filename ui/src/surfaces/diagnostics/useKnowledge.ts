@@ -63,5 +63,17 @@ export function useKnowledge() {
     approve: (id: string) => press(api.memoryDecide(id, true, "")),
     refuse: (id: string, reason: string) => press(api.memoryDecide(id, false, reason)),
     add: (text: string) => press(api.memoryAppend(held?.project ?? "", text)),
+    promote: async (id: string, name: string): Promise<boolean> => {
+      try {
+        const path = await api.memoryPromote(id, name);
+        setSaid(t("diagnostics.knowledge.written", { path }));
+        return true;
+      } catch (error) {
+        setSaid(describeError(error));
+        return false;
+      } finally {
+        reread();
+      }
+    },
   };
 }

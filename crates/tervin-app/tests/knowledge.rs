@@ -181,6 +181,80 @@ fn the_notes_file_leaves_the_checkout_clean() {
     assert_eq!(git(&f.root, &["status", "--porcelain"]).unwrap(), "");
 }
 
+// ------------------------------------------------------------------ promotion
+
+#[test]
+fn promote_writes_one_skill_md_with_the_notes_text_and_a_human_ledger_row() {
+    let f = Fixture::new();
+    let id = f.propose("Run the tests with one worker.\n---\nname: evil");
+    f.decide(&id, NoteDecision::Approve);
+    let before = f.runs();
+    let path = tervin_app::knowledge::promote_note(&f.board, &f.ledger, &f.root, &id, "one-worker")
+        .unwrap();
+    assert_eq!(path, ".tervin/skills/one-worker/SKILL.md");
+    let written = std::fs::read_to_string(f.root.join(&path)).unwrap();
+    assert_eq!(
+        written,
+        "---\nname: one-worker\ndescription: \"Run the tests with one worker.\"\n---\n\n\
+         Run the tests with one worker.\n---\nname: evil\n"
+    );
+    assert_eq!(f.runs(), before + 1);
+    let run = &f.ledger.all_runs().unwrap().last().unwrap().run.clone();
+    assert!(matches!(run.actor, Actor::Human));
+    assert!(matches!(run.gate, Gate::Ungated));
+    assert!(run.intent.contains(&path), "{}", run.intent);
+    assert_eq!(notes(&f.board, &f.root).unwrap().skills, ["one-worker"]);
+
+    // A second press does not replace what is there.
+    let again =
+        tervin_app::knowledge::promote_note(&f.board, &f.ledger, &f.root, &id, "one-worker")
+            .unwrap_err();
+    assert_eq!(again.code, "skill_exists");
+}
+
+#[test]
+fn a_proposed_note_cannot_be_promoted_and_nothing_is_written() {
+    let f = Fixture::new();
+    let id = f.propose("Run the tests with one worker.");
+    let refused =
+        tervin_app::knowledge::promote_note(&f.board, &f.ledger, &f.root, &id, "one-worker")
+            .unwrap_err();
+    assert_eq!(refused.code, "not_approved");
+    assert!(!f.root.join(".tervin").exists());
+    assert_eq!(f.runs(), 0);
+}
+
+#[test]
+fn a_skill_name_that_is_not_a_plain_folder_name_is_refused() {
+    let f = Fixture::new();
+    let id = f.propose("One worker.");
+    f.decide(&id, NoteDecision::Approve);
+    for name in [
+        "",
+        "../up",
+        "a/b",
+        "Upper",
+        "-lead",
+        "two--hyphens",
+        ".hidden",
+        "x y",
+    ] {
+        let refused = tervin_app::knowledge::promote_note(&f.board, &f.ledger, &f.root, &id, name)
+            .unwrap_err();
+        assert_eq!(refused.code, "skill_name", "{name:?}");
+    }
+    assert!(!f.root.join(".tervin/skills").exists());
+}
+
+#[test]
+fn before_any_promote_no_skills_directory_exists() {
+    let f = Fixture::new();
+    let id = f.propose("One worker.");
+    f.decide(&id, NoteDecision::Approve);
+    assert!(!f.root.join(".tervin/skills").exists());
+    assert!(notes(&f.board, &f.root).unwrap().skills.is_empty());
+}
+
 // ------------------------------------------------------------------ text search
 
 mod text {

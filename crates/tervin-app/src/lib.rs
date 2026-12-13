@@ -1290,6 +1290,7 @@ pub fn run() -> anyhow::Result<()> {
             knowledge::memory_list,
             knowledge::memory_append,
             knowledge::memory_decide,
+            knowledge::memory_promote,
             knowledge::knowledge_status,
             knowledge::knowledge_reindex,
             knowledge::knowledge_search,

@@ -679,6 +679,12 @@ const LONG_ON_PURPOSE: {
     why: "A consent surface, the server's own second switch. Every clause bounds what turning it on gives an agent: which server it depends on, that an agent proposes and cannot approve, that no agent reads a note a person has not, what is never sent, and whose name the Ledger puts on it.",
   },
   {
+    file: "surfaces/settings/agents.tsx",
+    label: "Project files over MCP",
+    category: "safety",
+    why: "A consent surface, and the one route file contents take out of Tervin. Every clause bounds what turning it on hands an agent: the two switches it depends on, which projects, how many passages and of what age, that it is file contents going to whichever agent runs the server, what off answers, and what the Ledger keeps.",
+  },
+  {
     file: "surfaces/settings/terminal.tsx",
     label: "Pane supervisor",
     category: "caveat",

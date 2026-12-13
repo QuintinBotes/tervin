@@ -2085,6 +2085,11 @@ which Tervin did not render is somebody's and is never replaced. Beside it goes 
 holding `*`, and that is load-bearing: a verdict refuses to merge into a checkout that is not clean,
 so an unignored render would have stopped every Approve in the project.
 
+An approved note can be promoted to `.tervin/skills/<name>/SKILL.md`, in agentskills.io's shape: the
+name under `agent-runtime`'s own `name_rule`, the description the note's first line written as a
+JSON string so no note can end the frontmatter, and the note as the body. A skill already at that
+path is never replaced, and `agent-runtime/src/skills.rs` stays a reader that writes nothing.
+
 ### A project's text, searched in words
 
 `file-index/src/chunk.rs` cuts a file into whole-line passages of at most forty lines and 4 KiB,
