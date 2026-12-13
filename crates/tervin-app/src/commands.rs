@@ -226,8 +226,9 @@
 //! - [`theme_import`] — the file the user chose in the open dialog, which is anywhere
 //!   they keep files; confining it to the project would leave a theme importable only
 //!   from inside a checkout. What comes back is not the file: the text is returned only
-//!   if it parses as a theme document, so a path that is not one yields an error naming
-//!   it rather than its contents. That is the bound, and it is narrower than a check on
+//!   if it parses as a theme document, a Ghostty theme of colours alone or an iTerm2
+//!   colour scheme, so a path that is not one yields an error naming it rather than its
+//!   contents. That is the bound, and it is narrower than a check on
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
@@ -13134,9 +13135,88 @@ fn looks_like_a_theme(document: &serde_json::Value) -> bool {
 /// The narrowing is the whole point of the command existing. Handing back whatever bytes
 /// are at a path would put a general "read any file" primitive on the webview's side of
 /// the boundary, which is a far wider grant than importing a theme needs — so the text
-/// comes back only when it parses as JSON shaped like a theme. Pointed at an ssh key or
+/// comes back only when it parses as JSON shaped like a theme, or is one of the two
+/// foreign formats held to colours alone: [`looks_like_a_ghostty_theme`] and
+/// [`looks_like_itermcolors`]. Pointed at an ssh key or
 /// an `.env`, this returns an error naming the file and never a byte of its contents.
 ///
+/// `#rrggbb`, the one spelling of a colour the two foreign readers in `theme-file.ts` take.
+fn hex_colour(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Whether text is a Ghostty theme holding nothing but its colours.
+///
+/// Every line blank, a comment, or `key = colour` for a colour key `readGhosttyTheme`
+/// accepts, so an ssh key, an `.env` or a whole Ghostty config is refused here and never
+/// reaches the webview. The values are held to `#rrggbb` too, because a key that may carry
+/// any string is a way to hand back any line of a file.
+fn looks_like_a_ghostty_theme(text: &str) -> bool {
+    const KEYS: [&str; 7] = [
+        "background",
+        "foreground",
+        "cursor-color",
+        "cursor-text",
+        "selection-background",
+        "selection-foreground",
+        "palette",
+    ];
+    let mut colours = 0;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return false;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        let colour = if key == "palette" {
+            value.split_once('=').is_some_and(|(index, colour)| {
+                let index = index.trim();
+                (1..=2).contains(&index.len())
+                    && index.bytes().all(|b| b.is_ascii_digit())
+                    && hex_colour(colour.trim())
+            })
+        } else {
+            KEYS.contains(&key) && hex_colour(value)
+        };
+        if !colour {
+            return false;
+        }
+        colours += 1;
+    }
+    colours > 0
+}
+
+/// Whether text is an iTerm2 colour scheme: a property list holding one dictionary whose
+/// every entry is a `… Color` made of numeric components and a colour space's name.
+///
+/// Parsed rather than matched, because a property list can spell one value several ways and
+/// a pattern over its text would be a second, weaker parser. iTerm2's whole preferences file
+/// is a property list too, and its first key that is not a colour refuses it.
+fn looks_like_itermcolors(text: &str) -> bool {
+    let Ok(plist::Value::Dictionary(top)) = plist::Value::from_reader_xml(text.as_bytes()) else {
+        return false;
+    };
+    let component = |(key, value): (&String, &plist::Value)| match key.as_str() {
+        "Red Component" | "Green Component" | "Blue Component" | "Alpha Component" => {
+            value.as_real().is_some() || value.as_signed_integer().is_some()
+        }
+        "Color Space" => value.as_string().is_some_and(|space| {
+            space.len() <= 32 && space.bytes().all(|b| b.is_ascii_alphanumeric())
+        }),
+        _ => false,
+    };
+    !top.is_empty()
+        && top.iter().all(|(key, value)| {
+            key.ends_with(" Color")
+                && key.len() <= 64
+                && value
+                    .as_dictionary()
+                    .is_some_and(|colour| !colour.is_empty() && colour.iter().all(component))
+        })
+}
+
 /// Not a claim about a hostile webview, for the reason [`open_path`] states about
 /// itself: anything that can call this can call it again with another path. What it
 /// removes is a standing ability to read arbitrary files that nothing here needs.
@@ -13173,12 +13253,20 @@ fn read_theme_file(path: &Path) -> Result<String> {
             format!("{} cannot be read as text: {e}", path.display()),
         )
     })?;
-    let document: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-        CommandError::new(
+    // Not JSON: the two formats other terminals write, each held to colours alone (#574).
+    let Ok(document) = serde_json::from_str::<serde_json::Value>(&text) else {
+        if looks_like_a_ghostty_theme(&text) || looks_like_itermcolors(&text) {
+            return Ok(text);
+        }
+        return Err(CommandError::new(
             "not_a_theme",
-            format!("{} is not a theme file: {e}", path.display()),
-        )
-    })?;
+            format!(
+                "{} is not a theme file: Tervin reads its own palette files, Ghostty themes \
+                 and iTerm2 .itermcolors schemes.",
+                path.display()
+            ),
+        ));
+    };
     if !looks_like_a_theme(&document) {
         return Err(CommandError::new(
             "not_a_theme",
@@ -18514,6 +18602,57 @@ mod tests {
         // Valid JSON of the right shape, and one byte over the cap: the size is what
         // decides, not the contents, so this must fail even though it would parse.
         let padding = "x".repeat(MAX_THEME_FILE as usize);
+    #[test]
+    fn a_ghostty_theme_and_an_itermcolors_scheme_come_through_and_nothing_else_like_them() {
+        // #574. The fixtures the editor's readers are tested on, unedited, so the gate and
+        // the readers are held to the same published files.
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = scratch(&dir);
+        let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/design");
+        for fixture in [
+            "ghostty-dracula.fixture.txt",
+            "iterm-dracula.fixture.itermcolors",
+        ] {
+            let text = std::fs::read_to_string(design.join(fixture)).unwrap();
+            let path = root.join(fixture);
+            std::fs::write(&path, &text).unwrap();
+            assert_eq!(read_theme_file(&path).expect(fixture), text);
+        }
+
+        let iterm =
+            std::fs::read_to_string(design.join("iterm-dracula.fixture.itermcolors")).unwrap();
+        let refused = [
+            // A whole Ghostty config, and a colour key carrying something that is not one.
+            (
+                "config",
+                "background = #282a36\nfont-size = 14\n".to_string(),
+            ),
+            ("leaky", "foreground = sk-live-1234\n".to_string()),
+            ("env", "TOKEN=sk-live-1234\n".to_string()),
+            ("empty", "# nothing\n".to_string()),
+            // iTerm2's preferences are a property list as well; one key that is not a colour.
+            (
+                "prefs.plist",
+                iterm.replacen(
+                    "<dict>",
+                    "<dict><key>Token</key><string>sk-live-1234</string>",
+                    1,
+                ),
+            ),
+            (
+                "hidden.itermcolors",
+                iterm.replacen("<string>sRGB</string>", "<string>sk-live-1234!</string>", 1),
+            ),
+        ];
+        for (name, text) in refused {
+            let path = root.join(name);
+            std::fs::write(&path, text).unwrap();
+            let error = read_theme_file(&path).expect_err(&format!("{name} was returned"));
+            assert_eq!(error.code, "not_a_theme", "{}", error.message);
+            assert!(!error.message.contains("sk-live"), "{}", error.message);
+        }
+    }
+
         std::fs::write(
             &path,
             format!(

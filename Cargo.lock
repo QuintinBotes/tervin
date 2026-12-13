@@ -4899,6 +4899,7 @@ dependencies = [
  "objc2-user-notifications",
  "objc2-web-kit",
  "parking_lot",
+ "plist",
  "rules-engine",
  "rusqlite",
  "serde",
