@@ -536,3 +536,41 @@ fn drop_without_the_confirm_flag_drops_nothing() {
     review_git::stash_drop(&f.git, &here, &sha, true).unwrap();
     assert!(f.git.stash_list(&f.root()).unwrap().is_empty());
 }
+
+#[test]
+fn checkpoints_are_kept_only_for_an_agents_copy_and_never_restored_while_an_agent_runs() {
+    let Some(mut f) = Fixture::new() else { return };
+    let (task, tree) = f.task("Rewind me", None);
+    let held = |f: &Fixture, root: Option<&str>| {
+        review_git::checkout(&f.git, &f.board, &f.root(), &f.seen, root)
+    };
+    let zeros = "0".repeat(40);
+    let idle = |_: &ThreadId| false;
+    let project = held(&f, None).unwrap();
+    let refused = review_git::checkpoints(&f.git, &project).unwrap_err();
+    assert_eq!(refused.code, "outside_project");
+    let refused = review_git::checkpoint_restore(&f.git, &project, &f.root(), &zeros, idle);
+    assert_eq!(refused.unwrap_err().code, "outside_project");
+
+    // A copy nothing has checkpointed lists none.
+    let root = tree.display().to_string();
+    let there = held(&f, Some(&root)).unwrap();
+    assert_eq!(review_git::checkpoints(&f.git, &there).unwrap(), []);
+    std::fs::write(tree.join("a.txt"), "agent\n").unwrap();
+
+    // Review round 1, finding 3: the same directory open as the project is the person's.
+    let refused = review_git::checkpoint_restore(&f.git, &there, &tree, &zeros, idle);
+    assert_eq!(refused.unwrap_err().code, "outside_project");
+    // Finding 4: a running agent that reports no turn (Claude) still refuses it.
+    let refused = review_git::checkpoint_restore(&f.git, &there, &f.root(), &zeros, |_| true);
+    assert_eq!(refused.unwrap_err().code, "thread_busy");
+
+    f.seen.busy.insert(task.thread_id.unwrap());
+    let there = held(&f, Some(&root)).unwrap();
+    let refused = review_git::checkpoint_restore(&f.git, &there, &f.root(), &zeros, idle);
+    assert_eq!(refused.unwrap_err().code, "thread_busy");
+    assert_eq!(
+        std::fs::read_to_string(tree.join("a.txt")).unwrap(),
+        "agent\n"
+    );
+}

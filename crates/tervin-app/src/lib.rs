@@ -24,6 +24,7 @@
 
 pub mod agent_blocks;
 pub mod block_watch;
+pub mod checkpoints;
 pub mod cli;
 pub mod code_map;
 pub mod commands;
@@ -1262,6 +1263,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_stash_apply,
             commands::git_stash_pop,
             commands::git_stash_drop,
+            commands::checkpoint_list,
+            commands::checkpoint_restore,
             commands::git_rebase_plan,
             commands::git_rebase_run,
             commands::code_map_read,

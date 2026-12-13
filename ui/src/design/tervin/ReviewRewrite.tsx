@@ -1,12 +1,12 @@
 /**
- * Review's Stashes and Rebase (spec 013 US4).
+ * Review's Stashes and Rebase (spec 013 US4), and Checkpoints (spec 017).
  *
  * **Presentational**: every word and action comes from `surfaces/review/useRewrite.ts`. The
  * design draws neither page; both are composed from what it does draw.
  */
 
 import { Button } from "@/components/ui/button";
-import type { useRebase, useStashes } from "@/surfaces/review/useRewrite";
+import type { useCheckpoints, useRebase, useStashes } from "@/surfaces/review/useRewrite";
 import { DiffView } from "./DiffView";
 import { Picker } from "./Picker";
 import { Asks, EditBox } from "./ReviewGit";
@@ -91,6 +91,32 @@ export function RebaseRows({ rebase }: { rebase: ReturnType<typeof useRebase> })
         </pre>
       )}
       {rebase.run && <div className="flex"><Asks press={rebase.run} busy={busy} /></div>}
+    </>
+  );
+}
+
+export function CheckpointRows({ checkpoints }: { checkpoints: ReturnType<typeof useCheckpoints> }) {
+  const { busy } = checkpoints;
+  return (
+    <>
+      <div className="w-72">
+        <Picker label="Copy of the repo" placeholder="Copy of the repo" value={checkpoints.root} onChange={checkpoints.onRoot}
+          groups={[{ label: "Copies of the repo", rows: checkpoints.checkouts }]} />
+      </div>
+      <Said problem={checkpoints.problem} sentence={checkpoints.sentence} />
+      {checkpoints.done && <p role="status" className="m-0 text-xs">{checkpoints.done}</p>}
+      {checkpoints.rows.length > 0 && (
+        <ol className="m-0 flex list-none flex-col overflow-hidden rounded-xl border bg-card p-0">
+          {checkpoints.rows.map((row) => (
+            <li key={row.sha} data-testid="checkpoint-row" className="flex flex-wrap items-center gap-2.5 border-b px-3.5 py-2 last:border-b-0">
+              <span className="font-mono text-xs text-muted-foreground">{row.short}</span>
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{row.label}</span>
+              <span className="text-xs text-muted-foreground">{row.date}</span>
+              {row.restore && <Asks press={row.restore} busy={busy} />}
+            </li>
+          ))}
+        </ol>
+      )}
     </>
   );
 }

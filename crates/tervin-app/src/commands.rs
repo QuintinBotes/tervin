@@ -66,10 +66,11 @@
 //!   The `path` arguments beside it stay bounded by git, as below.
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
-//!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`] and
-//!   [`git_blame_with_agent`]: their `root` is exactly one of the checkouts
-//!   `crate::review_git` lists. The `path` of the first is one git lists as unmerged
-//!   there, and of the last one HEAD holds, so neither reaches a file outside it.
+//!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],
+//!   [`checkpoint_list`], [`checkpoint_restore`] and [`git_blame_with_agent`]: their `root` is
+//!   exactly one of the checkouts `crate::review_git` lists. The `path` of the first is one git
+//!   lists as unmerged there, and of the last one HEAD holds, so neither reaches a file
+//!   outside it.
 //!
 //! The second root exists because a Thread's edits are outside the project on
 //! purpose — [`place_thread`] checks each one out under
@@ -2702,6 +2703,40 @@ pub async fn git_stash_drop(
 ) -> Result<()> {
     in_checkout(&state, None, move |git, checkout| {
         crate::review_git::stash_drop(git, checkout, &sha, confirm)
+    })
+    .await
+}
+
+/// The checkpoints of one agent's copy of the repo, newest first (spec 017).
+#[tauri::command]
+pub async fn checkpoint_list(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+) -> Result<Vec<git_service::Checkpoint>> {
+    in_checkout(&state, Some(root), |git, checkout| {
+        crate::review_git::checkpoints(git, checkout)
+    })
+    .await
+}
+
+/// Put one agent's copy of the repo back as a checkpoint holds it. The answer is the
+/// checkpoint of what was there before, which restoring puts back (spec 017).
+#[tauri::command]
+pub async fn checkpoint_restore(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    sha: String,
+) -> Result<String> {
+    let host = state.inner().clone();
+    let project = state.project_root();
+    in_checkout(&state, Some(root), move |git, checkout| {
+        let running = |thread: &ThreadId| {
+            host.threads
+                .read()
+                .get(thread)
+                .is_some_and(|t| t.session.is_running() || t.session.turn_active())
+        };
+        crate::review_git::checkpoint_restore(git, checkout, &project, &sha, running)
     })
     .await
 }
@@ -5990,10 +6025,22 @@ pub async fn start_thread_agent(
         .await?
     };
     let cwd = placement.cwd().display().to_string();
-    let (attachments, attachment_notices) = rebase_attachments(
+    let (attachments, mut attachment_notices) = rebase_attachments(
         std::mem::take(&mut request.attachments),
         placement.worktree(),
     );
+    // Held until the agent has started, so no restore runs between the two.
+    let (_gate, said) = crate::checkpoints::before_prompt_in_data(
+        state.git.clone(),
+        placement
+            .worktree()
+            .filter(|_| prompt.is_some())
+            .map(|w| w.path.clone()),
+        thread_id.as_str().to_string(),
+        prompt.clone().unwrap_or_default(),
+    )
+    .await;
+    attachment_notices.extend(said);
 
     let config = thread_launch_config(
         profile,
@@ -6342,7 +6389,16 @@ pub async fn thread_send(
     let session = session_for(&state, &thread_id)?;
     let id = ThreadId::from_external(thread_id);
     let worktree = state.thread_worktree(&id);
-    let (attachments, notices) = rebase_attachments(attachments, worktree.as_ref());
+    let (attachments, mut notices) = rebase_attachments(attachments, worktree.as_ref());
+    // Held until the prompt is with the agent, so no restore runs between the two.
+    let (_gate, said) = crate::checkpoints::before_prompt_in_data(
+        state.git.clone(),
+        worktree.as_ref().map(|w| w.path.clone()),
+        id.as_str().to_string(),
+        content.clone(),
+    )
+    .await;
+    notices.extend(said);
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
         .map_err(|e| CommandError::new("send", e))?;
@@ -6812,6 +6868,17 @@ where
         Ready::Running(id, session, identity) => (id, session, identity, false),
     };
 
+    // A packet is a prompt like any other: checkpointed first, and held until it is sent.
+    let (_gate, said) = crate::checkpoints::before_prompt_in_data(
+        state.git.clone(),
+        state.thread_worktree(&to_thread).map(|w| w.path),
+        to_thread.as_str().to_string(),
+        text.clone(),
+    )
+    .await;
+    if let Some(said) = said {
+        tracing::warn!("{said}");
+    }
     let delivered = deliver_handoff(&state.store, taken, &session, &to_thread, identity, text)
         .await
         .map_err(|mut e| {
