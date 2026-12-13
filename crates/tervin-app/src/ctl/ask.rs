@@ -456,29 +456,33 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     bytes.extend_from_slice(&CLEAR_WHOLE_LINE);
     bytes.extend_from_slice(d.text.as_bytes());
     bytes.push(b'\r');
+    // Recorded and filed before the write, for `send_text`'s reason (#586).
+    // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
+    let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
+    let recorded = decided(&deps.store, &d.effective, "allowed", &said);
     let at = tervin_core::now();
+    let dispatch = deps.origins.dispatched_by_external(
+        &d.tool,
+        &d.text,
+        &d.cwd,
+        &d.pane_id,
+        recorded.as_deref(),
+        at,
+    );
     match (deps.pane_write)(&d.pane_id, &bytes) {
         Ok(()) => {
-            // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
-            let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
-            let recorded = decided(&deps.store, &d.effective, "allowed", &said);
-            deps.origins.dispatched_by_external(
-                &d.tool,
-                &d.text,
-                &d.cwd,
-                &d.pane_id,
-                recorded.as_deref(),
-                at,
-            );
             deps.asks
                 .settle(id, State::Sending, State::Sent, Some(said));
         }
-        Err(e) => not_sent(format!("the pane could not be written: {e}")),
+        Err(e) => {
+            deps.origins.withdraw(dispatch);
+            not_sent(format!("the pane could not be written: {e}"));
+        }
     }
 }
 
 /// One `decided` row by Tervin itself, handing back its id.
-fn decided(store: &Store, action: &str, verdict: &str, why: &str) -> Option<String> {
+pub(super) fn decided(store: &Store, action: &str, verdict: &str, why: &str) -> Option<String> {
     store
         .append_audit(
             None,

@@ -311,13 +311,13 @@ impl PendingOrigins {
         self.record(Actor::Human, command, cwd, None, decision, at)
     }
 
-    /// A process outside Tervin submitted a command over the control socket, and the write
-    /// to the pane returned `Ok`.
+    /// A process outside Tervin is about to submit a command over the control socket.
     ///
-    /// Born dispatched rather than gated, because that route writes the pane itself and so
-    /// already holds the fact the trigger route has to wait for. The tool's name is its
-    /// own self-report — a socket cannot prove who connected to it — which is what
-    /// [`Actor::External`] already says on the row it becomes.
+    /// Filed before the write, and [`Self::withdraw`]n if the write fails: a command that
+    /// finishes at once can end, and be claimed by the ledger, before the writer gets the
+    /// CPU back (#586). Born with its pane rather than gated, because that route writes the
+    /// pane itself. The tool's name is its own self-report — a socket cannot prove who
+    /// connected to it — which is what [`Actor::External`] already says on the row it becomes.
     pub fn dispatched_by_external(
         &self,
         tool: &str,
@@ -326,7 +326,7 @@ impl PendingOrigins {
         pane_id: &str,
         decision: Option<&str>,
         at: Timestamp,
-    ) {
+    ) -> u64 {
         self.record(
             Actor::External {
                 tool: named(tool, "an unnamed tool"),
@@ -336,7 +336,13 @@ impl PendingOrigins {
             Some(pane_id.to_string()),
             decision,
             at,
-        );
+        )
+    }
+
+    /// A dispatch whose bytes never reached the pane, so that the next command typed there
+    /// is not filed under it.
+    pub fn withdraw(&self, id: u64) {
+        self.origins.lock().retain(|origin| origin.id != id);
     }
 
     fn record(

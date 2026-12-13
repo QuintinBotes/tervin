@@ -1299,56 +1299,52 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             bytes.push(CLEAR_LINE);
             bytes.extend_from_slice(text.as_bytes());
             bytes.push(b'\r');
-            // Stamped before the write and filed after it, and the two halves are the two
-            // things that have to be true of it. A Block cannot start before the bytes
-            // that cause it, so the stamp has to precede the write or the command this
-            // sends looks too early to be this dispatch; and nothing was sent when the
-            // write fails, so a dispatch left behind there would be sitting waiting to put
-            // an external tool's name on whatever the user typed next.
+            // Audited, stamped and filed before the write, and withdrawn when it fails. A
+            // Block cannot start before the bytes that cause it, and one that ends at once
+            // is claimed by the ledger as it ends, which can be before the write returns
+            // here (#586); nothing was sent when the write fails, so a dispatch left behind
+            // there would put an external tool's name on whatever the user typed next.
+            let recorded = audit_pair(deps, &ctx.actor, effective, "allowed", &reason);
             let at = tervin_core::now();
             // Expected before the write, so the Block it starts is this submit's and not a
             // later one's of the same line.
             let ticket = deps.blocks.expect(pane_id, text, at);
+            // `text` rather than `effective`: the pane was sent the words as written, and
+            // the shell reports the line it is running unexpanded.
+            let dispatch = deps.origins.dispatched_by_external(
+                tool,
+                text,
+                &pane.cwd,
+                pane_id,
+                recorded.as_deref(),
+                at,
+            );
             match (deps.pane_write)(pane_id, &bytes) {
-                Ok(()) => {
-                    // Audited before the dispatch is filed, so the origin can carry the id
-                    // of the row the gate wrote and the ledger can read this command's own
-                    // decision back at the end of it. The reordering costs nothing: both
-                    // writes happen after the bytes have gone, and neither is what makes
-                    // the dispatch claimable — the pane and the window do that.
-                    let recorded = audit_pair(deps, &ctx.actor, effective, "allowed", &reason);
-                    // `text` rather than `effective`: the pane was sent the words as
-                    // written, and the shell reports the line it is running unexpanded.
-                    deps.origins.dispatched_by_external(
-                        tool,
-                        text,
-                        &pane.cwd,
-                        pane_id,
-                        recorded.as_deref(),
-                        at,
-                    );
-                    match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
-                        Some(block_id) => json!({
-                            "ok": true,
-                            "submitted": true,
-                            "block_id": block_id.as_str(),
-                        }),
-                        None => json!({
-                            "ok": true,
-                            "submitted": true,
-                            "block_id": Value::Null,
-                            "block": NO_BLOCK_SEEN,
-                        }),
-                    }
-                }
+                Ok(()) => match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
+                    Some(block_id) => json!({
+                        "ok": true,
+                        "submitted": true,
+                        "block_id": block_id.as_str(),
+                    }),
+                    None => json!({
+                        "ok": true,
+                        "submitted": true,
+                        "block_id": Value::Null,
+                        "block": NO_BLOCK_SEEN,
+                    }),
+                },
                 // Allowed and then not delivered is two facts; the reply carries the
                 // second and claims nothing about a command that never arrived.
                 Err(e) => {
                     deps.blocks.withdraw(ticket);
-                    error(format!(
+                    deps.origins.withdraw(dispatch);
+                    let said = format!(
                         "Tervin Rules allowed the command, but the pane could not be \
                          written: {e}. Nothing ran."
-                    ))
+                    );
+                    // The `allowed` row is already written; this one says it came to nothing.
+                    ask::decided(&deps.store, effective, "denied", &said);
+                    error(said)
                 }
             }
         }
@@ -2065,5 +2061,84 @@ mod tests {
         let reply = handle(answer(Some("deny")), &deps);
         assert_eq!(reply["ok"], json!(true), "{reply}");
         assert_eq!(*calls.lock().unwrap(), vec![("req_1".to_string(), actor)]);
+    }
+
+    /// Deps with one pane `p1` whose write runs `on_write` in place of a pty: a stand-in for
+    /// the shell starting and finishing the command before `send_text` gets the CPU back.
+    fn one_pane(
+        origins: Arc<crate::origin::PendingOrigins>,
+        on_write: impl Fn() + Send + Sync + 'static,
+    ) -> CtlDeps {
+        let (mut deps, _) = recording();
+        deps.panes = Arc::new(|| {
+            vec![PaneRow {
+                id: "p1".to_string(),
+                title: None,
+                cwd: "/work".to_string(),
+                alive: Some(true),
+                supervisor_lost: None,
+                window: "main".to_string(),
+            }]
+        });
+        deps.origins = origins;
+        deps.pane_write = Arc::new(move |_, _| {
+            on_write();
+            Ok(())
+        });
+        deps
+    }
+
+    fn finished_at_once(command: &str) -> block_engine::Block {
+        let mut block = block_engine::Block::new(
+            tervin_core::PaneId::from_external("p1"),
+            tervin_core::SessionId::new(),
+            command,
+            "/work",
+            "local",
+        );
+        block.status = block_engine::BlockStatus::Succeeded;
+        block.exit_code = Some(0);
+        block.ended_at = Some(block.started_at);
+        block
+    }
+
+    #[test]
+    fn a_submit_that_ends_before_send_text_resumes_is_still_the_tools() {
+        // #586: the ledger claims the Block's origin the moment it ends, which for `true`
+        // can be before the write returns.
+        let origins = Arc::new(crate::origin::PendingOrigins::default());
+        let claimed = Arc::new(Mutex::new(None));
+        let (ledger, seen) = (Arc::clone(&origins), Arc::clone(&claimed));
+        let deps = one_pane(origins, move || {
+            *seen.lock().unwrap() = Some(ledger.claim(&finished_at_once("pwd")));
+        });
+        let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
+        assert_eq!(reply["ok"], json!(true), "{reply}");
+        let claimed = claimed.lock().unwrap().take().expect("nothing was written");
+        let claimed = claimed.expect("the Block found no dispatch and became the person's");
+        assert_eq!(
+            claimed.actor,
+            block_engine::run::Actor::External {
+                tool: "agent-x".to_string()
+            }
+        );
+        assert!(claimed.decision.is_some(), "the Block lost its gate");
+    }
+
+    #[test]
+    fn a_submit_the_pane_refused_leaves_nothing_to_claim_and_says_so_in_the_audit() {
+        let origins = Arc::new(crate::origin::PendingOrigins::default());
+        let mut deps = one_pane(Arc::clone(&origins), || {});
+        deps.pane_write = Arc::new(|_, _| Err(anyhow::anyhow!("the pane is gone")));
+        let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert_eq!(origins.claim(&finished_at_once("pwd")), None);
+        let last = deps.store.recent_audit(1).unwrap().remove(0);
+        assert_eq!(
+            last.decision.as_deref(),
+            Some("denied"),
+            "{:?}",
+            last.detail
+        );
     }
 }
