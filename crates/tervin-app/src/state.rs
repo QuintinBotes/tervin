@@ -2180,7 +2180,8 @@ impl AppState {
     /// Why the match kept under `number` may not do `act` any more, or `None` if it may.
     ///
     /// In memory, because a write asks it on the window's thread: a project's trigger
-    /// stops once this process has answered about that project again since the match, and
+    /// stops once this process has answered about that project again since the match or
+    /// while another project is the open one, and
     /// a trigger from Settings stops once the set in force no longer asks for this under its
     /// id. An answer given by another process is not seen here (#470, #471, #491).
     pub fn match_refusal(&self, number: usize, act: MatchAct) -> Option<String> {
@@ -2193,6 +2194,12 @@ impl AppState {
                 return Some(format!(
                     "Trigger “{name}” comes from a project's .tervin/, and the answer about \
                      that directory changed after it matched."
+                ));
+            }
+            if consent_key(&self.project_root()) != read.key {
+                return Some(format!(
+                    "Trigger “{name}” comes from a project's .tervin/, and another project \
+                     was opened after it matched."
                 ));
             }
             return None;

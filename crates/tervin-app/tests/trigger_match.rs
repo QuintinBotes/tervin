@@ -97,8 +97,8 @@ fn a_waiting_match_is_judged_by_its_own_projects_answer_and_not_the_open_ones() 
 }
 
 #[test]
-fn opening_another_project_does_not_stop_a_match_whose_own_answer_stands() {
-    // The open project follows the focused pane; clicking another pane is not a withdrawal.
+fn opening_another_project_stops_a_match_that_is_waiting() {
+    // A's answer stands, but A is no longer the project open, so its match writes nothing.
     let _serial = one_at_a_time();
     let (state, home) = app_state();
     let a = project(home.path(), "a", "make");
@@ -108,6 +108,11 @@ fn opening_another_project_does_not_stop_a_match_whose_own_answer_stands() {
     open_project(&state, &b);
     state.reload_project_triggers();
 
+    assert!(state.match_refusal(from_a, MatchAct::Run).is_some());
+    assert!(state.match_refusal(from_a, MatchAct::StartThread).is_some());
+    // Opening A again lets it stand: nothing was answered about A meanwhile.
+    open_project(&state, &a);
+    state.reload_project_triggers();
     assert_eq!(state.match_refusal(from_a, MatchAct::Run), None);
 }
 
