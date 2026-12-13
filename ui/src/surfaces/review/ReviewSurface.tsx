@@ -11,17 +11,35 @@ import { Button } from "../../components/ui/button";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
+import { ConflictsSection, OverlapSection } from "../../design/tervin/ReviewGit";
+import { useWorkspace } from "../../lib/store";
+import { BlameView, GraphView, RebaseView, StashesView } from "./GitViews";
 import { useChanges } from "./useChanges";
+import { useConflicts } from "./useConflicts";
+import { useOverlap } from "./useOverlap";
 import { VerdictBar } from "./VerdictBar";
 
+/** The changes, or the git view the store names: the palette and a change set open one. */
 export function ReviewSurface() {
+  const view = useWorkspace((s) => s.reviewView);
+  if (view === "graph") return <GraphView />;
+  if (view === "blame") return <BlameView />;
+  if (view === "stashes") return <StashesView />;
+  if (view === "rebase") return <RebaseView />;
+  return <Changes />;
+}
+
+function Changes() {
   const review = useChanges();
+  const overlap = useOverlap();
+  // A settled conflict changes the files the change sets below are drawn from.
+  const conflicts = useConflicts(review.onRefresh);
   return (
     <ReviewFrame
       header={
         <PageHeader title="Review" note={review.count}>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
-          <Button variant="ghost" onClick={review.onRefresh}>
+          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); }}>
             {review.refreshLabel}
           </Button>
         </PageHeader>
@@ -29,6 +47,8 @@ export function ReviewSurface() {
       top={
         <>
           <VerdictBar verdict={review.verdict} />
+          <OverlapSection overlap={overlap} />
+          <ConflictsSection conflicts={conflicts} />
           {review.leftovers && (
             <div
               className="flex flex-none flex-col gap-1 border-b px-3 py-1 text-xs text-muted-foreground select-text"

@@ -1591,7 +1591,7 @@ export const STRINGS = {
   "review.cannot.untracked":
     "git does not track this file yet, so Tervin cannot stage or discard it. Use git add, or delete it, in a shell.",
   "review.cannot.binary": "Tervin cannot stage or discard a binary file. Use git in a shell.",
-  "review.cannot.unmerged": "This file has a merge conflict. Resolve it in a shell.",
+  "review.cannot.unmerged": "This file has a merge conflict. Settle it under Conflicts, above.",
   "review.binary": "{path} is a binary file. Tervin shows that it changed, not how.",
 
   // From the newest Block of this agent's that recorded a test summary, which can be
@@ -2046,6 +2046,8 @@ export const STRINGS = {
     "What a Task can be launched as, defined per project, and what deleting one would cost.",
   "settings.section.boardRules":
     "When a Task moves into one status, move it to another; a rule never launches or ends a Task.",
+  "settings.section.checks":
+    "The commands this project runs on a Task's branch when its agent finishes.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
@@ -2107,6 +2109,10 @@ export const STRINGS = {
   "settings.label.boardRules": "Board rules",
   "settings.boardRules.hint":
     "At most 10 moves per rule after one change. A rule that trips it turns itself off and says so here.",
+  "settings.label.checks": "Checks",
+  "settings.checks.hint":
+    "Run in this order in a Task's worktree each time its agent finishes, to the first that does not pass. Rules reads each command first, and one that needs approval waits for you.",
+  "settings.checks.noproject": "The open project has not been read yet, so its checks cannot be.",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":

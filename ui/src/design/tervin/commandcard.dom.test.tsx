@@ -68,8 +68,8 @@ describe("CommandCard", () => {
 
   it("a_block_longer_than_the_fold_shows_its_last_lines_and_names_the_rest", () => {
     const { container } = card(numbered(45));
-    expect(drawnLines(container)).toEqual(["line 42", "line 43", "line 44", "line 45"]);
-    const toggle = screen.getByRole("button", { name: "Show 41 more lines" });
+    expect(drawnLines(container)).toEqual(Array.from({ length: 10 }, (_, i) => `line ${36 + i}`));
+    const toggle = screen.getByRole("button", { name: "Show 35 more lines" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     // Said to a screen reader as what is shown, not only as what pressing does.
     expect(container.textContent).toContain(`Showing the last ${FOLD_ROWS} of 45 lines`);

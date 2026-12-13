@@ -2,7 +2,7 @@
 
 **Feature Branch**: `050-menu-bar-extra` (pushed as `menu-bar-extra`)
 **Created**: 2026-11-15 (written against `7b55340`, `wave-3-protocol-currency`)
-**Status**: US1 to US4 built on 2026-11-15 (see the foot of this file). Sleepy Mode and Start Profiling are open questions for the owner.
+**Status**: US1 to US4 built on 2026-11-15 (see the foot of this file). Sleepy Mode is implemented in T020. Start Profiling remains open.
 **Input**: Owner, 2026-11-15: cmux's menu bar menu, top to bottom, and "add its features to Tervin's".
 
 ## Context
@@ -27,7 +27,7 @@
 | Search All Windows (⌥⌘F) | **Built (US3)** as "Search Everywhere…", the window's `search.everywhere` | cmux searches what its windows hold. Tervin's ⇧⌘F searches what was stored across panes, which is the nearer match than the command palette |
 | Task Manager… | **Built (US3)** as "Diagnostics…", the window's `surface.diagnostics` | Diagnostics, Debug before spec 048 renamed it, is the surface that holds the log and diagnostics. Tervin has no per-process CPU or memory view, so it is not called a task manager. Background tasks are in the status bar |
 | Keep Mac Awake | **Built (US4).** A checkmark, an IOKit `PreventUserIdleSystemSleep` assertion, persisted | The checkmark reads whether the assertion is held, not the setting. The menu says the display can still sleep and closing the lid still sleeps the Mac |
-| Sleepy Mode | **Open question** | Its meaning in cmux is not observed. Not built behind a borrowed name |
+| Sleepy Mode | **Built (T020).** A fullscreen animated saver, also available in the command palette | Holds the display and Mac awake until any key or click dismisses it. Reduce Motion keeps the artwork still. Does not change Keep Mac Awake |
 | Start Profiling | **Open question** | Same |
 | Check for Updates… | **Declined** | The owner decided on 2026-11-14: no signed build yet, so no updater |
 | Preferences… | **Built (US3)** as "Settings…", the window's `settings.open` | |
@@ -99,7 +99,7 @@
 
 ## Decisions for the owner
 
-- **Sleepy Mode** and **Start Profiling**: what should they mean in Tervin, if anything? Not built.
+- **Start Profiling**: what should it mean in Tervin, if anything? Not built.
 - The row wording ("From programs in your panes", "Go to the Pane Waiting on You", "Show Agents") was chosen without you; each is one constant.
 - Keep Mac Awake prevents idle system sleep only. cmux's does the same. Holding the display awake too is a second assertion type if you want it.
 
