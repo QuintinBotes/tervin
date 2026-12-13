@@ -3138,6 +3138,11 @@ export interface ThreadView {
    * question cannot be asked of them. A live Thread's events are right there.
    */
   hasPlan?: boolean;
+  /**
+   * Whether a person can resume this stored row with its runtime's own resume, and if not,
+   * why, in a sentence. Only on a row read back from disk; the host checks again on the press.
+   */
+  resumable?: { can: true } | { can: false; why: string };
   interruptedByRestart?: {
     /** The state it was in when the window closed, recorded verbatim. */
     wasDoing: string;
@@ -6009,6 +6014,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           storedOnly: true,
           hasPlan: row.has_plan,
           role: row.role ?? null,
+          resumable: !row.launch
+            ? { can: false, why: t("threads.resume.unrecorded") }
+            : !row.resume_id
+              ? { can: false, why: t("threads.resume.noSession", { runtime: row.agent.display_name }) }
+              : { can: true },
         };
       }
       return {

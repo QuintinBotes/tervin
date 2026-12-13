@@ -3117,6 +3117,14 @@ export type WorktreeOutcome =
 export const threadStop = (threadId: string) =>
   invoke<WorktreeOutcome>("thread_stop", { threadId });
 
+/**
+ * Start again, with its runtime's own resume, a Thread Tervin launched before it restarted:
+ * the same Thread, in its own worktree, under the profile, mode, Role and token limit it ran
+ * with. Only a press calls this, and nothing is sent to the agent. A refusal says why.
+ */
+export const threadResume = (threadId: string) =>
+  invoke<ThreadStartResponse>("thread_resume", { threadId });
+
 /** A worktree Tervin cut for a Thread and has not removed. */
 export interface KeptWorktree {
   path: string;
@@ -3163,6 +3171,11 @@ export interface StoredThread {
   updated_at: string;
   /** The Role it was launched under, as it was then; absent or null where none was. */
   role?: ThreadRole | null;
+  /**
+   * How Tervin launched it, kept so it can be resumed after a restart. Absent for a Thread
+   * Tervin did not launch, one run in a container, one stopped since, or one from before.
+   */
+  launch?: { profile_id: string } | null;
   /**
    * Whether this Thread ever proposed a plan.
    *
