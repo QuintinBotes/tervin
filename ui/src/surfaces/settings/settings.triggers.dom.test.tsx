@@ -39,6 +39,7 @@ function emptySet(over: Partial<api.TriggerSet> = {}): api.TriggerSet {
     max_enabled: 50,
     max_stored: 200,
     unreadable: null,
+    revision: "absent",
     ...over,
   };
 }
@@ -573,5 +574,44 @@ describe("the project's own triggers", () => {
     // "Approved again" rather than "approved": somebody watching a trigger they enabled
     // stop working is asking a different question from somebody who never answered.
     expect(held).toContain("Off until this project's .tervin/ is approved again");
+  });
+});
+
+describe("a save from a list another window has saved over", () => {
+  // #494. The host refuses it; what this window changed is laid over what the other stored,
+  // and nothing either changed is lost.
+  const row = (id: string, enabled = true): api.Trigger => ({
+    id,
+    name: id,
+    pattern: `^${id}`,
+    enabled,
+    actions: [],
+    source: "global",
+  });
+
+  it("lays_this_windows_edits_over_the_stored_list_and_saves_both_on_the_next_press", async () => {
+    vi.mocked(api.triggersList)
+      .mockResolvedValueOnce(emptySet({ triggers: [row("a"), row("b")], revision: "r1" }))
+      .mockResolvedValueOnce(
+        emptySet({ triggers: [row("a", false), row("b"), row("c")], revision: "r2" }),
+      );
+    vi.mocked(api.triggersSave).mockRejectedValueOnce({
+      code: "triggers_changed",
+      message: "Your triggers were saved from another window since this list was read, so nothing was saved.",
+    });
+
+    const view = await triggerSection();
+    fireEvent.click(view.getByTestId("trigger-enabled-b"));
+    fireEvent.click(view.getByTestId("trigger-save"));
+    await waitFor(() => expect(api.triggersList).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.triggersSave).mock.calls[0]![1]).toBe("r1");
+    await waitFor(() => expect(view.getByTestId("trigger-row-c")).toBeTruthy());
+    expect(view.getByTestId("trigger-status").textContent).toContain("nothing was saved");
+
+    fireEvent.click(view.getByTestId("trigger-save"));
+    await waitFor(() => expect(api.triggersSave).toHaveBeenCalledTimes(2));
+    const [saved, revision] = vi.mocked(api.triggersSave).mock.calls[1]!;
+    expect(revision).toBe("r2");
+    expect(saved).toEqual([row("a", false), row("b", false), row("c")]);
   });
 });

@@ -545,3 +545,64 @@ fn a_set_that_cannot_be_reported_per_trigger_is_refused_whole_and_by_name() {
         .collect();
     assert!(commands::trigger_set_refusal(&allowed).is_none());
 }
+
+#[test]
+fn a_save_from_a_list_another_window_has_since_saved_over_stores_nothing() {
+    // #494, part 2: two windows read the same list, and the second to save had not seen the
+    // first's. Its save is refused, so the window can lay its edits over what is stored.
+    let _lock = one_at_a_time();
+    let (state, _home) = app_state();
+    let (_, _, read) = state::read_triggers_at(&state.store).unwrap();
+    let first = [named("t_1", "Build failed", "^error:")];
+    assert!(state.save_triggers_over(&read, &first).unwrap().is_some());
+
+    let second = [named("t_2", "Panicked", "panicked at")];
+    assert!(
+        state.save_triggers_over(&read, &second).unwrap().is_none(),
+        "a save from a list read before the other window's save went through"
+    );
+    let (stored, _, now) = state::read_triggers_at(&state.store).unwrap();
+    assert_eq!(stored, first, "the other window's save was lost");
+    assert!(state.save_triggers_over(&now, &second).unwrap().is_some());
+}
+
+#[test]
+fn a_reload_that_cannot_read_the_saved_set_leaves_the_running_one_in_force() {
+    // #494, part 3.
+    let _lock = one_at_a_time();
+    let (state, _home) = app_state();
+    state
+        .save_triggers(&[named("t_1", "Build failed", "^error:")])
+        .expect("a set saves");
+    state
+        .store
+        .kv_set(state::TRIGGERS_KEY, "[{\"id\": \"t_1\", \"pattern\"")
+        .unwrap();
+    state.reload_project_triggers();
+    assert_eq!(
+        scan(&state.triggers().compiled, "error: no\n").len(),
+        1,
+        "a reload that could not read the set took the running one out of force"
+    );
+}
+
+#[test]
+fn a_trigger_deleted_in_another_process_stops_here_too() {
+    // #494, part 4. Two states on one database are two Tervin processes sharing it.
+    let _lock = one_at_a_time();
+    let (here, _home) = app_state();
+    let elsewhere = AppState::new().expect("a second state on the same database");
+    here.save_triggers(&[named("t_1", "Build failed", "^error:")])
+        .expect("a set saves");
+    assert_eq!(scan(&here.triggers().compiled, "error: no\n").len(), 1);
+
+    elsewhere.save_triggers(&[]).expect("the delete saves");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !scan(&here.triggers().compiled, "error: no\n").is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a trigger deleted in another process is still matching here"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}

@@ -3859,6 +3859,9 @@ export interface TriggerSet {
   /** Set when the stored set could not be read at all. An empty `triggers` means "none
    * written"; this is what keeps it from also meaning "none readable". */
   unreadable: string | null;
+  /** Which stored value `triggers` was read from; a save hands it back, and is refused with
+   * `triggers_changed` when another window has saved since (#494). */
+  revision: string;
 }
 
 /** One match: which trigger, which line of the stripped output, and the span on it. */
@@ -4053,9 +4056,10 @@ export const triggersList = () => invoke<TriggerSet>("triggers_list");
  * `unnamed_trigger`, `too_many_triggers`, and `not_a_global_trigger` or
  * `project_trigger_id` for one marked as having come from the project's `.tervin/`, or
  * wearing the id of one that did, which is a set read from the project and not stored here.
+ * And `triggers_changed`, when `revision` is no longer the stored set's: another window saved.
  */
-export const triggersSave = (triggers: Trigger[]) =>
-  invoke<TriggerSet>("triggers_save", { triggers });
+export const triggersSave = (triggers: Trigger[], revision: string) =>
+  invoke<TriggerSet>("triggers_save", { triggers, revision });
 
 /**
  * Try a pattern against pasted output, with nothing behind it.

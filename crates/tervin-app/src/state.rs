@@ -1133,6 +1133,10 @@ pub struct AppState {
     /// project reload take turns: one that published what it read before the other's
     /// write would bring back a trigger just deleted (#474).
     trigger_change: Mutex<()>,
+    /// The user's own set in force, and the revision of the stored value it was read from,
+    /// so another process's save is followed here and a reload that cannot read the store
+    /// keeps what is running (#494). Changed only with `trigger_change` held.
+    global_triggers: Mutex<(String, Arc<Vec<Trigger>>)>,
     /// The last answer [`AppState::project_consent`] read, and when.
     ///
     /// See that method for why an answer that costs a directory walk is reused at all.
@@ -1293,11 +1297,18 @@ impl AppState {
         // become a trigger that silently stopped firing, which is indistinguishable from
         // a trigger whose output never arrived. Settings reports the same list when the
         // set is saved; this is for the run where nobody opens Settings.
-        let (stored_triggers, unreadable) = read_triggers(&store).unwrap_or_else(|e| {
-            let sentence =
-                format!("Your saved triggers could not be read, so none are running: {e}.");
-            (Vec::new(), Some(sentence))
-        });
+        // A revision no stored value has, so a set that could not be read is read again.
+        let (stored_triggers, unreadable, revision) =
+            read_triggers_at(&store).unwrap_or_else(|e| {
+                let sentence =
+                    format!("Your saved triggers could not be read, so none are running: {e}.");
+                (Vec::new(), Some(sentence), String::new())
+            });
+        let revision = if unreadable.is_some() {
+            String::new()
+        } else {
+            revision
+        };
         if let Some(sentence) = unreadable {
             notices.push(sentence);
         }
@@ -1400,6 +1411,7 @@ impl AppState {
             triggers: RwLock::new(Arc::new(triggers)),
             project_triggers: RwLock::new(Arc::new(project_triggers)),
             trigger_change: Mutex::new(()),
+            global_triggers: Mutex::new((revision, Arc::new(stored_triggers.clone()))),
             project_consent: Mutex::new(None),
             matches: RwLock::new(Vec::new()),
             consent_answers: Mutex::new(HashMap::new()),
@@ -1506,6 +1518,7 @@ impl AppState {
         state.agents.write().apply_saved_endpoints(&saved_endpoints);
         *state.arbiter.write() = Some(arbiter);
 
+        follow_stored_triggers(Arc::downgrade(&state))?;
         Ok(state)
     }
 
@@ -2018,13 +2031,56 @@ impl AppState {
     /// and the right outcome is the rest of it running and the bad one named.
     pub fn save_triggers(&self, triggers: &[Trigger]) -> Result<Arc<ActiveTriggers>, StoreError> {
         let _turn = self.trigger_change.lock();
-        write_triggers(&self.store, triggers)?;
+        let revision = write_triggers(&self.store, triggers)?;
+        Ok(self.put_global_in_force(revision, triggers))
+    }
+
+    /// [`Self::save_triggers`], only over the stored value `seen` is the revision of, from
+    /// [`read_triggers_at`]. `None`, and nothing stored, when another window or process has
+    /// saved since: replacing the whole set would drop its edit (#494).
+    pub fn save_triggers_over(
+        &self,
+        seen: &str,
+        triggers: &[Trigger],
+    ) -> Result<Option<Arc<ActiveTriggers>>, StoreError> {
+        let _turn = self.trigger_change.lock();
+        let raw = self.store.kv_get(TRIGGERS_KEY)?;
+        if trigger_revision(raw.as_deref()) != seen {
+            return Ok(None);
+        }
+        keep_unreadable(&self.store, raw.as_deref())?;
+        let json = serde_json::to_string(triggers)?;
+        if !self.store.kv_swap(TRIGGERS_KEY, raw.as_deref(), &json)? {
+            return Ok(None);
+        }
+        Ok(Some(self.put_global_in_force(
+            trigger_revision(Some(&json)),
+            triggers,
+        )))
+    }
+
+    /// Put the stored set in force here when another process has saved over the one that is,
+    /// so a trigger deleted there stops here (#494). A store that cannot be read, or holds a
+    /// set that cannot be, leaves what is running.
+    pub fn follow_stored_triggers(&self) {
+        let _turn = self.trigger_change.lock();
+        if let Ok((stored, None, revision)) = read_triggers_at(&self.store) {
+            if self.global_triggers.lock().0 != revision {
+                self.put_global_in_force(revision, &stored);
+            }
+        }
+    }
+
+    /// Called with [`trigger_change`](Self::trigger_change) held, with the revision `global`
+    /// was stored or read at.
+    fn put_global_in_force(&self, revision: String, global: &[Trigger]) -> Arc<ActiveTriggers> {
+        *self.global_triggers.lock() = (revision, Arc::new(global.to_vec()));
         // Composed with the project's, which this call did not touch and must not drop:
         // the user editing their own triggers is not an answer about the directory, and
         // a save that quietly took the project's set out of force would be one.
         let project = self.project_triggers();
         let read = self.triggers().compiled.project.clone();
-        Ok(self.put_in_force(triggers, &project, read))
+        self.put_in_force(global, &project, read)
     }
 
     /// Record on every pane a lost connection was carrying that this window has lost it.
@@ -2077,7 +2133,16 @@ impl AppState {
         // The answer belongs to the directory, and the directory has just been read
         // again; keeping the previous one would answer for bytes nobody looked at.
         *self.project_consent.lock() = None;
-        let (stored, _) = read_triggers(&self.store).unwrap_or_default();
+        // What is running stays when the stored set cannot be read: a reload is about the
+        // project, and an empty set here would stop the user's own until the next save (#494).
+        let stored = match read_triggers_at(&self.store) {
+            Ok((stored, None, revision)) => {
+                let stored = Arc::new(stored);
+                *self.global_triggers.lock() = (revision, Arc::clone(&stored));
+                stored
+            }
+            _ => Arc::clone(&self.global_triggers.lock().1),
+        };
         *self.project_triggers.write() = Arc::new(project.clone());
         self.put_in_force(&stored, &project, read)
     }
@@ -2367,11 +2432,21 @@ pub struct ActiveTriggers {
 /// A read the database refused is the error, and not an empty set: the set is still
 /// there, and a panel that drew none would save none over it (#473).
 pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), StoreError> {
-    let Some(raw) = store.kv_get(TRIGGERS_KEY)? else {
-        return Ok((Vec::new(), None));
+    read_triggers_at(store).map(|(triggers, unreadable, _)| (triggers, unreadable))
+}
+
+/// [`read_triggers`], and the revision of the value it read, for
+/// [`AppState::save_triggers_over`]. One read, so the set and its revision are one value's.
+pub fn read_triggers_at(
+    store: &Store,
+) -> Result<(Vec<Trigger>, Option<String>, String), StoreError> {
+    let raw = store.kv_get(TRIGGERS_KEY)?;
+    let revision = trigger_revision(raw.as_deref());
+    let Some(raw) = raw else {
+        return Ok((Vec::new(), None, revision));
     };
     Ok(match serde_json::from_str::<Vec<Trigger>>(&raw) {
-        Ok(triggers) => (triggers, None),
+        Ok(triggers) => (triggers, None, revision),
         Err(e) => (
             Vec::new(),
             // Says what will happen to the unreadable value, because the next save
@@ -2381,8 +2456,46 @@ pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), St
                  Saving in Settings replaces the stored set, and keeps a copy of it in \
                  Tervin's database."
             )),
+            revision,
         ),
     })
+}
+
+/// How often the stored trigger set is read for another process's save.
+///
+/// A trigger deleted in another Tervin stops here within this, and it costs one read of one
+/// key; it is not read when a trigger fires, which would widen the gap between a check and
+/// the write it guards (specs/fix-security-7/plan.md).
+const FOLLOW_TRIGGERS_EVERY: Duration = Duration::from_secs(2);
+
+/// Read the stored trigger set every [`FOLLOW_TRIGGERS_EVERY`] for as long as `state` lives.
+fn follow_stored_triggers(state: std::sync::Weak<AppState>) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("tervin-triggers".into())
+        .spawn(move || loop {
+            std::thread::sleep(FOLLOW_TRIGGERS_EVERY);
+            let Some(state) = state.upgrade() else { return };
+            state.follow_stored_triggers();
+        })
+        .map(drop)
+}
+
+/// Which stored value a trigger set was read from.
+pub fn trigger_revision(raw: Option<&str>) -> String {
+    raw.map_or_else(
+        || "absent".to_string(),
+        crate::handoff_snapshots::sha256_hex,
+    )
+}
+
+/// Copy a stored set that cannot be decoded to a key of its own, before it is replaced: it may
+/// be the only one, and written by a later version (#494).
+fn keep_unreadable(store: &Store, raw: Option<&str>) -> Result<(), StoreError> {
+    if let Some(raw) = raw.filter(|raw| serde_json::from_str::<Vec<Trigger>>(raw).is_err()) {
+        let at = chrono::Utc::now().to_rfc3339();
+        store.kv_set(&format!("{TRIGGERS_KEY}.unreadable.{at}"), raw)?;
+    }
+    Ok(())
 }
 
 /// Store a trigger set, replacing whatever was there.
@@ -2393,14 +2506,14 @@ pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), St
 ///
 /// A set that is there and cannot be decoded is copied to a key of its own first: it may be
 /// the only one, and written by a later version (#494).
-pub fn write_triggers(store: &Store, triggers: &[Trigger]) -> Result<(), StoreError> {
+///
+/// Answers the revision it stored.
+pub fn write_triggers(store: &Store, triggers: &[Trigger]) -> Result<String, StoreError> {
     let json = serde_json::to_string(triggers)?;
     let stored = store.kv_get(TRIGGERS_KEY).ok().flatten();
-    if let Some(raw) = stored.filter(|raw| serde_json::from_str::<Vec<Trigger>>(raw).is_err()) {
-        let at = chrono::Utc::now().to_rfc3339();
-        store.kv_set(&format!("{TRIGGERS_KEY}.unreadable.{at}"), &raw)?;
-    }
-    store.kv_set(TRIGGERS_KEY, &json)
+    keep_unreadable(store, stored.as_deref())?;
+    store.kv_set(TRIGGERS_KEY, &json)?;
+    Ok(trigger_revision(Some(&json)))
 }
 
 /// Compile the user's own triggers and the project's as one set.

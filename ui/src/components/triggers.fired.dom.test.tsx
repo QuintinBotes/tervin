@@ -86,6 +86,7 @@ function triggerSet(over: Partial<api.TriggerSet> = {}): api.TriggerSet {
     max_enabled: 32,
     max_stored: 200,
     unreadable: null,
+    revision: "absent",
     ...over,
   };
 }

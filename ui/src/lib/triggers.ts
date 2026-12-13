@@ -1596,3 +1596,28 @@ export function recordTriggerFire(fired: api.TriggerFired, ports: TriggerFirePor
   ports.record(fired.triggerId, at);
   return true;
 }
+
+/**
+ * This window's edits, from the list it read (`before`) to the one on screen (`draft`), laid
+ * over the list another window stored since (`theirs`) (#494).
+ *
+ * By id, so a list naming one twice cannot come of it: a trigger removed here goes, one changed
+ * here takes this window's version (back in, if the other deleted it), one added here is
+ * appended, and every other is theirs, in their order.
+ */
+export function layOver(
+  before: api.Trigger[],
+  draft: api.Trigger[],
+  theirs: api.Trigger[],
+): api.Trigger[] {
+  const was = new Map(before.map((t) => [t.id, JSON.stringify(t)]));
+  const kept = new Set(draft.map((t) => t.id));
+  const mine = new Map(
+    draft.filter((t) => was.get(t.id) !== JSON.stringify(t)).map((t) => [t.id, t]),
+  );
+  const out = theirs
+    .filter((t) => kept.has(t.id) || !was.has(t.id))
+    .map((t) => mine.get(t.id) ?? t);
+  const placed = new Set(out.map((t) => t.id));
+  return [...out, ...[...mine.values()].filter((t) => !placed.has(t.id))];
+}

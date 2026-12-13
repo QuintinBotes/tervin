@@ -114,6 +114,7 @@ beforeEach(() => {
     max_enabled: 24,
     max_stored: 200,
     unreadable: null,
+    revision: "absent",
   });
 });
 

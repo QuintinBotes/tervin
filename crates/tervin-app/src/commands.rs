@@ -9980,6 +9980,9 @@ pub struct TriggerSet {
     /// empty list means "you have no triggers"; this is what keeps it from also
     /// meaning "your triggers could not be read".
     pub unreadable: Option<String>,
+    /// Which stored value `triggers` was read from, handed back by a save so it replaces only
+    /// that one (#494).
+    pub revision: String,
 }
 
 /// One trigger that is not running, named and explained.
@@ -10013,6 +10016,7 @@ impl From<&block_engine::TriggerProblem> for TriggerProblemView {
 fn trigger_set(
     stored: Vec<block_engine::Trigger>,
     unreadable: Option<String>,
+    revision: String,
     active: &crate::state::ActiveTriggers,
     project: Vec<block_engine::Trigger>,
     project_consent: crate::state::Consent,
@@ -10030,6 +10034,7 @@ fn trigger_set(
         max_enabled: block_engine::trigger::MAX_TRIGGERS,
         max_stored: MAX_STORED_TRIGGERS,
         unreadable,
+        revision,
     }
 }
 
@@ -10038,15 +10043,16 @@ fn trigger_set(
 pub async fn triggers_list(state: State<'_, Arc<AppState>>) -> Result<TriggerSet> {
     let reading = Arc::clone(&state);
     // A database read, and for the answer a walk of `.tervin/`, so off the UI thread.
-    let (stored, unreadable, consent) = blocking(move || {
-        let (stored, unreadable) = crate::state::read_triggers(&reading.store)?;
-        Ok((stored, unreadable, reading.project_consent()))
+    let (stored, unreadable, revision, consent) = blocking(move || {
+        let (stored, unreadable, revision) = crate::state::read_triggers_at(&reading.store)?;
+        Ok((stored, unreadable, revision, reading.project_consent()))
     })
     .await?;
     let project = state.project_triggers();
     Ok(trigger_set(
         stored,
         unreadable,
+        revision,
         &state.triggers(),
         project.as_ref().clone(),
         consent,
@@ -10133,6 +10139,12 @@ pub fn trigger_set_refusal(triggers: &[block_engine::Trigger]) -> Option<Command
     None
 }
 
+/// What [`triggers_save`] answers when the list it was handed was edited from a stored set
+/// another window or process has since saved over. The window lays its edits over theirs.
+const TRIGGERS_CHANGED: &str = "triggers_changed";
+const TRIGGERS_CHANGED_SENTENCE: &str =
+    "Your triggers were saved from another window since this list was read, so nothing was saved.";
+
 /// Replace the trigger set: store it, compile it, and put the result in force.
 ///
 /// A pattern that does not compile does **not** refuse the save. It is stored with the
@@ -10148,6 +10160,7 @@ pub fn trigger_set_refusal(triggers: &[block_engine::Trigger]) -> Option<Command
 pub async fn triggers_save(
     state: State<'_, Arc<AppState>>,
     triggers: Vec<block_engine::Trigger>,
+    revision: String,
 ) -> Result<TriggerSet> {
     if let Some(refusal) = trigger_set_refusal(&triggers) {
         return Err(refusal);
@@ -10159,15 +10172,22 @@ pub async fn triggers_save(
     let saving = Arc::clone(&state);
     let stored = triggers.clone();
     let (active, consent) = blocking(move || {
-        let active = saving.save_triggers(&stored).map_err(CommandError::from)?;
+        let active = saving
+            .save_triggers_over(&revision, &stored)
+            .map_err(CommandError::from)?
+            .ok_or_else(|| CommandError::new(TRIGGERS_CHANGED, TRIGGERS_CHANGED_SENTENCE))?;
         Ok((active, saving.project_consent()))
     })
     .await?;
 
     let project = state.project_triggers();
+    let revision = serde_json::to_string(&triggers)
+        .map(|json| crate::state::trigger_revision(Some(&json)))
+        .unwrap_or_default();
     Ok(trigger_set(
         triggers,
         None,
+        revision,
         &active,
         project.as_ref().clone(),
         consent,

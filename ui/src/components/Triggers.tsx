@@ -63,10 +63,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
+import { describeError, errorCode, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import {
   describeTriggerActions,
+  layOver,
   projectHold,
   TRIGGER_ACTION_LABEL,
 } from "../lib/triggers";
@@ -239,7 +240,7 @@ export function Triggers() {
     }
 
     try {
-      const next = await api.triggersSave(draft);
+      const next = await api.triggersSave(draft, caps.revision);
       setSet(next);
       setStored(next.triggers);
       setDraft(next.triggers);
@@ -247,6 +248,22 @@ export function Triggers() {
         `Saved. ${next.in_force} trigger${next.in_force === 1 ? "" : "s"} matching output now.`,
       );
     } catch (e) {
+      if (errorCode(e) === "triggers_changed") {
+        // Laid over what the other window stored and left unsaved, so the person sees the
+        // two together before a Save keeps both.
+        try {
+          const theirs = await api.triggersList();
+          setSet(theirs);
+          setStored(theirs.triggers);
+          setDraft(layOver(stored, draft, theirs.triggers));
+          setStatus(
+            `${describeError(e)} Your changes are shown over theirs; Save keeps both.`,
+          );
+        } catch (reread) {
+          setStatus(`${describeError(e)} ${describeError(reread)}`);
+        }
+        return;
+      }
       // Includes the four refusals `triggers_save` names — a duplicate id, a trigger
       // with no name, a set past the stored cap, and one wearing the project's mark —
       // each of which already says that nothing was saved.
