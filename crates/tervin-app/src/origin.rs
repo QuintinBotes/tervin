@@ -340,9 +340,14 @@ impl PendingOrigins {
     }
 
     /// A dispatch whose bytes never reached the pane, so that the next command typed there
-    /// is not filed under it.
-    pub fn withdraw(&self, id: u64) {
-        self.origins.lock().retain(|origin| origin.id != id);
+    /// is not filed under it. `false` when a Block had already claimed it: the same line,
+    /// typed in that pane in the instant between filing and the failed write, and filed
+    /// under the tool (Review round 1 of fix-audit, finding 8).
+    pub fn withdraw(&self, id: u64) -> bool {
+        let mut origins = self.origins.lock();
+        let before = origins.len();
+        origins.retain(|origin| origin.id != id);
+        origins.len() != before
     }
 
     fn record(

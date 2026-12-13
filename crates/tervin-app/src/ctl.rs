@@ -1315,6 +1315,11 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             if recorded.is_none() {
                 return error(crate::recorder::NOT_RECORDED);
             }
+            // Asked again after the audit row, which can wait seconds for SQLite.
+            if (deps.secure_input)(pane_id) {
+                ask::decided(&deps.store, effective, "denied", SECURE_INPUT_REFUSAL);
+                return error(SECURE_INPUT_REFUSAL);
+            }
             let at = tervin_core::now();
             // Expected before the write, so the Block it starts is this submit's and not a
             // later one's of the same line.
@@ -1347,7 +1352,12 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 // second and claims nothing about a command that never arrived.
                 Err(e) => {
                     deps.blocks.withdraw(ticket);
-                    deps.origins.withdraw(dispatch);
+                    if !deps.origins.withdraw(dispatch) {
+                        tracing::warn!(
+                            "a submit from {tool} was not written, and a Block in pane {pane_id} \
+                             running the same line had already been filed under it"
+                        );
+                    }
                     let said = format!(
                         "Tervin Rules allowed the command, but the pane could not be \
                          written: {e}. Nothing ran."

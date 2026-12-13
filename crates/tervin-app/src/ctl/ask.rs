@@ -442,15 +442,18 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         deps.asks
             .settle(id, State::Sending, State::NotSent, Some(said));
     };
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
-        return not_sent(format!("pane {} is no longer open", d.pane_id));
+    let unfit = || {
+        let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
+            return Some(format!("pane {} is no longer open", d.pane_id));
+        };
+        // A relative path in the line means somewhere else once the shell has moved.
+        if pane.cwd != d.cwd {
+            return Some(MOVED.to_string());
+        }
+        (deps.secure_input)(&d.pane_id).then(|| format!("pane {} is reading a password", d.pane_id))
     };
-    // A relative path in the line means somewhere else once the shell has moved.
-    if pane.cwd != d.cwd {
-        return not_sent(MOVED.to_string());
-    }
-    if (deps.secure_input)(&d.pane_id) {
-        return not_sent(format!("pane {} is reading a password", d.pane_id));
+    if let Some(why) = unfit() {
+        return not_sent(why);
     }
     let mut bytes = Vec::with_capacity(d.text.len() + 3);
     bytes.extend_from_slice(&CLEAR_WHOLE_LINE);
@@ -463,6 +466,10 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         // Not sent unrecorded (#587); the person reads why in the request's own state.
         return not_sent("Tervin could not write it to the audit log".to_string());
     };
+    // Asked again: the audit row can wait seconds for SQLite, and the shell can move meanwhile.
+    if let Some(why) = unfit() {
+        return not_sent(why);
+    }
     let at = tervin_core::now();
     let dispatch = deps.origins.dispatched_by_external(
         &d.tool,
@@ -478,7 +485,9 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
                 .settle(id, State::Sending, State::Sent, Some(said));
         }
         Err(e) => {
-            deps.origins.withdraw(dispatch);
+            if !deps.origins.withdraw(dispatch) {
+                tracing::warn!("an approved line was not written, and a Block had claimed it");
+            }
             not_sent(format!("the pane could not be written: {e}"));
         }
     }
@@ -687,5 +696,35 @@ mod tests {
         assert!(writes.lock().unwrap().is_empty(), "sent unrecorded");
         let status = deps.asks.status("r1").expect("no status");
         assert!(status.to_string().contains("audit log"), "{status}");
+    }
+
+    #[test]
+    fn a_pane_that_moved_while_the_approval_was_recorded_is_not_sent_to() {
+        // Review round 1, finding 9.
+        let (mut deps, writes) = deps("/work/a", true);
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        deps.panes = Arc::new(move || {
+            let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vec![PaneRow {
+                id: "p1".to_string(),
+                title: None,
+                cwd: if n == 0 { "/work/a" } else { "/work/b" }.to_string(),
+                alive: Some(true),
+                supervisor_lost: None,
+                window: "main".to_string(),
+            }]
+        });
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        answered(
+            &deps,
+            "r1",
+            Some(HeldAnswer::Approved),
+            &delivery("/work/a"),
+            later(),
+        );
+        assert!(
+            writes.lock().unwrap().is_empty(),
+            "sent to a pane that had moved"
+        );
     }
 }
