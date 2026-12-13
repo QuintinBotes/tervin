@@ -2174,7 +2174,7 @@ export const STRINGS = {
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":
-    "Off by default, and only while the server above is on. On, an agent running `tervin mcp` can propose a note about its project and read the notes you approved. It cannot approve one through Tervin: you do that in Diagnostics, and no agent is shown a note before you have. An agent launched in a Worktree runs as you and could mark one approved in Tervin's own files, so that promise holds against agents in a Container or gVisor. It sends no file contents, and every answer is recorded in the Ledger as an external tool, never as you.",
+    "Off by default, and only while the server above is on. On, an agent running `tervin mcp` can propose a note about its project and read the notes you approved. It cannot approve one through Tervin: you do that in Diagnostics, and no agent is shown a note before you have. An agent launched in a Worktree runs as you and could mark one approved in Tervin's own files, so that promise holds against agents in a Container or gVisor, as long as no mount you saved for the project reaches Tervin's data folder. It sends no file contents, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.passages.hint":
     "Off by default, and only while both switches above are on. On, an agent running `tervin mcp` can search the text of a project you switched search on for in Diagnostics, and is handed the lines it finds: up to 20 passages of a file each time, as they were when last indexed. That is file contents, going to whichever agent runs the server, so it is its own switch. Off, the search answers with no text. Every search is recorded in the Ledger as an external tool, with its words and how many passages went.",
   "settings.completion.hint": "What Tervin could not ask your shell for.",
@@ -2570,7 +2570,7 @@ export const STRINGS = {
   "diagnostics.search.lines": "{path}:{start}–{end}",
   "diagnostics.knowledge": "Project notes",
   "diagnostics.knowledge.line":
-    "What agents should know about this project. Approved notes are written to {path}, and a Task you launch starts with that file. No agent is shown a note you have not approved, unless an agent running as you, outside a container, edits Tervin's own files to approve it.",
+    "What agents should know about this project. Approved notes are written to {path}, and a Task you launch starts with that file. No agent is shown a note you have not approved, unless an agent that can write Tervin's own files approves it there: one running as you outside a container, or in one you gave a mount of Tervin's data folder.",
   "diagnostics.knowledge.reading": "Reading the notes about this project…",
   "diagnostics.knowledge.unread": "The notes could not be read: {detail}",
   "diagnostics.knowledge.written": "Wrote {path}.",

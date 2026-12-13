@@ -2224,7 +2224,8 @@ rendered to `.tervin/memory/<project>.md`, which a launched Task is started with
 `tervin-work`'s `memory_notes`.
 
 **What a person approves has to be what an agent reads, and no agent reads it sooner,** against an
-agent that cannot write `board.sqlite3`: one in a Container or gVisor. A Worktree launch runs as the
+agent that cannot write `board.sqlite3`: one in a Container or gVisor with no extra mount reaching
+Tervin's data directory. A Worktree launch runs as the
 person, so it can set its own note's `state` to `approved` in the file, and Tervin has nowhere to
 keep a key or a seal that process could not also reach (#588); Settings and Diagnostics say so where
 they make the promise. So the text
