@@ -8256,6 +8256,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   resolveApproval: async (requestId, outcome) => {
     try {
       const answered = await api.rulesResolve(requestId, outcome);
+      if (answered.notice) get().pushNotice(answered.notice);
       // Published before the refresh below, so a caller waiting on this request hears
       // the answer at the moment the host gives it rather than one round trip later.
       // `result` goes through as the host wrote it: a word this build does not know is

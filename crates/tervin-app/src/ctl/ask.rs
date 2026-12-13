@@ -459,14 +459,17 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     // Recorded and filed before the write, for `send_text`'s reason (#586).
     // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
     let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
-    let recorded = decided(&deps.store, &d.effective, "allowed", &said);
+    let Some(recorded) = decided(&deps.store, &d.effective, "allowed", &said) else {
+        // Not sent unrecorded (#587); the person reads why in the request's own state.
+        return not_sent("Tervin could not write it to the audit log".to_string());
+    };
     let at = tervin_core::now();
     let dispatch = deps.origins.dispatched_by_external(
         &d.tool,
         &d.text,
         &d.cwd,
         &d.pane_id,
-        recorded.as_deref(),
+        Some(&recorded),
         at,
     );
     match (deps.pane_write)(&d.pane_id, &bytes) {
@@ -665,5 +668,24 @@ mod tests {
                 .settle(&id, State::Waiting, State::Denied, Some("no".into()));
         }
         assert!(deps.asks.table.lock().asks.len() <= MOST_KEPT);
+    }
+
+    #[test]
+    fn an_approval_tervin_could_not_record_is_not_sent() {
+        // #587.
+        let (mut deps, writes) = deps("/work/a", true);
+        let (store, _dir) = crate::recorder::will_not_record();
+        deps.store = Arc::new(store);
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        answered(
+            &deps,
+            "r1",
+            Some(HeldAnswer::Approved),
+            &delivery("/work/a"),
+            later(),
+        );
+        assert!(writes.lock().unwrap().is_empty(), "sent unrecorded");
+        let status = deps.asks.status("r1").expect("no status");
+        assert!(status.to_string().contains("audit log"), "{status}");
     }
 }

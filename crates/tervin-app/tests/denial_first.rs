@@ -348,10 +348,8 @@ mod denial_first {
         );
     }
 
-    #[test]
-    fn a_decision_sqlite_will_not_take_is_kept_to_be_shown_and_still_stands() {
-        // #441. A trigger rather than a lock, so it fails at once and every time.
-        let ws = Workspace::open();
+    /// Make every `decided` row fail at once, as a full disk does.
+    fn refuse_decided_rows() {
         rusqlite::Connection::open(tervin_core::paths::workspace_db())
             .unwrap()
             .execute_batch(
@@ -359,10 +357,23 @@ mod denial_first {
                  BEGIN SELECT RAISE(ABORT, 'no room'); END",
             )
             .unwrap();
+    }
+
+    #[test]
+    fn an_allow_sqlite_will_not_take_is_kept_to_be_shown_and_refused() {
+        // #441 kept it to be shown; #587: Tervin does not let an agent act on its own allow
+        // when the Ledger cannot show it.
+        let ws = Workspace::open();
+        refuse_decided_rows();
         let mut asked = ws.ask(ALLOWED, None);
 
         let answer = ws.answer(&mut asked, Duration::from_secs(10));
-        assert!(matches!(answer, Some(ArbiterDecision::Allow)), "{answer:?}");
+        match answer {
+            Some(ArbiterDecision::Deny { reason }) => {
+                assert!(reason.contains("audit log") && reason.contains("no room"), "{reason}")
+            }
+            other => panic!("an unrecorded allow went ahead: {other:?}"),
+        }
         assert_eq!(ws.recorded(), ["requested"]);
         let unrecorded = ws.state.recorder.rows().unrecorded();
         assert_eq!(unrecorded.len(), 1, "{unrecorded:?}");
@@ -370,5 +381,22 @@ mod denial_first {
         assert_eq!(unrecorded[0].action, ALLOWED);
         let why = unrecorded[0].unrecorded.as_deref().unwrap();
         assert!(why.contains("no room"), "{why}");
+    }
+
+    #[test]
+    fn a_persons_approval_sqlite_will_not_take_stands_and_says_so() {
+        // #587: the person decided, so it stands, and the answer they read tells them.
+        let ws = Workspace::open();
+        let mut asked = ws.ask(ASKED, Some(Duration::from_secs(30)));
+        let request = ws.held();
+        assert!(ws.state.recorder.settle(Duration::from_secs(10)));
+        refuse_decided_rows();
+
+        let pressed = ws.press(&request, approve()).join().unwrap();
+        assert_eq!(pressed["result"], "approved", "{pressed}");
+        let notice = pressed["notice"].as_str().expect("the person was not told");
+        assert!(notice.contains("audit log") && notice.contains("no room"), "{notice}");
+        let answer = ws.answer(&mut asked, AT_ONCE);
+        assert!(matches!(answer, Some(ArbiterDecision::Allow)), "{answer:?}");
     }
 }

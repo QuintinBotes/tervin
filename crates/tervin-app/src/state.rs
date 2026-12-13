@@ -3275,8 +3275,13 @@ impl PermissionArbiter for TervinArbiter {
                     detail: Some(reason),
                     ..decided("allowed")
                 };
-                self.recorder.attempted(move |rows| rows.audit(row)).await;
-                ArbiterDecision::Allow
+                match self.recorder.attempted(move |rows| rows.record(row)).await {
+                    Ok(()) => ArbiterDecision::Allow,
+                    // Nobody decided this but Tervin, so it is not done unrecorded (#587).
+                    Err(why) => ArbiterDecision::Deny {
+                        reason: format!("{} ({why})", crate::recorder::NOT_RECORDED),
+                    },
+                }
             }
             Decision::Deny { reason, .. } => {
                 let row = AuditRecord {

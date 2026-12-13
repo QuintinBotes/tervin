@@ -3245,7 +3245,7 @@ pub fn evaluate_action(
         Asker::Step | Asker::Person => ActionContext::user(cwd),
     }
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
-    let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
+    let mut decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
     let mut origin = None;
 
@@ -3303,6 +3303,13 @@ pub fn evaluate_action(
                 )
                 .ok()
         });
+        // Tervin sends this itself, so not unrecorded (#587).
+        if matches!(decision, Decision::Allow { .. }) && recorded.is_none() {
+            decision = Decision::Deny {
+                reason: crate::recorder::NOT_RECORDED.to_string(),
+                matched_rule: None,
+            };
+        }
 
         // The other half of the record, and the half the ledger reads. The audit rows say
         // who asked and what they were told; this says which command *may* be about to be
@@ -3705,10 +3712,19 @@ pub fn resolve_request(
             // row: an approval waits for its row to be attempted (the owner's rule of
             // 2026-12-10), so nothing may run on one Tervin has not tried to record.
             let recorded = state.recorder.start(move |rows| {
-                rows.audit(row);
+                let recorded = rows.record(row);
                 holds.release(&id, crate::state::HeldAnswer::Approved);
+                recorded
             });
-            recorded.wait();
+            // A person's own decision stands unrecorded, and they are told (#587): a scope
+            // wider than once is already granted, and refusing would overrule them.
+            if let Err(why) = recorded.wait() {
+                return serde_json::json!({
+                    "result": "approved",
+                    "command": command,
+                    "notice": crate::recorder::approval_not_recorded(&why),
+                });
+            }
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
@@ -14941,6 +14957,30 @@ mod tests {
             ShellAliases {
                 enumerated: true,
                 ..Default::default()
+            }
+        }
+
+        #[test]
+        fn a_trigger_or_step_allow_tervin_could_not_record_is_refused() {
+            // #587: Tervin sends these itself, so not unrecorded.
+            let (rules, _, origins) = gate();
+            let (store, _dir) = crate::recorder::will_not_record();
+            for asker in [Asker::Trigger("Rust error"), Asker::Step] {
+                let result = evaluate_action(
+                    &rules,
+                    &store,
+                    &origins,
+                    &aliases(),
+                    "ls",
+                    "/Users/dev/proj",
+                    asker,
+                    rules_engine::Ground::default(),
+                );
+                match &result.decision {
+                    Decision::Deny { reason, .. } => assert!(reason.contains("audit log")),
+                    other => panic!("an unrecorded allow went ahead: {other:?}"),
+                }
+                assert_eq!(result.origin, None);
             }
         }
 

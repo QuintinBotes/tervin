@@ -1166,11 +1166,18 @@ fn list_blocks(deps: &CtlDeps, pane_id: &str) -> Value {
 /// `pub(crate)` since slice 32.2: the AppleScript entry points in `macos::scripting`
 /// are external tools by the same definition, and rows written by a second function
 /// would drift from these words the first time either changed.
-pub(crate) fn audit(deps: &CtlDeps, actor: &str, action: &str, verdict: &str, reason: &str) {
-    // Discarded here and kept by the one caller that has a command on its way to a pane:
-    // a row nobody has to find again is the ordinary case, and every refusal below is
-    // one, because nothing was dispatched for the ledger to say a gate ran for.
-    let _ = audit_pair(deps, actor, action, verdict, reason);
+///
+/// Whether the `decided` row was written: an allow is not acted on without it (#587).
+pub(crate) fn audit(
+    deps: &CtlDeps,
+    actor: &str,
+    action: &str,
+    verdict: &str,
+    reason: &str,
+) -> bool {
+    // The id is discarded here and kept by the one caller that has a command on its way to
+    // a pane: nothing else is dispatched for the ledger to say a gate ran for.
+    audit_pair(deps, actor, action, verdict, reason).is_some()
 }
 
 /// The same two rows, handing back the id of the `decided` one.
@@ -1305,6 +1312,9 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             // here (#586); nothing was sent when the write fails, so a dispatch left behind
             // there would put an external tool's name on whatever the user typed next.
             let recorded = audit_pair(deps, &ctx.actor, effective, "allowed", &reason);
+            if recorded.is_none() {
+                return error(crate::recorder::NOT_RECORDED);
+            }
             let at = tervin_core::now();
             // Expected before the write, so the Block it starts is this submit's and not a
             // later one's of the same line.
@@ -1381,18 +1391,23 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
 /// other half is that the words appear somewhere they can be read, which is why the
 /// unechoed prompt is refused above as well and is not a case reaching here.
 fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value {
+    // Recorded before the write, and not written unrecorded (#587).
+    if !audit(
+        deps,
+        &ctx.actor,
+        text,
+        "allowed",
+        "Typed at the prompt with no Return.",
+    ) {
+        return error(crate::recorder::NOT_RECORDED);
+    }
     match (deps.pane_write)(pane_id, text.as_bytes()) {
-        Ok(()) => {
-            audit(
-                deps,
-                &ctx.actor,
-                text,
-                "allowed",
-                "Typed at the prompt with no Return.",
-            );
-            json!({ "ok": true, "submitted": false })
+        Ok(()) => json!({ "ok": true, "submitted": false }),
+        Err(e) => {
+            let said = format!("The pane could not be written: {e}. Nothing was typed.");
+            ask::decided(&deps.store, text, "denied", &said);
+            error(said)
         }
-        Err(e) => error(format!("The pane could not be written: {e}.")),
     }
 }
 
@@ -1462,14 +1477,16 @@ pub(crate) fn open_tab(deps: &CtlDeps, cwd: Option<&str>, tool: &str) -> Value {
         Some(dir) => format!("open-tab {}", dir.display()),
         None => "open-tab".to_string(),
     };
-    (deps.open_tab)(validated.as_deref());
-    audit(
+    if !audit(
         deps,
         &ctx.actor,
         &action,
         "allowed",
         "Asked the window to open a tab.",
-    );
+    ) {
+        return error(crate::recorder::NOT_RECORDED);
+    }
+    (deps.open_tab)(validated.as_deref());
     // "Handed to the window" is the whole claim: whether a tab appeared is the
     // window's to know, and this reply does not pretend to.
     json!({ "ok": true, "handed_to": "window" })
@@ -2140,5 +2157,27 @@ mod tests {
             "{:?}",
             last.detail
         );
+    }
+
+    #[test]
+    fn a_command_tervin_could_not_record_is_never_written_to_the_pane() {
+        // #587: for both forms, and for open-tab, nothing happens that the Ledger cannot show.
+        let (store, _dir) = crate::recorder::will_not_record();
+        let mut deps = one_pane(Arc::default(), || {
+            panic!("an unrecorded command was written")
+        });
+        deps.store = Arc::new(store);
+        deps.open_tab = Arc::new(|_| panic!("an unrecorded tab was opened"));
+        for submit in [true, false] {
+            let reply = send_text(&deps, "p1", "pwd", submit, "agent-x");
+            assert_eq!(reply["ok"], json!(false), "{reply}");
+            assert!(
+                reply["error"].as_str().unwrap().contains("audit log"),
+                "{reply}"
+            );
+        }
+        let reply = open_tab(&deps, None, "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert_eq!(deps.origins.claim(&finished_at_once("pwd")), None);
     }
 }
