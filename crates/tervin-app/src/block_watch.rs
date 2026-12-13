@@ -147,13 +147,19 @@ impl BlockWatch {
     /// A pane was closed: nothing will report the end of a command still running in it.
     pub fn pane_closed(&self, pane_id: &str) {
         let mut inner = self.inner.lock();
+        let mut ended = Vec::new();
         for block in inner.seen.iter_mut() {
             if block.pane_id.as_str() == pane_id && block.status == BlockStatus::Running {
                 block.status = BlockStatus::Unknown;
+                ended.push(block.clone());
             }
         }
         drop(inner);
         self.changed.notify_all();
+        // `wait-block` hears these end, so a watcher does too (review round 1).
+        for block in &ended {
+            self.events.block_finished(block);
+        }
     }
 
     fn record(&self, block: &Block) {
@@ -369,6 +375,21 @@ mod tests {
             .until_finished(&running.id, Duration::from_secs(5))
             .unwrap();
         assert_eq!(ended.status, BlockStatus::Unknown);
+    }
+
+    #[test]
+    fn a_watcher_hears_the_end_a_closed_pane_gives_its_running_block() {
+        // Review round 1 of feat-agent-discovery: `wait-block` heard this end and `watch` did not.
+        let watch = BlockWatch::default();
+        let mut watcher = watch.events.watch().unwrap();
+        let pane = PaneId::new();
+        let running = block(&pane, "sleep 60");
+        watch.started(&running);
+        watch.pane_closed(pane.as_str());
+        let line = watcher.lines.try_recv().expect("the end was not told");
+        assert_eq!(line["event"], "block-finished");
+        assert_eq!(line["block_id"], running.id.as_str());
+        assert_eq!(line["status"], "unknown");
     }
 
     #[test]

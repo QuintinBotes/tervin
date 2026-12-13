@@ -141,6 +141,50 @@ fn a_watcher_hears_a_finished_block_and_an_answered_request_and_never_the_output
 }
 
 #[test]
+fn an_approval_answered_with_an_edit_is_told_as_edited() {
+    // Review round 1: the request ended and a watcher heard nothing.
+    let _guard = one_at_a_time();
+    let ws = Workspace::open();
+    ws.switch(true);
+    let (_stream, mut read, _) = watching();
+    let cwd = ws.home.path().display().to_string();
+    let ctx = ActionContext::user(cwd.clone()).standing_in(None, Some(cwd), None);
+    let request = match ws
+        .state
+        .rules
+        .evaluate("rm -rf build/", ActionKind::Command, &ctx)
+    {
+        Decision::RequireApproval { request } => request,
+        other => panic!("not held: {other:?}"),
+    };
+    let answer = tervin_app::commands::resolve_request(
+        &ws.state,
+        request.id.as_str(),
+        ApprovalOutcome::EditAndRun {
+            command: "rm -rf build/old".to_string(),
+        },
+        "user",
+    );
+    assert_eq!(answer["result"], "re_evaluate", "{answer}");
+    let line = next(&mut read).expect("the edit was not told");
+    assert_eq!(line["request_id"], request.id.as_str());
+    assert_eq!(line["outcome"], "edited", "{line}");
+}
+
+#[test]
+fn a_second_request_on_a_watch_connection_is_refused_and_ends_it() {
+    // Review round 1: input after `watch` was read and dropped on the server's one worker.
+    let _guard = one_at_a_time();
+    let ws = Workspace::open();
+    ws.switch(true);
+    let (mut stream, mut read, _) = watching();
+    stream.write_all(b"{\"verb\":\"list-panes\"}\n").unwrap();
+    let refusal = next(&mut read).expect("no refusal");
+    assert_eq!(refusal["ok"], false, "{refusal}");
+    assert!(next(&mut read).is_none(), "the watch went on");
+}
+
+#[test]
 fn switching_external_control_off_ends_every_watch() {
     let _guard = one_at_a_time();
     let ws = Workspace::open();
@@ -166,7 +210,6 @@ fn the_real_binary_watch_prints_lines_and_says_when_the_stream_ends() {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    // Told until the client's watch is connected: nothing is queued for a watcher not yet there.
     let block = block_engine::Block::new(
         tervin_core::PaneId::new(),
         tervin_core::SessionId::new(),
@@ -177,6 +220,11 @@ fn the_real_binary_watch_prints_lines_and_says_when_the_stream_ends() {
     let deadline = std::time::Instant::now() + TIMEOUT;
     let mut out = BufReader::new(child.stdout.take().unwrap());
     let (tx, rx) = std::sync::mpsc::channel();
+    let mut ack = String::new();
+    out.read_line(&mut ack).unwrap();
+    // Printed, so a script can wait for it before causing what it watches for (review round 1).
+    let ack: Value = serde_json::from_str(ack.trim()).expect("the acknowledgement was not printed");
+    assert_eq!(ack["ok"], true);
     std::thread::spawn(move || {
         let mut line = String::new();
         let _ = out.read_line(&mut line);
@@ -259,7 +307,7 @@ fn the_pane_exit_arm_tells_the_watch() {
         .find("Shell::detect")
         .expect("pty_spawn changed shape")];
     assert!(
-        spawn.contains("ctl::discovery::pane_env()"),
+        spawn.contains("ctl::discovery::pane_env(pane_id"),
         "a pane is no longer told where the control surface is"
     );
 }

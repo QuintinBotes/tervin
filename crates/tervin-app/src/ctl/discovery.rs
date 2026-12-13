@@ -12,6 +12,8 @@
 
 use serde_json::{json, Value};
 
+/// This pane's id, as `list-panes` prints it. Also set by the PTY layer; see [`pane_env`].
+pub const PANE_VAR: &str = "TERVIN_PANE";
 /// The `tervin` binary that started the pane.
 pub const BIN_VAR: &str = "TERVIN_BIN";
 /// Where `ctl.sock` is served while external control is on.
@@ -24,11 +26,17 @@ pub const GUIDE: &str = "docs/AGENT-GUIDE.md";
 ///
 /// The binary is left out when this process cannot name its own executable, rather than
 /// guessed at: a wrong path would fail in the agent with nothing saying why.
-pub fn pane_env() -> Vec<(String, String)> {
-    let mut env = vec![(
-        SOCKET_VAR.to_string(),
-        super::socket_path().display().to_string(),
-    )];
+///
+/// `TERVIN_PANE` is written again here, after a profile's own pairs, because the guide tells
+/// an agent to send to it: a profile naming another pane's id would aim the agent there.
+pub fn pane_env(pane_id: &str) -> Vec<(String, String)> {
+    let mut env = vec![
+        (PANE_VAR.to_string(), pane_id.to_string()),
+        (
+            SOCKET_VAR.to_string(),
+            super::socket_path().display().to_string(),
+        ),
+    ];
     if let Ok(exe) = std::env::current_exe() {
         env.push((BIN_VAR.to_string(), exe.display().to_string()));
     }
@@ -65,6 +73,15 @@ const LIMITS: &[(&str, &str)] = &[
         "answer",
         "Only deny is taken: a grant from outside is off, by the owner's decision of \
          2026-11-07; the person grants in the window.",
+    ),
+    (
+        "wait-block",
+        "Waits at most 600 seconds, and at most sixteen waits are answered at once.",
+    ),
+    (
+        "watch",
+        "At most eight watchers at once. The connection takes nothing after the request: \
+         closing your side, or sending more, ends the watch.",
     ),
     (
         "watch",
@@ -111,7 +128,7 @@ pub fn report(serving: bool) -> Value {
         "serving": serving,
         "socket": super::socket_path().display().to_string(),
         "binary": std::env::current_exe().ok().map(|p| p.display().to_string()),
-        "pane_env": { "pane": "TERVIN_PANE", "binary": BIN_VAR, "socket": SOCKET_VAR },
+        "pane_env": { "pane": PANE_VAR, "binary": BIN_VAR, "socket": SOCKET_VAR },
         "verbs": verbs,
         "parity": super::parity::rows(),
         "guide": GUIDE,
@@ -175,12 +192,13 @@ mod tests {
 
     #[test]
     fn a_pane_is_told_where_the_socket_is_and_which_binary_to_run() {
-        let env = pane_env();
+        let env = pane_env("pane-7");
         let get = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
         assert_eq!(
             get(SOCKET_VAR),
             Some(super::super::socket_path().display().to_string())
         );
+        assert_eq!(get(PANE_VAR).as_deref(), Some("pane-7"));
         let bin = get(BIN_VAR).expect("the binary was not named");
         assert!(std::path::Path::new(&bin).is_file(), "{bin}");
     }

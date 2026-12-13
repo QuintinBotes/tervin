@@ -38,6 +38,9 @@ const QUEUED: usize = 256;
 /// The three kinds of line a watcher can be sent, as the first reply names them.
 pub const KINDS: [&str; 3] = ["approval-answered", "block-finished", "pane-exited"];
 
+const NOTHING_MORE: &str = "A watch connection takes no further requests, so the watch ended. \
+     Open another connection for other verbs.";
+
 const TOO_MANY: &str = "Eight watchers are already connected, so this one was refused. Close one \
      and watch again.";
 
@@ -155,7 +158,7 @@ pub(super) async fn serve<R: AsyncReadExt + Unpin>(
     {
         return;
     }
-    let mut ignored = [0u8; 64];
+    let mut more = [0u8; 1];
     loop {
         tokio::select! {
             line = watcher.lines.recv() => {
@@ -170,11 +173,13 @@ pub(super) async fn serve<R: AsyncReadExt + Unpin>(
                     return;
                 }
             }
-            // The caller hanging up is the only way a watch ends from its side.
-            read = read.read(&mut ignored) => {
-                if matches!(read, Ok(0) | Err(_)) {
-                    return;
+            // The caller closing its side ends the watch. Anything it sends is refused and
+            // ends it too, rather than read and dropped on the server's one worker.
+            read = read.read(&mut more) => {
+                if matches!(read, Ok(n) if n > 0) {
+                    let _ = respond(write, &error(NOTHING_MORE)).await;
                 }
+                return;
             }
         }
     }
@@ -202,34 +207,64 @@ pub(super) fn run_client(request: &Value) -> i32 {
         eprintln!("tervin: the request could not be sent: {e}");
         return crate::cli::EXIT_FAILED;
     }
-    let mut lines = BufReader::new(&stream).lines();
-    match lines.next() {
-        Some(Ok(first)) => match serde_json::from_str::<Value>(&first) {
-            Ok(reply) if reply["ok"] == json!(true) => {}
-            Ok(reply) => {
-                let reason = reply["error"]
-                    .as_str()
-                    .unwrap_or("the server said no and gave no reason");
-                eprintln!("tervin: {reason}");
-                return crate::cli::EXIT_FAILED;
-            }
-            Err(e) => {
-                eprintln!("tervin: the answer was not readable: {e}");
-                return crate::cli::EXIT_FAILED;
-            }
-        },
-        _ => {
+    // The acknowledgement is bounded like any reply; the events after it are not.
+    if stream.set_read_timeout(Some(super::REPLY_TIMEOUT)).is_err() {
+        eprintln!("tervin: could not bound the wait");
+        return crate::cli::EXIT_FAILED;
+    }
+    let mut read = BufReader::new(&stream);
+    let mut line = String::new();
+    match read.read_line(&mut line) {
+        Ok(0) => {
             eprintln!("tervin: the server hung up without answering");
             return crate::cli::EXIT_FAILED;
         }
+        Err(e) => {
+            eprintln!("tervin: no answer arrived: {e}");
+            return crate::cli::EXIT_FAILED;
+        }
+        Ok(_) => {}
+    }
+    match serde_json::from_str::<Value>(line.trim()) {
+        Ok(reply) if reply["ok"] == json!(true) => {}
+        Ok(reply) => {
+            let reason = reply["error"]
+                .as_str()
+                .unwrap_or("the server said no and gave no reason");
+            eprintln!("tervin: {reason}");
+            return crate::cli::EXIT_FAILED;
+        }
+        Err(e) => {
+            eprintln!("tervin: the answer was not readable: {e}");
+            return crate::cli::EXIT_FAILED;
+        }
+    }
+    if stream.set_read_timeout(None).is_err() {
+        eprintln!("tervin: could not wait without a bound");
+        return crate::cli::EXIT_FAILED;
     }
     let stdout = std::io::stdout();
-    for line in lines {
-        let Ok(line) = line else { break };
+    // The acknowledgement is printed too, so a script can wait for the watch to be in place
+    // before it causes what it is watching for.
+    loop {
+        // A line the server's stop cut short is not an event; end of stream is an empty one.
+        if !line.ends_with('\n') {
+            break;
+        }
         let mut out = stdout.lock();
-        // A reader that went away (`| head -1`) is a finished watch, not a failure.
-        if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
-            return crate::cli::EXIT_OK;
+        if let Err(e) = out.write_all(line.as_bytes()).and_then(|()| out.flush()) {
+            // A reader that went away (`| head -1`) is a finished watch; a full disk is not.
+            if e.kind() == std::io::ErrorKind::BrokenPipe {
+                return crate::cli::EXIT_OK;
+            }
+            eprintln!("tervin: the watch could not be written out: {e}");
+            return crate::cli::EXIT_FAILED;
+        }
+        drop(out);
+        line.clear();
+        if let Err(e) = read.read_line(&mut line) {
+            eprintln!("tervin: the watch was cut off: {e}");
+            return crate::cli::EXIT_FAILED;
         }
     }
     eprintln!("tervin: {ENDED}");

@@ -372,7 +372,9 @@ pub async fn pty_spawn(
     config.rows = request.rows.max(1);
     config.env = request.env.clone();
     // After the request's own pairs, so a profile cannot point an agent at another binary (#560).
-    config.env.extend(crate::ctl::discovery::pane_env());
+    config
+        .env
+        .extend(crate::ctl::discovery::pane_env(pane_id.as_str()));
 
     // Shell integration, injected rather than requested.
     //
@@ -3751,7 +3753,14 @@ pub fn resolve_request(
             );
             ("denied", None)
         }
-        rules_engine::ResolveResult::ReEvaluate { command, .. } => {
+        rules_engine::ResolveResult::ReEvaluate { request, command } => {
+            // The request is gone, answered with an edit; whatever the edit raises is its own.
+            state.blocks.events.approval_answered(
+                request_id,
+                "edited",
+                actor,
+                request.thread_id.as_ref().map(|t| t.as_str()),
+            );
             ("re_evaluate", Some(command.clone()))
         }
         rules_engine::ResolveResult::Unknown => ("unknown", None),

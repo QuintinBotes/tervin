@@ -48,7 +48,9 @@ To follow several things at once, keep one connection open:
 It prints a line when it starts, then one JSON line for each approval answered
 (`approval-answered`), Block finished (`block-finished`) and pane exited (`pane-exited`). A line
 `{"event":"missed","count":n}` means you fell behind and lost `n` lines. The stream ends when
-Tervin quits or the person turns external control off, and the command then exits 3.
+Tervin quits or the person turns external control off, and the command then exits 3. At most
+eight watches run at once. Speaking the socket yourself, keep your side of the connection open and
+send nothing after the request: either ends the watch.
 
 ## Ask for an approval
 
