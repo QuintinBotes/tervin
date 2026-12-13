@@ -276,6 +276,7 @@ export interface SnapshotSource {
       backendId?: string;
       threadId: string | null;
       heldCommand?: HeldCommand;
+      launchCwd?: string;
       /** Present on a tmux control-mode pane, which a snapshot never keeps. */
       tmuxCc?: { connectionId: string };
     }
@@ -346,7 +347,8 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       // Only ids that came from `kept` reach here, so this cannot be missing — but the
       // index signature says it can, and asserting would be a lie rather than a check.
       if (!pane) return [];
-      const saved: SavedPane = { id, title: pane.title, cwd: pane.cwd };
+      // Where an `ssh` was started rather than where its far side last said it was (#531).
+      const saved: SavedPane = { id, title: pane.title, cwd: pane.launchCwd ?? pane.cwd };
       // Written only when set, so a snapshot of plain shells stays small and readable.
       if (pane.name) saved.name = pane.name;
       // A session never records the program of a pane an agent was seen in (T040, IPC round 3

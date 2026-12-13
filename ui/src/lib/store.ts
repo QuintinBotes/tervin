@@ -449,6 +449,12 @@ export interface Pane {
   heldCommand?: HeldCommand;
   offerHeld?: boolean;
   /**
+   * The folder an `ssh` in this pane was started in. `cwd` follows what the far side
+   * reports, and starting `ssh` again there would let a relative `-F` config in that folder
+   * decide which host it reaches (#531).
+   */
+  launchCwd?: string;
+  /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
    *

@@ -4275,6 +4275,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const runs = pane?.program ?? program;
       const held = again && !runs && pane?.remote ? hostCommand(pane) : null;
       const launched = runs ?? held?.program ?? null;
+      // An `ssh` starts again where it first started, not where the far side reports (#531).
+      const ssh = launched !== null && hostCommand({ program: launched }) !== null;
+      const startIn = (ssh ? pane?.launchCwd : undefined) ?? pane?.cwd ?? cwd ?? null;
+      if (ssh && startIn !== null && pane && pane.launchCwd !== startIn) {
+        useWorkspace.setState((s) => {
+          const now = s.panes[paneId];
+          return now ? { panes: { ...s.panes, [paneId]: { ...now, launchCwd: startIn } } } : {};
+        });
+      }
 
       if (again) {
         setPaneConnecting(paneId, true);
@@ -4302,7 +4311,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       void api
       .ptySpawn(
         {
-          cwd: pane?.cwd ?? cwd ?? null,
+          cwd: startIn,
           cols: term.cols,
           rows: term.rows,
           // Absent for a plain shell; set for SSH, tmux and agent panes.
