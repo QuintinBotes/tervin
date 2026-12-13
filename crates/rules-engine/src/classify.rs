@@ -7621,6 +7621,8 @@ mod tests {
         for line in [
             "tervin ctl list-panes",
             "tervin ctl read-block b1",
+            "tervin ctl wait-block b1 --timeout 30",
+            "tervin ctl list-blocks --pane p1",
             "tervin ctl list-threads",
             "tervin ctl disclosure",
             "cat ~/.tmux.conf",

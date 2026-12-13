@@ -23,6 +23,7 @@
 )]
 
 pub mod agent_blocks;
+pub mod block_watch;
 pub mod cli;
 pub mod code_map;
 pub mod commands;

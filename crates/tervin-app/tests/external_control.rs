@@ -985,6 +985,26 @@ fn read_block_returns_the_block_over_the_socket_and_names_an_id_it_does_not_have
     block.exit_code = Some(101);
     block.output.inline = b"error[E0308]: mismatched types\n".to_vec();
     block.output.total_bytes = block.output.inline.len() as u64;
+    // Everything a Block carries that is not a fact about the run, populated so that an
+    // accidental field would carry it out (review round 1, finding 12).
+    block.output.spill_path = Some("/tmp/spill-secret.log".into());
+    block
+        .parsed
+        .urls
+        .push("http://localhost:4000/secret".into());
+    block
+        .parsed
+        .diagnostics
+        .push(block_engine::ParsedDiagnostic {
+            severity: tervin_core::events::Severity::Error,
+            message: "diagnostic-secret".into(),
+            path: None,
+            line: None,
+            column: None,
+            source: None,
+        });
+    block.note = Some("note-secret".into());
+    block.tags = vec!["tag-secret".into()];
     ws.state
         .store
         .upsert_block(&block)
@@ -998,23 +1018,52 @@ fn read_block_returns_the_block_over_the_socket_and_names_an_id_it_does_not_have
     assert_eq!(response["ok"], json!(true), "{response}");
 
     // The fields a script branches on, in the shape `docs/AGENTS.md` and the manual
-    // page document: the command, how it ended, and the output as base64 rather than
-    // as a per-byte array.
+    // page document: the command and how it ended. What it printed is withheld and said
+    // to be (spec 040 T032): its size is served, its bytes are not.
     let returned = &response["block"];
     assert_eq!(returned["id"], json!(block.id.as_str()));
     assert_eq!(returned["command"], json!("cargo test --workspace"));
+    assert_eq!(returned["cwd"], json!("/tmp/a-project"));
     assert_eq!(returned["status"], json!("failed"));
     assert_eq!(returned["exit_code"], json!(101));
-    let inline = returned["output"]["inline"]
-        .as_str()
-        .expect("the output is not a base64 string");
-    use base64::Engine as _;
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(inline)
-        .expect("the output did not decode");
+    assert_eq!(returned["output"]["withheld"], json!("command_output"));
     assert_eq!(
-        String::from_utf8_lossy(&decoded),
-        "error[E0308]: mismatched types\n"
+        returned["output"]["total_bytes"],
+        json!(block.output.total_bytes)
+    );
+    assert!(returned["output"].get("inline").is_none(), "{returned}");
+    use base64::Engine as _;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&block.output.inline);
+    let wire = response.to_string();
+    assert!(
+        !wire.contains("mismatched types") && !wire.contains(&encoded) && !wire.contains("secret"),
+        "read-block served what the command printed: {wire}"
+    );
+    let mut keys: Vec<&str> = returned
+        .as_object()
+        .expect("the Block is not an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "command",
+            "cwd",
+            "duration_ms",
+            "ended_at",
+            "exit_code",
+            "git",
+            "host",
+            "id",
+            "output",
+            "pane_id",
+            "parsed",
+            "started_at",
+            "status",
+            "thread_id"
+        ]
     );
 
     // An id this workspace has no Block for is the stated refusal, naming the id back:
@@ -2452,4 +2501,221 @@ fn an_answer_to_a_request_already_answered_writes_nothing_and_tells_the_window_n
         1,
         "the window was told about an answer that decided nothing"
     );
+}
+
+/// A Block reported to the host the way `commands::handle_block_events` reports one.
+///
+/// `/bin/sh` here has no shell integration, so nothing announces a command start on its own;
+/// this stands where the shell's `preexec` mark would, once the line has reached the pane.
+fn report_started(ws: &Workspace, pane_id: &PaneId, command: &str) -> block_engine::Block {
+    let block = block_engine::Block::new(
+        pane_id.clone(),
+        SessionId::new(),
+        command,
+        std::env::temp_dir().display().to_string(),
+        "local",
+    );
+    ws.state.blocks.started(&block);
+    block
+}
+
+fn report_finished(ws: &Workspace, block: &block_engine::Block, exit_code: i32) {
+    let mut done = block.clone();
+    done.exit_code = Some(exit_code);
+    done.status = block_engine::BlockStatus::from_exit_code(Some(exit_code));
+    done.ended_at = Some(tervin_core::now());
+    done.output.inline = b"what the command printed".to_vec();
+    done.output.total_bytes = 24;
+    ws.state.blocks.finished(&done);
+}
+
+#[test]
+fn a_submit_answers_with_the_block_it_started_and_read_block_follows_that_block() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+    let command = "printf 'block proof %s\\n' ok";
+
+    let started: Arc<Mutex<Option<block_engine::Block>>> = Arc::new(Mutex::new(None));
+    let shell = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait_for_output(&output, "block proof ok");
+            *started.lock().unwrap() = Some(report_started(&ws, &pane_id, command));
+        });
+        client.call(json!({
+            "verb": "send-text",
+            "pane_id": pane_id.as_str(),
+            "text": command,
+            "submit": true,
+            "tool": "external-control-test",
+        }))
+    });
+    let block = started
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("no Block was reported");
+    assert_eq!(shell["ok"], json!(true), "{shell}");
+    assert_eq!(shell["submitted"], json!(true));
+    assert_eq!(shell["block_id"], json!(block.id.as_str()), "{shell}");
+
+    // Running and not yet in the database, and still answered: where, and not yet how.
+    let running = client.call(json!({ "verb": "read-block", "block_id": block.id.as_str() }));
+    assert_eq!(running["ok"], json!(true), "{running}");
+    assert_eq!(running["block"]["status"], json!("running"));
+    assert_eq!(running["block"]["exit_code"], Value::Null);
+    assert_eq!(running["block"]["cwd"], json!(block.cwd));
+
+    report_finished(&ws, &block, 0);
+    let ended = client.call(json!({ "verb": "read-block", "block_id": block.id.as_str() }));
+    assert_eq!(ended["block"]["status"], json!("succeeded"), "{ended}");
+    assert_eq!(ended["block"]["exit_code"], json!(0));
+    assert!(
+        !ended.to_string().contains("what the command printed"),
+        "{ended}"
+    );
+}
+
+#[test]
+fn a_submit_that_started_no_block_says_so_rather_than_naming_one() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    // A Block that started before this submit, with the same line, is not its Block.
+    report_started(&ws, &pane_id, "printf 'no block %s\\n' seen");
+    let response = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": "printf 'no block %s\\n' seen",
+        "submit": true,
+        "tool": "external-control-test",
+    }));
+    wait_for_output(&output, "no block seen");
+    assert_eq!(response["ok"], json!(true), "{response}");
+    assert_eq!(response["block_id"], Value::Null, "{response}");
+    assert!(
+        response["block"]
+            .as_str()
+            .is_some_and(|s| s.contains("shell integration")),
+        "{response}"
+    );
+}
+
+#[test]
+fn wait_block_answers_how_a_block_ended_or_that_it_was_still_running() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let block = report_started(&ws, &pane_id, "cargo build");
+
+    let early = client.call(json!({
+        "verb": "wait-block", "block_id": block.id.as_str(), "timeout_s": 0,
+    }));
+    assert_eq!(early["ok"], json!(true), "{early}");
+    assert_eq!(early["finished"], json!(false));
+    assert_eq!(early["timed_out_after_s"], json!(0));
+
+    let waited = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            report_finished(&ws, &block, 3);
+        });
+        client.call(json!({
+            "verb": "wait-block", "block_id": block.id.as_str(), "timeout_s": 10,
+        }))
+    });
+    assert_eq!(waited["finished"], json!(true), "{waited}");
+    assert_eq!(waited["exit_code"], json!(3));
+    assert_eq!(waited["status"], json!("failed"));
+    assert!(!waited.to_string().contains("what the command printed"));
+
+    // A Block only the database holds is already over, and answered at once.
+    let mut stored =
+        block_engine::Block::new(pane_id.clone(), SessionId::new(), "ls", "/tmp", "local");
+    stored.status = block_engine::BlockStatus::Succeeded;
+    stored.exit_code = Some(0);
+    ws.state.store.upsert_block(&stored).unwrap();
+    let at_once = client.call(json!({ "verb": "wait-block", "block_id": stored.id.as_str() }));
+    assert_eq!(at_once["finished"], json!(true), "{at_once}");
+    assert_eq!(at_once["exit_code"], json!(0));
+
+    let unknown = client.call(json!({ "verb": "wait-block", "block_id": "blk_not_here" }));
+    assert_eq!(
+        unknown["error"],
+        json!("No Block blk_not_here in this workspace.")
+    );
+    let too_long = client.call(json!({
+        "verb": "wait-block", "block_id": stored.id.as_str(), "timeout_s": 601,
+    }));
+    assert_eq!(too_long["ok"], json!(false), "{too_long}");
+
+    // From the binary a script runs.
+    let (code, stdout, stderr) = run_ctl(
+        ws.home(),
+        &["wait-block", stored.id.as_str(), "--timeout", "1"],
+    );
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(piped["exit_code"], json!(0));
+
+    // Refused before any wait is computed (review round 1, finding 8).
+    let (code, _, stderr) = run_ctl(
+        ws.home(),
+        &["wait-block", "b1", "--timeout", "18446744073709551615"],
+    );
+    assert_eq!(code, Some(cli::EXIT_USAGE), "{stderr}");
+    assert!(stderr.contains("up to 600"), "{stderr}");
+}
+
+#[test]
+fn list_blocks_names_a_panes_blocks_and_never_what_they_printed() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    let mut stored = block_engine::Block::new(
+        pane_id.clone(),
+        SessionId::new(),
+        "cargo test",
+        "/tmp",
+        "local",
+    );
+    stored.status = block_engine::BlockStatus::Failed;
+    stored.exit_code = Some(101);
+    // Not UTF-8: the list must not depend on output it never serves (review round 1, 5).
+    stored.output.inline = b"thread 'main' panicked at secret \xff\xfe".to_vec();
+    stored.output.total_bytes = stored.output.inline.len() as u64;
+    ws.state.store.upsert_block(&stored).unwrap();
+    std::thread::sleep(Duration::from_millis(2));
+    let running = report_started(&ws, &pane_id, "cargo build");
+    // Another pane's Block is not this pane's.
+    report_started(&ws, &PaneId::new(), "elsewhere");
+
+    let response = client.call(json!({ "verb": "list-blocks", "pane_id": pane_id.as_str() }));
+    assert_eq!(response["ok"], json!(true), "{response}");
+    let blocks = response["blocks"].as_array().expect("no blocks array");
+    assert_eq!(blocks.len(), 2, "{response}");
+    assert_eq!(blocks[0]["id"], json!(running.id.as_str()));
+    assert_eq!(blocks[0]["status"], json!("running"));
+    assert_eq!(blocks[1]["id"], json!(stored.id.as_str()));
+    assert_eq!(blocks[1]["command"], json!("cargo test"));
+    assert_eq!(blocks[1]["exit_code"], json!(101));
+    let wire = response.to_string();
+    assert!(
+        !wire.contains("panicked") && !wire.contains("preview"),
+        "{wire}"
+    );
+
+    let unknown = client.call(json!({ "verb": "list-blocks", "pane_id": "pane_not_here" }));
+    assert_eq!(unknown["ok"], json!(false), "{unknown}");
+
+    let (code, stdout, stderr) = run_ctl(ws.home(), &["list-blocks", "--pane", pane_id.as_str()]);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(piped["blocks"].as_array().map(Vec::len), Some(2));
 }

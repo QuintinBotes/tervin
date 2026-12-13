@@ -1213,7 +1213,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: eleven verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirteen verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1224,6 +1224,8 @@ here asks who is calling except to write the self-reported name into the audit r
 ```sh
 tervin ctl list-panes
 tervin ctl read-block <block-id>
+tervin ctl wait-block <block-id> [--timeout <seconds>]
+tervin ctl list-blocks --pane <pane-id>
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl open-tab [<directory>]
@@ -1239,7 +1241,7 @@ tervin ctl answer <request-id> deny
 ```
 
 The break in that list is the surface's one structural decision: **reading is free and
-acting is gated.** The four above it reach a pane or a window, so `--submit` goes through
+acting is gated.** `send-text` and `open-tab` reach a pane or a window, so `--submit` goes through
 Tervin Rules and the rest are held to the picker rule. The five below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
@@ -1263,6 +1265,28 @@ audit log can never attribute a script's command to a person. A rule that denies
 actually denies it: the bytes never reach the pane. A command that would need an
 approval is refused outright rather than left waiting on a sheet the script cannot
 see, and the refusal says nothing was sent and to run it in Tervin.
+
+An allowed `--submit` answers with the Block its command started, `{"ok":true,
+"submitted":true,"block_id":"…"}`, once the pane's shell announces the command: zsh, bash and fish
+do so as it starts, PowerShell only at the next prompt. Where no Block is seen within two
+seconds, `block_id` is `null` and `block` says so in a sentence: the pane may have no shell
+integration, its shell was not at a prompt, or it announces late, and a Block that appears later
+is listed by `list-blocks`. Submits are paired with Blocks in the order they were sent, by pane
+and by the line sent, so a person typing the byte-identical line at that prompt in that moment
+is the one case it can name wrongly. With the id:
+
+```sh
+id=$(tervin ctl send-text --pane "$pane" --submit "cargo test" | jq -r .block_id)
+tervin ctl read-block "$id"                 # status, exit_code, cwd; running or not
+tervin ctl wait-block "$id" --timeout 300   # {"finished":true,"status":"failed","exit_code":101,…}
+tervin ctl list-blocks --pane "$pane"       # each recent Block's id, command, status, exit code
+```
+
+`wait-block` answers `"finished": false`, and how long it waited, when the Block is still running
+at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask again to wait
+longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
+and none of them serves what a command printed: `read-block` gives its size and whether it was
+cut off, and says `"withheld": "command_output"`.
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract
@@ -1299,8 +1323,8 @@ is the whole list:
 What it cannot see, and will not be able to see by configuring anything:
 
 - **Pane scrollback and command output.** `command.output` events report which stream and
-  which Block, and never the bytes. The Block is `read-block`'s business, and that is a
-  separate verb somebody has to ask for by id.
+  which Block, and never the bytes. `read-block` reports a Block's command, status and exit
+  code, and how much it printed, never what.
 - **File contents.** A `file.read` says which file and how many lines. It never says what
   was in it.
 - **The environment.** Nothing on this surface reports an environment variable.
