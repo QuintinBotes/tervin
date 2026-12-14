@@ -30,6 +30,9 @@ export function DescribeCommand() {
   const [text, setText] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   const [answer, setAnswer] = useState<Answer>({ kind: "idle" });
+  // Discovery is read again when the box opens, so the endpoints offered are the ones
+  // configured now rather than at launch, and a discovery that failed is said, not waited on.
+  const [looked, setLooked] = useState<"looking" | "done">("looking");
   const inputRef = useRef<HTMLInputElement | null>(null);
   // An answer to an earlier question is dropped rather than shown under a later one.
   const asked = useRef(0);
@@ -41,12 +44,28 @@ export function DescribeCommand() {
   );
   const endpoint = endpoints.find((e) => e.runtime_id === chosen) ?? endpoints[0] ?? null;
 
+  function lookAgain() {
+    setLooked("looking");
+    void useWorkspace
+      .getState()
+      .refreshAgents()
+      .finally(() => setLooked("done"));
+  }
+
   useEffect(() => {
     inputRef.current?.focus();
+    lookAgain();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** A new question: whatever was asked before is no longer the answer to it. */
+  function forget() {
+    asked.current++;
+    setAnswer({ kind: "idle" });
+  }
+
   function ask() {
-    if (!endpoint || text.trim() === "") return;
+    if (!endpoint || text.trim() === "" || answer.kind === "asking") return;
     const mine = ++asked.current;
     setAnswer({ kind: "asking" });
     api
@@ -82,12 +101,21 @@ export function DescribeCommand() {
         ref={inputRef}
         data-testid="describe-command-input"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          forget();
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            if (answer.kind === "line" && e.metaKey) fill(answer.line);
-            else ask();
+            // An IME candidate being accepted, or a held key, is not a request to send.
+            if (e.nativeEvent.isComposing || e.repeat) return;
+            // ⌘Enter fills an answer that is on screen and does nothing else; only Enter asks.
+            if (e.metaKey) {
+              if (answer.kind === "line") fill(answer.line);
+            } else {
+              ask();
+            }
           } else if (e.key === "Escape") {
             e.preventDefault();
             close();
@@ -99,9 +127,16 @@ export function DescribeCommand() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 text-sm">
-        {s.agentsDiscovery === null ? (
+        {looked === "looking" && s.agentsDiscovery === null ? (
           <div data-testid="describe-command-pending" className="text-muted-foreground">
             Looking for model endpoints.
+          </div>
+        ) : s.agentsDiscovery === null ? (
+          <div data-testid="describe-command-unread" role="alert">
+            Tervin could not find out which endpoints are running, so nothing can be asked yet.{" "}
+            <Button variant="outline" size="sm" onClick={lookAgain}>
+              Look again
+            </Button>
           </div>
         ) : endpoint === null ? (
           <div data-testid="describe-command-none">
@@ -121,7 +156,10 @@ export function DescribeCommand() {
                   variant={e.runtime_id === endpoint.runtime_id ? "secondary" : "outline"}
                   size="sm"
                   aria-pressed={e.runtime_id === endpoint.runtime_id}
-                  onClick={() => setChosen(e.runtime_id)}
+                  onClick={() => {
+                    setChosen(e.runtime_id);
+                    forget();
+                  }}
                 >
                   {e.display_name}
                 </Button>
@@ -130,7 +168,7 @@ export function DescribeCommand() {
             <p className="text-xs text-muted-foreground" data-testid="describe-command-sends">
               Sends only what you typed above, with an instruction asking for one line, to{" "}
               {endpoint.display_name}, using the first model it lists. Agents that can act are
-              not offered here.
+              not offered here. The list was read when this box opened.
             </p>
             {answer.kind === "asking" && (
               <div className="text-muted-foreground">Asking {endpoint.display_name}.</div>

@@ -28,6 +28,8 @@ const writes = vi.fn((_pane: string, _text: string) => "written" as const);
 
 beforeEach(() => {
   vi.spyOn(pane, "writeToPane").mockImplementation(writes);
+  // Discovery is read again on open; here it answers with what the store already holds.
+  useWorkspace.setState({ refreshAgents: async () => {} });
   useWorkspace.setState({
     describeCommandOpen: true,
     activeTabId: "t",
@@ -96,6 +98,56 @@ describe("Describing a command", () => {
     fireEvent.change(input, { target: { value: "list files" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(propose).not.toHaveBeenCalled();
+  });
+
+  it("never_sends_on_cmd_enter_while_composing_or_while_a_request_is_out", async () => {
+    let answer: (line: string) => void = () => {};
+    const propose = vi
+      .spyOn(api, "proposeCommandLine")
+      .mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    render(<DescribeCommand />);
+    const input = byTestId("describe-command-input")!;
+    fireEvent.change(input, { target: { value: "list files" } });
+
+    // ⌘Enter fills an answer; with none on screen it sends nothing.
+    fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", repeat: true });
+    expect(propose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(propose).toHaveBeenCalledTimes(1);
+    await act(async () => answer("ls"));
+  });
+
+  it("drops_an_answer_to_an_earlier_question_and_cannot_fill_it", async () => {
+    let answer: (line: string) => void = () => {};
+    vi.spyOn(api, "proposeCommandLine").mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    render(<DescribeCommand />);
+    const input = byTestId("describe-command-input")!;
+    fireEvent.change(input, { target: { value: "list files" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    // The question changes while the first answer is still out.
+    fireEvent.change(input, { target: { value: "show the date" } });
+    await act(async () => answer("ls"));
+
+    expect(byTestId("describe-command-line")).toBeNull();
+    expect(byTestId("describe-command-fill")).toHaveProperty("disabled", true);
+    fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("says_discovery_failed_and_offers_to_look_again_rather_than_waiting", async () => {
+    const refresh = vi.fn(async () => {});
+    useWorkspace.setState({ agentsDiscovery: null, refreshAgents: refresh });
+    render(<DescribeCommand />);
+    await waitFor(() => expect(byTestId("describe-command-unread")).not.toBeNull());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    fireEvent.click(buttons().find((b) => b.textContent === "Look again")!);
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 
   it("shows_the_reason_when_the_endpoint_gives_no_line", async () => {
