@@ -666,6 +666,17 @@ const SITES: Site[] = [
   },
 
   {
+    file: "components/DescribeCommand.tsx",
+    says: "No model endpoint is answering",
+    testId: "describe-command-none",
+    kind: "unavailable",
+    routes: [{ chord: "settings.open" }],
+    because:
+      "Nothing can be asked without an endpoint, so the box says none answered and that " +
+      "nothing is sent, and offers Settings, where one is added (#566).",
+  },
+
+  {
     file: "components/CommandPalette.tsx",
     says: "The palette covers what is waiting on you, actions and the chords they are",
     kind: "no-match",
@@ -1233,6 +1244,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/BlocksPanel.tsx": { sites: true },
   "components/CommandHistory.tsx": { sites: true },
+  "components/DescribeCommand.tsx": { sites: true },
   // Moved out of `shell/` when spec 048 phase 2 removed the top bar. It draws one fact or
   // nothing, never a list that could be empty. (`HealthDot.tsx` stood beside it until
   // phase 6 moved the daemon's state to Diagnostics.)

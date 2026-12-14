@@ -2025,6 +2025,8 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // keys have to move the file rather than the shell's history.
     state.markdownFile !== null ||
     state.commandHistoryOpen ||
+    // A text box whose Return asks the model; it must not reach the shell under it.
+    state.describeCommandOpen ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
     state.completionMenu !== null ||
@@ -2391,6 +2393,8 @@ interface WorkspaceState {
   openFiles: string[];
   /** The command-history overlay. */
   commandHistoryOpen: boolean;
+  /** The box that asks a model endpoint for one command line from a description (#566). */
+  describeCommandOpen: boolean;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
@@ -3442,6 +3446,7 @@ interface WorkspaceActions {
    */
   closeFile: (path: string) => void;
   setCommandHistory: (open: boolean) => void;
+  setDescribeCommand: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
   setPasteHistory: (open: boolean) => void;
   /** Open the completion menu on a command line, or close it with null. */
@@ -5479,6 +5484,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   markdownFile: null,
   openFiles: [],
   commandHistoryOpen: false,
+  describeCommandOpen: false,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
   completionMenu: null,
@@ -5766,6 +5772,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return { markdownFile: openFiles[Math.max(0, at - 1)]!, openFiles };
     }),
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
+  setDescribeCommand: (describeCommandOpen) => set({ describeCommandOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
   setCompletionMenu: (completionMenu) => set({ completionMenu }),

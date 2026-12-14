@@ -1674,3 +1674,74 @@ async fn no_endpoint_field_carries_an_address_or_a_reason() {
         assert_eq!(observed["unset_key_variable"], "TERVIN_TEST_009_NEVER_SET");
     }
 }
+
+// ------------------------------------------------- a command line from words (#566)
+
+#[tokio::test]
+async fn a_proposal_sends_the_description_alone_and_hands_back_one_line() {
+    use agent_runtime::local::{propose_command_line, PROPOSE_INSTRUCTION};
+    let endpoint = endpoint(
+        &["qwen3-8b"],
+        Behaviour::Stream(vec![
+            delta("```sh\n$ find . -name '*.log' -mtime +7"),
+            delta("\n```\nThis finds old logs."),
+            "data: [DONE]\n\n".to_string(),
+        ]),
+    )
+    .await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+
+    let line = tokio::time::timeout(
+        TIMEOUT,
+        propose_command_line(&runtime, "  log files older than a week  "),
+    )
+    .await
+    .expect("proposal timed out")
+    .expect("proposal failed");
+
+    // One line, out of the fence and without the prompt sign, and none of the prose after it.
+    assert_eq!(line, "find . -name '*.log' -mtime +7");
+
+    // What left the process is the fixed instruction and the words typed, and nothing else:
+    // one message, no system prompt, no directory, no history.
+    let bodies = endpoint.bodies.lock().await;
+    assert_eq!(bodies.len(), 1);
+    let body: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+    let messages = body["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(
+        messages[0]["content"],
+        format!("{PROPOSE_INSTRUCTION}log files older than a week")
+    );
+}
+
+#[tokio::test]
+async fn a_proposal_that_fails_says_why_and_an_empty_answer_is_not_a_line() {
+    use agent_runtime::local::propose_command_line;
+    let failing = endpoint(&["m"], Behaviour::Error(400, "model not found".into())).await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &failing.base_url);
+    let err = tokio::time::timeout(TIMEOUT, propose_command_line(&runtime, "list files"))
+        .await
+        .expect("timed out")
+        .expect_err("a 400 is not a proposal");
+    assert!(err.to_string().contains("model not found"), "{err}");
+
+    let empty = endpoint(&["m"], Behaviour::Stream(vec!["data: [DONE]\n\n".into()])).await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &empty.base_url);
+    tokio::time::timeout(TIMEOUT, propose_command_line(&runtime, "list files"))
+        .await
+        .expect("an empty answer must end the wait, not time out")
+        .expect_err("an empty answer is not a proposal");
+}
+
+#[tokio::test]
+async fn an_agent_that_can_act_is_never_asked_for_a_proposal() {
+    use agent_runtime::local::propose_command_line;
+    // Claude Code could run the words as an instruction; the refusal comes before any launch.
+    let runtime = agent_runtime::ClaudeCodeRuntime::new();
+    let err = propose_command_line(&runtime, "delete the build directory")
+        .await
+        .expect_err("an agent is not asked");
+    assert!(err.to_string().contains("only a model endpoint"), "{err}");
+}

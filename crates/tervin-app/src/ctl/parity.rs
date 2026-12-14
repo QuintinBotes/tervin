@@ -49,6 +49,7 @@ pub static PARITY: &[Row] = &[
         person: "Type at the prompt, or fill it from a picker",
         actions: &[
             "commands.history",
+            "commands.describe",
             "commands.saved",
             "directory.jump",
             "completion.open",

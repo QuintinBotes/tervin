@@ -152,6 +152,7 @@ import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
+import { DescribeCommand } from "./components/DescribeCommand";
 import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
@@ -1338,6 +1339,7 @@ export default function App() {
       {s.notebooksOpen && <Notebook />}
       {s.markdownFile !== null && <MarkdownView />}
       {s.commandHistoryOpen && <CommandHistory />}
+      {s.describeCommandOpen && <DescribeCommand />}
       {s.pasteHistoryOpen && <PasteHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
@@ -3935,6 +3937,7 @@ export function dispatchAction(
       s.setDirectoryJump(false);
       // Command history, which is the same shape: a filter box over a list.
       s.setCommandHistory(false);
+      s.setDescribeCommand(false);
       // Saved commands, and connections, which have no text field of their own and so
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);
@@ -3956,6 +3959,9 @@ export function dispatchAction(
 
     case "commands.history":
       s.setCommandHistory(true);
+      return "done";
+    case "commands.describe":
+      s.setDescribeCommand(true);
       return "done";
     case "commands.saved":
       s.setSavedCommands(true);

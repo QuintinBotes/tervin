@@ -70,6 +70,7 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "workflowsOpen", open: () => useWorkspace.getState().setWorkflowsOpen(true) },
   { field: "notebooksOpen", open: () => useWorkspace.getState().setNotebooksOpen(true) },
   { field: "commandHistoryOpen", open: () => useWorkspace.getState().setCommandHistory(true) },
+  { field: "describeCommandOpen", open: () => useWorkspace.getState().setDescribeCommand(true) },
   { field: "directoryJumpOpen", open: () => useWorkspace.getState().setDirectoryJump(true) },
   { field: "pasteHistoryOpen", open: () => useWorkspace.getState().setPasteHistory(true) },
   { field: "referenceOpen", open: () => useWorkspace.getState().setReference(true) },
