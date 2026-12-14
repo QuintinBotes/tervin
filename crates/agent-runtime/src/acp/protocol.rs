@@ -297,6 +297,15 @@ pub struct AgentCapabilities {
     pub load_session: bool,
     #[serde(rename = "promptCapabilities")]
     pub prompt: PromptCapabilities,
+    #[serde(rename = "mcpCapabilities")]
+    pub mcp: McpCapabilities,
+}
+
+/// Which MCP transports beyond stdio the agent connects to itself.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct McpCapabilities {
+    pub http: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
