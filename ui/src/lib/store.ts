@@ -1151,6 +1151,8 @@ export interface Appearance {
   ligatures: boolean;
   /** Ligatures drawn in the terminal grid itself (#564); see `lib/ligatures`. Off by default. */
   gridLigatures: boolean;
+  /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
+  graphemes: boolean;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
@@ -1520,6 +1522,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   lineHeight: 1.4,
   ligatures: false,
   gridLigatures: false,
+  graphemes: false,
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,
