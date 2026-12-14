@@ -708,7 +708,9 @@ type File = Option<Option<PathBuf>>;
 /// before anything is held (fix-security-9 review, finding 1).
 fn file_of(ctx: &ActionContext) -> File {
     let path = Path::new(ctx.file.as_deref()?);
-    let path = if path.is_absolute() {
+    let path = if path.as_os_str().is_empty() {
+        return Some(None);
+    } else if path.is_absolute() {
         path.to_path_buf()
     } else if Path::new(&ctx.cwd).is_absolute() {
         Path::new(&ctx.cwd).join(path)

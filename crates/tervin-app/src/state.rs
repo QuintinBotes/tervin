@@ -3021,6 +3021,19 @@ fn default_project_root() -> PathBuf {
 /// sheet shows and the classifier reads the command rather than a summary of its JSON.
 const SHELL_TOOLS: [&str; 3] = ["Bash", "execute", "shell"];
 
+/// Claude Code's tools that write the one file they name.
+const CLAUDE_FILE_WRITES: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
+
+/// The file a Claude Code file tool names, from whichever field it is under, or `None` when it
+/// names none, an empty one, or two that differ: which file it acts on cannot then be told (#608).
+fn named_file(input: &serde_json::Value) -> Option<&str> {
+    let mut named = ["file_path", "notebook_path", "path"]
+        .into_iter()
+        .filter_map(|key| input.get(key).and_then(serde_json::Value::as_str));
+    let first = named.next().filter(|first| !first.is_empty())?;
+    named.all(|other| other == first).then_some(first)
+}
+
 /// Claude Code's own tools that change nothing outside its conversation, for a Role's
 /// permission level. Claude Code's alone: an ACP agent names its tools as it likes, so its
 /// word that one reads is not evidence. A name missing here is held, never let through.
@@ -3342,9 +3355,17 @@ impl PermissionArbiter for TervinArbiter {
                 Some(Subject::File {
                     kind: tool_name,
                     access: Some("read"),
-                    path: ["file_path", "notebook_path"]
-                        .into_iter()
-                        .find_map(|key| input.get(key).and_then(|v| v.as_str())),
+                    path: named_file(input),
+                })
+            }
+            // Rated as a write to a file it does not name, rather than from its rendering (#608).
+            agent_runtime::claude::RUNTIME_ID
+                if CLAUDE_FILE_WRITES.contains(&tool_name) && named_file(input).is_none() =>
+            {
+                Some(Subject::File {
+                    kind: tool_name,
+                    access: Some("write"),
+                    path: None,
                 })
             }
             _ => None,
@@ -3394,15 +3415,18 @@ impl PermissionArbiter for TervinArbiter {
                 }
             },
         };
-        // The file a grant is then about, as its rendering above is shortened against `cwd`.
+        // The file a grant is then about, as its rendering above is shortened against `cwd` or
+        // leaves the path out. An empty one is a file that could not be told, offered Once only.
+        let claude = runtime_id == agent_runtime::claude::RUNTIME_ID;
         let file = match &subject {
-            Some(Subject::File { path, .. }) => *path,
-            _ if runtime_id == agent_runtime::claude::RUNTIME_ID
-                && matches!(tool_name, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") =>
-            {
-                ["file_path", "notebook_path"]
-                    .into_iter()
-                    .find_map(|key| input.get(key).and_then(|v| v.as_str()))
+            Some(Subject::File { path, .. }) => Some(path.unwrap_or("")),
+            _ if claude && CLAUDE_FILE_WRITES.contains(&tool_name) => named_file(input),
+            // Without a path these search the cwd (#606).
+            _ if claude && matches!(tool_name, "Grep" | "Glob" | "LS") => {
+                Some(input.get("path").and_then(|v| v.as_str()).unwrap_or("."))
+            }
+            _ if tool_name == "fs/write_text_file" => {
+                Some(input.get("path").and_then(|v| v.as_str()).unwrap_or(""))
             }
             _ => None,
         };
