@@ -26,7 +26,7 @@ there is no socket, every verb says `"on": false` with the reason, and the comma
 the person can turn it on, under Settings, in Bridge. Do not try to turn it on yourself.
 
 Its `mcp` entry lists the MCP servers the person configured in `mcp.json`, served or not: each
-server's name and transport, and for an HTTP server its URL without the query, its header names
+server's name and transport, and for an HTTP server its URL's origin only, its header names
 and the name of the variable its token is read from. No token or `env` value is ever in it.
 
 ## Run a command and wait for it

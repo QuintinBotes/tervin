@@ -63,11 +63,12 @@ pub struct McpServer {
 }
 
 impl McpServer {
-    /// Reached over HTTP. A `url` with no `type` counts, as it does in Codex's
-    /// configuration, so a pasted entry is read the way its author meant it.
+    /// Reached over HTTP. A `url` with no `type` and no `command` counts, as it does in
+    /// Codex's configuration; an untyped entry with a `command` stays the stdio server it
+    /// was before `url` meant anything here.
     pub fn is_http(&self) -> bool {
         self.transport.as_deref() == Some("http")
-            || (self.transport.is_none() && self.url.is_some())
+            || (self.transport.is_none() && self.url.is_some() && self.command.is_empty())
     }
 
     /// Why this entry cannot be used, if it cannot.
@@ -81,13 +82,10 @@ impl McpServer {
             }
         }
         if !self.is_http() {
+            // Other keys are ignored, as they were before HTTP existed: refusing them would
+            // turn a file that worked into one that starts no server at all.
             if self.command.is_empty() {
                 return Err("a stdio server needs a `command`".into());
-            }
-            if self.url.is_some() || !self.headers.is_empty() || self.bearer_token_env.is_some() {
-                return Err(
-                    "`url`, `headers` and `bearerTokenEnv` belong to an http server".into(),
-                );
             }
             return Ok(());
         }
@@ -132,23 +130,36 @@ impl McpServer {
         Ok(())
     }
 
-    /// The URL with its query and fragment cut, for a surface that is not the agent.
+    /// The URL as it was checked. Sent rather than the text in the file, because a
+    /// spelling such as `http://localhost\x` is `localhost` to the parser that checked it
+    /// and another host to some HTTP clients.
+    fn checked_url(&self) -> Option<String> {
+        Some(reqwest::Url::parse(self.url.as_deref()?).ok()?.to_string())
+    }
+
+    /// Only the origin, for a surface that is not the agent: a path or query can hold a key.
     fn shown_url(&self) -> Option<String> {
-        let mut url = reqwest::Url::parse(self.url.as_deref()?).ok()?;
-        url.set_query(None);
-        url.set_fragment(None);
-        Some(url.to_string())
+        Some(
+            reqwest::Url::parse(self.url.as_deref()?)
+                .ok()?
+                .origin()
+                .ascii_serialization(),
+        )
     }
 }
 
 /// `localhost` or a loopback address, by the whole name a parsed URL reports.
 fn is_loopback(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
+    use std::net::IpAddr;
+    let name = host.strip_suffix('.').unwrap_or(host);
+    name.eq_ignore_ascii_case("localhost")
+        || match host.trim_start_matches('[').trim_end_matches(']').parse() {
+            Ok(IpAddr::V4(ip)) => ip.is_loopback(),
+            Ok(IpAddr::V6(ip)) => {
+                ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+            }
+            Err(_) => false,
+        }
 }
 
 /// The on-disk set.
@@ -199,8 +210,19 @@ impl McpConfig {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
         let config = serde_json::from_str::<Self>(&text).map_err(|e| {
+            // A type error quotes the value it met, and that value may be a token pasted in
+            // the wrong place. This message reaches the Thread and `tervin ctl capabilities`.
+            let why = if e.classify() == serde_json::error::Category::Data {
+                format!(
+                    "a value has the wrong type or a field is missing at line {}, column {}",
+                    e.line(),
+                    e.column()
+                )
+            } else {
+                e.to_string()
+            };
             format!(
-                "{} could not be parsed: {e}. A new agent session starts with no MCP \
+                "{} could not be parsed: {why}. A new agent session starts with no MCP \
                  servers until it does.",
                 path.display()
             )
@@ -270,15 +292,18 @@ impl McpConfig {
                 .map(|(k, v)| json!({ "name": k, "value": v }))
                 .collect();
             if let Some(variable) = &server.bearer_token_env {
-                match var(variable).filter(|token| !token.is_empty()) {
+                // A space or control character would make a malformed header, and an
+                // agent's HTTP error then quotes the token back into the Thread.
+                let usable = |t: &String| !t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic());
+                match var(variable).filter(usable) {
                     Some(token) => headers.push(
                         json!({ "name": "Authorization", "value": format!("Bearer {token}") }),
                     ),
                     None => {
                         left_out.push(format!(
                             "MCP server `{name}` was not passed on: its token variable \
-                             `{variable}` is not set in Tervin's environment, and the server \
-                             is not called without it."
+                             `{variable}` is not set in Tervin's environment, or holds a space \
+                             or control character, and the server is not called without it."
                         ));
                         continue;
                     }
@@ -287,7 +312,7 @@ impl McpConfig {
             servers.push(json!({
                 "type": "http",
                 "name": name,
-                "url": server.url,
+                "url": server.checked_url(),
                 "headers": headers,
             }));
         }
@@ -537,7 +562,13 @@ mod tests {
     fn an_unset_token_variable_leaves_the_server_out_and_names_the_variable() {
         // Sent without its header the agent would call the server unauthenticated, and
         // the person would see an authorization failure with no hint of the cause.
-        for unset in [None, Some(String::new())] {
+        // A newline or space would be a malformed header the agent's error quotes back.
+        for unset in [
+            None,
+            Some(String::new()),
+            Some("tok\n".to_string()),
+            Some("a b".to_string()),
+        ] {
             let (acp, left_out) =
                 forge("https://forge.example/mcp").to_acp(true, |_| unset.clone());
             assert_eq!(acp, json!([]));
@@ -563,6 +594,8 @@ mod tests {
             "http://127.0.0.1:9/mcp",
             "http://127.4.5.6/mcp",
             "http://[::1]:9/mcp",
+            "http://localhost.:9/mcp",
+            "http://[::ffff:127.0.0.1]:9/mcp",
             "https://forge.example/mcp",
         ] {
             assert_eq!(forge(url).check(), Ok(()), "{url}");
@@ -600,10 +633,6 @@ mod tests {
                 "sse",
             ),
             (
-                r#"{"mcpServers":{"x":{"command":"c","bearerTokenEnv":"T"}}}"#,
-                "http server",
-            ),
-            (
                 r#"{"mcpServers":{"x":{"type":"http","url":"https://a.example","command":"c"}}}"#,
                 "stdio",
             ),
@@ -617,6 +646,42 @@ mod tests {
                 "{text}: {err}"
             );
         }
+    }
+
+    #[test]
+    fn the_agent_is_sent_the_url_that_was_checked_not_the_text_in_the_file() {
+        // `\` is a path separator to the parser that approved `localhost`, and part of the
+        // host name to some HTTP clients.
+        let (acp, _) =
+            forge(r"http://localhost\\evil.example/mcp").to_acp(true, |_| Some("t".into()));
+        assert_eq!(acp[0]["url"], json!("http://localhost/evil.example/mcp"));
+    }
+
+    #[test]
+    fn an_untyped_entry_with_a_command_stays_stdio_whatever_else_it_carries() {
+        // Before HTTP existed `url` was an unknown key and ignored; this file started both.
+        let parsed = config(
+            r#"{"mcpServers":{"bridge":{"command":"bridge","url":"https://s.example"},
+                              "files":{"command":"files-mcp"}}}"#,
+        );
+        assert_eq!(parsed.check(), Ok(()));
+        let (acp, _) = parsed.to_acp(true, |_| None);
+        assert_eq!(acp[0]["command"], json!("bridge"));
+        assert_eq!(acp[1]["command"], json!("files-mcp"));
+    }
+
+    #[test]
+    fn a_value_of_the_wrong_type_is_located_and_never_quoted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{"f":{"type":"http","url":"https://f.example","headers":"Bearer sk-misplaced"}}}"#,
+        )
+        .unwrap();
+        let err = McpConfig::read(&path).unwrap_err();
+        assert!(err.contains("line 1"), "{err}");
+        assert!(!err.contains("sk-misplaced"), "{err}");
     }
 
     #[test]
@@ -659,14 +724,14 @@ mod tests {
     fn what_an_agent_is_shown_names_the_variable_and_never_a_secret() {
         let parsed = config(
             r#"{"mcpServers":{
-                 "forge":{"type":"http","url":"https://f.example/mcp?key=sk-query#frag",
+                 "forge":{"type":"http","url":"https://f.example/hooks/sk-path/mcp?key=sk-query#frag",
                           "headers":{"X-Api-Key":"sk-header"},"bearerTokenEnv":"FORGE_TOKEN"},
                  "paid":{"command":"bin","args":["--token","sk-arg"],"env":{"K":"sk-env"}}}}"#,
         );
         let shown = serde_json::to_string(&parsed.describe()).unwrap();
         for wanted in [
             "forge",
-            "https://f.example/mcp",
+            "\"https://f.example\"",
             "X-Api-Key",
             "FORGE_TOKEN",
             "paid",
@@ -674,7 +739,15 @@ mod tests {
         ] {
             assert!(shown.contains(wanted), "`{wanted}` is missing: {shown}");
         }
-        for secret in ["sk-query", "frag", "sk-header", "sk-arg", "sk-env", "bin"] {
+        for secret in [
+            "sk-path",
+            "sk-query",
+            "frag",
+            "sk-header",
+            "sk-arg",
+            "sk-env",
+            "bin",
+        ] {
             assert!(!shown.contains(secret), "`{secret}` was shown: {shown}");
         }
     }

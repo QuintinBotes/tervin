@@ -292,7 +292,10 @@ fn capabilities_shows_an_agent_the_mcp_servers_a_person_configured_and_no_secret
     // #176: what a person can configure, an agent can see, served or not.
     let _guard = one_at_a_time();
     let ws = Workspace::open();
+    // On Linux an inherited XDG_CONFIG_HOME would aim the write below at the person's own file.
+    std::env::set_var("XDG_CONFIG_HOME", ws.home.path().join(".config"));
     let path = agent_runtime::McpConfig::path();
+    assert!(path.starts_with(ws.home.path()), "{}", path.display());
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(
         &path,
@@ -305,14 +308,16 @@ fn capabilities_shows_an_agent_the_mcp_servers_a_person_configured_and_no_secret
         ws.switch(serving);
         let (_, out, err) = tervin(ws.home.path(), &["ctl", "capabilities"]);
         let answer: Value = serde_json::from_str(out.trim()).unwrap_or_else(|_| panic!("{err}"));
+        assert_eq!(answer["serving"], serving, "{answer}");
         let servers = &answer["mcp"]["servers"];
         assert_eq!(servers[0]["name"], "files", "{answer}");
         assert_eq!(servers[0]["transport"], "stdio");
         assert_eq!(servers[1]["name"], "forge");
-        assert_eq!(servers[1]["url"], "https://forge.example/mcp");
+        assert_eq!(servers[1]["url"], "https://forge.example");
         assert_eq!(servers[1]["bearer_token_env"], "FORGE_TOKEN");
         assert!(!out.contains("sk-"), "{out}");
     }
+    std::env::remove_var("XDG_CONFIG_HOME");
 }
 
 #[test]
