@@ -463,7 +463,7 @@ pub static CTL: WordSpec = WordSpec {
             verb: VERB_FOCUS_PANE,
             flags: PANE_ONLY,
             operands: &[],
-            sentence: "bring a pane's tab forward and put the keyboard in that pane",
+            sentence: "bring the tab holding a pane forward and put the keyboard in that pane",
         },
         VerbSpec {
             verb: VERB_FOCUS_TAB,
@@ -517,9 +517,9 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<text>",
                 required: true,
             }],
-            sentence: "raise a notice on a pane, titled with the external tool's name, on the \
+            sentence: "raise a notice on a pane, titled with the name of the external tool, on the \
                        notice rail and as a banner only if your switch for program \
-                       notifications is on, exactly as a program's OSC 777 is",
+                       notifications is on, exactly as OSC 777 from a program is",
         },
         VerbSpec {
             verb: VERB_CAPABILITIES,
