@@ -55,7 +55,6 @@ export function DescribeCommand() {
   useEffect(() => {
     inputRef.current?.focus();
     lookAgain();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /** A new question: whatever was asked before is no longer the answer to it. */
