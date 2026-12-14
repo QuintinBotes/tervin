@@ -572,12 +572,17 @@ export interface RulePreview {
   expansion: string | null;
 }
 
-/** The open project's `.tervin/policy.yaml`, as it was just read and put in force. */
+/**
+ * A project's `.tervin/policy.yaml`, as it was just read and put in force. `root` is the project
+ * it was read from, the one an answer names; `problem` is why what is in force is not what was
+ * read, when a record could not be written.
+ */
 export type ProjectPolicy =
-  | { state: "absent"; path: string }
-  | { state: "unusable"; path: string; reason: string }
+  | { state: "absent"; root: string; path: string; problem: string | null }
+  | { state: "unusable"; root: string; path: string; reason: string; problem: string | null }
   | {
       state: "read";
+      root: string;
       path: string;
       text: string;
       digest: string;
@@ -2645,8 +2650,8 @@ export const rulesPreview = (command: string, cwd: string | null) =>
 /** Read the project's `.tervin/policy.yaml` and put in force what it may. */
 export const rulesProject = () => invoke<ProjectPolicy>("rules_project");
 /** Approve the file's bytes the window showed, or withdraw the approval with `null`. */
-export const rulesProjectAnswer = (digest: string | null) =>
-  invoke<ProjectPolicy>("rules_project_answer", { digest });
+export const rulesProjectAnswer = (root: string, digest: string | null) =>
+  invoke<ProjectPolicy>("rules_project_answer", { root, digest });
 
 /**
  * What Tervin Rules would do with a command that has not run yet.

@@ -60,8 +60,9 @@ send nothing after the request: either ends the watch.
 
 It answers what Tervin Rules would decide if you submitted that line in that pane: `allow`, `ask`
 or `deny`, the reason, the rule that decided (`rule`) or the classifier's check that asks
-(`check`), Tervin's reading of its risk, and the line the rules read when an alias changed it. It
-is what the person sees under Settings, Approvals, "Try a command". Nothing is sent, held for
+(`check`) and Tervin's reading of its risk. For a line one of the person's aliases changed, it
+says `"alias": true` and gives the decision without the expansion. It refuses what `send-text`
+would refuse. It is what the person sees under Settings, Approvals, "Try a command". Nothing is sent, held for
 the person or recorded, so it never needs an approval. A rule added or a grant given later can
 change the answer.
 

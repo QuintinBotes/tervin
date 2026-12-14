@@ -64,7 +64,7 @@ beforeEach(() => {
   vi.spyOn(api, "rulesList").mockResolvedValue([...ALL, MINE]);
   vi.spyOn(api, "auditRecent").mockResolvedValue([]);
   vi.spyOn(api, "agentsDiscovery").mockResolvedValue({ discovered: [], import_candidates: [] });
-  vi.spyOn(api, "rulesProject").mockResolvedValue({ state: "absent", path: "/p/.tervin/policy.yaml" });
+  vi.spyOn(api, "rulesProject").mockResolvedValue({ state: "absent", root: "/p", path: "/p/.tervin/policy.yaml", problem: null });
 });
 
 afterEach(() => {
@@ -301,7 +301,7 @@ describe("try a command", () => {
 describe("the project's policy file", () => {
   const ALLOWS: api.PolicyRule = {
     ...MINE,
-    id: "project:policy.yaml#1",
+    id: "project:policy.yaml#1@/p",
     effect: "allow",
     source: "project",
     within: "/p",
@@ -317,6 +317,7 @@ describe("the project's policy file", () => {
   it("a_file_that_allows_shows_its_bytes_and_approves_that_digest_only", async () => {
     vi.spyOn(api, "rulesProject").mockResolvedValue({
       state: "read",
+      root: "/p",
       path: "/p/.tervin/policy.yaml",
       text: "rules: [allow cargo test]",
       digest: "d1",
@@ -326,6 +327,7 @@ describe("the project's policy file", () => {
     });
     const approve = vi.spyOn(api, "rulesProjectAnswer").mockResolvedValue({
       state: "read",
+      root: "/p",
       path: "/p/.tervin/policy.yaml",
       text: "rules: [allow cargo test]",
       digest: "d1",
@@ -338,15 +340,37 @@ describe("the project's policy file", () => {
     expect(view.getByTestId("settings-rules-project").textContent).toContain("1 rule that allow");
     fireEvent.click(view.getByTestId("settings-rules-project-approve"));
     await view.findByTestId("settings-rules-project-withdraw");
-    expect(approve).toHaveBeenCalledWith("d1");
+    expect(approve).toHaveBeenCalledWith("/p", "d1");
     expect(view.queryByTestId("settings-rules-project-text")).toBeNull();
+  });
+
+  it("an_approval_refused_as_stale_shows_the_file_as_it_is_now", async () => {
+    const read = (digest: string, text: string): api.ProjectPolicy => ({
+      state: "read",
+      root: "/p",
+      path: "/p/.tervin/policy.yaml",
+      text,
+      digest,
+      rules: [ALLOWS],
+      approved: false,
+      problem: null,
+    });
+    vi.spyOn(api, "rulesProject")
+      .mockResolvedValueOnce(read("d1", "old bytes"))
+      .mockResolvedValue(read("d2", "new bytes"));
+    vi.spyOn(api, "rulesProjectAnswer").mockRejectedValue({ code: "consent_stale", message: "changed" });
+    const view = await open();
+    expect((await view.findByTestId("settings-rules-project-text")).textContent).toBe("old bytes");
+    fireEvent.click(view.getByTestId("settings-rules-project-approve"));
+    await view.findByTestId("settings-rules-project-refusal");
+    await waitFor(() => expect(view.getByTestId("settings-rules-project-text").textContent).toBe("new bytes"));
   });
 
   it("a_project_rule_is_listed_as_this_projects_and_offers_no_remove", async () => {
     vi.mocked(api.rulesList).mockResolvedValue([...ALL, { ...ALLOWS, effect: "deny" }]);
     const view = await open();
-    const whose = await view.findByTestId("settings-rule-project:policy.yaml#1-whose");
-    expect(whose.textContent).toBe("This project");
-    expect(within(view.getByTestId("settings-rule-project:policy.yaml#1")).queryAllByRole("button")).toEqual([]);
+    const whose = await view.findByTestId("settings-rule-project:policy.yaml#1@/p-whose");
+    expect(whose.textContent).toBe("Project p");
+    expect(within(view.getByTestId("settings-rule-project:policy.yaml#1@/p")).queryAllByRole("button")).toEqual([]);
   });
 });

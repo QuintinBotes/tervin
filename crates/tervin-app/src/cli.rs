@@ -325,7 +325,7 @@ pub static CTL: WordSpec = WordSpec {
                 flag: PANE_FLAG,
                 value: "<pane-id>",
                 required: false,
-                sentence: "the pane whose directory the line would run in; the open project's \
+                sentence: "the pane whose directory the line would run in; the open project \
                            when not given",
                 grammar: "an id exactly as list-panes prints it",
             }],

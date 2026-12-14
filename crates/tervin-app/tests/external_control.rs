@@ -2736,7 +2736,11 @@ fn try_command_answers_as_a_submit_would_and_sends_holds_and_records_nothing() {
     assert_eq!(asked["ok"], json!(true), "{asked}");
     assert_eq!(asked["ran"], json!(false), "{asked}");
     assert_eq!(asked["preview"]["decision"], json!("ask"), "{asked}");
-    assert_eq!(asked["preview"]["rule"], json!("Privilege escalation"), "{asked}");
+    assert_eq!(
+        asked["preview"]["rule"],
+        json!("Privilege escalation"),
+        "{asked}"
+    );
 
     let allowed = client.call(json!({ "verb": "try-command", "command": "git status" }));
     assert_eq!(allowed["preview"]["decision"], json!("allow"), "{allowed}");
@@ -2748,8 +2752,15 @@ fn try_command_answers_as_a_submit_would_and_sends_holds_and_records_nothing() {
     }));
     assert_eq!(unknown["ok"], json!(false), "{unknown}");
 
-    assert!(ws.state.rules.pending_requests().is_empty(), "a try held a request");
-    assert_eq!(ws.state.store.recent_audit(1000).unwrap().len(), rows, "a try was recorded");
+    assert!(
+        ws.state.rules.pending_requests().is_empty(),
+        "a try held a request"
+    );
+    assert_eq!(
+        ws.state.store.recent_audit(1000).unwrap().len(),
+        rows,
+        "a try was recorded"
+    );
     std::thread::sleep(Duration::from_millis(300));
     assert!(
         !output.lock().unwrap().contains("tried-not-run"),

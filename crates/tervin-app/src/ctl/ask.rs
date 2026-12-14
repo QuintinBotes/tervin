@@ -519,6 +519,7 @@ mod tests {
                     alive: Some(true),
                     supervisor_lost: None,
                     window: "main".to_string(),
+                    host: "local".to_string(),
                 }]
             }),
             pane_write: Arc::new(move |_, bytes| {

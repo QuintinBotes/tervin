@@ -1214,6 +1214,12 @@ impl AppState {
         for rule in stored_rules(&store, &mut notices) {
             rules.add_rule(rule);
         }
+        // A project's allow decides only while its file on disk still holds it and the
+        // person's approval is of those bytes, asked at the moment it would decide (#101).
+        let vouch_store = store.clone();
+        rules.vouch_with(Arc::new(move |rule, ctx| {
+            crate::project_rules::vouches(&vouch_store, rule, ctx)
+        }));
 
         // Retention, applied at startup.
         //
@@ -1522,6 +1528,8 @@ impl AppState {
         let saved_endpoints = state.profiles.read().endpoints.clone();
         state.agents.write().apply_saved_endpoints(&saved_endpoints);
         *state.arbiter.write() = Some(arbiter);
+        // The project open at launch meets its own rules before anything runs in it (#101).
+        crate::project_rules::reload(&state, &read_root);
 
         Ok(state)
     }
@@ -1807,6 +1815,7 @@ impl AppState {
                 },
                 supervisor_lost: pane.supervisor_lost.clone(),
                 window: pane.window.clone(),
+                host: pane.builder.host().to_string(),
             })
             .collect()
     }
@@ -2509,6 +2518,10 @@ fn stored_rules(store: &Store, notices: &mut Vec<String>) -> Vec<rules_engine::P
             (rule.id == id
                 && rule.enabled
                 && rule.source == rules_engine::RuleSource::User
+                // A row scoped to a project or named as a project's rule is not one the
+                // window wrote, so it is not read back as the person's (#101).
+                && rule.within.is_none()
+                && !id.starts_with(crate::project_rules::ID_PREFIX)
                 && crate::commands::rule_refusal(&rule).is_none())
             .then_some(rule)
         });
@@ -3695,10 +3708,13 @@ mod tests {
             ["tervin-app/src/state.rs"]
         );
         assert_eq!(naming("ActionContext::agent("), ["tervin-app/src/state.rs"]);
+        // `decide` returns every answer through `decided`, which holds a preview's request
+        // back (#101); a bare return of an allow anywhere would be a second way out.
         assert_eq!(
-            naming("return Decision::Allow {"),
+            naming("return decided(Decision::Allow {"),
             ["rules-engine/src/policy.rs"]
         );
+        assert!(naming("return Decision::Allow {").is_empty());
 
         let policy = &all
             .iter()
@@ -3710,7 +3726,9 @@ mod tests {
         let level = policy
             .find("ctx.terms.level")
             .expect("the level is applied");
-        let allows = policy.find("return Decision::Allow {").expect("an allow");
+        let allows = policy
+            .find("return decided(Decision::Allow {")
+            .expect("an allow");
         let limit = policy
             .find("ctx.terms.limit")
             .expect("the limit is applied");

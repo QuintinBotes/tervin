@@ -679,7 +679,9 @@ describe("SECURITY.md against the code it describes", () => {
 
   it("the_refusal_at_an_unechoed_prompt_is_stated_for_both_forms_and_asked_first", () => {
     const sendText = rustFn(CTL, "send_text");
-    const asked = sendText.indexOf("(deps.secure_input)(");
+    // The refusals `send-text` and `try-command` share live in `ctl::refusal` (#101).
+    expect(rustFn(CTL, "refusal")).toContain("(deps.secure_input)(");
+    const asked = sendText.indexOf("refusal(deps, Some(pane_id)");
     const gated = sendText.indexOf("ask::evaluate(");
     expect(asked, "ctl::send_text no longer asks whether the pane is echoing").toBeGreaterThan(-1);
     expect(
@@ -691,7 +693,7 @@ describe("SECURITY.md against the code it describes", () => {
     ).toBeLessThan(gated);
 
     // Refused whole, both forms, rather than the submit alone — the naive half-fix.
-    expect(sendText).toContain("SECURE_INPUT_REFUSAL");
+    expect(rustFn(CTL, "refusal")).toContain("SECURE_INPUT_REFUSAL");
     const prompt = passage(
       LOCAL_SURFACE,
       "**Both forms are refused at a pane whose pty has stopped echoing.**",

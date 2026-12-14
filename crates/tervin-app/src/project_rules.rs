@@ -25,20 +25,63 @@ pub const MAX_FILE_RULES: usize = 64;
 const ACTOR: &str = "project";
 const FILE: &str = ".tervin/policy.yaml";
 
+/// One process's reads and answers in order, so a read taken before an answer can never put
+/// its older set in force after the answer's.
+static TURN: parking_lot::Mutex<()> = parking_lot::const_mutex(());
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     rules: Vec<Entry>,
 }
 
+/// One rule as the file writes it. Every key is named, so a key Tervin does not read, such as
+/// `enabled`, refuses the file rather than being ignored.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Entry {
     name: String,
-    #[serde(flatten)]
-    pattern: Pattern,
+    #[serde(rename = "match")]
+    kind: String,
+    #[serde(default)]
+    command: Option<String>,
+    #[serde(default)]
+    prefix: Option<String>,
+    #[serde(default)]
+    program: Option<String>,
+    #[serde(default)]
+    pattern: Option<String>,
     effect: Effect,
     #[serde(default)]
     reason: Option<String>,
+}
+
+impl Entry {
+    fn pattern(&mut self) -> Result<Pattern, String> {
+        let (text, pattern): (_, fn(String) -> Pattern) = match self.kind.as_str() {
+            "exact" => (self.command.take(), |command| Pattern::Exact { command }),
+            "prefix" => (self.prefix.take(), |prefix| Pattern::Prefix { prefix }),
+            "program" => (self.program.take(), |program| Pattern::Program { program }),
+            "regex" => (self.pattern.take(), |pattern| Pattern::Regex { pattern }),
+            other => {
+                return Err(format!(
+                    "`match: {other}` is not one of exact, prefix, program or regex"
+                ))
+            }
+        };
+        let extra = [&self.command, &self.prefix, &self.program, &self.pattern];
+        if extra.iter().any(|v| v.is_some()) {
+            return Err(format!("`match: {}` takes only its own key", self.kind));
+        }
+        text.map(pattern)
+            .ok_or_else(|| format!("`match: {}` needs its text", self.kind))
+    }
+}
+
+/// A rule's id: its position in the file and the project it speaks for, so two projects' rules
+/// never share one.
+fn rule_id(n: usize, root: &str) -> String {
+    format!("{ID_PREFIX}{n}@{root}")
 }
 
 /// The file's rules, each scoped to `root`, or why the whole file is refused.
@@ -54,38 +97,47 @@ pub fn parse(text: &str, root: &str) -> Result<Vec<PolicyRule>, String> {
     file.rules
         .into_iter()
         .enumerate()
-        .map(|(i, entry)| {
-            let mut rule = PolicyRule::new(entry.name.trim(), entry.pattern, entry.effect);
-            rule.id = format!("{ID_PREFIX}{}", i + 1);
+        .map(|(i, mut entry)| {
+            let n = i + 1;
+            let pattern = entry.pattern().map_err(|why| format!("rule {n}: {why}"))?;
+            // Read exactly as a rule typed in Settings is, a program by its name included; the
+            // window's only refusal not taken here is that it adds denies alone.
+            let draft = crate::commands::RuleDraft {
+                name: entry.name,
+                pattern,
+                effect: Effect::Deny,
+                reason: entry.reason,
+            };
+            let mut rule = crate::commands::rule_from_draft(draft)
+                .map_err(|refusal| format!("rule {n}: {}", refusal.message))?;
+            rule.effect = entry.effect;
+            rule.id = rule_id(n, root);
             rule.source = RuleSource::Project;
             rule.within = Some(root.to_string());
-            if let Some(reason) = entry.reason.filter(|r| !r.trim().is_empty()) {
-                rule.reason = reason.trim().to_string();
-            }
-            // The checks a rule from the window meets, whatever this one's effect.
-            let mut probe = rule.clone();
-            probe.effect = Effect::Deny;
-            match crate::commands::rule_refusal(&probe) {
-                Some(refusal) => Err(format!("rule {}: {}", i + 1, refusal.message)),
-                None => Ok(rule),
-            }
+            Ok(rule)
         })
         .collect()
 }
 
-/// What Settings shows of the file, read for this answer.
+/// What Settings shows of the file, read for this answer. `problem` is why what is in force is
+/// not what was read, when a record could not be written.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum ProjectPolicy {
     Absent {
+        root: PathBuf,
         path: PathBuf,
+        problem: Option<String>,
     },
     /// Not read or not parsed: no rule from it is in force.
     Unusable {
+        root: PathBuf,
         path: PathBuf,
         reason: String,
+        problem: Option<String>,
     },
     Read {
+        root: PathBuf,
         path: PathBuf,
         /// The text and its digest are one read, so approving the digest approves the text.
         text: String,
@@ -93,7 +145,6 @@ pub enum ProjectPolicy {
         rules: Vec<PolicyRule>,
         /// Whether these bytes are approved, which is what puts an allow rule in force.
         approved: bool,
-        /// Why the rules read are not the ones in force, when a record could not be written.
         problem: Option<String>,
     },
 }
@@ -102,48 +153,76 @@ fn approval_key(root: &Path) -> String {
     format!("{APPROVAL_PREFIX}{}", crate::state::consent_key(root))
 }
 
-fn canonical(root: &Path) -> PathBuf {
-    std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
+/// The project's canonical root, and its text: a root that is not UTF-8 has no text a rule
+/// can be scoped to without two roots sharing it, so it gets no rules.
+fn place(root: &Path) -> (PathBuf, Option<String>) {
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let text = root.to_str().map(str::to_string);
+    (root, text)
+}
+
+/// The file's text, its digest and its rules, as one read.
+type Reading = (String, String, Vec<PolicyRule>);
+
+/// The file at `root` now, parsed, with its digest.
+fn read_now(root: &Path, within: &str) -> Option<Result<Reading, String>> {
+    block_engine::workspace_dir::policy(root).map(|read| {
+        read.map_err(|problem| problem.sentence()).and_then(|file| {
+            parse(&file.text, within)
+                .map(|rules| (file.text, file.digest, rules))
+                .map_err(|why| format!("{FILE} cannot be used: {why}."))
+        })
+    })
 }
 
 /// Read `root`'s file and put what it may put in force, replacing what it had before.
 ///
-/// An approval kept for other bytes is deleted first, audited. The set changes only after an
-/// audit row naming it is written; a row that cannot be written leaves the set as it was.
+/// An approval kept for other bytes is deleted first, with its audit row in one transaction.
+/// The set changes only after an audit row naming it is written; a row that cannot be written
+/// leaves the set as it was, and `problem` says so.
 pub fn reload(state: &AppState, root: &Path) -> ProjectPolicy {
-    let root = canonical(root);
-    let within = root.display().to_string();
-    let path = root.join(block_engine::workspace_dir::DIR_NAME).join("policy.yaml");
+    let _turn = TURN.lock();
+    reload_in_turn(state, root)
+}
+
+fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
+    let (root, within) = place(root);
+    let path = root
+        .join(block_engine::workspace_dir::DIR_NAME)
+        .join("policy.yaml");
+    let Some(within) = within else {
+        return ProjectPolicy::Unusable {
+            reason: "the project's path is not UTF-8 text, so its rules are not read".into(),
+            root,
+            path,
+            problem: None,
+        };
+    };
     let key = approval_key(&root);
-    let read = block_engine::workspace_dir::policy(&root).map(|read| {
-        read.map_err(|problem| problem.sentence()).and_then(|file| {
-            parse(&file.text, &within)
-                .map(|rules| (file.text, file.digest, rules))
-                .map_err(|why| format!("{FILE} cannot be used: {why}."))
-        })
-    });
+    let read = read_now(&root, &within);
     let digest = match &read {
         Some(Ok((_, digest, _))) => Some(digest.as_str()),
         _ => None,
     };
     let kept = state.store.kv_get(&key).ok().flatten();
     let approved = kept.is_some() && kept.as_deref() == digest;
+    let mut problems = Vec::new();
     if kept.is_some() && !approved {
-        // Recorded before it is deleted: an approval of other bytes is not an approval of these.
-        let _ = state.store.append_audit(
-            None,
-            "tervin",
-            FILE,
-            "project_policy_approval_dropped",
-            Some("deny"),
-            Some("tervin"),
-            None,
-            None,
-            Some(&format!(
-                "{FILE} under {within} changed after it was approved."
-            )),
-        );
-        let _ = state.store.kv_delete(&key);
+        let dropped = block_engine::RecordedSetting {
+            key: key.clone(),
+            value: None,
+            action: format!("{FILE} under {within}"),
+            phase: "project_policy_approval_dropped",
+            decision: "deny",
+            detail: format!("{FILE} under {within} changed after it was approved."),
+        };
+        // Its allows are out of force whether or not this is written: an allow is vouched for
+        // against the bytes on disk each time it would decide.
+        if let Err(e) = state.store.record_settings_as("tervin", &[dropped]) {
+            problems.push(format!(
+                "The approval of {FILE} no longer matches the file, and could not be deleted: {e}."
+            ));
+        }
     }
     let in_force: Vec<PolicyRule> = match &read {
         Some(Ok((_, _, rules))) => rules
@@ -153,11 +232,24 @@ pub fn reload(state: &AppState, root: &Path) -> ProjectPolicy {
             .collect(),
         _ => Vec::new(),
     };
-    let problem = put_in_force(state, &within, in_force).err();
+    if let Err(problem) = put_in_force(state, &within, in_force) {
+        problems.push(problem);
+    }
+    let problem = (!problems.is_empty()).then(|| problems.join(" "));
     match read {
-        None => ProjectPolicy::Absent { path },
-        Some(Err(reason)) => ProjectPolicy::Unusable { path, reason },
+        None => ProjectPolicy::Absent {
+            root,
+            path,
+            problem,
+        },
+        Some(Err(reason)) => ProjectPolicy::Unusable {
+            root,
+            path,
+            reason,
+            problem,
+        },
         Some(Ok((text, digest, rules))) => ProjectPolicy::Read {
+            root,
             path,
             text,
             digest,
@@ -170,7 +262,8 @@ pub fn reload(state: &AppState, root: &Path) -> ProjectPolicy {
 
 /// Swap `root`'s project rules for `next`, after the audit row that names them.
 fn put_in_force(state: &AppState, root: &str, next: Vec<PolicyRule>) -> Result<(), String> {
-    let ours = |r: &PolicyRule| r.source == RuleSource::Project && r.within.as_deref() == Some(root);
+    let ours =
+        |r: &PolicyRule| r.source == RuleSource::Project && r.within.as_deref() == Some(root);
     state.rules.edit_rules(|set| {
         let now: Vec<&PolicyRule> = set.iter().filter(|r| ours(r)).collect();
         if now.len() == next.len() && now.iter().zip(&next).all(|(a, b)| *a == b) {
@@ -199,48 +292,106 @@ fn put_in_force(state: &AppState, root: &str, next: Vec<PolicyRule>) -> Result<(
     })
 }
 
-/// Approve the file's bytes the window showed (`Some(digest)`), or withdraw an approval
-/// (`None`), recorded with an audit row before the rules change.
+/// Approve the bytes of `root`'s file the window showed (`Some(digest)`), or withdraw an
+/// approval (`None`), recorded with an audit row before the rules change. `root` is the project
+/// the window read, not whichever is open when the answer arrives.
 pub fn answer(
     state: &AppState,
     root: &Path,
     digest: Option<&str>,
 ) -> Result<ProjectPolicy, CommandError> {
-    let root = canonical(root);
+    if digest.is_some() {
+        // Before the turn: a fingerprint can take as long as the person does.
+        crate::commands::confirm_loosening(state, "let this project's rules allow commands")?;
+    }
+    let _turn = TURN.lock();
+    let (root, within) = place(root);
+    let within = within.ok_or_else(|| {
+        CommandError::new("policy_unusable", "The project's path is not UTF-8 text.")
+    })?;
     let key = approval_key(&root);
     let change = match digest {
         Some(shown) => {
-            let now = block_engine::workspace_dir::policy(&root).and_then(|read| read.ok());
-            let Some(file) = now.filter(|file| file.digest == shown) else {
+            let Some(Ok((text, digest, _))) = read_now(&root, &within)
+                .filter(|read| matches!(read, Ok((_, now, _)) if now == shown))
+            else {
                 return Err(CommandError::new(
                     "consent_stale",
-                    format!("{FILE} changed after you read it; read it again. Nothing was approved."),
+                    format!(
+                        "{FILE} changed after you read it; read it again. Nothing was approved."
+                    ),
                 ));
             };
-            parse(&file.text, &root.display().to_string()).map_err(|why| {
-                CommandError::new("policy_unusable", format!("{FILE} cannot be used: {why}."))
-            })?;
-            crate::commands::confirm_loosening(state, "let this project's rules allow commands")?;
             block_engine::RecordedSetting {
                 key,
-                value: Some(file.digest),
-                action: format!("{FILE} under {}", root.display()),
+                value: Some(digest),
+                action: format!("{FILE} under {within}"),
                 phase: "project_policy_approved",
                 decision: "allow",
-                detail: file.text,
+                detail: text,
             }
         }
         None => block_engine::RecordedSetting {
             key,
             value: None,
-            action: format!("{FILE} under {}", root.display()),
+            action: format!("{FILE} under {within}"),
             phase: "project_policy_approval_withdrawn",
             decision: "deny",
             detail: String::new(),
         },
     };
     state.store.record_settings(&[change])?;
-    Ok(reload(state, &root))
+    Ok(reload_in_turn(state, &root))
+}
+
+/// Whether `rule`, a project's allow, may decide `ctx`'s action now: on this machine, in that
+/// project and not in another checkout inside it, and while the file on disk still holds the
+/// rule and the person's approval is of those bytes. Asked by the engine each time.
+pub fn vouches(
+    store: &block_engine::Store,
+    rule: &PolicyRule,
+    ctx: &rules_engine::ActionContext,
+) -> bool {
+    let Some(within) = rule.within.as_deref() else {
+        return false;
+    };
+    if ctx.host != "local" {
+        return false;
+    }
+    let root = Path::new(within);
+    let Some(here) = std::fs::canonicalize(&ctx.cwd)
+        .ok()
+        .filter(|_| Path::new(&ctx.cwd).is_absolute())
+    else {
+        return false;
+    };
+    // A Thread's worktree stands for the same place in its repository.
+    let here = ctx
+        .ground
+        .worktree_root
+        .as_deref()
+        .zip(ctx.ground.repository.as_deref())
+        .and_then(|(worktree, repo)| {
+            let inside = here.strip_prefix(worktree).ok()?;
+            Some(std::fs::canonicalize(repo).ok()?.join(inside))
+        })
+        .unwrap_or(here);
+    let Ok(inside) = here.strip_prefix(root) else {
+        return false;
+    };
+    // Another repository checked out inside this one is not this one.
+    let mut at = root.to_path_buf();
+    for part in inside.components() {
+        at.push(part);
+        if at.join(".git").exists() {
+            return false;
+        }
+    }
+    let Some(Ok((_, digest, rules))) = read_now(root, within) else {
+        return false;
+    };
+    store.kv_get(&approval_key(root)).ok().flatten().as_deref() == Some(digest.as_str())
+        && rules.contains(rule)
 }
 
 #[cfg(test)]
@@ -254,11 +405,12 @@ mod tests {
             "/p",
         )
         .unwrap();
-        assert_eq!(rules[0].id, "project:policy.yaml#1");
+        assert_eq!(rules[0].id, "project:policy.yaml#1@/p");
         assert_eq!(rules[0].reason, "Not here.");
         assert_eq!(rules[1].effect, Effect::Allow);
-        assert!(rules.iter().all(|r| r.within.as_deref() == Some("/p")
-            && r.source == RuleSource::Project));
+        assert!(rules
+            .iter()
+            .all(|r| r.within.as_deref() == Some("/p") && r.source == RuleSource::Project));
 
         let bad = parse(
             "rules:\n  - name: ok\n    match: program\n    program: rm\n    effect: deny\n  - name: broken\n    match: regex\n    pattern: '('\n    effect: deny\n",
@@ -268,9 +420,15 @@ mod tests {
         assert!(bad.starts_with("rule 2:"), "{bad}");
 
         let many: String = (0..=MAX_FILE_RULES)
-            .map(|i| format!("  - name: r{i}\n    match: program\n    program: p{i}\n    effect: deny\n"))
+            .map(|i| {
+                format!("  - name: r{i}\n    match: program\n    program: p{i}\n    effect: deny\n")
+            })
             .collect();
         assert!(parse(&format!("rules:\n{many}"), "/p").is_err());
-        assert!(parse("rules:\n  - name: x\n    match: classified\n    effect: deny\n", "/p").is_err());
+        assert!(parse(
+            "rules:\n  - name: x\n    match: classified\n    effect: deny\n",
+            "/p"
+        )
+        .is_err());
     }
 }

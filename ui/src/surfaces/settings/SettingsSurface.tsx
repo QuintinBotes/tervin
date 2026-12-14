@@ -247,12 +247,21 @@ function ProjectPolicyRow({ onChanged }: { onChanged: () => void }) {
   const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
   const [file, setFile] = useState<api.ProjectPolicy | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** Counts the reads, so an older answer arriving late never replaces a newer one. */
+  const reads = useRef(0);
   const take = async (read: Promise<api.ProjectPolicy>) => {
+    const mine = ++reads.current;
     setRefusal(null);
     try {
-      setFile(await read);
+      const got = await read;
+      if (mine === reads.current) setFile(got);
     } catch (e) {
+      if (mine !== reads.current) return;
       setRefusal(describeError(e));
+      // A refused answer (the file changed, say) leaves the row showing what is on disk now.
+      const now = ++reads.current;
+      const reread = await api.rulesProject().catch(() => null);
+      if (reread && now === reads.current) setFile(reread);
     }
     onChanged();
   };
@@ -278,12 +287,12 @@ function ProjectPolicyRow({ onChanged }: { onChanged: () => void }) {
     <div data-testid="settings-rules-project" className="flex flex-col gap-2 border-t py-3">
       <SettingsRow label={<code className="font-mono">{t("settings.rules.project.title")}</code>} description={description}>
         {file?.state === "read" && file.approved && (
-          <Button variant="outline" size="sm" data-testid="settings-rules-project-withdraw" onClick={() => void take(api.rulesProjectAnswer(null))}>
+          <Button variant="outline" size="sm" data-testid="settings-rules-project-withdraw" onClick={() => void take(api.rulesProjectAnswer(file.root, null))}>
             {t("settings.rules.project.withdraw")}
           </Button>
         )}
         {file?.state === "read" && !file.approved && allows > 0 && (
-          <Button variant="outline" size="sm" data-testid="settings-rules-project-approve" onClick={() => void take(api.rulesProjectAnswer(file.digest))}>
+          <Button variant="outline" size="sm" data-testid="settings-rules-project-approve" onClick={() => void take(api.rulesProjectAnswer(file.root, file.digest))}>
             {t("settings.rules.project.approve")}
           </Button>
         )}
@@ -293,7 +302,7 @@ function ProjectPolicyRow({ onChanged }: { onChanged: () => void }) {
           {file.text}
         </pre>
       )}
-      {file?.state === "read" && file.problem && (
+      {file?.problem && (
         <p role="alert" className="m-0 text-xs text-destructive">
           {file.problem}
         </p>
@@ -414,13 +423,12 @@ function YourRules({ onChanged }: { onChanged: () => void }) {
             // A standing approval answers before the classifier's own checks ask.
             effect: r.pattern.match === "classified" ? t("settings.rules.effect.classified") : ruleEffect(r.effect),
             enabled: r.enabled,
-            whose: t(
+            whose:
               r.source === "user"
-                ? "settings.rules.whose.yours"
+                ? t("settings.rules.whose.yours")
                 : r.source === "project"
-                  ? "settings.rules.whose.project"
-                  : "settings.rules.whose.builtIn",
-            ),
+                  ? t("settings.rules.whose.project", { name: r.within?.split("/").pop() ?? "" })
+                  : t("settings.rules.whose.builtIn"),
             onRemove: r.source === "user" ? () => void change(api.rulesRemove(r.id)) : undefined,
             onSwitch: ruleSwitches(r) ? (on) => switchRules([r], on) : undefined,
           }))}

@@ -481,6 +481,11 @@ impl BlockBuilder {
         self.project = project;
     }
 
+    /// The host the shell last reported, `local` for this machine.
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
     pub fn cwd(&self) -> &str {
         &self.cwd
     }

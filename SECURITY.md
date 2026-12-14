@@ -459,8 +459,9 @@ and an honest name can never read as you or as an agent in the audit table.
 disclose and cannot act, and what they disclose is already on disk under your account: a caller
 that can connect to the socket can open the workspace's SQLite file itself. `wait-block` and
 `list-blocks` are reads of the same kind, and so is `try-command`, which answers what Tervin Rules
-would decide for a line through `RulesEngine::preview` and holds no request, uses no grant and
-writes no audit row; a Block still running is answered from memory, where
+would decide for a line through `RulesEngine::preview` and holds no request, creates or uses up no
+grant and writes no audit row. It refuses what `send-text` would refuse (a secure-input pane, a
+control character), and for a line an alias changed it gives the decision without the expansion; a Block still running is answered from memory, where
 it is held with its output cleared, and the database has its row once it ends. None of the three
 serves what a command printed: `read-block` reports a Block's command, directory, times, status and
 exit code and the size of its output, and `list-blocks` only ids, commands, statuses, exit codes and
@@ -666,19 +667,24 @@ as soon as the file is read, with no consent asked, because it can only hold mor
 rules you already have. A rule that allows is in force only while you have approved the file's
 exact bytes in Settings, which shows you the text and sends back the digest it read with it; the
 host reads the file again, refuses another digest, asks for Touch ID where you have it on, and
-writes the approval to the audit log. A read that finds other bytes deletes the approval, also
-audited, and the file's allows go with it, so an agent that edits an approved file loses the
-allows rather than adding one. What the file cannot do: remove or switch off a rule of yours or a
+writes the approval to the audit log. An allow is checked against the file on disk each time
+it would decide: it decides only while the file still holds it and the approval is of those
+bytes, so an edit takes the allows out of force at once. A read that finds other bytes deletes
+the approval, also audited, so an agent that edits an approved file loses the allows rather than
+adding one. An allow also never decides for a pane on another host, inside another repository
+checked out within the project (a directory with its own `.git`), or for a line Tervin rates
+critical, which asks whatever rule allows it. What the file cannot do: remove or switch off a rule of yours or a
 built-in one, answer a request, or speak outside its project. Every rule it adds is scoped to the
 project's canonical root and decides only an action whose directory is inside it, or inside a
 Thread worktree cut from it wherever that is checked out; an action whose
 directory cannot be placed still meets the file's denies and asks, and never its allows. It is read
 whole and bounded like `.tervin/Dockerfile`, with no link followed, 64 rules at most, and a file
-with one rule Tervin cannot read puts none of its rules in force. Its limits: it is read when the
-project is opened or its `.tervin/` is answered about, and when Settings reads it, so an edit
-made between those moments is in force from the next one; while a different project is the
+with one rule Tervin cannot read puts none of its rules in force. Its limits: its denies and asks
+are read at launch, when the project is opened or its `.tervin/` is answered about, and when
+Settings reads it, so a deny added between those moments is in force from the next one; while a different project is the
 window's, a Thread working in this one still meets the rules read when it was last open, and
-none if it has not been opened since Tervin started; and it is a `serde_norway` parse, like the
+none if it has not been opened since Tervin started; an approved allow covers what its pattern
+matches, so `git -C ../other …` run from inside the project meets it; and it is a `serde_norway` parse, like the
 workflows below.
 
 **The parser under the YAML is not memory-safe Rust.** `serde_norway` is used rather than the

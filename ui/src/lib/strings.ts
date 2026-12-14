@@ -1869,7 +1869,7 @@ export const STRINGS = {
   "settings.rules.none": "No rules are configured.",
   "settings.rules.whose.builtIn": "Built in",
   "settings.rules.whose.yours": "Yours",
-  "settings.rules.whose.project": "This project",
+  "settings.rules.whose.project": "Project {name}",
   "settings.rules.try.title": "Try a command",
   "settings.rules.try.line":
     "What Tervin Rules would answer if you ran it here. Nothing runs, is held or is recorded. An agent asks the same with tervin ctl try-command.",

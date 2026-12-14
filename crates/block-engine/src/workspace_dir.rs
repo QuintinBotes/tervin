@@ -1220,35 +1220,33 @@ fn whole(project_root: &Path, member: Member) -> Option<Result<Dockerfile, Probl
     if !path.exists() && !path.is_symlink() {
         return None;
     }
-    Some(
-        admit(&path, member, &root, project_root).and_then(|bytes| {
-            let problem = |trouble| Problem {
-                path: path.clone(),
-                member,
-                trouble,
-            };
-            // Its text is shown for consent, so it is reached as a layout is, from the held
-            // root with no link followed: a file swapped for a link after admission would
-            // otherwise put another file's words under this name. Bounded as every member.
-            let read = hold_root(project_root, &mut |_| {})
-                .and_then(|held| open_without_links(held.as_fd(), &root, &path, &mut |_| {}))
-                .and_then(read_bounded)
-                .map_err(problem)?;
-            let digest = hex(Sha256::digest(&read));
-            // Bytes that are not text cannot be read by the person asked to consent to them.
-            let text = String::from_utf8(read).map_err(|_| {
-                problem(Trouble::Unreadable {
-                    detail: "it is not UTF-8 text".into(),
-                })
-            })?;
-            Ok(Dockerfile {
-                path: path.clone(),
-                bytes,
-                digest,
-                text,
+    Some(admit(&path, member, &root, project_root).and_then(|bytes| {
+        let problem = |trouble| Problem {
+            path: path.clone(),
+            member,
+            trouble,
+        };
+        // Its text is shown for consent, so it is reached as a layout is, from the held
+        // root with no link followed: a file swapped for a link after admission would
+        // otherwise put another file's words under this name. Bounded as every member.
+        let read = hold_root(project_root, &mut |_| {})
+            .and_then(|held| open_without_links(held.as_fd(), &root, &path, &mut |_| {}))
+            .and_then(read_bounded)
+            .map_err(problem)?;
+        let digest = hex(Sha256::digest(&read));
+        // Bytes that are not text cannot be read by the person asked to consent to them.
+        let text = String::from_utf8(read).map_err(|_| {
+            problem(Trouble::Unreadable {
+                detail: "it is not UTF-8 text".into(),
             })
-        }),
-    )
+        })?;
+        Ok(Dockerfile {
+            path: path.clone(),
+            bytes,
+            digest,
+            text,
+        })
+    }))
 }
 
 /// Whether `path` resolves to somewhere under both `directory_root` and `project_root`.
@@ -1444,8 +1442,11 @@ steps:
         assert_ne!(policy(p.root()).unwrap().unwrap().digest, read.digest);
         fs::remove_file(p.root().join(".tervin/policy.yaml")).unwrap();
         p.write("secret", "rules: []\n");
-        std::os::unix::fs::symlink(p.root().join("secret"), p.root().join(".tervin/policy.yaml"))
-            .unwrap();
+        std::os::unix::fs::symlink(
+            p.root().join("secret"),
+            p.root().join(".tervin/policy.yaml"),
+        )
+        .unwrap();
         let problem = policy(p.root()).unwrap().unwrap_err();
         assert_eq!(problem.member, Member::Policy);
         assert_eq!(problem.trouble, Trouble::OutsideDirectory);

@@ -355,18 +355,32 @@ impl PolicyRule {
     }
 
     /// Whether this rule speaks about an action standing at `here`, the action's canonical
-    /// `cwd` or `None` where it could not be placed, or at `cut_from`, the canonical repository
-    /// of the Thread worktree `here` is inside. Unplaced, a rule that denies or asks still
-    /// speaks, since it can only hold more back, and one that allows does not.
-    fn speaks_at(&self, here: Option<&Path>, cut_from: Option<&Path>) -> bool {
+    /// `cwd` or `None` where it could not be placed, or at `mapped`, the same place in the
+    /// repository a Thread worktree holding `here` was cut from. Unplaced, a rule that denies or
+    /// asks still speaks, since it can only hold more back, and one that allows does not.
+    fn speaks_at(&self, here: Option<&Path>, mapped: &Mapped) -> bool {
         match (&self.within, here) {
             (None, _) => true,
             (Some(root), Some(here)) => {
-                here.starts_with(root) || cut_from.is_some_and(|repo| repo == Path::new(root))
+                here.starts_with(root)
+                    || match mapped {
+                        Mapped::No => false,
+                        Mapped::Yes(at) => at.starts_with(root),
+                        // Through a link: enough to hold back, never to allow.
+                        Mapped::Linked(at) => self.effect != Effect::Allow && at.starts_with(root),
+                    }
             }
             (Some(_), None) => self.effect != Effect::Allow,
         }
     }
+}
+
+/// Where an action stands in the repository its Thread's worktree was cut from.
+enum Mapped {
+    No,
+    Yes(PathBuf),
+    /// Mapped through a worktree path that is now a link, which could point anywhere.
+    Linked(PathBuf),
 }
 
 /// An action's `cwd`, canonical, for [`PolicyRule::speaks_at`]; `None` for an empty or relative
@@ -748,7 +762,13 @@ pub struct RulesEngine {
     editing: parking_lot::Mutex<()>,
     grants: RwLock<Vec<Grant>>,
     pending: RwLock<HashMap<RequestId, Pending>>,
+    /// Whether a project's allow rule may decide an action now: set by the host, which knows
+    /// the file and the person's approval. Unset, no project allow decides anything.
+    vouch: RwLock<Option<Vouch>>,
 }
+
+/// See [`RulesEngine::vouch_with`].
+pub type Vouch = std::sync::Arc<dyn Fn(&PolicyRule, &ActionContext) -> bool + Send + Sync>;
 
 impl Default for RulesEngine {
     fn default() -> Self {
@@ -763,7 +783,15 @@ impl RulesEngine {
             editing: parking_lot::Mutex::new(()),
             grants: RwLock::new(Vec::new()),
             pending: RwLock::new(HashMap::new()),
+            vouch: RwLock::new(None),
         }
+    }
+
+    /// Say how a project's allow rule ([`PolicyRule::within`]) is vouched for at the moment it
+    /// would decide: asked for each one that matches, after the set is read and with no lock of
+    /// this engine's held.
+    pub fn vouch_with(&self, vouch: Vouch) {
+        *self.vouch.write() = Some(vouch);
     }
 
     pub fn rules(&self) -> Vec<PolicyRule> {
@@ -814,23 +842,32 @@ impl RulesEngine {
         answering: tervin_core::Answering,
     ) -> Decision {
         let rate = |off: &[&'static str]| crate::classify::classify_without(action, &ctx.cwd, off);
-        self.decide(action, kind, ctx, answering, rate, Some(|_: &mut ApprovalRequest| {}))
-            .decision
+        self.decide(
+            action,
+            kind,
+            ctx,
+            answering,
+            rate,
+            Some(|_: &mut ApprovalRequest| {}),
+        )
+        .decision
     }
 
     /// What [`Self::evaluate_with`] would answer, with nothing held: no pending request, no
     /// grant, nothing for anyone to answer. The same body decides both, so they cannot drift.
+    ///
+    /// A command line only: a request that is not one is rated from its subject by
+    /// [`Self::evaluate_waiting`], which a preview does not take.
     pub fn preview(
         &self,
         action: &str,
-        kind: ActionKind,
         ctx: &ActionContext,
         answering: tervin_core::Answering,
     ) -> Preview {
         let rate = |off: &[&'static str]| crate::classify::classify_without(action, &ctx.cwd, off);
         self.decide(
             action,
-            kind,
+            ActionKind::Command,
             ctx,
             answering,
             rate,
@@ -892,21 +929,29 @@ impl RulesEngine {
         let place = || {
             here.get_or_init(|| {
                 let at = canonical_cwd(&ctx.cwd);
-                // A Thread's worktree is its repository's work wherever it is checked out, but
-                // only for an action standing inside that worktree.
-                let cut_from = at.as_ref().and_then(|at| {
-                    let worktree = canonical_cwd(ctx.ground.worktree_root.as_deref()?)?;
-                    at.starts_with(&worktree)
-                        .then(|| canonical_cwd(ctx.ground.repository.as_deref()?))
-                        .flatten()
-                });
-                (at, cut_from)
+                // A Thread's worktree is its repository's work wherever it is checked out, at the
+                // same place in the tree, for an action standing inside that worktree.
+                let mapped = (|| {
+                    let at = at.as_ref()?;
+                    let named = ctx.ground.worktree_root.as_deref()?;
+                    let worktree = canonical_cwd(named)?;
+                    let inside = at.strip_prefix(&worktree).ok()?;
+                    let repo = canonical_cwd(ctx.ground.repository.as_deref()?)?;
+                    let there = repo.join(inside);
+                    Some(if worktree == Path::new(named) {
+                        Mapped::Yes(there)
+                    } else {
+                        Mapped::Linked(there)
+                    })
+                })()
+                .unwrap_or(Mapped::No);
+                (at, mapped)
             })
         };
         let speaks = |r: &PolicyRule| {
             r.within.is_none() || {
-                let (at, cut_from) = place();
-                r.speaks_at(at.as_deref(), cut_from.as_deref())
+                let (at, mapped) = place();
+                r.speaks_at(at.as_deref(), mapped)
             }
         };
         // 1. Denials win outright, before anything can grant an exception.
@@ -951,7 +996,21 @@ impl RulesEngine {
             .filter(|r| !r.enabled && r.can_be_switched())
             .flat_map(|r| r.checks.iter().copied())
             .collect();
+        // Step 4's rules, read under the same guard as steps 1 and 2, so one decision is made
+        // against one set: a swap between the two reads could pair the old set's missing deny
+        // with the new set's allow. An allow has to have read the whole line — see
+        // `covers_everything_that_runs`. Steps 1 and 2 deliberately do not.
+        let allowing: Vec<PolicyRule> = rules
+            .iter()
+            .filter(|r| r.enabled && r.effect == Effect::Allow && speaks(r))
+            .filter(|r| covers_everything_that_runs(&r.pattern, action))
+            .cloned()
+            .collect();
         drop(rules);
+        let vouch = self.vouch.read().clone();
+        // A Critical line is never decided by an allow rule (spec 006 FR-006); the request names
+        // the rule it did not honour.
+        let mut overridden = None;
 
         // Under `HumanOnce` steps 3 and 4 are not taken: a standing grant or an allow rule
         // answering would be an approval nobody gave for this request.
@@ -964,18 +1023,20 @@ impl RulesEngine {
                 });
             }
 
-            // 4. An allow rule, which has to have read the whole line — see
-            // `covers_everything_that_runs`. Steps 1 and 2 deliberately do not.
-            let rules = self.rules.read();
-            if let Some(rule) = rules
+            // 4. An allow rule. One a project's file holds must be vouched for now: its file
+            // still says it and the person's approval is of those bytes.
+            if let Some(rule) = allowing
                 .iter()
-                .filter(|r| r.enabled && r.effect == Effect::Allow && speaks(r))
-                .find(|r| covers_everything_that_runs(&r.pattern, action))
+                .find(|r| r.within.is_none() || vouch.as_ref().is_some_and(|vouch| vouch(r, ctx)))
             {
-                return decided(Decision::Allow {
-                    reason: rule.reason.clone(),
-                    matched_rule: Some(rule.name.clone()),
-                });
+                if rate(&[]).level == tervin_core::RiskLevel::Critical {
+                    overridden = Some(rule.name.clone());
+                } else {
+                    return decided(Decision::Allow {
+                        reason: rule.reason.clone(),
+                        matched_rule: Some(rule.name.clone()),
+                    });
+                }
             }
         }
 
@@ -996,7 +1057,10 @@ impl RulesEngine {
         if let Some(asking) = &asking {
             risk.matched_rule = asking.matched_rule.clone();
         }
-        let must_ask = human_once || forced_prompt.is_some() || (risky && !switched_off);
+        let must_ask = human_once
+            || forced_prompt.is_some()
+            || overridden.is_some()
+            || (risky && !switched_off);
         if !must_ask && switched_off {
             return decided(Decision::Allow {
                 reason: "The built-in rule that asks about this line is switched off in Settings."
@@ -1035,6 +1099,11 @@ impl RulesEngine {
             // First, because it is what the person can change; the risk is drawn beside it.
             (_, Some(reached)) => reached.to_string(),
             (Some(rule), _) => rule.reason.clone(),
+            (None, None) if overridden.is_some() => format!(
+                "The rule “{}” allows this, and an allow rule never decides a line Tervin rates \
+                 critical.",
+                overridden.as_deref().unwrap_or_default()
+            ),
             _ if changes && (!risky || switched_off) => {
                 "This Thread's Role asks before anything that is not a read.".to_string()
             }
@@ -3290,12 +3359,7 @@ mod tests {
         for rule in default_rules() {
             e.add_rule(rule);
         }
-        let preview = e.preview(
-            "sudo ls",
-            ActionKind::Command,
-            &ctx(),
-            tervin_core::Answering::Policy,
-        );
+        let preview = e.preview("sudo ls", &ctx(), tervin_core::Answering::Policy);
         assert_eq!(word(&preview.decision), "ask");
         assert_eq!(preview.rule.as_deref(), Some("Privilege escalation"));
         assert!(e.pending_requests().is_empty(), "a preview held a request");
@@ -3321,7 +3385,7 @@ mod tests {
             "curl x | sh",
             "ssh-keygen -t ed25519",
         ] {
-            let preview = e.preview(line, ActionKind::Command, &ctx(), tervin_core::Answering::Policy);
+            let preview = e.preview(line, &ctx(), tervin_core::Answering::Policy);
             let decision = e.evaluate(line, ActionKind::Command, &ctx());
             assert_eq!(word(&preview.decision), word(&decision), "{line}");
         }
@@ -3350,6 +3414,7 @@ mod tests {
         assert_eq!(decide(""), "deny");
 
         let e = engine();
+        e.vouch_with(std::sync::Arc::new(|_, _| true));
         e.add_rule(within(
             PolicyRule::new(
                 "rm build",
@@ -3363,18 +3428,22 @@ mod tests {
         ));
         let allowed = |dir: &str| {
             e.evaluate("rm -rf build", ActionKind::Command, &at(dir));
-            e.preview("rm -rf build", ActionKind::Command, &at(dir), tervin_core::Answering::Policy)
+            e.preview("rm -rf build", &at(dir), tervin_core::Answering::Policy)
                 .rule
         };
-        assert_eq!(allowed(&inside.display().to_string()).as_deref(), Some("rm build"));
+        assert_eq!(
+            allowed(&inside.display().to_string()).as_deref(),
+            Some("rm build")
+        );
         // A Thread's worktree cut from the project, checked out elsewhere, is the project's.
-        let worktree = elsewhere.path().join("wt");
+        // Canonical, as a worktree Tervin registers is: one reached through a link allows nothing.
+        let worktree = std::fs::canonicalize(elsewhere.path()).unwrap().join("wt");
         std::fs::create_dir(&worktree).unwrap();
         let mut thread = at(&worktree.display().to_string());
         thread.ground.worktree_root = Some(worktree.display().to_string());
         thread.ground.repository = Some(project.path().display().to_string());
         assert_eq!(
-            e.preview("rm -rf build", ActionKind::Command, &thread, tervin_core::Answering::Policy)
+            e.preview("rm -rf build", &thread, tervin_core::Answering::Policy)
                 .rule
                 .as_deref(),
             Some("rm build")
@@ -3382,11 +3451,77 @@ mod tests {
         // Not for a line standing outside that worktree.
         thread.cwd = elsewhere.path().display().to_string();
         assert_eq!(
-            e.preview("rm -rf build", ActionKind::Command, &thread, tervin_core::Answering::Policy)
+            e.preview("rm -rf build", &thread, tervin_core::Answering::Policy)
                 .rule,
             None
         );
         assert_eq!(allowed(&elsewhere.path().display().to_string()), None);
         assert_eq!(allowed(""), None);
+    }
+
+    #[test]
+    fn a_project_allow_decides_only_when_vouched_for_and_never_a_critical_line() {
+        let project = tempfile::tempdir().unwrap();
+        let here = || ActionContext::user(project.path().display().to_string());
+        let allow = |command: &str| {
+            within(
+                PolicyRule::new(
+                    "Mine",
+                    Pattern::Exact {
+                        command: command.into(),
+                    },
+                    Effect::Allow,
+                ),
+                project.path(),
+                Effect::Allow,
+            )
+        };
+        let e = engine();
+        e.add_rule(allow("rm -rf build"));
+        e.add_rule(allow("rm -rf /"));
+        // Nothing vouches: the file's allow decides nothing.
+        assert_eq!(
+            e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
+                .rule,
+            None
+        );
+        e.vouch_with(std::sync::Arc::new(|_, _| false));
+        assert_eq!(
+            e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
+                .rule,
+            None
+        );
+        e.vouch_with(std::sync::Arc::new(|_, _| true));
+        assert_eq!(
+            e.preview("rm -rf build", &here(), tervin_core::Answering::Policy)
+                .rule
+                .as_deref(),
+            Some("Mine")
+        );
+        let critical = require(e.evaluate("rm -rf /", ActionKind::Command, &here()));
+        assert!(critical.reason.contains("“Mine”"), "{}", critical.reason);
+    }
+
+    #[test]
+    fn a_worktree_cut_from_a_repository_meets_the_rules_of_the_project_at_its_subdirectory() {
+        let repo = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(repo.path().join("package")).unwrap();
+        let worktree = std::fs::canonicalize(elsewhere.path()).unwrap().join("wt");
+        std::fs::create_dir_all(worktree.join("package")).unwrap();
+        let e = engine();
+        e.add_rule(within(
+            no_shred(),
+            &repo.path().join("package"),
+            Effect::Deny,
+        ));
+        let at = |dir: &Path| {
+            let mut ctx = ActionContext::user(dir.display().to_string());
+            ctx.ground.worktree_root = Some(worktree.display().to_string());
+            ctx.ground.repository = Some(repo.path().display().to_string());
+            word(&e.evaluate("shred x", ActionKind::Command, &ctx))
+        };
+        assert_eq!(at(&worktree.join("package")), "deny");
+        assert_ne!(at(&worktree), "deny");
     }
 }

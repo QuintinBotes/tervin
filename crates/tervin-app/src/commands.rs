@@ -139,10 +139,17 @@
 //!   it, and this is the boundary that keeps "never send anything the user did not
 //!   attach" true.
 //!
+//! - [`rules_project_answer`] — `root` is a project the window showed the policy file of. Only
+//!   `<root>/.tervin/policy.yaml` is read, whole and with no link followed
+//!   (`workspace_dir::policy`); an approval needs its digest, which only that read gives, and
+//!   the main window and Touch ID. Rules it puts in force speak only inside `root`.
+//!
 //! *Reaches no filesystem*, so there is nothing to confine and a check would be
 //! theatre:
 //!
 //! - [`rules_evaluate`] — `cwd` is classified as a string and recorded in the audit.
+//! - [`rules_preview`] — `cwd` is put to the rules as [`rules_evaluate`] puts it and recorded
+//!   nowhere; the engine canonicalises it to place it among project roots and opens nothing.
 //! - [`command_inspect`] — the same string, handed to the same classifier, which reads
 //!   it to describe a side effect and never opens it.
 //! - [`connection_launch_spec`] — `cwd` is copied into the returned spec, which is
@@ -3021,7 +3028,10 @@ pub fn remove_user_rule(state: &AppState, id: &str) -> std::result::Result<bool,
         &format!("remove the rule “{}”", first_line(&rule.name)),
     )?;
     state.rules.edit_rules(|set| {
-        let Some(i) = set.iter().position(|r| r.id == id) else {
+        let Some(i) = set
+            .iter()
+            .position(|r| r.id == id && r.source == rules_engine::RuleSource::User)
+        else {
             return Ok(false);
         };
         state.store.record_settings(&[rule_change(
@@ -3080,7 +3090,10 @@ pub fn switch_built_in_rules(
 
 /// Where a person asked for a fingerprint before a risky approval, ask for one before Tervin's
 /// rules hold less back: switching off the rule would otherwise be the way round the approval.
-pub(crate) fn confirm_loosening(state: &AppState, what: &str) -> std::result::Result<(), CommandError> {
+pub(crate) fn confirm_loosening(
+    state: &AppState,
+    what: &str,
+) -> std::result::Result<(), CommandError> {
     use crate::macos::touch_id::{self, Requirement, Verdict};
 
     let why = match touch_id_requirement(state) {
@@ -3259,12 +3272,7 @@ pub fn preview_line(
         .expansion
         .as_ref()
         .map_or(line, |e| e.expanded.as_str());
-    let preview = rules.preview(
-        effective,
-        ActionKind::Command,
-        ctx,
-        tervin_core::Answering::Policy,
-    );
+    let preview = rules.preview(effective, ctx, tervin_core::Answering::Policy);
     let (decision, reason, check) = match preview.decision {
         Decision::Allow { reason, .. } => ("allow", reason, None),
         Decision::Deny { reason, .. } => ("deny", reason, None),
@@ -3298,11 +3306,12 @@ pub fn rules_preview(
 ) -> RulePreview {
     let cwd = line_cwd(&state, cwd);
     let ground = state.ground_for(None, &cwd);
-    let ctx = ActionContext::user(cwd).standing_in(
+    let mut ctx = ActionContext::user(cwd).standing_in(
         ground.worktree_root,
         ground.project_root,
         ground.home,
     );
+    ctx.ground.repository = ground.repository;
     preview_line(&state.rules, &crate::aliases_snapshot(), &command, &ctx)
 }
 
@@ -3315,17 +3324,19 @@ pub async fn rules_project(
     blocking(move || Ok(crate::project_rules::reload(&state, &state.project_root()))).await
 }
 
-/// Approve the bytes of `.tervin/policy.yaml` the window showed, or withdraw (`digest: null`).
+/// Approve the bytes of `.tervin/policy.yaml` the window showed, or withdraw (`digest: null`),
+/// for the project `root` the window read it from, whichever project is open now.
 #[tauri::command]
 pub async fn rules_project_answer(
     window: tauri::Window,
     state: State<'_, Arc<AppState>>,
+    root: String,
     digest: Option<String>,
 ) -> Result<crate::project_rules::ProjectPolicy> {
     from_the_main_window(&window)?;
     let state = state.inner().clone();
     blocking(move || {
-        crate::project_rules::answer(&state, &state.project_root(), digest.as_deref())
+        crate::project_rules::answer(&state, std::path::Path::new(&root), digest.as_deref())
     })
     .await
 }
@@ -9109,7 +9120,10 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
-    (crate::project_rules::APPROVAL_PREFIX, "rules_project_answer"),
+    (
+        crate::project_rules::APPROVAL_PREFIX,
+        "rules_project_answer",
+    ),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
 ];
 

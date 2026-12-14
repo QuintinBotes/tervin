@@ -926,9 +926,14 @@ whose canonical `cwd` is inside it, or inside the Thread worktree `Ground::repos
 cut from it; an action that cannot be placed meets its denies and asks and
 never its allows. Its denies and asks are in force when it is read; its allows only while
 `rules.project:<consent key>` holds the digest of the bytes on disk, which `rules_project_answer`
-writes after reading the file again. Read at `reload_project_triggers`' moments and by
-`rules_project`; a root's set is replaced under `edit_rules` after a `project_rules_loaded` audit
-row, and a read that finds other bytes deletes the approval first.
+writes after reading the file again. An allow with `within` decides only when the engine's
+vouch hook (`RulesEngine::vouch_with`, installed in `AppState::with_terminals` as
+`project_rules::vouches`) says so at that moment: a local host, no nested `.git` between the
+place and the root, and the file on disk still holding the rule under the approved digest. Read
+at launch, at `reload_project_triggers`' moments and by `rules_project`, one at a time; a root's
+set is replaced under `edit_rules` after a `project_rules_loaded` audit row, and a read that
+finds other bytes deletes the approval first, with its audit row in the same transaction
+(`Store::record_settings_as`).
 
 ### Git is read as an allowlist
 

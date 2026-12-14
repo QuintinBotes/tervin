@@ -219,6 +219,10 @@ pub struct PaneRow {
     pub supervisor_lost: Option<String>,
     /// The window holding the pane: `main`, or `quick` for the quick terminal.
     pub window: String,
+    /// The host the shell reports, so a line meant for a remote pane is put to the rules as
+    /// remote. Not listed: `list-panes` never named it.
+    #[serde(skip)]
+    pub host: String,
 }
 
 /// The single door for pane input — the same one `pty_write` uses.
@@ -1243,8 +1247,10 @@ fn audit_pair(
 
 /// Who a submitted line is put to the rules as, standing where it would run: one place, so
 /// `try-command` answers under the context `send-text --submit` is decided under.
-fn submit_context(tool: &str, cwd: &str) -> ActionContext {
+fn submit_context(tool: &str, cwd: &str, host: &str) -> ActionContext {
     let mut ctx = ActionContext::external(tool, cwd);
+    // A project's allow speaks only on this machine (#101); a remote pane is not on it.
+    ctx.host = host.to_string();
     // Where a relative path in the line lands, for the sheet's "where this is pointed" (#555).
     ctx.ground.cwd = cwd.to_string();
     ctx
@@ -1254,40 +1260,50 @@ fn submit_context(tool: &str, cwd: &str) -> ActionContext {
 /// the open project, the same [`crate::commands::preview_line`] Settings answers with. A read:
 /// nothing is sent, held or recorded, so it is ungated like `read-block`.
 fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str) -> Value {
-    let cwd = match pane_id {
+    let (cwd, host) = match pane_id {
         Some(pane_id) => match (deps.panes)().into_iter().find(|p| p.id == pane_id) {
-            Some(pane) => pane.cwd,
+            Some(pane) => (pane.cwd, pane.host),
             None => return error(format!("No pane {pane_id} in this window.")),
         },
-        None => (deps.project_root)().display().to_string(),
+        None => (
+            (deps.project_root)().display().to_string(),
+            "local".to_string(),
+        ),
     };
-    let ctx = submit_context(tool, &cwd);
+    // What `send-text --submit` would refuse before the rules are asked, it answers here too.
+    if let Some(reason) = refusal(deps, pane_id, command, true) {
+        return error(reason);
+    }
+    let ctx = submit_context(tool, &cwd, &host);
     let preview = crate::commands::preview_line(&deps.rules, &(deps.aliases)(), command, &ctx);
+    // An alias is the person's, and what it expands to can carry what they keep out of an
+    // agent's sight; the answer is given, the expanded text and its reading are not.
+    let alias = preview.expansion.is_some();
+    let mut preview = serde_json::to_value(preview).unwrap_or_default();
+    if let (true, Some(fields)) = (alias, preview.as_object_mut()) {
+        for field in ["expansion", "sentence", "risk"] {
+            fields.remove(field);
+        }
+    }
     json!({
         "ok": true,
         "command": command,
         "cwd": cwd,
         "preview": preview,
+        "alias": alias,
         "ran": false,
     })
 }
 
-fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return error(format!("No pane {pane_id} in this window."));
-    };
-    // The actor string and the audit rows are the same for both forms: filling a
-    // prompt is putting words at the user's cursor, which is worth a record whether
-    // or not a return follows.
-    let ctx = submit_context(tool, &pane.cwd);
-
+/// Why a line sent to `pane_id` is refused before the rules read it, or `None`. One place, so
+/// `send-text` and `try-command` refuse the same lines.
+fn refusal(deps: &CtlDeps, pane_id: Option<&str>, text: &str, submit: bool) -> Option<String> {
     // Ahead of both forms and ahead of the payload, because this is a fact about the
     // destination rather than about the text: at a pane whose pty is not echoing, the
     // picker rule's safeguard — you read the line at your own prompt — cannot operate on
     // any payload at all. See [`SECURE_INPUT_REFUSAL`].
-    if (deps.secure_input)(pane_id) {
-        audit(deps, &ctx.actor, text, "denied", SECURE_INPUT_REFUSAL);
-        return error(SECURE_INPUT_REFUSAL);
+    if pane_id.is_some_and(|id| (deps.secure_input)(id)) {
+        return Some(SECURE_INPUT_REFUSAL.to_string());
     }
 
     // Refused whole for either form, never trimmed. Without `submit` a return would
@@ -1295,15 +1311,16 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // carrying its own return would be a second command under the first one's answer.
     // The one return a submit needs is appended below, after the rules have spoken.
     if text.contains(['\r', '\n']) {
-        let reason = if submit {
-            "The text carries a return. A submit sends one command; the trailing \
+        return Some(
+            if submit {
+                "The text carries a return. A submit sends one command; the trailing \
              return is Tervin's to append after the rules have answered."
-        } else {
-            "The text carries a return, which would run it. Nothing was sent; pass \
+            } else {
+                "The text carries a return, which would run it. Nothing was sent; pass \
              submit: true to route the command through Tervin Rules instead."
-        };
-        audit(deps, &ctx.actor, text, "denied", reason);
-        return error(reason);
+            }
+            .to_string(),
+        );
     }
 
     // Every other control character, refused for the same reason one layer down: a
@@ -1319,12 +1336,24 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // appends itself after the rules have answered. Tab is in the class on purpose: it
     // does not fill a tab, it asks the shell to complete, and what would be at the
     // prompt afterwards is the shell's guess rather than what was sent.
-    if let Some(bad) = text.chars().find(|c| c.is_control()) {
-        let reason = format!(
+    text.chars().find(|c| c.is_control()).map(|bad| {
+        format!(
             "The text carries a control character (U+{:04X}), which a prompt reads as \
              an editing command rather than as text. Nothing was sent.",
             bad as u32
-        );
+        )
+    })
+}
+
+fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return error(format!("No pane {pane_id} in this window."));
+    };
+    // The actor string and the audit rows are the same for both forms: filling a
+    // prompt is putting words at the user's cursor, which is worth a record whether
+    // or not a return follows.
+    let ctx = submit_context(tool, &pane.cwd, &pane.host);
+    if let Some(reason) = refusal(deps, Some(pane_id), text, submit) {
         audit(deps, &ctx.actor, text, "denied", &reason);
         return error(reason);
     }
@@ -1846,9 +1875,19 @@ fn list_runs_request(rest: &[String]) -> Result<Value, String> {
 fn try_command_request(rest: &[String]) -> Result<Value, String> {
     let mut pane: Option<&str> = None;
     let mut command: Option<&str> = None;
+    let mut operands = false;
     let mut words = rest.iter();
     while let Some(word) = words.next() {
-        if word == crate::cli::PANE_FLAG {
+        if !operands && word == "--" {
+            // After `--` a command that starts with `-` is the command.
+            operands = true;
+        } else if !operands && word == crate::cli::PANE_FLAG && pane.is_some() {
+            return Err(format!(
+                "`{}` takes one {}",
+                crate::cli::VERB_TRY_COMMAND,
+                crate::cli::PANE_FLAG
+            ));
+        } else if !operands && word == crate::cli::PANE_FLAG {
             pane = Some(words.next().ok_or_else(|| {
                 format!(
                     "{} needs a pane id after it, exactly as `{}` prints one",
@@ -1856,7 +1895,7 @@ fn try_command_request(rest: &[String]) -> Result<Value, String> {
                     crate::cli::VERB_LIST_PANES
                 )
             })?);
-        } else if command.is_none() && !word.starts_with('-') {
+        } else if command.is_none() && (operands || !word.starts_with('-')) {
             command = Some(word);
         } else {
             return Err(format!(
@@ -2082,6 +2121,47 @@ mod tests {
             notify: Arc::new(|_| {}),
         };
         (deps, calls)
+    }
+
+    /// `try-command` refuses what `send-text --submit` refuses, and gives an agent the answer
+    /// for an alias without what the alias expands to (#101 review).
+    #[test]
+    fn a_try_refuses_as_a_send_would_and_keeps_an_alias_body_back() {
+        let (mut deps, _) = recording();
+        deps.panes = Arc::new(|| {
+            vec![PaneRow {
+                id: "p1".to_string(),
+                title: None,
+                cwd: "/tmp".to_string(),
+                alive: Some(true),
+                supervisor_lost: None,
+                window: "main".to_string(),
+                host: "local".to_string(),
+            }]
+        });
+        deps.secure_input = Arc::new(|_| true);
+        let held = try_command(&deps, "ls", Some("p1"), "t");
+        assert_eq!(held["ok"], json!(false), "{held}");
+        deps.secure_input = Arc::new(|_| false);
+        let tab = try_command(&deps, "ls\tx", Some("p1"), "t");
+        assert_eq!(tab["ok"], json!(false), "{tab}");
+
+        deps.aliases = Arc::new(|| {
+            let mut aliases = ShellAliases::default();
+            aliases.aliases.insert(
+                "deploy".to_string(),
+                "curl -H 'token: s3cret' x".to_string(),
+            );
+            aliases
+        });
+        let answer = try_command(&deps, "deploy", Some("p1"), "t");
+        assert_eq!(answer["alias"], json!(true), "{answer}");
+        assert!(!answer.to_string().contains("s3cret"), "{answer}");
+
+        let parsed = try_command_request(&["--".to_string(), "-x".to_string()]).unwrap();
+        assert_eq!(parsed["command"], json!("-x"));
+        let twice = ["--pane", "a", "--pane", "b", "ls"].map(String::from);
+        assert!(try_command_request(&twice).is_err());
     }
 
     #[test]
