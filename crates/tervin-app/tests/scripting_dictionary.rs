@@ -589,6 +589,9 @@ mod scripting_dictionary {
                     ),
                 )),
                 notify: Arc::new(|_| panic!("a scripting verb put a request to the person")),
+                window: Arc::new(|_, _, _| panic!("a scripting verb acted on a pane or tab")),
+                occupied: Arc::new(|_| None),
+                tab_of: Arc::new(|_| None),
             };
             Self { deps, tabs }
         }

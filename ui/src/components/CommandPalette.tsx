@@ -981,6 +981,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     });
     out.push({ id: "view.review.stashes", label: "Stashes", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("stashes") });
     out.push({ id: "view.review.rebase", label: "Rebase a branch", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("rebase") });
+    out.push({ id: "view.review.checkpoints", label: "Checkpoints", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("checkpoints") });
     out.push({
       id: "view.decisions",
       label: "Decisions, the Ledger",

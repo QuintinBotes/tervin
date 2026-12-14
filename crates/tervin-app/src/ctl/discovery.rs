@@ -87,6 +87,26 @@ const LIMITS: &[(&str, &str)] = &[
         "watch",
         "Facts only: which request, Block or pane, and how it ended; never what was printed.",
     ),
+    (
+        "send-key",
+        "Only the named keys it lists, at most 32 at once. enter and ctrl-d are put to the \
+         person; at a pane reading a password only ctrl-c and ctrl-z are sent.",
+    ),
+    (
+        "close-pane",
+        "Refused, not put to the person, where something runs or Tervin cannot see whether \
+         it does, unless a rule the person wrote allows it.",
+    ),
+    (
+        "close-tab",
+        "Held to close-pane's rule for every pane in the tab, and refused until the window \
+         has said which panes share it.",
+    ),
+    (
+        "notify",
+        "Titled with your tool's name in Tervin's frame; a banner only behind the person's \
+         switch for program notifications.",
+    ),
 ];
 
 /// The `capabilities` answer: every `tervin ctl` verb, whether it is answered now and why

@@ -69,7 +69,7 @@ pub static PARITY: &[Row] = &[
     Row {
         person: "Press a key: Ctrl-C, Enter in a program, an arrow",
         actions: &[],
-        agent: Agent::InProgress(556),
+        agent: Agent::Verb("send-key"),
     },
     Row {
         person: "See how a command ended",
@@ -166,7 +166,7 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Refused(LAYOUT),
     },
     Row {
-        person: "Focus a pane or a tab",
+        person: "Focus a pane",
         actions: &[
             "pane.focus.next",
             "pane.focus.prev",
@@ -175,26 +175,38 @@ pub static PARITY: &[Row] = &[
             "pane.focus.up",
             "pane.focus.down",
             "pane.focus.waiting",
-            "tab.next",
-            "tab.prev",
-            "tab.goto",
         ],
-        agent: Agent::InProgress(557),
+        agent: Agent::Verb("focus-pane"),
     },
     Row {
-        person: "Close a pane or a tab",
-        actions: &["pane.close", "tab.close"],
-        agent: Agent::InProgress(557),
+        person: "Focus a tab",
+        actions: &["tab.next", "tab.prev", "tab.goto"],
+        agent: Agent::Verb("focus-tab"),
     },
     Row {
-        person: "Rename a pane or a tab",
+        person: "Close a pane",
+        actions: &["pane.close"],
+        agent: Agent::Verb("close-pane"),
+    },
+    Row {
+        person: "Close a tab",
+        actions: &["tab.close"],
+        agent: Agent::Verb("close-tab"),
+    },
+    Row {
+        person: "Rename a pane",
         actions: &[],
-        agent: Agent::InProgress(557),
+        agent: Agent::Verb("rename-pane"),
+    },
+    Row {
+        person: "Rename a tab",
+        actions: &[],
+        agent: Agent::Verb("rename-tab"),
     },
     Row {
         person: "Raise a notice on a pane",
         actions: &[],
-        agent: Agent::InProgress(558),
+        agent: Agent::Verb("notify"),
     },
     Row {
         person: "Send what is typed to every pane in the tab",

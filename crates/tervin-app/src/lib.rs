@@ -24,6 +24,7 @@
 
 pub mod agent_blocks;
 pub mod block_watch;
+pub mod checkpoints;
 pub mod cli;
 pub mod code_map;
 pub mod commands;
@@ -1160,6 +1161,7 @@ pub fn run() -> anyhow::Result<()> {
                 ctl::open_tab_emitter(handle.clone()),
                 ctl::approval_resolved_emitter(handle.clone()),
             )
+            .windowed(ctl::window_emitter(handle.clone(), Arc::clone(&ctl_state)))
             .telling(ctl::requests_emitter(
                 handle.clone(),
                 ctl_state.store.clone(),
@@ -1261,6 +1263,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_stash_apply,
             commands::git_stash_pop,
             commands::git_stash_drop,
+            commands::checkpoint_list,
+            commands::checkpoint_restore,
             commands::git_rebase_plan,
             commands::git_rebase_run,
             commands::code_map_read,
@@ -1318,6 +1322,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::notification_settings_save,
             commands::threads_list,
             commands::thread_stop,
+            commands::thread_resume,
             commands::thread_worktrees,
             commands::threads_recent,
             commands::plan_read,

@@ -1,0 +1,439 @@
+//! The verbs that act on a pane or the window other than by typing a line at it: `send-key`
+//! (#556), and focusing, closing and renaming a pane or a tab (#557).
+//!
+//! Each is evaluated by Tervin Rules as a [`Subject::Control`], rated from Tervin's own table of
+//! what the act does and never from the caller's word, audited as a `requested`/`decided` pair
+//! before anything reaches the pane, and refused whole on a deny. One the rules hold goes through
+//! the request path `send-text --submit` uses (#555): put to the person once-only, answered only
+//! in the window, and done on approval only if the pane can still take it.
+
+use rules_engine::{ActionContext, ActionKind, ControlEffect, Decision, Effect, Subject};
+use serde_json::{json, Value};
+
+use super::ask::{self, Delivery, What};
+use super::{audit, audit_pair, error, CtlDeps, PaneRow, WindowAct, SECURE_INPUT_REFUSAL};
+
+/// One key `send-key` knows, the bytes a terminal sends for it, and what it does.
+pub struct Key {
+    pub name: &'static str,
+    pub bytes: &'static [u8],
+    pub effect: ControlEffect,
+}
+
+/// Every key `send-key` sends. A name not here is refused before anything is evaluated.
+///
+/// Closed on purpose, for the reason `send-text` refuses every control character: a key is
+/// rated by what it does, and a key with no row has nothing to be rated by. The bytes are the
+/// legacy ones every program reads, and the arrows are the normal-mode `CSI` form; a program
+/// that has switched the cursor keys to application mode (`less`, `vim`) reads those on most
+/// terminals as well, and one that reads only `SS3` is not reached by them.
+pub const KEYS: &[Key] = &[
+    // Return runs the line at a prompt, and Tervin does not serve the line, so it cannot rate
+    // what runs: that is the one key that is put to the person by default.
+    key("enter", b"\r", ControlEffect::Runs),
+    // Completion, not text: the line afterwards is the shell's guess, and it runs nothing.
+    key("tab", b"\t", ControlEffect::Shows),
+    key("escape", b"\x1b", ControlEffect::Shows),
+    key("backspace", b"\x7f", ControlEffect::Shows),
+    key("delete", b"\x1b[3~", ControlEffect::Shows),
+    // History up puts an earlier line at the prompt; only a Return after it runs that line.
+    key("up", b"\x1b[A", ControlEffect::Shows),
+    key("down", b"\x1b[B", ControlEffect::Shows),
+    key("right", b"\x1b[C", ControlEffect::Shows),
+    key("left", b"\x1b[D", ControlEffect::Shows),
+    key("home", b"\x1b[H", ControlEffect::Shows),
+    key("end", b"\x1b[F", ControlEffect::Shows),
+    key("page-up", b"\x1b[5~", ControlEffect::Shows),
+    key("page-down", b"\x1b[6~", ControlEffect::Shows),
+    // How an agent stops what it started: it starts nothing, so it is let through.
+    key("ctrl-c", b"\x03", ControlEffect::Stops),
+    key("ctrl-z", b"\x1a", ControlEffect::Stops),
+    // End of input: at an empty prompt it ends the shell and the pane with it.
+    key("ctrl-d", b"\x04", ControlEffect::Ends),
+    key("ctrl-l", b"\x0c", ControlEffect::Shows),
+    key("ctrl-u", b"\x15", ControlEffect::Shows),
+];
+
+const fn key(name: &'static str, bytes: &'static [u8], effect: ControlEffect) -> Key {
+    Key {
+        name,
+        bytes,
+        effect,
+    }
+}
+
+/// Most keys one `send-key` takes. A real sequence is a few keys; the bound keeps one request
+/// from being a typed script by another name.
+pub const MOST_KEYS: usize = 32;
+
+/// What an acting verb does once it is allowed, here or on the person's approval.
+#[derive(Clone)]
+pub(crate) enum Act {
+    Keys {
+        bytes: Vec<u8>,
+        /// Every key only stops: the one sequence a pane reading a password may be sent,
+        /// because it abandons the read rather than answering it.
+        stops_only: bool,
+    },
+    Window {
+        act: WindowAct,
+        /// For a close: rated when Tervin saw nothing running in it, so an approval given on
+        /// that rating is not carried out once something is.
+        rated_idle: bool,
+    },
+}
+
+impl Act {
+    /// What the sheet says Tervin will do, and where, on approval; `None` for a close that
+    /// would end something, which only a rule the person wrote decides and is never put to them.
+    pub(super) fn on_approval(&self, pane: &PaneRow) -> Option<String> {
+        if let Act::Window {
+            act: WindowAct::ClosePane { ending: true } | WindowAct::CloseTab { ending: true, .. },
+            ..
+        } = self
+        {
+            return None;
+        }
+        Some(match self {
+            Act::Keys { .. } => format!(
+                "On approval Tervin sends these keys to pane {}, if it is still open and not \
+                 reading a password. Look at that pane's prompt first: Tervin cannot read it.",
+                pane.id
+            ),
+            Act::Window { act, .. } => format!(
+                "On approval Tervin hands {} for pane {} to the window, if the pane is still \
+                 open.",
+                act.verb(),
+                pane.id
+            ),
+        })
+    }
+}
+
+/// Why `act` cannot be done at `pane` now, or `None` when it can.
+///
+/// Asked before the rules and again on approval, because the pane can change in between.
+pub(super) fn blocked(deps: &CtlDeps, pane: &PaneRow, act: &Act) -> Option<String> {
+    match act {
+        Act::Keys { stops_only, .. } => {
+            ((deps.secure_input)(&pane.id) && !stops_only).then(|| SECURE_INPUT_REFUSAL.to_string())
+        }
+        Act::Window { act, rated_idle } => {
+            if let Some(why) = not_in_a_tab(pane, act) {
+                return Some(why);
+            }
+            let now = (deps.tab_of)(&pane.id);
+            if let WindowAct::CloseTab { panes, .. } = act {
+                if now.as_ref().map(|now| same_panes(now, panes)) != Some(true) {
+                    return Some(format!("Nothing was closed: {TAB_MOVED}."));
+                }
+            }
+            if !rated_idle {
+                return None;
+            }
+            let busy = match act {
+                WindowAct::ClosePane { .. } => (deps.occupied)(&pane.id),
+                WindowAct::CloseTab { panes, .. } => panes.iter().find_map(|p| (deps.occupied)(p)),
+                _ => None,
+            };
+            busy.map(|why| format!("Nothing was closed: {why}."))
+        }
+    }
+}
+
+/// What a tab verb is told when the window has not said which panes share the tab.
+const NO_TAB: &str = "the window has not yet said which panes share that tab";
+
+/// What a tab close is told when the tab's panes are not the ones Tervin checked.
+const TAB_MOVED: &str = "the tab's panes changed after Tervin looked at them";
+
+fn same_panes(a: &[String], b: &[String]) -> bool {
+    let (mut a, mut b) = (a.to_vec(), b.to_vec());
+    a.sort_unstable();
+    b.sort_unstable();
+    a == b
+}
+
+/// A reason as the audit keeps it: with the pane it was about, so two acts of one verb by one
+/// tool at different panes are not the same row.
+fn at(reason: &str, pane_id: &str) -> String {
+    format!("{} At pane {pane_id}.", reason.trim_end())
+}
+
+/// Why a pane or tab verb has nowhere to act: the quick terminal's one pane is in no tab.
+fn not_in_a_tab(pane: &PaneRow, act: &WindowAct) -> Option<String> {
+    let in_no_tab = pane.window == "quick" && !matches!(act, WindowAct::Notify(_));
+    in_no_tab.then(|| {
+        format!(
+            "Pane {} is the quick terminal's, which is in no tab, so `{}` has nothing to act on.",
+            pane.id,
+            act.verb()
+        )
+    })
+}
+
+/// Do `act` at `pane_id`. The checks are [`blocked`]'s and have been made.
+pub(super) fn carry_out(
+    deps: &CtlDeps,
+    pane_id: &str,
+    tool: &str,
+    act: &Act,
+) -> anyhow::Result<()> {
+    match act {
+        Act::Keys { bytes, .. } => (deps.pane_write)(pane_id, bytes),
+        Act::Window { act, .. } => {
+            (deps.window)(pane_id, &ActionContext::external(tool, "").actor, act);
+            Ok(())
+        }
+    }
+}
+
+/// A pane or tab verb (#557): `focus-pane`, `focus-tab`, `close-pane`, `close-tab`,
+/// `rename-pane` and `rename-tab`, each put to the rules as itself.
+///
+/// A close is rated by what it would end. Where Tervin saw nothing running it `Discards` and is
+/// let through; where something runs, or Tervin cannot see whether anything does, it `Ends`,
+/// and only a rule the person wrote decides it: with none it is refused before the rules are
+/// asked, so it is never put to them or seen in the pending set. The person closing it in the
+/// window is the way to do it without a rule.
+pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) -> Value {
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return error(format!("No pane {pane_id} in this window."));
+    };
+    let action = match &act {
+        WindowAct::RenamePane(name) | WindowAct::RenameTab(name) | WindowAct::Notify(name) => {
+            format!("{} {name}", act.verb())
+        }
+        _ => act.verb().to_string(),
+    };
+    let actor = ActionContext::external(tool, pane.cwd.clone()).actor;
+    let refuse = |why: String| {
+        audit(deps, &actor, &action, "denied", &at(&why, pane_id));
+        error(why)
+    };
+    if let Some(why) = not_in_a_tab(&pane, &act) {
+        return refuse(why);
+    }
+    let (mut act, busy) = match act {
+        WindowAct::ClosePane { .. } => (
+            WindowAct::ClosePane { ending: false },
+            Some((deps.occupied)(pane_id)),
+        ),
+        WindowAct::CloseTab { .. } => match (deps.tab_of)(pane_id) {
+            Some(panes) => {
+                let busy = panes.iter().find_map(|p| (deps.occupied)(p));
+                (
+                    WindowAct::CloseTab {
+                        ending: false,
+                        panes,
+                    },
+                    Some(busy),
+                )
+            }
+            None => return refuse(format!("Nothing was closed: {NO_TAB}.")),
+        },
+        other => (other, None),
+    };
+    let effect = match &busy {
+        None => ControlEffect::Shows,
+        Some(None) => ControlEffect::Discards,
+        Some(Some(_)) => ControlEffect::Ends,
+    };
+    if let Some(Some(why)) = &busy {
+        match deps.rules.rule_for(&action).map(|(effect, _)| effect) {
+            // Said to the window, so it closes what runs rather than refusing on sight of it.
+            Some(Effect::Allow) => match &mut act {
+                WindowAct::ClosePane { ending } | WindowAct::CloseTab { ending, .. } => {
+                    *ending = true
+                }
+                _ => {}
+            },
+            Some(Effect::Deny) => {}
+            _ => {
+                return refuse(format!(
+                    "Nothing was closed: {why}. Close it in Tervin, or write a rule that allows \
+                     `{action}`."
+                ))
+            }
+        }
+    }
+    let rated_idle = matches!(busy, Some(None));
+    let said = format!("Handed {} for pane {pane_id} to the window.", act.verb());
+    let act = Act::Window { act, rated_idle };
+    acted(deps, tool, &pane, &action, effect, act, &said)
+}
+
+/// `send-key`: the named keys, in order, as one act rated by the key that does the most.
+pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &str) -> Value {
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return error(format!("No pane {pane_id} in this window."));
+    };
+    if names.is_empty() || names.len() > MOST_KEYS {
+        return error(format!(
+            "`{}` takes from one to {MOST_KEYS} keys.",
+            crate::cli::VERB_SEND_KEY
+        ));
+    }
+    let mut keys = Vec::with_capacity(names.len());
+    for name in names {
+        match KEYS.iter().find(|k| k.name.eq_ignore_ascii_case(name)) {
+            Some(key) => keys.push(key),
+            // Refused before anything is evaluated, so no audit row: nothing was asked.
+            None => {
+                return error(format!(
+                    "`{name}` is not a key `{}` sends. It sends {}.",
+                    crate::cli::VERB_SEND_KEY,
+                    KEYS.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")
+                ))
+            }
+        }
+    }
+    let action = format!(
+        "{} {}",
+        crate::cli::VERB_SEND_KEY,
+        keys.iter().map(|k| k.name).collect::<Vec<_>>().join(" ")
+    );
+    let effect = keys
+        .iter()
+        .map(|k| k.effect)
+        .max()
+        .unwrap_or(ControlEffect::Shows);
+    let act = Act::Keys {
+        bytes: keys.iter().flat_map(|k| k.bytes.iter().copied()).collect(),
+        stops_only: keys.iter().all(|k| k.effect == ControlEffect::Stops),
+    };
+    // A rule about one key holds inside a sequence too: `up ctrl-z` is not a way past a rule
+    // that denies `send-key ctrl-z`, or one that asks the person about it.
+    if keys.len() > 1 {
+        for key in &keys {
+            let alone = format!("{} {}", crate::cli::VERB_SEND_KEY, key.name);
+            let why = match deps.rules.rule_for(&alone) {
+                Some((Effect::Deny, reason)) => {
+                    format!("A rule denies `{alone}`: {reason} Nothing was sent.",)
+                }
+                Some((Effect::RequireApproval, _)) => format!(
+                    "A rule asks the person about `{alone}`, so it is not sent inside a sequence. \
+                     Send it on its own. Nothing was sent."
+                ),
+                _ => continue,
+            };
+            let actor = ActionContext::external(tool, pane.cwd.clone()).actor;
+            audit(deps, &actor, &action, "denied", &at(&why, pane_id));
+            return error(why);
+        }
+    }
+    let said = format!("Sent to pane {pane_id}.");
+    acted(deps, tool, &pane, &action, effect, act, &said)
+}
+
+/// Evaluate one acting verb and do it, refuse it, or put it to the person.
+pub(super) fn acted(
+    deps: &CtlDeps,
+    tool: &str,
+    pane: &PaneRow,
+    action: &str,
+    effect: ControlEffect,
+    act: Act,
+    said: &str,
+) -> Value {
+    let ctx = ActionContext::external(tool, pane.cwd.clone());
+    if let Some(why) = blocked(deps, pane, &act) {
+        audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
+        return error(why);
+    }
+    let verb = action.split(' ').next().unwrap_or(action);
+    let subject = Subject::Control { kind: verb, effect };
+    let (decision, held) = ask::evaluate(
+        deps,
+        &ctx,
+        action,
+        ActionKind::ToolCall,
+        Some(&subject),
+        act.on_approval(pane),
+    );
+    match decision {
+        // Recorded before it is done, and not done unrecorded (#587): this is Tervin acting.
+        Decision::Allow { reason, .. } => {
+            if audit_pair(deps, &ctx.actor, action, "allowed", &at(&reason, &pane.id)).is_none() {
+                return error(crate::recorder::NOT_RECORDED);
+            }
+            match carry_out(deps, &pane.id, tool, &act) {
+                Ok(()) => json!({ "ok": true, "done": true, "detail": said }),
+                // Allowed and not done: the rows say so, so the audit does not show nothing asked.
+                Err(e) => {
+                    let why = format!(
+                        "Tervin Rules allowed it, but it could not be done: {e}. Nothing was sent."
+                    );
+                    audit(deps, &ctx.actor, action, "denied", &at(&why, &pane.id));
+                    error(why)
+                }
+            }
+        }
+        Decision::Deny { reason, .. } => {
+            audit(deps, &ctx.actor, action, "denied", &at(&reason, &pane.id));
+            error(reason)
+        }
+        Decision::RequireApproval { request } => match held {
+            Some(held) => ask::put_to_person(
+                deps,
+                &request,
+                held,
+                Delivery {
+                    pane_id: pane.id.clone(),
+                    action: action.to_string(),
+                    tool: tool.to_string(),
+                    cwd: pane.cwd.clone(),
+                    what: What::Act(act),
+                },
+            ),
+            // A close that would end something, which a rule allowed but the rules held anyway
+            // (a rule scoped where `rule_for` does not look): refused, not put to the person,
+            // and taken out of the pending set.
+            None => {
+                let why = "Nothing was closed: Tervin Rules held it, and a close that ends \
+                           something is decided by a rule, not put to the person.";
+                let _ = deps.rules.resolve(
+                    &request.id,
+                    rules_engine::ApprovalOutcome::Deny {
+                        reason: Some(why.to_string()),
+                    },
+                );
+                audit(deps, &ctx.actor, action, "denied", &at(why, &pane.id));
+                error(why)
+            }
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_key_has_one_row_and_only_return_and_ctrl_d_need_a_person() {
+        let mut names: Vec<&str> = KEYS.iter().map(|k| k.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), KEYS.len(), "a key is listed twice");
+        for key in KEYS {
+            let rated = rules_engine::classify_subject(
+                &Subject::Control {
+                    kind: "send-key",
+                    effect: key.effect,
+                },
+                &rules_engine::Ground::default(),
+            );
+            assert_eq!(
+                rated.requires_confirmation(),
+                matches!(key.name, "enter" | "ctrl-d"),
+                "{}",
+                key.name
+            );
+        }
+        // The usage sentence lists every key, so the manual is the table.
+        let usage = crate::cli::ctl_usage();
+        for key in KEYS {
+            assert!(usage.contains(key.name), "{} is not in the usage", key.name);
+        }
+    }
+}
