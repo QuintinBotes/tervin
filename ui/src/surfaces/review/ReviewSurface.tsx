@@ -13,7 +13,7 @@ import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
 import { ConflictsSection, OverlapSection } from "../../design/tervin/ReviewGit";
 import { useWorkspace } from "../../lib/store";
-import { BlameView, GraphView, RebaseView, StashesView } from "./GitViews";
+import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
 import { useOverlap } from "./useOverlap";
@@ -22,10 +22,13 @@ import { VerdictBar } from "./VerdictBar";
 /** The changes, or the git view the store names: the palette and a change set open one. */
 export function ReviewSurface() {
   const view = useWorkspace((s) => s.reviewView);
+  const root = useWorkspace((s) => s.reviewAt.root);
   if (view === "graph") return <GraphView />;
   if (view === "blame") return <BlameView />;
   if (view === "stashes") return <StashesView />;
   if (view === "rebase") return <RebaseView />;
+  // Keyed, so a restore's answer about one copy is never drawn under another.
+  if (view === "checkpoints") return <CheckpointsView key={root ?? ""} />;
   return <Changes />;
 }
 

@@ -67,6 +67,24 @@ ten minutes, or withdrawn. `watch` also prints an `approval-answered` line when 
 answers. `answer <request-id> deny` refuses a held request; it is the only answer taken from
 outside.
 
+## Press a key, focus or close a pane, raise a notice
+
+```sh
+"$TERVIN_BIN" ctl send-key --pane <id> ctrl-c
+"$TERVIN_BIN" ctl focus-pane --pane <id>
+"$TERVIN_BIN" ctl rename-tab --pane <id> build
+"$TERVIN_BIN" ctl notify "tests passed"
+```
+
+`send-key` takes named keys only (`ctrl-c`, `enter`, `up` and the rest `capabilities` lists).
+`ctrl-c` and `ctrl-z` are sent at once; `enter` and `ctrl-d` are put to the person, as a command
+needing approval is, because Tervin cannot read the line they would answer. `focus-pane`,
+`focus-tab`, `rename-pane` and `rename-tab` are let through and audited. `close-pane` and
+`close-tab` close only where Tervin saw nothing running; otherwise they are refused unless the
+person wrote a rule that allows them, and you are told so. `notify` puts a notice on your pane,
+titled with your tool's name. Each is off when external control is off, and a rule the person
+writes can deny any of them.
+
 ## What a person can do here, and what you do instead
 
 The test `ctl/parity.rs` holds this table. Every pane action in the keymap has a row. Each row
@@ -79,7 +97,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Type at the prompt, or fill it from a picker | `tervin ctl send-text` |
 | Run a command | `tervin ctl send-text --submit` |
 | Run a command that needs an approval | `tervin ctl send-text --submit, then request-status` |
-| Press a key: Ctrl-C, Enter in a program, an arrow | in progress (#556) |
+| Press a key: Ctrl-C, Enter in a program, an arrow | `tervin ctl send-key` |
 | See how a command ended | `tervin ctl wait-block` |
 | Move between the commands of a pane | `tervin ctl list-blocks` |
 | Notice a command ending, a pane exiting, a request answered | `tervin ctl watch` |
@@ -91,10 +109,13 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Open a window | refused: Windows are the person's to arrange; open-tab gives an agent a new shell in the window that is open. |
 | Split a pane, or open one beside another | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision (spec 051 Q7); open-tab gives an agent a shell of its own. |
 | Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision (spec 051 Q7); open-tab gives an agent a shell of its own. |
-| Focus a pane or a tab | in progress (#557) |
-| Close a pane or a tab | in progress (#557) |
-| Rename a pane or a tab | in progress (#557) |
-| Raise a notice on a pane | in progress (#558) |
+| Focus a pane | `tervin ctl focus-pane` |
+| Focus a tab | `tervin ctl focus-tab` |
+| Close a pane | `tervin ctl close-pane` |
+| Close a tab | `tervin ctl close-tab` |
+| Rename a pane | `tervin ctl rename-pane` |
+| Rename a tab | `tervin ctl rename-tab` |
+| Raise a notice on a pane | `tervin ctl notify` |
 | Send what is typed to every pane in the tab | refused: Broadcast is one consent for many panes. send-text reaches one pane per request, each gated, so an agent sends to each pane it means. |
 | Clear the scrollback | refused: Clearing erases what the person may be reading. `clear` sent with send-text --submit clears the screen through the shell, as any command does. |
 | Reopen a closed tab or pane | refused: Reopening brings back what the person closed, in their window. open-tab gives an agent a new shell of its own. |

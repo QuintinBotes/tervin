@@ -146,3 +146,36 @@ export function useRebase() {
       }),
   };
 }
+
+/** Checkpoints: one agent's copy of the repo as it was before each prompt, and putting it back (spec 017). */
+export function useCheckpoints() {
+  const { root } = useWorkspace((s) => s.reviewAt);
+  const showReview = useWorkspace((s) => s.showReview);
+  const list = useHostRead(useMemo(() => (root ? () => api.checkpointList(root) : null), [root]));
+  const { busy, done, problem, asks } = usePresses(list.again);
+  return {
+    again: list.again,
+    busy,
+    done,
+    problem: problem ?? list.problem,
+    checkouts: useCheckouts().filter((row) => row.id !== ""),
+    root: root ?? "",
+    onRoot: (id: string) => showReview("checkpoints", { root: id, path: null }),
+    sentence: !root ? "Choose whose copy of the repo to see the checkpoints of."
+      : !list.value ? (list.problem ? null : "Reading the checkpoints.")
+      : list.value.length === 0 ? "No checkpoint yet. One is taken before each prompt goes to the agent."
+      : "Taken before each prompt went to the agent, newest first. Files git ignores are not in them, and a restore leaves them alone. Stop the agent before restoring.",
+    rows: (list.value ?? []).map((checkpoint) => ({
+      sha: checkpoint.sha,
+      short: checkpoint.sha.slice(0, 8),
+      label: checkpoint.label,
+      date: new Date(checkpoint.date).toLocaleString(),
+      restore: !root ? null : asks(checkpoint.sha, "Restore",
+        "This puts the files in this copy of the repo back as they were here. Commits stay as they are. Tervin first takes a checkpoint of the files as they are now, so nothing is lost.",
+        async () => {
+          const before = await api.checkpointRestore(root, checkpoint.sha);
+          return `Restored. Checkpoint ${before.slice(0, 8)} holds the files as they were, and restoring it puts them back.`;
+        }),
+    })),
+  };
+}

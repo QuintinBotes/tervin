@@ -465,6 +465,26 @@ export function useThreads() {
           disabled: !held,
           onSelect: () => setKilling(thread.id),
         },
+        // A row read back after a restart, which a person may start again with its runtime's
+        // own resume. Only on the press; offered disabled where it cannot be, and the reason
+        // is the menu's foot.
+        ...(thread.storedOnly && !held && thread.resumable
+          ? [
+              {
+                label: t("threads.kebab.resume"),
+                disabled: !thread.resumable.can,
+                onSelect: () =>
+                  void api
+                    .threadResume(thread.id)
+                    .then(() => {
+                      s.pushNotice(t("threads.resume.done", { title: thread.title }));
+                      // Its history before the restart, under what it does now.
+                      void s.loadThreadEvents(thread.id).catch(() => {});
+                    })
+                    .catch((e) => s.pushNotice(describeError(e))),
+              },
+            ]
+          : []),
         // #360: a worktree kept at the stop is retried by another stop, which needs no
         // session; Kill is offered only while there is one.
         ...(thread.keptWorktree && !held
@@ -560,10 +580,14 @@ export function useThreads() {
           ? t("deck.interrupted", { doing: interrupted.wasDoing.replace(/_/g, " ") })
           : (last?.summary ?? null),
         actionWhy: interrupted
-          ? t("deck.interrupted.why", {
+          ? `${t("deck.interrupted.why", {
               doing: interrupted.wasDoing.replace(/_/g, " "),
               where: interrupted.cwd ? t("deck.interrupted.in", { cwd: interrupted.cwd }) : "",
-            })
+            })}${
+              thread.resumable
+                ? ` ${thread.resumable.can ? t("threads.resume.offer") : thread.resumable.why}`
+                : ""
+            }`
           : (last?.summary ?? null),
         interrupted: interrupted != null,
         line,
@@ -619,7 +643,9 @@ export function useThreads() {
         // disabled, and a reason that only mentioned interruption would leave the reader
         // looking at a dead Kill with nothing said about it.
         kebabReason: !held
-          ? t("threads.kebab.reason.record")
+          ? thread.resumable && !thread.resumable.can
+            ? `${t("threads.kebab.reason.record")} ${thread.resumable.why}`
+            : t("threads.kebab.reason.record")
           : !stoppable
             ? t("threads.kebab.reason.both")
             : pausable
