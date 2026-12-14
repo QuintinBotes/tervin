@@ -13852,6 +13852,16 @@ fn hex_colour(value: &str) -> bool {
     value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// The colour keys besides `palette` that `readGhosttyTheme` accepts.
+const GHOSTTY_KEYS: [&str; 6] = [
+    "background",
+    "foreground",
+    "cursor-color",
+    "cursor-text",
+    "selection-background",
+    "selection-foreground",
+];
+
 /// A Ghostty theme's colour lines and nothing else, or None when it is not one.
 ///
 /// Every line blank, a comment, or `key = colour` for a colour key `readGhosttyTheme`
@@ -13859,14 +13869,6 @@ fn hex_colour(value: &str) -> bool {
 /// returned is rebuilt from the colours alone, so a comment or anything else on a line the
 /// check skipped never reaches the webview (review of #574).
 fn ghostty_colours(text: &str) -> Option<String> {
-    const KEYS: [&str; 6] = [
-        "background",
-        "foreground",
-        "cursor-color",
-        "cursor-text",
-        "selection-background",
-        "selection-foreground",
-    ];
     let mut kept = String::new();
     for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
@@ -13883,13 +13885,41 @@ fn ghostty_colours(text: &str) -> Option<String> {
                 return None;
             }
             kept.push_str(&format!("palette = {index}={colour}\n"));
-        } else if KEYS.contains(&key) && hex_colour(value) {
+        } else if GHOSTTY_KEYS.contains(&key) && hex_colour(value) {
             kept.push_str(&format!("{key} = {value}\n"));
         } else {
             return None;
         }
     }
     (!kept.is_empty()).then_some(kept)
+}
+
+/// The first key a Ghostty file sets that is not a colour, when the rest of it is a theme.
+///
+/// So a whole Ghostty config is refused by the key that stopped it (#337) rather than as
+/// "not a theme". Only a lowercase `key-name`, as Ghostty spells every option, and only in
+/// a file that also sets a colour key: a value is never named, and neither is anything in a
+/// file not shaped like a Ghostty one, so an `.env` or a key still says nothing of itself.
+fn ghostty_stray_key(text: &str) -> Option<&str> {
+    let mut colour = false;
+    let mut stray = None;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let key = line.split_once('=')?.0.trim();
+        let option = (1..=64).contains(&key.len())
+            && key.starts_with(|c: char| c.is_ascii_lowercase())
+            && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if key == "palette" || GHOSTTY_KEYS.contains(&key) {
+            colour = true;
+        } else if option {
+            stray = stray.or(Some(key));
+        } else {
+            return None;
+        }
+    }
+    stray.filter(|_| colour)
 }
 
 /// Whether `key` names one of the colours iTerm2 writes into a scheme, in either of the
@@ -14033,6 +14063,16 @@ fn read_theme_file(path: &Path) -> Result<String> {
     let Ok(document) = serde_json::from_str::<serde_json::Value>(&text) else {
         if let Some(colours) = ghostty_colours(&text).or_else(|| itermcolors_colours(&text)) {
             return Ok(colours);
+        }
+        if let Some(key) = ghostty_stray_key(&text) {
+            return Err(CommandError::new(
+                "not_a_theme",
+                format!(
+                    "{} sets {key}, which is not a colour. Only a Ghostty theme holding nothing \
+                     but its colours is read, so a whole config is refused rather than half used.",
+                    path.display()
+                ),
+            ));
         }
         return Err(CommandError::new(
             "not_a_theme",
@@ -19525,6 +19565,34 @@ mod tests {
             let error = read_theme_file(&path).expect_err(&format!("{name} was returned"));
             assert_eq!(error.code, "not_a_theme", "{}", error.message);
             assert!(!error.message.contains("sk-live"), "{}", error.message);
+        }
+    }
+
+    #[test]
+    fn a_ghostty_config_is_refused_by_the_key_that_is_not_a_colour_and_nothing_else_is_named() {
+        // #337: the person is told which line stopped it, as the editor's reader would say.
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = scratch(&dir);
+        let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/design");
+        let ghostty = std::fs::read_to_string(design.join("ghostty-dracula.fixture.txt")).unwrap();
+        let config = root.join("config");
+        std::fs::write(&config, format!("{ghostty}font-size = 14\nfont-family = x\n")).unwrap();
+        let error = read_theme_file(&config).expect_err("a config was returned");
+        assert_eq!(error.code, "not_a_theme");
+        assert!(error.message.contains("sets font-size,"), "{}", error.message);
+
+        // A key is named only in a file shaped like a Ghostty one, and a value never is.
+        for (name, text) in [
+            ("env", "api-token = sk-live-1234\n"),
+            ("mixed", "background = #282a36\nAPI_TOKEN = sk-live-1234\n"),
+            ("key", "background = #282a36\nsk-live-1234\n"),
+            ("value", "background = #282a36\nfont-size = sk-live-1234\n"),
+        ] {
+            let path = root.join(name);
+            std::fs::write(&path, text).unwrap();
+            let error = read_theme_file(&path).expect_err(name);
+            assert!(!error.message.contains("sk-live"), "{name}: {}", error.message);
+            assert!(!error.message.contains("api-token"), "{name}: {}", error.message);
         }
     }
 
