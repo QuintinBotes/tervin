@@ -852,6 +852,30 @@ export function KeysSection() {
         />
       </Group>
 
+      {/* #567. Here rather than in the tables below because the accept key is a bare key,
+          which the binding editor refuses in a pane: it is taken only while a suggestion is
+          drawn, at the end of the line, where it would otherwise move nothing. */}
+      <Group label="Inline suggestions">
+        <SwitchRow
+          on={s.appearance.inlineSuggestions}
+          onChange={(inlineSuggestions) => s.setAppearance({ inlineSuggestions })}
+          label="Suggest from this project's history"
+          hint="Draws the rest of a command run in this project, dim after the cursor at a prompt the shell marked. Nothing is typed until you press the accept key, and nothing from another project is offered."
+          testId="inline-suggestions"
+        />
+        <ChoiceRow
+          label="Accept a suggestion with"
+          options={[
+            { id: "right" as const, label: "→" },
+            { id: "end" as const, label: "End" },
+            { id: "ctrl+f" as const, label: "⌃F" },
+          ]}
+          value={s.appearance.suggestionAcceptKey}
+          onChange={(suggestionAcceptKey) => s.setAppearance({ suggestionAcceptKey })}
+          why="The key types the suggestion only while one is drawn; otherwise it reaches the shell as always."
+        />
+      </Group>
+
       {KEY_CONTEXTS.map(([context, label, hint]) => (
         <Group key={context} label={label} hint={hint}>
           <div className={LIST}>

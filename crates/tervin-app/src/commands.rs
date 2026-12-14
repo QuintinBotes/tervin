@@ -8418,6 +8418,26 @@ pub async fn command_history(
     .await
 }
 
+/// One command line for what the person described, from the model endpoint they chose (#566).
+///
+/// What is sent is the description typed into the box and a fixed instruction asking for one
+/// line, and nothing else: no directory, no history, no scrollback. Only a model endpoint is
+/// asked, never an agent that could act on the words, and the line comes back to be filled at
+/// the prompt by the window, which types it without a Return. Nothing here writes to a pane.
+#[tauri::command]
+pub async fn propose_command_line(
+    state: State<'_, Arc<AppState>>,
+    runtime_id: String,
+    description: String,
+) -> Result<String> {
+    let runtime = state.agents.read().get(&runtime_id).ok_or_else(|| {
+        CommandError::new("unknown_runtime", format!("no runtime called {runtime_id}"))
+    })?;
+    agent_runtime::local::propose_command_line(runtime.as_ref(), &description)
+        .await
+        .map_err(|e| CommandError::new("propose_command_line", e))
+}
+
 /// A directory offered for `cd`, with why it ranked where it did.
 #[derive(Debug, Serialize)]
 pub struct DirSuggestion {
