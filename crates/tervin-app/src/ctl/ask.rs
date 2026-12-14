@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use block_engine::Store;
 use parking_lot::Mutex;
-use rules_engine::{ActionContext, ActionKind, ApprovalRequest, ApprovalScope, Decision};
+use rules_engine::{ActionContext, ActionKind, ApprovalRequest, ApprovalScope, Decision, Subject};
 use serde_json::{json, Value};
 use tervin_core::Timestamp;
 
@@ -265,24 +265,31 @@ pub(super) struct Held {
     expires_at: Timestamp,
 }
 
-/// [`rules_engine::RulesEngine::evaluate_waiting`] for a submitted command, holding what
-/// needs a person as once-only, with a deadline, and with the place it will run in named.
+/// [`rules_engine::RulesEngine::evaluate_waiting`] for an act from outside, holding what
+/// needs a person as once-only, with a deadline, and with what Tervin will do on approval named
+/// in `on_approval`. `None` there holds nothing: the caller refuses what the rules would ask
+/// about, so no waiter is made and no `held` row is written.
 ///
 /// The ask and the hold are audited inside `before_held`, so both rows come before any answer.
 pub(super) fn evaluate(
     deps: &CtlDeps,
     ctx: &ActionContext,
-    pane: &PaneRow,
     effective: &str,
+    kind: ActionKind,
+    subject: Option<&Subject<'_>>,
+    on_approval: Option<String>,
 ) -> (Decision, Option<Held>) {
     let mut held = None;
     let decision = deps.rules.evaluate_waiting(
         effective,
-        ActionKind::Command,
-        None,
+        kind,
+        subject,
         ctx,
         tervin_core::Answering::Policy,
         |request| {
+            let Some(on_approval) = on_approval else {
+                return;
+            };
             let lifetime = deps.asks.lifetime;
             let until = tokio::time::Instant::now() + lifetime;
             let expires_at = tervin_core::now()
@@ -292,7 +299,7 @@ pub(super) fn evaluate(
             request.once_only = true;
             request.available_scopes = vec![ApprovalScope::Once];
             request.holds_until = Some(expires_at);
-            request.risk.reasons.push(where_it_runs(pane));
+            request.risk.reasons.push(on_approval);
             held = Some(Held {
                 answer: deps.asks.holds.hold(request.id.clone(), Some(until)),
                 until,
@@ -310,8 +317,8 @@ pub(super) fn evaluate(
     (decision, held)
 }
 
-/// The sentence the sheet shows under the reason: which pane it will be typed into.
-fn where_it_runs(pane: &PaneRow) -> String {
+/// The sentence the sheet shows under the reason: which pane a line will be typed into.
+pub(super) fn where_it_runs(pane: &PaneRow) -> String {
     // The id and not the title: a title is whatever the program in the pane announced.
     format!(
         "On approval Tervin types it into pane {} on a cleared line and presses Return, if the \
@@ -324,10 +331,33 @@ fn where_it_runs(pane: &PaneRow) -> String {
 #[derive(Clone)]
 pub(super) struct Delivery {
     pub pane_id: String,
-    pub text: String,
-    pub effective: String,
+    /// What the rules read and the audit names: a line after its aliases, or an act's words.
+    pub action: String,
     pub tool: String,
     pub cwd: String,
+    pub what: What,
+}
+
+#[derive(Clone)]
+pub(super) enum What {
+    /// A line typed as sent and run with a Return.
+    Line { text: String },
+    /// Keys, or an act on the window (#556).
+    Act(super::acting::Act),
+}
+
+/// Refuse a request the rules have just put in the pending set, through the one decision path,
+/// before anybody was told of it.
+pub(super) fn refuse(deps: &CtlDeps, request: &ApprovalRequest, action: &str, why: &str) -> Value {
+    deps.asks.holds.abandon(&request.id);
+    let _ = deps.rules.resolve(
+        &request.id,
+        rules_engine::ApprovalOutcome::Deny {
+            reason: Some(why.to_string()),
+        },
+    );
+    decided(&deps.store, action, "denied", why);
+    error(why)
 }
 
 /// Put a held request to the person and answer the caller with its id at once.
@@ -338,26 +368,16 @@ pub(super) fn put_to_person(
     delivery: Delivery,
 ) -> Value {
     let id = request.id.as_str().to_string();
-    let refuse = |why: &str| {
-        deps.asks.holds.abandon(&request.id);
-        let _ = deps.rules.resolve(
-            &request.id,
-            rules_engine::ApprovalOutcome::Deny {
-                reason: Some(why.to_string()),
-            },
-        );
-        decided(&deps.store, &delivery.effective, "denied", why);
-        error(why)
-    };
+    let refuse = |why: &str| refuse(deps, request, &delivery.action, why);
     // The sheet shows what the rules read; with an alias in between, the shell may run another.
-    if delivery.text != delivery.effective {
+    if matches!(&delivery.what, What::Line { text } if *text != delivery.action) {
         return refuse(ALIASED);
     }
     // Off the socket's own runtime there is nothing to wait on the answer with.
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return refuse(NO_WAITER);
     };
-    if let Err(why) = deps.asks.open(&id, &delivery.effective, held.expires_at) {
+    if let Err(why) = deps.asks.open(&id, &delivery.action, held.expires_at) {
         return refuse(why);
     }
     (deps.notify)(News::Asked(request));
@@ -415,7 +435,7 @@ fn answered(
                 Some("Tervin took the request back to ask it afresh. Nothing was sent; submit it again.".into()),
             );
         }
-        Some(HeldAnswer::Approved) | None => expire(deps, id, &delivery.effective),
+        Some(HeldAnswer::Approved) | None => expire(deps, id, &delivery.action),
     }
 }
 
@@ -433,52 +453,128 @@ fn expire(deps: &CtlDeps, id: &str, action: &str) {
     (deps.notify)(News::Ended(EXPIRED));
 }
 
-/// Send the approved line, as [`super::send_text`] sends an allowed one, if its pane can still
-/// take it.
+/// Send the approved line, as [`super::send_text`] sends an allowed one, or do the approved act,
+/// if its pane can still take it.
 fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     let not_sent = |why: String| {
         let said = format!("Approved, but {why}. Nothing was sent.");
-        decided(&deps.store, &d.effective, "denied", &said);
+        decided(&deps.store, &d.action, "denied", &said);
         deps.asks
             .settle(id, State::Sending, State::NotSent, Some(said));
     };
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
-        return not_sent(format!("pane {} is no longer open", d.pane_id));
+    let unfit = || {
+        let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
+            return Some(format!("pane {} is no longer open", d.pane_id));
+        };
+        // A relative path in the line means somewhere else once the shell has moved.
+        if pane.cwd != d.cwd {
+            return Some(MOVED.to_string());
+        }
+        (deps.secure_input)(&d.pane_id).then(|| format!("pane {} is reading a password", d.pane_id))
     };
-    // A relative path in the line means somewhere else once the shell has moved.
-    if pane.cwd != d.cwd {
-        return not_sent(MOVED.to_string());
+    let text = match &d.what {
+        What::Line { text } => text,
+        What::Act(act) => return deliver_act(deps, id, d, act, not_sent),
+    };
+    if let Some(why) = unfit() {
+        return not_sent(why);
     }
-    if (deps.secure_input)(&d.pane_id) {
-        return not_sent(format!("pane {} is reading a password", d.pane_id));
-    }
-    let mut bytes = Vec::with_capacity(d.text.len() + 3);
+    let mut bytes = Vec::with_capacity(text.len() + 3);
     bytes.extend_from_slice(&CLEAR_WHOLE_LINE);
-    bytes.extend_from_slice(d.text.as_bytes());
+    bytes.extend_from_slice(text.as_bytes());
     bytes.push(b'\r');
+    // Recorded and filed before the write, for `send_text`'s reason (#586).
+    // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
+    let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
+    let Some(recorded) = decided(&deps.store, &d.action, "allowed", &said) else {
+        // Not sent unrecorded (#587); the person reads why in the request's own state.
+        return not_sent("Tervin could not write it to the audit log".to_string());
+    };
+    // Asked again: the audit row can wait seconds for SQLite, and the shell can move meanwhile.
+    if let Some(why) = unfit() {
+        return not_sent(why);
+    }
     let at = tervin_core::now();
+    let dispatch =
+        deps.origins
+            .dispatched_by_external(&d.tool, text, &d.cwd, &d.pane_id, Some(&recorded), at);
     match (deps.pane_write)(&d.pane_id, &bytes) {
         Ok(()) => {
-            // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
-            let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
-            let recorded = decided(&deps.store, &d.effective, "allowed", &said);
-            deps.origins.dispatched_by_external(
-                &d.tool,
-                &d.text,
-                &d.cwd,
-                &d.pane_id,
-                recorded.as_deref(),
-                at,
-            );
             deps.asks
                 .settle(id, State::Sending, State::Sent, Some(said));
         }
-        Err(e) => not_sent(format!("the pane could not be written: {e}")),
+        Err(e) => {
+            if !deps.origins.withdraw(dispatch) {
+                tracing::warn!("an approved line was not written, and a Block had claimed it");
+            }
+            not_sent(format!("the pane could not be written: {e}"));
+        }
+    }
+}
+
+/// Do an approved act, if its pane can still take it. Recorded before it is done, as a line is,
+/// and not done unrecorded (#587): a held key or window act is Tervin acting, not the person.
+fn deliver_act(
+    deps: &CtlDeps,
+    id: &str,
+    d: &Delivery,
+    act: &super::acting::Act,
+    not_sent: impl Fn(String),
+) {
+    let unfit = || {
+        let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
+            return Some(format!("pane {} is no longer open", d.pane_id));
+        };
+        if let Some(why) = super::acting::blocked(deps, &pane, act) {
+            return Some(format!(
+                "pane {} could not take it: {}",
+                d.pane_id,
+                why.trim_end_matches('.')
+            ));
+        }
+        // A held key answers the prompt the person was shown; a shell that has since moved
+        // directory has run something, so the prompt is not that one any more.
+        (matches!(act, super::acting::Act::Keys { .. }) && pane.cwd != d.cwd).then(|| {
+            format!(
+                "the shell in pane {} moved to another directory, so its prompt is not the one \
+                 shown when it was asked",
+                d.pane_id
+            )
+        })
+    };
+    if let Some(why) = unfit() {
+        return not_sent(why);
+    }
+    // "Handed", not "done": the window does not answer, and a pane gone from it by then is
+    // skipped there.
+    let said = match act {
+        super::acting::Act::Keys { .. } => {
+            format!("Approved in Tervin, then sent to pane {}.", d.pane_id)
+        }
+        super::acting::Act::Window { act, .. } => format!(
+            "Approved in Tervin, then {} for pane {} was handed to the window.",
+            act.verb(),
+            d.pane_id
+        ),
+    };
+    if decided(&deps.store, &d.action, "allowed", &said).is_none() {
+        return not_sent("Tervin could not write it to the audit log".to_string());
+    }
+    // Asked again: the audit row can wait seconds for SQLite, and the pane can change meanwhile.
+    if let Some(why) = unfit() {
+        return not_sent(why);
+    }
+    match super::acting::carry_out(deps, &d.pane_id, &d.tool, act) {
+        Ok(()) => {
+            deps.asks
+                .settle(id, State::Sending, State::Sent, Some(said));
+        }
+        Err(e) => not_sent(format!("it could not be done: {e}")),
     }
 }
 
 /// One `decided` row by Tervin itself, handing back its id.
-fn decided(store: &Store, action: &str, verdict: &str, why: &str) -> Option<String> {
+pub(super) fn decided(store: &Store, action: &str, verdict: &str, why: &str) -> Option<String> {
     store
         .append_audit(
             None,
@@ -539,6 +635,9 @@ mod tests {
                 store,
             )),
             notify: Arc::new(|_| {}),
+            window: Arc::new(|_, _, _| {}),
+            occupied: Arc::new(|_| None),
+            tab_of: Arc::new(|_| None),
         };
         (deps, writes)
     }
@@ -546,10 +645,12 @@ mod tests {
     fn delivery(cwd: &str) -> Delivery {
         Delivery {
             pane_id: "p1".to_string(),
-            text: "pwd".to_string(),
-            effective: "pwd".to_string(),
+            action: "pwd".to_string(),
             tool: "agent-x".to_string(),
             cwd: cwd.to_string(),
+            what: What::Line {
+                text: "pwd".to_string(),
+            },
         }
     }
 
@@ -603,6 +704,61 @@ mod tests {
             said["detail"].as_str().unwrap().contains("directory"),
             "{said}"
         );
+    }
+
+    #[test]
+    fn a_held_return_is_not_sent_once_the_shell_has_moved() {
+        let (deps, writes) = deps("/work/b", true);
+        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        let held = Delivery {
+            action: "send-key enter".to_string(),
+            what: What::Act(super::super::acting::Act::Keys {
+                bytes: b"\r".to_vec(),
+                stops_only: false,
+            }),
+            ..delivery("/work/a")
+        };
+        answered(&deps, "r1", Some(HeldAnswer::Approved), &held, later());
+        assert!(writes.lock().unwrap().is_empty(), "the Return was sent");
+        let said = deps.asks.status("r1").unwrap();
+        assert_eq!(said["sent"], json!(false), "{said}");
+        assert!(
+            said["detail"].as_str().unwrap().contains("directory"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn an_approved_held_key_tervin_could_not_record_is_not_sent() {
+        // #587: a held key is Tervin acting, so it is not done unrecorded.
+        let (mut deps, writes) = deps("/work/a", true);
+        let (store, _dir) = crate::recorder::will_not_record();
+        deps.store = Arc::new(store);
+        deps.asks.open("r1", "send-key enter", later()).unwrap();
+        let held = Delivery {
+            action: "send-key enter".to_string(),
+            what: What::Act(super::super::acting::Act::Keys {
+                bytes: b"\r".to_vec(),
+                stops_only: false,
+            }),
+            ..delivery("/work/a")
+        };
+        answered(&deps, "r1", Some(HeldAnswer::Approved), &held, later());
+        assert!(writes.lock().unwrap().is_empty(), "sent unrecorded");
+        let status = deps.asks.status("r1").expect("no status");
+        assert!(status.to_string().contains("audit log"), "{status}");
+    }
+
+    #[test]
+    fn an_allowed_key_tervin_could_not_record_is_not_sent() {
+        // #587, for the path that sends at once: ctrl-c is let through without a person.
+        let (mut deps, writes) = deps("/work/a", true);
+        let (store, _dir) = crate::recorder::will_not_record();
+        deps.store = Arc::new(store);
+        let reply = super::super::acting::send_key(&deps, "p1", &["ctrl-c".to_string()], "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(reply.to_string().contains("audit log"), "{reply}");
+        assert!(writes.lock().unwrap().is_empty(), "sent unrecorded");
     }
 
     #[test]
@@ -662,5 +818,55 @@ mod tests {
                 .settle(&id, State::Waiting, State::Denied, Some("no".into()));
         }
         assert!(deps.asks.table.lock().asks.len() <= MOST_KEPT);
+    }
+
+    #[test]
+    fn an_approval_tervin_could_not_record_is_not_sent() {
+        // #587.
+        let (mut deps, writes) = deps("/work/a", true);
+        let (store, _dir) = crate::recorder::will_not_record();
+        deps.store = Arc::new(store);
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        answered(
+            &deps,
+            "r1",
+            Some(HeldAnswer::Approved),
+            &delivery("/work/a"),
+            later(),
+        );
+        assert!(writes.lock().unwrap().is_empty(), "sent unrecorded");
+        let status = deps.asks.status("r1").expect("no status");
+        assert!(status.to_string().contains("audit log"), "{status}");
+    }
+
+    #[test]
+    fn a_pane_that_moved_while_the_approval_was_recorded_is_not_sent_to() {
+        // Review round 1, finding 9.
+        let (mut deps, writes) = deps("/work/a", true);
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        deps.panes = Arc::new(move || {
+            let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vec![PaneRow {
+                id: "p1".to_string(),
+                title: None,
+                cwd: if n == 0 { "/work/a" } else { "/work/b" }.to_string(),
+                alive: Some(true),
+                supervisor_lost: None,
+                window: "main".to_string(),
+                host: "local".to_string(),
+            }]
+        });
+        deps.asks.open("r1", "pwd", later()).unwrap();
+        answered(
+            &deps,
+            "r1",
+            Some(HeldAnswer::Approved),
+            &delivery("/work/a"),
+            later(),
+        );
+        assert!(
+            writes.lock().unwrap().is_empty(),
+            "sent to a pane that had moved"
+        );
     }
 }

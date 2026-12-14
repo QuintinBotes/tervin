@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * The git views inside Review: Commit graph, Blame, Stashes and Rebase (spec 013).
+ * The git views inside Review: Commit graph, Blame, Stashes and Rebase (spec 013), and
+ * Checkpoints (spec 017).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +27,8 @@ function commit(sha: string, parents: string[], subject: string): api.GraphCommi
 const RECORD: api.CommitRecord = { task_key: "TERV-1", role_name: "Builder", runtime_id: "codex", run_id: "run_7" };
 
 beforeEach(() => {
+  // The first-run page, as closed on an earlier launch: this file mounts App without the harness setup that sets it.
+  localStorage.setItem("tervin.welcomed", "1");
   vi.spyOn(api, "gitCheckouts").mockResolvedValue([HERE, THERE]);
   vi.spyOn(api, "gitGraph").mockResolvedValue({
     capped: false,
@@ -248,5 +251,63 @@ describe("Rebase", () => {
     const view = render(<ReviewSurface />);
     await view.findByText("Choose whose copy of the repo to rebase onto your project directory.");
     expect(api.gitRebasePlan).not.toHaveBeenCalled();
+  });
+});
+
+describe("Checkpoints", () => {
+  const ROWS: api.Checkpoint[] = [
+    { sha: "c2".repeat(20), date: "2026-12-10T10:05:00Z", label: "Before “now the tests”" },
+    { sha: "c1".repeat(20), date: "2026-12-10T10:00:00Z", label: "Before “fix the parser”" },
+  ];
+
+  it("a_checkpoint_is_listed_for_an_agents_copy_and_restored_only_once_confirmed", async () => {
+    const list = vi.spyOn(api, "checkpointList").mockResolvedValue(ROWS);
+    const restore = vi.spyOn(api, "checkpointRestore").mockResolvedValue("b0".repeat(20));
+    act(() => useWorkspace.getState().showReview("checkpoints", { root: "/wt/2", path: null }));
+    const view = render(<ReviewSurface />);
+    const rows = await view.findAllByTestId("checkpoint-row");
+    expect(list).toHaveBeenCalledWith("/wt/2");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Before “now the tests”"), expect.stringContaining("Before “fix the parser”"),
+    ]);
+
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: "Restore" }));
+    const confirm = view.getByRole("group", { name: "Confirm" });
+    expect(confirm.textContent).toContain("Tervin first takes a checkpoint of the files as they are now, so nothing is lost.");
+    expect(restore).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(restore).toHaveBeenCalledWith("/wt/2", "c1".repeat(20)));
+    await view.findByText("Restored. Checkpoint b0b0b0b0 holds the files as they were, and restoring it puts them back.");
+  });
+
+  it("without_a_copy_chosen_nothing_is_read_and_a_refusal_is_said_in_the_hosts_words", async () => {
+    const list = vi.spyOn(api, "checkpointList").mockResolvedValue(ROWS);
+    act(() => useWorkspace.getState().showReview("checkpoints"));
+    const view = render(<ReviewSurface />);
+    view.getByText("Choose whose copy of the repo to see the checkpoints of.");
+    expect(list).not.toHaveBeenCalled();
+    cleanup();
+
+    vi.spyOn(api, "checkpointRestore").mockRejectedValue({ code: "thread_busy", message: "The agent in this copy of the repo is in the middle of a turn." });
+    act(() => useWorkspace.getState().showReview("checkpoints", { root: "/wt/2", path: null }));
+    const again = render(<ReviewSurface />);
+    const rows = await again.findAllByTestId("checkpoint-row");
+    fireEvent.click(within(rows[0]!).getByRole("button", { name: "Restore" }));
+    fireEvent.click(within(again.getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Restore" }));
+    expect((await again.findByRole("alert")).textContent).toContain("in the middle of a turn");
+  });
+
+  it("a_restores_answer_is_not_drawn_once_another_copy_is_chosen", async () => {
+    vi.spyOn(api, "checkpointList").mockResolvedValue(ROWS);
+    vi.spyOn(api, "checkpointRestore").mockResolvedValue("b0".repeat(20));
+    act(() => useWorkspace.getState().showReview("checkpoints", { root: "/wt/2", path: null }));
+    const view = render(<ReviewSurface />);
+    const rows = await view.findAllByTestId("checkpoint-row");
+    fireEvent.click(within(rows[0]!).getByRole("button", { name: "Restore" }));
+    fireEvent.click(within(view.getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Restore" }));
+    await view.findByText(/^Restored\./);
+    act(() => useWorkspace.getState().showReview("checkpoints", { root: "/wt/3", path: null }));
+    await view.findAllByTestId("checkpoint-row");
+    expect(view.queryByText(/^Restored\./)).toBeNull();
   });
 });

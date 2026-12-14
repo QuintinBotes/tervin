@@ -76,6 +76,30 @@ describe("the Threads a relaunched window knows about", () => {
     expect(threads.done!.interruptedByRestart).toBeUndefined();
   });
 
+  it("offers_resume_only_for_a_row_whose_launch_and_session_the_host_recorded", async () => {
+    vi.spyOn(api, "threadsRecent").mockResolvedValue([
+      stored("ready", "completed", { launch: { profile_id: "claude" }, resume_id: "sess-1" }),
+      stored("nosession", "executing", { launch: { profile_id: "claude" }, resume_id: null }),
+      stored("older", "executing", { resume_id: "sess-2" }),
+    ]);
+    const resume = vi.spyOn(api, "threadResume");
+
+    await useWorkspace.getState().loadRecentThreads();
+
+    const threads = useWorkspace.getState().threads;
+    expect(threads.ready!.resumable).toEqual({ can: true });
+    expect(threads.nosession!.resumable).toEqual({
+      can: false,
+      why: "Claude Code reported no session id for this Thread, so there is nothing to resume.",
+    });
+    expect(threads.older!.resumable).toMatchObject({ can: false });
+    expect((threads.older!.resumable as { why: string }).why).toContain(
+      "no record of how this Thread was launched",
+    );
+    // Loading them resumes nothing: only a press does.
+    expect(resume).not.toHaveBeenCalled();
+  });
+
   it("never claims a loaded row is running", async () => {
     // The composer and every count read `info`. A stored row has no session behind it,
     // and inventing one would make a dead Thread look ready for a prompt.

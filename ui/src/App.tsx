@@ -79,6 +79,7 @@ import {
   type Keymap,
 } from "./lib/keymap";
 import {
+  backendPaneId,
   checkpointSerialiser,
   clearPane,
   currentLine,
@@ -115,6 +116,7 @@ import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
 import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
+import { closeWelcome, Welcome, welcomed } from "./components/Welcome";
 // The tab strip's finished marker and a Block's own row have to agree about what
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
@@ -584,6 +586,11 @@ export default function App() {
     // the explorer's edge, both of which already write to the store on every step.
   }, [inspectorMin]);
 
+  // The first-run page, at a launch on a machine that has never closed it.
+  useEffect(() => {
+    if (!welcomed()) useWorkspace.getState().setWelcome(true);
+  }, []);
+
   // Startup. Guarded by a ref, not state: StrictMode runs effect → cleanup →
   // effect within one commit, so a state flag still reads its old value.
   useEffect(() => {
@@ -826,6 +833,42 @@ export default function App() {
         s.setSurface("terminal");
         s.addTab();
         s.addPane(makePane(p.cwd ?? undefined));
+      }),
+      // `tervin ctl focus-pane` and its five siblings (#557). The host put each to Tervin
+      // Rules, wrote its audit rows and checked a close against what it saw running before
+      // emitting, so a close here does not ask again: asking would be the window overruling
+      // the rule the person wrote. A close or a rename says who did it, since the person did not.
+      api.on<api.CtlWindowAct>(api.CTL_WINDOW_EVENT, (p) => {
+        const paneId = paneIdForBackendPane(p.paneId);
+        if (!paneId) return;
+        const s = store();
+        const tab = s.tabs.find((each) => each.root && listPanes(each.root).includes(paneId));
+        if (!tab) return;
+        if (p.verb === "focus-pane" || p.verb === "focus-tab") {
+          s.setActiveTab(tab.id);
+          if (p.verb === "focus-pane") s.setActivePane(paneId);
+          s.setSurface("terminal");
+          return;
+        }
+        // Checked again here, where the close happens: a command may have started, or a pane
+        // joined the tab, between the host's look and this event. Only a rule that allowed
+        // ending work lets a close past something running.
+        if (p.verb === "close-pane" || p.verb === "close-tab") {
+          const panes = p.verb === "close-pane" ? [paneId] : listPanes(tab.root!);
+          const moved =
+            p.verb === "close-tab" &&
+            (p.panes ?? []).slice().sort().join("\n") !==
+              panes.map((id) => backendPaneId(id) ?? id).sort().join("\n");
+          if (moved || (!p.ending && runningInPanes(s, panes).length > 0)) {
+            s.pushNotice(t("app.notice.ctlCloseRefused", { actor: p.actor, verb: p.verb }));
+            return;
+          }
+        }
+        if (p.verb === "close-pane") s.removePane(paneId);
+        if (p.verb === "close-tab") s.closeTab(tab.id);
+        if (p.verb === "rename-pane") s.renamePane(paneId, p.name ?? "");
+        if (p.verb === "rename-tab") s.renameTab(tab.id, p.name ?? "");
+        s.pushNotice(t("app.notice.ctlActed", { actor: p.actor, verb: p.verb }));
       }),
       // AppleScript's `run workflow`, which is the dictionary's answer to Terminal.app's
       // `do script`: a script may ask for the surface where a committed sequence is read,
@@ -1341,6 +1384,7 @@ export default function App() {
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
       {s.referenceOpen && <KeyReference />}
+      {s.welcomeOpen && <Welcome />}
       {/* Derived, so that a request the user moved into the inspector cannot end up
           with two renderings on screen or none at all. */}
       {approvalSheetOpen(s) && <ApprovalSheet />}
@@ -3860,6 +3904,7 @@ export function dispatchAction(
       // Settings is not answered here any more: it is a surface, and Escape does not
       // leave a surface any more than it leaves the terminal.
       s.setReference(false);
+      if (s.welcomeOpen) closeWelcome();
       // The profile menu is in `overlayOpen` too, and Escape is the only way out of it
       // that does not need the mouse.
       s.setProfileMenu(false);

@@ -1213,7 +1213,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: seventeen verbs over a local socket that a running
+`tervin ctl` is the scripting surface: twenty-five verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1230,6 +1230,14 @@ tervin ctl try-command [--pane <pane-id>] "git push --force"
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl open-tab [<directory>]
+tervin ctl send-key --pane <pane-id> <key>...
+tervin ctl focus-pane --pane <pane-id>
+tervin ctl focus-tab --pane <pane-id>
+tervin ctl close-pane --pane <pane-id>
+tervin ctl close-tab --pane <pane-id>
+tervin ctl rename-pane --pane <pane-id> <name>
+tervin ctl rename-tab --pane <pane-id> <name>
+tervin ctl notify [--pane <pane-id>] <text>
 
 tervin ctl list-threads
 tervin ctl read-thread <thread-id>
@@ -1350,9 +1358,92 @@ cut off, and says `"withheld": "command_output"`.
 `try-command` asks Tervin Rules what they would answer if the line were submitted in that pane
 (the open project when no pane is named), under the context `send-text --submit` is decided under:
 `allow`, `ask` or `deny`, the reason, the rule that decided or the classifier's check that asks,
-the risk Tervin reads in the line and the line the rules read after aliases. It is the answer the
+and the risk Tervin reads in the line; for a line one of your aliases changed it says so and
+keeps the expansion back. It refuses what `send-text` would refuse. It is the answer the
 person gets from Settings' "Try a command". It also reads and never acts: no request is held, no
 grant is used up and no audit row is written, so a later rule or grant can change the answer.
+
+### Keys
+
+`send-key` sends named keys to a pane, in order: `enter`, `tab`, `escape`, `backspace`, `delete`,
+`up`, `down`, `left`, `right`, `home`, `end`, `page-up`, `page-down`, `ctrl-c`, `ctrl-d`, `ctrl-l`,
+`ctrl-u` and `ctrl-z`, at most 32 in one request, and no other name. It goes through Tervin Rules
+as `send-key <keys>`, rated from Tervin's own table of what each key does, by the key that does the
+most:
+
+- **`ctrl-c` and `ctrl-z` stop** what is running and start nothing (Moderate), so they are let
+  through. That is how an agent stops a command it started.
+- **`enter` runs** whatever is at the pane's prompt, or answers what its program asks, and Tervin
+  does not serve that line, so it cannot rate what runs (High): it is put to you, as a held command
+  is, and the sheet names the pane to look at first.
+- **`ctrl-d` ends** what the pane's program reads, which at an empty prompt ends its shell (High):
+  put to you as well.
+- **The rest** move or edit and run nothing (Low). Tab asks the shell to complete; `up` puts an
+  earlier line at the prompt, and only an `enter` after it runs that line.
+
+```sh
+$ tervin ctl send-key --pane <pane-id> ctrl-c
+{"ok":true,"done":true,"detail":"Sent to pane …."}
+$ tervin ctl send-key --pane <pane-id> enter
+{"ok":true,"held":true,"submitted":false,"request_id":"req_…","state":"waiting",…}
+```
+
+A rule you write decides first, as for a command: a deny rule for the program `send-key` refuses
+every key, and an allow rule for `send-key enter` lets that one through. A rule about one key holds
+inside a sequence: with `send-key ctrl-z` denied, `up ctrl-z` is refused whole. A held key is not
+sent once the shell has moved directory since it was asked. At a pane reading a password only a
+sequence of stopping keys is sent, since under ordinary terminal settings they interrupt the read
+rather than answering it. The ratings assume a shell's default key bindings; a binding of yours
+that, say, makes Tab accept the line changes what Tab does from here as it would from your keyboard. The arrows are sent in their normal-mode form; a program that reads only the application-mode
+form does not see them.
+
+### Panes and tabs
+
+Six verbs, each its own: `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and
+`rename-tab`. Each takes `--pane <pane-id>`; a tab verb acts on the tab holding that pane, so there
+is no second kind of id. Each goes through Tervin Rules as itself (`close-pane`, `rename-tab build`),
+so a rule can deny one verb and leave the rest, and each leaves the two audit rows.
+
+```sh
+$ tervin ctl focus-pane --pane <pane-id>
+{"ok":true,"done":true,"detail":"Handed focus-pane for pane … to the window."}
+$ tervin ctl close-pane --pane <pane-id>
+tervin: Nothing was closed: a command is running in it. Close it in Tervin, or write a rule that allows `close-pane`.
+```
+
+A focus or a rename runs nothing (Low) and is let through; a name has control characters and
+bidirectional overrides and isolates removed and is cut at 80 characters with an ellipsis, and an empty one gives the pane back its
+number or unpins the tab. A close is rated by what it would end. Where Tervin saw nothing running it
+is let through (Moderate: the scrollback goes with it), and the window closes it without its own
+question and says on the notice rail who did it. Where a command or an agent Tervin started is
+running, the pane has no shell integration so nothing seen is not nothing there, or Tervin has lost
+sight of it, the close is **refused**, not put to you, unless a rule you wrote allows it: closing it
+yourself is the way without a rule. `close-tab` holds every pane in the tab to that, and is refused
+until the window has said which panes share the tab. The window checks again when the close
+arrives: it refuses one that would end a command it now sees running, unless your rule allowed
+ending it, and a tab close whose panes are not the ones Tervin checked. A held verb, once approved,
+is handed to the window; the window does not answer, so `request-status` says so rather than
+"done". The quick terminal's pane is in no tab and
+takes none of the six. A rule that asks about one of them puts it to you as a held command is.
+
+### Notices
+
+`notify` raises a notice on a pane: inside a Tervin pane it is that pane, from `TERVIN_PANE`, unless
+`--pane` names another. It takes the path a program's OSC 9, 99 or 777 takes, so the same switches
+decide it: always on the notice rail and as a ring on the pane, in that pane's window, and as a
+macOS banner only when Settings' switch for program notifications is on, Tervin is not in front, and
+that pane has not had a banner in the last ten seconds. Its title is the actor, `external tool
+“<name>”`, which is Tervin's frame around the name the tool gave, cleaned as the text is; its text
+has control characters and bidirectional overrides and isolates removed and is cut at 80 characters
+with an ellipsis. It is rated Low, audited as `notify <text>`,
+and a rule can deny it. The pane is the caller's claim, as the tool's name is. A notice for the
+quick terminal's pane lands on the main window's rail with no ring, as a program's own notice from
+there does.
+
+```sh
+$ tervin ctl notify "tests passed"
+{"ok":true,"done":true,"detail":"Handed notify for pane … to the window."}
+```
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract

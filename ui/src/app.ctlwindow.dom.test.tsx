@@ -1,0 +1,188 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * What the window does with a pane or tab verb the host has already let through (#557).
+ *
+ * The host puts `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and
+ * `rename-tab` to Tervin Rules, audits them and checks a close against what it saw running,
+ * then emits `ctl://window` naming the pane by its backend id. This mounts the whole
+ * application with the PTY boundary stubbed as `app.zoom.dom.test.tsx` stubs it, so the event
+ * names a pane the way the host would, and reads the store for the effect.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup } from "@testing-library/react";
+import * as api from "./lib/api";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
+import { listPanes } from "./lib/panes";
+import { useWorkspace, type Pane } from "./lib/store";
+
+let spawnCount = 0;
+let handlers: Map<string, (payload: unknown) => void>;
+let run = 0;
+
+function backend(): void {
+  spawnCount = 0;
+  handlers = new Map();
+  vi.spyOn(api, "on").mockImplementation((event, handler) => {
+    handlers.set(event, handler as (payload: unknown) => void);
+    return Promise.resolve(() => {});
+  });
+  vi.spyOn(api, "ptySpawn").mockImplementation(async (request) => {
+    spawnCount += 1;
+    return {
+      pane_id: `backend-${request.cwd ?? ""}`,
+      shell: "zsh",
+      integration_installed: true,
+      integration_note: null,
+    };
+  });
+}
+
+async function settle(ticks = 6): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < ticks; i++) await new Promise((r) => setTimeout(r, 1));
+  });
+}
+
+async function panesReady(count: number): Promise<void> {
+  for (let i = 0; i < 60 && spawnCount < count; i++) await settle(1);
+  if (spawnCount < count) throw new Error(`only ${spawnCount} of ${count} panes spawned`);
+  await settle();
+}
+
+function shell(cwd: string): Pane {
+  return {
+    id: `pane-${cwd}`,
+    title: "Shell",
+    cwd,
+    threadId: null,
+    exited: false,
+    exitCode: null,
+    bell: false,
+  };
+}
+
+/** Two panes side by side in the first tab, the keyboard in the first, and a second tab in front. */
+async function twoTabs(): Promise<{ first: string; second: string; secondBackend: string }> {
+  await panesReady(1);
+  const first = Object.values(useWorkspace.getState().panes).find((p) => p.cwd === ".")!.id;
+  const second = shell(`/second-${run}`);
+  await act(async () => useWorkspace.getState().splitFocusedPane("row", second));
+  await panesReady(2);
+  await act(async () => useWorkspace.getState().setActivePane(first));
+  await act(async () => {
+    useWorkspace.getState().addTab();
+    useWorkspace.getState().addPane(shell(`/other-${run}`));
+  });
+  await panesReady(3);
+  return { first, second: second.id, secondBackend: `backend-${second.cwd}` };
+}
+
+async function fromTheHost(
+  verb: api.CtlWindowAct["verb"],
+  paneId: string,
+  name?: string,
+  close: Pick<api.CtlWindowAct, "ending" | "panes"> = {},
+) {
+  const handler = handlers.get(api.CTL_WINDOW_EVENT);
+  if (!handler) throw new Error("App registered no ctl://window listener");
+  await act(async () =>
+    handler({ verb, paneId, name: name ?? null, actor: "external tool “agent-x”", ...close }),
+  );
+  await settle();
+}
+
+/** A command the window sees running in `paneId`, as `block://started` leaves it. */
+function running(paneId: string): void {
+  useWorkspace.setState((s) => ({
+    runningBlocks: {
+      ...s.runningBlocks,
+      [`block-${paneId}`]: { blockId: `block-${paneId}`, paneId, command: "make", startedAt: 1 },
+    },
+  }));
+}
+
+function tabOf(paneId: string) {
+  return useWorkspace.getState().tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+}
+
+beforeAll(() => {
+  installBrowserGaps();
+  setWindowWidth(1400);
+  Element.prototype.scrollIntoView = () => {};
+});
+
+beforeEach(() => {
+  run += 1;
+  vi.restoreAllMocks();
+  resetWorkspace();
+  backend();
+});
+
+afterEach(cleanup);
+
+describe("a pane or tab verb from outside", () => {
+  it("a_focus_pane_brings_its_tab_forward_and_puts_the_keyboard_in_that_pane", async () => {
+    await mountApp();
+    const { second, secondBackend } = await twoTabs();
+    await fromTheHost("focus-pane", secondBackend);
+    const s = useWorkspace.getState();
+    expect(s.activeTabId).toBe(tabOf(second)!.id);
+    expect(tabOf(second)!.activePaneId).toBe(second);
+  });
+
+  it("a_close_pane_removes_that_pane_without_asking_and_says_who_did_it", async () => {
+    await mountApp();
+    const { first, second, secondBackend } = await twoTabs();
+    await fromTheHost("close-pane", secondBackend);
+    const s = useWorkspace.getState();
+    expect(s.panes[second]).toBeUndefined();
+    expect(s.panes[first]).toBeDefined();
+    expect(s.pendingClose).toBeNull();
+    expect(s.notices.some((n) => n.includes("agent-x") && n.includes("close-pane"))).toBe(true);
+  });
+
+  it("a_rename_tab_names_the_tab_holding_the_pane_and_a_close_tab_takes_all_of_it", async () => {
+    await mountApp();
+    const { first, second, secondBackend } = await twoTabs();
+    await fromTheHost("rename-tab", secondBackend, "build");
+    expect(tabOf(second)!.title).toBe("build");
+    expect(tabOf(second)!.titlePinned).toBe(true);
+    await fromTheHost("close-tab", secondBackend, undefined, {
+      panes: [`backend-.`, secondBackend],
+    });
+    const s = useWorkspace.getState();
+    expect(s.panes[first]).toBeUndefined();
+    expect(s.panes[second]).toBeUndefined();
+    expect(s.tabs).toHaveLength(1);
+  });
+
+  it("a_close_is_refused_when_a_command_started_after_the_host_looked", async () => {
+    await mountApp();
+    const { second, secondBackend } = await twoTabs();
+    running(second);
+    await fromTheHost("close-pane", secondBackend);
+    expect(useWorkspace.getState().panes[second]).toBeDefined();
+    expect(useWorkspace.getState().notices.some((n) => n.startsWith("Nothing was closed"))).toBe(true);
+    // A rule that allowed ending work is what lets it through.
+    await fromTheHost("close-pane", secondBackend, undefined, { ending: true });
+    expect(useWorkspace.getState().panes[second]).toBeUndefined();
+  });
+
+  it("a_close_tab_is_refused_when_the_tab_is_not_the_one_the_host_checked", async () => {
+    await mountApp();
+    const { first, second, secondBackend } = await twoTabs();
+    await fromTheHost("close-tab", secondBackend, undefined, { panes: [secondBackend] });
+    expect(useWorkspace.getState().panes[first]).toBeDefined();
+    expect(useWorkspace.getState().panes[second]).toBeDefined();
+  });
+
+  it("a_verb_naming_a_pane_this_window_does_not_hold_changes_nothing", async () => {
+    await mountApp();
+    await twoTabs();
+    const before = useWorkspace.getState().tabs;
+    await fromTheHost("close-tab", "backend-nowhere");
+    expect(useWorkspace.getState().tabs).toBe(before);
+  });
+});

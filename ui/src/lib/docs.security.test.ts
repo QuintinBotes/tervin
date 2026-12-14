@@ -432,6 +432,18 @@ describe("SECURITY.md against the code it describes", () => {
     expect(LOCAL_SURFACE).toContain("Directory symlinks are not followed");
   });
 
+  it("every_place_that_promises_an_unapproved_note_reaches_no_agent_says_where_it_holds", () => {
+    // #588: approval is a row in `board.sqlite3`, which a Worktree agent running as the person
+    // can write. The promise is drawn in two places, and each says it holds in a container.
+    const strings = read("ui/src/lib/strings.ts");
+    for (const key of ["settings.knowledge.hint", "diagnostics.knowledge.line"]) {
+      const line = strings.slice(strings.indexOf(`"${key}":`)).split("\n", 2).join("\n");
+      expect(line, key).toMatch(/container/i);
+    }
+    expect(KNOWN_GAPS).toContain("can approve its own project note");
+    expect(KNOWN_GAPS).toContain("`board.sqlite3`");
+  });
+
   it("the_non_memory_safe_dependency_is_named_in_the_document_and_still_in_the_manifest", () => {
     // Naming it is the whole of the mitigation, so the day it stops being true in the
     // manifest is the day the sentence has to go — in either direction.

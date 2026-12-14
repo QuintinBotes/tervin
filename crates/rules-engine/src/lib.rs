@@ -46,7 +46,8 @@ mod repository;
 pub use blast::{blast_radius, BlastRadius, Ground, NamedPath, Reach, Widening};
 pub use classify::{
     classify, classify_in, classify_subject, inspect, inspect_in, owes_a_command, split_segments,
-    Argument, ArgumentRole, Execution, GitLocation, LineParse, ParsedCommand, Segment, Subject,
+    Argument, ArgumentRole, ControlEffect, Execution, GitLocation, LineParse, ParsedCommand,
+    Segment, Subject,
 };
 pub use explain::explain;
 pub use policy::{

@@ -473,7 +473,7 @@ control character is refused, not only `\r` and `\n`, with nothing sent and noth
 saying the same of bash (`a_control_character_that_would_run_the_line_is_refused_like_a_return`).
 A fill sends the text and nothing else; what your line editor then does with typed text, your key
 bindings included, is your configuration, as it would be had you typed it.
-`submit: true` is the one way Tervin sends a Return from here, classified, gated and audited
+`submit: true` is the one way `send-text` sends a Return, classified, gated and audited
 exactly as a trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
 put to you rather than refused (#555): the command waits in the pending set, the caller gets a random
 version 4 UUID id at once and asks `request-status` about it, and only an answer in the window grants
@@ -494,6 +494,61 @@ the submit is refused *before* the rules are consulted, since the trailing retur
 command earns is itself the answer at a `read`.
 `text_from_outside_never_reaches_a_pane_reading_a_password` observes it from the far side on a
 real pty.
+
+**`send-key` sends a closed list of named keys, each rated from what it does** (#556). A name
+outside the list is refused before anything is asked. The keys are rated by Tervin Rules as one
+act, by the key that does the most, from a table in Tervin rather than from anything the caller
+says: `ctrl-c` and `ctrl-z` stop and start nothing and are let through; `enter` runs a line Tervin
+does not serve and cannot rate, and `ctrl-d` ends input and can end the shell, so both are put to
+the person through the same once-only request a held command takes; the rest edit or move and run
+nothing. A rule about one key holds inside a sequence too: a deny for `send-key ctrl-z`, or a rule
+that asks about it, refuses `up ctrl-z` whole (`a_key_a_rule_denies_is_not_sent_inside_a_sequence_either`).
+Every send leaves the two audit rows, naming the pane, and a deny means no byte reaches the pty.
+The `decided` row is written before the key is sent, or a pane or tab verb handed to the window,
+whether at once or on approval, and one Tervin cannot write is not carried out (#587;
+`an_allowed_key_tervin_could_not_record_is_not_sent`,
+`an_approved_held_key_tervin_could_not_record_is_not_sent`). A
+held key is not sent once the shell has moved directory since it was asked
+(`a_held_return_is_not_sent_once_the_shell_has_moved`); that is the one change of prompt Tervin can
+see, and a line edited in place is not. At a pane reading a password only a sequence of stopping
+keys is sent
+(`a_ctrl_c_from_outside_stops_what_is_running_without_asking_and_is_audited`,
+`a_return_from_outside_is_put_to_the_person_and_sent_only_on_approval`,
+`only_a_stopping_key_reaches_a_pane_reading_a_password`). Three limits are stated. The ratings
+are what the keys do under a shell's default bindings: a binding of yours that makes Tab accept the
+line, or a program that turns terminal signals off so Ctrl-C arrives as data, changes what the byte
+does, as it would had you pressed it. A Block an approved `enter` runs is the line at the prompt,
+which the ledger files under whoever the shell reports typed it, while the audit names the tool that
+pressed the key. And Tervin cannot read the line an `enter` answers, which is why it is put to you.
+
+**The pane and tab verbs are each gated as themselves, and a close never ends what Tervin saw
+running unless a rule allows it** (#557). `focus-pane`, `focus-tab`, `rename-pane` and
+`rename-tab` run nothing and are rated Low; a name is passed through the same cleaning a program's
+notice is, so it carries no control or bidirectional character. `close-pane` and `close-tab` are
+rated by what they would end: a pane where Tervin saw nothing running closes, and one with a
+command or a Tervin-started agent running, no shell integration (a directory report alone is not
+integration), or a lost supervisor is refused before the rules are asked, so it never enters the
+pending set, unless an allow rule the person wrote covers it. An approval given for a close rated
+idle is not carried out if something has started since, or if the tab's panes are not the ones
+checked (`a_held_close_tab_is_not_done_once_another_pane_has_joined_the_tab`). The window performs
+an allowed close without its own question, and says who asked; it checks again on arrival and
+refuses a close that would end a command it sees running, unless a rule allowed ending it, or a
+tab close whose panes are not the ones the host checked (`a_close_of_a_pane_tervin_cannot_see_into_is_refused_and_nothing_is_closed`,
+`a_close_tab_closes_without_asking_only_when_nothing_in_the_tab_runs`). What the host knows about
+a tab is what the window last reported, so a pane moved between tabs in that instant is held to
+the old tab's panes. The window does not answer, so a held verb's `request-status` says it was
+handed to the window, not that it was done.
+
+**`notify` takes a program's path, and cannot pass for Tervin** (#558). It is rated Low and
+audited, and reaches `commands::raise_program_notice`, the function OSC 9, 99 and 777 reach: the
+notice rail always, a macOS banner only behind the person's program-notification switch, under the
+fixed title a program's banner has and with no buttons. The notice's own title is the actor in
+Tervin's frame, `external tool “<name>”`, with the name cleaned as the text is
+(`a_tool_name_is_cleaned_before_it_titles_a_notice`), and its text has control characters and the
+bidirectional overrides and isolates removed and is cut at 80 characters, then an ellipsis. Marks
+such as U+200F are left, as they are in a program's own notice. The pane it lands on is the caller's claim
+(`a_notice_from_outside_is_titled_with_the_actor_and_cleaned_before_the_window_sees_it`,
+`a_notice_a_rule_denies_is_never_raised`).
 
 **`open-tab` is held by the containment rule and by the audit, and not by Tervin Rules.** What the
 verb ends in is a shell, a pane running the shell you configured in a directory the caller named,
@@ -952,6 +1007,12 @@ model and the local attack surface, not by more tests.
 a path Tervin does not mediate, through a command that spawns another process for instance, is
 limited by your OS. *Closed by* an actual sandbox, which is a different product. In the meantime,
 use the OS mechanisms you would use for any untrusted program.
+- **An agent outside a container can approve its own project note.** A note an agent proposes
+reaches other agents only once a person approves it in Diagnostics, but the approval is a row in
+`board.sqlite3`, and an agent launched in a Worktree runs as you and can write that file. Settings
+and Diagnostics say the promise holds against agents in a Container or gVisor, which cannot reach
+it unless an extra mount saved for the project includes Tervin's data directory. *Closed by* an approval bound to something such a process cannot write or read, which an
+unsigned application running as you does not have.
 - **Linux is not built, not tested and not claimed.** It left the v1.0 order by decision on
 2026-08-16, and on 2026-09-01 the CI jobs, the packaging and the platform module went with it. The
 code is written for Unix generally and some of it would very likely run, which is exactly the

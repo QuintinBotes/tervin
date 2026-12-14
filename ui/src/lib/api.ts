@@ -2536,6 +2536,21 @@ export const gitStashPop = (root: string | null, sha: string) => invoke<void>("g
 /** Refused without `confirm`. */
 export const gitStashDrop = (sha: string, confirm: boolean) => invoke<void>("git_stash_drop", { sha, confirm });
 
+/**
+ * One checkpoint of an agent's copy of the repo, newest first (spec 017). Mirrors
+ * `Checkpoint` in `crates/git-service/src/checkpoint.rs`.
+ */
+export interface Checkpoint {
+  sha: string;
+  date: string;
+  label: string;
+}
+
+export const checkpointList = (root: string) => invoke<Checkpoint[]>("checkpoint_list", { root });
+
+/** Answers with the checkpoint of what was there before, which restoring puts back. */
+export const checkpointRestore = (root: string, sha: string) => invoke<string>("checkpoint_restore", { root, sha });
+
 /** What becomes of one commit. `message` is read for `reword` alone. */
 export interface RebaseStep {
   sha: string;
@@ -2706,7 +2721,8 @@ export const rulesEvaluate = (
 ) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger, sequence });
 
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
-  invoke<{ result: string; command: string | null }>("rules_resolve", {
+  // `notice`: an approval that stood but could not be written to the audit log (#587).
+  invoke<{ result: string; command: string | null; notice?: string | null }>("rules_resolve", {
     requestId,
     outcome,
   });
@@ -3161,6 +3177,14 @@ export type WorktreeOutcome =
 export const threadStop = (threadId: string) =>
   invoke<WorktreeOutcome>("thread_stop", { threadId });
 
+/**
+ * Start again, with its runtime's own resume, a Thread Tervin launched before it restarted:
+ * the same Thread, in its own worktree, under the profile, mode, Role and token limit it ran
+ * with. Only a press calls this, and nothing is sent to the agent. A refusal says why.
+ */
+export const threadResume = (threadId: string) =>
+  invoke<ThreadStartResponse>("thread_resume", { threadId });
+
 /** A worktree Tervin cut for a Thread and has not removed. */
 export interface KeptWorktree {
   path: string;
@@ -3207,6 +3231,11 @@ export interface StoredThread {
   updated_at: string;
   /** The Role it was launched under, as it was then; absent or null where none was. */
   role?: ThreadRole | null;
+  /**
+   * How Tervin launched it, kept so it can be resumed after a restart. Absent for a Thread
+   * Tervin did not launch, one run in a container, one stopped since, or one from before.
+   */
+  launch?: { profile_id: string } | null;
   /**
    * Whether this Thread ever proposed a plan.
    *
@@ -6241,6 +6270,27 @@ export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabl
  * the path; null is "the window chooses".
  */
 export const CTL_OPEN_TAB_EVENT = "ctl://open-tab";
+
+/**
+ * Where `tervin ctl focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and
+ * `rename-tab` arrive (#557), once the host has put each to Tervin Rules, written its audit
+ * rows, and checked a close against what it saw running. `paneId` is the host's id; a tab
+ * verb acts on the tab holding that pane. `name` is set for a rename, already cleaned.
+ */
+export const CTL_WINDOW_EVENT = "ctl://window";
+
+export interface CtlWindowAct {
+  verb: "focus-pane" | "focus-tab" | "close-pane" | "close-tab" | "rename-pane" | "rename-tab";
+  paneId: string;
+  name: string | null;
+  /** Who asked, in the host's frame: `external tool “<name>”`. */
+  actor: string;
+  /** A close only: a rule the person wrote allowed ending what runs. Without one the window
+   * refuses a close that would end a command it sees running. */
+  ending?: boolean;
+  /** `close-tab` only: the tab's panes, by backend id, as the host checked them. */
+  panes?: string[] | null;
+}
 
 /**
  * Where AppleScript's `run workflow` arrives, carrying `{ name, path }`.

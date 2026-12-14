@@ -1941,6 +1941,63 @@ impl Store {
         Ok(())
     }
 
+    /// Record the session id a Thread's runtime reported, in the row and its indexed column.
+    ///
+    /// One field, in place: a whole-row write from a reader that loaded the row earlier would
+    /// put back whatever was cleared since.
+    pub fn set_thread_resume_id(&self, id: &ThreadId, resume_id: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "UPDATE threads SET json = json_set(json, '$.resume_id', ?2), resume_id = ?2 \
+             WHERE id = ?1",
+            params![id.as_str(), resume_id],
+        )?;
+        Ok(())
+    }
+
+    /// Set or clear how a Thread was launched, in place, for [`Self::set_thread_resume_id`]'s
+    /// reason.
+    pub fn set_thread_launch(
+        &self,
+        id: &ThreadId,
+        launch: Option<&tervin_core::thread::LaunchRecord>,
+    ) -> Result<()> {
+        let conn = self.conn.lock();
+        match launch {
+            Some(launch) => conn.execute(
+                "UPDATE threads SET json = json_set(json, '$.launch', json(?2)) WHERE id = ?1",
+                params![id.as_str(), serde_json::to_string(launch)?],
+            )?,
+            None => conn.execute(
+                "UPDATE threads SET json = json_remove(json, '$.launch') WHERE id = ?1",
+                params![id.as_str()],
+            )?,
+        };
+        Ok(())
+    }
+
+    /// The mode a launched Thread's adapter accepted, written into its launch record if it
+    /// still has one. A Thread with none (stopped, or never launched by Tervin) gains none.
+    pub fn set_thread_launch_mode(&self, id: &ThreadId, mode: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "UPDATE threads SET json = json_set(json, '$.launch.permission_mode', ?2) \
+             WHERE id = ?1 AND json_type(json, '$.launch') = 'object'",
+            params![id.as_str(), mode],
+        )?;
+        Ok(())
+    }
+
+    /// Rename a Thread in place. `false` when there is no such row.
+    pub fn set_thread_title(&self, id: &ThreadId, title: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        let changed = conn.execute(
+            "UPDATE threads SET json = json_set(json, '$.task_title', ?2) WHERE id = ?1",
+            params![id.as_str(), title],
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Forget one Thread: its row, its events, and everything they reached through.
     ///
     /// The same order `prune_events` uses and for the same reason — raw payloads and the
@@ -6112,6 +6169,63 @@ mod migration_tests {
         // matched them, the first observed pane session would adopt an unrelated
         // Thread and append its events to someone else's conversation.
         assert!(store.thread_by_resume_id("").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_launch_record_cleared_by_a_stop_is_not_put_back_by_a_rename() {
+        let store = Store::open_in_memory().unwrap();
+        let mut thread = tervin_core::thread::Thread::new(
+            tervin_core::AgentIdentity::new("codex", "Codex", tervin_core::Tier::Structured),
+            "/proj".to_string(),
+            "launched".to_string(),
+        );
+        thread.launch = Some(tervin_core::thread::LaunchRecord {
+            profile_id: "codex".into(),
+            identity: "digest".into(),
+            model: None,
+            effort: None,
+            permission_mode: Some("read-only".into()),
+            project: Some("proj".into()),
+            repo: None,
+            commit: None,
+            tier: tervin_core::Isolation::Worktree,
+            task_id: None,
+            port: None,
+        });
+        store.upsert_thread(&thread).unwrap();
+        store.set_thread_resume_id(&thread.id, "sess-1").unwrap();
+        store
+            .set_thread_launch_mode(&thread.id, "workspace-write")
+            .unwrap();
+        let read = store.get_thread(&thread.id).unwrap().unwrap();
+        assert_eq!(read.resume_id.as_deref(), Some("sess-1"));
+        assert_eq!(
+            read.launch.as_ref().unwrap().permission_mode.as_deref(),
+            Some("workspace-write")
+        );
+        assert_eq!(
+            store.thread_by_resume_id("sess-1").unwrap().map(|t| t.id),
+            Some(thread.id.clone()),
+            "the session id did not reach the indexed column"
+        );
+
+        // A rename that read the row before the stop writes after it.
+        store.set_thread_launch(&thread.id, None).unwrap();
+        assert!(store.set_thread_title(&thread.id, "renamed").unwrap());
+        let read = store.get_thread(&thread.id).unwrap().unwrap();
+        assert_eq!(read.task_title, "renamed");
+        assert!(
+            read.launch.is_none(),
+            "the rename put the cleared record back"
+        );
+        // And a mode accepted afterwards does not make a record out of nothing.
+        store.set_thread_launch_mode(&thread.id, "plan").unwrap();
+        assert!(store
+            .get_thread(&thread.id)
+            .unwrap()
+            .unwrap()
+            .launch
+            .is_none());
     }
 
     // ------------------------------------------- two openers, one lock (spec 037 US9.2)

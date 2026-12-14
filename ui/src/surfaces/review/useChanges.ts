@@ -309,10 +309,16 @@ export function useChanges() {
   const tree = selectedKey === null ? undefined : trees[selectedKey];
   const files = tree?.whole ?? [];
   const pendingOf = (path: string) => tree?.pending.find((d) => d.path === path) ?? null;
-  const actionable = files.map((d) => pendingOf(d.path)).filter(
-    (d): d is api.FileDiff => d !== null && cannotApply(d) === null);
+  // A file drawn as binary has no hunk on screen, whatever its unstaged part is (#589).
+  const cannot = (whole: api.FileDiff, pending: api.FileDiff) =>
+    cannotApply(pending) ?? (whole.binary ? t("review.cannot.binary") : null);
+  const actionable = files.flatMap((d) => {
+    const pending = pendingOf(d.path);
+    return pending && cannot(d, pending) === null ? [pending] : [];
+  });
   const open = files.find((d) => d.path === selected) ?? files[0];
   const openPending = open ? pendingOf(open.path) : null;
+  const openCannot = open && openPending ? cannot(open, openPending) : null;
 
   /**
    * Accept or reject hunks, one `git_apply_hunks` call per file, naming every file that failed.
@@ -398,7 +404,10 @@ export function useChanges() {
         { label: "Commit graph", onPress: () => showReview("graph") },
         { label: "Stashes", onPress: () => showReview("stashes") },
         // Tervin rebases an agent's copy of the repo, and not the project directory.
-        ...(selectedKey ? [{ label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) }] : []),
+        ...(selectedKey ? [
+          { label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) },
+          { label: "Checkpoints", onPress: () => showReview("checkpoints", { root: selectedKey, path: null }) },
+        ] : []),
       ],
       none: files.length === 0 ? t("review.empty.worktree", { branch: name.where ?? name.title }) : null,
       tests,
@@ -420,7 +429,7 @@ export function useChanges() {
         counts: open.binary ? "binary" : lineCounts([open]),
         position: t("review.position", { i: files.indexOf(open) + 1, n: files.length }),
         accepted: openPending === null,
-        cannot: openPending ? cannotApply(openPending) : null,
+        cannot: openCannot,
         changedBy: changedBy(attribution, open.path),
         attribution: attribution !== null ? attributionLines(attribution.find((a) => a.path === open.path)) : null,
         binary: open.binary ? t("review.binary", { path: open.path }) : null,
@@ -429,8 +438,8 @@ export function useChanges() {
         onBlame: open.kind === "untracked" || open.kind === "added" ? null
           : () => showReview("blame", { root: selectedKey || null, path: open.old_path ?? open.path }),
         onLine: comments.onLine(selectedKey ?? PROJECT, open.path),
-        onAccept: openPending && !cannotApply(openPending) ? () => void apply([{ file: openPending }], true, false) : null,
-        onReject: openPending && !cannotApply(openPending) ? () => { setReport(null); setConfirming(openPending.path); } : null,
+        onAccept: openPending && !openCannot ? () => void apply([{ file: openPending }], true, false) : null,
+        onReject: openPending && !openCannot ? () => { setReport(null); setConfirming(openPending.path); } : null,
         confirm: openPending && confirming === openPending.path ? {
           text: t("review.reject.file.confirm", { path: openPending.path }),
           onConfirm: () => void apply([{ file: openPending }], false, false),
@@ -438,7 +447,7 @@ export function useChanges() {
         } : null,
         // One hunk of the changes not yet accepted: drawn only where the file's can be applied,
         // and not on a rename or copy, whose header moves the whole file with any one hunk.
-        hunk: openPending && !cannotApply(openPending)
+        hunk: openPending && !openCannot
           && (openPending.kind === "modified" || openPending.kind === "type_changed") ? (hunk: api.Hunk) => {
           const key = `hunk\u0000${hunk.digest}`;
           return {

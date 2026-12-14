@@ -186,6 +186,9 @@ export const STRINGS = {
   // Tervin's words first, so a program's text on the rail never reads as Tervin's own.
   "app.notice.programNotification": "A program in a pane: {text}",
   "app.notice.programNotificationEmpty": "A program in a pane sent a notification.",
+  "app.notice.ctlActed": "{actor} did {verb} over external control.",
+  "app.notice.ctlCloseRefused":
+    "Nothing was closed: {actor} asked for {verb}, and something started running or the tab changed after Tervin looked.",
   "app.notice.noPaneToSelect": "No pane is focused, so there is no terminal to select in.",
   "app.notice.noPaneForBlocks":
     "No pane is focused, so there are no command boundaries to move between.",
@@ -207,6 +210,9 @@ export const STRINGS = {
   "menu.settings": "Settings",
   "menu.settings.title": "Opens Settings over whatever surface you are on.",
   "menu.keyboard": "Keyboard shortcuts",
+  "menu.welcome": "Welcome to Tervin",
+  "welcome.title": "Welcome to Tervin",
+  "welcome.close": "Got it",
   "menu.keyboard.title": "Opens the keyboard reference: every binding, as it is bound now.",
   "menu.log": "Debug log",
   "menu.log.title":
@@ -1063,6 +1069,15 @@ export const STRINGS = {
   "threads.kebab.cleanup": "Clean up worktree",
   "threads.kebab.bundle": "Copy context bundle",
   "threads.kebab.window": "Open in new window",
+  "threads.kebab.resume": "Resume",
+  "threads.resume.offer":
+    "Resume, in its menu, starts it again with its runtime's own resume, where it ran, under the profile, mode, Role and token limit it ran with. Tervin sends it nothing, and the turn it was in is not continued by Tervin.",
+  "threads.resume.unrecorded":
+    "Tervin has no record of how this Thread was launched, so it cannot resume it: it was started before Tervin kept one, seen in a pane, run in a container, or stopped.",
+  "threads.resume.noSession":
+    "{runtime} reported no session id for this Thread, so there is nothing to resume.",
+  "threads.resume.done":
+    "Tervin started “{title}” again with its saved session id and sent it nothing. Whether its runtime took the session back shows when it answers.",
   "threads.kebab.reason.record":
     "Tervin holds no session for this Thread, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
   "threads.kebab.reason.window":
@@ -2199,7 +2214,7 @@ export const STRINGS = {
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":
-    "Off by default, and only while the server above is on. On, an agent running `tervin mcp` can propose a note about its project and read the notes you approved. It cannot approve one: you do that in Diagnostics, and no agent is shown a note before you have. It sends no file contents, and every answer is recorded in the Ledger as an external tool, never as you.",
+    "Off by default, and only while the server above is on. On, an agent running `tervin mcp` can propose a note about its project and read the notes you approved. It cannot approve one through Tervin: you do that in Diagnostics, and no agent is shown a note before you have. An agent launched in a Worktree runs as you and could mark one approved in Tervin's own files, so that promise holds against agents in a Container or gVisor, as long as no mount you saved for the project reaches Tervin's data folder. It sends no file contents, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.passages.hint":
     "Off by default, and only while both switches above are on. On, an agent running `tervin mcp` can search the text of a project you switched search on for in Diagnostics, and is handed the lines it finds: up to 20 passages of a file each time, as they were when last indexed. That is file contents, going to whichever agent runs the server, so it is its own switch. Off, the search answers with no text. Every search is recorded in the Ledger as an external tool, with its words and how many passages went.",
   "settings.completion.hint": "What Tervin could not ask your shell for.",
@@ -2595,7 +2610,7 @@ export const STRINGS = {
   "diagnostics.search.lines": "{path}:{start}–{end}",
   "diagnostics.knowledge": "Project notes",
   "diagnostics.knowledge.line":
-    "What agents should know about this project. Approved notes are written to {path}, and a Task you launch starts with that file. No agent is shown a note you have not approved.",
+    "What agents should know about this project. Approved notes are written to {path}, and a Task you launch starts with that file. No agent is shown a note you have not approved, unless an agent that can write Tervin's own files approves it there: one running as you outside a container, or in one you gave a mount of Tervin's data folder.",
   "diagnostics.knowledge.reading": "Reading the notes about this project…",
   "diagnostics.knowledge.unread": "The notes could not be read: {detail}",
   "diagnostics.knowledge.written": "Wrote {path}.",

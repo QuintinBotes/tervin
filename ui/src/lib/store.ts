@@ -156,7 +156,7 @@ export type BoardView = "tasks" | "specs";
 export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 
 /** What Review is showing: the change sets, or one of the git views inside it (spec 013). */
-export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase";
+export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase" | "checkpoints";
 
 /** The checkout (null is the project's own) and file a git view was opened on. */
 export interface ReviewAt {
@@ -2015,6 +2015,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.pasteHistoryOpen ||
     state.completionMenu !== null ||
     state.referenceOpen ||
+    state.welcomeOpen ||
     state.profileMenuOpen ||
     state.pendingClose !== null ||
     // The sheet, not the request. The guard exists because a dialog is holding the
@@ -2410,6 +2411,8 @@ interface WorkspaceState {
    * typed into the field went to the shell instead.
    */
   referenceOpen: boolean;
+  /** The first-run page, in `overlayOpen` for the reference sheet's reason. */
+  welcomeOpen: boolean;
   /**
    * The agent-profile menu in the top bar.
    *
@@ -3156,6 +3159,11 @@ export interface ThreadView {
    * question cannot be asked of them. A live Thread's events are right there.
    */
   hasPlan?: boolean;
+  /**
+   * Whether a person can resume this stored row with its runtime's own resume, and if not,
+   * why, in a sentence. Only on a row read back from disk; the host checks again on the press.
+   */
+  resumable?: { can: true } | { can: false; why: string };
   interruptedByRestart?: {
     /** The state it was in when the window closed, recorded verbatim. */
     wasDoing: string;
@@ -3433,6 +3441,7 @@ interface WorkspaceActions {
   /** Open the completion menu on a command line, or close it with null. */
   setCompletionMenu: (subject: CompletionSubject | null) => void;
   setReference: (open: boolean) => void;
+  setWelcome: (open: boolean) => void;
   setProfileMenu: (open: boolean) => void;
 
   addPane: (pane: Pane, tabId?: string) => void;
@@ -5467,6 +5476,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   pasteHistoryOpen: false,
   completionMenu: null,
   referenceOpen: false,
+  welcomeOpen: false,
   profileMenuOpen: false,
   bootstrapped: false,
 
@@ -5754,6 +5764,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
   setCompletionMenu: (completionMenu) => set({ completionMenu }),
   setReference: (referenceOpen) => set({ referenceOpen }),
+  setWelcome: (welcomeOpen) => set({ welcomeOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
 
   markBootstrapped: () => set({ bootstrapped: true }),
@@ -5947,7 +5958,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const was = s.threads[threadId];
       if (!was) return {};
       const keptWorktree = outcome.kind === "kept" ? outcome.path : undefined;
-      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree } } };
+      // A Stop clears the host's launch record, so a stopped Thread is not offered back.
+      const resumable = was.resumable
+        ? { can: false as const, why: t("threads.resume.unrecorded") }
+        : undefined;
+      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree, resumable } } };
     }),
 
   forgetAllThreads: async () => {
@@ -6039,6 +6054,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           storedOnly: true,
           hasPlan: row.has_plan,
           role: row.role ?? null,
+          resumable: !row.launch
+            ? { can: false, why: t("threads.resume.unrecorded") }
+            : !row.resume_id
+              ? { can: false, why: t("threads.resume.noSession", { runtime: row.agent.display_name }) }
+              : { can: true },
         };
       }
       return {
@@ -8361,6 +8381,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   resolveApproval: async (requestId, outcome) => {
     try {
       const answered = await api.rulesResolve(requestId, outcome);
+      if (answered.notice) get().pushNotice(answered.notice);
       // Published before the refresh below, so a caller waiting on this request hears
       // the answer at the moment the host gives it rather than one round trip later.
       // `result` goes through as the host wrote it: a word this build does not know is

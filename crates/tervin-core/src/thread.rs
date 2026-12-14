@@ -181,6 +181,42 @@ pub struct Thread {
     /// migration, since the row is the `threads.json` column.
     #[serde(default)]
     pub role: Option<crate::work::ThreadRole>,
+    /// How Tervin launched this Thread, kept so a person can resume it after a restart with
+    /// what it ran under. `None` for a Thread Tervin did not launch, one launched into a
+    /// container, one stopped since, and a row written before the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<LaunchRecord>,
+}
+
+/// What a resume needs to start a Thread's agent again as it was launched.
+///
+/// Facts settled at launch, never a profile's current defaults: a resume under another
+/// account, mode or directory would be a different agent wearing the old Thread's name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchRecord {
+    pub profile_id: String,
+    /// A digest of what the profile ran as: runtime, program, arguments, environment and the
+    /// values of the secrets it read. A profile edited since, say to another account's
+    /// configuration directory, is a different agent, and is not resumed.
+    #[serde(default)]
+    pub identity: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The mode the adapter was started with, or last accepted; `None` where none was passed,
+    /// which is not the same as the literal `default`.
+    pub permission_mode: Option<String>,
+    pub project: Option<String>,
+    /// The repository the worktree was cut from, for an isolated Thread.
+    pub repo: Option<String>,
+    /// The commit checked out where a Thread that shared a working tree ran, so a different
+    /// checkout put at the same path is not taken for it.
+    #[serde(default)]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub tier: crate::work::Isolation,
+    /// The Task a board launch started this Thread for.
+    pub task_id: Option<crate::TaskId>,
+    pub port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -222,6 +258,7 @@ impl Thread {
             cost: CostSnapshot::default(),
             counts: ThreadCounts::default(),
             role: None,
+            launch: None,
         }
     }
 }

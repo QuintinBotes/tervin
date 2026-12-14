@@ -1209,6 +1209,11 @@ pub fn permit(state: &Arc<AppState>, command: &str) -> Result<Gate> {
                 "user",
             );
             if answer["result"] == "approved" {
+                // Approved, and nowhere written down: the press is refused rather than run
+                // unrecorded (#587).
+                if answer["notice"].is_string() {
+                    return Err(refused(crate::recorder::NOT_RECORDED));
+                }
                 return Ok(Gate::EnforcedAllow);
             }
             // Nobody is going to answer it: the press that asked is being refused here.
@@ -1579,6 +1584,9 @@ pub async fn task_delete(state: State<'_, Arc<AppState>>, task_id: String) -> Re
     let board = state.work.clone();
     let project = project_key(&state.project_root());
     let id = TaskId::from_external(task_id);
+    // Ordered against a resume, which checks the Task and registers its Thread under this lock:
+    // a delete between the two would leave a resumed agent registered to a Task that is gone.
+    let _verdict = state.verdicts.lock().await;
     // Read before crossing `blocking`, because the map is this window's and the closure
     // is not. A snapshot rather than a lock held across the write, which is the honest
     // shape anyway: what it answers is "was a Thread running when you asked", and a
@@ -2311,6 +2319,18 @@ pub async fn give_verdict_on(
     if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
         match verdict {
             Verdict::SendBack if thread_live => {
+                // The note is a prompt: checkpointed first, and held until it is sent.
+                let worktree = host.worktrees.read().get(thread).map(|w| w.path.clone());
+                let (_gate, said) = crate::checkpoints::before_prompt_in_data(
+                    host.git.clone(),
+                    worktree,
+                    thread.as_str().to_string(),
+                    note.clone().unwrap_or_default(),
+                )
+                .await;
+                if let Some(said) = said {
+                    tracing::warn!("{said}");
+                }
                 let delivered = session
                     .send_input(note.clone().unwrap_or_default(), Vec::new())
                     .await;
@@ -2583,7 +2603,12 @@ pub(crate) fn remove_thread_worktree(
     // A checkout a container may still be writing is never retired (008, A1 part 7).
     crate::containers::worktree_quarantine(records, path)?;
     git.remove_worktree(repo, path, false)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // The directory is named by its Thread, by `place_thread` and by a Task's launch alike.
+    if let Some(thread) = path.file_name().and_then(|n| n.to_str()) {
+        crate::checkpoints::forget(&tervin_core::paths::data_dir(), thread);
+    }
+    Ok(())
 }
 
 fn cleanup_approved(
@@ -6478,8 +6503,28 @@ pub async fn task_launch(
                 // Before the agent exists, so there is no action it can ask about unheld.
                 host.hold_to(&config.thread_id, config.permission_level, task_id.clone())
                     .map_err(|e| CommandError::new("board_unreadable", e))?;
+                // Held until the agent has started, so no restore runs between the two. The
+                // launch answers with the Task, which has no place for a notice.
+                let _gate = bridge
+                    .block_on(crate::checkpoints::held(config.thread_id.as_str()).lock_owned());
+                if let Some(refused) = crate::checkpoints::before_prompt(
+                    &host.git,
+                    &tervin_core::paths::data_dir(),
+                    Path::new(&prepared.view.worktree),
+                    config.thread_id.as_str(),
+                    config.prompt.as_deref().unwrap_or_default(),
+                ) {
+                    tracing::warn!("{refused}");
+                }
+                let chosen = (
+                    config.model.clone(),
+                    config.effort.clone(),
+                    config.permission_mode.clone(),
+                    config.project.clone(),
+                );
                 bridge
                     .block_on(runtime.launch(config))
+                    .map(|launched| (launched, chosen))
                     .map_err(launch_error)
             },
         )
@@ -6496,21 +6541,32 @@ pub async fn task_launch(
     let attempt = attempt?;
     let problem = attempt.problem.clone();
     let role = attempt.role.clone();
+    let (launched, (model, effort, permission_mode, project)) = attempt.launched;
     let placement = crate::commands::ThreadPlacement::Isolated {
         worktree: attempt.worktree,
         tier: attempt.tier,
     };
+    let mut thread =
+        crate::commands::launched_thread(identity, thread_id, String::new(), title, role);
+    // A container's Thread is not resumed on the host, where its checkout may still be
+    // written by a container whose removal nothing has confirmed (055 review I1).
+    if attempt.tier == Isolation::Worktree {
+        thread.launch = Some(tervin_core::thread::LaunchRecord {
+            profile_id: profile.id.clone(),
+            identity: crate::commands::execution_identity(&profile),
+            model,
+            effort,
+            permission_mode,
+            project,
+            repo: placement.worktree().map(|w| w.repo.display().to_string()),
+            commit: None,
+            tier: attempt.tier,
+            task_id: Some(attempt.task.id.clone()),
+            port: attempt.task.port,
+        });
+    }
     let registration = crate::commands::register_launched_thread(
-        &state,
-        &app,
-        profile,
-        identity,
-        thread_id,
-        title,
-        placement,
-        attempt.launched,
-        true,
-        role,
+        &state, &app, profile, thread, placement, launched, true, false,
     )
     .await;
     if let Some(problem) = problem {

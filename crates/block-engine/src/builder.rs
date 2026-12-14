@@ -495,6 +495,14 @@ impl BlockBuilder {
         self.phase != Phase::Unsynced
     }
 
+    /// True when this pane's own shell has marked a prompt and is still marking them, which
+    /// is what "nothing running" can be read from. Unlike [`Self::is_synced`], an OSC 7
+    /// directory report alone does not make it true: plenty of shells that never mark a
+    /// command announce their directory.
+    pub fn reports_commands(&self) -> bool {
+        self.prompt_marks > 0 && matches!(self.integration, PaneIntegration::Reporting { .. })
+    }
+
     pub fn open_block_id(&self) -> Option<BlockId> {
         self.current.as_ref().map(|f| f.block.id.clone())
     }
@@ -2134,6 +2142,16 @@ mod tests {
             "\x1b]133;A\x07$ \x1b]133;B\x07{command}\r\n{}ok\r\n\x1b]133;D;0\x07",
             submitted(command)
         )
+    }
+
+    #[test]
+    fn a_directory_report_alone_is_not_a_pane_that_reports_its_commands() {
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, b"\x1b]7;file://localhost/tmp\x07"));
+        assert!(b.is_synced());
+        assert!(!b.reports_commands());
+        b.consume(&chunk(&pane, whole_cycle("echo hi").as_bytes()));
+        assert!(b.reports_commands());
     }
 
     #[test]

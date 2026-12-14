@@ -401,9 +401,16 @@ fn allowed(
     match decision {
         Decision::Allow { reason, .. } => {
             let row = decided("allowed", reason);
-            // Nothing runs on an approval Tervin has not tried to record.
-            host.recorder.start(move |rows| rows.audit(row)).wait();
-            Ok(())
+            // Nothing runs on an allow Tervin could not record (#587).
+            host.recorder
+                .start(move |rows| rows.record(row))
+                .wait()
+                .map_err(|why| {
+                    (
+                        Gate::EnforcedDeny,
+                        format!("{} ({why})", crate::recorder::NOT_RECORDED),
+                    )
+                })
         }
         Decision::Deny { reason, .. } => {
             let row = decided("denied", reason.clone());

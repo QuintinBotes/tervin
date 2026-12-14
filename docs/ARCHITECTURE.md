@@ -672,7 +672,11 @@ again.
 
 - **A Thread the app started is not in it.** Only pseudo-terminals moved. An agent Tervin launched is a
   child of the window, is never written to a session snapshot, and cannot be reattached to;
-  `pty_attach` deliberately builds its pane with no thread id.
+  `pty_attach` deliberately builds its pane with no thread id. What survives is its row: the launch
+  record and the session id its runtime reported. `thread_resume`, on a press in its menu, starts
+  it again with the runtime's own resume, as the same Thread, in its own worktree, under the profile,
+  mode, Role and token limit it ran with; it sends nothing, and refuses with a sentence where any of
+  those cannot be established (`crates/tervin-app/tests/thread_resume.rs`).
 - **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never fed to a fresh
   `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The line under the replay states that.
@@ -1430,11 +1434,34 @@ verdict's cleanup, archive and a failed Task launch all reach it, and
 `no_thread_worktree_is_removed_except_through_the_function_that_checks_its_quarantine` fails on a
 `remove_worktree` call anywhere else in `tervin-app/src`. A refusal from git keeps the checkout.
 
-Spec 017's checkpoint writer was here and was taken out on 2026-11-19, with the refs it removed
-alongside a worktree: three rounds of design review did not converge on a way to record a
-worktree's files per Block that writes nothing the person owns, runs none of their configured
-programs and leaves with the worktree (`specs/017-checkpoints/review-round3.md`). Nothing in this
-tree writes a checkpoint.
+### A checkpoint is taken before each prompt, and kept where the project never sees it (spec 017)
+
+Before a prompt reaches an agent working in a worktree of its own (`thread_send`, a launch with
+a first prompt, a Task's launch, a handoff packet, a Send back note), `tervin-app/src/checkpoints.rs` records the worktree's files
+through `git-service/src/checkpoint.rs`, so the person can put them back as they were before any
+turn. The store is a bare repository at `<data_dir>/checkpoints/<thread>.git`, one per Thread,
+with no alternates: three rounds of review in 2026-11 found that refs, objects or an index written
+into the project reach a mirror push, a configured hook or filter, or a branch through a symbolic
+ref, so nothing is. The only `git` run in the project is a contained `ls-files`, which decides
+what a checkpoint holds: every file git tracks or lists as untracked there, ignored files
+excepted. The store's own `git` reads no global or system configuration or attributes file and
+takes its attributes from the empty tree, so no filter, hook or line-ending rule runs or changes a
+byte. The checkpoints directory is owner-only, and a store holding anything `git init --bare` did
+not write (a `commondir`, alternates, an attributes file, a hook, another configuration key) is
+refused rather than used.
+
+A restore (`checkpoint_restore`, a press in Review's Checkpoints and nothing else) is refused for
+the project's own directory, and while an agent process runs for the Thread or says it is
+mid-turn: Claude takes a prompt mid-answer and reports no turn, so a running process is the
+test. A per-Thread gate is held from a prompt's checkpoint until the prompt is with the agent, and
+by a restore from that test until its last write. The restore first takes a checkpoint of the
+worktree as it is, refuses when a path it would write is an ignored file (one no checkpoint
+holds), then `git read-tree -m -u` moves the files from that checkpoint to the chosen one: git
+writes only inside the worktree and never through a link, refuses before writing when a file
+changed after that checkpoint, and leaves commits alone. So the person's own uncommitted work
+there is the checkpoint the restore answers with, also when it fails partway, and restoring it is
+the undo. A checkpoint that could not be taken is said beside the prompt, which still goes. The
+store goes with the worktree, in `remove_thread_worktree`, and a kept worktree keeps it.
 
 ### Review's git sections, and which checkouts they touch (spec 013)
 
@@ -2251,7 +2278,12 @@ through `tervin mcp`, a person approves or refuses it in Diagnostics, and the ap
 rendered to `.tervin/memory/<project>.md`, which a launched Task is started with. The rows are
 `tervin-work`'s `memory_notes`.
 
-**What a person approves has to be what an agent reads, and no agent reads it sooner.** So the text
+**What a person approves has to be what an agent reads, and no agent reads it sooner,** against an
+agent that cannot write `board.sqlite3`: one in a Container or gVisor with no extra mount reaching
+Tervin's data directory. A Worktree launch runs as the
+person, so it can set its own note's `state` to `approved` in the file, and Tervin has nowhere to
+keep a key or a seal that process could not also reach (#588); Settings and Diagnostics say so where
+they make the promise. So the text
 is refused, rather than cleaned, if it holds a character a window draws as nothing or draws out of
 order; the render puts each note in a fenced block longer than any run of backticks in it, so no
 note can end its block or add a heading or a tag that reads as Tervin's, in any Markdown reader; and `tervin_memory_list` gives another agent a proposal's state and none of
@@ -2964,7 +2996,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|try-command|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status`, `route preview|run`, `man`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs` and `cli.rs` match on the table's own
@@ -2999,6 +3031,24 @@ A verb that cannot act cannot be denied, so making it safe is a question about *
 A Block reaches the database only when it ends, so `tervin-app/src/block_watch.rs` keeps the Blocks
 seen starting and ending, with their output cleared, for `read-block`, `wait-block`, `list-blocks`
 and for the Block id an allowed `send-text --submit` answers with (#552 to #554).
+
+`tervin-app/src/ctl/acting.rs` holds the verbs that act on a pane other than by typing a line,
+starting with `send-key` (#556). Each is put to Tervin Rules as a `Subject::Control`, a new subject
+in `rules-engine/src/classify.rs` rated only from a `ControlEffect` Tervin's own table assigns:
+`Shows` and `Stops` are let through, `Runs` (Return, because the line it runs is not served and so
+cannot be rated) and `Ends` are held for a person. A held one goes through `ctl/ask.rs`'s request
+path unchanged except for what is done on approval, which is a `What` rather than always a line.
+The six pane and tab verbs (#557) hand a `WindowAct` to the window as `ctl://window`, a pane id
+and no tab id, because the host knows tabs only from the places the window reports
+(`AppState::ctl_tab_of`). A close is rated `Discards` where `AppState::ctl_occupied` finds nothing
+running and `Ends` otherwise. An `Ends` close is decided by a rule the person wrote or not at all:
+`RulesEngine::rule_for` reads the rules without evaluating, so nothing enters the pending set; with
+no allow rule the close is refused there, and with one the `WindowAct` carries `ending: true`. A
+`close-tab` carries the panes it checked, and the window checks both again when the event arrives,
+since a command can start or a pane join the tab in between. `send-key` asks `rule_for` about each
+key of a sequence the same way, so a rule about one key is not lost inside a longer action. `notify` (#558) is a seventh `WindowAct`, and its production door is
+`commands::raise_program_notice`, the function a program's OSC 9, 99 or 777 reaches, so there is one
+path and one set of switches for both.
 
 Three files under `tervin-app/src/ctl/` are how an agent finds and follows the surface (#559 to
 #561). `discovery.rs` names the `tervin` binary and the socket in every pane's environment
@@ -3041,6 +3091,18 @@ emitted page cannot describe a build other than the one that wrote it. `tervin m
 `tervin completions <shell>` print them from whatever binary a build from source produced, and
 nothing writes into a user's `fpath` or `bashrc` on their behalf: the output says where the file
 belongs and leaves putting it there to the reader.
+
+`tervin-app/src/terminfo.rs` is `tervin terminfo` (#568): `show` prints the entry `tervin`, which is
+`xterm-256color` plus what xterm.js 6 implements, and `install` compiles it with the system's `tic`
+into `~/.terminfo` when the person types it. A pane keeps `TERM=xterm-256color` unless a terminal
+profile sets `TERM=tervin`, because an `ssh` from the pane carries `TERM` to machines without the
+entry; installing it there is the pipe the person runs, `tervin terminfo show | ssh <host> -- tic -x -`.
+
+`tervin-app/src/crash.rs` is the panic hook (#569). It writes a report under the data directory's
+`crashes/` with the version, time, thread, location and the first line of the message, capped, and
+nothing else, because a panic message is formatted from whatever values the code held. It sends
+nothing. The next launch names the file once on the notice rail. It runs before `panic = "abort"` ends
+the process; a signal from native code runs no Rust and leaves no report of Tervin's.
 
 ## The UI
 

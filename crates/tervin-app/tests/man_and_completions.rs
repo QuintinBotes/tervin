@@ -190,6 +190,22 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
             }
+            "focus-pane" | "focus-tab" | "close-pane" | "close-tab" | "rename-pane"
+            | "rename-tab" => {
+                let ran = run(home.path(), &["ctl", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
+            "notify" => {
+                let ran = run(home.path(), &["ctl", "notify"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
+            "send-key" => {
+                let ran = run(home.path(), &["ctl", "send-key", "ctrl-c"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
             "request-status" => {
                 let ran = run(home.path(), &["ctl", "request-status"]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
@@ -476,5 +492,48 @@ fn the_fish_completion_is_a_file_a_real_fish_sources_and_registers() {
     assert!(
         listing.contains("tervin") && listing.contains("daemon"),
         "fish did not list the sourced completions: {listing}"
+    );
+}
+
+/// `docs/AGENTS.md` counts the `ctl` verbs in words, and the table is the authority: a verb
+/// added without the sentence moving is a document that has fallen a verb behind.
+#[test]
+fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
+    const WORDS: [&str; 26] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+        "twenty",
+        "twenty-one",
+        "twenty-two",
+        "twenty-three",
+        "twenty-four",
+        "twenty-five",
+    ];
+    let guide = include_str!("../../../docs/AGENTS.md");
+    let stated = format!(
+        "`tervin ctl` is the scripting surface: {} verbs",
+        WORDS[cli::CTL.verbs.len()]
+    );
+    assert!(
+        guide.contains(&stated),
+        "docs/AGENTS.md does not say \"{stated}\""
     );
 }
