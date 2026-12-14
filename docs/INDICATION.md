@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 74 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 76 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 73 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-74 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 74 are below: 73 controls and, as in §1's `.catch` count, one comment
+76 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 76 are below: 75 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -380,6 +380,8 @@ settles it, and nobody has done that hover.
 | `settings/agents.tsx` · Look again (Agents) | a discovery walk is already running | the label itself, which reads "Looking…" for as long as it is. The same answer the two seal checks give, and for the same reason: the control is where the reader is already looking, so nothing has to be hovered. The walk probes nine loopback ports and resolves an agent binary per runtime, which is long enough that a second press without this would look like the first had done nothing | added with the refresh |
 | `settings/ledger.tsx` · Check the seal (Ledger) | a walk is already running | the label itself, which reads "Checking…" for as long as it is, the same control and the same word as `LedgerSurface`'s, from the same `sealState`, because two wordings of one verification is how `not checked` becomes `unbroken` in only one of the two places that draw it. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | added with Settings' Ledger section |
 | `settings/ledger.tsx` · Export (Ledger) | there is no host route that writes the ledger out; `ledger_recent` and `ledger_verify` are the whole of the vocabulary | the row's own clause, on screen above it: nothing here writes the file out, and *proof* is the one word a tamper-evident seal may not be described with, plus the same sentence in a `title`. Dim rather than a `refused` sentence in the control column: the three `refused` rows in that panel are decisions Tervin has taken, and this is a route nobody has built, which is a different fact. Dim rather than absent for this section's own reason, and the clause is on screen rather than only in the `title` because a browser dispatches no pointer events to a disabled control | added with Settings' Ledger section, and it is the same missing route the Ledger surface already draws |
+| `DescribeCommand.tsx` · Ask | no model endpoint answered discovery, the box is empty, or a question is already out | a `title` naming which of the three it is, beside the sentences already on screen: the box says when no endpoint answered, and "Asking …" is drawn while a question is out | added by Describe a command (#566) |
+| `DescribeCommand.tsx` · Fill the prompt | there is no answered line on screen | a `title` saying there is no line to fill yet, beside the footer sentence that says ⌘Enter fills only an answered line | added by Describe a command (#566) |
 | `shell/MoreMenu.tsx` · the Documentation, Release notes and Report an issue rows | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn under the three rows, "This build has no opener, so a link cannot be handed to your browser." One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu; the rows became the identity's with the v3 cluster and the More menu's with spec 048 phase 2, which removed the top bar the identity menu hung from. `shell/Identity.tsx` still decides them, in `useAbout`. Two things changed with the move. The sentence is no longer joined to a row by `aria-describedby`. And the refusal is a `disabled={…}` attribute on a menu item now rather than a `disabled` field on a `KebabItem`, so grep 3 sees it: it is the fifty-third expression, one site for the three rows, where the count used to leave these rows out |
 | `SavedCommands` · Save | name or template is empty | as above | present |
 | `LaunchModal` · Launch agent, Cancel | the latest preview is pending or refused, or a launch attempt is in flight | the button draws the host refusal or pending sentence beside the disabled control and joins it with `aria-describedby`; Cancel says the attempt is still returning | Task 12: two expressions; the model, cost and isolation absences remain visible without hover |

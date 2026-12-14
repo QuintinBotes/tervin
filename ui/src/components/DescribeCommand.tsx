@@ -198,6 +198,15 @@ export function DescribeCommand() {
           variant="outline"
           size="sm"
           disabled={!endpoint || text.trim() === "" || answer.kind === "asking"}
+          title={
+            !endpoint
+              ? "No model endpoint answered, so there is nobody to ask."
+              : text.trim() === ""
+                ? "Type what the command should do first."
+                : answer.kind === "asking"
+                  ? `Already asking ${endpoint.display_name}.`
+                  : undefined
+          }
           onClick={ask}
         >
           Ask
@@ -206,6 +215,7 @@ export function DescribeCommand() {
           size="sm"
           data-testid="describe-command-fill"
           disabled={answer.kind !== "line"}
+          title={answer.kind !== "line" ? "There is no line to fill yet: ask first." : undefined}
           onClick={() => answer.kind === "line" && fill(answer.line)}
         >
           Fill the prompt
