@@ -70,7 +70,10 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("ligatures", Kind::Bool),
     ("gridLigatures", Kind::Bool),
     ("cursorStyle", Kind::OneOf(&["block", "underline", "bar"])),
-    ("optionAsMeta", Kind::OneOf(&["both", "left", "right", "none"])),
+    (
+        "optionAsMeta",
+        Kind::OneOf(&["both", "left", "right", "none"]),
+    ),
     ("cursorBlink", Kind::Bool),
     ("copyOnSelect", Kind::Bool),
     ("visualBell", Kind::Bool),

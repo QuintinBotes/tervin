@@ -20,7 +20,9 @@ fn a_link_to_agents_toml_whose_target_is_missing_is_not_overwritten() {
     assert!(!gone.exists(), "nothing was written through the link");
     let notices = state.startup_notices.read();
     assert!(
-        notices.iter().any(|n| n.contains("agents.toml") && n.contains("could not be read")),
+        notices
+            .iter()
+            .any(|n| n.contains("agents.toml") && n.contains("could not be read")),
         "{notices:?}"
     );
 }

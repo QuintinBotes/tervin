@@ -95,7 +95,8 @@ pub fn audit_row(
 }
 
 /// Why an allow Tervin would have acted on by itself was refused instead (#587): its audit row
-/// could not be written, and an unattended action the Ledger cannot show is not taken.
+/// could not be written, and an unattended action the Ledger cannot show is not taken. Also what
+/// a waiter is told when the job that wrote its row panicked (#502).
 pub const NOT_RECORDED: &str = "Tervin could not write this decision to its audit log, so it \
      did not carry it out. Nothing was sent or run.";
 
@@ -107,23 +108,15 @@ pub fn approval_not_recorded(why: &str) -> String {
     )
 }
 
-const LOST: &str = "a permission decision was not recorded: its job panicked";
-
 /// A queued job, and what it handed back.
 pub struct Started<T = ()>(mpsc::Receiver<T>);
 
 impl<T> Started<T> {
-    /// Block until it has run.
-    ///
-    /// # Panics
-    ///
-    /// If it panicked, as [`Recorder::attempted`] does.
-    #[allow(
-        clippy::expect_used,
-        reason = "a release build aborts when the job panics, so nothing is left to see this"
-    )]
-    pub fn wait(self) -> T {
-        self.0.recv().expect(LOST)
+    /// Block until it has run, and hand back what it did: `None` is a job that panicked,
+    /// which only a debug build lives to report.
+    #[must_use]
+    pub fn wait(self) -> Option<T> {
+        self.0.recv().ok()
     }
 }
 
@@ -147,7 +140,7 @@ impl Recorder {
                     // Caught so the jobs behind it still run: an allow waits for its own.
                     // A release build aborts on a panic and never gets here.
                     if catch_unwind(AssertUnwindSafe(|| job(&writer))).is_err() {
-                        tracing::error!("recording a permission decision panicked");
+                        tracing::error!("a permission decision was not recorded: its job panicked");
                     }
                 }
             })?;
@@ -164,24 +157,19 @@ impl Recorder {
         let _ = self.jobs.send(Box::new(job));
     }
 
-    /// Queue `job` and wait until it has run, holding no thread meanwhile.
-    ///
-    /// # Panics
-    ///
-    /// If it panicked: an allow must not go ahead on a row nothing attempted.
-    #[allow(
-        clippy::expect_used,
-        reason = "a release build aborts when the job panics, so nothing is left to see this"
-    )]
+    /// Queue `job` and wait until it has run, holding no thread meanwhile. `None` when it
+    /// panicked: an allow must not go ahead on a row nothing attempted, and its waiter must
+    /// still answer (#502).
+    #[must_use]
     pub async fn attempted<T: Send + 'static>(
         &self,
         job: impl FnOnce(&Rows) -> T + Send + 'static,
-    ) -> T {
+    ) -> Option<T> {
         let (done, ran) = tokio::sync::oneshot::channel();
         self.queue(move |rows| {
             let _ = done.send(job(rows));
         });
-        ran.await.expect(LOST)
+        ran.await.ok()
     }
 
     /// Queue `job`, and hand back what says it has run.
@@ -218,4 +206,32 @@ pub(crate) fn will_not_record() -> (Store, tempfile::TempDir) {
         })
         .expect("a trigger");
     (store, dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recorder() -> Recorder {
+        Recorder::new(Arc::new(Store::open_in_memory().unwrap())).unwrap()
+    }
+
+    /// A debug build catches the panic and goes on; whoever waits for the job must hear that it
+    /// did not run rather than panic in turn, which left an ACP agent with no answer (#502).
+    #[test]
+    fn a_job_that_panicked_is_reported_to_whoever_waits_for_it_rather_than_raised() {
+        let recorder = recorder();
+        assert!(recorder
+            .start(|_| -> () { panic!("a row that panicked") })
+            .wait()
+            .is_none());
+        assert!(
+            recorder.start(|_| {}).wait().is_some(),
+            "the jobs behind it still run"
+        );
+        let ran = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(recorder.attempted(|_| -> () { panic!("a row that panicked") }));
+        assert!(ran.is_none());
+    }
 }

@@ -401,10 +401,12 @@ fn allowed(
     match decision {
         Decision::Allow { reason, .. } => {
             let row = decided("allowed", reason);
-            // Nothing runs on an allow Tervin could not record (#587).
+            // Nothing runs on an allow Tervin could not record (#587), nor on one whose
+            // recording panicked (#502).
             host.recorder
                 .start(move |rows| rows.record(row))
                 .wait()
+                .unwrap_or_else(|| Err("its recording panicked".to_string()))
                 .map_err(|why| {
                     (
                         Gate::EnforcedDeny,
