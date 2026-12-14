@@ -1723,11 +1723,11 @@ impl AppState {
     /// rather than the project root. That distinction is the whole of what the
     /// `InsideProject` reach reports.
     pub fn ground_for(&self, thread_id: Option<&ThreadId>, cwd: &str) -> rules_engine::Ground {
+        let worktree = thread_id.and_then(|id| self.thread_worktree(id));
         rules_engine::Ground {
             cwd: cwd.to_string(),
-            worktree_root: thread_id
-                .and_then(|id| self.thread_worktree(id))
-                .map(|w| w.path.display().to_string()),
+            repository: worktree.as_ref().map(|w| w.repo.display().to_string()),
+            worktree_root: worktree.map(|w| w.path.display().to_string()),
             project_root: Some(self.project_root().display().to_string()),
             // Read per call rather than cached at startup. It is one `getenv`, and a
             // cached value would be wrong in the one case it matters: a process whose
@@ -2088,6 +2088,8 @@ impl AppState {
         // Resolved once, before it is read, so the files and the key are one directory's.
         let shown = self.project_root();
         let root = std::fs::canonicalize(&shown).unwrap_or(shown);
+        // The project's own rules are read at the same moments as its triggers (spec 006 US3).
+        crate::project_rules::reload(self, &root);
         let found = block_engine::workspace_dir::discover(&root);
         let project = found.triggers();
         let read = Some(project_read(&root, found.digest));
@@ -3246,12 +3248,13 @@ impl PermissionArbiter for TervinArbiter {
                 }
             },
         };
-        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true, terms)
+        let mut ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true, terms)
             .standing_in(
                 ground.worktree_root.clone(),
                 ground.project_root.clone(),
                 ground.home.clone(),
             );
+        ctx.ground.repository = ground.repository.clone();
 
         // Every row below is queued and none is written here. The recorder keeps the order,
         // so this one goes ahead of the evaluation: the request can be answered from inside
@@ -3467,6 +3470,7 @@ mod tests {
                     worktree_root: None,
                     project_root: Some("/tmp".to_string()),
                     home: Some("/Users/nobody".to_string()),
+                    repository: None,
                 }),
             },
             dir,
@@ -4488,6 +4492,7 @@ mod tests {
             worktree_root: Some("/tmp".to_string()),
             project_root: Some("/tmp".to_string()),
             home: Some("/Users/nobody".to_string()),
+            repository: None,
         });
         let subject =
             serde_json::json!({"kind": "fileAccess", "access": "read", "path": "src/lib.rs"});

@@ -16,7 +16,9 @@
  * and a group's body is not mounted until it is opened: each reads from the host on mount.
  */
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ConnectionsPanel } from "../../components/ConnectionsPanel";
 import { Triggers } from "../../components/Triggers";
 import {
@@ -160,6 +162,152 @@ function ThemeRows() {
 }
 
 /**
+ * "Try a command" (spec 006 US2): what the rules in force would answer for a line, from
+ * `rules_preview`, which runs, holds and records nothing. An answer is drawn only under the line
+ * it was asked for, and only the latest asked is kept, so an old answer never reads as the
+ * current line's. The parent remounts it when the rules change.
+ */
+const TRY_DECISION = {
+  allow: "settings.rules.try.allow",
+  ask: "settings.rules.try.ask",
+  deny: "settings.rules.try.deny",
+} as const satisfies Record<api.RulePreview["decision"], StringKey>;
+
+function TryCommand() {
+  const [line, setLine] = useState("");
+  const [answer, setAnswer] = useState<{ line: string; preview: api.RulePreview } | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const asked = useRef(0);
+  const go = async () => {
+    const n = ++asked.current;
+    const sent = line;
+    setRefusal(null);
+    try {
+      const preview = await api.rulesPreview(sent, null);
+      if (n === asked.current) setAnswer({ line: sent, preview });
+    } catch (e) {
+      if (n === asked.current) setRefusal(describeError(e));
+    }
+  };
+  const shown = answer !== null && answer.line === line ? answer.preview : null;
+  return (
+    <div data-testid="settings-rules-try" className="flex flex-col gap-2 border-t py-3">
+      <span className="font-medium">{t("settings.rules.try.title")}</span>
+      <span className="text-xs text-muted-foreground">{t("settings.rules.try.line")}</span>
+      <form
+        className="flex flex-wrap items-center gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (line.trim()) void go();
+        }}
+      >
+        <Input
+          aria-label={t("settings.rules.try.field")}
+          data-testid="settings-rules-try-line"
+          className="min-w-0 flex-[1_1_16rem] font-mono"
+          value={line}
+          onChange={(event) => setLine(event.target.value)}
+        />
+        <Button type="submit" variant="outline" size="sm" data-testid="settings-rules-try-go" disabled={!line.trim()}>
+          {t("settings.rules.try.go")}
+        </Button>
+      </form>
+      {refusal && (
+        <p role="alert" className="m-0 text-xs text-destructive">
+          {refusal}
+        </p>
+      )}
+      {shown && (
+        <div data-testid="settings-rules-try-answer" className="flex flex-col gap-1 text-xs">
+          <span className="font-medium" data-testid="settings-rules-try-decision">
+            {t(TRY_DECISION[shown.decision])}
+          </span>
+          <span>{shown.reason}</span>
+          {shown.rule && <span>{t("settings.rules.try.rule", { name: shown.rule })}</span>}
+          {shown.check && <span>{t("settings.rules.try.check", { check: shown.check })}</span>}
+          <span className="text-muted-foreground">{t("settings.rules.try.risk", { level: shown.risk.level })}</span>
+          {shown.sentence && <span className="text-muted-foreground">{shown.sentence}</span>}
+          {shown.expansion && (
+            <span className="font-mono text-muted-foreground">
+              {t("settings.rules.try.expansion", { line: shown.expansion })}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The project's `.tervin/policy.yaml` (spec 006 US3), read by `rules_project`, which also puts
+ * in force what the file may. Its rules that allow wait on the person approving the bytes shown
+ * here; the digest sent is the one read with this text, and the host refuses another.
+ */
+function ProjectPolicyRow({ onChanged }: { onChanged: () => void }) {
+  const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
+  const [file, setFile] = useState<api.ProjectPolicy | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const take = async (read: Promise<api.ProjectPolicy>) => {
+    setRefusal(null);
+    try {
+      setFile(await read);
+    } catch (e) {
+      setRefusal(describeError(e));
+    }
+    onChanged();
+  };
+  useEffect(() => {
+    void take(api.rulesProject());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectRoot]);
+  if (file === null && refusal === null) return null;
+  const allows = file?.state === "read" ? file.rules.filter((r) => r.effect === "allow").length : 0;
+  const description =
+    file === null
+      ? null
+      : file.state === "absent"
+        ? t("settings.rules.project.absent")
+        : file.state === "unusable"
+          ? t("settings.rules.project.unusable", { reason: file.reason })
+          : file.approved
+            ? t("settings.rules.project.approved")
+            : allows > 0
+              ? t("settings.rules.project.needsApproval", { count: String(allows) })
+              : t("settings.rules.project.inForce");
+  return (
+    <div data-testid="settings-rules-project" className="flex flex-col gap-2 border-t py-3">
+      <SettingsRow label={<code className="font-mono">{t("settings.rules.project.title")}</code>} description={description}>
+        {file?.state === "read" && file.approved && (
+          <Button variant="outline" size="sm" data-testid="settings-rules-project-withdraw" onClick={() => void take(api.rulesProjectAnswer(null))}>
+            {t("settings.rules.project.withdraw")}
+          </Button>
+        )}
+        {file?.state === "read" && !file.approved && allows > 0 && (
+          <Button variant="outline" size="sm" data-testid="settings-rules-project-approve" onClick={() => void take(api.rulesProjectAnswer(file.digest))}>
+            {t("settings.rules.project.approve")}
+          </Button>
+        )}
+      </SettingsRow>
+      {file?.state === "read" && !file.approved && allows > 0 && (
+        <pre data-testid="settings-rules-project-text" className="m-0 max-h-[260px] overflow-auto rounded-lg border p-3 font-mono text-xs whitespace-pre-wrap select-text">
+          {file.text}
+        </pre>
+      )}
+      {file?.state === "read" && file.problem && (
+        <p role="alert" className="m-0 text-xs text-destructive">
+          {file.problem}
+        </p>
+      )}
+      {refusal && (
+        <p role="alert" data-testid="settings-rules-project-refusal" className="m-0 text-xs text-destructive">
+          {refusal}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
  * The switches over the built-in rules, the rules `rules_list` returns, and the form that adds
  * a deny rule (spec 006). What is drawn changes only when the host has answered and the list is
  * read again, so it is always the engine's. `onChanged` is for what else on the page drew it.
@@ -175,6 +323,8 @@ function YourRules({ onChanged }: { onChanged: () => void }) {
   const [refusal, setRefusal] = useState<string | null>(null);
   /** The rules a press would switch off, waiting on the warning. */
   const [stopping, setStopping] = useState<api.PolicyRule[] | null>(null);
+  /** Counts the lists read, so a tried command's answer is never drawn over another set. */
+  const [drawn, setDrawn] = useState(0);
 
   const reload = () =>
     api
@@ -182,6 +332,7 @@ function YourRules({ onChanged }: { onChanged: () => void }) {
       .then((read) => {
         setRules(read);
         setUnread(null);
+        setDrawn((n) => n + 1);
       })
       .catch((e) => setUnread(describeError(e)));
   const rulesAdded = useWorkspace((s) => s.rulesAdded);
@@ -263,7 +414,13 @@ function YourRules({ onChanged }: { onChanged: () => void }) {
             // A standing approval answers before the classifier's own checks ask.
             effect: r.pattern.match === "classified" ? t("settings.rules.effect.classified") : ruleEffect(r.effect),
             enabled: r.enabled,
-            whose: t(r.source === "user" ? "settings.rules.whose.yours" : "settings.rules.whose.builtIn"),
+            whose: t(
+              r.source === "user"
+                ? "settings.rules.whose.yours"
+                : r.source === "project"
+                  ? "settings.rules.whose.project"
+                  : "settings.rules.whose.builtIn",
+            ),
             onRemove: r.source === "user" ? () => void change(api.rulesRemove(r.id)) : undefined,
             onSwitch: ruleSwitches(r) ? (on) => switchRules([r], on) : undefined,
           }))}
@@ -284,6 +441,13 @@ function YourRules({ onChanged }: { onChanged: () => void }) {
         refusal={refusal}
       />
       <SettingsNote testId="settings-rules-contract">{t("settings.rules.contract")}</SettingsNote>
+      <ProjectPolicyRow
+        onChanged={() => {
+          void reload();
+          onChanged();
+        }}
+      />
+      <TryCommand key={drawn} />
     </>
   );
 }

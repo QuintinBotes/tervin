@@ -15,8 +15,8 @@
 //!
 //! ## Reading and acting are two different questions
 //!
-//! Eight more verbs answer and never act: `wait-block`, `list-blocks`, `list-threads`,
-//! `read-thread`, `read-plan`, `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
+//! Nine more verbs answer and never act: `wait-block`, `list-blocks`, `try-command`,
+//! `list-threads`, `read-thread`, `read-plan`, `list-runs`, `disclosure` and `list-approvals`. They are ungated for the reason [`read_block`] is —
 //! nothing reaches a pane, and a process that can connect to a 0600 socket in a 0700
 //! directory can read the database file itself — so the thing that bounds them is not
 //! the gate but [`crate::disclosure`], which is the one place deciding what a reader
@@ -418,6 +418,13 @@ enum Request {
     ListBlocks {
         pane_id: String,
     },
+    TryCommand {
+        command: String,
+        #[serde(default)]
+        pane_id: Option<String>,
+        #[serde(default)]
+        tool: Option<String>,
+    },
     SendText {
         pane_id: String,
         text: String,
@@ -765,6 +772,16 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             timeout_s,
         } => wait_block(deps, &block_id, timeout_s),
         Request::ListBlocks { pane_id } => list_blocks(deps, &pane_id),
+        Request::TryCommand {
+            command,
+            pane_id,
+            tool,
+        } => try_command(
+            deps,
+            &command,
+            pane_id.as_deref(),
+            tool.as_deref().unwrap_or(""),
+        ),
         Request::SendText {
             pane_id,
             text,
@@ -1224,6 +1241,37 @@ fn audit_pair(
         .ok()
 }
 
+/// Who a submitted line is put to the rules as, standing where it would run: one place, so
+/// `try-command` answers under the context `send-text --submit` is decided under.
+fn submit_context(tool: &str, cwd: &str) -> ActionContext {
+    let mut ctx = ActionContext::external(tool, cwd);
+    // Where a relative path in the line lands, for the sheet's "where this is pointed" (#555).
+    ctx.ground.cwd = cwd.to_string();
+    ctx
+}
+
+/// `try-command`: what Tervin Rules would answer if `command` were submitted at `pane_id`, or in
+/// the open project, the same [`crate::commands::preview_line`] Settings answers with. A read:
+/// nothing is sent, held or recorded, so it is ungated like `read-block`.
+fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str) -> Value {
+    let cwd = match pane_id {
+        Some(pane_id) => match (deps.panes)().into_iter().find(|p| p.id == pane_id) {
+            Some(pane) => pane.cwd,
+            None => return error(format!("No pane {pane_id} in this window.")),
+        },
+        None => (deps.project_root)().display().to_string(),
+    };
+    let ctx = submit_context(tool, &cwd);
+    let preview = crate::commands::preview_line(&deps.rules, &(deps.aliases)(), command, &ctx);
+    json!({
+        "ok": true,
+        "command": command,
+        "cwd": cwd,
+        "preview": preview,
+        "ran": false,
+    })
+}
+
 fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
         return error(format!("No pane {pane_id} in this window."));
@@ -1231,9 +1279,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
     // or not a return follows.
-    let mut ctx = ActionContext::external(tool, pane.cwd.clone());
-    // Where a relative path in the line lands, for the sheet's "where this is pointed" (#555).
-    ctx.ground.cwd = pane.cwd.clone();
+    let ctx = submit_context(tool, &pane.cwd);
 
     // Ahead of both forms and ahead of the payload, because this is a fact about the
     // destination rather than about the text: at a pane whose pty is not echoing, the
@@ -1587,6 +1633,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
+        Some(crate::cli::VERB_TRY_COMMAND) => match try_command_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_SEND_TEXT) => match send_text_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
@@ -1788,6 +1838,47 @@ fn list_runs_request(rest: &[String]) -> Result<Value, String> {
     let mut request = json!({ "verb": crate::cli::VERB_LIST_RUNS });
     if let Some(thread) = thread {
         request["thread_id"] = json!(thread);
+    }
+    Ok(request)
+}
+
+/// What `ctl try-command`'s remaining words ask for. Anything else is refused by name.
+fn try_command_request(rest: &[String]) -> Result<Value, String> {
+    let mut pane: Option<&str> = None;
+    let mut command: Option<&str> = None;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::PANE_FLAG {
+            pane = Some(words.next().ok_or_else(|| {
+                format!(
+                    "{} needs a pane id after it, exactly as `{}` prints one",
+                    crate::cli::PANE_FLAG,
+                    crate::cli::VERB_LIST_PANES
+                )
+            })?);
+        } else if command.is_none() && !word.starts_with('-') {
+            command = Some(word);
+        } else {
+            return Err(format!(
+                "`{word}` is not something `{}` takes; quote the command so the shell hands it \
+                 over whole",
+                crate::cli::VERB_TRY_COMMAND
+            ));
+        }
+    }
+    let Some(command) = command else {
+        return Err(format!(
+            "`{}` needs the command, as one word; quote it if it has spaces",
+            crate::cli::VERB_TRY_COMMAND
+        ));
+    };
+    let mut request = json!({
+        "verb": crate::cli::VERB_TRY_COMMAND,
+        "command": command,
+        "tool": CLI_TOOL,
+    });
+    if let Some(pane) = pane {
+        request["pane_id"] = json!(pane);
     }
     Ok(request)
 }

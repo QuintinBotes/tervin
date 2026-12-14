@@ -1213,7 +1213,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: sixteen verbs over a local socket that a running
+`tervin ctl` is the scripting surface: seventeen verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1226,6 +1226,7 @@ tervin ctl list-panes
 tervin ctl read-block <block-id>
 tervin ctl wait-block <block-id> [--timeout <seconds>]
 tervin ctl list-blocks --pane <pane-id>
+tervin ctl try-command [--pane <pane-id>] "git push --force"
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl open-tab [<directory>]
@@ -1345,6 +1346,13 @@ at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask 
 longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
 and none of them serves what a command printed: `read-block` gives its size and whether it was
 cut off, and says `"withheld": "command_output"`.
+
+`try-command` asks Tervin Rules what they would answer if the line were submitted in that pane
+(the open project when no pane is named), under the context `send-text --submit` is decided under:
+`allow`, `ask` or `deny`, the reason, the rule that decided or the classifier's check that asks,
+the risk Tervin reads in the line and the line the rules read after aliases. It is the answer the
+person gets from Settings' "Try a command". It also reads and never acts: no request is held, no
+grant is used up and no audit row is written, so a later rule or grant can change the answer.
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract

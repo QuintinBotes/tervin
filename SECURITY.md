@@ -458,7 +458,9 @@ and an honest name can never read as you or as an agent in the audit table.
 **Two verbs are ungated because a gate would change nothing.** `list-panes` and `read-block`
 disclose and cannot act, and what they disclose is already on disk under your account: a caller
 that can connect to the socket can open the workspace's SQLite file itself. `wait-block` and
-`list-blocks` are reads of the same kind; a Block still running is answered from memory, where
+`list-blocks` are reads of the same kind, and so is `try-command`, which answers what Tervin Rules
+would decide for a line through `RulesEngine::preview` and holds no request, uses no grant and
+writes no audit row; a Block still running is answered from memory, where
 it is held with its output cleared, and the database has its row once it ends. None of the three
 serves what a command printed: `read-block` reports a Block's command, directory, times, status and
 exit code and the size of its output, and `list-blocks` only ids, commands, statuses, exit codes and
@@ -651,11 +653,33 @@ review (spec 051, T041) says the same thing on its own screen, beside every dire
 whose steps are `rm -rf $HOME` and a piped installer, a trigger matching the first line of
 anything, a saved command whose placeholder defaults to `/`, a file that is not YAML, and the
 three files a repository would install if `.tervin/` could install one (`mcp.json`, a `hooks/`
-script answering `allow`, a `policy.toml`).
+script answering `allow`, a `policy.toml`; the rules file Tervin reads is `policy.yaml`, above).
 `a_hostile_tervin_directory_is_listed_and_none_of_it_happens` opens it and compares the whole
 tree, bytes and mtimes, before and after: everything is listed, the malformed file is reported
 with the parser's own line, the hook and the MCP server and the policy reach neither the listing
 nor the digest, and nothing on disk moved.
+
+**`.tervin/policy.yaml` can add rules that hold back, and nothing else unless you approve it**
+(spec 006, #101). The file is written by whoever can write the repository, an agent working in
+it included, so what it may do is split by effect. A rule in it that denies or asks is in force
+as soon as the file is read, with no consent asked, because it can only hold more back than the
+rules you already have. A rule that allows is in force only while you have approved the file's
+exact bytes in Settings, which shows you the text and sends back the digest it read with it; the
+host reads the file again, refuses another digest, asks for Touch ID where you have it on, and
+writes the approval to the audit log. A read that finds other bytes deletes the approval, also
+audited, and the file's allows go with it, so an agent that edits an approved file loses the
+allows rather than adding one. What the file cannot do: remove or switch off a rule of yours or a
+built-in one, answer a request, or speak outside its project. Every rule it adds is scoped to the
+project's canonical root and decides only an action whose directory is inside it, or inside a
+Thread worktree cut from it wherever that is checked out; an action whose
+directory cannot be placed still meets the file's denies and asks, and never its allows. It is read
+whole and bounded like `.tervin/Dockerfile`, with no link followed, 64 rules at most, and a file
+with one rule Tervin cannot read puts none of its rules in force. Its limits: it is read when the
+project is opened or its `.tervin/` is answered about, and when Settings reads it, so an edit
+made between those moments is in force from the next one; while a different project is the
+window's, a Thread working in this one still meets the rules read when it was last open, and
+none if it has not been opened since Tervin started; and it is a `serde_norway` parse, like the
+workflows below.
 
 **The parser under the YAML is not memory-safe Rust.** `serde_norway` is used rather than the
 unmaintained `serde_yaml`, and its transitive `unsafe-libyaml-norway` is a machine translation of

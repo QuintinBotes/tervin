@@ -909,7 +909,26 @@ transaction (`Store::record_settings`), under a mutex of its own, and the set is
 once that returned, so no evaluation sees a change without its row and none waits on the write. A
 rule is one row whose key is its id, `rules.user:<id>` or `rules.switch:<id>`; `stored_rules` puts
 back at launch only what Settings could have written, and says what it left out. `settings_set`
-refuses both prefixes, and `rules_remove` and `rules_switch` refuse any window but the main one.
+refuses both prefixes and `rules.project:`, and `rules_remove` and `rules_switch` refuse any window but the main one.
+
+`RulesEngine::preview` is `evaluate_with` with nothing held: one body, `decide`, answers both, and
+only an evaluation puts its request in the pending set, so a preview and an evaluation of one line
+cannot disagree. It returns the rule that decided, an ask rule's included, which an
+`ApprovalRequest` does not carry. `commands::preview_line` adds the alias expansion and the
+inspection, and both the Settings field (`rules_preview`, as the person, with the `cwd`
+`rules_evaluate` uses) and `tervin ctl try-command` (as the context `send-text --submit` is decided
+under) answer through it, so an agent is told what the person is.
+
+A third source, `RuleSource::Project`, is a project's `.tervin/policy.yaml`
+(`tervin-app/src/project_rules.rs`, read whole by `workspace_dir::policy`). Each of its rules carries
+`within`, the project's canonical root, and the engine reads a rule with `within` only for an action
+whose canonical `cwd` is inside it, or inside the Thread worktree `Ground::repository` says was
+cut from it; an action that cannot be placed meets its denies and asks and
+never its allows. Its denies and asks are in force when it is read; its allows only while
+`rules.project:<consent key>` holds the digest of the bytes on disk, which `rules_project_answer`
+writes after reading the file again. Read at `reload_project_triggers`' moments and by
+`rules_project`; a root's set is replaced under `edit_rules` after a `project_rules_loaded` audit
+row, and a read that finds other bytes deletes the approval first.
 
 ### Git is read as an allowlist
 
@@ -2939,7 +2958,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|open-tab|list-threads|read-thread|
+start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|try-command|open-tab|list-threads|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status`, `route preview|run`, `man`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -2968,7 +2987,7 @@ something that never ran. An approval it would need is resolved as a refusal rat
 pending, because the caller is a script that will not be there when a person answers.
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
-Eight more verbs, `wait-block`, `list-blocks`, `list-threads`, `read-thread`, `read-plan`,
+Nine more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `read-thread`, `read-plan`,
 `list-runs`, `disclosure` and `list-approvals`, **answer and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
 process that can connect to a 0600 socket inside a 0700 directory can open the database file itself.
 A verb that cannot act cannot be denied, so making it safe is a question about *which fields leave*.

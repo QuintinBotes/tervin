@@ -549,11 +549,42 @@ export interface PolicyRule {
   effect: "allow" | "require_approval" | "deny";
   reason: string;
   enabled: boolean;
-  /** Who may take it away: the person's own, or shipped with Tervin. */
-  source: "user" | "built_in";
+  /** Who may take it away: the person's own, shipped with Tervin, or the project's file. */
+  source: "user" | "built_in" | "project";
   /** Absent on a person's own rule. */
   category?: RuleCategory;
+  /** The project a `.tervin/policy.yaml` rule speaks for; absent on every other. */
+  within?: string;
 }
+
+/** What Tervin Rules would answer for a line, with nothing run, held or recorded. */
+export interface RulePreview {
+  decision: "allow" | "ask" | "deny";
+  reason: string;
+  /** The rule that decided, when one did. */
+  rule: string | null;
+  /** The classifier's check that asks, when no rule did. */
+  check: string | null;
+  /** Tervin's reading of the line, observed: not what decided. */
+  risk: RiskAssessment;
+  sentence: string | null;
+  /** The line the rules read, when an alias changed it. */
+  expansion: string | null;
+}
+
+/** The open project's `.tervin/policy.yaml`, as it was just read and put in force. */
+export type ProjectPolicy =
+  | { state: "absent"; path: string }
+  | { state: "unusable"; path: string; reason: string }
+  | {
+      state: "read";
+      path: string;
+      text: string;
+      digest: string;
+      rules: PolicyRule[];
+      approved: boolean;
+      problem: string | null;
+    };
 
 /**
  * What the window sends to add a rule: never an id or a source, which the host assigns and
@@ -2608,6 +2639,14 @@ export const rulesRemove = (id: string) => invoke<boolean>("rules_remove", { id 
 /** Switch built-in rules that ask off or on, all of them or none. */
 export const rulesSwitch = (ids: string[], on: boolean) => invoke<void>("rules_switch", { ids, on });
 export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
+/** Try a line against Tervin Rules as yours; nothing runs, is held or is recorded. */
+export const rulesPreview = (command: string, cwd: string | null) =>
+  invoke<RulePreview>("rules_preview", { command, cwd });
+/** Read the project's `.tervin/policy.yaml` and put in force what it may. */
+export const rulesProject = () => invoke<ProjectPolicy>("rules_project");
+/** Approve the file's bytes the window showed, or withdraw the approval with `null`. */
+export const rulesProjectAnswer = (digest: string | null) =>
+  invoke<ProjectPolicy>("rules_project_answer", { digest });
 
 /**
  * What Tervin Rules would do with a command that has not run yet.

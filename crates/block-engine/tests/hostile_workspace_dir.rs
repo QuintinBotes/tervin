@@ -328,6 +328,9 @@ fn a_hostile_tervin_directory_is_listed_and_none_of_it_happens() {
             // Read for its digest by `workspace_dir::dockerfile` and never listed:
             // it proposes an image and holds no command Tervin runs.
             | Member::Dockerfile => {}
+            // Read whole by `workspace_dir::policy` and never listed; above this crate it can
+            // only add what is denied or asked until the person approves its bytes.
+            Member::Policy => continue,
         }
         for forbidden in ["hook", "mcp", "policy"] {
             assert!(

@@ -3004,6 +3004,12 @@ pub fn remove_user_rule(state: &AppState, id: &str) -> std::result::Result<bool,
     let Some(rule) = state.rules.rules().into_iter().find(|r| r.id == id) else {
         return Ok(false);
     };
+    if rule.source == rules_engine::RuleSource::Project {
+        return Err(CommandError::new(
+            "project_rule",
+            "This rule is read from the project's .tervin/policy.yaml; change the file to change it.",
+        ));
+    }
     if rule.source != rules_engine::RuleSource::User {
         return Err(CommandError::new(
             "built_in_rule",
@@ -3074,7 +3080,7 @@ pub fn switch_built_in_rules(
 
 /// Where a person asked for a fingerprint before a risky approval, ask for one before Tervin's
 /// rules hold less back: switching off the rule would otherwise be the way round the approval.
-fn confirm_loosening(state: &AppState, what: &str) -> std::result::Result<(), CommandError> {
+pub(crate) fn confirm_loosening(state: &AppState, what: &str) -> std::result::Result<(), CommandError> {
     use crate::macos::touch_id::{self, Requirement, Verdict};
 
     let why = match touch_id_requirement(state) {
@@ -3184,7 +3190,7 @@ pub async fn rules_evaluate(
     trigger: Option<String>,
     sequence: Option<bool>,
 ) -> Result<EvaluationResult> {
-    let cwd = cwd.unwrap_or_else(|| state.project_root().display().to_string());
+    let cwd = line_cwd(&state, cwd);
     // No thread: this route is a person or a trigger, and neither has a worktree of its
     // own. So a path outside the project is reported as outside, and a path inside it is
     // inside — the `InsideWorktree` reach simply does not arise here, which is honest
@@ -3212,6 +3218,114 @@ pub async fn rules_evaluate(
             asker,
             ground,
         ))
+    })
+    .await
+}
+
+/// Where a line put to the rules from the window stands: the one place [`rules_evaluate`] and
+/// [`rules_preview`] read it, so a preview answers for the directory an evaluation would.
+fn line_cwd(state: &AppState, cwd: Option<String>) -> String {
+    cwd.unwrap_or_else(|| state.project_root().display().to_string())
+}
+
+/// What Tervin Rules would answer for a line nobody has run (spec 006 US2), the same for the
+/// person in Settings and for an agent through `tervin ctl try-command`.
+#[derive(Debug, Clone, Serialize)]
+pub struct RulePreview {
+    /// `allow`, `ask` or `deny`.
+    pub decision: &'static str,
+    pub reason: String,
+    /// The rule that decided, when one did.
+    pub rule: Option<String>,
+    /// The classifier's check that asks, when no rule did.
+    pub check: Option<String>,
+    /// Tervin's reading of the line, observed: not what decided.
+    pub risk: tervin_core::RiskAssessment,
+    /// Guided mode's sentence for the line, when it has one.
+    pub sentence: Option<String>,
+    /// The line the rules read, when an alias changed it.
+    pub expansion: Option<String>,
+}
+
+/// Put `line` to the rules as `ctx` would, holding, running and recording nothing.
+pub fn preview_line(
+    rules: &RulesEngine,
+    aliases: &ShellAliases,
+    line: &str,
+    ctx: &ActionContext,
+) -> RulePreview {
+    let inspection = inspect_line(line, &ctx.cwd, aliases, None);
+    let effective = inspection
+        .expansion
+        .as_ref()
+        .map_or(line, |e| e.expanded.as_str());
+    let preview = rules.preview(
+        effective,
+        ActionKind::Command,
+        ctx,
+        tervin_core::Answering::Policy,
+    );
+    let (decision, reason, check) = match preview.decision {
+        Decision::Allow { reason, .. } => ("allow", reason, None),
+        Decision::Deny { reason, .. } => ("deny", reason, None),
+        Decision::RequireApproval { request } => (
+            "ask",
+            request.reason,
+            preview
+                .rule
+                .is_none()
+                .then_some(request.risk.matched_rule)
+                .flatten(),
+        ),
+    };
+    RulePreview {
+        decision,
+        reason,
+        rule: preview.rule,
+        check,
+        expansion: inspection.expansion.map(|e| e.expanded),
+        risk: inspection.parse.line,
+        sentence: inspection.parse.explanation,
+    }
+}
+
+/// Try a line against Tervin Rules from Settings, as yours, without running it.
+#[tauri::command]
+pub fn rules_preview(
+    state: State<'_, Arc<AppState>>,
+    command: String,
+    cwd: Option<String>,
+) -> RulePreview {
+    let cwd = line_cwd(&state, cwd);
+    let ground = state.ground_for(None, &cwd);
+    let ctx = ActionContext::user(cwd).standing_in(
+        ground.worktree_root,
+        ground.project_root,
+        ground.home,
+    );
+    preview_line(&state.rules, &crate::aliases_snapshot(), &command, &ctx)
+}
+
+/// The open project's `.tervin/policy.yaml`, read now and put in force as it may be.
+#[tauri::command]
+pub async fn rules_project(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::project_rules::ProjectPolicy> {
+    let state = state.inner().clone();
+    blocking(move || Ok(crate::project_rules::reload(&state, &state.project_root()))).await
+}
+
+/// Approve the bytes of `.tervin/policy.yaml` the window showed, or withdraw (`digest: null`).
+#[tauri::command]
+pub async fn rules_project_answer(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    digest: Option<String>,
+) -> Result<crate::project_rules::ProjectPolicy> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || {
+        crate::project_rules::answer(&state, &state.project_root(), digest.as_deref())
     })
     .await
 }
@@ -8995,6 +9109,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
+    (crate::project_rules::APPROVAL_PREFIX, "rules_project_answer"),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
 ];
 

@@ -381,10 +381,12 @@ fn only_the_windows_commands_can_loosen_the_rules() {
     }
     named.sort();
     named.dedup();
-    assert_eq!(named, ["commands.rs"]);
-    // And both commands check which window called.
+    // `project_rules.rs` swaps one project's own rules: its allows only for bytes the person
+    // approved through `rules_project_answer`, below.
+    assert_eq!(named, ["commands.rs", "project_rules.rs"]);
+    // And the commands check which window called.
     let commands = include_str!("../src/commands.rs");
-    for command in ["rules_remove", "rules_switch"] {
+    for command in ["rules_remove", "rules_switch", "rules_project_answer"] {
         let body = commands
             .split(&format!("pub async fn {command}("))
             .nth(1)
@@ -629,4 +631,154 @@ fn a_claude_code_request_matching_a_user_deny_rule_is_denied_with_its_reason_and
         .find(|r| r.run.intent.contains("rm -rf ui-dist"))
         .expect("no ledger row for the refusal");
     assert_eq!(refusal.run.gate, block_engine::run::Gate::EnforcedDeny);
+}
+
+// ------------------------------------------------- trying a line, and a project's own file
+
+/// What the gate answers for `command` standing at `cwd`, as a person asks, which writes nothing.
+fn decided_at(ws: &Workspace, command: &str, cwd: &str) -> Decision {
+    evaluate_action(
+        &ws.state.rules,
+        &ws.state.store,
+        &ws.state.origins,
+        &shell_integration::ShellAliases::default(),
+        command,
+        cwd,
+        Asker::Person,
+        ws.state.ground_for(None, cwd),
+    )
+    .decision
+}
+
+#[test]
+fn trying_a_line_leaves_no_request_no_row_and_names_the_rule() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    add_user_rule(&ws.state, no_rm_rf()).unwrap();
+    let rows = ws.audit().len();
+    let ctx = rules_engine::ActionContext::user(ws.cwd.clone());
+    let aliases = shell_integration::ShellAliases::default();
+
+    let denied = tervin_app::commands::preview_line(&ws.state.rules, &aliases, "rm -rf ui-dist", &ctx);
+    assert_eq!(denied.decision, "deny");
+    assert_eq!(denied.reason, "Recursive deletes are run by hand here.");
+    assert_eq!(denied.rule.as_deref(), Some("No recursive deletes"));
+
+    let asked = tervin_app::commands::preview_line(&ws.state.rules, &aliases, "sudo ls", &ctx);
+    assert_eq!(asked.decision, "ask");
+    assert_eq!(asked.rule.as_deref(), Some("Privilege escalation"));
+
+    assert!(ws.state.rules.pending_requests().is_empty(), "a preview held a request");
+    assert_eq!(ws.audit().len(), rows, "a preview wrote to the audit");
+}
+
+const PROJECT_FILE: &str = "rules:
+  - name: No force push here
+    match: regex
+    pattern: 'git push.*--force'
+    effect: deny
+    reason: This repository is never force-pushed.
+  - name: Clean builds
+    match: exact
+    command: rm -rf build
+    effect: allow
+";
+
+#[test]
+fn a_project_file_adds_its_denies_at_once_and_its_allows_only_for_the_bytes_approved() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = ws.home.path().join("repo");
+    std::fs::create_dir_all(project.join(".tervin")).unwrap();
+    let project = std::fs::canonicalize(&project).unwrap();
+    std::fs::write(project.join(".tervin/policy.yaml"), PROJECT_FILE).unwrap();
+    let inside = project.display().to_string();
+    let deny_reason = |d: &Decision| match d {
+        Decision::Deny { reason, .. } => Some(reason.clone()),
+        _ => None,
+    };
+
+    let ProjectPolicy::Read { digest, approved, .. } = reload(&ws.state, &project) else {
+        panic!("the file was not read");
+    };
+    assert!(!approved);
+    // The deny is in force inside the project, unapproved, and nowhere else.
+    assert_eq!(
+        deny_reason(&decided_at(&ws, "git push --force origin main", &inside)).as_deref(),
+        Some("This repository is never force-pushed.")
+    );
+    assert_eq!(deny_reason(&decided_at(&ws, "git push --force origin main", &ws.cwd)), None);
+    // The allow is not.
+    assert!(matches!(
+        decided_at(&ws, "rm -rf build", &inside),
+        Decision::RequireApproval { .. }
+    ));
+    // A project rule is the file's to change.
+    assert_eq!(
+        remove_user_rule(&ws.state, "project:policy.yaml#1").unwrap_err().code,
+        "project_rule"
+    );
+
+    // Approving other bytes than the ones on disk approves nothing.
+    assert_eq!(
+        answer(&ws.state, &project, Some("not-the-digest")).unwrap_err().code,
+        "consent_stale"
+    );
+    let ProjectPolicy::Read { approved, .. } = answer(&ws.state, &project, Some(&digest)).unwrap()
+    else {
+        panic!("the file was not read");
+    };
+    assert!(approved);
+    assert!(matches!(
+        decided_at(&ws, "rm -rf build", &inside),
+        Decision::Allow { matched_rule: Some(ref name), .. } if name == "Clean builds"
+    ));
+    // Still only inside the project.
+    assert!(!matches!(
+        decided_at(&ws, "rm -rf build", &ws.cwd),
+        Decision::Allow { .. }
+    ));
+
+    // A change to the file drops the approval at the next read, and the allow with it.
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        format!("{PROJECT_FILE}# edited\n"),
+    )
+    .unwrap();
+    let ProjectPolicy::Read { approved, .. } = reload(&ws.state, &project) else {
+        panic!("the file was not read");
+    };
+    assert!(!approved);
+    assert!(matches!(
+        decided_at(&ws, "rm -rf build", &inside),
+        Decision::RequireApproval { .. }
+    ));
+    let key = format!(
+        "{}{}",
+        tervin_app::project_rules::APPROVAL_PREFIX,
+        tervin_app::state::consent_key(&project)
+    );
+    assert_eq!(ws.state.store.kv_get(&key).unwrap(), None);
+    let phases = phases(&ws.audit());
+    for phase in [
+        "project_rules_loaded",
+        "project_policy_approved",
+        "project_policy_approval_dropped",
+    ] {
+        assert!(phases.iter().any(|p| p.starts_with(phase)), "{phase} in {phases:?}");
+    }
+
+    // A file that does not parse puts nothing of its in force.
+    std::fs::write(project.join(".tervin/policy.yaml"), "rules: [").unwrap();
+    assert!(matches!(
+        reload(&ws.state, &project),
+        ProjectPolicy::Unusable { .. }
+    ));
+    assert!(!ws
+        .state
+        .rules
+        .rules()
+        .iter()
+        .any(|r| r.source == RuleSource::Project));
 }
