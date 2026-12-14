@@ -3220,6 +3220,17 @@ struct Launched {
     counted: u64,
 }
 
+/// Runs its closure when dropped, unless it was taken out first.
+struct OnDrop<F: FnOnce()>(Option<F>);
+
+impl<F: FnOnce()> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        if let Some(f) = self.0.take() {
+            f();
+        }
+    }
+}
+
 /// Tervin Rules acting as an agent runtime's permission arbiter.
 ///
 /// Reached only when a runtime asks Tervin before acting. Every decision is
@@ -3526,6 +3537,40 @@ impl PermissionArbiter for TervinArbiter {
                 // ACP agent blocked on `session/request_permission` is genuinely stopped,
                 // and a person may go and read the diff before answering.
                 //
+                // The caller can stop waiting first: a hook whose process went away drops this
+                // future (#610). What the end of the hold does is then done here, so a Thread
+                // held at its limit is still paused and the record says nobody answered.
+                let mut gone = OnDrop(Some({
+                    let (holds, pause, recorder) = (
+                        Arc::clone(&self.holds),
+                        Arc::clone(&self.pause),
+                        Arc::clone(&self.recorder),
+                    );
+                    let (id, limited) = (request.id.clone(), request.limit.is_some());
+                    let (thread, runtime, ground) =
+                        (thread_id.clone(), runtime_id.to_string(), ground.clone());
+                    let row = AuditRecord {
+                        risk: serde_json::to_string(&request.risk).ok(),
+                        detail: Some(format!(
+                            "Held for a person by Tervin Rules: {}. The agent stopped waiting \
+                             before anyone answered, so nothing was decided.",
+                            request.reason
+                        )),
+                        ..decided("unanswered")
+                    };
+                    move || {
+                        holds.stop_waiting(&id);
+                        if limited {
+                            pause(&thread);
+                        }
+                        recorder.queue(move |rows| {
+                            let action = row.action.clone();
+                            rows.audit(row);
+                            let gate = Gate::EnforcedUnanswered;
+                            record_refusal(&rows.store, &thread, &runtime, &action, &ground, gate);
+                        });
+                    }
+                }));
                 // The receiver's own error is the sender dropped without a value, which
                 // `Holds` does with an approval that came too late: no answer.
                 let answer = match (woken, until) {
@@ -3541,6 +3586,7 @@ impl PermissionArbiter for TervinArbiter {
                         }
                     }
                 };
+                gone.0 = None;
 
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
