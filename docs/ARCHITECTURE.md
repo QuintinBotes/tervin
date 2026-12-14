@@ -2227,7 +2227,12 @@ through `tervin mcp`, a person approves or refuses it in Diagnostics, and the ap
 rendered to `.tervin/memory/<project>.md`, which a launched Task is started with. The rows are
 `tervin-work`'s `memory_notes`.
 
-**What a person approves has to be what an agent reads, and no agent reads it sooner.** So the text
+**What a person approves has to be what an agent reads, and no agent reads it sooner,** against an
+agent that cannot write `board.sqlite3`: one in a Container or gVisor with no extra mount reaching
+Tervin's data directory. A Worktree launch runs as the
+person, so it can set its own note's `state` to `approved` in the file, and Tervin has nowhere to
+keep a key or a seal that process could not also reach (#588); Settings and Diagnostics say so where
+they make the promise. So the text
 is refused, rather than cleaned, if it holds a character a window draws as nothing or draws out of
 order; the render puts each note in a fenced block longer than any run of backticks in it, so no
 note can end its block or add a heading or a tag that reads as Tervin's, in any Markdown reader; and `tervin_memory_list` gives another agent a proposal's state and none of
@@ -2940,7 +2945,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status`, `route preview|run`, `man`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs` and `cli.rs` match on the table's own
@@ -3017,6 +3022,18 @@ emitted page cannot describe a build other than the one that wrote it. `tervin m
 `tervin completions <shell>` print them from whatever binary a build from source produced, and
 nothing writes into a user's `fpath` or `bashrc` on their behalf: the output says where the file
 belongs and leaves putting it there to the reader.
+
+`tervin-app/src/terminfo.rs` is `tervin terminfo` (#568): `show` prints the entry `tervin`, which is
+`xterm-256color` plus what xterm.js 6 implements, and `install` compiles it with the system's `tic`
+into `~/.terminfo` when the person types it. A pane keeps `TERM=xterm-256color` unless a terminal
+profile sets `TERM=tervin`, because an `ssh` from the pane carries `TERM` to machines without the
+entry; installing it there is the pipe the person runs, `tervin terminfo show | ssh <host> -- tic -x -`.
+
+`tervin-app/src/crash.rs` is the panic hook (#569). It writes a report under the data directory's
+`crashes/` with the version, time, thread, location and the first line of the message, capped, and
+nothing else, because a panic message is formatted from whatever values the code held. It sends
+nothing. The next launch names the file once on the notice rail. It runs before `panic = "abort"` ends
+the process; a signal from native code runs no Rust and leaves no report of Tervin's.
 
 ## The UI
 

@@ -293,6 +293,83 @@ impl FileDiff {
     }
 }
 
+impl FileDiff {
+    /// The new side's whole blob id, from the `--full-index` header's `index <a>..<b>` line.
+    pub fn postimage_id(&self) -> Option<&str> {
+        let ids = self
+            .raw_header
+            .iter()
+            .find_map(|l| l.strip_prefix("index "))?;
+        let (_, new) = ids.split_once("..")?;
+        new.split(' ').next().filter(|id| !id.is_empty())
+    }
+}
+
+/// `file` with `hunks` (in file order) reverted, or `None` where a hunk's new side is not
+/// the bytes at its place in `file`. Each side's lines carry their own endings, as git
+/// printed them; `\ No newline at end of file` takes the ending off the line before it.
+pub(crate) fn reverse_hunks(file: &[u8], hunks: &[&Hunk]) -> Option<Vec<u8>> {
+    let lines: Vec<&[u8]> = file.split_inclusive(|&b| b == b'\n').collect();
+    let mut out = Vec::with_capacity(file.len());
+    let mut next = 0usize;
+    for hunk in hunks {
+        let (old, new) = sides(&hunk.raw)?;
+        // git's own spelling: a side with no lines starts at the line before it.
+        let start = (hunk.new_start as usize).checked_sub(usize::from(hunk.new_lines > 0))?;
+        let end = start.checked_add(new.len())?;
+        if start < next || end > lines.len() || lines[start..end] != new[..] {
+            return None;
+        }
+        out.extend(lines[next..start].concat());
+        out.extend(old.concat());
+        next = end;
+    }
+    out.extend(lines[next..].concat());
+    Some(out)
+}
+
+/// One side of a hunk, line by line.
+type Side<'a> = Vec<&'a [u8]>;
+
+/// A hunk's old and new lines, from its raw bytes.
+fn sides(raw: &[u8]) -> Option<(Side<'_>, Side<'_>)> {
+    let (mut old, mut new) = (Vec::new(), Vec::new());
+    let mut last = 0u8;
+    for line in raw.split_inclusive(|&b| b == b'\n').skip(1) {
+        // `diff.suppressBlankEmpty` prints an empty context line as a bare newline.
+        let (&mark, text) = match line {
+            b"\n" => (&b' ', line),
+            _ => line.split_first()?,
+        };
+        match mark {
+            b' ' => {
+                old.push(text);
+                new.push(text);
+            }
+            b'-' => old.push(text),
+            b'+' => new.push(text),
+            b'\\' => {
+                let trim = |side: &mut Side<'_>| -> Option<()> {
+                    let line = side.last_mut()?;
+                    *line = line.strip_suffix(b"\n")?;
+                    Some(())
+                };
+                if last != b'+' {
+                    trim(&mut old)?;
+                }
+                if last != b'-' {
+                    trim(&mut new)?;
+                }
+            }
+            _ => return None,
+        }
+        if mark != b'\\' {
+            last = mark;
+        }
+    }
+    Some((old, new))
+}
+
 /// Which set of changes to diff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -106,6 +106,10 @@ pub const AGENT_FLAG: &str = "--agent";
 pub const CATEGORY_FLAG: &str = "--category";
 
 pub const WORD_MAN: &str = "man";
+/// The word that prints or installs Tervin's terminfo entry, answered by [`run_subcommand`].
+pub const WORD_TERMINFO: &str = "terminfo";
+pub const VERB_TERMINFO_SHOW: &str = "show";
+pub const VERB_TERMINFO_INSTALL: &str = "install";
 /// The word that prints a completion script, answered by [`run_subcommand`].
 pub const WORD_COMPLETIONS: &str = "completions";
 pub const SHELL_ZSH: &str = "zsh";
@@ -438,6 +442,32 @@ pub static MAN: WordSpec = WordSpec {
     verbs: &[],
 };
 
+/// `tervin terminfo`, answered by [`run_subcommand`] (#568).
+///
+/// Installing on another machine is a pipe the person runs, never something Tervin does
+/// over a connection on its own, so `show` says how.
+pub static TERMINFO: WordSpec = WordSpec {
+    word: WORD_TERMINFO,
+    sentence: "the terminfo entry named tervin, which says what this terminal draws; a \
+               pane uses it when a terminal profile sets TERM=tervin",
+    verbs: &[
+        VerbSpec {
+            verb: VERB_TERMINFO_SHOW,
+            flags: &[],
+            operands: &[],
+            sentence: "write the source of the entry to stdout; to install it on another machine, \
+                       tervin terminfo show | ssh <host> -- tic -x -",
+        },
+        VerbSpec {
+            verb: VERB_TERMINFO_INSTALL,
+            flags: &[],
+            operands: &[],
+            sentence: "compile the entry with tic into ~/.terminfo, for you on this machine \
+                       only",
+        },
+    ],
+};
+
 /// `tervin completions <shell>`, answered by [`run_subcommand`].
 ///
 /// The shells are verbs rather than a value grammar because each is a word the parser
@@ -563,7 +593,16 @@ pub static ROUTE: WordSpec = WordSpec {
 };
 
 /// Every word the binary answers before the app starts. The one list.
-pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &PREVIEW, &ROUTE, &MAN, &COMPLETIONS];
+pub static SURFACE: &[&WordSpec] = &[
+    &DAEMON,
+    &CTL,
+    &MCP,
+    &PREVIEW,
+    &ROUTE,
+    &MAN,
+    &TERMINFO,
+    &COMPLETIONS,
+];
 
 /// A flag that answers and exits instead of opening the workspace.
 pub struct FlagWord {
@@ -720,6 +759,29 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                      shell, nothing else\n\n{}",
                     word_usage(&COMPLETIONS)
                 );
+                EXIT_USAGE
+            }
+        }),
+        WORD_TERMINFO => Some(match rest {
+            [verb] if verb == VERB_TERMINFO_SHOW => {
+                print!("{}", crate::terminfo::SOURCE);
+                EXIT_OK
+            }
+            [verb] if verb == VERB_TERMINFO_INSTALL => match crate::terminfo::install() {
+                Ok(dir) => {
+                    println!(
+                        "tervin: installed the terminfo entry tervin in {}",
+                        dir.display()
+                    );
+                    EXIT_OK
+                }
+                Err(why) => {
+                    eprintln!("tervin: {why}");
+                    EXIT_FAILED
+                }
+            },
+            _ => {
+                eprintln!("{}", word_usage(&TERMINFO));
                 EXIT_USAGE
             }
         }),
@@ -1469,6 +1531,7 @@ mod tests {
                 WORD_PREVIEW,
                 WORD_ROUTE,
                 WORD_MAN,
+                WORD_TERMINFO,
                 WORD_COMPLETIONS
             ]
         );
