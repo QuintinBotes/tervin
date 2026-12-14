@@ -107,6 +107,10 @@ export function installBrowserGaps(): void {
   // here runs a path the product has rather than inventing one for the test.
   localStorage.setItem("tervin.renderer.force", "dom");
 
+  // The first-run page, as closed on an earlier launch. A window that opened on it would
+  // hold the keyboard in every test that mounts `App`; `welcome.dom.test.tsx` clears it.
+  localStorage.setItem("tervin.welcomed", "1");
+
   // `matchesChord` branches on the platform, and jsdom reports an empty
   // `navigator.platform` — the branch where the primary modifier is Control.
   // macOS is the only platform Tervin claims, so the tests are written in ⌘ and
@@ -256,6 +260,7 @@ export function resetWorkspace(): void {
     markdownFile: null,
     completionMenu: null,
     referenceOpen: false,
+    welcomeOpen: false,
     profileMenuOpen: false,
     // Startup's own flag, and it is reset here for the same reason as everything above:
     // a test that mounted `App` and let it finish bootstrapping would otherwise leave the

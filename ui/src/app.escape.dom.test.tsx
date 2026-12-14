@@ -74,6 +74,7 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "directoryJumpOpen", open: () => useWorkspace.getState().setDirectoryJump(true) },
   { field: "pasteHistoryOpen", open: () => useWorkspace.getState().setPasteHistory(true) },
   { field: "referenceOpen", open: () => useWorkspace.getState().setReference(true) },
+  { field: "welcomeOpen", open: () => useWorkspace.getState().setWelcome(true) },
   { field: "profileMenuOpen", open: () => useWorkspace.getState().setProfileMenu(true) },
 ];
 

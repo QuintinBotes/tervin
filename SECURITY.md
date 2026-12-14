@@ -922,6 +922,12 @@ model and the local attack surface, not by more tests.
 a path Tervin does not mediate, through a command that spawns another process for instance, is
 limited by your OS. *Closed by* an actual sandbox, which is a different product. In the meantime,
 use the OS mechanisms you would use for any untrusted program.
+- **An agent outside a container can approve its own project note.** A note an agent proposes
+reaches other agents only once a person approves it in Diagnostics, but the approval is a row in
+`board.sqlite3`, and an agent launched in a Worktree runs as you and can write that file. Settings
+and Diagnostics say the promise holds against agents in a Container or gVisor, which cannot reach
+it unless an extra mount saved for the project includes Tervin's data directory. *Closed by* an approval bound to something such a process cannot write or read, which an
+unsigned application running as you does not have.
 - **Linux is not built, not tested and not claimed.** It left the v1.0 order by decision on
 2026-08-16, and on 2026-09-01 the CI jobs, the packaging and the platform module went with it. The
 code is written for Unix generally and some of it would very likely run, which is exactly the

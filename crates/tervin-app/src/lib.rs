@@ -30,6 +30,7 @@ pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
 pub mod containers;
+pub mod crash;
 pub mod ctl;
 pub mod disclosure;
 pub mod gates;
@@ -61,6 +62,7 @@ pub mod speckit;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
+pub mod terminfo;
 pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
@@ -152,7 +154,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                                 // without the command would be told an action was approved
                                 // and not told which one.
                                 "command": answer["command"],
-                                "notice": serde_json::Value::Null,
+                                "notice": answer["notice"],
                                 "via": serde_json::Value::Null,
                             }),
                         );
@@ -427,7 +429,7 @@ fn handle_menu_bar_item(
                         "requestId": request,
                         "result": answer["result"],
                         "command": answer["command"],
-                        "notice": serde_json::Value::Null,
+                        "notice": answer["notice"],
                         "via": serde_json::Value::Null,
                     }),
                 );
@@ -943,13 +945,15 @@ pub fn scripting_run_workflow(
             Err(reason)
         }
         Ok(found) => {
-            ctl::audit(
+            if !ctl::audit(
                 deps,
                 &ctx.actor,
                 &format!("run-workflow {}", found.path),
                 "allowed",
                 "Asked the window to open the workflow's consent surface.",
-            );
+            ) {
+                return Err(recorder::NOT_RECORDED.to_string());
+            }
             ask_window(&found);
             Ok(format!(
                 "Asked the window to open the consent surface for “{}”. \
@@ -970,6 +974,11 @@ pub fn run() -> anyhow::Result<()> {
         .with_target(false)
         .init();
 
+    // Read before the hook goes in, so a panic in this launch is never taken for the last.
+    let crashes = crash::dir();
+    let crash_notice = crash::take_unread_notice(&crashes);
+    crash::install(crashes);
+
     // Who owns the panes, decided here and nowhere else.
     //
     // A daemon already listening is used; nothing else is. Tervin does not start one —
@@ -985,6 +994,9 @@ pub fn run() -> anyhow::Result<()> {
     let supervisor_notice = terminals.startup_notice();
     let state = state::AppState::with_terminals(terminals)?;
     if let Some(notice) = supervisor_notice {
+        state.notice(notice);
+    }
+    if let Some(notice) = crash_notice {
         state.notice(notice);
     }
 

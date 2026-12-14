@@ -26,6 +26,8 @@ function commit(sha: string, parents: string[], subject: string): api.GraphCommi
 const RECORD: api.CommitRecord = { task_key: "TERV-1", role_name: "Builder", runtime_id: "codex", run_id: "run_7" };
 
 beforeEach(() => {
+  // The first-run page, as closed on an earlier launch: this file mounts App without the harness setup that sets it.
+  localStorage.setItem("tervin.welcomed", "1");
   vi.spyOn(api, "gitCheckouts").mockResolvedValue([HERE, THERE]);
   vi.spyOn(api, "gitGraph").mockResolvedValue({
     capped: false,
