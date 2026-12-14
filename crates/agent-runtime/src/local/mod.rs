@@ -313,7 +313,7 @@ impl LocalModelRuntime {
             endpoint,
             api_key: None,
             api_key_env: None,
-            client: reqwest::Client::new(),
+            client: endpoint_client(),
             observed_models: Mutex::new(crate::runtime::Models::new()),
         }
     }
@@ -512,6 +512,7 @@ impl LocalModelRuntime {
         {
             Ok(response) => response,
             Err(e) if is_refusal(&e) => return ProbeOutcome::Refused,
+            Err(e) if e.is_redirect() => return self.undecided(REDIRECTED.to_string()),
             // Scrubbed here rather than where it is drawn, because this string leaves
             // through more than one door: `discover` writes it into a note, and
             // `models` turns it into a `RuntimeError` a Thread reports. `reqwest`
@@ -1365,8 +1366,47 @@ async fn stream_turn(
     Ok(())
 }
 
+/// The client every request to an endpoint goes out on. A redirect is followed only within the
+/// origin the person configured: to another, it would carry the conversation, and a key in the
+/// URL or its `Referer`, to a host they never named (#611).
+fn endpoint_client() -> reqwest::Client {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        let same = attempt
+            .previous()
+            .last()
+            .is_some_and(|from| from.origin() == attempt.url().origin());
+        match (same, attempt.previous().len()) {
+            (false, _) => attempt.error(OFF_ORIGIN),
+            (true, 10..) => attempt.stop(),
+            (true, _) => attempt.follow(),
+        }
+    });
+    // A client that follows nothing in its place, never one that follows anywhere. Should
+    // both fail, `Client::default` fails the same way, as the `Client::new` before this did.
+    reqwest::Client::builder()
+        .redirect(policy)
+        .build()
+        .or_else(|_| {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+        })
+        .unwrap_or_default()
+}
+
+const OFF_ORIGIN: &str = "the endpoint redirected to another address";
+
+/// What the person is told when [`endpoint_client`] did not follow a redirect.
+const REDIRECTED: &str = "The endpoint redirected this request to another address. Tervin did \
+     not follow it, because that would send the conversation, and any key, to a server you did \
+     not configure. Use the address it redirects to in Settings if you trust it.";
+
 /// Turn a transport failure into something a user can act on.
 fn describe_transport_error(error: &reqwest::Error, url: &str) -> String {
+    // Only [`endpoint_client`]'s policy ends a redirect in an error.
+    if error.is_redirect() {
+        return REDIRECTED.to_string();
+    }
     if error.is_connect() {
         return format!(
             "Nothing is answering at {url}. Start the server, or change its address in \
@@ -1665,6 +1705,53 @@ mod tests {
             }
         });
         port
+    }
+
+    /// A 307 to another origin would re-send the body and its key there (#611).
+    #[tokio::test]
+    async fn a_redirect_to_another_origin_is_not_followed_and_says_why() {
+        use std::io::{Read, Write};
+        let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let elsewhere_port = elsewhere.local_addr().unwrap().port();
+        elsewhere.set_nonblocking(true).unwrap();
+        let endpoint = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = endpoint.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            while let Ok((mut stream, _)) = endpoint.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{elsewhere_port}/v1/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+
+        let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
+        let error = endpoint_client()
+            .post(&url)
+            .bearer_auth("sk-secret")
+            .body("{}")
+            // The other origin never answers, so a client that follows waits on it.
+            .timeout(std::time::Duration::from_secs(3))
+            .send()
+            .await
+            .expect_err("the redirect was followed");
+        assert!(
+            elsewhere.accept().is_err(),
+            "the request reached the other origin"
+        );
+        let said = describe_transport_error(&error, &url);
+        assert!(said.contains("did not follow"), "{said}");
+
+        // Listing its models, as a launch with none chosen does, says the same.
+        let rt = LocalModelRuntime::custom("r", "R", format!("http://127.0.0.1:{port}/v1"));
+        let error = rt.models().await.expect_err("the redirect was followed");
+        assert!(error.to_string().contains("did not follow"), "{error}");
+        assert!(
+            elsewhere.accept().is_err(),
+            "the probe reached the other origin"
+        );
     }
 
     #[tokio::test]
