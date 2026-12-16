@@ -33,6 +33,8 @@ const ASKED: &str = "rm -rf build/";
 const REFUSED: &str = "make deploy";
 /// Neither.
 const ALLOWED: &str = "ls -la";
+/// The host's id for each call the hook asks about.
+const CALL: &str = "toolu_1";
 
 /// Well short of SQLite's five-second busy timeout, so an answer inside it did not wait for
 /// one, and well past anything a loaded machine does to a lock and a socket write.
@@ -239,6 +241,7 @@ fn ask_the_hook(gate: &HookGate, command: &str) -> (serde_json::Value, UnixStrea
         "tool_name": "Bash",
         "tool_input": { "command": command },
         "cwd": "/tmp",
+        "tool_use_id": CALL,
     });
     writeln!(stream, "{call}").unwrap();
     let mut reply = String::new();
@@ -261,10 +264,32 @@ mod denial_first {
 
         assert_eq!(reply["exit_code"], 2, "{reply}");
         drop(held);
-        assert_eq!(ws.recorded(), ["requested", "denied"]);
-        let runs = ws.runs(1);
-        assert_eq!(runs.len(), 1, "the ledger's half of the refusal: {runs:?}");
-        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+        assert_eq!(
+            ws.recorded_to("delivered"),
+            ["requested", "denied", "delivered"]
+        );
+    }
+
+    #[test]
+    fn a_rules_denial_an_older_runtime_was_told_is_delivered_and_not_sealed_as_enforced() {
+        // #651: its client said `delivered` and can still be killed before it exits 2, and
+        // Tervin does not see which.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        assert_eq!(call_the_hook(&gate, REFUSED)["exit_code"], 2);
+
+        assert_eq!(
+            ws.recorded_to("delivered"),
+            ["requested", "denied", "delivered"]
+        );
+        let runs = ws.state.store.recent_runs(10).unwrap();
+        assert!(runs.is_empty(), "sealed as enforced: {runs:?}");
+        // So a call that ran after all is recorded as one Tervin saw, not one it refused.
+        assert_eq!(
+            ws.state.store.gate_of_call(&ws.thread, CALL).unwrap(),
+            Some(block_engine::run::Gate::Observed)
+        );
     }
 
     #[test]
@@ -290,7 +315,7 @@ mod denial_first {
     }
 
     #[test]
-    fn a_rules_denial_its_hook_passed_on_late_is_still_enforced() {
+    fn a_rules_denial_its_hook_passed_on_late_is_still_delivered() {
         // A client descheduled past a second still passes the refusal on in time.
         let ws = Workspace::open();
         let (gate, _dir) = ws.gate(Duration::from_secs(60));
@@ -299,9 +324,10 @@ mod denial_first {
         std::thread::sleep(Duration::from_millis(1500));
         writeln!(stream, "{DELIVERED}").unwrap();
 
-        let runs = ws.runs(1);
-        assert_eq!(runs.len(), 1, "{runs:?}");
-        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+        assert_eq!(
+            ws.recorded_to("delivered"),
+            ["requested", "denied", "delivered"]
+        );
     }
 
     #[test]
@@ -318,10 +344,10 @@ mod denial_first {
     }
 
     #[test]
-    fn a_persons_denial_its_hook_passed_on_writes_a_refusal_run() {
+    fn a_persons_denial_a_blocking_runtime_was_sent_writes_a_refusal_run() {
         // #210.
         let ws = Workspace::open();
-        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+        let (gate, _dir) = ws.gate_on(Duration::from_secs(60), true);
 
         std::thread::scope(|scope| {
             let hook = scope.spawn(|| call_the_hook(&gate, ASKED));
@@ -349,6 +375,47 @@ mod denial_first {
             drop(hook.join().unwrap());
             assert_eq!(pressed.join().unwrap()["result"], "denied");
         });
+
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "held", "denied", "undelivered"]
+        );
+        assert!(ws.state.store.recent_runs(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_persons_denial_sent_as_its_hook_hung_up_is_kept_with_its_delivery() {
+        // #650: the denial is in the hold's receiver when the hook's hang-up drops the wait.
+        let ws = Workspace::open();
+        let arbiter = ws.state.arbiter().expect("no arbiter");
+        let (thread, input) = (ws.thread.clone(), serde_json::json!({ "command": ASKED }));
+        let (report, delivered) = tokio::sync::oneshot::channel();
+        ws.runtime.block_on(async {
+            let mut asked = Box::pin(arbiter.decide_reporting(
+                ArbiterRequest {
+                    thread_id: &thread,
+                    runtime_id: "claude-code",
+                    tool_name: "Bash",
+                    input: &input,
+                    files: &[],
+                    cwd: "/tmp",
+                    wait: Some(Duration::from_secs(60)),
+                    answering: tervin_core::Answering::Policy,
+                    call_id: None,
+                },
+                delivered,
+            ));
+            let pending = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(asked.as_mut(), cx).is_pending())
+            });
+            assert!(pending.await);
+            assert_eq!(
+                ws.press(&ws.held(), deny()).join().unwrap()["result"],
+                "denied"
+            );
+            drop(asked);
+        });
+        drop(report);
 
         assert_eq!(
             ws.recorded_to("undelivered"),
@@ -390,7 +457,10 @@ mod denial_first {
             reply.to_string().contains("Not on this machine."),
             "{reply}"
         );
-        assert_eq!(ws.recorded(), ["requested", "held", "denied"]);
+        assert_eq!(
+            ws.recorded_to("delivered"),
+            ["requested", "held", "denied", "delivered"]
+        );
     }
 
     #[test]

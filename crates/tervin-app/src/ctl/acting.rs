@@ -383,6 +383,7 @@ pub(super) fn acted(
                     action: action.to_string(),
                     tool: tool.to_string(),
                     cwd: pane.cwd.clone(),
+                    host: pane.host.clone(),
                     what: What::Act(act),
                 },
             ),
