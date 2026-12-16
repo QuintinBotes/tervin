@@ -1136,9 +1136,15 @@ mod tests {
         for row in &rows {
             assert!(!row.to_string().contains("hunter2"), "served: {row}");
         }
-        assert_eq!(rows[0]["detail"]["reason"]["withheld"], json!("prompt_text"));
+        assert_eq!(
+            rows[0]["detail"]["reason"]["withheld"],
+            json!("prompt_text")
+        );
         assert_eq!(rows[0]["detail"]["recoverable"], json!(false));
-        assert_eq!(rows[1]["detail"]["reason"]["withheld"], json!("prompt_text"));
+        assert_eq!(
+            rows[1]["detail"]["reason"]["withheld"],
+            json!("prompt_text")
+        );
         assert_eq!(
             rows[2]["detail"]["source_type"],
             json!("codex/item userMessage")
