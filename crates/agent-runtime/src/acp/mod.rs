@@ -57,9 +57,9 @@ use async_trait::async_trait;
 use normalize::{Ending, Normalizer};
 use parking_lot::Mutex;
 use protocol::{
-    agent_method, classify, classify_cut, client_method, parse_permission_request,
-    parse_session_update, ClientCapabilities, Cut, FsCapabilities, Incoming, InitializeResult,
-    Outgoing, StopReason, PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
+    agent_method, classify, client_method, parse_permission_request, parse_session_update,
+    ClientCapabilities, Cut, CutScan, FsCapabilities, Incoming, InitializeResult, Outgoing,
+    StopReason, PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -73,6 +73,11 @@ use tervin_core::{
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
+
+/// The most the answers to an agent's messages may hold, from reading one until its answer is
+/// written (#516). Past it the next message is not read: an agent that asks without reading what
+/// it is answered waits for its own pipe, rather than Tervin holding replies without end.
+const MAX_HELD_BYTES: usize = 64 * 1024 * 1024;
 
 /// Upper bound on a single JSON-RPC line, so a malformed stream cannot grow the
 /// read buffer without limit.
@@ -424,6 +429,7 @@ impl AcpRuntime {
             running: AtomicBool::new(true),
             permission_asks: AtomicU64::new(0),
             terminals: Mutex::new(HashMap::new()),
+            held: Arc::new(tokio::sync::Semaphore::new(MAX_HELD_BYTES)),
             terminal_processes: Mutex::new(Vec::new()),
             stopping: tokio::sync::RwLock::new(false),
             closing: tokio::sync::watch::Sender::new(false),
@@ -670,6 +676,9 @@ impl AcpRuntime {
                     }
                     let mut params = session_params.clone();
                     params["sessionId"] = json!(session_id);
+                    // Known before it is asked, so a request for another session that comes ahead
+                    // of the answer is not taken for this one's (#516).
+                    *shared.session_id.lock() = Some(session_id.to_string());
                     conn.request_with_timeout(
                         agent_method::SESSION_LOAD,
                         params,
@@ -724,9 +733,20 @@ impl AcpRuntime {
             }
 
             if let Some(prompt) = config.prompt.clone() {
-                session
-                    .send_input(prompt, config.attachments.clone())
-                    .await?;
+                // Larger than the pipe, a prompt to an agent that has stopped reading would hold
+                // the start for good (#516).
+                let sent = session.send_input(prompt, config.attachments.clone());
+                match tokio::time::timeout(HANDSHAKE_TIMEOUT, sent).await {
+                    Ok(sent) => {
+                        sent?;
+                    }
+                    Err(_) => {
+                        return Err(RuntimeError::Protocol(format!(
+                            "the agent did not read the first prompt within {}s",
+                            HANDSHAKE_TIMEOUT.as_secs()
+                        )))
+                    }
+                }
             }
             Ok(session)
         }
@@ -893,6 +913,8 @@ pub struct AgentMode {
 
 /// One agent-hosted command.
 struct Terminal {
+    /// Its process group, which is its pid: see [`end_group`].
+    group: Option<i32>,
     output: Arc<Mutex<TerminalOutput>>,
     /// Signals the waiter task to kill the child, with why Tervin is ending it on its
     /// own account, or `None` when the agent asked. Only the first is noted, and only by
@@ -974,6 +996,8 @@ struct Shared {
     /// that asks from one that never does.
     permission_asks: AtomicU64,
     terminals: Mutex<HashMap<String, Arc<Terminal>>>,
+    /// What answering the agent's messages may still hold, in bytes: see [`MAX_HELD_BYTES`].
+    held: Arc<tokio::sync::Semaphore>,
     /// Release removes a protocol handle before its process has necessarily exited.
     /// Keep the observer independently so cleanup still waits for that process.
     terminal_processes: Mutex<Vec<crate::runtime::Reaped>>,
@@ -1014,6 +1038,11 @@ impl Shared {
             // a command that already ended on its own was not terminated by anyone.
             if let Some(kill) = terminal.kill.lock().take() {
                 let _ = kill.send(Some(why.to_string()));
+            }
+            // Here as well as in its waiter, so a stop that waits for the command's end does
+            // not return before what it left running is ended (#516).
+            if terminal.exit.borrow().is_some() {
+                end_group(terminal.group);
             }
         }
         self.terminals.lock().clear();
@@ -1689,9 +1718,10 @@ impl AgentSession for AcpSession {
 async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
     let mut reader = BufReader::new(stdout);
     let mut buf: Vec<u8> = Vec::with_capacity(8 * 1024);
+    let mut scan = CutScan::default();
 
     loop {
-        let Some(whole) = read_line(&mut reader, &mut buf, MAX_LINE_BYTES).await else {
+        let Some(whole) = read_line(&mut reader, &mut buf, MAX_LINE_BYTES, &mut scan).await else {
             break;
         };
         if !whole {
@@ -1702,7 +1732,7 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     MAX_LINE_BYTES / (1024 * 1024)
                 ),
             );
-            discarded(&conn, &buf);
+            discarded(&conn, scan.finish()).await;
             continue;
         }
 
@@ -1735,6 +1765,15 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
 
         match message {
             Incoming::Response { id, result } => {
+                // `session/new`'s, the only answer outstanding then: named here, before the next
+                // line is read, so a request for another session right behind it is not taken
+                // for this one's (#516).
+                if conn.shared.negotiated.load(Ordering::SeqCst) {
+                    let mut session = conn.shared.session_id.lock();
+                    if session.is_none() {
+                        *session = result["sessionId"].as_str().map(str::to_string);
+                    }
+                }
                 if let Some(tx) = conn.shared.pending.lock().remove(&id) {
                     let _ = tx.send(Ok(result));
                 }
@@ -1758,6 +1797,13 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
             }
             Incoming::Request { id, method, params } => {
                 let negotiated = conn.shared.negotiated.load(Ordering::SeqCst);
+                // Taken before anything is answered, and given back once it is written. Only a
+                // request that is acted on can be answered at length.
+                let acted_on = negotiated && method != client_method::SESSION_UPDATE;
+                let asks = if acted_on { method.as_str() } else { "" };
+                let Some(held) = room(&conn.shared, buf.len(), asks).await else {
+                    break;
+                };
                 // An update sent with an id is still an update: shown in its place, and answered
                 // off the reader, which the agent may not be reading yet (#516).
                 if method == client_method::SESSION_UPDATE {
@@ -1774,6 +1820,7 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     if let Some(id) = number.filter(|_| negotiated) {
                         let conn = conn.clone();
                         tokio::spawn(async move {
+                            let _held = held;
                             if elsewhere {
                                 let message = "That is not this session's id, so it was not shown.";
                                 conn.respond_error(&id, ERR_INVALID_PARAMS, message).await;
@@ -1797,12 +1844,18 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     continue;
                 };
                 if !negotiated {
-                    conn.respond_error(
-                        &id,
-                        ERR_REFUSED,
-                        "No request is answered before the protocol version is agreed.",
-                    )
-                    .await;
+                    // Off the reader, which would otherwise stop at a full pipe and never read the
+                    // version answer the agent sends before it reads these (#516).
+                    let conn = conn.clone();
+                    tokio::spawn(async move {
+                        let _held = held;
+                        conn.respond_error(
+                            &id,
+                            ERR_REFUSED,
+                            "No request is answered before the protocol version is agreed.",
+                        )
+                        .await;
+                    });
                     continue;
                 }
                 // Handled off the reader: a permission decision or a
@@ -1812,6 +1865,7 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 // Not in the task, which can start after the agent has said what its session is.
                 let elsewhere = names_another_session(&conn.shared, &params);
                 tokio::spawn(async move {
+                    let _held = held;
                     handle_request(conn, id, method, params, elsewhere).await;
                 });
             }
@@ -1819,21 +1873,25 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
     }
 }
 
-/// Let whoever waits on a message too long to read know that it will not be (#465). `start` is
-/// the part of it that was kept.
-fn discarded(conn: &Arc<Conn>, start: &[u8]) {
+/// Let whoever waits on a message too long to read know that it will not be (#465), as `cut`
+/// tells it from all of the message.
+async fn discarded(conn: &Arc<Conn>, cut: Cut) {
     let said = format!(
         "That message is above Tervin's {} MB limit, so it was not read.",
         MAX_LINE_BYTES / (1024 * 1024)
     );
-    match classify_cut(start) {
+    match cut {
         // Not before the version is agreed, when the agent may not be reading answers.
         Cut::Request { id } if conn.shared.negotiated.load(Ordering::SeqCst) => {
+            // The message itself is not held, only its refusal.
+            let Some(held) = room(&conn.shared, 0, "").await else {
+                return;
+            };
             // Off the reader, as any other answer: the agent may not be reading yet.
             let conn = conn.clone();
             tokio::spawn(async move {
-                conn.respond_error(&id.into(), ERR_INVALID_REQUEST, said)
-                    .await;
+                let _held = held;
+                conn.respond_error(&id, ERR_INVALID_REQUEST, said).await;
             });
         }
         Cut::Answer { id } => {
@@ -1851,10 +1909,12 @@ fn discarded(conn: &Arc<Conn>, start: &[u8]) {
 
 /// Read the next line into `buf`, keeping little more than `max` bytes of it and throwing the rest away
 /// as it comes (#465). `None` when there is none, and otherwise whether the whole of it was kept.
+/// One that was not is all fed to `scan` as it passes, which is what tells whose it was (#516).
 async fn read_line(
     reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
     buf: &mut Vec<u8>,
     max: usize,
+    scan: &mut CutScan,
 ) -> Option<bool> {
     buf.clear();
     let mut start = tokio::io::AsyncReadExt::take(&mut *reader, max as u64 + 1);
@@ -1864,15 +1924,35 @@ async fn read_line(
     if buf.len() <= max {
         return Some(true);
     }
+    *scan = CutScan::default();
+    scan.feed(buf);
     let mut ended = buf.ends_with(b"\n");
     while !ended {
         let rest = reader.fill_buf().await.ok()?;
         let end = rest.iter().position(|byte| *byte == b'\n');
         let read = end.map_or(rest.len(), |at| at + 1);
+        scan.feed(&rest[..read]);
         reader.consume(read);
         ended = end.is_some() || read == 0;
     }
     Some(false)
+}
+
+/// Room in [`Shared::held`] for answering a message of `line` bytes asking `method`, with what its
+/// answer can weigh; `None` once the session's end has closed it.
+async fn room(
+    shared: &Shared,
+    line: usize,
+    method: &str,
+) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    let answer = match method {
+        client_method::FS_READ_TEXT_FILE => MAX_READ_BYTES as usize,
+        client_method::TERMINAL_OUTPUT => DEFAULT_TERMINAL_OUTPUT_LIMIT,
+        _ => 0,
+    };
+    // Something for the task and the envelope, so a flood of small ones is bounded too.
+    let cost = (line + answer + 1024).min(MAX_HELD_BYTES) as u32;
+    shared.held.clone().acquire_many_owned(cost).await.ok()
 }
 
 /// Handle a one-way message from the agent.
@@ -2945,6 +3025,8 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
+        // A group of its own, so what it starts in the background is ended with it (#516).
+        .process_group(0)
         .kill_on_drop(true)
         .spawn()
     {
@@ -3000,7 +3082,8 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
     })
     .collect();
 
-    let (kill_tx, kill_rx) = oneshot::channel::<Option<String>>();
+    let (kill_tx, mut kill_rx) = oneshot::channel::<Option<String>>();
+    let group = child.id().and_then(|pid| i32::try_from(pid).ok());
     let (exit_tx, exit_rx) = tokio::sync::watch::channel(None);
     let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
     {
@@ -3026,10 +3109,11 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
             let finished = tokio::select! {
                 status = child.wait() => Ok(status),
                 // A sender dropped unsent is Tervin's own doing too, and gets said.
-                why = kill_rx => Err(why.unwrap_or_else(|_| {
+                why = &mut kill_rx => Err(why.unwrap_or_else(|_| {
                     Some("Tervin no longer held its terminal".to_string())
                 })),
             };
+            let ended_here = finished.is_err();
             let (status, kill_sent, why) = match finished {
                 Ok(status) => (status, false, None),
                 // The kill can win the select over a process that already ended, of
@@ -3037,14 +3121,19 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
                 // and a kill counts only when that read said it was running and the kill
                 // was delivered. A read that failed showed nothing: the kill still goes,
                 // but what ended the process is not claimed.
-                Err(why) => match child.try_wait() {
-                    Ok(Some(status)) => (Ok(status), false, why),
-                    running => {
-                        let delivered = child.kill().await.is_ok();
-                        let kill_sent = delivered && matches!(running, Ok(None));
-                        (child.wait().await, kill_sent, why)
-                    }
-                },
+                Err(why) => {
+                    let ended = match child.try_wait() {
+                        Ok(Some(status)) => (Ok(status), false, why),
+                        running => {
+                            let delivered = child.kill().await.is_ok();
+                            let kill_sent = delivered && matches!(running, Ok(None));
+                            (child.wait().await, kill_sent, why)
+                        }
+                    };
+                    // After its own, so what ended the command is still read as before.
+                    end_group(group);
+                    ended
+                }
             };
             let reaped = status.as_ref().map(|_| ()).map_err(|e| e.to_string());
             let info = match status {
@@ -3095,6 +3184,12 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
                 whole && !truncated,
             );
             shared.emit(events);
+
+            // What it left running in its group is ended when it would have been had it still
+            // run: a kill, a release or the session's end (#516).
+            if !ended_here && kill_rx.await.is_ok() {
+                end_group(group);
+            }
         });
     }
 
@@ -3105,6 +3200,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
     conn.shared.terminals.lock().insert(
         terminal_id.clone(),
         Arc::new(Terminal {
+            group,
             output,
             kill: Mutex::new(Some(kill_tx)),
             exit: exit_rx,
@@ -3127,6 +3223,19 @@ impl StdStream {
         match self {
             Self::Out(s) => Box::new(s),
             Self::Err(s) => Box::new(s),
+        }
+    }
+}
+
+/// Kill what is left of a terminal's process group.
+///
+/// shortcut: a group whose last process ended long before could, after the pids wrapped, be
+/// another's of the same number; ask the kernel for the group's members if that ever matters.
+fn end_group(group: Option<i32>) {
+    if let Some(group) = group.filter(|group| *group > 1) {
+        // SAFETY: `killpg` only sends a signal; a group that is gone answers ESRCH.
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
         }
     }
 }
@@ -3380,10 +3489,12 @@ mod tests {
             ("1234567\n", true),
             ("the last", true),
         ] {
-            assert_eq!(read_line(&mut reader, &mut buf, 8).await, Some(whole));
+            let read = read_line(&mut reader, &mut buf, 8, &mut CutScan::default()).await;
+            assert_eq!(read, Some(whole));
             assert_eq!(String::from_utf8_lossy(&buf), kept);
         }
-        assert_eq!(read_line(&mut reader, &mut buf, 8).await, None);
+        let read = read_line(&mut reader, &mut buf, 8, &mut CutScan::default()).await;
+        assert_eq!(read, None);
     }
 
     // --- the filesystem boundary ------------------------------------------------
