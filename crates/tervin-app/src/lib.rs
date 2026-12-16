@@ -1412,6 +1412,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::path_index_rebuild,
             commands::ui_log,
             commands::environment,
+            commands::daemon_status,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
             commands::aliases_reload,

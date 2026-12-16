@@ -3530,6 +3530,22 @@ export const threadEvents = (threadId: string, limit: number) =>
 
 export const environment = () => invoke<ShellEnvironment>("environment");
 
+/** One pane the daemon owns, from `daemon_status`. */
+export interface DaemonPane {
+  pane_id: string;
+  alive: boolean;
+}
+
+/**
+ * Whether the daemon answers now: `reachable` only after a pane list came back, on a
+ * connection of the probe's own. `no_daemon` is a window that owns its own PTYs.
+ */
+export type DaemonStatus =
+  | { kind: "no_daemon"; reason: string }
+  | { kind: "daemon"; socket: string; reachable: boolean; panes: DaemonPane[]; error: string | null };
+
+export const daemonStatus = () => invoke<DaemonStatus>("daemon_status");
+
 export const shellIntegrationInstall = (shell: string) =>
   invoke<Record<string, unknown>>("shell_integration_install", { shell });
 

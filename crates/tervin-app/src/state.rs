@@ -591,6 +591,79 @@ pub enum Terminals {
     },
 }
 
+/// Whether the daemon answers now, for Diagnostics: `daemon_status`'s reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DaemonStatus {
+    /// This window owns its pseudo-terminals, and why.
+    NoDaemon { reason: String },
+    /// The daemon this window connected to at launch, asked again.
+    Daemon {
+        socket: String,
+        /// True only when a pane list came back within the patience.
+        reachable: bool,
+        /// Every pane the daemon owns, not only this window's.
+        panes: Vec<DaemonPane>,
+        error: Option<String>,
+    },
+}
+
+/// One pane in the daemon's list: no child, which Diagnostics does not draw.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DaemonPane {
+    pub pane_id: String,
+    pub alive: bool,
+}
+
+/// How long the whole round trip may take, connect and handshake included.
+pub const DAEMON_PROBE_PATIENCE: Duration = Duration::from_secs(2);
+
+/// Ask the daemon on `socket` for its panes, on a connection of its own.
+///
+/// Its own connection because a list that outlasts the client's patience ends the
+/// connection it was asked on, and the window's panes are on the shared one. Sends a hello
+/// and a list and nothing else: it starts, stops, attaches to and closes nothing.
+pub fn probe_daemon(socket: &Path, patience: Duration) -> DaemonStatus {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = socket.to_path_buf();
+    let asked = std::thread::Builder::new()
+        .name("tervin-daemon-probe".to_string())
+        .spawn(move || {
+            let _ = tx.send(DaemonClient::connect(&path).and_then(|client| client.list()));
+        });
+    let answer = match asked {
+        Err(e) => Err(e.to_string()),
+        Ok(_) => match rx.recv_timeout(patience) {
+            Ok(answer) => answer.map_err(|e| e.to_string()),
+            Err(_) => Err(format!(
+                "The daemon did not answer within {} seconds.",
+                patience.as_secs()
+            )),
+        },
+    };
+    let socket = socket.display().to_string();
+    match answer {
+        Ok(panes) => DaemonStatus::Daemon {
+            socket,
+            reachable: true,
+            panes: panes
+                .into_iter()
+                .map(|pane| DaemonPane {
+                    pane_id: pane.pane_id.as_str().to_string(),
+                    alive: pane.alive,
+                })
+                .collect(),
+            error: None,
+        },
+        Err(error) => DaemonStatus::Daemon {
+            socket,
+            reachable: false,
+            panes: Vec::new(),
+            error: Some(error),
+        },
+    }
+}
+
 /// A daemon, the connection to it, and who to tell when that connection goes.
 ///
 /// The connection is behind a lock because it is replaceable. A supervisor that went
@@ -914,6 +987,16 @@ impl Terminals {
     }
 
     /// Which supervisor is in force, as the Environment surface reports it.
+    /// Ask the daemon now, rather than report what answered at launch (spec 016 E7).
+    pub fn daemon_status(&self) -> DaemonStatus {
+        match self {
+            Self::InProcess { reason, .. } => DaemonStatus::NoDaemon {
+                reason: reason.clone(),
+            },
+            Self::Daemon(daemon) => probe_daemon(&daemon.socket, DAEMON_PROBE_PATIENCE),
+        }
+    }
+
     pub fn status(&self) -> SupervisorStatus {
         match self {
             Self::Daemon(daemon) => SupervisorStatus {

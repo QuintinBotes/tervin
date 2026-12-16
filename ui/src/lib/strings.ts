@@ -2664,12 +2664,23 @@ export const STRINGS = {
   "glyph.connected": "Connected",
   "glyph.ownedHere": "Owned by this window",
   "glyph.lost": "Lost",
+  "glyph.unreachable": "Not reachable",
   "diagnostics.daemon": "Daemon",
   "diagnostics.daemon.connected":
     "The daemon at {socket} holds this window's panes, so they outlive a restart of the window.",
   "diagnostics.daemon.window": "This window holds its own panes: {reason}",
   "diagnostics.daemon.lost":
     "This window cannot reach the daemon: {reason}. It does not know whether the processes in those panes are still running.",
+  "diagnostics.daemon.asking": "Asking the daemon at {socket} for its panes.",
+  "diagnostics.daemon.unreachable": "The daemon at {socket} did not answer this window: {reason}",
+  "diagnostics.daemon.notAttached":
+    "{n, plural, one {# pane is} other {# panes are}} alive in the daemon and not attached by this window.",
+  "diagnostics.renderer": "Renderer",
+  "diagnostics.renderer.none": "No pane is drawing yet.",
+  "diagnostics.renderer.fellBack": "Switched to {to} after a run stopped responding.",
+  "diagnostics.renderer.idle": "Idle, nothing to measure.",
+  "diagnostics.renderer.frames": "{n, plural, one {# frame} other {# frames}} in the last second, {late} late.",
+  "diagnostics.renderer.panes": "{n, plural, one {# pane} other {# panes}} in this window.",
   "diagnostics.daemon.pending": "The environment has not answered yet, so nothing is said about who holds the panes.",
   "diagnostics.index": "File index",
   "diagnostics.index.held":

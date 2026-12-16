@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import { attachedRenderers } from "../../components/TerminalPane";
 import * as api from "../../lib/api";
+import { readFrames } from "../../lib/framesample";
+import { rendererFellBack } from "../../lib/renderer";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 
-/** Who holds this window's panes, in a word and a sentence, or null before the environment answers. */
-export type DaemonState = { state: "connected" | "ownedHere" | "lost"; sentence: string } | null;
+/**
+ * Who holds this window's panes, in a word and a sentence, or null before the environment
+ * answers. No word while the daemon has not yet answered this window's question.
+ */
+export type DaemonState = { state: "connected" | "ownedHere" | "lost" | "unreachable" | null; sentence: string } | null;
 
 /**
  * The supervisor's three states, as `HealthDot` said them before spec 048 moved them here.
@@ -13,11 +19,17 @@ export type DaemonState = { state: "connected" | "ownedHere" | "lost"; sentence:
  * snapshot was taken: the kind stays `daemon` when the connection goes, and a reader that
  * asked about the kind first would say "connected" over a daemon nothing can reach.
  */
-export function daemonState(supervisor: api.SupervisorStatus | null): DaemonState {
+export function daemonState(supervisor: api.SupervisorStatus | null, asked: api.DaemonStatus | null = null): DaemonState {
   if (!supervisor) return null;
   if (supervisor.lost) return { state: "lost", sentence: t("diagnostics.daemon.lost", { reason: supervisor.lost }) };
   if (supervisor.kind === "daemon") {
-    return { state: "connected", sentence: t("diagnostics.daemon.connected", { socket: supervisor.socket ?? "" }) };
+    const socket = supervisor.socket ?? "";
+    // Connected only on a reply: a handshake at launch says nothing about now (spec 016 E7).
+    if (asked?.kind !== "daemon") return { state: null, sentence: t("diagnostics.daemon.asking", { socket }) };
+    if (!asked.reachable) {
+      return { state: "unreachable", sentence: t("diagnostics.daemon.unreachable", { socket, reason: asked.error ?? "" }) };
+    }
+    return { state: "connected", sentence: t("diagnostics.daemon.connected", { socket }) };
   }
   return { state: "ownedHere", sentence: t("diagnostics.daemon.window", { reason: supervisor.reason ?? "" }) };
 }
@@ -31,6 +43,11 @@ type Read<T> = { value: T } | { problem: string } | null;
  */
 export function useStatus() {
   const supervisor = useWorkspace((s) => s.environment?.supervisor ?? null);
+  const panes = useWorkspace((s) => s.panes);
+  const [asked, setAsked] = useState<api.DaemonStatus | null>(null);
+  const [drawn, setDrawn] = useState(() => ({ ...readFrames(), renderers: attachedRenderers() }));
+  const daemonKind = supervisor?.kind ?? null;
+  const daemonSocket = supervisor?.socket ?? "";
   const tasks = useWorkspace((s) => s.tasks);
   const [index, setIndex] = useState<Read<api.IndexStatus>>(null);
   const [tools, setTools] = useState<Read<api.Toolchain>>(null);
@@ -50,6 +67,25 @@ export function useStatus() {
     return () => { live.current = false; };
   }, []);
 
+  // Asked again every few seconds while Diagnostics is open, each on its own connection.
+  useEffect(() => {
+    if (daemonKind !== "daemon") return;
+    let here = true;
+    const ask = () => void api.daemonStatus().then(
+      (value) => here && setAsked(value),
+      (error: unknown) => here && setAsked({ kind: "daemon", socket: daemonSocket, reachable: false, panes: [], error: describeError(error) }),
+    );
+    ask();
+    const timer = setInterval(ask, 5000);
+    return () => { here = false; clearInterval(timer); };
+  }, [daemonKind, daemonSocket]);
+
+  // The frame counts live outside React and are read here once a second.
+  useEffect(() => {
+    const timer = setInterval(() => setDrawn({ ...readFrames(), renderers: attachedRenderers() }), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   function rebuild(): void {
     setRebuilding(true);
     void api.pathIndexRebuild().then(
@@ -59,8 +95,20 @@ export function useStatus() {
   }
 
   const running = tasks.filter((task) => task.state === "running").length;
+  const here = new Set(Object.values(panes).map((pane) => pane.backendId).filter(Boolean));
+  const elsewhere = asked?.kind === "daemon" && asked.reachable
+    ? asked.panes.filter((pane) => pane.alive && !here.has(pane.pane_id)).length : 0;
+  const fell = rendererFellBack();
   return {
-    daemon: daemonState(supervisor),
+    daemon: daemonState(supervisor, asked),
+    orphans: elsewhere === 0 ? null : t("diagnostics.daemon.notAttached", { n: elsewhere }),
+    renderer: {
+      name: drawn.renderers.length === 0 ? t("diagnostics.renderer.none") : drawn.renderers.join(", "),
+      fellBack: fell ? t("diagnostics.renderer.fellBack", { to: fell.to }) : null,
+      frames: drawn.frames === 0 ? t("diagnostics.renderer.idle")
+        : t("diagnostics.renderer.frames", { n: drawn.frames, late: drawn.late }),
+      panes: t("diagnostics.renderer.panes", { n: Object.keys(panes).length }),
+    },
     index: index === null ? { sentence: t("diagnostics.index.reading"), truncated: null }
       : "problem" in index ? { sentence: t("diagnostics.index.unread", { detail: index.problem }), truncated: null }
         : {

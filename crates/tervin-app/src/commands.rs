@@ -8719,6 +8719,14 @@ pub struct ShellEnvironment {
     pub version: String,
 }
 
+/// Whether the daemon answers now (spec 016 E7). Read-only, on a connection of its own:
+/// [`crate::state::probe_daemon`]. A window that owns its own PTYs answers `no_daemon`.
+#[tauri::command]
+pub async fn daemon_status(state: State<'_, Arc<AppState>>) -> Result<crate::state::DaemonStatus> {
+    let shared = state.inner().clone();
+    blocking(move || Ok(shared.terminals.daemon_status())).await
+}
+
 #[tauri::command]
 pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnvironment> {
     let dir = tervin_core::paths::shell_dir();

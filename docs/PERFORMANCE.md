@@ -2206,3 +2206,13 @@ looks like. A board a person has filled by hand holds far fewer than 10,000 of e
   measured; the lock is held for the read's duration above, no longer.
 - **An idle machine.** Both runs were on a loaded one, so the medians are an upper estimate of
   what this read costs alone, and nothing here says by how much.
+
+## Frames, as Diagnostics counts them (spec 016)
+
+Diagnostics' Renderer card says how many frames the terminal drew in the last second and how
+many were late. Every pane's `term.onRender` asks for one animation frame, and that frame's
+timestamp goes to `ui/src/lib/framesample.ts`, which keeps its counts outside React; the card
+reads and clears them once a second. A frame is late when its gap is over twice the mean gap
+of the first second of drawing; a gap over a second is the output pausing and starts a new
+run. With nothing drawn the card says "Idle, nothing to measure." No number is recorded here
+yet: jsdom cannot paint, so the count is read in the real window (016 T078), not by a test.
