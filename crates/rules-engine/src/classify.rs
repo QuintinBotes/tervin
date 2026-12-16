@@ -2827,22 +2827,39 @@ fn unread_syntax(raw: &str) -> Option<&'static str> {
     None
 }
 
-/// Whether the qualifiers after a word's `(` hold `e` or `+`, read up to where an argument,
-/// the group or the word ends. One holding `|` is an alternation, not a qualifier. Never past
-/// the next `(`, so a line of them is read once.
+/// Whether the qualifiers after a word's `(` hold `e`, or `+` before a function's name, read
+/// to where the group or the word ends. A name or a spec in delimiters is an argument and
+/// skipped (`u:root:`, `f:u+x:`); `|` before either is an alternation, not a qualifier. Never
+/// past the next `(`, so a line of them is read once.
 fn qualifier_runs_code(after: &[char]) -> bool {
     let flags = after.strip_prefix(&['#', 'q']).unwrap_or(after);
-    let flags = flags
-        .iter()
-        .take_while(|c| !matches!(c, ')' | ':' | '\'' | '"' | '(') && !c.is_whitespace());
-    let mut runs = false;
-    for &c in flags {
-        if c == '|' {
-            return false;
+    let mut i = 0;
+    while let Some(&c) = flags.get(i) {
+        let next = flags.get(i + 1).copied();
+        match c {
+            '(' | ')' => return false,
+            '|' => return false,
+            _ if c.is_whitespace() => return false,
+            'e' => return true,
+            '+' if next.is_some_and(|n| n.is_ascii_alphabetic() || n == '_') => return true,
+            'u' | 'g' | 'f' | 'P' if next.is_some_and(|n| !n.is_ascii_alphanumeric()) => {
+                let close = match next {
+                    Some('[') => ']',
+                    Some('{') => '}',
+                    Some('<') => '>',
+                    _ => next.unwrap_or_default(),
+                };
+                let rest = &flags[i + 2..];
+                match rest.iter().position(|&r| r == close || r == '(') {
+                    Some(at) if rest[at] == close => i += 2 + at,
+                    _ => return false,
+                }
+            }
+            _ => {}
         }
-        runs |= matches!(c, 'e' | '+');
+        i += 1;
     }
-    runs
+    false
 }
 
 /// A finding produced by one built-in rule.
@@ -8630,6 +8647,8 @@ mod tests {
             "ls *(.e:true:)",
             "print -l **/*(Ne'[[ -x $REPLY ]]')",
             "ls *(oe:REPLY=x:)",
+            // Review round 1: after another qualifier's argument.
+            "ls /etc/*(u:root:e:'print hi':)",
         ] {
             assert_eq!(assess(line).level, RiskLevel::High, "{line}");
         }
@@ -8637,6 +8656,7 @@ mod tests {
             "ls *(.)",
             "ls *(om[1,3])",
             "ls *(u:root:)",
+            "ls *(.L+1)",
             "echo $((e+1))",
             "(echo e)",
             "ls '*(e:x:)'",
