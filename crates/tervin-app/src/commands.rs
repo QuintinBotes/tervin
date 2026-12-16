@@ -4289,6 +4289,9 @@ pub fn resolve_request(
     serde_json::json!({ "result": kind, "command": command })
 }
 
+/// The adapter passed the refusal on, but only the runtime knows whether it stopped the call.
+pub const DELIVERED: &str = "delivered";
+
 /// What [`resolve_request`] answers, and records after `approved`, when the agent the approval
 /// was for had stopped waiting or gone, so it did not hear it.
 pub const UNDELIVERED: &str = "undelivered";

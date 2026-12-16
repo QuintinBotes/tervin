@@ -5,8 +5,11 @@
 //! does not know what a pane is. This module is the only place they meet, which
 //! is what keeps the dependency graph a tree rather than a web.
 
+use crate::commands::{DELIVERED, UNDELIVERED};
 use crate::recorder::{audit_row, Recorder};
-use agent_runtime::runtime::{AgentSession, ArbiterDecision, ArbiterRequest, PermissionArbiter};
+use agent_runtime::runtime::{
+    AgentSession, ArbiterDecision, ArbiterRequest, Delivery, PermissionArbiter,
+};
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
 use block_engine::run::Gate;
 use block_engine::{
@@ -3400,6 +3403,24 @@ impl<F: FnOnce()> Drop for OnDrop<F> {
     }
 }
 
+type HeldReceiver = tokio::sync::oneshot::Receiver<HeldAnswer>;
+type DeliveryReceiver = tokio::sync::oneshot::Receiver<Delivery>;
+
+/// A held request's waiter: its two receivers, handed to `gone` if it is dropped while armed.
+struct Waiting<F: FnOnce(Option<HeldReceiver>, Option<DeliveryReceiver>)> {
+    woken: Option<HeldReceiver>,
+    delivered: Option<DeliveryReceiver>,
+    gone: Option<F>,
+}
+
+impl<F: FnOnce(Option<HeldReceiver>, Option<DeliveryReceiver>)> Drop for Waiting<F> {
+    fn drop(&mut self) {
+        if let Some(gone) = self.gone.take() {
+            gone(self.woken.take(), self.delivered.take());
+        }
+    }
+}
+
 /// Tervin Rules acting as an agent runtime's permission arbiter.
 ///
 /// Reached only when a runtime asks Tervin before acting. Every decision is
@@ -3481,11 +3502,14 @@ impl PermissionArbiter for TervinArbiter {
     async fn decide_reporting(
         &self,
         request: ArbiterRequest<'_>,
-        delivered: tokio::sync::oneshot::Receiver<bool>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
     ) -> ArbiterDecision {
         self.decide_with(request, Some(delivered)).await
     }
 }
+
+const DELIVERED_REFUSAL: &str = "This refusal was passed on to the agent's runtime, which does \
+     not report what it did with it, so the Ledger does not record that it stopped anything.";
 
 /// What the audit log says of a refusal its adapter did not report passing on (#236).
 const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it was not \
@@ -3496,7 +3520,7 @@ impl TervinArbiter {
     async fn decide_with(
         &self,
         request: ArbiterRequest<'_>,
-        delivered: Option<tokio::sync::oneshot::Receiver<bool>>,
+        delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>,
     ) -> ArbiterDecision {
         let ArbiterRequest {
             thread_id,
@@ -3689,32 +3713,34 @@ impl TervinArbiter {
                 record_refusal(&rows.store, &thread_id, &runtime_id, &action, &ground, gate);
             });
         };
-        // The same half for an adapter that reports on its refusals: sealed once it says the
-        // runtime was stopped, since one that gave up first ran the call (#236, #210).
-        let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<bool>| {
+        // Passing a refusal on does not prove the runtime stopped the call (#651).
+        let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<Delivery>| {
             let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
-            let (ground, action) = (ground.clone(), action.clone());
+            let (ground, action, call) = (ground.clone(), action.clone(), call.clone());
             // Counted from now, so a quit waits for the row this report decides.
             let promised = self.recorder.promise();
             tokio::spawn(async move {
-                let stopped = delivered.await.unwrap_or(false);
+                let delivery = delivered.await.unwrap_or(Delivery::Unheard);
                 promised.queue(move |rows| {
-                    if stopped {
-                        let gate = Gate::EnforcedDeny;
-                        record_refusal(
+                    let audit = |word, detail: &str| {
+                        rows.audit(AuditRecord {
+                            detail: Some(detail.to_string()),
+                            // So the call's own result is read against it (#303).
+                            call_id: call.clone(),
+                            ..audit_row(Some(&thread_id), "tervin", &action, "decided", Some(word))
+                        });
+                    };
+                    match delivery {
+                        Delivery::Stopped => record_refusal(
                             &rows.store,
                             &thread_id,
                             &runtime_id,
                             &action,
                             &ground,
-                            gate,
-                        );
-                    } else {
-                        let not = crate::commands::UNDELIVERED;
-                        rows.audit(AuditRecord {
-                            detail: Some(UNDELIVERED_REFUSAL.to_string()),
-                            ..audit_row(Some(&thread_id), "tervin", &action, "decided", Some(not))
-                        });
+                            Gate::EnforcedDeny,
+                        ),
+                        Delivery::PassedOn => audit(DELIVERED, DELIVERED_REFUSAL),
+                        Delivery::Unheard => audit(UNDELIVERED, UNDELIVERED_REFUSAL),
                     }
                 });
             });
@@ -3838,45 +3864,67 @@ impl TervinArbiter {
                 //
                 // The caller can stop waiting first: a hook whose process went away drops this
                 // future (#610). What the end of the hold does is then done here, so a Thread
-                // held at its limit is still paused and the record says nobody answered.
-                let mut gone = OnDrop(Some({
-                    let (holds, pause, recorder) = (
-                        Arc::clone(&self.holds),
-                        Arc::clone(&self.pause),
-                        Arc::clone(&self.recorder),
-                    );
-                    let (id, limited) = (request.id.clone(), request.limit.is_some());
-                    let (thread, runtime, ground) =
-                        (thread_id.clone(), runtime_id.to_string(), ground.clone());
-                    let row = AuditRecord {
-                        risk: serde_json::to_string(&request.risk).ok(),
-                        detail: Some(format!(
-                            "Held for a person by Tervin Rules: {}. The agent stopped waiting \
+                // held at its limit is still paused and the record says nobody answered. Unless
+                // a denial was sent first: that is the person's, and its delivery is reported as
+                // one this read would have been (#650).
+                let refuse_late = &refuse_once_delivered;
+                let mut gone = Waiting {
+                    woken,
+                    delivered,
+                    gone: Some({
+                        let (holds, pause, recorder) = (
+                            Arc::clone(&self.holds),
+                            Arc::clone(&self.pause),
+                            Arc::clone(&self.recorder),
+                        );
+                        let (id, limited) = (request.id.clone(), request.limit.is_some());
+                        let (thread, runtime, ground) =
+                            (thread_id.clone(), runtime_id.to_string(), ground.clone());
+                        let row = AuditRecord {
+                            risk: serde_json::to_string(&request.risk).ok(),
+                            detail: Some(format!(
+                                "Held for a person by Tervin Rules: {}. The agent stopped waiting \
                              before anyone answered, so nothing was decided.",
-                            request.reason
-                        )),
-                        ..decided("unanswered")
-                    };
-                    move || {
-                        holds.stop_waiting(&id);
-                        if limited {
-                            pause(&thread);
+                                request.reason
+                            )),
+                            ..decided("unanswered")
+                        };
+                        move |woken: Option<HeldReceiver>, delivered: Option<DeliveryReceiver>| {
+                            // After this no answer is sent, so one sent before it is in `woken`.
+                            holds.stop_waiting(&id);
+                            let answer = woken.and_then(|mut woken| woken.try_recv().ok());
+                            if let Some(HeldAnswer::Denied { .. }) = answer {
+                                if let Some(delivered) = delivered {
+                                    refuse_late(delivered);
+                                }
+                                return;
+                            }
+                            if limited {
+                                pause(&thread);
+                            }
+                            recorder.queue(move |rows| {
+                                let action = row.action.clone();
+                                rows.audit(row);
+                                let gate = Gate::EnforcedUnanswered;
+                                record_refusal(
+                                    &rows.store,
+                                    &thread,
+                                    &runtime,
+                                    &action,
+                                    &ground,
+                                    gate,
+                                );
+                            });
                         }
-                        recorder.queue(move |rows| {
-                            let action = row.action.clone();
-                            rows.audit(row);
-                            let gate = Gate::EnforcedUnanswered;
-                            record_refusal(&rows.store, &thread, &runtime, &action, &ground, gate);
-                        });
-                    }
-                }));
+                    }),
+                };
                 // The receiver's own error is the sender dropped without a value, which
                 // `Holds` does with an approval that came too late: no answer.
-                let answer = match (woken, until) {
+                let answer = match (gone.woken.as_mut(), until) {
                     (None, _) => None,
                     (Some(woken), None) => woken.await.ok(),
-                    (Some(mut woken), Some(until)) => {
-                        match tokio::time::timeout_at(until, &mut woken).await {
+                    (Some(woken), Some(until)) => {
+                        match tokio::time::timeout_at(until, &mut *woken).await {
                             Ok(answer) => answer.ok(),
                             // One moment with the answer (#498): an answer sent before this
                             // took the hold back is in the receiver, and none is sent after.
@@ -3885,7 +3933,8 @@ impl TervinArbiter {
                         }
                     }
                 };
-                gone.0 = None;
+                gone.gone = None;
+                let delivered = gone.delivered.take();
 
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
