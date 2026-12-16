@@ -68,6 +68,15 @@ export interface PaletteDraft {
 /** A palette, or the one sentence saying why there is not one yet. */
 export type PaletteOrProblem = { palette: TerminalPalette } | { problem: string };
 
+/** A palette read from another terminal's file, with the colours it read and did not keep. */
+type ForeignRead = { palette: TerminalPalette; carried?: string } | { problem: string };
+
+/** What a foreign reader read and dropped, said beside the draft rather than left unsaid. */
+function withDropped(read: PaletteOrProblem, dropped: string[]): ForeignRead {
+  if ("problem" in read || dropped.length === 0) return read;
+  return { ...read, carried: `Read and not kept, as a palette has no place for them: ${dropped.join(", ")}.` };
+}
+
 /**
  * The longest id a palette may have.
  *
@@ -287,7 +296,7 @@ const LIGHT_BACKGROUND = 0.5;
  * other key refuses the whole file, and so does a key set twice, a slot missing, or a
  * colour that is not `#rrggbb`. Each refusal names the key.
  */
-export function readGhosttyTheme(text: string, name: string): PaletteOrProblem {
+export function readGhosttyTheme(text: string, name: string): ForeignRead {
   const seen = new Map<string, string>();
   const lines = text.split(/\r?\n/);
   for (const [at, raw] of lines.entries()) {
@@ -347,7 +356,8 @@ export function readGhosttyTheme(text: string, name: string): PaletteOrProblem {
   ANSI_REQUIRED.forEach((key, index) => {
     ansi[key] = seen.get(`palette ${index}`)!;
   });
-  return paletteFromDraft({
+  const dropped = ["cursor-text", "selection-background", "selection-foreground"].filter((k) => seen.has(k));
+  const result = paletteFromDraft({
     id: themeIdFromName(name) || "ghostty-theme",
     name: name.trim() || "Ghostty theme",
     note: `Imported from a Ghostty theme drawn for ${background}.`,
@@ -355,6 +365,7 @@ export function readGhosttyTheme(text: string, name: string): PaletteOrProblem {
     text: { foreground: seen.get("foreground")!, cursor: seen.get("cursor-color")! },
     ansi,
   });
+  return withDropped(result, dropped);
 }
 
 /**
@@ -373,7 +384,7 @@ export function readGhosttyTheme(text: string, name: string): PaletteOrProblem {
  * iTerm2 reads it); the note names any other space, and any alpha below 1 that was dropped.
  * Convert Calibrated and P3 components if a scheme someone uses looks wrong.
  */
-export function readItermColors(text: string, name: string): PaletteOrProblem {
+export function readItermColors(text: string, name: string): ForeignRead {
   const doc = new DOMParser().parseFromString(text, "application/xml");
   const top = doc.documentElement.tagName === "plist" ? doc.documentElement.firstElementChild : null;
   if (doc.getElementsByTagName("parsererror").length > 0 || top?.tagName !== "dict") {
@@ -436,7 +447,9 @@ export function readItermColors(text: string, name: string): PaletteOrProblem {
   const read =
     (spaces.size > 0 ? ` Its colours are given in ${[...spaces].join(" and ")} and read as sRGB.` : "") +
     (translucent.length > 0 ? ` ${translucent.join(", ")} carried transparency, which a palette has none of.` : "");
-  return paletteFromDraft({
+  const kept = new Set(required);
+  const dropped = [...colours.keys()].filter((slot) => !kept.has(slot));
+  const result = paletteFromDraft({
     id: themeIdFromName(name) || "iterm-theme",
     name: name.trim() || "iTerm2 theme",
     note: `Imported from an iTerm2 colour scheme drawn for ${background}.${read}`,
@@ -444,4 +457,5 @@ export function readItermColors(text: string, name: string): PaletteOrProblem {
     text: { foreground: colours.get("Foreground Color")!, cursor: colours.get("Cursor Color")! },
     ansi,
   });
+  return withDropped(result, dropped);
 }

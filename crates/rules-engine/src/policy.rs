@@ -682,6 +682,16 @@ struct Grant {
     actor: String,
     /// The file it was given for, from [`file_of`].
     file: File,
+    /// That file as it was found on disk when granted, from [`found`]: the text alone still
+    /// names a link after it is repointed (#607). `None` covers nothing.
+    found: Option<PathBuf>,
+}
+
+/// A grant an approval gave, for [`RulesEngine::put_in_force`] once that approval is recorded.
+pub struct Granted {
+    grant: Grant,
+    /// The engine's count of clears when it was given.
+    cleared: u64,
 }
 
 /// A held request, and the place it was computed to stand in when it was asked.
@@ -708,7 +718,9 @@ type File = Option<Option<PathBuf>>;
 /// before anything is held (fix-security-9 review, finding 1).
 fn file_of(ctx: &ActionContext) -> File {
     let path = Path::new(ctx.file.as_deref()?);
-    let path = if path.is_absolute() {
+    let path = if path.as_os_str().is_empty() {
+        return Some(None);
+    } else if path.is_absolute() {
         path.to_path_buf()
     } else if Path::new(&ctx.cwd).is_absolute() {
         Path::new(&ctx.cwd).join(path)
@@ -716,6 +728,43 @@ fn file_of(ctx: &ActionContext) -> File {
         return Some(None);
     };
     Some(Some(path.components().collect()))
+}
+
+/// The file `path` is on disk, links followed: canonical where it exists, and for one not there
+/// yet its canonical directory and its name. `None` for a link that leads nowhere, whose target
+/// can change without its path doing so, and for anything else that cannot be read.
+///
+/// On disk, so called only once a grant with the same text exists, never for every request: a
+/// stalled share would otherwise hold up each one (fix-security-9 review, finding 1). And given
+/// a second at most, on a thread of its own, for the same share under a grant: not found in time
+/// is not found, so the request is asked about while a hook can still be answered.
+///
+/// shortcut: a lookup that stalls past its second leaves its thread blocked until the share
+/// answers; bound how many may wait if a stalled share ever sees many such requests.
+fn found(path: &Path) -> Option<PathBuf> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = path.to_path_buf();
+    std::thread::Builder::new()
+        .name("tervin-grant-file".into())
+        .spawn(move || {
+            let _ = tx.send(found_now(&path));
+        })
+        .ok()?;
+    rx.recv_timeout(std::time::Duration::from_secs(1))
+        .ok()
+        .flatten()
+}
+
+fn found_now(path: &Path) -> Option<PathBuf> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => std::fs::canonicalize(path).ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(
+            std::fs::canonicalize(path.parent()?)
+                .ok()?
+                .join(path.file_name()?),
+        ),
+        Err(_) => None,
+    }
 }
 
 /// Where a request stands, for a workspace grant: the Thread's own worktree or the
@@ -751,6 +800,8 @@ pub struct RulesEngine {
     /// swap and never for the record.
     editing: parking_lot::Mutex<()>,
     grants: RwLock<Vec<Grant>>,
+    /// Counts clears of `grants`, so a grant given before one is not put in force after it.
+    cleared: std::sync::atomic::AtomicU64,
     pending: RwLock<HashMap<RequestId, Pending>>,
 }
 
@@ -766,6 +817,7 @@ impl RulesEngine {
             rules: RwLock::new(Vec::new()),
             editing: parking_lot::Mutex::new(()),
             grants: RwLock::new(Vec::new()),
+            cleared: std::sync::atomic::AtomicU64::new(0),
             pending: RwLock::new(HashMap::new()),
         }
     }
@@ -1051,6 +1103,23 @@ impl RulesEngine {
     /// the edited text: approving `ls` and then editing it to `rm -rf /` must not
     /// inherit the original approval.
     pub fn resolve(&self, request_id: &RequestId, outcome: ApprovalOutcome) -> ResolveResult {
+        let (result, grant) = self.resolve_held(request_id, outcome);
+        if let Some(grant) = grant {
+            self.put_in_force(grant);
+        }
+        result
+    }
+
+    /// [`Self::resolve`], handing back a grant wider than once rather than putting it in force,
+    /// for [`Self::put_in_force`] once the approval is recorded: one whose recording did not run
+    /// leaves no grant to cover later calls (#609).
+    pub fn resolve_held(
+        &self,
+        request_id: &RequestId,
+        outcome: ApprovalOutcome,
+    ) -> (ResolveResult, Option<Granted>) {
+        // Read before the request is taken, so a clear from here on outranks this grant.
+        let cleared = self.cleared.load(std::sync::atomic::Ordering::SeqCst);
         // Checked and removed under one lock: a refused answer leaves the request exactly
         // where it was, so a second answer arriving meanwhile never sees it gone.
         let held = {
@@ -1059,7 +1128,7 @@ impl RulesEngine {
                 .get(request_id)
                 .and_then(|p| refusal(&p.request, &outcome))
             {
-                return ResolveResult::Refused { reason: refusal };
+                return (ResolveResult::Refused { reason: refusal }, None);
             }
             pending.remove(request_id)
         };
@@ -1069,37 +1138,54 @@ impl RulesEngine {
             file,
         }) = held
         else {
-            return ResolveResult::Unknown;
+            return (ResolveResult::Unknown, None);
         };
 
         match outcome {
-            ApprovalOutcome::Deny { reason } => ResolveResult::Denied {
-                request,
-                reason: reason.unwrap_or_else(|| "Denied by the user.".to_string()),
-            },
+            ApprovalOutcome::Deny { reason } => (
+                ResolveResult::Denied {
+                    request,
+                    reason: reason.unwrap_or_else(|| "Denied by the user.".to_string()),
+                },
+                None,
+            ),
 
             ApprovalOutcome::Approve { scope } => {
-                if scope != ApprovalScope::Once {
-                    self.grants.write().push(Grant {
+                let grant = (scope != ApprovalScope::Once).then(|| Granted {
+                    grant: Grant {
                         key: request.action.clone(),
                         scope: scope.clone(),
                         place,
                         host: request.host.clone(),
                         actor: request.actor.clone(),
+                        found: file.as_ref().and_then(|f| found(f.as_deref()?)),
                         file,
-                    });
-                }
+                    },
+                    cleared,
+                });
                 let command = request.action.clone();
-                ResolveResult::Approved {
-                    request,
-                    command,
-                    scope,
-                }
+                (
+                    ResolveResult::Approved {
+                        request,
+                        command,
+                        scope,
+                    },
+                    grant,
+                )
             }
 
             ApprovalOutcome::EditAndRun { command } => {
-                ResolveResult::ReEvaluate { request, command }
+                (ResolveResult::ReEvaluate { request, command }, None)
             }
+        }
+    }
+
+    /// Put a grant from [`Self::resolve_held`] in force, unless grants were cleared since it was
+    /// given: a Thread that stopped meanwhile must not get its Task grant back.
+    pub fn put_in_force(&self, granted: Granted) {
+        let mut grants = self.grants.write();
+        if self.cleared.load(std::sync::atomic::Ordering::SeqCst) == granted.cleared {
+            grants.push(granted.grant);
         }
     }
 
@@ -1147,48 +1233,66 @@ impl RulesEngine {
 
     /// Drop grants tied to a finished Thread.
     pub fn clear_task_grants(&self, thread_id: &ThreadId) {
-        self.grants.write().retain(
+        let mut grants = self.grants.write();
+        self.cleared
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        grants.retain(
             |g| !matches!(&g.scope, ApprovalScope::Task { thread_id: t } if t == thread_id),
         );
     }
 
     /// Drop every standing grant — the "forget approvals" action.
     pub fn clear_all_grants(&self) {
-        self.grants.write().clear();
+        let mut grants = self.grants.write();
+        self.cleared
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        grants.clear();
     }
 
     fn find_grant(&self, action: &str, ctx: &ActionContext) -> Option<ApprovalScope> {
-        // Placed only once a grant with this text and actor exists, so an evaluation with
-        // nothing to inherit costs no filesystem call.
-        let here = std::cell::OnceCell::new();
-        let named = std::cell::OnceCell::new();
-        self.grants
+        // Narrowed under the lock by what costs nothing to read; the filesystem is asked only
+        // after, outside it, and only once a grant with this text, actor, file and scope exists,
+        // so an evaluation with nothing to inherit costs no filesystem call.
+        let named = file_of(ctx);
+        let candidates: Vec<Grant> = self
+            .grants
             .read()
             .iter()
-            .find(|g| {
+            .filter(|g| {
                 g.key == action
                     && g.actor == ctx.actor
-                    && match (&g.file, named.get_or_init(|| file_of(ctx))) {
+                    && match (&g.file, &named) {
                         (None, None) => true,
-                        (Some(Some(given)), Some(Some(asked))) => given == asked,
+                        (Some(Some(given)), Some(Some(asked))) => {
+                            given == asked && g.found.is_some()
+                        }
                         _ => false,
                     }
                     && match &g.scope {
-                        ApprovalScope::Workspace => {
-                            !ctx.actor.is_empty()
-                                && g.host == ctx.host
-                                && here
-                                    .get_or_init(|| place_of(ctx))
-                                    .as_ref()
-                                    .is_some_and(|p| g.place.as_ref() == Some(p))
-                        }
+                        ApprovalScope::Workspace => !ctx.actor.is_empty() && g.host == ctx.host,
                         ApprovalScope::Task { thread_id } => {
                             ctx.thread_id.as_ref() == Some(thread_id)
                         }
                         ApprovalScope::Once => false,
                     }
             })
-            .map(|g| g.scope.clone())
+            .cloned()
+            .collect();
+        let here = std::cell::OnceCell::new();
+        let on_disk = std::cell::OnceCell::new();
+        candidates
+            .into_iter()
+            .find(|g| {
+                (g.file.is_none()
+                    || g.found
+                        == *on_disk.get_or_init(|| named.clone().flatten().and_then(|f| found(&f))))
+                    && (g.scope != ApprovalScope::Workspace
+                        || here
+                            .get_or_init(|| place_of(ctx))
+                            .as_ref()
+                            .is_some_and(|p| g.place.as_ref() == Some(p)))
+            })
+            .map(|g| g.scope)
     }
 }
 
@@ -1464,6 +1568,7 @@ mod tests {
             host: ctx.host.clone(),
             actor: ctx.actor.clone(),
             file: file_of(ctx),
+            found: file_of(ctx).flatten().and_then(|f| found(&f)),
         }
     }
 
@@ -2022,6 +2127,51 @@ mod tests {
             ),
             "a grant for one task must not apply to another"
         );
+    }
+
+    /// A wider grant waits for its approval's recording, and one that did not run leaves none
+    /// (#609).
+    #[test]
+    fn a_task_grant_stands_only_once_its_approval_is_recorded() {
+        let e = engine();
+        let thread = ThreadId::new();
+        let ctx = ActionContext::agent("claude-code", "/p", thread.clone(), true, Terms::default());
+        let asks = |e: &RulesEngine| {
+            matches!(
+                e.evaluate("rm -rf dist", ActionKind::Command, &ctx),
+                Decision::RequireApproval { .. }
+            )
+        };
+        let task = || ApprovalOutcome::Approve {
+            scope: ApprovalScope::Task {
+                thread_id: thread.clone(),
+            },
+        };
+
+        let req = require(e.evaluate("rm -rf dist", ActionKind::Command, &ctx));
+        let (result, granted) = e.resolve_held(&req.id, task());
+        assert!(matches!(result, ResolveResult::Approved { .. }));
+        assert!(asks(&e), "the grant stood before its row was written");
+        drop(granted);
+        e.pending.write().clear();
+        assert!(
+            asks(&e),
+            "an approval whose row was not written left a grant"
+        );
+        e.pending.write().clear();
+
+        // A Thread stopped while its approval was being recorded gets no grant back.
+        let req = require(e.evaluate("rm -rf dist", ActionKind::Command, &ctx));
+        let (_, granted) = e.resolve_held(&req.id, task());
+        e.clear_task_grants(&thread);
+        e.put_in_force(granted.expect("a Task grant"));
+        assert!(asks(&e), "a grant cleared while it was recorded came back");
+        e.pending.write().clear();
+
+        let req = require(e.evaluate("rm -rf dist", ActionKind::Command, &ctx));
+        let (_, granted) = e.resolve_held(&req.id, task());
+        e.put_in_force(granted.expect("a Task grant"));
+        assert!(!asks(&e), "a recorded approval left no grant");
     }
 
     #[test]
