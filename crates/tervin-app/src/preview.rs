@@ -386,6 +386,28 @@ mod tests {
     }
 
     #[test]
+    fn no_code_path_reads_another_browsers_profile_cookies_or_history() {
+        for (name, source) in PREVIEW_FILES {
+            let code = production(source).to_ascii_lowercase();
+            for word in [
+                "library/safari",
+                "library/cookies",
+                "library/application support/google",
+                "library/application support/firefox",
+                "library/webkit",
+                "httpcookiestorage",
+                "httpcookiestore",
+                "defaultdatastore",
+                "history.db",
+                "cookies.binarycookies",
+                "datastoreforidentifier",
+            ] {
+                assert!(!code.contains(word), "{name} names {word}");
+            }
+        }
+    }
+
+    #[test]
     fn the_bar_names_who_is_driving_in_tervins_words_and_never_the_pages_title() {
         assert_eq!(
             bar(Some("Claude Code · Thread 3f2a")),

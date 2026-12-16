@@ -38,7 +38,7 @@ that serve it are `DEFERRED: wave 7, with spec 044`, which depends on them (#149
 ## Phase 2: User Story 2 - Nothing kept, nothing brought in (P1)
 
 - [x] T010 [US2] AS1, FR-003's data store and SC-002: a cookie and a `localStorage` value set by a page are absent from the next preview on the same address. Built: the non-persistent `WKWebsiteDataStore` that `preview_window.rs` makes, as wry 0.55.1's `with_incognito(true)` did before spec 044's step A (confirmed from wry's source: spec FR-003, and Codex in the plan's revision 2). No test in the tree; observed (line 101): both were set in one run and absent in the next.
-- [ ] T011 [US2] AS2 and FR-003's "no import": no cookie, history or session import, and no setting that adds one. True of the code as read on 2026-11-19: `preview.rs` reads no file, no setting and no other browser's profile. The unit test the story names, that no code path reads another browser's profile, is not written. DEFERRED: not written; the owner schedules it (#135)
+- [x] T011 [US2] AS2 and FR-003's "no import": no cookie, history or session import, and no setting that adds one. Test: `no_code_path_reads_another_browsers_profile_cookies_or_history` (`preview.rs`), over every preview file: no other browser's profile path, no shared cookie store, no default or identified data store.
 
 ---
 
@@ -90,7 +90,7 @@ what was captured; spec 044, an agent acting on the preview, is built on it.
 
 ## Summary
 
-32 tasks: 14 ticked, 3 `BLOCKED`, 15 `DEFERRED`. Of the deferred, 11 are US3 and what serves it
-(T012 to T018, T024, T025, T028, T029), `DEFERRED: wave 7, with spec 044`; the other four wait on
+32 tasks: 15 ticked, 3 `BLOCKED`, 14 `DEFERRED`. Of the deferred, 11 are US3 and what serves it
+(T012 to T018, T024, T025, T028, T029), `DEFERRED: wave 7, with spec 044`; the other three wait on
 the owner to schedule them (#135). Of the blocked, two are observations in the real app (T002,
-T008), one is an owner decision (T031). T023 and T026 were built with spec 044's step A.
+T008), one is an owner decision (T031). T011, T023 and T026 were built with spec 044's step A.
