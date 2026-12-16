@@ -2443,14 +2443,24 @@ fn reads_its_program_from_input(seg: &Segment) -> bool {
     {
         return false;
     }
-    // lua's `-l` names a module, which it loads before `-` runs its input (#643).
-    let takes_a_value: &[&str] = if seg.name == "lua" { &["-l"] } else { &[] };
+    // An option's value is no script: lua's `-l mod -` loads a module, then runs its input (#643).
+    let takes_a_value: &[&str] = match seg.name.as_str() {
+        "lua" => &["-l"],
+        "python" | "python2" | "python3" => &["-W", "-X"],
+        "ruby" => &["-I", "-r"],
+        "node" | "nodejs" => &["-r", "--require", "--import"],
+        _ => &[],
+    };
     let mut words = seg.args.iter();
     let mut operand = None;
     while let Some(a) = words.next() {
         if a == "-" || !a.starts_with('-') {
             operand = Some(a);
             break;
+        }
+        // `python3 -mjson.tool` runs a module, as `-m json.tool` does.
+        if seg.name.starts_with("python") && a.starts_with("-m") {
+            return false;
         }
         if takes_a_value.contains(&a.as_str()) {
             words.next();
@@ -8565,6 +8575,9 @@ mod tests {
             "cat x | perl",
             "lua -",
             "lua -l mod -",
+            // Review round 1: an option's value is no script.
+            "cat x | python3 -W ignore",
+            "cat x | ruby -I lib",
         ] {
             assert_eq!(assess(line).level, RiskLevel::High, "{line}");
         }
@@ -8575,6 +8588,7 @@ mod tests {
             "cat x | python3 script.py",
             "lua -l mod script.lua",
             "php -l index.php",
+            "cat data.json | python3 -mjson.tool",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
