@@ -169,6 +169,9 @@ pub struct Ground {
     pub project_root: Option<String>,
     /// The user's home directory.
     pub home: Option<String>,
+    /// The repository a Thread's own worktree was cut from, which a project's rules speak for
+    /// (spec 006 US3): the worktree is that project's work, wherever it is checked out.
+    pub repository: Option<String>,
 }
 
 /// What a command names, and what it does not say.
@@ -473,6 +476,7 @@ mod tests {
             worktree_root: Some("/Users/dev/proj/.tervin-worktrees/thr1".to_string()),
             project_root: Some("/Users/dev/proj".to_string()),
             home: Some("/Users/dev".to_string()),
+            repository: None,
         }
     }
 

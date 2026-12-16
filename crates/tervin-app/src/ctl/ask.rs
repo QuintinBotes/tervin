@@ -621,6 +621,7 @@ mod tests {
                     alive: Some(true),
                     supervisor_lost: None,
                     window: "main".to_string(),
+                    host: "local".to_string(),
                 }]
             }),
             pane_write: Arc::new(move |_, bytes| {
@@ -643,6 +644,10 @@ mod tests {
             window: Arc::new(|_, _, _| {}),
             occupied: Arc::new(|_| None),
             tab_of: Arc::new(|_| None),
+            ground: Arc::new(|cwd| rules_engine::Ground {
+                cwd: cwd.to_string(),
+                ..Default::default()
+            }),
         };
         (deps, writes)
     }
@@ -858,6 +863,7 @@ mod tests {
                 alive: Some(true),
                 supervisor_lost: None,
                 window: "main".to_string(),
+                host: "local".to_string(),
             }]
         });
         deps.asks.open("r1", "pwd", later()).unwrap();

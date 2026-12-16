@@ -64,6 +64,8 @@ pub const VERB_LIST_APPROVALS: &str = "list-approvals";
 pub const VERB_WAIT_BLOCK: &str = "wait-block";
 /// A pane's newest Blocks, without their output (#554).
 pub const VERB_LIST_BLOCKS: &str = "list-blocks";
+/// What Tervin Rules would answer for a line, with nothing run, held or recorded (#101).
+pub const VERB_TRY_COMMAND: &str = "try-command";
 
 /// The one verb that decides a permission, and it can only refuse one (spec 030): a grant
 /// over the socket waits on a confirmation an agent cannot give.
@@ -343,6 +345,24 @@ pub static CTL: WordSpec = WordSpec {
             operands: &[],
             sentence: "list the newest Blocks of one pane as JSON, newest first: the id, command, \
                        status and exit code of each, and never what it printed",
+        },
+        VerbSpec {
+            verb: VERB_TRY_COMMAND,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: false,
+                sentence: "the pane whose directory the line would run in; the open project \
+                           when not given",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[OperandSpec {
+                value: "<command>",
+                required: true,
+            }],
+            sentence: "print, as JSON, what Tervin Rules would answer if this command were \
+                       submitted: allow, ask or deny, the reason and the rule that decided; \
+                       nothing is run, held or recorded",
         },
         VerbSpec {
             verb: VERB_OPEN_TAB,
@@ -1651,6 +1671,7 @@ mod tests {
                 VERB_READ_BLOCK,
                 VERB_WAIT_BLOCK,
                 VERB_LIST_BLOCKS,
+                VERB_TRY_COMMAND,
                 VERB_OPEN_TAB,
                 VERB_LIST_THREADS,
                 VERB_READ_THREAD,
