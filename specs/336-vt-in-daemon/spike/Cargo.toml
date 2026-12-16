@@ -1,0 +1,17 @@
+# A throwaway spike for #336, outside the Tervin workspace on purpose: it links a
+# C library the product does not, and nothing in `crates/` may depend on it.
+[package]
+name = "vt-spike-336"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+vt100 = "=0.18.1"
+alacritty_terminal = "=0.26.0"
+
+[profile.release]
+debug = false
