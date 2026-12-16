@@ -57,13 +57,17 @@ describe("Diagnostics health", () => {
   });
 
   it("a_daemon_pane_alive_and_not_attached_here_reads_not_attached_by_this_window", async () => {
-    useWorkspace.setState({ panes: { a: { id: "a", title: "Shell", backendId: "p1" } } as unknown as Record<string, never> });
+    // `b` keeps its id after its connection went, to be reattached: it is not attached now.
+    useWorkspace.setState({ panes: {
+      a: { id: "a", title: "Shell", backendId: "p1" },
+      b: { id: "b", title: "Shell", backendId: "p2", supervisorLost: "the socket closed" },
+    } as unknown as Record<string, never> });
     answers.daemon_status = {
       kind: "daemon", socket: "/tmp/t.sock", reachable: true, error: null,
-      panes: [{ pane_id: "p1", alive: true }, { pane_id: "p2", alive: true }, { pane_id: "p3", alive: false }],
+      panes: [{ pane_id: "p1", alive: true }, { pane_id: "p2", alive: true }, { pane_id: "p3", alive: false }, { pane_id: "p4", alive: true }],
     };
     render(<DebugSurface />);
-    await waitFor(() => expect(daemon().textContent).toContain("1 pane is alive in the daemon and not attached by this window."));
+    await waitFor(() => expect(daemon().textContent).toContain("2 panes are alive in the daemon and not attached by this window."));
   });
 
   it("with_no_output_the_renderer_reads_idle_nothing_to_measure", async () => {

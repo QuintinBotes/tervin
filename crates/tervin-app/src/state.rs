@@ -624,14 +624,27 @@ pub const DAEMON_PROBE_PATIENCE: Duration = Duration::from_secs(2);
 /// connection it was asked on, and the window's panes are on the shared one. Sends a hello
 /// and a list and nothing else: it starts, stops, attaches to and closes nothing.
 pub fn probe_daemon(socket: &Path, patience: Duration) -> DaemonStatus {
+    // One question at a time: a probe past its patience is still waiting on its thread,
+    // and a second beside it would only stack another connection on a daemon not answering.
+    static ASKING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     let (tx, rx) = std::sync::mpsc::channel();
     let path = socket.to_path_buf();
-    let asked = std::thread::Builder::new()
-        .name("tervin-daemon-probe".to_string())
-        .spawn(move || {
-            let _ = tx.send(DaemonClient::connect(&path).and_then(|client| client.list()));
-        });
+    let asked = if ASKING.lock().contains(&path) {
+        Ok(None)
+    } else {
+        ASKING.lock().push(path.clone());
+        let done = path.clone();
+        std::thread::Builder::new()
+            .name("tervin-daemon-probe".to_string())
+            .spawn(move || {
+                let _ = tx.send(DaemonClient::connect(&path).and_then(|client| client.list()));
+                ASKING.lock().retain(|asking| asking != &path);
+            })
+            .map(Some)
+            .inspect_err(|_| ASKING.lock().retain(|asking| asking != &done))
+    };
     let answer = match asked {
+        Ok(None) => Err("The daemon has not answered the last question yet.".to_string()),
         Err(e) => Err(e.to_string()),
         Ok(_) => match rx.recv_timeout(patience) {
             Ok(answer) => answer.map_err(|e| e.to_string()),

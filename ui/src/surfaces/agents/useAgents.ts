@@ -813,13 +813,9 @@ export function useAgents() {
             void s.resolveApproval(request.id, {
               outcome: "deny",
               reason: "Denied by the user.",
-            }).then((resolved) => {
-              const { lastApprovalAnswer, projectSwitches } = useWorkspace.getState();
-              if (!resolved || projectSwitches !== s.projectSwitches) return;
-              if (lastApprovalAnswer?.requestId === request.id && lastApprovalAnswer.result === "denied"
-                && lastApprovalAnswer.recorded === true) {
-                pushVerbToast("refused", REFUSED_TEXT);
-              }
+            }).then((answer) => {
+              if (!answer || useWorkspace.getState().projectSwitches !== s.projectSwitches) return;
+              if (answer.result === "denied" && answer.recorded === true) pushVerbToast("refused", REFUSED_TEXT);
             }),
           children: stoppable ? t("approval.dontRun") : t("approval.recordRefusal"),
         },

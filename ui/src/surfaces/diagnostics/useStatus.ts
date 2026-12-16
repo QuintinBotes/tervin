@@ -95,7 +95,8 @@ export function useStatus() {
   }
 
   const running = tasks.filter((task) => task.state === "running").length;
-  const here = new Set(Object.values(panes).map((pane) => pane.backendId).filter(Boolean));
+  // A pane keeps its id after its connection is lost, to be reattached; it is not attached now.
+  const here = new Set(Object.values(panes).filter((pane) => !pane.supervisorLost).map((pane) => pane.backendId));
   const elsewhere = asked?.kind === "daemon" && asked.reachable
     ? asked.panes.filter((pane) => pane.alive && !here.has(pane.pane_id)).length : 0;
   const fell = rendererFellBack();

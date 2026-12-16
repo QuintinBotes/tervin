@@ -133,3 +133,14 @@ the design-pack digest (T068, T069).
 | E recorded denial | NO-GO | Built as revised. P1: `rows.audit` discards SQLite's error, so the job returns `rows.record(row).is_ok()` and the reply's `recorded` is that, with release-before-wait kept. P2: `resolveApproval` dropped `recorded`; it now carries it on `lastApprovalAnswer`, and the toast reads it per request. P3: the control socket forwards the whole reply, so `recorded` reaches it too; nothing there reads it. |
 
 No section needs a SQLite schema step.
+
+### The built diff (one read-only Codex review, `gpt-6.3-astra`, 2026-12-17)
+
+| Part | Verdict | Finding | What was done |
+|---|---|---|---|
+| A | NO-GO | P1, introduced: every pane's `backendId` counted as attached, but a pane keeps its id after its connection is lost, to be reattached, so a daemon pane nobody holds read as attached. | A pane with `supervisorLost` is not attached (`useStatus.ts`); `a_daemon_pane_alive_and_not_attached_here_reads_not_attached_by_this_window` now holds a lost pane, failing before. |
+| A | | P2, introduced: the caller's wait is bounded, the probe thread is not, so probes could stack on a daemon that stalls its hello. | One probe per socket at a time; a second while the first waits answers "has not answered the last question yet" and opens nothing (`a_daemon_that_does_not_answer_is_asked_once_at_a_time`, failing before). |
+| B | GO | P3, pre-existing: the MCP sentence for an empty ledger says its last row is the recorded end. | Left; it predates this change. |
+| D | GO | none | |
+| E | NO-GO | P1, the claim introduced, the storage gap pre-existing: `append_call_audit` ignored the affected-row count, so a trigger's `RAISE(IGNORE)` wrote nothing and returned an id. | `append_call_audit` refuses an insert that took no row (`block-engine/src/store.rs`); `a_denial_says_whether_its_row_was_written` covers `RAISE(IGNORE)`, failing before. This also makes an approval whose row was silently skipped read as unrecorded, which is what it is. |
+| E | | P2, introduced: the toast read the store's last answer, which a second request resolved meanwhile replaces. | `resolveApproval` resolves to its own answer, and the toast reads that (`a_refusal_answered_while_another_is_resolved_still_raises_its_toast`, failing before). |

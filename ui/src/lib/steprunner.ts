@@ -463,7 +463,7 @@ export function livePorts(access: PaneAccess): StepPorts {
     },
 
     resolve: (requestId, outcome) =>
-      useWorkspace.getState().resolveApproval(requestId, outcome),
+      useWorkspace.getState().resolveApproval(requestId, outcome).then(Boolean),
 
     notRun(origin) {
       // Failing leaves the dispatch claimable for its window, which is how it was before #666.

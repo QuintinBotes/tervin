@@ -1453,7 +1453,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
 });
 
 describe("a click on a card's body (spec 016 C7)", () => {
-  const held = { id: "thr", profileId: "p", runtimeId: "claude-code", title: "x", state: "executing", events: [], capabilities: null, permissions: null, info: null } as const;
+  const held = { id: "thr", profileId: "p", runtimeId: "claude-code", title: "x", state: "executing" as const, events: [], capabilities: null, permissions: null, info: null };
 
   it("a_card_body_click_with_a_thread_opens_it_in_the_terminal", async () => {
     useWorkspace.setState({ surface: "board", activeThreadId: null, threadsColumnOpen: false, threads: { thr: { ...held } } });
@@ -1472,7 +1472,7 @@ describe("a click on a card's body (spec 016 C7)", () => {
   });
 
   it("a_drag_or_the_menu_does_not_count_as_a_click", async () => {
-    vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_progress", { thread_id: "thr" }).task);
+    vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_progress", { thread_id: "thr" }));
     useWorkspace.setState({ surface: "board", activeThreadId: null, threads: { thr: { ...held } } });
     await open([card("a", "in_progress", { thread_id: "thr" })]);
     dragBoxes();

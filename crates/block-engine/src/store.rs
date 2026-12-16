@@ -2246,7 +2246,7 @@ impl Store {
     ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
         let conn = self.conn.lock();
-        conn.execute(
+        let written = conn.execute(
             r#"INSERT INTO audit (id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail, call_id)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"#,
             params![
@@ -2264,6 +2264,12 @@ impl Store {
                 call_id,
             ],
         )?;
+        // A trigger's `RAISE(IGNORE)` takes nothing and reports no error: not a row written.
+        if written != 1 {
+            return Err(StoreError::Invalid(
+                "SQLite took no audit row for this decision".to_string(),
+            ));
+        }
         Ok(id)
     }
 

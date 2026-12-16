@@ -4322,9 +4322,9 @@ interface WorkspaceActions {
   resolveApproval: (
     requestId: string,
     outcome: Record<string, unknown>,
-  ) => Promise<boolean>;
+  ) => Promise<ApprovalAnswer | false>;
   /** Refuse a request, and add a rule that refuses exactly its line from now on. */
-  alwaysDeny: (request: api.ApprovalRequest) => Promise<boolean>;
+  alwaysDeny: (request: api.ApprovalRequest) => Promise<ApprovalAnswer | false>;
   /**
    * Take in a decision this window did not make.
    *
@@ -8518,20 +8518,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // `result` goes through as the host wrote it: a word this build does not know is
       // still a word the waiter can name, and turning it into a guess here is how a
       // question ends up recorded as answered when nobody knows what the answer was.
-      set({
-        lastApprovalAnswer: {
-          requestId,
-          result: answered.result,
-          command: answered.command,
-          origin: answered.origin ?? null,
-          ...(answered.recorded === undefined ? {} : { recorded: answered.recorded }),
-        },
-      });
+      const answer: ApprovalAnswer = {
+        requestId,
+        result: answered.result,
+        command: answered.command,
+        origin: answered.origin ?? null,
+        ...(answered.recorded === undefined ? {} : { recorded: answered.recorded }),
+      };
+      set({ lastApprovalAnswer: answer });
       // Asked for rather than inferred by dropping the answered request here: what is
       // still pending is the rules engine's set, and an outcome can do more to it than
       // remove one row — a scope wider than `once` also leaves a grant behind.
       await get().refreshApprovals();
-      return true;
+      // This request's own answer: another resolved meanwhile has replaced the store's.
+      return answer;
     } catch (e) {
       // The request stays pending on a failure, which is the honest end state: nothing
       // was decided, so the gate is still up and the sheet is still asking.

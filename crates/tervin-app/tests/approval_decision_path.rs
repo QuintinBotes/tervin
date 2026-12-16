@@ -1613,6 +1613,19 @@ mod approval_decision_path {
         // Still a denial: the refusal never waits on its row.
         assert_eq!(answer["result"], "denied", "{answer}");
         assert_eq!(answer["recorded"], false, "{answer}");
+
+        // A trigger that skips the row without an error has not recorded it either.
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .unwrap()
+            .execute_batch(
+                "DROP TRIGGER full;
+                 CREATE TRIGGER skip BEFORE INSERT ON audit WHEN NEW.phase = 'decided'
+                 BEGIN SELECT RAISE(IGNORE); END",
+            )
+            .unwrap();
+        let request = ws.hold(ELEVATED);
+        let answer = resolve_request(&ws.state, request.id.as_str(), deny(), "user");
+        assert_eq!(answer["recorded"], false, "{answer}");
     }
 }
 

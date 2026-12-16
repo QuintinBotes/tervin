@@ -512,3 +512,22 @@ describe("a refusal's toast (spec 016 A7)", () => {
     });
   }
 });
+
+it("a_refusal_answered_while_another_is_resolved_still_raises_its_toast", async () => {
+  // A's refresh is held while B is answered, so the store's last answer is B's by then.
+  let refreshed!: () => void;
+  vi.spyOn(api, "rulesPending").mockImplementationOnce(() => new Promise((resolve) => { refreshed = () => resolve([]); }))
+    .mockResolvedValue([]);
+  vi.spyOn(api, "rulesResolve")
+    .mockResolvedValueOnce({ result: "denied", command: null, recorded: true })
+    .mockResolvedValueOnce({ result: "approved", command: "ls" });
+  useWorkspace.setState({ toasts: [] });
+  const container = show([request()]);
+  const host = render(<ToastHost />).getByTestId("toast-host");
+  await act(async () => {
+    fireEvent.click(container.querySelector('[data-testid="approval-inbox-deny"]')!);
+  });
+  await act(async () => { await useWorkspace.getState().resolveApproval("req-2", { outcome: "approve", scope: { scope: "once" } }); });
+  await act(async () => refreshed());
+  expect(host.textContent).toContain("Refused. Recorded in the audit.");
+});

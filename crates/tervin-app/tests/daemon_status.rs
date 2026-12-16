@@ -137,6 +137,37 @@ fn a_socket_nobody_listens_on_answers_unreachable_and_never_connected() {
 }
 
 #[test]
+fn a_daemon_that_does_not_answer_is_asked_once_at_a_time() {
+    let scratch = Scratch::new();
+    let socket = scratch.0.join("d.sock");
+    // Accepts, and never says hello.
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("a socket");
+    let held = std::thread::spawn(move || listener.accept().map(|(stream, _)| stream));
+
+    let started = Instant::now();
+    match probe_daemon(&socket, Duration::from_millis(500)) {
+        DaemonStatus::Daemon {
+            reachable, error, ..
+        } => {
+            assert!(!reachable);
+            assert!(error.unwrap().contains("did not answer within"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(started.elapsed() < Duration::from_secs(2));
+    // The first question is still waiting on its thread, so no second connection is made.
+    match probe_daemon(&socket, Duration::from_millis(500)) {
+        DaemonStatus::Daemon { error, .. } => {
+            assert!(error
+                .unwrap()
+                .contains("has not answered the last question"));
+        }
+        other => panic!("{other:?}"),
+    }
+    drop(held);
+}
+
+#[test]
 fn in_process_ptys_answer_no_daemon() {
     assert_eq!(
         Terminals::in_process("No daemon is listening.").daemon_status(),
