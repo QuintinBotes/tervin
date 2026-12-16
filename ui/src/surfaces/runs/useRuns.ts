@@ -15,7 +15,7 @@ export function actor(run: SealedRun): string {
     case "agent": return run.actor.runtime_id;
     case "trigger": return run.actor.name;
     case "external": return `${run.actor.tool} (self-reported)`;
-    case "unresolved": return "not known: you or the Thread's agent";
+    case "unresolved": return "not known";
     case "unreadable": return "an actor this build cannot read";
   }
 }

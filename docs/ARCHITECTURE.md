@@ -2589,8 +2589,7 @@ Block's Thread, and was removed for #226 and #313. A managed agent's own command
 and every decision the text key found there was made for some other call, of any age: a later run
 of the same line, which nothing gated, was sealed `enforced_allow`, `enforced_deny` or
 `enforced_unanswered`. Such a Block
-now reads `Ungated`: the origin join does not claim a Block with a Thread (#307 is about that
-pane's actor), so the under-claim is the answer for all of them.
+reads `Ungated` unless a dispatch into that pane is claimed for it, as in any pane (#307).
 
 ### There is no under-claiming direction for a name
 
@@ -2610,8 +2609,8 @@ sentence (`trigger “Rust error”`) a structured `Actor` could only be *parsed
 moment later are the same string, so a claim requires all of: the same
 command line, the same directory, the pane the bytes went to, a start inside five seconds, and
 nothing having claimed it already. Any one failing leaves the row `human`, or `unresolved` in a pane
-opened for a Thread (#307): a line there was typed by the person or by the Thread's agent, and
-nothing recorded says which, so it names neither. A managed agent's own Blocks never reach a claim.
+opened for a Thread (#307): a line there was typed by the person, by the Thread's agent, or sent
+by a dispatch the claim missed, and nothing recorded says which, so it names none of them. A managed agent's own Blocks never reach a claim.
 `a_person_running_the_same_command_after_a_trigger_did_is_still_the_person` and
 `a_command_the_socket_submitted_is_recorded_in_the_ledger_as_the_tool_and_not_as_the_user` are the
 two halves.

@@ -69,8 +69,9 @@ pub enum Actor {
     /// the connecting process runs as this user. The ledger records what was claimed and
     /// frames it as a claim, which is what `ActionContext::external` does one layer up.
     External { tool: String },
-    /// A line run in a pane opened for a Thread that no dispatch claimed (#307): the person
-    /// at that prompt or the Thread's agent, and nothing recorded says which, so no one is named.
+    /// A line run in a pane opened for a Thread that no dispatch claimed (#307): the person at
+    /// that prompt, the Thread's agent, or a dispatch the claim missed, and nothing recorded
+    /// says which, so no one is named.
     Unresolved,
     /// A kind this build cannot read (#304), never appended and never verified.
     ///

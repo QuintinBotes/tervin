@@ -133,9 +133,9 @@ fn outcome_of(status: BlockStatus) -> Outcome {
 /// unnoticed. docs/ARCHITECTURE.md carries the argument.
 ///
 /// **Unless the pane was opened for a Thread** (#307). A line there nothing claimed was
-/// typed by the person at that prompt or by the Thread's agent, and nothing recorded says
-/// which, so it is [`Actor::Unresolved`]: naming either would be a guess, and a wrong name
-/// is worse than none. The Thread stays on the Run as the pane's tag.
+/// typed by the person at that prompt, by the Thread's agent, or sent by a dispatch the
+/// claim missed, and nothing recorded says which, so it is [`Actor::Unresolved`]: naming
+/// any of them would be a guess, and a wrong name is worse than none. The Thread stays on the Run as the pane's tag.
 ///
 /// `dispatched_by` is the claim [`record_block`] has already taken, rather than one taken
 /// here: a claim is spent when it is made and it settles the gate as well as the name, so

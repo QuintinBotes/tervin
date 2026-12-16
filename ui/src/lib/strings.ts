@@ -450,7 +450,7 @@ export const STRINGS = {
   // Whether anything was actually stopping the run. Three answers and never two:
   // `observed` is not a weaker `enforced`, and `ungated` is the absence of a question.
   "ledger.actor.unresolved":
-    "Run in a pane opened for a Thread, by the person or the Thread's agent. Nothing recorded says which.",
+    "Tervin could not tell who ran this. It ran in a pane opened for a Thread, and no dispatch Tervin saw was matched to it.",
   "ledger.actor.unreadable": "An actor this build cannot read. Who ran this is not known here.",
   "ledger.gate.unreadable": "A gate this build cannot read. Nothing here says whether it could have stopped this.",
   "ledger.gate.held": "Tervin held this before it ran and waited for an answer.",
@@ -473,7 +473,7 @@ export const STRINGS = {
 
   "ledger.thread.open": "Thread",
   "ledger.thread.why":
-    "Open Tervin's record of the agent session this run came out of: its prompts, what it changed, and what was refused.",
+    "Open Tervin's record of the agent session this run is filed under: its prompts, what it changed, and what was refused.",
   "ledger.thread.gone":
     "That Thread is no longer in this workspace. Retention prunes agent history, and a ledger row outlives what it names.",
   "ledger.back": "Back to the Ledger",
