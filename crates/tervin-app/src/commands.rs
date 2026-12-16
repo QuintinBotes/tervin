@@ -59,7 +59,7 @@
 //! - [`git_identity`]: the same argument confined the same way, for the same reason:
 //!   `git config --get user.name` resolves against the repository it is run in, so a
 //!   directory outside the project would answer with a different checkout's identity.
-//! - [`git_diff`], [`git_apply_hunks`] and [`review_attribution`] — each takes an
+//! - [`git_diff`], [`git_apply_hunks`], [`review_attribution`] and [`review_deletions`] — each takes an
 //!   optional `root`, which is the working tree the question is about rather than a
 //!   file inside it. Review reads a Thread's own checkout through it, which is the
 //!   only way the surface says anything true while isolated worktrees are the default.
@@ -94,7 +94,7 @@
 //! *Bounded by something other than a check here*, which is why adding one would be
 //! duplication that later reads as the only protection:
 //!
-//! - [`git_diff`], [`git_stage`], [`git_unstage`], [`git_apply_hunks`] — every `path`
+//! - [`git_diff`], [`git_stage`], [`git_unstage`], [`git_apply_hunks`], [`review_deletions`] — every `path`
 //!   is a git pathspec run with the repository root as the working directory, and
 //!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike.
 //!   `git_apply_hunks` never applies a caller-supplied patch either: the patch is
