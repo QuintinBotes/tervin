@@ -43,4 +43,17 @@ the commit; the window asks once per mount.
 
 ## #344
 
-See the section added with its commit.
+1. **Deletions, on the hunk.** New IPC command `review_deletions(path, root)`, confined like
+   `git_diff`; the host reads the file's diff against the tree's last commit itself. Removed lines
+   go to `get_symbols_at`; each declaration all of whose lines were removed is checked by
+   `get_symbol` + `read_evidence` (Proofmesh's text of it must be in the removed lines, so a
+   snapshot of another commit is never taken for this one), then `verify_claim` with the
+   proposition `{type: unused, target}`; a refuted claim's evidence is read for `path:line`.
+   Review draws one sentence per deletion under the hunk that takes it out, with the commit.
+   Bounds: 100 removed lines, 10 declarations, 20 places, 15 seconds.
+2. **Claims the agent checked.** Claude Code's normaliser reads `data.verdict` from an
+   `mcp__…__verify_claim` result (JSON, one of four words) into the tool's summary; the timeline
+   draws it as "checked by Proofmesh: refuted". Other runtimes are not read yet.
+3. **Verification recipes: not built.** Approving and running `proofmesh verification` from
+   Tervin would run a program for the person through Rules and the Ledger (protected surfaces)
+   and run project code; it needs its own plan.

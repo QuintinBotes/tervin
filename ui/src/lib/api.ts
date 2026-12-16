@@ -2663,6 +2663,27 @@ export type EditImpact =
       limitations: string[];
     };
 
+/** One declaration a file's change deletes, and what Proofmesh says uses it (#344). */
+export interface Deletion {
+  name: string;
+  /** Its first line on the diff's old side. */
+  line: number;
+  /** Proofmesh's verdict on "nothing uses it". */
+  verdict: "supported" | "refuted" | "inconclusive" | "invalid";
+  used: number;
+  users: { path: string; line: number | null }[];
+  limitations: string[];
+}
+
+export type DeletionCheck =
+  | { state: "nothing" }
+  | { state: "unanswered"; why: string }
+  | { state: "deleted"; commit: string; deleted: Deletion[] };
+
+/** What the person's Proofmesh says of what a file's uncommitted change deletes. */
+export const reviewDeletions = (path: string, root?: string) =>
+  invoke<DeletionCheck>("review_deletions", { path, root: root ?? null });
+
 /** Information beside a waiting request, and never a reason to keep its buttons waiting. */
 export const approvalImpact = (requestId: string) =>
   invoke<EditImpact>("approval_impact", { requestId });

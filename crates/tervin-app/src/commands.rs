@@ -3211,6 +3211,52 @@ pub async fn approval_impact(
     Ok(crate::impact::of(&state.proofmesh, edit, place, WITHIN).await)
 }
 
+/// What Proofmesh says of each declaration one file's uncommitted change deletes (#344).
+///
+/// The tree is confined the way [`git_diff`]'s is, and the diff is read here, against the tree's
+/// last commit, rather than taken from the window. A Thread's worktree is asked about as the
+/// repository Tervin cut it from. Nothing that accepts or rejects a hunk reads the answer.
+#[tauri::command]
+pub async fn review_deletions(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    root: Option<String>,
+) -> Result<crate::deletions::Checked> {
+    use crate::deletions::{Checked, WITHIN};
+    let git = state.git.clone();
+    let project = state.project_root();
+    let worktrees = state.worktree_roots();
+    let read = blocking(move || {
+        let dir = confined_to_project(root, &project, &worktrees)?;
+        let Some(repo) = git.repo_root(&dir) else {
+            return Ok(None);
+        };
+        let diff = git
+            .diff_file(&repo, DiffMode::WorkingTree, &path)
+            .map_err(CommandError::from)?;
+        let removed: std::collections::BTreeMap<u32, String> = diff
+            .iter()
+            .flat_map(|diff| &diff.hunks)
+            .flat_map(|hunk| &hunk.lines)
+            .filter(|line| line.kind == git_service::DiffLineKind::Removed)
+            .filter_map(|line| Some((line.old_lineno?, line.content.clone())))
+            .collect();
+        Ok(Some((repo, path, removed)))
+    })
+    .await?;
+    let Some((repo, path, removed)) = read else {
+        return Ok(Checked::Nothing);
+    };
+    let cut_from = state
+        .worktrees
+        .read()
+        .values()
+        .find(|worktree| worktree.path == repo)
+        .map(|worktree| worktree.repo.clone());
+    let project = cut_from.unwrap_or(repo);
+    Ok(crate::deletions::of(&state.proofmesh, &project, &path, removed, WITHIN).await)
+}
+
 /// What Tervin would do with a command, without running it.
 ///
 /// Aliases are expanded first: the risk of `deploy` depends entirely on what

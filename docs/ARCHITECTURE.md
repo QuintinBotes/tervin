@@ -2329,6 +2329,15 @@ says it read (`read_evidence`'s `object_hash`); anything less is a question abou
 and the sentence says which. No `git` runs. Four seconds for all of it, and Allow and Deny wait for
 none of it.
 
+**And what a change deletes** (#344). `tervin-app/src/deletions.rs` answers `review_deletions` for
+the file open in Review: the diff is read by the host against the tree's last commit, every
+declaration whose lines were all taken out is put to `verify_claim` as "nothing uses it", and what
+uses it is named under the hunk with the commit Proofmesh read. A declaration counts as taken out
+only where the text Proofmesh read for it (`read_evidence`) is in the removed lines, because the
+snapshot can be of another commit. A Thread's worktree is asked about as the repository Tervin cut
+it from. A claim an agent checks itself is read from `verify_claim`'s structured answer by the
+Claude Code normaliser and drawn as a chip on that call, never from what the agent wrote.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds

@@ -33,6 +33,7 @@ pub mod connection_profiles;
 pub mod containers;
 pub mod crash;
 pub mod ctl;
+pub mod deletions;
 pub mod disclosure;
 pub mod gates;
 pub mod handoff_snapshots;
@@ -1275,6 +1276,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::rules_list,
             commands::rules_pending,
             commands::approval_impact,
+            commands::review_deletions,
             commands::rules_evaluate,
             commands::command_inspect,
             commands::rules_resolve,

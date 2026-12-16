@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
 import type { useChanges } from "@/surfaces/review/useChanges";
+import type { Deletion, DeletionCheck, Hunk } from "@/lib/api";
 import { DiffView, hunkHeader } from "./DiffView";
 import { StateGlyph } from "./StateGlyph";
 
@@ -52,6 +53,41 @@ export function ReviewFrame({
       </div>
     </div>
   );
+}
+
+/**
+ * Each deletion Proofmesh checked, under the hunk that takes it out (#344). One whose line is in
+ * no hunk drawn (the drawn diff is against the index, the check against the last commit) goes
+ * under the first, so none is lost.
+ */
+function deletionNotes(checked: DeletionCheck | null, hunks: Hunk[]) {
+  if (checked?.state !== "deleted") return undefined;
+  const holds = (hunk: Hunk, line: number) =>
+    hunk.old_start <= line && line < hunk.old_start + Math.max(hunk.old_lines, 1);
+  return (hunk: Hunk) => {
+    const here = checked.deleted.filter((d) =>
+      hunks.some((h) => holds(h, d.line)) ? holds(hunk, d.line) : hunk === hunks[0]);
+    if (here.length === 0) return null;
+    return (
+      <div data-testid="review-deletions" className="flex flex-col gap-0.5 px-3.5 py-1 font-sans text-xs text-terminal-muted [overflow-wrap:anywhere] whitespace-normal">
+        {here.map((d) => (
+          <span key={`${d.name}:${d.line}`} title={d.limitations.join("\n")}>
+            {deletionSentence(checked.commit.slice(0, 8), d)}
+          </span>
+        ))}
+      </div>
+    );
+  };
+}
+
+function deletionSentence(commit: string, d: Deletion): string {
+  if (d.verdict === "supported") return t("review.deletion.unused", { commit, name: d.name });
+  if (d.verdict !== "refuted") return t("review.deletion.unknown", { commit, name: d.name });
+  const where = d.users.map((u) => (u.line === null ? u.path : `${u.path}:${u.line}`)).join(", ");
+  const left = d.used - d.users.length;
+  return t("review.deletion.used", { commit, name: d.name, n: d.used })
+    + (where ? ` ${where}` : "")
+    + (left > 0 ? ` ${t("impact.list.more", { n: left })}` : "");
 }
 
 export function ChangeSetList({ sets }: { sets: Review["sets"] }) {
@@ -207,10 +243,15 @@ export function ChangeSetDetail({
               )}
             </div>
           )}
+          {file.deletions?.state === "unanswered" && (
+            <p role="status" className="m-0 border-b px-3.5 py-2 text-xs text-muted-foreground">
+              {file.deletions.why}
+            </p>
+          )}
           {file.binary ? (
             <p className="m-0 px-3.5 py-2 text-sm text-muted-foreground">{file.binary}</p>
           ) : (
-            <DiffView hunks={file.hunks} onLine={file.onLine} hunkActions={file.hunk ? (hunk) => {
+            <DiffView hunks={file.hunks} onLine={file.onLine} hunkNotes={deletionNotes(file.deletions, file.hunks)} hunkActions={file.hunk ? (hunk) => {
               const actions = file.hunk!(hunk);
               const header = hunkHeader(hunk);
               return (

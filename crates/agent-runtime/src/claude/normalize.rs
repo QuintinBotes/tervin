@@ -1404,16 +1404,19 @@ impl Normalizer {
             let duration_ms =
                 started_at.map(|t| (tervin_core::now() - t).num_milliseconds().max(0) as u64);
 
-            out.push(self.event(
-                format!("{name} {}", if is_error { "failed" } else { "completed" }),
-                EventPayload::ToolCompleted {
-                    tool_use_id: id.clone(),
-                    tool_name: name.clone(),
-                    is_error,
-                    output_summary: first_line(&content, 200),
-                    duration_ms,
-                },
-            ));
+            out.push(
+                self.event(
+                    format!("{name} {}", if is_error { "failed" } else { "completed" }),
+                    EventPayload::ToolCompleted {
+                        tool_use_id: id.clone(),
+                        tool_name: name.clone(),
+                        is_error,
+                        output_summary: proofmesh_verdict(&name, &content)
+                            .unwrap_or_else(|| first_line(&content, 200)),
+                        duration_ms,
+                    },
+                ),
+            );
 
             // A blocking subagent call returning is the only signal it has finished;
             // the runtime reports progress but never completion. Said explicitly, with
@@ -2078,6 +2081,19 @@ fn tool_result_text(block: &Value) -> String {
     }
 }
 
+/// What Proofmesh's `verify_claim` answered an agent, from the answer's own `data.verdict` and
+/// never from prose (#344). Its first line is the start of a JSON document, which says nothing.
+fn proofmesh_verdict(tool: &str, content: &str) -> Option<String> {
+    if !(tool.starts_with("mcp__") && tool.ends_with("__verify_claim")) {
+        return None;
+    }
+    let answer: Value = serde_json::from_str(content.trim()).ok()?;
+    let verdict = answer["data"]["verdict"].as_str()?;
+    ["supported", "refuted", "inconclusive", "invalid"]
+        .contains(&verdict)
+        .then(|| format!("Proofmesh verdict: {verdict}"))
+}
+
 fn mentions_permission(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     lower.contains("permission")
@@ -2490,6 +2506,38 @@ mod tests {
             "summary should disclose the derivation: {}",
             completed.summary
         );
+    }
+
+    #[test]
+    fn a_proofmesh_claim_the_agent_checked_carries_its_verdict() {
+        let mut n = normalizer();
+        let tool = "mcp__plugin_proofmesh_proofmesh__verify_claim";
+        let summary = |n: &mut Normalizer, id: &str, content: &str| {
+            n.ingest(&serde_json::json!({
+                "type": "assistant",
+                "message": {"content": [{ "type": "tool_use", "id": id, "name": tool, "input": {} }]}
+            }));
+            let events = n.ingest(&serde_json::json!({
+                "type": "user",
+                "message": {"content": [{
+                    "type": "tool_result", "tool_use_id": id, "is_error": false,
+                    "content": [{ "type": "text", "text": content }]
+                }]}
+            }));
+            events.into_iter().find_map(|e| match e.payload {
+                EventPayload::ToolCompleted { output_summary, .. } => Some(output_summary),
+                _ => None,
+            })
+        };
+        let said = r#"{"tool":"verify_claim","snapshot":{"id":"snap_1"},"data":{"verdict":"refuted","statement":"nothing calls parse_v1"}}"#;
+        assert_eq!(
+            summary(&mut n, "c1", said).as_deref(),
+            Some("Proofmesh verdict: refuted")
+        );
+        // Not a word Proofmesh answers with, and not JSON: the first line, as for any tool.
+        let odd = said.replace("refuted", "trust me");
+        assert_eq!(summary(&mut n, "c2", &odd).as_deref(), Some(odd.as_str()));
+        assert_eq!(summary(&mut n, "c3", "refuted").as_deref(), Some("refuted"));
     }
 
     #[test]

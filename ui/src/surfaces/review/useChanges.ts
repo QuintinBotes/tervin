@@ -320,6 +320,24 @@ export function useChanges() {
   const openPending = open ? pendingOf(open.path) : null;
   const openCannot = open && openPending ? cannot(open, openPending) : null;
 
+  // What Proofmesh says of what the open file's change deletes (#344), asked once per read of
+  // the tree and kept by what it was asked about, so one file's answer is never drawn on another.
+  const [deletions, setDeletions] = useState<{ key: string; checked: api.DeletionCheck } | null>(null);
+  const openPath = open && open.removed_lines > 0 ? open.path : null;
+  const deletionKey = openPath === null ? null : `${selectedKey ?? ""}\u0000${openPath}\u0000${loadedAt}`;
+  useEffect(() => {
+    if (deletionKey === null || openPath === null) return;
+    let current = true;
+    api.reviewDeletions(openPath, root).then(
+      (checked) => current && setDeletions({ key: deletionKey, checked }),
+      // No answer is drawn as none was asked for: the diff is whole without it.
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [deletionKey, openPath, root]);
+
   /**
    * Accept or reject hunks, one `git_apply_hunks` call per file, naming every file that failed.
    *
@@ -434,6 +452,7 @@ export function useChanges() {
         attribution: attribution !== null ? attributionLines(attribution.find((a) => a.path === open.path)) : null,
         binary: open.binary ? t("review.binary", { path: open.path }) : null,
         hunks: (openPending ?? open).hunks,
+        deletions: deletions !== null && deletions.key === deletionKey ? deletions.checked : null,
         // Blame reads the last commit, which has nothing of a file this change adds.
         onBlame: open.kind === "untracked" || open.kind === "added" ? null
           : () => showReview("blame", { root: selectedKey || null, path: open.old_path ?? open.path }),
