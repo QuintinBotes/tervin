@@ -490,3 +490,19 @@ it("a_refresh_with_the_same_prompt_holds_nothing", async()=>{
   expect((screen.getByRole("button",{name:"Launch agent"}) as HTMLButtonElement).disabled).toBe(false);
   expect(screen.queryByRole("button",{name:"Read the new prompt"})).toBeNull();
 });
+
+it("the_pattern_sentence_is_drawn_beneath_the_runtime_and_route_lines_and_nothing_is_chosen", async () => {
+  const sentence = "Maker-checker: Implementer on Claude, then Reviewer, whose Role holds no edit, when tests pass, by the Implementer role's rule. Change the rule in Settings.";
+  const warning = "rule 'to Fixer' is not followed: this build follows only the first rule that names a Role in this project";
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ pattern: { kind: "maker_checker", sentence, warnings: [warning] } }));
+  mount(); await flush();
+  const line = screen.getByTestId("launch-pattern");
+  expect(line.textContent).toContain(sentence);
+  expect(line.textContent).toContain(warning);
+  // Beneath the runtime line (`claude-code · /bin/claude`), in its mono style.
+  const runtime = screen.getByText((_, node) => node?.tagName === "P" && (node.textContent ?? "").startsWith("claude-code"));
+  expect(runtime.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(line.className).toContain("font-mono");
+  // A sentence to read, never a choice: nothing in it can be pressed or picked.
+  expect(line.querySelectorAll("button, input, select, [role=option], [role=switch]").length).toBe(0);
+});

@@ -639,6 +639,9 @@ problem row, as before.
 | Advanced groups: Agents, Bridge | Agent tools groups |
 | Advanced groups: Roles, Keyboard, Shell integration, Hosts, Ledger, macOS, About | Advanced groups |
 | Board rules (spec 012 T033, after this redesign) | Advanced group beside Roles: a row per rule tagged `board`, its sentence and switch, a tripped rule's sub beside it, and the guard's sentence under the heading |
+| Proposed tasks (spec 012 T010, after this redesign) | The Specs view's plan gate: a row per step with the chosen Role's tile and a Role picker, its sub "no criteria yet" (and "role is set on the card" with no Role), the action "Approve task list" |
+| The pattern line (spec 012 T013) | `LaunchModal`, under the runtime line, mono and muted: the coordinator's sentence and its warnings; no route line is drawn yet (spec 002) |
+| An unreadable handoff rule (spec 012 T014) | The Roles editor, under Handoff rules: "N rule(s) not understood: '<text>'", the host's words |
 
 New rows: Theme, Terminal colours, "Your rules" (read-only from `rules_list`: each rule's
 pattern in mono and its effect as Allow, Ask every time or Always deny, "Switched off" for a

@@ -358,6 +358,12 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           {(profile.located?.kind === "on_path" || profile.located?.kind === "on_login_path") && ` · ${profile.located.value}`}
           {profile.note && ` · ${profile.note}`}
         </p>}
+        {/* The coordinator's sentence and its warnings, under the runtime line (D:433's
+            style): read here, chosen nowhere. No route line is drawn yet (spec 002). */}
+        <div data-testid="launch-pattern" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          <p>{preview.pattern.sentence}</p>
+          {preview.pattern.warnings.map((warning) => <p key={warning}>{warning}</p>)}
+        </div>
         {current && <div className="flex flex-col gap-2 text-xs">
           <p className="text-muted-foreground">{preview.fetch_note}</p>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:whitespace-pre-wrap [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">

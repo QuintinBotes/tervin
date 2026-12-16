@@ -397,6 +397,11 @@ pub struct LaunchConfig {
     /// reads it to refuse a launch that has no arbiter in front of it (#100).
     #[serde(default)]
     pub permission_level: tervin_core::PermissionLevel,
+    /// The tool kinds of the Role this Thread is launched with; `None` for a launch with no
+    /// Role. An adapter reads it where its host has a coarser hold than a call-by-call
+    /// answer (spec 012 T023: Codex's sandbox).
+    #[serde(default)]
+    pub role_tools: Option<std::collections::BTreeSet<tervin_core::ToolKind>>,
     /// Whether the Task this Thread is launched for has a token limit, which an adapter that
     /// can hold one only through a gate refuses to launch without one (#111).
     #[serde(default)]
@@ -419,6 +424,15 @@ pub fn apply_env(command: &mut tokio::process::Command, env: &[(String, String)]
 }
 
 impl LaunchConfig {
+    /// Whether this Thread's Role holds neither `edit` nor `shell`: a host whose hold is a
+    /// sandbox, not an answer per call, keeps such a Thread where it can write nothing.
+    pub fn role_writes_nothing(&self) -> bool {
+        self.role_tools.as_ref().is_some_and(|tools| {
+            !tools.contains(&tervin_core::ToolKind::Edit)
+                && !tools.contains(&tervin_core::ToolKind::Shell)
+        })
+    }
+
     pub fn new(thread_id: ThreadId, cwd: impl Into<String>) -> Self {
         Self {
             thread_id,
@@ -439,6 +453,7 @@ impl LaunchConfig {
             isolation: tervin_core::Isolation::Worktree,
             container: None,
             permission_level: tervin_core::PermissionLevel::AsRules,
+            role_tools: None,
             token_limited: false,
         }
     }

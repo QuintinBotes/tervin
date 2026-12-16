@@ -40,6 +40,7 @@ function view(over: Partial<api.Role> = {}, usage: api.RoleUsage = { live: 0, ar
       ...over,
     } as api.Role,
     usage,
+    unreadable_rules: [],
   } satisfies api.RoleView;
 }
 
@@ -207,6 +208,27 @@ describe("creating and editing a Role", () => {
     // empty `instructions` because the box was never filled would erase somebody's text.
     expect(sent.instructions).toBe("Run the suite before you answer.");
     expect(sent.handoffRules).toEqual(["hand to Reviewer"]);
+  });
+
+  it("an_unreadable_handoff_rule_is_quoted_back_on_the_rule", async () => {
+    // Spec 012 T014: the host's words for a line `coordinator::parse_rule` cannot read, the
+    // ones the launch preview's sentence ends with, drawn under the rules while the line
+    // is still in the box.
+    vi.mocked(api.roleList).mockResolvedValue([
+      {
+        ...view({ handoff_rules: ["to Reviewer when tests pass", "hand it over"] }),
+        unreadable_rules: ["hand it over"],
+      },
+    ]);
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+    expect(rendered.getByTestId("role-handoff-unreadable").textContent).toBe(
+      "1 rule not understood: 'hand it over'",
+    );
+    fireEvent.change(rendered.getByTestId("role-handoff"), {
+      target: { value: "to Reviewer when tests pass" },
+    });
+    expect(rendered.queryByTestId("role-handoff-unreadable")).toBeNull();
   });
 
   it("a_save_refused_as_changed_keeps_what_was_typed_and_reads_the_list_again", async () => {

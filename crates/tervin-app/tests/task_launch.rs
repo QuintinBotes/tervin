@@ -3232,6 +3232,31 @@ fn a_launch_fixes_the_roles_permission_level_on_the_agent_and_on_the_thread() {
 }
 
 #[test]
+fn a_launch_hands_the_agent_the_roles_tools_as_the_preview_read_them() {
+    // Spec 012 T023: Codex's adapter keeps a Role holding neither edit nor shell read-only,
+    // so the set it is given is the one the person read, not a later widening.
+    use tervin_core::ToolKind::{Read, Web};
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let id = role(&f, "Reviewer", &[Read, Web], &[]);
+    let draft = LaunchDraft {
+        role_id: Some(id.clone()),
+        ..f.draft()
+    };
+    let prepared = f.preview(&draft);
+    let project = f.root().display().to_string();
+    let mut widened = f.board.role(&project, &id.into()).unwrap().unwrap();
+    widened.tools = tervin_core::ToolKind::ALL.into_iter().collect();
+    f.board.save_role(&widened).unwrap();
+
+    let config = launched_config(&f, &prepared, &fixture_options());
+    assert_eq!(config.role_tools, Some([Read, Web].into_iter().collect()));
+    assert!(config.role_writes_nothing());
+}
+
+#[test]
 fn a_launch_tells_the_agent_whether_its_task_has_a_token_limit() {
     if !git_service::GitService::new().is_available() {
         return;

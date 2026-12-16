@@ -717,6 +717,10 @@ pub struct RoleView {
     pub role: Role,
     /// How many Tasks held this Role when the listing was read.
     pub usage: RoleUsageView,
+    /// Each handoff rule line the coordinator cannot read, in the words it quotes back, so
+    /// the editor says what the launch preview says without a grammar of its own (spec 012
+    /// T014).
+    pub unreadable_rules: Vec<String>,
 }
 
 /// How many Tasks hold one Role, split by whether they are still on the board.
@@ -4371,6 +4375,7 @@ pub fn list_roles(board: &Board, project: &str) -> Result<Vec<RoleView>> {
             .tasks_using_role(&role.id)
             .map_err(|e| CommandError::new("board_unreadable", e))?;
         out.push(RoleView {
+            unreadable_rules: unreadable_rules(&role),
             role,
             usage: usage.into(),
         });
@@ -4474,9 +4479,22 @@ pub fn save_role(
         .tasks_using_role(&role.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
     Ok(RoleView {
+        unreadable_rules: unreadable_rules(&role),
         role,
         usage: usage.into(),
     })
+}
+
+/// The rule lines [`tervin_work::coordinator::parse_rule`] cannot read, as it quotes them.
+fn unreadable_rules(role: &Role) -> Vec<String> {
+    role.handoff_rules
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| match tervin_work::coordinator::parse_rule(line) {
+            tervin_work::coordinator::HandoffRule::Unreadable { text } => Some(text),
+            tervin_work::coordinator::HandoffRule::To { .. } => None,
+        })
+        .collect()
 }
 
 /// Delete one of this project's Roles, and answer with what that cost.
@@ -6079,6 +6097,7 @@ pub fn attempt_launch<T>(
             .as_ref()
             .map(|role| role.permission)
             .unwrap_or_default();
+        config.role_tools = prepared.role.as_ref().map(|role| role.tools.clone());
         config.token_limited = board
             .token_use(&prepared.task.id)
             .map_err(|e| CommandError::new("board_unreadable", e))?

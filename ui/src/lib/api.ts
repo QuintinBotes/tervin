@@ -6016,6 +6016,8 @@ export interface RoleUsage {
 export interface RoleView {
   role: Role;
   usage: RoleUsage;
+  /** Each handoff rule line the coordinator cannot read, in the words it quotes back. */
+  unreadable_rules: string[];
 }
 
 /** What the editor sends. The host owns the project, the creation time and the id. */

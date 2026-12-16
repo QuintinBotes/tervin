@@ -158,7 +158,9 @@ struct Shared {
     /// The sandbox in force: the one the thread started in, until a turn carrying
     /// another has started.
     sandbox: Mutex<SandboxMode>,
-    permission_level: PermissionLevel,
+    /// The Role keeps this Thread read-only for its life: it asks or only plans, or holds
+    /// neither `edit` nor `shell`.
+    read_only_held: bool,
     /// A sandbox asked for mid-session, which the next `turn/start` carries.
     pending_mode: Mutex<Option<SandboxMode>>,
     /// The one a `turn/start` now in flight carries; in force once that turn starts.
@@ -476,11 +478,15 @@ pub async fn open(
     resume: Option<&str>,
 ) -> Result<Opened> {
     let chosen = SandboxMode::from_mode(config.permission_mode.as_deref())?;
-    // Inside `workspace-write` Codex edits files without asking, so a Role that asks or only
-    // plans is launched where a change has to be asked for, and stays there.
-    let sandbox = match config.permission_level {
-        PermissionLevel::AsRules => chosen,
-        PermissionLevel::Ask | PermissionLevel::Plan => SandboxMode::ReadOnly,
+    // Inside `workspace-write` Codex edits files and runs commands without asking, so a Role
+    // that asks or only plans, or holds neither `edit` nor `shell`, is launched where a
+    // change has to be asked for, and stays there.
+    let read_only_held =
+        config.permission_level != PermissionLevel::AsRules || config.role_writes_nothing();
+    let sandbox = if read_only_held {
+        SandboxMode::ReadOnly
+    } else {
+        chosen
     };
 
     let mut command = tokio::process::Command::new(program);
@@ -524,7 +530,7 @@ pub async fn open(
         tervin_thread: config.thread_id.clone(),
         cwd: config.cwd.clone(),
         sandbox: Mutex::new(sandbox),
-        permission_level: config.permission_level,
+        read_only_held,
         pending_mode: Mutex::new(None),
         applying_mode: Mutex::new(None),
         events: events_tx,
@@ -1593,12 +1599,11 @@ impl AgentSession for AppServerSession {
             });
         }
         let mode = SandboxMode::from_mode(Some(mode))?;
-        if mode != SandboxMode::ReadOnly && self.shared.permission_level != PermissionLevel::AsRules
-        {
+        if mode != SandboxMode::ReadOnly && self.shared.read_only_held {
             return Err(RuntimeError::Unsupported {
                 runtime: "codex".into(),
-                feature: "a wider sandbox on this Thread: its Role asks or only plans, which \
-                          was fixed when it was launched"
+                feature: "a wider sandbox on this Thread: its Role asks, only plans, or holds \
+                          neither edit nor shell, which was fixed when it was launched"
                     .into(),
             });
         }

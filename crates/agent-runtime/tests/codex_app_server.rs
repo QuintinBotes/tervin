@@ -2449,6 +2449,58 @@ async fn a_role_that_asks_or_only_plans_keeps_codex_in_its_read_only_sandbox() {
 }
 
 #[tokio::test]
+async fn a_role_without_edit_or_shell_keeps_codex_in_its_read_only_sandbox() {
+    // Spec 012 T023: inside `workspace-write` Codex edits and runs commands without asking,
+    // so a Role that holds neither is launched where both have to be asked for, and stays.
+    use tervin_core::ToolKind::{Edit, Read, Shell, Web};
+    for (tools, sandbox) in [
+        (vec![Read, Web], "read-only"),
+        (vec![Read, Shell], "workspace-write"),
+        (vec![Read, Edit], "workspace-write"),
+    ] {
+        let Some(peer) = Peer::new() else { return };
+        let mut config = peer.config("basic");
+        config.permission_mode = Some("workspace-write".into());
+        config.role_tools = Some(tools.iter().copied().collect());
+        let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+            .await
+            .expect("launch timed out")
+            .expect("launch failed");
+        drain(&mut launched).await;
+        let got = peer.received();
+        let start = got.iter().find(|m| m["method"] == "thread/start").unwrap();
+        assert_eq!(start["params"]["sandbox"], sandbox, "{tools:?}");
+        assert_eq!(
+            launched
+                .session
+                .set_permission_mode("workspace-write")
+                .await
+                .is_err(),
+            sandbox == "read-only",
+            "{tools:?}"
+        );
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
+async fn a_role_without_edit_or_shell_never_runs_on_exec() {
+    // `codex exec` asks nothing and takes its sandbox from the profile, so there is nothing
+    // to hold such a Role there.
+    let Some(peer) = Peer::new() else { return };
+    for (scenario, mode) in [("basic", Some("exec")), ("mute", None)] {
+        let mut config = peer.config(scenario);
+        config.permission_mode = mode.map(String::from);
+        config.role_tools = Some([tervin_core::ToolKind::Read].into_iter().collect());
+        let refused = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+            .await
+            .expect("launch timed out");
+        assert!(refused.is_err(), "{scenario} ran a read-only Role unheld");
+    }
+    assert!(!peer.log_lines().iter().any(|l| l.starts_with("EXEC")));
+}
+
+#[tokio::test]
 async fn a_role_that_asks_or_only_plans_never_runs_on_exec() {
     let Some(peer) = Peer::new() else { return };
     for (scenario, mode) in [("basic", Some("exec")), ("mute", None)] {

@@ -368,6 +368,7 @@ describe("the Role a card is held by (spec 005, FR-007)", () => {
           tools: ["read"], permission: "as_rules", created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
         },
         usage: { live: 1, archived: 0 },
+        unreadable_rules: [],
       },
     ]);
     const view = await open([card("a", "backlog", { role_id: "role_7f" })]);
