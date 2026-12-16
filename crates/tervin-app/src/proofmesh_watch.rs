@@ -592,6 +592,7 @@ mod tests {
     /// or exits at once while a file `fail` exists.
     const SCRIPT: &str = r#"#!/bin/sh
 cd "$(dirname "$0")" || exit 9
+LISTS
 if [ "$1" = repo ]; then cat repos; exit 0; fi
 if [ "$1" = status ]; then cat "status$3.json"; exit 0; fi
 if [ "$1" = watch ]; then
@@ -631,13 +632,10 @@ exit 2
         assert!(ok.success());
         let project = project.canonicalize().unwrap();
         let program = dir.path().join("proofmesh");
-        std::fs::write(&program, SCRIPT).unwrap();
+        let script = SCRIPT.replace("LISTS", crate::proofmesh::tests::LISTS);
+        std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::write(
-            dir.path().join("repos"),
-            format!("repo_a  p  {}\n", project.display()),
-        )
-        .unwrap();
+        crate::proofmesh::tests::listing(dir.path(), &[("repo_a", "p", &project, false)]);
         Fixture {
             proofmesh: Proofmesh::scripted(program),
             dir,
@@ -886,7 +884,7 @@ exit 2
     #[test]
     fn a_project_proofmesh_does_not_know_starts_nothing() {
         let f = fixture();
-        std::fs::write(f.dir.path().join("repos"), "").unwrap();
+        crate::proofmesh::tests::listing(f.dir.path(), &[]);
         let watch = Watch::quick(Duration::from_millis(10), Duration::from_millis(100));
         assert!(watch
             .start(&f.proofmesh, &f.git, &f.project, || f.project.clone())
@@ -936,11 +934,8 @@ exit 2
     fn a_trusted_or_moved_registration_is_refused_before_and_while_it_runs() {
         let f = fixture();
         let listed = |id: &str, suffix: &str| {
-            std::fs::write(
-                f.dir.path().join("repos"),
-                format!("{id}  p  {}{suffix}\n", f.project.display()),
-            )
-            .unwrap()
+            let trusted = suffix.contains("trusted");
+            crate::proofmesh::tests::listing(f.dir.path(), &[(id, "p", &f.project, trusted)]);
         };
         let start =
             |watch: &Watch| watch.start(&f.proofmesh, &f.git, &f.project, || f.project.clone());

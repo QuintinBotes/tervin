@@ -749,11 +749,14 @@ mod tests {
         git(&copy, &["commit", "-q", "-m", "agent"]);
 
         let program = dir.path().join("proofmesh");
-        let listed = format!("repo_a  p  {}\n", project.canonicalize().unwrap().display());
-        std::fs::write(dir.path().join("repos"), listed).unwrap();
+        let root = project.canonicalize().unwrap();
+        crate::proofmesh::tests::listing(dir.path(), &[("repo_a", "p", &root, false)]);
         std::fs::write(
             &program,
-            "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$1\" >> ran\nif [ \"$1\" = repo ]; then cat repos; exit 0; fi\nexit 2\n",
+            format!(
+                "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$1\" >> ran\n{}\nif [ \"$1\" = repo ]; then cat repos; exit 0; fi\nexit 2\n",
+                crate::proofmesh::tests::LISTS
+            ),
         )
         .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();

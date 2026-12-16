@@ -103,21 +103,7 @@ pub fn classify(value: &Value) -> Option<Incoming> {
     if let Some(method) = value.get("method").and_then(Value::as_str) {
         let method = method.to_string();
         let params = value.get("params").cloned().unwrap_or(Value::Null);
-        let id = match value.get("id") {
-            Some(Value::String(text)) if text.len() > MAX_ID_BYTES => {
-                text.parse::<u64>().ok().map(Value::from)
-            }
-            Some(id @ Value::String(_)) => Some(id.clone()),
-            // JSON-RPC allows any whole number, and `-1` unanswered leaves the agent waiting (#516).
-            Some(id @ Value::Number(number)) => {
-                let negative = number
-                    .as_f64()
-                    .is_some_and(|n| n.fract() == 0.0 && (i64::MIN as f64..0.0).contains(&n));
-                (number.is_i64() || negative || whole(number).is_some()).then(|| id.clone())
-            }
-            _ => None,
-        };
-        return Some(match id {
+        return Some(match value.get("id").and_then(request_id) {
             Some(id) => Incoming::Request { id, method, params },
             None => Incoming::Notification { method, params },
         });
@@ -144,6 +130,23 @@ pub fn classify(value: &Value) -> Option<Incoming> {
     })
 }
 
+fn request_id(id: &Value) -> Option<Value> {
+    match id {
+        Value::String(text) if text.len() > MAX_ID_BYTES => {
+            text.parse::<u64>().ok().map(Value::from)
+        }
+        Value::String(_) => Some(id.clone()),
+        // JSON-RPC allows any whole number, and `-1` unanswered leaves the agent waiting (#516).
+        Value::Number(number) => {
+            let negative = number
+                .as_f64()
+                .is_some_and(|n| n.fract() == 0.0 && (i64::MIN as f64..0.0).contains(&n));
+            (number.is_i64() || negative || whole(number).is_some()).then(|| id.clone())
+        }
+        _ => None,
+    }
+}
+
 /// The whole number this is, however it is spelled: JSON has one kind of number, and `1e0` is 1
 /// (#465).
 pub fn whole(number: &serde_json::Number) -> Option<u64> {
@@ -155,75 +158,186 @@ pub fn whole(number: &serde_json::Number) -> Option<u64> {
     number.as_u64().or_else(|| float().map(|n| n as u64))
 }
 
-/// What can be told of a message from the start of it, when the rest was too long to keep.
-#[derive(Debug, PartialEq, Eq)]
+/// What can be told of a message too long to keep.
+#[derive(Debug, PartialEq)]
 pub enum Cut {
     /// A request, which has to be answered for the agent to go on.
-    Request { id: u64 },
+    Request { id: Value },
     /// An answer to something Tervin asked.
     Answer { id: u64 },
-    /// A notification, or a message whose id is not a number or was not in what was kept.
+    /// A notification, a diagnostic, or a message without a usable id.
     Other,
 }
 
 /// [`classify`], for a message cut short (#465).
-pub fn classify_cut(start: &[u8]) -> Cut {
-    let mut seen = Seen::default();
-    // It ends in the middle of something, so this fails. What was read by then is what counts.
-    let mut json = serde_json::Deserializer::from_slice(start);
-    let _ = serde::Deserializer::deserialize_map(&mut json, &mut seen);
-    match seen {
-        Seen {
-            id: Some(id),
-            asks: true,
-            ..
-        } => Cut::Request { id },
-        Seen {
-            id: Some(id),
-            answers: true,
-            ..
-        } => Cut::Answer { id },
-        _ => Cut::Other,
-    }
+pub fn classify_cut(whole: &[u8]) -> Cut {
+    let mut scan = CutScan::default();
+    scan.feed(whole);
+    scan.finish()
 }
 
+/// The id may follow a result larger than the entire line buffer (#516).
 #[derive(Default)]
-struct Seen {
-    id: Option<u64>,
+pub struct CutScan {
+    part: CutPart,
+    depth: usize,
+    in_string: bool,
+    escaped: bool,
+    key: Vec<u8>,
+    id: Vec<u8>,
     asks: bool,
     answers: bool,
 }
 
-impl<'de> serde::de::Visitor<'de> for &mut Seen {
-    type Value = ();
+#[derive(Default)]
+enum CutPart {
+    #[default]
+    Start,
+    Key,
+    Colon,
+    BeforeValue,
+    Id,
+    AfterId,
+    Skip,
+    Done,
+}
 
-    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("a JSON-RPC envelope")
+impl CutScan {
+    /// A chunk may end anywhere, even in an escape.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        use CutPart::*;
+        for &byte in bytes {
+            if self.in_string {
+                self.string_byte(byte);
+                continue;
+            }
+            if byte.is_ascii_whitespace() {
+                if matches!(self.part, Id) {
+                    self.part = AfterId;
+                }
+                continue;
+            }
+            match self.part {
+                Start if byte == b'{' => {
+                    self.depth = 1;
+                    self.part = Key;
+                }
+                Key if byte == b'"' => {
+                    self.key.clear();
+                    self.in_string = true;
+                }
+                Colon if byte == b':' => self.part = BeforeValue,
+                BeforeValue if self.key == b"id" && matches!(byte, b'"' | b'-' | b'0'..=b'9') => {
+                    self.part = Id;
+                    self.id_byte(byte);
+                    self.in_string = byte == b'"';
+                }
+                BeforeValue => {
+                    // A diagnostic may have a string called "error" too.
+                    self.answers |= self.key == b"error" && byte == b'{';
+                    self.skip(byte);
+                }
+                Id if matches!(byte, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-') => {
+                    self.id_byte(byte);
+                }
+                Id | AfterId => {
+                    if !matches!(byte, b',' | b'}') {
+                        self.id.clear();
+                    }
+                    self.skip(byte);
+                }
+                Skip => self.skip(byte),
+                _ => {
+                    self.part = Done;
+                    return;
+                }
+            }
+        }
     }
 
-    fn visit_map<A: serde::de::MapAccess<'de>>(
-        self,
-        mut map: A,
-    ) -> std::result::Result<(), A::Error> {
-        let mut id = None;
-        while let Some(key) = map.next_key::<String>()? {
-            // Only now: what came before another name came whole, and `7` may be the start of 78.
-            self.id = id;
-            match key.as_str() {
-                // As a number, so that an id of some other kind is not built to be thrown away.
-                "id" => {
-                    id = map.next_value::<serde_json::Number>()?.as_u64();
-                    continue;
+    fn string_byte(&mut self, byte: u8) {
+        use CutPart::*;
+        self.in_string = self.escaped || byte != b'"';
+        self.escaped = !self.escaped && byte == b'\\';
+        match self.part {
+            Key if !self.in_string => {
+                // A name may be spelled with escapes, and `\u0069d` is `id`.
+                if self.key.contains(&b'\\') {
+                    let mut quoted = Vec::with_capacity(self.key.len() + 2);
+                    quoted.push(b'"');
+                    quoted.extend_from_slice(&self.key);
+                    quoted.push(b'"');
+                    self.key = serde_json::from_slice::<String>(&quoted)
+                        .map(String::into_bytes)
+                        .unwrap_or_default();
                 }
-                "method" | "params" => self.asks = true,
-                // Not "error", which is never this long, and which a diagnostic may have too.
-                "result" => self.answers = true,
-                _ => {}
+                match self.key.as_slice() {
+                    b"id" => self.id.clear(),
+                    b"method" | b"params" => self.asks = true,
+                    b"result" => self.answers = true,
+                    _ => {}
+                }
+                self.part = Colon;
             }
-            map.next_value::<serde::de::IgnoredAny>()?;
+            // Room for the longest name that counts, every letter escaped.
+            Key if self.key.len() < 64 => self.key.push(byte),
+            Key => self.part = Skip,
+            Id => {
+                if !self.in_string {
+                    self.part = AfterId;
+                }
+                self.id_byte(byte);
+            }
+            _ => {}
         }
-        self.id = id;
-        Ok(())
+    }
+
+    fn id_byte(&mut self, byte: u8) {
+        if self.id.len() < MAX_ID_BYTES + 2 {
+            self.id.push(byte);
+        } else {
+            self.id.clear();
+            self.part = CutPart::Skip;
+        }
+    }
+
+    fn skip(&mut self, byte: u8) {
+        self.part = CutPart::Skip;
+        match byte {
+            b'"' => self.in_string = true,
+            b'{' | b'[' => self.depth += 1,
+            b'}' | b']' if self.depth == 1 => self.part = CutPart::Done,
+            b'}' | b']' => self.depth -= 1,
+            b',' if self.depth == 1 => self.part = CutPart::Key,
+            _ => {}
+        }
+    }
+
+    /// Even a partial line can identify a caller waiting for an answer.
+    pub fn finish(&self) -> Cut {
+        // Until the comma or closing brace, 7 may still be the start of 78.
+        if self.id.is_empty() || matches!(self.part, CutPart::Id | CutPart::AfterId) {
+            return Cut::Other;
+        }
+        let Ok(id) = serde_json::from_slice::<Value>(&self.id) else {
+            return Cut::Other;
+        };
+        if self.asks {
+            if let Some(id) = request_id(&id) {
+                return Cut::Request { id };
+            }
+        }
+        if self.answers {
+            let id = match id {
+                Value::Number(number) => whole(&number),
+                Value::String(text) => text.parse().ok(),
+                _ => None,
+            };
+            if let Some(id) = id {
+                return Cut::Answer { id };
+            }
+        }
+        Cut::Other
     }
 }
 
@@ -684,7 +798,7 @@ mod tests {
     #[test]
     fn a_message_cut_short_is_known_by_what_came_first() {
         let cut = |start: &str| classify_cut(start.as_bytes());
-        let request = Cut::Request { id: 7 };
+        let request = Cut::Request { id: json!(7) };
         assert_eq!(
             cut(r#"{"jsonrpc":"2.0","id":7,"method":"m","params":{"a":"x"#),
             request
@@ -698,7 +812,6 @@ mod tests {
         for other in [
             r#"{"result":{"id":8,"a":"x"#,
             r#"{"result":{},"id":7"#,
-            r#"{"result":{},"id":"7","x":"y"#,
             r#"{"id":7,"level":"warn","error":"a diagnostic"#,
             r#"{"jsonrpc":"2.0","method":"m","params":{"a":"x"#,
             r#"{"id":[1,1,1,1,1"#,
@@ -709,6 +822,62 @@ mod tests {
         ] {
             assert_eq!(cut(other), Cut::Other, "{other}");
         }
+    }
+
+    #[test]
+    fn a_message_too_long_to_keep_is_known_by_all_of_it() {
+        // #516: an answer whose id came after its long result, or quoted, or that carried an
+        // error, left its turn waiting; and a request under `-1` or `1e0` was never refused.
+        let cut = |whole: &str| classify_cut(whole.as_bytes());
+        let answer = Cut::Answer { id: 7 };
+        assert_eq!(
+            cut(r#"{"jsonrpc":"2.0","result":{"stopReason":"end_turn","x":"}{\"id\":8"},"id":7}"#),
+            answer
+        );
+        assert_eq!(cut(r#"{"result":{},"id":"7"}"#), answer);
+        assert_eq!(cut(r#"{"\u0069d":7,"r\u0065sult":{"text":"x"#), answer);
+        assert_eq!(
+            cut(r#"{"\u006d\u0065\u0074\u0068\u006f\u0064":"m","id":-2}"#),
+            Cut::Request { id: json!(-2) }
+        );
+        assert_eq!(cut(r#"{"result":{},"id":"7","x":"y"#), answer);
+        assert_eq!(
+            cut(r#"{"id":7,"error":{"code":-32603,"message":"long"#),
+            answer
+        );
+        assert_eq!(
+            cut(r#"{"error":{"code":1,"data":[{"id":9}]},"id":7e0}"#),
+            answer
+        );
+        assert_eq!(
+            cut(r#"{"id":-1,"method":"fs/write_text_file","params":{"content":"x"#),
+            Cut::Request { id: json!(-1) }
+        );
+        assert_eq!(
+            cut(r#"{"params":{"content":"x"},"method":"m","id":"read-1"}"#),
+            Cut::Request {
+                id: json!("read-1")
+            }
+        );
+        match cut(r#"{"jsonrpc":"2.0","method":"m","id":1e0,"params":{"x":"#) {
+            Cut::Request { id } => assert_eq!(id.as_f64(), Some(1.0)),
+            other => panic!("{other:?}"),
+        }
+        for other in [
+            r#"{"id":7,"error":"a diagnostic","x":"y"}"#,
+            r#"{"result":{"id":7}}"#,
+            r#"{"id":1.5,"method":"m","params":"x"}"#,
+            r#"{"method":"m","params":{"id":3}}"#,
+        ] {
+            assert_eq!(cut(other), Cut::Other, "{other}");
+        }
+        // Fed as it streams past, in pieces of any size, it is told the same.
+        let whole = r#"{"result":{"text":"a \"quoted\" }"},"id":7}"#;
+        let mut scan = CutScan::default();
+        for byte in whole.as_bytes() {
+            scan.feed(std::slice::from_ref(byte));
+        }
+        assert_eq!(scan.finish(), answer);
     }
 
     #[test]

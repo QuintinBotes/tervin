@@ -33,6 +33,10 @@ use terminal_core::daemon::{ClientError, DaemonClient, Disconnect, PaneStatus, R
 use terminal_core::{PtyConfig, PtyError, PtyEvent, TerminalRegistry};
 use tervin_core::{PaneId, RequestId, ThreadId};
 
+/// How long a spill file nobody names must have gone unchanged before it is removed: well
+/// past the moment between a command's end and the row that names its file (#312).
+const SPILL_SWEEP_AGE: Duration = Duration::from_secs(10 * 60);
+
 /// Per-pane bookkeeping the terminal layer does not own.
 pub struct PaneState {
     pub builder: BlockBuilder,
@@ -1340,8 +1344,14 @@ impl AppState {
             notices.push(sentence);
         }
 
-        let spill_dir = tervin_core::paths::data_dir().join("blocks");
+        let spill_dir = store.spill_dir(&tervin_core::paths::data_dir().join("blocks"))?;
         std::fs::create_dir_all(&spill_dir)?;
+        // The files of commands a crash or a restart cut short, which nothing else removes
+        // (#312). Off the start, and not at all when the names that keep a file are unknown.
+        if let Ok(named) = store.spill_paths() {
+            let dir = spill_dir.clone();
+            std::thread::spawn(move || block_engine::sweep_spills(&dir, &named, SPILL_SWEEP_AGE));
+        }
 
         // A previously chosen project wins over any inferred default: reopening
         // Tervin should land where the user left off.
