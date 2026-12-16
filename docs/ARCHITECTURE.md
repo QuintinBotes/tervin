@@ -2625,6 +2625,12 @@ itself, and a trigger is promoted by `pty_write`. What tells that write apart fr
 and from another trigger's write of the same line, is the id the gate's answer carried, which
 `steprunner` hands back with the bytes.
 
+A write the shell runs as another command (`echo ` left at the prompt makes `pwd` run as `echo
+pwd`) fits no Block, so `steprunner`, whose first Block after the write is then another command,
+tells the host by id with `pty_write_not_run` (#666). The dispatch is *retired*, not withdrawn: it
+keeps its place, and the Block that would have claimed it takes it and names nobody, so a lost name
+is the most this can cost and no other dispatch moves up to a Block that is not its own.
+
 One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
 typing the byte-identical line at that same prompt inside the gap between the write and the shell
 announcing it. Nothing on this path may be described as attribution that cannot be wrong.
