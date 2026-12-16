@@ -1050,8 +1050,15 @@ fn meeting_a_projects_rules_waits_on_no_database_and_drops_no_approval() {
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let started = std::time::Instant::now();
     let decision = tried_at(&ws, "rm -rf dist", &project);
-    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
     other.execute_batch("ROLLBACK").unwrap();
     assert_eq!(decision, "deny");
-    assert_eq!(ws.state.store.kv_get(&key).unwrap().as_deref(), Some("an older digest"));
+    assert_eq!(
+        ws.state.store.kv_get(&key).unwrap().as_deref(),
+        Some("an older digest")
+    );
 }

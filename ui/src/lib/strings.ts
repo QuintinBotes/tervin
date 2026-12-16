@@ -508,6 +508,15 @@ export const STRINGS = {
   "ledger.seal.why.unsealable":
     "One row holds the byte the seal separates fields with, so nothing can say whether it was changed.",
 
+  // Every row agrees with the one before it; the last one is not the end the ledger
+  // recorded. Named as a disagreement: a cut and a rewritten record read the same (#155).
+  "ledger.seal.state.endMismatch": "end does not match",
+  "ledger.seal.detail.endMismatch": "the last row is not the recorded end",
+  "ledger.seal.why.endMismatch":
+    "Every row present agrees with the one before it, and the ledger's record of its last row names a different end.",
+  "ledger.endMismatch.empty": "The end does not match: {detail}.",
+  "ledger.endMismatch":
+    "The end does not match: {detail}. {n, plural, one {The # row present verifies.} other {The # rows present verify.}}",
   "ledger.intact.empty": "No rows are present. An empty ledger is intact.",
   "ledger.intact.walked":
     "{n, plural, one {Walked # run. Its seal matches.} other {Walked all # runs. Every seal matches the row before it.}}",
@@ -2151,7 +2160,7 @@ export const STRINGS = {
   "settings.retention.route":
     "Closes Settings and opens History, where the window is set beside the transcripts it prunes.",
   "settings.seal.hint":
-    "Names the first row that disagrees with the one before it. Rows removed from the end are not detected. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
+    "Names the first row that disagrees with the one before it, and a last row that is not the end the ledger recorded. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
   "settings.seal.unread": "The walk did not finish: {reason}. Nothing about the seal changed.",
   "settings.export.hint":
     "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs. The seal is tamper-evident, and proof is the one word it may not be described with.",

@@ -1963,6 +1963,18 @@ export type LedgerVerification =
       run_id: string;
       field: string;
       detail: string;
+    }
+  /**
+   * Every row present verifies, and the last of them is not the end the ledger recorded
+   * beside its rows (#155). A disagreement, not a cause: a cut at the tail and a rewritten
+   * record of the end read the same.
+   */
+  | {
+      result: "end_mismatch";
+      checked: number;
+      recorded_seq: number | null;
+      last_seq: number | null;
+      detail: string;
     };
 
 export const ledgerRecent = (limit?: number) =>
@@ -1975,8 +1987,8 @@ export const ledgerRecent = (limit?: number) =>
  * or describe the ledger as proof against a determined local attacker: anything that can
  * write the database can recompute the whole chain. What an intact result means is that
  * every row present agrees with the one before it, so an edit inside the chain by something
- * that did not recompute it is named. Rows removed from the end are not detected: a ledger
- * cut at its tail verifies as a shorter, intact one.
+ * that did not recompute it is named. Rows removed from the end are named against the end
+ * the ledger recorded, a record that anything able to write the file can rewrite too.
  */
 export const ledgerVerify = () => invoke<LedgerVerification>("ledger_verify");
 

@@ -2427,9 +2427,11 @@ must never be described as one: anything that can write the file can drop them.
 
 **Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means every row
 present agrees with the one before it, so an edit inside the chain by something that did not
-recompute it is named. Verification walks the rows that are present: rows removed from the end are
-not detected, and a ledger cut at its tail verifies as a shorter, intact one
-(`a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one`). It proves nothing against a determined
+recompute it is named. Rows removed from the end are named too: `runs_head` records the last row in
+the same transaction as each append, and a chain that verifies but does not end there is reported as
+`end_mismatch` (`a_ledger_cut_at_its_tail_is_named_as_ending_short_of_its_recorded_end`, #155). That
+names a disagreement and not a cause, and the record is in the same file: anything that rewrites the
+rows can rewrite it, and a restored copy of the whole file carries its own. It proves nothing against a determined
 local attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
 nowhere honest to put one in an application that ships unsigned, which `SECURITY.md` explains.
 

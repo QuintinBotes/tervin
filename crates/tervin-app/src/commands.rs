@@ -7996,8 +7996,8 @@ pub async fn ledger_recent(
 /// signature or the ledger as proof against a determined local attacker: anything that
 /// can write the database can recompute the whole chain. What an intact result means is
 /// that every row present agrees with the one before it, so an edit inside the chain by
-/// something that did not recompute it is named. Rows removed from the end are not
-/// detected: a ledger cut at its tail verifies as a shorter, intact one.
+/// something that did not recompute it is named. Rows removed from the end are named
+/// against the end the ledger recorded, which anything that can write the file can rewrite.
 ///
 /// On the blocking pool because it reads every row: a ledger is small per row and
 /// unbounded in length, and this is the one operation that cannot be paged.

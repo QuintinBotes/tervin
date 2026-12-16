@@ -36,7 +36,11 @@ const PREVIEW_CHARS: usize = 2000;
 /// form, find a digest that does not match, and tell its user the ledger has been
 /// tampered with. Refusing the file says the true thing instead, which is that this
 /// build is older than the one that wrote it.
-const SCHEMA_VERSION: i64 = 2;
+///
+/// **Three is the ledger's recorded end (`runs_head`, #155).** A build without it would
+/// append past the recorded end without moving it, and this build would then report every
+/// such append as a ledger that does not end where it recorded.
+const SCHEMA_VERSION: i64 = 3;
 
 /// The version a database written before versioning existed is taken to be at.
 ///
@@ -76,7 +80,14 @@ const ADOPTED_VERSION: i64 = 1;
 /// A step runs only when the file's recorded version is below its number, so it runs at
 /// most once per database, and it runs in the same transaction as the version stamp so
 /// a failure leaves the file at the version it already had.
-const UPGRADES: &[(i64, &str)] = &[];
+const UPGRADES: &[(i64, &str)] = &[(3, RECORD_THE_LEDGERS_END)];
+
+/// Schema 3: record the end of a ledger written before the end was recorded (#155).
+///
+/// Once, rather than whenever the record is missing, because a missing record on a file
+/// already at 3 is evidence that it was removed, and re-seeding it would erase that.
+const RECORD_THE_LEDGERS_END: &str = "INSERT INTO runs_head (only, seq, run_id, hash) \
+     SELECT 1, seq, id, hash FROM runs ORDER BY seq DESC LIMIT 1;";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -622,6 +633,16 @@ impl Store {
             BEGIN
                 SELECT RAISE(ABORT, 'the ledger is append-only: a sealed run cannot be removed');
             END;
+
+            -- The row the ledger recorded as its last (#155). A chain cut at its tail
+            -- still agrees with itself, so the end is kept beside it and moved in the
+            -- same transaction as each append. One row, or none before the first append.
+            CREATE TABLE IF NOT EXISTS runs_head (
+                only    INTEGER PRIMARY KEY CHECK (only = 1),
+                seq     INTEGER NOT NULL,
+                run_id  TEXT NOT NULL,
+                hash    TEXT NOT NULL
+            );
             "#,
         )?;
 
@@ -2155,6 +2176,14 @@ impl Store {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
+        // Moved only from the tail it names. A record left behind by a cut stays where it
+        // is, so the append after the cut does not write over the evidence of it.
+        let end: Option<(i64, String)> = tx
+            .query_row("SELECT seq, hash FROM runs_head WHERE only = 1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        let end_is_the_tail = end == tail;
         let (seq, prev_hash) = match tail {
             Some((last_seq, last_hash)) => (last_seq + 1, last_hash),
             None => (1, crate::run::GENESIS.to_string()),
@@ -2193,6 +2222,14 @@ impl Store {
                 run.spec_hash,
             ],
         )?;
+        if end_is_the_tail {
+            tx.execute(
+                "INSERT INTO runs_head (only, seq, run_id, hash) VALUES (1, ?1, ?2, ?3)
+                 ON CONFLICT (only) DO UPDATE
+                 SET seq = excluded.seq, run_id = excluded.run_id, hash = excluded.hash",
+                params![seq, run.id.as_str(), hash],
+            )?;
+        }
         tx.commit()?;
 
         Ok(crate::run::SealedRun {
@@ -2291,8 +2328,32 @@ impl Store {
     /// The decision is `crate::run::verify`, which is pure and takes the rows — so what
     /// is here is the read, and the claim is tested against sequences nobody had to write
     /// to a database first.
+    ///
+    /// The rows and the recorded end are read in one transaction, so an append by the
+    /// other process between the two reads cannot look like a ledger that ends short.
     pub fn verify_ledger(&self) -> Result<crate::run::Verification> {
-        Ok(crate::run::verify(&self.all_runs()?))
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        let rows = {
+            let mut stmt = tx.prepare(&format!("{RUN_COLUMNS} ORDER BY seq ASC"))?;
+            let rows = stmt.query_map([], run_from_row)?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let end = tx
+            .query_row(
+                "SELECT seq, run_id, hash FROM runs_head WHERE only = 1",
+                [],
+                |r| {
+                    Ok(crate::run::LedgerEnd {
+                        seq: r.get(0)?,
+                        run_id: tervin_core::RunId::from_external(r.get::<_, String>(1)?),
+                        hash: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        tx.commit()?;
+        Ok(crate::run::verify_with_end(&rows, end.as_ref()))
     }
 
     /// Recent audit records, newest first.
@@ -3534,26 +3595,88 @@ mod ledger_tests {
         );
     }
 
-    #[test]
-    fn a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one() {
-        // What verification cannot detect, pinned so every sentence that says so cites
-        // this rather than reasoning: it walks the rows present, and a chain cut at its
-        // tail is a shorter chain that still agrees with itself. Removing rows needs no
-        // knowledge of the seal, only the trigger dropped, which anything that can write
-        // the file can do — here a second connection, as something other than Tervin would.
+    /// Fifty rows, then a second connection drops the delete trigger and runs `sql`, as
+    /// something other than Tervin would: removing rows needs no knowledge of the seal.
+    fn fifty_rows_then(sql: &str) -> (Store, tempfile::TempDir) {
         let (store, dir) = store();
         for i in 0..50 {
             store.append_run(&run(&format!("echo {i}"))).unwrap();
         }
         let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
         other
-            .execute_batch("DROP TRIGGER runs_refuse_delete; DELETE FROM runs WHERE seq > 40;")
+            .execute_batch(&format!("DROP TRIGGER runs_refuse_delete; {sql}"))
             .unwrap();
         drop(other);
+        (store, dir)
+    }
 
+    #[test]
+    fn a_ledger_cut_at_its_tail_is_named_as_ending_short_of_its_recorded_end() {
+        let (store, _dir) = fifty_rows_then("DELETE FROM runs WHERE seq > 40;");
+        let Verification::EndMismatch {
+            checked,
+            recorded_seq,
+            last_seq,
+            ..
+        } = store.verify_ledger().unwrap()
+        else {
+            panic!("a ledger cut at its tail still verified intact");
+        };
+        assert_eq!((checked, recorded_seq, last_seq), (40, Some(50), Some(40)));
+    }
+
+    #[test]
+    fn an_append_after_a_cut_keeps_the_evidence_of_the_cut() {
+        let (store, _dir) = fifty_rows_then("DELETE FROM runs WHERE seq > 40;");
+        store.append_run(&run("echo after")).unwrap();
+        let Verification::EndMismatch {
+            checked,
+            recorded_seq,
+            last_seq,
+            ..
+        } = store.verify_ledger().unwrap()
+        else {
+            panic!("an append after the cut wrote over its evidence");
+        };
+        assert_eq!((checked, recorded_seq, last_seq), (41, Some(50), Some(41)));
+    }
+
+    #[test]
+    fn a_ledger_whose_recorded_end_was_removed_is_not_intact() {
+        let (store, _dir) =
+            fifty_rows_then("DELETE FROM runs WHERE seq > 40; DELETE FROM runs_head;");
+        let Verification::EndMismatch {
+            recorded_seq,
+            last_seq,
+            ..
+        } = store.verify_ledger().unwrap()
+        else {
+            panic!("a cut that took the recorded end with it verified intact");
+        };
+        assert_eq!((recorded_seq, last_seq), (None, Some(40)));
+    }
+
+    #[test]
+    fn a_ledger_emptied_but_still_recording_an_end_is_not_intact() {
+        let (store, _dir) = fifty_rows_then("DELETE FROM runs;");
+        let Verification::EndMismatch {
+            checked,
+            recorded_seq,
+            last_seq,
+            ..
+        } = store.verify_ledger().unwrap()
+        else {
+            panic!("an emptied ledger verified intact");
+        };
+        assert_eq!((checked, recorded_seq, last_seq), (0, Some(50), None));
+    }
+
+    #[test]
+    fn a_ledger_that_was_never_written_is_intact_and_records_no_end() {
+        let (store, _dir) = store();
         assert_eq!(
             store.verify_ledger().unwrap(),
-            Verification::Intact { checked: 40 }
+            Verification::Intact { checked: 0 }
         );
     }
 

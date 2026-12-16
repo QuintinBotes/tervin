@@ -35,9 +35,11 @@
 //! **What this is not.** It is *tamper-evident*, not tamper-proof, and it is not signed.
 //! Anyone who can write the database can also recompute the whole chain. An intact result
 //! means every row present agrees with the one before it, so an edit inside the chain by
-//! something that did not recompute it is named; rows removed from the end are not
-//! detected, since a ledger cut at its tail is a shorter chain that agrees with itself; and
-//! it proves nothing against a determined local attacker. Signing would need somewhere to keep a key, and there is nowhere honest to
+//! something that did not recompute it is named. Rows removed from the end are named too,
+//! against the end the ledger recorded beside its rows ([`LedgerEnd`]), which only shows
+//! that the two disagree: anything that rewrites the rows can rewrite that record as well,
+//! and a restored copy of the whole file carries its own. It proves nothing against a
+//! determined local attacker. Signing would need somewhere to keep a key, and there is nowhere honest to
 //! put one in an application that is deliberately unsigned. Nothing in Tervin may
 //! describe an export from here as signed until that changes.
 
@@ -710,6 +712,74 @@ pub enum Verification {
         /// What is wrong, in one sentence.
         detail: String,
     },
+    /// Every row present verifies, and the last of them is not the end the ledger recorded.
+    ///
+    /// Stated as a disagreement and nothing more: a cut at the tail, a removed or altered
+    /// record of the end, or both, all read the same from here (#155).
+    EndMismatch {
+        /// How many rows verified, which is all of them.
+        checked: usize,
+        /// The row the ledger recorded as its last, or `None` where no record is left.
+        recorded_seq: Option<i64>,
+        /// The last row present, or `None` for a ledger with no rows.
+        last_seq: Option<i64>,
+        /// What disagrees, in one sentence.
+        detail: String,
+    },
+}
+
+/// The row a ledger recorded as its last, kept beside its rows (`runs_head`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerEnd {
+    pub seq: i64,
+    pub run_id: RunId,
+    pub hash: String,
+}
+
+/// [`verify`], then whether the last row present is the end the ledger recorded.
+///
+/// `None` is no record. That is right only for a ledger with no rows: every append
+/// writes the record in its own transaction, and opening an older file writes it once.
+pub fn verify_with_end(rows: &[SealedRun], end: Option<&LedgerEnd>) -> Verification {
+    let walked = verify(rows);
+    if !matches!(walked, Verification::Intact { .. }) {
+        return walked;
+    }
+    let last = rows.last();
+    let agrees = match (end, last) {
+        (None, None) => true,
+        (Some(end), Some(last)) => {
+            end.seq == last.seq && end.run_id == last.run.id && end.hash == last.hash
+        }
+        _ => false,
+    };
+    if agrees {
+        return walked;
+    }
+    let recorded_seq = end.map(|e| e.seq);
+    let last_seq = last.map(|l| l.seq);
+    let detail = match (recorded_seq, last_seq) {
+        (Some(recorded), Some(last)) if recorded == last => format!(
+            "the ledger recorded row {recorded} as its last, and the row {last} present is \
+             not the one it recorded"
+        ),
+        (Some(recorded), Some(last)) => {
+            format!("the ledger recorded row {recorded} as its last, and row {last} is last now")
+        }
+        (Some(recorded), None) => {
+            format!("the ledger recorded row {recorded} as its last, and no rows are present")
+        }
+        (None, Some(last)) => {
+            format!("the ledger holds {last} rows and no record of where it ends")
+        }
+        (None, None) => unreachable!("no rows and no record agree"),
+    };
+    Verification::EndMismatch {
+        checked: rows.len(),
+        recorded_seq,
+        last_seq,
+        detail,
+    }
 }
 
 /// Check a ledger's chain, in order.

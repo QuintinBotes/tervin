@@ -244,7 +244,7 @@ export function useLedger() {
   // broken one: nothing was observed to be wrong with the row, and nothing can be said
   // about it either.
   const sealPill: PillState = checking ? "running" : checked?.result === "intact" ? "done"
-    : checked?.result === "broken" ? "clarifying" : "held";
+    : checked?.result === "broken" || checked?.result === "end_mismatch" ? "clarifying" : "held";
   const checkButton: ButtonProps = {
     variant: "ghost", onClick: check, testId: "ledger-check",
     children: checking ? t("ledger.seal.checking") : t("ledger.seal.check"),
@@ -265,6 +265,10 @@ export function useLedger() {
   const result = checked === null ? null : checked.result === "intact" ? {
     testId: "ledger-intact", className: "meta tone-green",
     text: checked.checked === 0 ? t("ledger.intact.empty") : t("ledger.intact.walked", { n: checked.checked }),
+  } : checked.result === "end_mismatch" ? {
+    testId: "ledger-end-mismatch", className: "meta tone-amber",
+    text: checked.checked === 0 ? t("ledger.endMismatch.empty", { detail: checked.detail })
+      : t("ledger.endMismatch", { detail: checked.detail, n: checked.checked }),
   } : checked.result === "unsealable" ? {
     testId: "ledger-unsealable", className: "meta tone-amber",
     text: t("ledger.unsealable", { seq: checked.at_seq, detail: checked.detail, n: checked.checked }),

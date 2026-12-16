@@ -47,6 +47,14 @@ export function sealState(
       why: t("ledger.seal.why.unsealable"),
     };
   }
+  if (checked.result === "end_mismatch") {
+    return {
+      state: t("ledger.seal.state.endMismatch"),
+      detail: t("ledger.seal.detail.endMismatch"),
+      tone: "tone-amber",
+      why: t("ledger.seal.why.endMismatch"),
+    };
+  }
   return {
     state: t("ledger.seal.state.broken"),
     detail: t("ledger.seal.detail.broken", { seq: checked.at_seq }),

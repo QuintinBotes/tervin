@@ -169,6 +169,9 @@ describe("Runs and the observed trace", () => {
     fireEvent.click(view.getByRole("button", { name: "Verify chain" }));
     await view.findByText(/Seal cannot decide at row 2/);
     expect(view.getByTestId("runs-verification").textContent).not.toContain("broken");
+    verification = { result: "end_mismatch", checked: 40, recorded_seq: 50, last_seq: 40, detail: "the ledger recorded row 50 as its last, and row 40 is last now" };
+    fireEvent.click(view.getByRole("button", { name: "Verify chain" }));
+    await view.findByText(/The end does not match: the ledger recorded row 50/);
   });
 
   it("requests_a_bounded_page_and_copies_the_selected_trace_through_the_clipboard_contract", async () => {

@@ -30,6 +30,9 @@ function verificationLine(result: LedgerVerification): string {
   if (result.result === "broken") {
     return `First broken seal: row ${result.at_seq}, Run ${result.run_id}; ${result.checked} rows checked. ${result.detail}`;
   }
+  if (result.result === "end_mismatch") {
+    return `The end does not match: ${result.detail}; ${result.checked} rows checked.`;
+  }
   return `Seal cannot decide at row ${result.at_seq}, Run ${result.run_id}; ${result.checked} rows checked. ${result.detail}`;
 }
 

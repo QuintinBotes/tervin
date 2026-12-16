@@ -251,9 +251,9 @@ pub fn tools() -> Value {
             "name": "tervin_verify_ledger",
             "description":
                 "Check that the ledger's seals still agree. It walks the rows present and \
-                 checks each against the one before it. Rows removed from the end are not \
-                 detected: a ledger cut at its tail verifies as a shorter, intact one. \
-                 Tamper-evident, not signed: anything that can write Tervin's database can \
+                 checks each against the one before it, and the last row against the end \
+                 the ledger recorded, so rows removed from the end are named; that record \
+                 can be rewritten as well. Tamper-evident, not signed: anything that can write Tervin's database can \
                  also recompute the chain. It is not proof against a determined local \
                  attacker.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
@@ -567,8 +567,8 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
             let said = match store.verify_ledger() {
                 Ok(block_engine::run::Verification::Intact { checked }) => format!(
                     "Intact. {checked} row(s) checked; every seal agrees with the row \
-                     before it. Rows removed from the end are not detected: a ledger cut at \
-                     its tail verifies as a shorter, intact one. Tamper-evident, not signed: \
+                     before it, and the last row is the end the ledger recorded. \
+                     Tamper-evident, not signed: \
                      anything that can write Tervin's database can also recompute the chain."
                 ),
                 Ok(block_engine::run::Verification::Broken {
@@ -595,6 +595,14 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
                     "Undecidable at row {at_seq}: {detail} The {checked} row(s) before \
                      it verify. This is not a broken seal: nothing here says the row was \
                      changed, only that its seal cannot say it was not."
+                ),
+                // A disagreement and not a cause: a cut, a rewritten record of the end and
+                // both read the same from here (#155).
+                Ok(block_engine::run::Verification::EndMismatch {
+                    checked, detail, ..
+                }) => format!(
+                    "Ends short of its record: {detail}. All {checked} row(s) present \
+                     verify against each other; what disagrees is where the ledger ends."
                 ),
                 Err(e) => return failure(format!("Tervin could not read its ledger: {e}")),
             };
@@ -1281,16 +1289,23 @@ mod tests {
     }
 
     #[test]
-    fn verifying_the_ledger_over_the_protocol_says_rows_removed_from_the_end_are_not_detected() {
-        // An agent repeats "Intact." as "complete". Verification walks the rows present, so
-        // a ledger cut at its tail answers intact too, and both the answer and the tool's
-        // own description have to say so rather than imply the opposite.
-        let (store, _dir) = store();
-        ran(&store, "ls", Outcome::Ok, Gate::Ungated);
+    fn verifying_the_ledger_over_the_protocol_names_a_cut_at_the_tail() {
+        // An agent repeats "Intact." as "complete", so a cut must not answer intact, and
+        // the description must say the end is checked against a record that can itself
+        // be rewritten (#155).
+        let (store, dir) = store();
+        for intent in ["ls", "pwd", "id"] {
+            ran(&store, intent, Outcome::Ok, Gate::Ungated);
+        }
+        let other = rusqlite::Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        other
+            .execute_batch("DROP TRIGGER runs_refuse_delete; DELETE FROM runs WHERE seq > 1;")
+            .unwrap();
         let answer = call_tool(&store, &nobody(), "tervin_verify_ledger", &json!({}));
         let body = answer.result["content"][0]["text"].as_str().unwrap();
+        assert!(body.starts_with("Ends short of its record"), "{body}");
         assert!(
-            body.contains("Rows removed from the end are not detected"),
+            body.contains("row 3 as its last, and row 1 is last now"),
             "{body}"
         );
 
@@ -1303,7 +1318,11 @@ mod tests {
             .and_then(|tool| tool["description"].as_str())
             .unwrap();
         assert!(
-            described.contains("Rows removed from the end are not detected"),
+            described.contains("rows removed from the end are named"),
+            "{described}"
+        );
+        assert!(
+            described.contains("can be rewritten as well"),
             "{described}"
         );
         assert!(
