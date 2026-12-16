@@ -1330,12 +1330,15 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // ever produce was pushed before this event, and taking on a thread
                 // could run after the next command's matches had started queueing.
                 let captures = state.captures.take(&block.id);
-                // Claimed here, in the order the shell finished its Blocks, and not on the
+                // Reserved here, in the order the shell finished its Blocks, and not on the
                 // thread below: two of those race, and the later Block could take the older
-                // dispatch of the same line (#306). A claim spent on a Block whose upsert then
+                // dispatch of the same line (#306). Settled on that thread, which may wait for
+                // a write still under way (#586). A claim spent on a Block whose upsert then
                 // fails was still that Block's dispatch.
-                let claimed = block.ended_at.and_then(|_| state.origins.claim(&block));
+                let reserved = block.ended_at.and_then(|_| state.origins.reserve(&block));
+                let origins = Arc::clone(&state.origins);
                 std::thread::spawn(move || {
+                    let claimed = origins.settle(reserved, &block);
                     match store.upsert_block(&block) {
                         Ok(()) => {
                             // The ledger row, after the Block it points at is on disk and

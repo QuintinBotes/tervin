@@ -164,8 +164,9 @@ use tervin_core::Timestamp;
 const CLAIMABLE_FOR_MS: i64 = 5_000;
 
 /// How long a claim waits for a dispatch still being written to settle. A pty write takes
-/// microseconds; past this the dispatch is claimed as though written.
-const SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
+/// microseconds; past this the Block is recorded without it (#586). Long, because the wait
+/// is on the worker writing the row and not where Blocks finish.
+const SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// How many dispatches may be waiting for their Blocks at once.
 ///
@@ -250,6 +251,10 @@ pub struct Claimed {
     /// Where the gate that let this command through wrote itself down, if it did.
     pub decision: Option<String>,
 }
+
+/// A dispatch held for one Block by [`PendingOrigins::reserve`], for [`PendingOrigins::settle`].
+#[derive(Debug)]
+pub struct Reserved(u64);
 
 /// Unattended dispatches waiting to be recognised as ledger rows.
 #[derive(Default)]
@@ -481,8 +486,8 @@ impl PendingOrigins {
     }
 
     /// A dispatch whose bytes never reached the pane, so that the next command typed there
-    /// is not filed under it. `false` when a Block had already claimed it, which a claim
-    /// waiting for the write leaves only to a write slower than [`SETTLES_WITHIN`].
+    /// is not filed under it. `false` when it was already gone, which a claim waiting for the
+    /// write leaves only to a write slower than [`SETTLES_WITHIN`], and then no Block has it.
     pub fn withdraw(&self, id: u64) -> bool {
         let mut origins = self.origins.lock();
         let before = origins.len();
@@ -562,18 +567,31 @@ impl PendingOrigins {
     /// first's to the second's — two rows, each naming the other's trigger, and neither of
     /// them `human` enough to look wrong.
     pub fn claim(&self, block: &Block) -> Option<Claimed> {
+        self.settle(self.reserve(block), block)
+    }
+
+    /// The first half of [`Self::claim`]: the dispatch this Block is, held for it, taken where
+    /// Blocks finish and in their order (#306), and never waiting there.
+    pub fn reserve(&self, block: &Block) -> Option<Reserved> {
         // A Block with a Thread here is a pane's, opened for that Thread, and is claimed like
         // any pane's (#307): a managed agent's own go through `ledger::record_agent_block`.
         let mut origins = self.origins.lock();
+        let at = origins
+            .iter()
+            .position(|origin| !origin.reserved && origin.fits(block))?;
+        origins[at].reserved = true;
+        Some(Reserved(origins[at].id))
+    }
+
+    /// The second half of [`Self::claim`]: the reserved dispatch, once its write has settled.
+    ///
+    /// Waits, so it runs where the row is written and not where Blocks finish: a write still
+    /// under way can fail, and then this Block is the person's, typed there meanwhile (#586).
+    pub fn settle(&self, reserved: Option<Reserved>, block: &Block) -> Option<Claimed> {
+        let Reserved(mut id) = reserved?;
+        let mut origins = self.origins.lock();
         let deadline = std::time::Instant::now() + SETTLES_WITHIN;
         loop {
-            let at = origins
-                .iter()
-                .position(|origin| !origin.reserved && origin.fits(block))?;
-            let id = origins[at].id;
-            origins[at].reserved = true;
-            // A write still under way can fail, and then this Block is the person's, typed
-            // there meanwhile (#586).
             while origins
                 .iter()
                 .any(|origin| origin.id == id && origin.writing)
@@ -581,13 +599,28 @@ impl PendingOrigins {
             {
                 self.settled.wait_until(&mut origins, deadline);
             }
-            // Gone is withdrawn: look again for one that fits.
             if let Some(at) = origins.iter().position(|origin| origin.id == id) {
+                if origins[at].writing {
+                    // Never settled: a lost name rather than a guessed one.
+                    origins.remove(at);
+                    tracing::warn!(
+                        "a write to pane {} did not settle within {SETTLES_WITHIN:?}, so its \
+                         Block is recorded without the dispatch",
+                        block.pane_id.as_str()
+                    );
+                    return None;
+                }
                 return origins.remove(at).map(|origin| Claimed {
                     actor: origin.actor,
                     decision: origin.decision,
                 });
             }
+            // Gone is withdrawn: look again for one that fits.
+            let at = origins
+                .iter()
+                .position(|origin| !origin.reserved && origin.fits(block))?;
+            origins[at].reserved = true;
+            id = origins[at].id;
         }
     }
 
@@ -791,6 +824,31 @@ mod tests {
             );
         }
         assert!(origins.unpark("req_0").is_some());
+    }
+
+    #[test]
+    fn a_write_slower_than_a_second_that_fails_leaves_the_block_unclaimed() {
+        // #586: the claim stopped waiting after a second and took the tool's name onto the
+        // person's identical Block, typed while the write hung and then failed.
+        let origins = std::sync::Arc::new(PendingOrigins::default());
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id =
+            origins.dispatched_by_external("deploy.sh", "pwd", "/tmp/p", pane.as_str(), None, at);
+        let persons = block(&pane, "pwd", "/tmp/p", at, 10);
+        // Reserved where Blocks finish, in order, without waiting there.
+        let asked = std::time::Instant::now();
+        let reserved = origins.reserve(&persons);
+        assert!(asked.elapsed() < std::time::Duration::from_millis(500));
+        let failing = {
+            let origins = std::sync::Arc::clone(&origins);
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1_500));
+                origins.withdraw(id)
+            })
+        };
+        assert_eq!(origins.settle(reserved, &persons), None);
+        assert!(failing.join().unwrap(), "a Block had claimed it");
     }
 
     #[test]

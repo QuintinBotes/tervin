@@ -1687,8 +1687,8 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                     deps.blocks.withdraw(ticket);
                     if !withdrawn {
                         tracing::warn!(
-                            "a submit from {tool} was not written, and a Block in pane {pane_id} \
-                             running the same line had already been filed under it"
+                            "a submit from {tool} to pane {pane_id} failed after its dispatch \
+                             had been dropped"
                         );
                     }
                     let said = format!(
@@ -2757,12 +2757,18 @@ mod tests {
         let claimed = Arc::new(Mutex::new(None));
         let (ledger, seen) = (Arc::clone(&origins), Arc::clone(&claimed));
         let deps = one_pane(origins, move || {
-            *seen.lock().unwrap() = Some(ledger.claim(&finished_at_once("pwd")));
+            let ledger = Arc::clone(&ledger);
+            *seen.lock().unwrap() = Some(std::thread::spawn(move || {
+                ledger.claim(&finished_at_once("pwd"))
+            }));
         });
         let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
         assert_eq!(reply["ok"], json!(true), "{reply}");
         let claimed = claimed.lock().unwrap().take().expect("nothing was written");
-        let claimed = claimed.expect("the Block found no dispatch and became the person's");
+        let claimed = claimed
+            .join()
+            .unwrap()
+            .expect("the Block found no dispatch and became the person's");
         assert_eq!(
             claimed.actor,
             block_engine::run::Actor::External {

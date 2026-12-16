@@ -532,7 +532,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         }
         Err(e) => {
             if !withdrawn {
-                tracing::warn!("an approved line was not written, and a Block had claimed it");
+                tracing::warn!("an approved line failed after its dispatch had been dropped");
             }
             not_sent(format!("the pane could not be written: {e}"));
         }
