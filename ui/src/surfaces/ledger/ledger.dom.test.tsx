@@ -590,6 +590,19 @@ describe("The Ledger surface", () => {
     );
   });
 
+  it("a_row_whose_actor_is_unresolved_names_nobody_and_is_neither_you_nor_not_you", async () => {
+    // #307: a line run in a pane opened for a Thread, which the person or the agent typed.
+    const container = await show([row({ id: "tagged", actor: { kind: "unresolved" }, seq: 1 })]);
+    const who = cells(rows(container)[0]!)[WHO]!;
+    expect(who.textContent).toBe("Not known");
+    for (const filter of ["You", "Not you", "Agents"]) {
+      await act(async () => {
+        fireEvent.click(chip(container, filter));
+      });
+      expect(rows(container), filter).toHaveLength(0);
+    }
+  });
+
   it("filters_couldnt_stop_to_what_tervin_watched_rather_than_to_what_it_never_asked_about", async () => {
     // The chip is the filter for runs Tervin could not have prevented. `ungated` is not
     // one of those: nothing asked about it, which is a different fact and the one the

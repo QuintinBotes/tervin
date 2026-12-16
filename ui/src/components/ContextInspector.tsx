@@ -83,6 +83,7 @@ import { formatDuration } from "../lib/time";
 import { borderForKind, threadStatus, tierRung, type ThreadStatus } from "../lib/threadstate";
 import { countOf, formatBytes, toneForStatus, truncationReason } from "./BlocksPanel";
 import { Shortcut } from "./Shortcut";
+import { Runs } from "../design/tervin/Literal";
 
 /**
  * How many timeline rows the activity card draws.
@@ -658,7 +659,7 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
         run, and it puts a credential in a screenshot.
       */}
       <code className={COMMAND} data-testid="inspector-command">
-        {request.action}
+        <Runs text={request.action} preserveNewlines />
       </code>
       <div className="text-xs text-pretty text-muted-foreground select-text">{request.reason}</div>
 

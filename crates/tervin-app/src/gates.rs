@@ -404,7 +404,7 @@ fn allowed(
             // Nothing runs on an allow Tervin could not record (#587), nor on one whose
             // recording panicked (#502).
             host.recorder
-                .start(move |rows| rows.record(row))
+                .start(move |rows| rows.record(row).map(drop))
                 .wait()
                 .unwrap_or_else(|| Err("its recording panicked".to_string()))
                 .map_err(|why| {

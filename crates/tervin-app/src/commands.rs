@@ -149,7 +149,8 @@
 //! *Reaches no filesystem*, so there is nothing to confine and a check would be
 //! theatre:
 //!
-//! - [`rules_evaluate`] — `cwd` is classified as a string and recorded in the audit.
+//! - [`rules_evaluate`] — `cwd` is classified as a string and recorded in the audit; `pane`
+//!   only looks up the place the host already records for that pane.
 //! - [`rules_preview`] — `cwd` is put to the rules as [`rules_evaluate`] puts it and recorded
 //!   nowhere; the engine canonicalises it to place it among project roots and opens nothing.
 //! - [`command_inspect`] — the same string, handed to the same classifier, which reads
@@ -3521,11 +3522,8 @@ pub async fn rules_evaluate(
     cwd: Option<String>,
     trigger: Option<String>,
     sequence: Option<bool>,
+    pane: Option<String>,
 ) -> Result<EvaluationResult> {
-    let cwd = line_cwd(&state, cwd);
-    // A person or a trigger has no worktree of its own, but a line in a Thread's worktree
-    // stands where that Thread does, as one through `tervin ctl` does (#626).
-    let ground = state.ground_at(&cwd);
     let app = state.inner().clone();
     // Its audit rows can wait seconds for another process's lock on the database, and a
     // Tokio worker kept waiting is one that cannot carry a denial to an agent (#442).
@@ -3538,25 +3536,79 @@ pub async fn rules_evaluate(
             (None, true) => Asker::Step,
             (None, false) => Asker::Person,
         };
-        Ok(evaluate_action(
-            &app.rules,
-            &app.store,
-            &app.origins,
+        evaluate_line(
+            &app,
             &crate::aliases_snapshot(),
             &command,
-            &cwd,
+            cwd,
+            pane.as_deref(),
             asker,
-            ground,
-        ))
+        )
     })
     .await
 }
 
-/// Where a line put to the rules from the window stands: the one place [`rules_evaluate`] and
-/// [`rules_preview`] read it, so a preview answers for the directory an evaluation would.
-fn line_cwd(state: &AppState, cwd: Option<String>) -> String {
-    cwd.unwrap_or_else(|| state.project_root().display().to_string())
+/// The body of [`rules_evaluate`]: `command` put to the rules where [`line_place`] stands it.
+pub fn evaluate_line(
+    state: &AppState,
+    aliases: &ShellAliases,
+    command: &str,
+    cwd: Option<String>,
+    pane: Option<&str>,
+    asker: Asker<'_>,
+) -> Result<EvaluationResult> {
+    let (host, ground) = line_place(state, cwd, pane)?;
+    Ok(evaluate_action_on(
+        &host,
+        &state.rules,
+        &state.store,
+        &state.origins,
+        aliases,
+        command,
+        &ground.cwd.clone(),
+        asker,
+        ground,
+    ))
 }
+
+/// Where a line put to the rules from the window stands, and on which host: the one place
+/// [`rules_evaluate`] and [`rules_preview`] read it, so a preview answers for the place an
+/// evaluation would.
+///
+/// A named pane stands where its shell last said it was, on the host it said: the window's
+/// cwd for a pane that ssh'd away is its last local one, and this machine's project rules
+/// and grants do not speak for a line that runs elsewhere (#659), as in `ctl::submit_context`.
+/// A line with no Thread named stands where a Thread's worktree does (#626).
+pub fn line_place(
+    state: &AppState,
+    cwd: Option<String>,
+    pane: Option<&str>,
+) -> Result<(String, rules_engine::Ground)> {
+    let (cwd, host) = match pane {
+        Some(id) => state
+            .panes
+            .read()
+            .get(&PaneId::from_external(id))
+            .map(|p| (p.builder.cwd().to_string(), p.builder.host().to_string()))
+            .ok_or_else(|| CommandError::new("no_pane", format!("No pane {id} in this window.")))?,
+        None => (
+            cwd.unwrap_or_else(|| state.project_root().display().to_string()),
+            LOCAL_HOST.to_string(),
+        ),
+    };
+    let ground = if host == LOCAL_HOST {
+        state.ground_at(&cwd)
+    } else {
+        rules_engine::Ground {
+            cwd,
+            ..Default::default()
+        }
+    };
+    Ok((host, ground))
+}
+
+/// What a pane's shell reports for this machine, and what every local context carries.
+const LOCAL_HOST: &str = "local";
 
 /// What Tervin Rules would answer for a line nobody has run (spec 006 US2), the same for the
 /// person in Settings and for an agent through `tervin ctl try-command`.
@@ -3620,16 +3672,22 @@ pub fn rules_preview(
     state: State<'_, Arc<AppState>>,
     command: String,
     cwd: Option<String>,
-) -> RulePreview {
-    let cwd = line_cwd(&state, cwd);
-    let ground = state.ground_at(&cwd);
-    let mut ctx = ActionContext::user(cwd).standing_in(
+    pane: Option<String>,
+) -> Result<RulePreview> {
+    let (host, ground) = line_place(&state, cwd, pane.as_deref())?;
+    let mut ctx = ActionContext::user(ground.cwd.clone()).standing_in(
         ground.worktree_root,
         ground.project_root,
         ground.home,
     );
     ctx.ground.repository = ground.repository;
-    preview_line(&state.rules, &crate::aliases_snapshot(), &command, &ctx)
+    ctx.host = host;
+    Ok(preview_line(
+        &state.rules,
+        &crate::aliases_snapshot(),
+        &command,
+        &ctx,
+    ))
 }
 
 /// The open project's `.tervin/policy.yaml`, read now and put in force as it may be.
@@ -3678,6 +3736,27 @@ pub fn evaluate_action(
     asker: Asker<'_>,
     ground: rules_engine::Ground,
 ) -> EvaluationResult {
+    evaluate_action_on(
+        LOCAL_HOST, rules, store, origins, aliases, command, cwd, asker, ground,
+    )
+}
+
+/// [`evaluate_action`] for a line that runs on `host`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "evaluate_action's, and the host the line runs on"
+)]
+fn evaluate_action_on(
+    host: &str,
+    rules: &RulesEngine,
+    store: &block_engine::Store,
+    origins: &crate::origin::PendingOrigins,
+    aliases: &ShellAliases,
+    command: &str,
+    cwd: &str,
+    asker: Asker<'_>,
+    ground: rules_engine::Ground,
+) -> EvaluationResult {
     let expansion = aliases.expand_command_line(command);
     let effective = if expansion.changed() {
         expansion.expanded.as_str()
@@ -3694,6 +3773,7 @@ pub fn evaluate_action(
     }
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
     ctx.ground.repository = ground.repository;
+    ctx.host = host.to_string();
     // Before the request can be held: a person may answer it at once, and the answer's row
     // has to come after this one (#502). Who writes it, and why, is said below.
     if !matches!(asker, Asker::Person) {
@@ -3709,7 +3789,28 @@ pub fn evaluate_action(
             None,
         );
     }
-    let mut decision = rules.evaluate(effective, ActionKind::Command, &ctx);
+    // A trigger's or step's request is parked as it is held, before any resolver can take it,
+    // so the approval that follows reaches the dispatch it allows (#306).
+    let trigger = match asker {
+        Asker::Trigger(name) => Some(name),
+        Asker::Step | Asker::Person => None,
+    };
+    let mut decision = if matches!(asker, Asker::Person) {
+        rules.evaluate(effective, ActionKind::Command, &ctx)
+    } else {
+        rules.evaluate_waiting(
+            effective,
+            ActionKind::Command,
+            None,
+            &ctx,
+            tervin_core::Answering::Policy,
+            |request| {
+                origins.park(request.id.as_str(), trigger, command, cwd, |id| {
+                    rules.is_pending(&tervin_core::RequestId::from_external(id))
+                })
+            },
+        )
+    };
 
     let mut origin = None;
 
@@ -3784,10 +3885,8 @@ pub fn evaluate_action(
         // command under something else's name. `pty_write` promotes it when the write
         // actually happens.
         //
-        // Only on `Allow`, which is the only answer that leads to a submit without a
-        // person: a denial sends nothing, and an approval is answered later by
-        // `rules_resolve` and reaches a prompt minutes after this returns — outside the
-        // window, and left as the under-claim it was.
+        // Only on `Allow`: a denial sends nothing, and a request held for a person was
+        // parked above and becomes its origin when `resolve_request` records the approval.
         //
         // `command` and not `effective`: the gate reads the expansion because the risk of
         // `deploy` is the risk of what `deploy` runs, but the pane is sent the words that
@@ -4070,6 +4169,7 @@ pub async fn rules_resolve(
             "requestId": request_id,
             "result": answer["result"],
             "command": answer["command"],
+            "origin": answer["origin"],
             "notice": serde_json::Value::Null,
             "via": serde_json::Value::Null,
         });
@@ -4144,8 +4244,16 @@ pub fn resolve_request(
     // Before the hold is released: the call the answer is about, written on its rows (#303).
     let call = state.holds.call(&id);
     let (result, granted) = state.rules.resolve_held(&id, outcome);
+    // Settled by the one resolver that took the request from the engine, never by another
+    // that found it gone (#306).
+    let parked = match &result {
+        rules_engine::ResolveResult::Approved { .. }
+        | rules_engine::ResolveResult::Denied { .. }
+        | rules_engine::ResolveResult::ReEvaluate { .. } => state.origins.unpark(id.as_str()),
+        _ => None,
+    };
 
-    let (kind, command) = match &result {
+    let (kind, command, origin) = match &result {
         rules_engine::ResolveResult::Approved {
             request,
             command,
@@ -4195,10 +4303,14 @@ pub fn resolve_request(
                     state
                         .holds
                         .release(&id, crate::state::HeldAnswer::Denied { reason });
-                    ("denied", None)
+                    ("denied", None, None)
                 }
-                Some(_) if heard.load(std::sync::atomic::Ordering::SeqCst) => {
-                    ("approved", Some(command.clone()))
+                Some(recorded) if heard.load(std::sync::atomic::Ordering::SeqCst) => {
+                    // Gated under the approval's row, stamped before the runner can write it.
+                    let decision = recorded.as_ref().ok().map(String::as_str);
+                    let origin = parked
+                        .map(|parked| state.origins.approved(parked, decision, tervin_core::now()));
+                    ("approved", Some(command.clone()), origin)
                 }
                 Some(_) => {
                     // The agent had stopped waiting, or gone: the record and the person are
@@ -4215,7 +4327,7 @@ pub fn resolve_request(
                         )
                     };
                     state.recorder.queue(move |rows| rows.audit(row));
-                    (UNDELIVERED, None)
+                    (UNDELIVERED, None, None)
                 }
             };
             // After the row, so no watcher hears of a decision Tervin has not tried to record.
@@ -4231,6 +4343,7 @@ pub fn resolve_request(
                 return serde_json::json!({
                     "result": answered.0,
                     "command": answered.1,
+                    "origin": answered.2,
                     "notice": crate::recorder::approval_not_recorded(&why),
                 });
             }
@@ -4266,7 +4379,7 @@ pub fn resolve_request(
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            ("denied", None)
+            ("denied", None, None)
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
             // The request is gone, answered with an edit; whatever the edit raises is its own.
@@ -4276,9 +4389,9 @@ pub fn resolve_request(
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            ("re_evaluate", Some(command.clone()))
+            ("re_evaluate", Some(command.clone()), None)
         }
-        rules_engine::ResolveResult::Unknown => ("unknown", None),
+        rules_engine::ResolveResult::Unknown => ("unknown", None, None),
         // Not a decision, like `unconfirmed`: no audit row, nobody woken, and the request
         // is still pending for an answer it does take.
         rules_engine::ResolveResult::Refused { reason } => {
@@ -4286,7 +4399,7 @@ pub fn resolve_request(
         }
     };
 
-    serde_json::json!({ "result": kind, "command": command })
+    serde_json::json!({ "result": kind, "command": command, "origin": origin })
 }
 
 /// The adapter passed the refusal on, but only the runtime knows whether it stopped the call.
