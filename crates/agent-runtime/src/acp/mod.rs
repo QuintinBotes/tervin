@@ -3093,7 +3093,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
         .process_group(0)
         .kill_on_drop(true);
     let mut child = match spawn_in(&mut started, &cwd) {
-        Ok(child) => child,
+        Ok(Ok(child)) => child,
         Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
             let (code, message) = replaced(&cwd, "used to run a command in");
             drop(stopping);
@@ -3101,7 +3101,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
             conn.respond_error(&id, code, message).await;
             return;
         }
-        Err(e) => {
+        Ok(Err(e)) | Err(e) => {
             conn.respond_error(&id, ERR_INTERNAL, format!("could not run `{display}`: {e}"))
                 .await;
             return;
@@ -3344,17 +3344,21 @@ fn signal_of(_status: &std::process::ExitStatus) -> Option<i32> {
 }
 
 /// Start `command` in `cwd`, a directory [`resolve_in_project`] allowed.
+///
+/// The outer error is the directory's, the inner the command's: a link in the command's own path
+/// is `ELOOP` too, and not a directory replaced.
 fn spawn_in(
     command: &mut tokio::process::Command,
     cwd: &Path,
-) -> std::io::Result<tokio::process::Child> {
+) -> std::io::Result<std::io::Result<tokio::process::Child>> {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::OpenOptionsExt;
     // Entered by what was opened, not by its name: a link put in its place since is not followed
-    // (#515). A link there now is refused, `ELOOP`.
+    // (#515). A link there now is refused, `ELOOP`. Opened to search, as `chdir` needs, and not
+    // to read, which a directory it may enter can refuse.
     let dir = std::fs::File::options()
         .read(true)
-        .custom_flags(NO_LINKS | libc::O_DIRECTORY)
+        .custom_flags(NO_LINKS | SEARCH)
         .open(cwd)?;
     #[cfg(test)]
     tests::meanwhile("checked");
@@ -3368,8 +3372,17 @@ fn spawn_in(
     }
     let child = command.spawn();
     drop(dir);
-    child
+    Ok(child)
 }
+
+#[cfg(target_os = "macos")]
+const SEARCH: i32 = libc::O_SEARCH;
+#[cfg(target_os = "linux")]
+const SEARCH: i32 = libc::O_PATH | libc::O_DIRECTORY;
+// shortcut: a directory with no read permission is not entered elsewhere, until another Unix is
+// claimed.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+const SEARCH: i32 = libc::O_DIRECTORY;
 
 fn terminal_of(conn: &Arc<Conn>, params: &Value) -> Option<(String, Arc<Terminal>)> {
     let id = params
@@ -3547,12 +3560,20 @@ mod tests {
         // #515.5: the person's file, made after the agent asked, was written over.
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
-        let path = root.join("new.md");
-        let made = path.clone();
+        std::fs::create_dir(root.join("a")).unwrap();
+        std::fs::create_dir(root.join("b")).unwrap();
+        std::os::unix::fs::symlink(root.join("a"), root.join("d")).unwrap();
+        let path = root.join("b/new.md");
+        let (made, link) = (path.clone(), root.join("d"));
         at("looked", move || {
-            std::fs::write(made, "the person's\n").unwrap()
+            std::fs::write(made, "the person's\n").unwrap();
+            // Where `d` leads now shows the path was resolved after the look, not before it.
+            std::fs::remove_file(&link).unwrap();
+            std::os::unix::fs::symlink(link.with_file_name("b"), &link).unwrap();
         });
-        let (resolved, asked_about) = asked(&root, path.to_str().unwrap()).unwrap();
+        let (resolved, asked_about) =
+            asked(&root, root.join("d/new.md").to_str().unwrap()).unwrap();
+        assert_eq!(resolved, path);
         let wrote = write_resolved(&root, &resolved, "the agent's\n", asked_about);
         assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "the person's\n");
@@ -3576,11 +3597,33 @@ mod tests {
         pwd.arg("-P").stdout(std::process::Stdio::piped());
         let ran = spawn_in(&mut pwd, &work)
             .unwrap()
+            .unwrap()
             .wait_with_output()
             .await
             .unwrap();
         let ran_in = String::from_utf8(ran.stdout).unwrap();
         assert_eq!(ran_in.trim(), root.join("was-work").display().to_string());
+    }
+
+    #[tokio::test]
+    async fn a_command_starts_where_it_may_enter_and_its_own_link_loop_is_not_the_directorys() {
+        // #515's review: the directory was opened to be read, which `chdir` does not need, and a
+        // link loop in the program's own path was reported as the directory replaced.
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let shut = root.join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o111)).unwrap();
+        let mut ok = tokio::process::Command::new("/usr/bin/true");
+        let ran = spawn_in(&mut ok, &shut).map(|spawned| spawned.is_ok());
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(ran, Ok(true)), "{ran:?}");
+
+        std::os::unix::fs::symlink(root.join("loop"), root.join("loop")).unwrap();
+        let mut looped = tokio::process::Command::new(root.join("loop"));
+        let spawned = spawn_in(&mut looped, &root).expect("the directory is fine");
+        assert_eq!(spawned.unwrap_err().raw_os_error(), Some(libc::ELOOP));
     }
 
     #[test]
