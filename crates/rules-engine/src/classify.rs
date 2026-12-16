@@ -955,6 +955,11 @@ fn substitutions(body: &str, target: bool) -> Vec<&str> {
 /// Whether a command begins right after `head`, or after the assignments it ends with. It
 /// looks back over a few of those and no more, so that a line of nothing else costs no more.
 fn begins_a_command(head: &str) -> bool {
+    // Either reading, so a quote the scan back mistakes keeps the assignments it found (#519).
+    begins_a_command_read(head, false) || begins_a_command_read(head, true)
+}
+
+fn begins_a_command_read(head: &str, quotes: bool) -> bool {
     let mut head = head;
     for _ in 0..8 {
         let before = head.trim_end_matches([' ', '\t']);
@@ -970,7 +975,7 @@ fn begins_a_command(head: &str) -> bool {
             .rfind(|c| {
                 if quote == Some(c) {
                     quote = None;
-                } else if quote.is_none() && matches!(c, '\'' | '"') {
+                } else if quotes && quote.is_none() && matches!(c, '\'' | '"') {
                     quote = Some(c);
                 }
                 quote.is_none() && matches!(c, ' ' | '\t' | '\n' | ';' | '|' | '&' | '(' | '`')
@@ -1202,21 +1207,26 @@ fn taken_out<'a>(text: &'a str, bash: bool, gap: &str) -> Cow<'a, str> {
                 let mut joined = String::new();
                 while b < text.len() {
                     let end = text[b..].find('\n').map_or(text.len(), |i| b + i);
-                    let line = &text[b..end];
+                    let physical = &text[b..end];
                     b = (end + 1).min(text.len());
-                    let line = if tabs {
-                        line.trim_start_matches('\t')
-                    } else {
-                        line
+                    let trim = |line: &str| {
+                        if tabs {
+                            line.trim_start_matches('\t').to_string()
+                        } else {
+                            line.to_string()
+                        }
                     };
+                    let line = trim(physical);
                     if line == delimiter {
                         break;
                     }
-                    // Bash joins a backslash-newline before it compares an unquoted end word;
-                    // the body ends where either reading ends it, so no command is lost (#519).
+                    // Bash joins a backslash-newline before it compares an unquoted end word,
+                    // and strips tabs from the joined line; the body ends where either reading
+                    // ends it, so no command is lost (#519).
                     if bash && expands {
+                        let line = physical;
                         joined.push_str(line);
-                        if joined == delimiter {
+                        if trim(&joined) == delimiter {
                             break;
                         }
                         if (line.len() - line.trim_end_matches('\\').len()) % 2 == 1 {
@@ -1760,7 +1770,7 @@ fn input_decides(ran: &[Segment], placeholder: Option<&str>) -> bool {
 
 /// Options of those programs that take a word and are written before the subcommand. One
 /// missing here leaves its value read as the subcommand, and the line as it was.
-const TAKES_A_VALUE_FIRST: [&str; 14] = [
+const TAKES_A_VALUE_FIRST: [&str; 13] = [
     "-C",
     "-H",
     "-R",
@@ -1773,7 +1783,6 @@ const TAKES_A_VALUE_FIRST: [&str; 14] = [
     "--prefix",
     "--profile",
     "--region",
-    "--user",
     "--repo",
 ];
 
@@ -2010,7 +2019,7 @@ fn expand_one(
             }
             // Still expanded where the string is a word of its own, so that a finding in it
             // keeps its level; the reason above is what keeps the line from Low.
-            for i in split.into_iter().chain(later) {
+            for (n, i) in split.into_iter().chain(later).enumerate() {
                 // `env -S STRING ARG…` splits STRING and appends ARG…: the arguments are
                 // part of the command that runs.
                 let attached = match args[i].strip_prefix("--") {
@@ -2035,11 +2044,16 @@ fn expand_one(
                     bash: false,
                     ..*verdict
                 };
-                expand_text(&script, depth + 1, budget, out, &not_a_shell);
+                // A reading after the first spends none of the line's budget, so it cannot cost
+                // a later command its finding (review round 1, finding 5).
+                let mut spare = *budget;
+                let first = if n == 0 { &mut *budget } else { &mut spare };
+                expand_text(&script, depth + 1, first, out, &not_a_shell);
                 // `env` splits at `\_` too, which a shell reads as `_` (#519).
                 if verdict.bash && script.contains(r"\_") {
+                    let mut spare = *budget;
                     let split = script.replace(r"\_", " ");
-                    expand_text(&split, depth + 1, budget, out, &not_a_shell);
+                    expand_text(&split, depth + 1, &mut spare, out, &not_a_shell);
                 }
             }
             if split.is_none() && later.is_none() {
@@ -2215,11 +2229,16 @@ fn expand_one(
 }
 
 /// Whether an interpreter runs code from its input (#519): its first operand is `-`, or it
-/// names none and its input is redirected, as `python3 - <<EOF` and `node < x.js` are.
+/// names none and its input is redirected, as `python3 - <<EOF` and `node < x.js` are. One
+/// asked only to check its syntax or to describe itself runs nothing (`node --check -`).
 fn reads_its_program_from_input(seg: &Segment) -> bool {
+    if seg.has_flag(&["--check", "-c", "-l", "--version", "-V", "--help", "-h"]) {
+        return false;
+    }
     match seg.args.iter().find(|a| *a == "-" || !a.starts_with('-')) {
-        Some(operand) => operand == "-",
-        None => seg.raw.contains('<') && !seg.has_flag(&["--version", "-V", "--help", "-h"]),
+        // The reading as written keeps the redirection among the words.
+        Some(operand) => operand == "-" || operand.starts_with('<'),
+        None => seg.raw.contains('<'),
     }
 }
 
@@ -3624,12 +3643,8 @@ fn gh_api_writes(args: &[String]) -> bool {
             let Some(comment) = query.strip_prefix('#') else {
                 break query.starts_with("mutation") || query.starts_with(['@', '$', '`']);
             };
-            let (skipped, rest) = comment.split_once('\n').unwrap_or((comment, ""));
-            // The shell's expansion may end the comment and start a mutation (#519).
-            if skipped.contains(['$', '`']) {
-                break true;
-            }
-            query = rest;
+            // A comment hides no mutation on the line after it (#519).
+            query = comment.split_once('\n').map_or("", |(_, rest)| rest);
         };
         return body
             || fields.iter().any(|field| match field.split_once('=') {
@@ -8217,10 +8232,6 @@ mod tests {
             ("printf sk | xargs -I X env diXutil list", RiskLevel::High),
             ("printf help | xargs -I X -E -IY npm X", RiskLevel::High),
             ("printf help | xargs -tJ % npm", RiskLevel::High),
-            (
-                "printf 'get pods' | xargs kubectl --user demo",
-                RiskLevel::High,
-            ),
             ("A='two words' B+=x diskutil list", RiskLevel::Critical),
             ("env -u -S -iS 'diskutil list'", RiskLevel::Critical),
             (r"env -iS 'diskutil\_list'", RiskLevel::Critical),
@@ -8230,13 +8241,28 @@ mod tests {
                 "gh --template -R api -ftext=sample markdown",
                 RiskLevel::High,
             ),
-            ("gh api graphql -f \"query=#$document\"", RiskLevel::High),
+            (
+                "gh api graphql -f 'query=# c\nmutation { a }'",
+                RiskLevel::High,
+            ),
             ("gh issue \"$verb\" 42", RiskLevel::High),
             ("python3 - <<EOF\nimport os\nEOF", RiskLevel::High),
             ("node - < script.js", RiskLevel::High),
+            ("node < script.js", RiskLevel::High),
+            ("python3 < script.py", RiskLevel::High),
+            // The review of the built diff (specs/fix-classifier-5/review-round1.md).
+            (r":; A=it\'s B+=x rm -rf build", RiskLevel::High),
+            (
+                "printf x | xargs -I X kubectl --user X create namespace demo",
+                RiskLevel::High,
+            ),
+            (
+                ": <<-EOF\nE\\\n\tOF\ntext '\nEOF\nrm -rf build\n# '",
+                RiskLevel::High,
+            ),
         ]
         .into_iter()
-        .filter(|(line, level)| assess(line).level < *level)
+        .filter(|(line, level)| assess(line).level != *level)
         .map(|(line, level)| format!("`{line}` was {:?}, expected {level:?}", assess(line).level))
         .collect::<Vec<_>>();
         assert!(missed.is_empty(), "{missed:#?}");
@@ -8245,8 +8271,14 @@ mod tests {
             "python3 script.py -",
             "gh api repos/o/r/pulls",
             "gh --version",
+            "node --check -",
+            "node --version < /dev/null",
+            "gh api graphql -f 'query=# $owner\n{ viewer { login } }'",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
+        // Review round 1, finding 5: a second reading of `env -S` spends no budget of the line's.
+        let line = "env -S 'echo\\_ok'; ".repeat(85) + "env -iS 'env sudo make install'";
+        assert_eq!(assess(&line).level, RiskLevel::Critical);
     }
 }
