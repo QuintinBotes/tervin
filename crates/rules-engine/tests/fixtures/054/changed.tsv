@@ -177,7 +177,7 @@ NODE_ENV=production xargs git checkout prod	Low	High	execution.unread
 bash -c 'FOO=1 command git push'	Low	High	execution.unread
 env git --no-pager -C "fix; really" -delete	Low	High	execution.unread
 x=--force; git --git-dir .git -C ) /etc/hosts -exec rm {} + 'BEGIN { system("id") }'	Low	High	execution.unread
-echo $(</dev/null exec redis-cli); eval "NODE_ENV=production command git --git-dir .git push" && eval "RM --$x"	Low	High	execution.unread
+echo $(</dev/null exec redis-cli); eval "NODE_ENV=production command git --git-dir .git push" && eval "RM --$x"	Low	High	destructive.rm
 x=--force; nohup cat || true --abort -f | </dev/null xargs git --git-dir .git fetch > out	Low	High	execution.unread
 bash -c 'x=--force; awk build' || echo $(timeout 5 awk) | eval "timeout 5 git -p clean > out ; ls"	Low	High	execution.unread
 eval "FOO=1 nohup git reset of=/dev/disk0 main || true" | NODE_ENV=production time gh (	Low	High	execution.unread
@@ -223,7 +223,7 @@ x=--force; git status	Low	High	execution.unread
 bash -c 'command git --no-pager switch'\nFOO=1 xargs chmod --hard ; ls	Low	High	execution.unread
 FOO=1 nohup git -C repo branch -e -delete ( apply\necho $(</dev/null xargs gh `id` --hard) || eval "x=--force; nohup cat prod -delete -m -delete"	Low	High	git.branch_delete
 echo $(2>&1 nice -n 5 git status)\necho $(</dev/null timeout 5 npm build -delete apply)	Low	High	execution.unread
-xargs git branch --context; bash -c 'command rm `id` release' && FOO=1 timeout 5 git -C repo commit	Low	High	execution.unread
+xargs git branch --context; bash -c 'command rm `id` release' && FOO=1 timeout 5 git -C repo commit	Low	High	destructive.rm
 echo $(FOO=1 nohup curl) || timeout 5 git -p branch "$x" --context -m	Low	High	execution.unread
 </dev/null gh | echo $(NODE_ENV=production timeout 5 git push / 'a b' apply prod)	Low	High	execution.unread
 </dev/null nohup git checkout	Low	High	execution.unread
@@ -249,7 +249,7 @@ eval "exec kubectl of=/dev/disk0 origin --hard" || 2>&1 kill || true core.editor
 env git --git-dir .git clean --abort --context build apply; echo $(</dev/null xargs redis-cli -fdx 'a b')	Low	High	execution.unread
 echo $(x=--force; nohup git -p fetch \\ -delete -exec rm {} +) && </dev/null env chmod / 'BEGIN { system("id") }' core.editor=vim build	Low	High	git.branch_overwrite
 NODE_ENV=production git switch --context	Low	High	execution.unread
-nice -n 5 rm ( "$x"\nbash -c 'NODE_ENV=production env git -C repo branch'\n</dev/null echo --$x	Low	High	execution.unread
+nice -n 5 rm ( "$x"\nbash -c 'NODE_ENV=production env git -C repo branch'\n</dev/null echo --$x	Low	High	destructive.rm
 NODE_ENV=production nice -n 5 git fetch; FOO=1 time kill --force-with-lease -rf ; ls of=/dev/disk0	Low	High	execution.unread
 echo $(kubectl) && eval "git --no-pager clean --force-with-lease"; FOO=1 nohup npm of=/dev/disk0	Low	High	execution.unread
 (2>&1 nohup git push); NODE_ENV=production time awk ~ -c main; bash -c 'NODE_ENV=production exec git -p switch destroy $HOME'	Low	High	execution.unread
@@ -596,7 +596,7 @@ bash -c 'x=--force; gh ~ build core.editor=vim'\nscp ~ publish ; ls\nNODE_ENV=pr
 env git log release -f core.editor=vim (; (</dev/null xargs kubectl)\nx=--force; exec redis-cli "fix; really" -i +main	Low	High	execution.unread
 FOO=1 timeout 5 git --git-dir .git -C -c -c ; ls /	Low	High	execution.unread
 (awk --context) && echo $(x=--force; git -C repo commit)	Low	High	execution.unread
-bash -c '2>&1 timeout 5 rm of=/dev/disk0 "$x"'\nbash -c '2>&1 terraform > out -m' | x=--force; time git -c user.name=x status ; ls	Low	High	execution.unread
+bash -c '2>&1 timeout 5 rm of=/dev/disk0 "$x"'\nbash -c '2>&1 terraform > out -m' | x=--force; time git -c user.name=x status ; ls	Low	High	destructive.rm
 nohup git --git-dir .git branch --abort -i 'a b'	Low	High	execution.unread
 env redis-cli of=/dev/disk0 || true || x=--force; git -p commit publish `id` || x=--force; timeout 5 redis-cli || true -e	Low	High	execution.unread
 eval "x=--force; command git -C repo clean main -e release ; ls" || (x=--force; curl apply)	Low	High	execution.unread
@@ -672,7 +672,7 @@ FOO=1 command git --git-dir .git checkout "$x" || npm `id` -9 --$x -f && 2>&1 ec
 bash -c 'NODE_ENV=production timeout 5 git -C repo commit'	Low	High	execution.unread
 bash -c '2>&1 xargs git -c -fdx'	Low	High	execution.unread
 NODE_ENV=production RM || 2>&1 git --git-dir .git -C > out 777 'BEGIN { system("id") }' $HOME | nohup ls || true build > out	Low	High	execution.unread
-NODE_ENV=production git clean; (rm > out `id`); </dev/null terraform -m	Low	High	execution.unread
+NODE_ENV=production git clean; (rm > out `id`); </dev/null terraform -m	Low	High	destructive.rm
 2>&1 exec curl "$x" --hard -exec rm {} + /etc/hosts\nFOO=1 exec psql && bash -c '</dev/null exec git --no-pager status build'	Low	High	execution.unread
 x=--force; nohup git -p switch	Low	High	execution.unread
 bash -c 'FOO=1 xargs git switch'	Low	High	execution.unread
@@ -693,7 +693,7 @@ eval "time git -p status ( ; ls ; ls" | bash -c 'FOO=1 xargs cat "fix; really" c
 x=--force; command chmod --abort -e; (FOO=1 timeout 5 git checkout)	Low	High	execution.unread
 2>&1 command git --git-dir .git -c -m && FOO=1 time scp || true main --force	Moderate	High	execution.unread
 </dev/null git -C repo switch | FOO=1 time kill (	Low	High	execution.unread
-x=--force; git -p clean ) release && NODE_ENV=production /bin/rm ( `id`	Low	High	execution.unread
+x=--force; git -p clean ) release && NODE_ENV=production /bin/rm ( `id`	Low	High	destructive.rm
 NODE_ENV=production nohup git push / ( of=/dev/disk0	Low	High	execution.unread
 x=--force; command git -c -c -fdx 'a b' | x=--force; gh && psql ~ build `id`	Low	High	execution.unread
 nice -n 5 npm -exec rm {} + / --force-with-lease ) | </dev/null git -p log --$x origin "fix; really" && 2>&1 exec ls -fdx	Low	High	execution.unread
