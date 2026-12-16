@@ -613,14 +613,13 @@ impl PendingOrigins {
         // A Block with a Thread here is a pane's, opened for that Thread, and is claimed like
         // any pane's (#307): a managed agent's own go through `ledger::record_agent_block`.
         let mut origins = self.origins.lock();
-        // The runner's own rule (#666), applied here, where Blocks finish in the shell's order:
-        // its report arrives after this Block's row is written, and a person's identical line
-        // may be reserved before then (#679).
+        // The runner's own rule (#666), applied here, where Blocks finish in the shell's order,
+        // and to the control socket's dispatches too (#690): if the first Block to start in the
+        // pane after a write is another command, the write ran as part of it or runs later.
         for origin in origins.iter_mut() {
             if !origin.judged
                 && origin.pane_id.as_deref() == Some(block.pane_id.as_str())
                 && block.started_at >= origin.at
-                && !matches!(origin.actor, Actor::External { .. })
             {
                 origin.judged = true;
                 origin.retired |= origin.command != block.command.trim();
@@ -629,6 +628,13 @@ impl PendingOrigins {
         let at = origins
             .iter()
             .position(|origin| !origin.reserved && origin.fits(block))?;
+        if origins[at].retired {
+            // This Block may be any later dispatch of the line written before it started, so
+            // each of those may be the next Block's to take, and none names it (#690).
+            for origin in origins.iter_mut() {
+                origin.retired |= !origin.reserved && origin.fits(block);
+            }
+        }
         if origins[at].writing {
             origins[at].reserved = true;
             return Some(Reserved(Held::Waiting(origins[at].id)));
@@ -2054,6 +2060,73 @@ mod tests {
             origins.claim(&block(&pane, "pwd", "/tmp/p", tervin_core::now(), 10)),
             Some(Claimed {
                 actor: Actor::Human,
+                decision: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_later_identical_dispatch_lends_the_person_no_name_after_a_retired_one() {
+        // #690: A's `pwd` ran as `echo pwd`; B then sent `pwd`, and the person typed `pwd`
+        // within B's window. B's Block takes A's retired place, so the person's must not take B's.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let a = origins.gated_for_trigger("A", "pwd", "/tmp/p", Some("a"), tervin_core::now());
+        origins
+            .write_in_order(pane.as_str(), Some(a), || Ok::<(), ()>(()))
+            .unwrap();
+        let at = tervin_core::now();
+        assert_eq!(
+            origins.claim(&block(&pane, "echo pwd", "/tmp/p", at, 10)),
+            None
+        );
+        let b = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/tmp/p",
+            pane.as_str(),
+            Some("b"),
+            at + chrono::Duration::milliseconds(20),
+        );
+        origins.written(b);
+        let unresolved = Some(Claimed {
+            actor: Actor::Unresolved,
+            decision: None,
+        });
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 30)),
+            unresolved
+        );
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 40)),
+            unresolved
+        );
+    }
+
+    #[test]
+    fn a_control_socket_dispatch_the_pane_ran_as_another_command_names_no_later_block() {
+        // #690: `echo ` was left at the prompt, so the tool's `pwd` ran as `echo pwd`, and the
+        // person then typed `pwd` inside the window.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/tmp/p",
+            pane.as_str(),
+            Some("row"),
+            at,
+        );
+        origins.written(id);
+        assert_eq!(
+            origins.claim(&block(&pane, "echo pwd", "/tmp/p", at, 10)),
+            None
+        );
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 2_000)),
+            Some(Claimed {
+                actor: Actor::Unresolved,
                 decision: None,
             })
         );
