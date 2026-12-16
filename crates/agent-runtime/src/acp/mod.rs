@@ -2493,6 +2493,39 @@ fn not_opened(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, S
     }
 }
 
+/// Whether the file open as `file` still has one name, and that in `root`: it can be moved out of
+/// the project, or given a name outside it, once it is open (#515).
+fn still_inside(root: &Path, file: &std::fs::File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    if !file.metadata().is_ok_and(|meta| meta.nlink() == 1) {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        let mut name = [0u8; libc::PATH_MAX as usize];
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, name.as_mut_ptr()) } == -1 {
+            return false;
+        }
+        let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
+        Path::new(std::ffi::OsStr::from_bytes(&name[..end])).starts_with(root)
+    }
+    // shortcut: where an open file is now is not asked off macOS, until Linux is claimed
+    // (`/proc/self/fd`).
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// The answer to a file request whose file [`still_inside`] says has left the project.
+fn moved(path: &Path, done: &str) -> (i64, String) {
+    let message = format!(
+        "{} was moved or given another name while Tervin had it open, so it was not {done}.",
+        path.display()
+    );
+    (ERR_REFUSED, message)
+}
+
 /// The answer to a file request whose path leads somewhere else since it was checked.
 fn replaced(path: &Path, done: &str) -> (i64, String) {
     let message = format!(
@@ -2534,6 +2567,7 @@ fn looks(meta: &std::fs::Metadata) -> Looks {
 
 /// The text of a file [`resolve_file`] allowed, or `limit` lines of it from `line`, counted from 1.
 fn read_resolved(
+    root: &Path,
     path: &Path,
     line: Option<u64>,
     limit: Option<u64>,
@@ -2569,6 +2603,8 @@ fn read_resolved(
         .map_err(|e| not_opened(path, &e, ERR_INVALID_PARAMS, "read"))?;
     let meta = file.metadata().map_err(failed)?;
     check(&meta)?;
+    #[cfg(test)]
+    tests::meanwhile("opened");
 
     // Only a file too large to read whole is read from the line asked for.
     let mut skip = line.unwrap_or(1).saturating_sub(1);
@@ -2577,7 +2613,8 @@ fn read_resolved(
     let mut file = std::io::BufReader::new(file).take(largest + 1);
     let mut text = Vec::new();
     if meta.len() <= MAX_READ_BYTES {
-        file.take(MAX_READ_BYTES + 1)
+        file.by_ref()
+            .take(MAX_READ_BYTES + 1)
             .read_to_end(&mut text)
             .map_err(failed)?;
     } else {
@@ -2599,6 +2636,9 @@ fn read_resolved(
         let what = format!("What was asked for of {} is more than that", path.display());
         return Err(too_large(what, MAX_READ_BYTES));
     }
+    if !still_inside(root, file.get_ref().get_ref()) {
+        return Err(moved(path, "read"));
+    }
     let text = String::from_utf8(text).map_err(|_| {
         let message = "stream did not contain valid UTF-8";
         failed(std::io::Error::new(
@@ -2611,6 +2651,16 @@ fn read_resolved(
     }
     let lines = text.lines().skip(skip as usize).take(limit as usize);
     Ok(lines.collect::<Vec<_>>().join("\n"))
+}
+
+/// Where a write asked for `raw` leads, and what is there as the agent asks.
+fn asked(root: &Path, raw: &str) -> std::result::Result<(PathBuf, Option<Looks>), PathRefusal> {
+    // Before the path is resolved: a file made after this is then refused as made since, where
+    // a look after would take it for the one the agent asked about (#515).
+    let looked = looks_now(Path::new(raw));
+    #[cfg(test)]
+    tests::meanwhile("looked");
+    Ok((resolve_file(root, raw)?, looked))
 }
 
 /// Put `content` in a file [`resolve_file`] allowed in `root`, if what is there still looks as it
@@ -2652,11 +2702,12 @@ fn write_resolved(
         ErrorKind::NotFound if asked_about.is_some() => changed(path),
         _ => not_opened(path, &e, ERR_INTERNAL, "written"),
     })?;
-    write_opened(path, file, content, asked_about)
+    write_opened(root, path, file, content, asked_about)
 }
 
 /// The rest of [`write_resolved`], once `file` is open: made by it if `asked_about` is `None`.
 fn write_opened(
+    root: &Path,
     path: &Path,
     mut file: std::fs::File,
     content: &str,
@@ -2700,6 +2751,11 @@ fn write_opened(
         }
         let meta = file.metadata().map_err(err)?;
         check(&meta)?;
+        #[cfg(test)]
+        tests::meanwhile("locked");
+        if !still_inside(root, &file) {
+            return Err(moved(path, "written"));
+        }
         if asked_about.is_some() {
             file.set_len(0).map_err(err)?;
         } else if meta.len() != 0 {
@@ -2752,8 +2808,8 @@ async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
         }
     };
 
-    let file = path.clone();
-    let read = tokio::task::spawn_blocking(move || read_resolved(&file, line, limit)).await;
+    let (root, file) = (conn.shared.project_root.clone(), path.clone());
+    let read = tokio::task::spawn_blocking(move || read_resolved(&root, &file, line, limit)).await;
     let content = match read.unwrap_or_else(|e| Err((ERR_INTERNAL, e.to_string()))) {
         Ok(text) => text,
         Err((code, message)) => {
@@ -2791,16 +2847,14 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
         return;
     };
 
-    let path = match resolve_file(&conn.shared.project_root, raw) {
-        Ok(path) => path,
+    let (path, asked_about) = match asked(&conn.shared.project_root, raw) {
+        Ok(asked) => asked,
         Err(refusal) => {
             conn.respond_error(&id, ERR_REFUSED, refusal.message(&conn.shared.project_root))
                 .await;
             return;
         }
     };
-
-    let asked_about = looks_now(&path);
 
     // A write is a mutation, so it goes through Tervin Rules like any other.
     let display = path.display().to_string();
@@ -3029,18 +3083,24 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
     // Spawned directly rather than through a shell: the agent gave a command and
     // arguments, and running them through `sh -c` would reintroduce word splitting
     // and globbing that the classifier just reasoned about.
-    let mut child = match tokio::process::Command::new(command)
+    let mut started = tokio::process::Command::new(command);
+    started
         .args(&args)
-        .current_dir(&cwd)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         // A group of its own, so what it starts in the background is ended with it (#516).
         .process_group(0)
-        .kill_on_drop(true)
-        .spawn()
-    {
+        .kill_on_drop(true);
+    let mut child = match spawn_in(&mut started, &cwd) {
         Ok(child) => child,
+        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
+            let (code, message) = replaced(&cwd, "used to run a command in");
+            drop(stopping);
+            conn.shared.note(Severity::Warning, message.clone());
+            conn.respond_error(&id, code, message).await;
+            return;
+        }
         Err(e) => {
             conn.respond_error(&id, ERR_INTERNAL, format!("could not run `{display}`: {e}"))
                 .await;
@@ -3283,6 +3343,34 @@ fn signal_of(_status: &std::process::ExitStatus) -> Option<i32> {
     None
 }
 
+/// Start `command` in `cwd`, a directory [`resolve_in_project`] allowed.
+fn spawn_in(
+    command: &mut tokio::process::Command,
+    cwd: &Path,
+) -> std::io::Result<tokio::process::Child> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    // Entered by what was opened, not by its name: a link put in its place since is not followed
+    // (#515). A link there now is refused, `ELOOP`.
+    let dir = std::fs::File::options()
+        .read(true)
+        .custom_flags(NO_LINKS | libc::O_DIRECTORY)
+        .open(cwd)?;
+    #[cfg(test)]
+    tests::meanwhile("checked");
+    let fd = dir.as_raw_fd();
+    // SAFETY: `fchdir` is async-signal-safe, and `dir` outlives the spawn.
+    unsafe {
+        command.pre_exec(move || match libc::fchdir(fd) {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        });
+    }
+    let child = command.spawn();
+    drop(dir);
+    child
+}
+
 fn terminal_of(conn: &Arc<Conn>, params: &Value) -> Option<(String, Arc<Terminal>)> {
     let id = params
         .get("terminalId")
@@ -3398,6 +3486,101 @@ pub fn declared_mcp_servers(names: &[String]) -> Vec<McpServerState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        static MEANWHILE: std::cell::RefCell<Vec<(&'static str, Box<dyn FnOnce()>)>> =
+            std::cell::RefCell::new(Vec::new());
+    }
+
+    /// Have `act` happen at `at`, as if something else acted between two of Tervin's steps.
+    fn at(when: &'static str, act: impl FnOnce() + 'static) {
+        MEANWHILE.with_borrow_mut(|due| due.push((when, Box::new(act))));
+    }
+
+    pub(super) fn meanwhile(when: &str) {
+        let act = MEANWHILE.with_borrow_mut(|due| {
+            let found = due.iter().position(|(at, _)| *at == when)?;
+            Some(due.remove(found).1)
+        });
+        if let Some(act) = act {
+            act();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_moved_out_or_given_a_second_name_once_open_is_neither_read_nor_written() {
+        // #515.3: the checks on the descriptor were made before it was read or written.
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let away = std::fs::canonicalize(outside.path()).unwrap();
+        for (n, step) in ["opened", "locked"].into_iter().enumerate() {
+            for moved in [true, false] {
+                let name = format!("f{n}{moved}.md");
+                let (path, there) = (root.join(&name), away.join(&name));
+                std::fs::write(&path, "the project's\n").unwrap();
+                let (from, to) = (path.clone(), there.clone());
+                at(step, move || match moved {
+                    true => std::fs::rename(from, to).unwrap(),
+                    false => std::fs::hard_link(from, to).unwrap(),
+                });
+                let code = if step == "opened" {
+                    read_resolved(&root, &path, None, None).map(drop)
+                } else {
+                    write_resolved(&root, &path, "the agent's\n", looks_now(&path))
+                };
+                assert_eq!(
+                    code.map_err(|(code, _)| code),
+                    Err(ERR_REFUSED),
+                    "{step} {moved}"
+                );
+                let kept = std::fs::read_to_string(&there).unwrap();
+                assert_eq!(kept, "the project's\n", "{step} {moved}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_made_while_the_write_is_resolved_is_not_taken_as_the_one_asked_about() {
+        // #515.5: the person's file, made after the agent asked, was written over.
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let path = root.join("new.md");
+        let made = path.clone();
+        at("looked", move || {
+            std::fs::write(made, "the person's\n").unwrap()
+        });
+        let (resolved, asked_about) = asked(&root, path.to_str().unwrap()).unwrap();
+        let wrote = write_resolved(&root, &resolved, "the agent's\n", asked_about);
+        assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "the person's\n");
+    }
+
+    #[tokio::test]
+    async fn a_command_starts_in_the_directory_checked_once_a_link_takes_its_place() {
+        // #515.4: the directory was looked up again by its name when the command started.
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let away = std::fs::canonicalize(outside.path()).unwrap();
+        let work = root.join("work");
+        std::fs::create_dir(&work).unwrap();
+        let (name, elsewhere) = (work.clone(), away.clone());
+        at("checked", move || {
+            std::fs::rename(&name, name.with_file_name("was-work")).unwrap();
+            std::os::unix::fs::symlink(elsewhere, &name).unwrap();
+        });
+        let mut pwd = tokio::process::Command::new("/bin/pwd");
+        pwd.arg("-P").stdout(std::process::Stdio::piped());
+        let ran = spawn_in(&mut pwd, &work)
+            .unwrap()
+            .wait_with_output()
+            .await
+            .unwrap();
+        let ran_in = String::from_utf8(ran.stdout).unwrap();
+        assert_eq!(ran_in.trim(), root.join("was-work").display().to_string());
+    }
 
     #[test]
     fn a_line_with_a_command_still_to_come_is_not_read_as_a_command() {
@@ -3687,7 +3870,7 @@ mod tests {
         for name in ["dir/f.md", "link.md", "second.md", "pipe"] {
             let path = root.join(name);
             // As if it was this very file that was asked about, so that cannot refuse it.
-            let read = read_resolved(&path, None, None);
+            let read = read_resolved(&root, &path, None, None);
             assert_eq!(read.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
             let wrote = write_resolved(&root, &path, "the agent's\n", looks_now(&path));
             assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
@@ -3742,7 +3925,7 @@ mod tests {
         let mut options = std::fs::File::options();
         let made = open_resolved(&path, options.write(true).create_new(true)).unwrap();
         write_resolved(&root, &path, "by B\n", looks_now(&path)).unwrap();
-        let wrote = write_opened(&path, made, "by A, longer\n", None);
+        let wrote = write_opened(&root, &path, made, "by A, longer\n", None);
         assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "by B\n");
     }
@@ -3802,12 +3985,13 @@ mod tests {
     fn a_range_of_a_large_file_is_read_and_no_more_than_the_limit() {
         // #465. The range met the same check on the whole file that sent the agent to a range.
         let dir = tempfile::tempdir().unwrap();
-        let path = std::fs::canonicalize(dir.path()).unwrap().join("big.log");
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let path = root.join("big.log");
         let mut text = b"one\r\ntwo\n".to_vec();
         text.resize(MAX_READ_BYTES as usize + 1, b'x');
         text.extend(b"\nlast");
         std::fs::write(&path, text).unwrap();
-        let read = |line, limit| read_resolved(&path, line, limit).map_err(|(code, _)| code);
+        let read = |line, limit| read_resolved(&root, &path, line, limit).map_err(|(code, _)| code);
 
         assert_eq!(read(None, Some(2)), Ok("one\ntwo".to_string()));
         assert_eq!(read(Some(2), Some(1)), Ok("two".to_string()));
