@@ -1234,6 +1234,8 @@ impl Normalizer {
                         command: cmd.clone(),
                         block_id: None,
                         allowed: false,
+                        call_id: Some(id.clone()).filter(|id| !id.is_empty()),
+                        by_person: false,
                     },
                 ));
 
@@ -1482,6 +1484,7 @@ impl Normalizer {
                                 stream: tervin_core::events::OutputStream::Stdout,
                                 excerpt: truncate(stdout, 4000),
                                 block_id: None,
+                                call_id: Some(id.clone()).filter(|id| !id.is_empty()),
                             },
                         ));
                     }
@@ -1517,6 +1520,12 @@ impl Normalizer {
                             exit_code_reported: false,
                             exit_observed: false,
                             block_id: None,
+                            call_id: Some(id.clone()).filter(|id| !id.is_empty()),
+                            // A refusal is an error mentioning permission with no streams: a
+                            // command that ran and printed "Permission denied" has them.
+                            refused: is_error
+                                && !structured.is_some_and(Value::is_object)
+                                && mentions_permission(&content),
                         },
                     ));
 
@@ -2085,7 +2094,7 @@ fn tool_summary(tool: &str, is_error: bool, content: &str) -> String {
         .unwrap_or_else(|| crate::mcp::not_proofmeshs(first_line(content, 200)))
 }
 
-fn mentions_permission(text: &str) -> bool {
+pub(crate) fn mentions_permission(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     lower.contains("permission")
         || lower.contains("not allowed")

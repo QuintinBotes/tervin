@@ -301,6 +301,8 @@ fn the_estimate_in_the_response_is_the_one_the_prompt_was_cut_against() {
                 command: format!("step{i:02}"),
                 block_id: None,
                 allowed: false,
+                call_id: None,
+                by_person: false,
             },
         );
         append(
@@ -310,6 +312,7 @@ fn the_estimate_in_the_response_is_the_one_the_prompt_was_cut_against() {
                 stream: OutputStream::Stdout,
                 excerpt: "o".repeat(600),
                 block_id: None,
+                call_id: None,
             },
         );
         append(
@@ -322,6 +325,8 @@ fn the_estimate_in_the_response_is_the_one_the_prompt_was_cut_against() {
                 exit_code_reported: true,
                 exit_observed: false,
                 block_id: None,
+                call_id: None,
+                refused: false,
             },
         );
     }

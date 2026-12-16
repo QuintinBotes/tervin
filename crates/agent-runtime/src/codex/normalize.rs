@@ -368,6 +368,10 @@ impl CodexNormalizer {
                         stream: OutputStream::Stdout,
                         excerpt: clamp(delta),
                         block_id: None,
+                        call_id: params
+                            .get("itemId")
+                            .and_then(|v| v.as_str())
+                            .map(String::from),
                     },
                 )]
             }
@@ -791,14 +795,15 @@ impl CodexNormalizer {
             )],
 
             Item::CommandExecution {
+                id,
                 command,
                 cwd,
                 status,
                 exit_code,
                 duration_ms,
                 aggregated_output,
-                ..
             } => {
+                let call_id = Some(id).filter(|id| !id.is_empty());
                 // The command may run somewhere other than where the Thread started. Taken
                 // before its own events are built, because a Block takes its directory from
                 // the start event (#243), and kept for every later event.
@@ -815,6 +820,8 @@ impl CodexNormalizer {
                             command: command.clone(),
                             block_id: None,
                             allowed: false,
+                            call_id,
+                            by_person: false,
                         },
                     ));
                     return out;
@@ -830,6 +837,7 @@ impl CodexNormalizer {
                                 stream: OutputStream::Stdout,
                                 excerpt: clamp(output),
                                 block_id: None,
+                                call_id: call_id.clone(),
                             },
                         ));
                     }
@@ -879,6 +887,8 @@ impl CodexNormalizer {
                         exit_code_reported: reported,
                         exit_observed: false,
                         block_id: None,
+                        call_id,
+                        refused: false,
                     },
                 ));
 
@@ -1116,6 +1126,9 @@ enum Item {
     },
     #[serde(rename = "commandExecution", alias = "command_execution")]
     CommandExecution {
+        /// The item's id, which the app server's approval request names as `itemId`.
+        #[serde(default)]
+        id: String,
         #[serde(default)]
         command: String,
         #[serde(default)]

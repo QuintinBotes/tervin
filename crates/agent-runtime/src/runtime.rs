@@ -720,6 +720,10 @@ pub struct ArbiterRequest<'a> {
     /// Who may answer. `Policy` for every caller whose runtime keeps its own checks after
     /// Tervin's; `HumanOnce` where Tervin's answer is the decision itself.
     pub answering: tervin_core::Answering,
+    /// The host's own id for this call, when it gives one (Claude's `tool_use_id`, Codex's
+    /// and Muse's item id). Written on the call's audit rows, so the Block the call
+    /// becomes finds its own decision and never another call's with the same text (#303).
+    pub call_id: Option<&'a str>,
 }
 
 /// Consulted when a runtime asks Tervin for permission before acting.

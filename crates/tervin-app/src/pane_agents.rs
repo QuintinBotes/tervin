@@ -305,6 +305,12 @@ impl Observed {
         // not the first and must not rename it.
         if existing.is_some() {
             session.prompts = 1;
+            // From here: what the log already holds is the adopted Thread's history, and read
+            // again it would be recorded as commands run now (#303).
+            session.reader = activity
+                .transcript_path
+                .as_ref()
+                .map(TranscriptReader::from_end);
         }
         let thread = existing.unwrap_or_else(|| session.thread(activity));
         (session, thread)

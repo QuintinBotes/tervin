@@ -406,6 +406,8 @@ impl Line {
                                     command,
                                     block_id: None,
                                     allowed: false,
+                                    call_id: Some(id.clone()).filter(|id| !id.is_empty()),
+                                    by_person: false,
                                 });
                             }
                             push(EventPayload::ToolRequested {
@@ -434,11 +436,18 @@ impl Line {
                             // has stdout and stderr apart, and falls back to the block's
                             // own content when it does not.
                             if let Some(command) = shell_calls.finish(&id) {
-                                let (stdout, stderr, interrupted) = match self
+                                let streams = self
                                     .tool_use_result
                                     .as_ref()
-                                    .and_then(|r| ToolUseResult::deserialize(r).ok())
-                                {
+                                    .and_then(|r| ToolUseResult::deserialize(r).ok());
+                                // A refusal is an error mentioning permission with no streams:
+                                // a command that ran and printed "Permission denied" has them.
+                                let refused = is_error
+                                    && streams.is_none()
+                                    && crate::claude::normalize::mentions_permission(
+                                        &flatten_text(&content),
+                                    );
+                                let (stdout, stderr, interrupted) = match streams {
                                     Some(r) => (
                                         r.stdout.clone().unwrap_or_default(),
                                         r.stderr.clone().unwrap_or_default(),
@@ -456,6 +465,7 @@ impl Line {
                                             stream,
                                             excerpt: clamp(text),
                                             block_id: None,
+                                            call_id: Some(id.clone()).filter(|id| !id.is_empty()),
                                         });
                                     }
                                 }
@@ -477,6 +487,8 @@ impl Line {
                                     exit_code_reported: false,
                                     exit_observed: false,
                                     block_id: None,
+                                    call_id: Some(id.clone()).filter(|id| !id.is_empty()),
+                                    refused,
                                 });
                             }
 
@@ -1057,6 +1069,24 @@ mod tests {
             .collect();
         assert!(!kinds.contains(&"command.started"), "{kinds:?}");
         assert!(kinds.contains(&"tool.requested"), "{kinds:?}");
+    }
+
+    #[test]
+    fn a_shell_calls_events_carry_its_id_and_a_refusal_says_so() {
+        // #303: the Block pairs a result with its own call, and a refused call is not a run.
+        let dir = tempfile::tempdir().unwrap();
+        let call = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"rm -rf build"}}]},"timestamp":"2026-08-02T15:29:00.000Z"}"#;
+        let refused = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"Permission for this action was denied by the Claude Code auto mode classifier.","is_error":true,"tool_use_id":"t9"}]},"timestamp":"2026-08-02T15:29:30.000Z"}"#;
+        let path = write(&dir, "s.jsonl", &format!("{call}\n{refused}\n"));
+        let entries = TranscriptReader::new(&path).read_new().unwrap();
+        assert!(entries.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::CommandStarted { call_id: Some(c), .. } if c == "t9"
+        )));
+        assert!(entries.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::CommandCompleted { call_id: Some(c), refused: true, .. } if c == "t9"
+        )));
     }
 
     #[test]

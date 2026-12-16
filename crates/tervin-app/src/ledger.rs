@@ -16,9 +16,9 @@
 //!
 //!  1. **A pane's Block closes** ([`record_block`]). Something ran and Tervin watched it
 //!     end; a Block that closed without its completion mark says `Unobserved` rather than
-//!     guess. A command Tervin ran for an agent through an ACP terminal is this moment
-//!     too ([`record_agent_block`], #303); an agent's other commands reach no moment yet,
-//!     because only the host reports them.
+//!     guess. A command an agent's session ran is this moment too
+//!     ([`record_agent_block`], #303): an ACP terminal Tervin started, or a call the host
+//!     named, paired with its own result and its own decision by the host's call id.
 //!  2. **A gate refuses** ([`record_refusal`], called by the agent arbiter in
 //!     `state.rs`). Something did not run, and Tervin is the reason: a Rules denial, or a
 //!     held request that ended unanswered.
@@ -232,24 +232,50 @@ pub fn record_block(
     append_block_run(store, block, ended_at, actor, gate).map(Some)
 }
 
-/// Record a command Tervin ran for an agent, once it has finished (#303).
+/// Record a command an agent's session ran, once it has finished (#303).
 ///
-/// **Only a command Tervin Rules allowed and Tervin started itself** (an ACP terminal,
-/// `CommandStarted::allowed`), and that is evidence of both columns: it ran, because
-/// Tervin's own waiter saw it end, and an enforceable gate let it through. Every other
-/// agent Block is a host's report, which can be a refused proposal, a replayed transcript
-/// or a result paired with the wrong call, so it writes nothing until the host's call id
-/// carries the decision to it. The actor is the Thread's agent, as [`actor_of`] reads it.
+/// **A command Tervin Rules allowed and Tervin started itself** (an ACP terminal,
+/// `CommandStarted::allowed`) is evidence of both columns: it ran, because Tervin's own
+/// waiter saw it end, and an enforceable gate let it through.
+///
+/// **A call the host named** is recorded once the host reported its result, and its gate
+/// is the decision made for that call, found by the host's own id and never by text. No
+/// Run when the host said it refused the call, when its decision was a denial or went
+/// unanswered (the arbiter recorded that call's refusal already), or when a Run already
+/// names the Block (a replayed transcript's call is the same Block). With no decision for
+/// the call, Tervin was never asked and could not have stopped it: `Observed`. The actor
+/// is the person where the host says they ran it, else the Thread's agent.
+///
+/// A command with neither writes nothing: nothing pairs it with its own result.
 pub fn record_agent_block(
     store: &Store,
     block: &Block,
-    allowed: bool,
+    update: &crate::agent_blocks::BlockUpdate,
 ) -> Result<Option<RunId>, block_engine::StoreError> {
-    let Some(ended_at) = block.ended_at.filter(|_| allowed) else {
+    let Some(ended_at) = block.ended_at else {
         return Ok(None);
     };
-    let actor = actor_of(store, block, None);
-    append_block_run(store, block, ended_at, actor, Gate::EnforcedAllow).map(Some)
+    if update.finished_allowed {
+        let actor = actor_of(store, block, None);
+        return append_block_run(store, block, ended_at, actor, Gate::EnforcedAllow).map(Some);
+    }
+    let (Some(call), Some(thread_id)) = (&update.finished_call, &block.thread_id) else {
+        return Ok(None);
+    };
+    if update.finished_refused || store.has_run_for_block(&block.id)? {
+        return Ok(None);
+    }
+    let gate = match store.gate_of_call(thread_id, call)? {
+        Some(Gate::EnforcedDeny | Gate::EnforcedUnanswered) => return Ok(None),
+        Some(gate) => gate,
+        None => Gate::Observed,
+    };
+    let actor = if update.finished_by_person {
+        Actor::Human
+    } else {
+        actor_of(store, block, None)
+    };
+    append_block_run(store, block, ended_at, actor, gate).map(Some)
 }
 
 /// The Run for a finished Block, appended.

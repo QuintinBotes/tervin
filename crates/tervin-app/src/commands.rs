@@ -1428,7 +1428,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         // not recognise, which keeps this a single code path.
                         if let Some(thread_id) = &event.thread_id {
                             let update = state.agent_blocks.observe(thread_id, event);
-                            if update.started.is_some() || update.finished.is_some() {
+                            if update.started.is_some()
+                                || update.finished.is_some()
+                                || !update.abandoned.is_empty()
+                            {
                                 crate::agent_blocks::apply(
                                     &state.store,
                                     &state.blocks,
@@ -4126,6 +4129,8 @@ pub fn resolve_request(
         }
     }
 
+    // Before the hold is released: the call the answer is about, written on its rows (#303).
+    let call = state.holds.call(&id);
     let (result, granted) = state.rules.resolve_held(&id, outcome);
 
     let (kind, command) = match &result {
@@ -4137,6 +4142,7 @@ pub fn resolve_request(
             let row = AuditRecord {
                 scope: Some(scope.label().to_string()),
                 risk: serde_json::to_string(&request.risk).ok(),
+                call_id: call.clone(),
                 ..audit_row(
                     request.thread_id.as_ref(),
                     actor,
@@ -4187,6 +4193,7 @@ pub fn resolve_request(
                     // told it did not hear this, rather than left with `approved` (#500, #501).
                     let row = AuditRecord {
                         detail: Some(UNDELIVERED_DETAIL.to_string()),
+                        call_id: call.clone(),
                         ..audit_row(
                             request.thread_id.as_ref(),
                             "tervin",
@@ -4220,6 +4227,7 @@ pub fn resolve_request(
         rules_engine::ResolveResult::Denied { request, reason } => {
             let row = AuditRecord {
                 detail: Some(reason.clone()),
+                call_id: call.clone(),
                 ..audit_row(
                     request.thread_id.as_ref(),
                     actor,
@@ -6727,10 +6735,19 @@ pub(crate) async fn register_launched_thread(
                 // becomes a Block — searchable and bookmarkable with the rest of your
                 // history rather than only a row on this timeline.
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
-                if update.started.is_some() || update.finished.is_some() {
+                if update.started.is_some()
+                    || update.finished.is_some()
+                    || !update.abandoned.is_empty()
+                {
                     let (store, app) = (store.clone(), app.clone());
                     let watch = app_state.blocks.clone();
+                    let recorder = Arc::clone(&app_state.recorder);
                     off_the_loop("recording an agent's command as a Block", move || {
+                        // The call's decision was queued before the host heard it, so it is
+                        // written before its Run reads it (#303).
+                        if update.finished_call.is_some() {
+                            recorder.settle(std::time::Duration::from_secs(5));
+                        }
                         crate::agent_blocks::apply(&store, &watch, &app, update);
                     })
                     .await;

@@ -3208,6 +3208,9 @@ struct Waiter {
     /// The file edit it asks for, so the window can ask Proofmesh what it reaches (#342). Read
     /// by nothing that answers it, and gone with it.
     edit: Option<HeldEdit>,
+    /// The host's id for the call that is held, so the person's answer is written against
+    /// that call (#303).
+    call: Option<String>,
 }
 
 /// An edit kept with its hold, and the Thread that asked for it.
@@ -3243,6 +3246,7 @@ impl Holds {
                 tx: Some(tx),
                 until,
                 edit: None,
+                call: None,
             },
         );
         rx
@@ -3301,6 +3305,18 @@ impl Holds {
         if let Some(waiter) = self.waiting.lock().get_mut(id) {
             waiter.edit = Some(edit);
         }
+    }
+
+    /// Keep the host's call id beside `id`'s waiter, for whoever answers it.
+    pub fn note_call(&self, id: &RequestId, call: &str) {
+        if let Some(waiter) = self.waiting.lock().get_mut(id) {
+            waiter.call = Some(call.to_string());
+        }
+    }
+
+    /// The host's call id a held request is about, while it is held.
+    pub fn call(&self, id: &RequestId) -> Option<String> {
+        self.waiting.lock().get(id)?.call.clone()
     }
 
     /// The edit a request that is still held asks for, if it asks for one.
@@ -3455,6 +3471,7 @@ impl PermissionArbiter for TervinArbiter {
             cwd,
             wait,
             answering,
+            call_id,
         } = request;
         // The hold's budget runs from here, so what delays it below comes out of it rather than
         // pushing its end past the caller's own deadline (#499).
@@ -3610,12 +3627,20 @@ impl PermissionArbiter for TervinArbiter {
         // Every row below is queued and none is written here. The recorder keeps the order,
         // so this one goes ahead of the evaluation: the request can be answered from inside
         // it, and the answer's row must come after.
-        let requested = audit_row(Some(thread_id), runtime_id, &action, "requested", None);
+        // Each row carries the host's call id, so the Block the call becomes finds this
+        // decision and never another call's with the same text (#303).
+        let call = call_id.map(String::from);
+        let requested = AuditRecord {
+            call_id: call.clone(),
+            ..audit_row(Some(thread_id), runtime_id, &action, "requested", None)
+        };
         self.recorder.queue(move |rows| rows.audit(requested));
 
         // An answer as `tervin` records one, for each of the ways this can end.
-        let decided =
-            |verdict| audit_row(Some(thread_id), "tervin", &action, "decided", Some(verdict));
+        let decided = |verdict| AuditRecord {
+            call_id: call.clone(),
+            ..audit_row(Some(thread_id), "tervin", &action, "decided", Some(verdict))
+        };
         // The ledger's half of a refusal. A record only of what executed would be a record
         // with the refusals edited out, and "an agent asked to do this and was told no" is
         // exactly what somebody opens the ledger to find.
@@ -3639,6 +3664,9 @@ impl PermissionArbiter for TervinArbiter {
         let held = |request: &mut rules_engine::ApprovalRequest| {
             until = wait.and_then(|budget| asked.checked_add(budget));
             woken = Some(self.holds.hold(request.id.clone(), until));
+            if let Some(call) = call_id {
+                self.holds.note_call(&request.id, call);
+            }
             // With the hold, so a window that draws the request can already ask about it, and
             // only for one that is held.
             if let Some(edit) = crate::impact::Edit::of(tool_name, input, cwd) {
@@ -3805,6 +3833,7 @@ impl PermissionArbiter for TervinArbiter {
                             cwd,
                             wait: left.or(wait),
                             answering,
+                            call_id,
                         })
                         .await
                     }
@@ -3915,6 +3944,7 @@ mod tests {
             // answering from a task of their own.
             wait: Some(A_MOMENT),
             answering: tervin_core::Answering::Policy,
+            call_id: None,
         }
     }
 
@@ -4610,6 +4640,7 @@ mod tests {
                 cwd: "/tmp",
                 wait: None,
                 answering: tervin_core::Answering::Policy,
+                call_id: None,
             })
             .await;
         let answered = answering.await.unwrap();
@@ -4654,6 +4685,7 @@ mod tests {
                 cwd: "/tmp",
                 wait: None,
                 answering: tervin_core::Answering::Policy,
+                call_id: None,
             })
             .await;
         answering.await.unwrap();
@@ -5024,6 +5056,7 @@ mod tests {
                 cwd: "/tmp",
                 wait: Some(A_MOMENT),
                 answering: tervin_core::Answering::Policy,
+                call_id: None,
             })
             .await;
 

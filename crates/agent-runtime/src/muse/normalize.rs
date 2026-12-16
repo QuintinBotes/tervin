@@ -149,6 +149,7 @@ impl MuseNormalizer {
                             stream: OutputStream::Stdout,
                             excerpt: delta,
                             block_id: None,
+                            call_id: Some(id).filter(|id| !id.is_empty()),
                         },
                     )],
                     _ => vec![self.unclassified(&format!("{method} {field}"), message)],
@@ -326,6 +327,8 @@ impl MuseNormalizer {
                         command,
                         block_id: None,
                         allowed: false,
+                        call_id: Some(id.to_string()),
+                        by_person: true,
                     },
                 )]
             }
@@ -346,6 +349,8 @@ impl MuseNormalizer {
                                 exit_code_reported: true,
                                 exit_observed: false,
                                 block_id: None,
+                                call_id: Some(id.to_string()),
+                                refused: false,
                             },
                         )]
                     }

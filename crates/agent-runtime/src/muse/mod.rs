@@ -1150,6 +1150,8 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
                     input: &input,
                     files: &[],
                     cwd: &shared.cwd,
+                    // Muse's agent calls are not Blocks, so nothing reads a decision by call.
+                    call_id: None,
                     // Muse holds an approval with no timer (research R5), so a person may
                     // read whatever they need first.
                     wait: None,

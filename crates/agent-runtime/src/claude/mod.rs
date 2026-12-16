@@ -1456,6 +1456,7 @@ async fn handle_inbound_control(
             .unwrap_or("tool")
             .to_string();
         let input = request.get("input").cloned().unwrap_or(Value::Null);
+        let call_id = request.get("tool_use_id").and_then(Value::as_str);
 
         let decision = match arbiter {
             Some(arbiter) => {
@@ -1475,6 +1476,7 @@ async fn handle_inbound_control(
                         // with a client that gives up.
                         wait: None,
                         answering: tervin_core::Answering::Policy,
+                        call_id: call_id.filter(|id| !id.is_empty()),
                     })
                     .await
             }

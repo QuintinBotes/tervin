@@ -490,7 +490,10 @@ impl Store {
                 authority TEXT,
                 scope     TEXT,
                 risk      TEXT,
-                detail    TEXT
+                detail    TEXT,
+                -- The host's id for the call this row decided about, where it gave one
+                -- (#303). NULL from a writer that knows nothing of it.
+                call_id   TEXT
             );
             CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts DESC);
 
@@ -671,7 +674,10 @@ impl Store {
              -- A Spec-only filter must seek without scanning Tasks it did not name.
              CREATE INDEX IF NOT EXISTS runs_spec_seq ON runs(spec_hash, seq);
              -- Both filters together must not scan one attribution to find the other.
-             CREATE INDEX IF NOT EXISTS runs_task_spec_seq ON runs(task_id, spec_hash, seq);",
+             CREATE INDEX IF NOT EXISTS runs_task_spec_seq ON runs(task_id, spec_hash, seq);
+             -- A call's own decision, and whether a Block already has its Run (#303).
+             CREATE INDEX IF NOT EXISTS audit_call ON audit(thread_id, call_id);
+             CREATE INDEX IF NOT EXISTS runs_block ON runs(block_id);",
         )?;
         Self::reindex_annotations(&tx)?;
 
@@ -774,6 +780,8 @@ impl Store {
             // the same shape in both.
             ("runs", "task_id", "TEXT"),
             ("runs", "spec_hash", "TEXT"),
+            // #303. Not inside any seal, so an older writer leaving it NULL is harmless.
+            ("audit", "call_id", "TEXT"),
         ];
 
         // Both statements in this loop are built with `format!`, and the only thing
@@ -2121,11 +2129,35 @@ impl Store {
         risk_json: Option<&str>,
         detail: Option<&str>,
     ) -> Result<String> {
+        self.append_call_audit(
+            thread_id, actor, action, phase, decision, authority, scope, risk_json, detail, None,
+        )
+    }
+
+    /// [`Store::append_audit`] for a row about one host call, which [`Store::gate_of_call`]
+    /// finds again by that call's id (#303).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "append_audit's columns and the call id"
+    )]
+    pub fn append_call_audit(
+        &self,
+        thread_id: Option<&ThreadId>,
+        actor: &str,
+        action: &str,
+        phase: &str,
+        decision: Option<&str>,
+        authority: Option<&str>,
+        scope: Option<&str>,
+        risk_json: Option<&str>,
+        detail: Option<&str>,
+        call_id: Option<&str>,
+    ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
         let conn = self.conn.lock();
         conn.execute(
-            r#"INSERT INTO audit (id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
+            r#"INSERT INTO audit (id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail, call_id)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"#,
             params![
                 id,
                 rfc3339(&tervin_core::now()),
@@ -2138,9 +2170,51 @@ impl Store {
                 scope,
                 risk_json,
                 detail,
+                call_id,
             ],
         )?;
         Ok(id)
+    }
+
+    /// What the gate decided for one host call in one Thread, or nothing (#303).
+    ///
+    /// The newest `decided` row for the call whose word is a decision: a call held for a
+    /// person has a `held` row and then the person's answer, and only the answer decided.
+    /// Keyed by the host's own id and never by text, for the reason
+    /// [`Store::gate_of_decision`] is.
+    pub fn gate_of_call(
+        &self,
+        thread_id: &ThreadId,
+        call_id: &str,
+    ) -> Result<Option<crate::run::Gate>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT decision FROM audit
+              WHERE thread_id = ?1 AND call_id = ?2 AND phase = 'decided'
+              ORDER BY rowid DESC",
+        )?;
+        let words = stmt.query_map(params![thread_id.as_str(), call_id], |r| {
+            r.get::<_, Option<String>>(0)
+        })?;
+        for word in words {
+            if let Some(gate) = word?.as_deref().and_then(gate_recorded_as) {
+                return Ok(Some(gate));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether a Run already names this Block, so a replayed call is not recorded twice.
+    pub fn has_run_for_block(&self, block_id: &BlockId) -> Result<bool> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT 1 FROM runs WHERE block_id = ?1 LIMIT 1",
+                params![block_id.as_str()],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
     }
 
     /// Append one run to the ledger, sealing it against the row before it.
@@ -2406,6 +2480,7 @@ impl Store {
                 risk: r.get(9)?,
                 detail: r.get(10)?,
                 unrecorded: None,
+                call_id: None,
             })
         })?;
         let mut out = Vec::new();
@@ -2961,6 +3036,9 @@ pub struct AuditRecord {
     /// Why this row is not in the database, for one that is not. No row read from it has one.
     #[serde(default)]
     pub unrecorded: Option<String>,
+    /// The host's id for the call this row is about (#303). Written, never read back here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
 }
 
 // ------------------------------------------------------------------ helpers
@@ -3831,6 +3909,56 @@ mod ledger_tests {
             };
             assert_eq!((checked, at_seq, named.as_str()), (1, 2, field));
         }
+    }
+
+    #[test]
+    fn a_calls_gate_is_its_own_latest_decision_and_never_another_calls() {
+        // #303: the decision is found by the host's call id, never by the command's text.
+        let (store, _dir) = store();
+        let (thread, other) = (ThreadId::new(), ThreadId::new());
+        let row = |thread: &ThreadId, call: &str, word: &str| {
+            store
+                .append_call_audit(
+                    Some(thread),
+                    "tervin",
+                    "echo ok",
+                    "decided",
+                    Some(word),
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(call),
+                )
+                .unwrap();
+        };
+        row(&thread, "a", "held");
+        assert_eq!(store.gate_of_call(&thread, "a").unwrap(), None);
+        row(&thread, "a", "approved");
+        row(&thread, "b", "denied");
+        row(&other, "a", "denied");
+        store
+            .append_audit(
+                Some(&thread),
+                "tervin",
+                "echo ok",
+                "decided",
+                Some("denied"),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            store.gate_of_call(&thread, "a").unwrap(),
+            Some(Gate::EnforcedAllow)
+        );
+        assert_eq!(
+            store.gate_of_call(&thread, "b").unwrap(),
+            Some(Gate::EnforcedDeny)
+        );
+        assert_eq!(store.gate_of_call(&thread, "c").unwrap(), None);
     }
 
     #[test]
@@ -5099,6 +5227,8 @@ mod history_tests {
                 command: "sed -i '' s/a/b/ src/lib.rs".to_string(),
                 block_id: None,
                 allowed: false,
+                call_id: None,
+                by_person: false,
             },
         );
         event.thread_id = Some(thread);

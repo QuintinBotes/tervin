@@ -44,7 +44,7 @@ impl Rows {
     /// decided stands and they are told (#587). See [`NOT_RECORDED`].
     pub fn record(&self, mut row: AuditRecord) -> Result<(), String> {
         let thread_id = row.thread_id.as_ref().map(ThreadId::from_external);
-        if let Err(e) = self.store.append_audit(
+        if let Err(e) = self.store.append_call_audit(
             thread_id.as_ref(),
             &row.actor,
             &row.action,
@@ -54,6 +54,7 @@ impl Rows {
             row.scope.as_deref(),
             row.risk.as_deref(),
             row.detail.as_deref(),
+            row.call_id.as_deref(),
         ) {
             // The verdict and not the action, which can carry whatever was typed into it.
             let verdict = row.decision.as_deref().unwrap_or(&row.phase);

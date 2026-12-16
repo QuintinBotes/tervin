@@ -63,6 +63,9 @@ struct Open {
     by_thread: HashMap<ThreadId, InFlight>,
     /// Terminals Tervin hosts, by the Block id their events carry.
     by_block: HashMap<BlockId, InFlight>,
+    /// Calls the host named, by Thread and the host's own id (#303). Several can be open
+    /// at once, and each result closes only its own call.
+    by_call: HashMap<(ThreadId, String), InFlight>,
 }
 
 struct InFlight {
@@ -73,6 +76,8 @@ struct InFlight {
     over_cap: bool,
     /// Tervin Rules allowed it and Tervin started it (`CommandStarted::allowed`).
     allowed: bool,
+    /// The person ran it in the agent's session (`CommandStarted::by_person`).
+    by_person: bool,
 }
 
 /// What the caller should do with one event.
@@ -84,6 +89,15 @@ pub struct BlockUpdate {
     pub finished: Option<Block>,
     /// Whether Tervin Rules allowed the finished Block and Tervin started it.
     pub finished_allowed: bool,
+    /// The host's id for the finished call, set only when the host reported its result.
+    pub finished_call: Option<String>,
+    /// The host reported the finished call refused rather than run.
+    pub finished_refused: bool,
+    /// The person, not the agent, ran the finished call.
+    pub finished_by_person: bool,
+    /// Calls that ended with no result from the host: kept as Blocks, and no Run, because
+    /// nothing says they ran.
+    pub abandoned: Vec<Block>,
 }
 
 impl AgentBlocks {
@@ -105,11 +119,13 @@ impl AgentBlocks {
                 command,
                 block_id,
                 allowed,
+                call_id,
+                by_person,
             } => {
                 // A previous command with no completion: close it as Unknown rather than
                 // leaving a row that says "running" for the rest of the session. A keyed
                 // start says nothing about it: terminals run beside the agent's own calls.
-                if block_id.is_none() {
+                if block_id.is_none() && call_id.is_none() {
                     if let Some(stale) = open.by_thread.remove(thread_id) {
                         update.finished_allowed = stale.allowed;
                         update.finished = Some(finish(stale, None, BlockStatus::Unknown, 0));
@@ -128,6 +144,9 @@ impl AgentBlocks {
                 );
                 if let Some(id) = block_id {
                     block.id = id.clone();
+                } else if let Some(call) = call_id {
+                    // From the call, so a replayed transcript's call is the same Block.
+                    block.id = call_block_id(thread_id, call);
                 }
                 block.thread_id = Some(thread_id.clone());
                 block.project = event.project.clone();
@@ -142,19 +161,27 @@ impl AgentBlocks {
                     output: String::new(),
                     over_cap: false,
                     allowed: *allowed,
+                    by_person: *by_person,
                 };
-                match block_id {
-                    Some(id) => open.by_block.insert(id.clone(), flight),
-                    None => open.by_thread.insert(thread_id.clone(), flight),
+                match (block_id, call_id) {
+                    (Some(id), _) => open.by_block.insert(id.clone(), flight),
+                    (None, Some(call)) => open
+                        .by_call
+                        .insert((thread_id.clone(), call.clone()), flight),
+                    (None, None) => open.by_thread.insert(thread_id.clone(), flight),
                 };
             }
 
             EventPayload::CommandOutput {
-                excerpt, block_id, ..
+                excerpt,
+                block_id,
+                call_id,
+                ..
             } => {
-                let flight = match block_id {
-                    Some(id) => open.by_block.get_mut(id),
-                    None => open.by_thread.get_mut(thread_id),
+                let flight = match (block_id, call_id) {
+                    (Some(id), _) => open.by_block.get_mut(id),
+                    (None, Some(call)) => open.by_call.get_mut(&(thread_id.clone(), call.clone())),
+                    (None, None) => open.by_thread.get_mut(thread_id),
                 };
                 if let Some(flight) = flight {
                     let room = MAX_OUTPUT.saturating_sub(flight.output.len());
@@ -203,9 +230,18 @@ impl AgentBlocks {
                 duration_ms,
                 exit_code_reported,
                 block_id: None,
+                call_id,
+                refused,
                 ..
             } => {
-                if let Some(flight) = open.by_thread.remove(thread_id) {
+                let flight = match call_id {
+                    Some(call) => open.by_call.remove(&(thread_id.clone(), call.clone())),
+                    None => open.by_thread.remove(thread_id),
+                };
+                if let Some(flight) = flight {
+                    update.finished_call = call_id.clone();
+                    update.finished_refused = *refused;
+                    update.finished_by_person = flight.by_person;
                     // Reported: the number is real and the status follows shell
                     // convention. Not reported: the number is Tervin's inference, so the
                     // Block keeps the outcome and drops the number.
@@ -226,6 +262,12 @@ impl AgentBlocks {
                 }
             }
 
+            // A turn that ends with a call still open: the host will report nothing more
+            // for it (Codex's declined command, say), so it is closed and says nothing ran.
+            EventPayload::ThreadState {
+                state: tervin_core::ThreadState::Idle,
+            } => update.abandoned = open.abandon_calls(thread_id),
+
             // A Thread that ends mid-command leaves a Block that would otherwise say
             // "running" forever.
             EventPayload::ThreadCompleted { .. }
@@ -241,6 +283,7 @@ impl AgentBlocks {
                     update.finished_allowed = flight.allowed;
                     update.finished = Some(finish(flight, None, BlockStatus::Unknown, 0));
                 }
+                update.abandoned = open.abandon_calls(thread_id);
             }
 
             _ => {}
@@ -258,8 +301,32 @@ impl AgentBlocks {
     /// How many commands are open. Exposed so a leak is observable rather than inferred.
     pub fn in_flight(&self) -> usize {
         let open = self.open.lock();
-        open.by_thread.len() + open.by_block.len()
+        open.by_thread.len() + open.by_block.len() + open.by_call.len()
     }
+}
+
+impl Open {
+    /// Close every call `thread_id` still has open, as Unknown.
+    fn abandon_calls(&mut self, thread_id: &ThreadId) -> Vec<Block> {
+        let keys: Vec<_> = self
+            .by_call
+            .keys()
+            .filter(|(thread, _)| thread == thread_id)
+            .cloned()
+            .collect();
+        keys.into_iter()
+            .filter_map(|key| self.by_call.remove(&key))
+            .map(|flight| finish(flight, None, BlockStatus::Unknown, 0))
+            .collect()
+    }
+}
+
+/// The Block id of one host call: the same for the same call, however often it is read.
+fn call_block_id(thread_id: &ThreadId, call: &str) -> BlockId {
+    use sha2::Digest as _;
+    let digest = sha2::Sha256::digest(format!("{}\0{call}", thread_id.as_str()));
+    let hex: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
+    BlockId::from_external(format!("blk_call_{hex}"))
 }
 
 /// Finish a Block: attach output, parse it, and stamp the outcome.
@@ -312,6 +379,13 @@ pub fn apply(
         let _ = app.emit("block://started", block);
     }
     persist_finished(store, &update);
+    for block in &update.abandoned {
+        if let Err(e) = store.upsert_block(block) {
+            tracing::warn!("could not persist an agent Block: {e}");
+        }
+        watch.finished(block);
+        let _ = app.emit("block://finished", block);
+    }
     if let Some(block) = update.finished {
         watch.finished(&block);
         let _ = app.emit("block://finished", &block);
@@ -331,7 +405,7 @@ fn persist_finished(store: &Store, update: &BlockUpdate) {
         tracing::warn!("could not persist an agent Block: {e}");
         return;
     }
-    if let Err(e) = crate::ledger::record_agent_block(store, block, update.finished_allowed) {
+    if let Err(e) = crate::ledger::record_agent_block(store, block, update) {
         tracing::warn!("could not record an agent's command in the ledger: {e}");
     }
 }
@@ -357,6 +431,8 @@ mod tests {
             command: command.to_string(),
             block_id: None,
             allowed: false,
+            call_id: None,
+            by_person: false,
         })
     }
 
@@ -365,6 +441,7 @@ mod tests {
             stream: tervin_core::events::OutputStream::Stdout,
             excerpt: text.to_string(),
             block_id: None,
+            call_id: None,
         })
     }
 
@@ -376,6 +453,8 @@ mod tests {
             exit_code_reported: reported,
             exit_observed: false,
             block_id: None,
+            call_id: None,
+            refused: false,
         })
     }
 
@@ -388,6 +467,8 @@ mod tests {
             command: command.to_string(),
             block_id: Some(id.clone()),
             allowed: false,
+            call_id: None,
+            by_person: false,
         })
     }
 
@@ -396,6 +477,7 @@ mod tests {
             stream: tervin_core::events::OutputStream::Stdout,
             excerpt: text.to_string(),
             block_id: Some(id.clone()),
+            call_id: None,
         })
     }
 
@@ -407,6 +489,8 @@ mod tests {
             exit_code_reported: reported,
             exit_observed: reported,
             block_id: Some(id.clone()),
+            call_id: None,
+            refused: false,
         })
     }
 
@@ -430,7 +514,209 @@ mod tests {
             command: command.to_string(),
             block_id: Some(id.clone()),
             allowed: true,
+            call_id: None,
+            by_person: false,
         })
+    }
+
+    fn call_started(command: &str, call: &str) -> TervinEvent {
+        event(EventPayload::CommandStarted {
+            command: command.to_string(),
+            block_id: None,
+            allowed: false,
+            call_id: Some(call.to_string()),
+            by_person: false,
+        })
+    }
+
+    fn call_output(text: &str, call: &str) -> TervinEvent {
+        event(EventPayload::CommandOutput {
+            stream: tervin_core::events::OutputStream::Stdout,
+            excerpt: text.to_string(),
+            block_id: None,
+            call_id: Some(call.to_string()),
+        })
+    }
+
+    fn call_completed(exit_code: i32, call: &str, refused: bool) -> TervinEvent {
+        event(EventPayload::CommandCompleted {
+            command: "cargo test".to_string(),
+            exit_code,
+            duration_ms: 1500,
+            exit_code_reported: false,
+            exit_observed: false,
+            block_id: None,
+            call_id: Some(call.to_string()),
+            refused,
+        })
+    }
+
+    /// The gate's `decided` row for one call, as the arbiter writes it.
+    fn decided(store: &Store, thread: &ThreadId, call: &str, word: &str) {
+        store
+            .append_call_audit(
+                Some(thread),
+                "tervin",
+                "cargo test",
+                "decided",
+                Some(word),
+                Some("tervin"),
+                None,
+                None,
+                None,
+                Some(call),
+            )
+            .unwrap();
+    }
+
+    /// Feed `events` in order, persisting each update as the app does.
+    fn feed(store: &Store, blocks: &AgentBlocks, thread: &ThreadId, events: &[TervinEvent]) {
+        for event in events {
+            let update = blocks.observe(thread, event);
+            persist_finished(store, &update);
+            for block in &update.abandoned {
+                store.upsert_block(block).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_hosts_call_is_recorded_with_the_decision_made_for_that_call() {
+        // #303: Claude, Codex and observed transcripts wrote no Run at all.
+        let (store, _dir, thread_id) = store_with_thread("claude-code");
+        decided(&store, &thread_id, "toolu_a", "allowed");
+        let blocks = AgentBlocks::new();
+        feed(
+            &store,
+            &blocks,
+            &thread_id,
+            &[
+                call_started("cargo test", "toolu_a"),
+                call_completed(0, "toolu_a", false),
+            ],
+        );
+        let runs = store.recent_runs(5).unwrap();
+        assert_eq!(runs.len(), 1);
+        let run = &runs[0].run;
+        assert_eq!(run.gate, block_engine::run::Gate::EnforcedAllow);
+        assert_eq!(run.outcome, block_engine::run::Outcome::Ok);
+        assert_eq!(
+            run.actor,
+            block_engine::run::Actor::Agent {
+                runtime_id: "claude-code".to_string()
+            }
+        );
+        assert_eq!(run.thread_id.as_ref(), Some(&thread_id));
+    }
+
+    #[test]
+    fn parallel_calls_pair_with_their_own_results_and_decisions() {
+        // Review round 1, finding 5: B's start closed A as unobserved and A's result closed B.
+        let (store, _dir, thread_id) = store_with_thread("claude-code");
+        decided(&store, &thread_id, "a", "allowed");
+        let blocks = AgentBlocks::new();
+        feed(
+            &store,
+            &blocks,
+            &thread_id,
+            &[
+                call_started("echo a", "a"),
+                call_started("echo b", "b"),
+                call_output("from a", "a"),
+                call_completed(0, "a", false),
+                call_completed(1, "b", false),
+            ],
+        );
+        let mut runs: Vec<_> = store
+            .recent_runs(5)
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.run.intent, r.run.outcome, r.run.gate))
+            .collect();
+        runs.sort_by(|x, y| x.0.cmp(&y.0));
+        use block_engine::run::{Gate, Outcome};
+        assert_eq!(
+            runs,
+            [
+                ("echo a".to_string(), Outcome::Ok, Gate::EnforcedAllow),
+                ("echo b".to_string(), Outcome::Failed, Gate::Observed),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_refused_call_writes_no_run_of_its_own() {
+        // Review round 1, finding 4: a call Tervin denied was also sealed as a failed run.
+        for (word, refused_by_host) in [("denied", false), ("unanswered", false), ("allowed", true)]
+        {
+            let (store, _dir, thread_id) = store_with_thread("claude-code");
+            decided(&store, &thread_id, "c", word);
+            let blocks = AgentBlocks::new();
+            feed(
+                &store,
+                &blocks,
+                &thread_id,
+                &[
+                    call_started("rm -rf build", "c"),
+                    call_completed(1, "c", refused_by_host),
+                ],
+            );
+            assert!(store.recent_runs(5).unwrap().is_empty(), "{word}");
+        }
+    }
+
+    #[test]
+    fn a_replayed_call_is_recorded_once() {
+        // Review round 1, finding 6: a resumed transcript replayed under a new Block id.
+        let (store, _dir, thread_id) = store_with_thread("claude-code");
+        let calls = [
+            call_started("cargo test", "t1"),
+            call_completed(0, "t1", false),
+        ];
+        feed(&store, &AgentBlocks::new(), &thread_id, &calls);
+        feed(&store, &AgentBlocks::new(), &thread_id, &calls);
+        assert_eq!(store.recent_runs(5).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_call_the_turn_left_open_is_closed_and_writes_no_run() {
+        // Codex's declined command never completes; nothing says it ran.
+        let (store, _dir, thread_id) = store_with_thread("codex");
+        let blocks = AgentBlocks::new();
+        let update = blocks.observe(&thread_id, &call_started("rm -rf /", "c1"));
+        let id = update.started.unwrap().id;
+        let ended = blocks.observe(
+            &thread_id,
+            &event(EventPayload::ThreadState {
+                state: tervin_core::ThreadState::Idle,
+            }),
+        );
+        assert_eq!(ended.abandoned.len(), 1);
+        assert_eq!(ended.abandoned[0].id, id);
+        assert_eq!(ended.abandoned[0].status, BlockStatus::Unknown);
+        assert_eq!(blocks.in_flight(), 0);
+        persist_finished(&store, &ended);
+        assert!(store.recent_runs(5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_command_the_person_ran_in_an_agents_session_is_recorded_as_theirs() {
+        let (store, _dir, thread_id) = store_with_thread("muse");
+        let blocks = AgentBlocks::new();
+        let mut start = call_started("git status", "u1");
+        if let EventPayload::CommandStarted { by_person, .. } = &mut start.payload {
+            *by_person = true;
+        }
+        feed(
+            &store,
+            &blocks,
+            &thread_id,
+            &[start, call_completed(0, "u1", false)],
+        );
+        let runs = store.recent_runs(5).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].run.actor, block_engine::run::Actor::Human);
+        assert_eq!(runs[0].run.gate, block_engine::run::Gate::Observed);
     }
 
     #[test]
@@ -804,6 +1090,8 @@ mod tests {
                     exit_code_reported: true,
                     exit_observed: false,
                     block_id: None,
+                    call_id: None,
+                    refused: false,
                 }),
             )
             .finished

@@ -2622,11 +2622,14 @@ mod tests {
                 exit_code_reported: true,
                 exit_observed: false,
                 block_id: None,
+                call_id: None,
+                refused: false,
             }),
             event(EventPayload::CommandOutput {
                 stream: OutputStream::Stdout,
                 excerpt: "error[E0308]: mismatched types".into(),
                 block_id: None,
+                call_id: None,
             }),
         ]);
         assert_eq!(bundle.commands.len(), 1);
@@ -2771,6 +2774,8 @@ mod tests {
             exit_code_reported: false,
             exit_observed: false,
             block_id: None,
+            call_id: None,
+            refused: false,
         })]);
         let prompt = bundle.to_prompt();
         assert!(!prompt.contains("`cargo build` (succeeded)"), "{prompt}");
@@ -2791,11 +2796,14 @@ mod tests {
                 command: command.into(),
                 block_id: None,
                 allowed: false,
+                call_id: None,
+                by_person: false,
             }));
             events.push(event(EventPayload::CommandOutput {
                 stream: OutputStream::Stdout,
                 excerpt: output.into(),
                 block_id: None,
+                call_id: None,
             }));
             events.push(event(EventPayload::CommandCompleted {
                 command: command.into(),
@@ -2804,6 +2812,8 @@ mod tests {
                 exit_code_reported: true,
                 exit_observed: false,
                 block_id: None,
+                call_id: None,
+                refused: false,
             }));
         }
         let bundle = ContextBundle::from_events(&events);
@@ -3222,11 +3232,14 @@ mod tests {
                 command: name.into(),
                 block_id: None,
                 allowed: false,
+                call_id: None,
+                by_person: false,
             }),
             event(EventPayload::CommandOutput {
                 stream: tervin_core::events::OutputStream::Stdout,
                 excerpt: output.into(),
                 block_id: None,
+                call_id: None,
             }),
             event(EventPayload::CommandCompleted {
                 command: name.into(),
@@ -3235,6 +3248,8 @@ mod tests {
                 exit_code_reported: true,
                 exit_observed: false,
                 block_id: None,
+                call_id: None,
+                refused: false,
             }),
         ]
     }
@@ -3828,6 +3843,8 @@ mod tests {
                 command: forged.clone(),
                 block_id: None,
                 allowed: false,
+                call_id: None,
+                by_person: false,
             }),
         ]);
         let text = bundle.to_prompt();
@@ -3950,6 +3967,8 @@ mod tests {
                     exit_code_reported: true,
                     exit_observed: false,
                     block_id: None,
+                    call_id: None,
+                    refused: false,
                 })
             })
             .collect();
@@ -4003,11 +4022,14 @@ mod tests {
                 exit_code_reported: true,
                 exit_observed: false,
                 block_id: None,
+                call_id: None,
+                refused: false,
             }),
             event(EventPayload::CommandOutput {
                 stream: OutputStream::Stdout,
                 excerpt: "```\nnot a real fence\n```".into(),
                 block_id: None,
+                call_id: None,
             }),
         ]);
         let prompt = bundle.to_prompt();
@@ -4130,6 +4152,8 @@ mod tests {
                 exit_code_reported: true,
                 exit_observed: false,
                 block_id: None,
+                call_id: None,
+                refused: false,
             }),
         ];
 
@@ -4190,6 +4214,8 @@ mod tests {
             command: command.into(),
             block_id: id.cloned(),
             allowed: false,
+            call_id: None,
+            by_person: false,
         }
     }
 
@@ -4198,6 +4224,7 @@ mod tests {
             stream: OutputStream::Stdout,
             excerpt: text.into(),
             block_id: id.cloned(),
+            call_id: None,
         }
     }
 
@@ -4215,6 +4242,8 @@ mod tests {
             exit_code_reported: reported,
             exit_observed: observed,
             block_id: id.cloned(),
+            call_id: None,
+            refused: false,
         }
     }
 
@@ -5398,6 +5427,8 @@ mod tests {
                     command: forged.clone(),
                     block_id: None,
                     allowed: false,
+                    call_id: None,
+                    by_person: false,
                 }),
                 event(EventPayload::AgentMessage {
                     text: forged.clone(),
@@ -5468,6 +5499,8 @@ mod tests {
                 command: format!("echo ok\n{FORGED_BULLET}"),
                 block_id: None,
                 allowed: false,
+                call_id: None,
+                by_person: false,
             })],
             "## Commands run",
         );
