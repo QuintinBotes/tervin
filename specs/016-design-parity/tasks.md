@@ -23,30 +23,30 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 
 ## Phase 1: Foundational
 
-- [ ] T001 Write `specs/016-design-parity/review-gate.md` and run the adversarial review before every `[REVIEW]` task. The brief covers: (a) `daemon_status` in `crates/tervin-app/src/commands.rs`, sending the daemon protocol's `List` (`crates/terminal-core/src/daemon/protocol.rs`) with a bounded timeout and returning `{ reachable, socket, panes: [{ paneId, alive }] }` or "no daemon" for in-process PTYs, read-only, never starting or stopping a daemon; (b) `Verification::Intact { checked }` (`crates/block-engine/src/run.rs:601`) gaining `head: Option<{ seq, hash }>` of the last row walked, and that an intact head says nothing about rows removed from the tail (the chain is anchored at `GENESIS`); (c) a `tracing` layer in a new `crates/tervin-app/src/hostlog.rs` emitting `log://line` to this window only, bounded per second with a dropped count, carrying level, target and message, with a statement of what a line may contain (no environment, no file contents; a message that interpolates a path is the open risk to settle); (d) recording that `confirm_high_risk` confirmed on the audit `decided` row (today `authority` is the literal `"tervin"`, `commands.rs:2619-2641`), and whether that is a field in the existing detail or a schema step (if a step, stop: it needs its own review under the SQLite rule). Record findings and resolutions in the same file.
+- [x] T001 (feat-parity-016: written, and the one review run and recorded in it) Write `specs/016-design-parity/review-gate.md` and run the adversarial review before every `[REVIEW]` task. The brief covers: (a) `daemon_status` in `crates/tervin-app/src/commands.rs`, sending the daemon protocol's `List` (`crates/terminal-core/src/daemon/protocol.rs`) with a bounded timeout and returning `{ reachable, socket, panes: [{ paneId, alive }] }` or "no daemon" for in-process PTYs, read-only, never starting or stopping a daemon; (b) `Verification::Intact { checked }` (`crates/block-engine/src/run.rs:601`) gaining `head: Option<{ seq, hash }>` of the last row walked, and that an intact head says nothing about rows removed from the tail (the chain is anchored at `GENESIS`); (c) a `tracing` layer in a new `crates/tervin-app/src/hostlog.rs` emitting `log://line` to this window only, bounded per second with a dropped count, carrying level, target and message, with a statement of what a line may contain (no environment, no file contents; a message that interpolates a path is the open risk to settle); (d) recording that `confirm_high_risk` confirmed on the audit `decided` row (today `authority` is the literal `"tervin"`, `commands.rs:2619-2641`), and whether that is a field in the existing detail or a schema step (if a step, stop: it needs its own review under the SQLite rule). Record findings and resolutions in the same file.
 
 ---
 
 ## Phase 2: User Story 1 - The shell is the design's (Priority: P1)
 
-- [ ] T002 [SUPERSEDED by 048 T029] [US1] A1, the tab row: already removed (`SURFACES` carries `primary`, `ui/src/App.tsx:333`); 048 T029 removes the top bar that held the pill.
-- [ ] T003 [SUPERSEDED by 048 T021] [US1] A2, rail membership: eight surfaces, History and Diagnostics under More (048 T030).
-- [ ] T004 [SUPERSEDED by 048 T021] [US1] A3, rail order and chords: ⌘1 to ⌘4 and ⌘, (`mod_1_to_mod_4_and_mod_comma_reach_their_surfaces`).
-- [ ] T005 [SUPERSEDED by 048 T026] [US1] A4, the rail badge: the waiting slot is the one signal (T026), Review's count is change sets (T025, T076), the plan count is a waiting item (T023).
-- [ ] T006 [SUPERSEDED by 048 T031] [US1] A5, the palette: rebuilt on shadcn Command at 600px from `Palette.html`.
-- [ ] T007 [SUPERSEDED by 048 T100] [US1] A6, the toast host's geometry and fill; the 4s dwell floor is the retired file's value (Decision 4 moot).
-- [ ] T008 [MOOT: 048 T029 deletes `Bell`; its items become the waiting slot (048 T026) and the problem row (048 T027)] [US1] A8, the bell.
-- [ ] T009 [MOOT: 048 T027 replaces `HealthDot` with the problem row; a healthy daemon is said in Diagnostics, T030-T033 here] [US1] A9, the daemon dot.
-- [ ] T010 [MOOT: 048 T029 removes `Identity`; its menu rows move to the foot of More (Decision 1 moot)] [US1] A10, the identity disc.
-- [ ] T011 [MOOT: 048 T029 removes `DefaultAgentChip`; its menu opens from a palette row and ⇧⌘P] [US1] A11, the default agent chip.
+- [x] T002 (closed feat-parity-016: 048 T029 is ticked) [SUPERSEDED by 048 T029] [US1] A1, the tab row: already removed (`SURFACES` carries `primary`, `ui/src/App.tsx:333`); 048 T029 removes the top bar that held the pill.
+- [x] T003 (closed feat-parity-016: 048 T021 is ticked) [SUPERSEDED by 048 T021] [US1] A2, rail membership: eight surfaces, History and Diagnostics under More (048 T030).
+- [x] T004 (closed feat-parity-016: 048 T021 is ticked) [SUPERSEDED by 048 T021] [US1] A3, rail order and chords: ⌘1 to ⌘4 and ⌘, (`mod_1_to_mod_4_and_mod_comma_reach_their_surfaces`).
+- [ ] T005 (left open, feat-parity-016: Review's count as change sets is 048 T076, which is DEFERRED and not built) [SUPERSEDED by 048 T026] [US1] A4, the rail badge: the waiting slot is the one signal (T026), Review's count is change sets (T025, T076), the plan count is a waiting item (T023).
+- [x] T006 (closed feat-parity-016: 048 T031 is ticked) [SUPERSEDED by 048 T031] [US1] A5, the palette: rebuilt on shadcn Command at 600px from `Palette.html`.
+- [x] T007 (closed feat-parity-016: 048 T100 is still open for `KeyHintBar`, and its `ToastHost` part, this row's subject, is done) [SUPERSEDED by 048 T100] [US1] A6, the toast host's geometry and fill; the 4s dwell floor is the retired file's value (Decision 4 moot).
+- [x] T008 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: 048 T029 deletes `Bell`; its items become the waiting slot (048 T026) and the problem row (048 T027)] [US1] A8, the bell.
+- [x] T009 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: 048 T027 replaces `HealthDot` with the problem row; a healthy daemon is said in Diagnostics, T030-T033 here] [US1] A9, the daemon dot.
+- [x] T010 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: 048 T029 removes `Identity`; its menu rows move to the foot of More (Decision 1 moot)] [US1] A10, the identity disc.
+- [x] T011 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: 048 T029 removes `DefaultAgentChip`; its menu opens from a palette row and ⇧⌘P] [US1] A11, the default agent chip.
 
 ---
 
 ## Phase 3: User Story 2 - Settings is one page (Priority: P1)
 
-- [ ] T012 [SUPERSEDED by 048 T083] [US2] E1, one scrolling page: seven sections from `Settings.html` (048 T082, T083), every remaining control in Advanced (048 T091).
-- [ ] T013 [SUPERSEDED by 048 T085] [US2] E2, Appearance: Theme, Terminal colours, Terminal font (048 T084, T085).
-- [ ] T014 [MOOT: the AGENTS.md row is spec 004's; the composed prompt in the launch preview is spec 005's (owner decision 2026-11-14); `.tervin/skills/` is spec 038's] [US2] E5, Context.
+- [x] T012 (closed feat-parity-016: 048 T083 is ticked) [SUPERSEDED by 048 T083] [US2] E1, one scrolling page: seven sections from `Settings.html` (048 T082, T083), every remaining control in Advanced (048 T091).
+- [x] T013 (closed feat-parity-016: 048 T085 is ticked) [SUPERSEDED by 048 T085] [US2] E2, Appearance: Theme, Terminal colours, Terminal font (048 T084, T085).
+- [x] T014 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: the AGENTS.md row is spec 004's; the composed prompt in the launch preview is spec 005's (owner decision 2026-11-14); `.tervin/skills/` is spec 038's] [US2] E5, Context.
 - [x] T015 **Decided 2026-12-10 by the owner: yes, here: a token limit per Task, off until the person sets one; the agent pauses and asks.** Done (#111): `crates/tervin-app/tests/token_limit.rs`. [was BLOCKED: owner] [US2] E3, spend and tool limits: a board schema step (`project_limits`), enforcement through the Claude hook and ACP holds, and a Settings slot 048's seven sections do not have. Question: build here, or hand to spec 011's cost work? Default: hand to 011; nothing is built here and the row closes as moved.
 
 ---
@@ -63,8 +63,8 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 
 ## Phase 5: User Story 4 - History, and the Ledger says what it checked (Priority: P2)
 
-- [ ] T021 [MOOT: 048 T022 sets History's views to Commands, Runs and Decisions; 048's pack draws no commit list, and `gitLog` keeps its palette caller] [US4] E6, one list with commits.
-- [ ] T022 [MOOT: 048 T079 and T080 define Runs inside History from 048's pack; D:1337's per-Thread grouping is the retired file's] [US4] E10, Runs rows.
+- [x] T021 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: 048 T022 sets History's views to Commands, Runs and Decisions; 048's pack draws no commit list, and `gitLog` keeps its palette caller] [US4] E6, one list with commits.
+- [x] T022 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: 048 T079 and T080 define Runs inside History from 048's pack; D:1337's per-Thread grouping is the retired file's] [US4] E10, Runs rows.
 - [x] T023 [REVIEW] [US4] Failing unit tests in `crates/block-engine/src/run.rs` (after T001), beside the existing `verify` tests: `an_intact_chain_names_the_last_row_it_walked`, `an_empty_chain_is_intact_with_no_head`, `a_broken_chain_names_no_head`.
 - [x] T024 [REVIEW] [US4] Implement `head` on `Verification::Intact` in `crates/block-engine/src/run.rs` and the `Verification` type in `ui/src/lib/api.ts`. `ledger_verify`'s signature is unchanged; its reply grows a field. Commits with T026. T023 passes.
 - [ ] T025 (feat-parity-016: the head and each row's seal are built; Touch ID is named on its own row in Settings' audit log, `touch_id_is_named_only_where_the_decided_row_records_it` in `settings.rules.dom.test.tsx`, because Decisions lists Runs and a Run cannot be paired with its audit rows unambiguously (review T001 D); the answer time is not built: the `requested` row carries no call id and `recent_audit` reads none back, so two identical requests in one Thread cannot be told apart) [US4] [UI: after 048 phase 6] Failing tests in `ui/src/surfaces/ledger/ledger.dom.test.tsx`: `an_intact_check_names_the_head_hash_and_says_the_tail_cannot_be_proven_present`, `each_entry_draws_the_first_seven_of_its_hash`, `the_answer_time_is_drawn_only_where_both_audit_rows_exist` (the `decided` row's `ts` minus the `requested` row's for the same Thread and action), `touch_id_is_named_only_where_the_decided_row_records_it`.
@@ -81,7 +81,7 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 - [x] T031 (`Terminals::daemon_status` and `state::probe_daemon`: a hello and a list on a connection of the probe's own, the whole round trip bounded at 2 s, as review T001 A asked) [REVIEW] [US5] Implement `daemon_status` in `crates/tervin-app/src/commands.rs`, registered in `crates/tervin-app/src/lib.rs`, with `daemonStatus()` in `ui/src/lib/api.ts`. Commits with T033 (its caller). T030 passes.
 - [x] T032 [US5] [UI: after 048 phase 6] Failing tests in `ui/src/surfaces/diagnostics/diagnostics.health.dom.test.tsx` and a new `ui/src/lib/framesample.test.ts`: `connected_only_after_a_reply`, `a_failed_round_trip_reads_not_reachable`, `a_daemon_pane_alive_and_not_attached_here_reads_not_attached_by_this_window`, `with_no_output_the_renderer_reads_idle_nothing_to_measure`, `a_frame_gap_over_twice_the_first_seconds_baseline_counts_as_late`.
 - [x] T033 (a Renderer card beside the daemon's; "Not reachable" is a glyph of its own) [US5] [UI: after 048 phase 6] Implement a health section in the Diagnostics surface (048 T081): daemon from `daemonStatus()`; renderer name from `attachedRenderers()` (`ui/src/components/TerminalPane.tsx`) and `rendererFellBack()` (`ui/src/lib/renderer.ts`); frames from a new `ui/src/lib/framesample.ts` fed by `term.onRender` and `requestAnimationFrame` timestamps, its counts kept outside the store and read once a second (per-frame state does not live in React); pane count from `s.panes`. Add the frames row to `docs/PERFORMANCE.md`. T032 passes.
-- [ ] T034 [REVIEW] [US5] Failing tests in a new `crates/tervin-app/src/hostlog.rs` (after T001): `lines_beyond_the_per_second_bound_are_dropped_and_counted`, `a_line_carries_level_target_and_message`. Confirm `tracing` is already a dependency of `tervin-app`; if not, stop and raise it.
+- [ ] T034 (not built, feat-parity-016: review T001 C found a `tracing` message can quote content Tervin did not write, so the content rule needs an allowlist of messages; see `review-gate.md`) [REVIEW] [US5] Failing tests in a new `crates/tervin-app/src/hostlog.rs` (after T001): `lines_beyond_the_per_second_bound_are_dropped_and_counted`, `a_line_carries_level_target_and_message`. Confirm `tracing` is already a dependency of `tervin-app`; if not, stop and raise it.
 - [ ] T035 [REVIEW] [US5] Implement the layer and the `log://line` event; name `hostlog.rs` in `docs/ARCHITECTURE.md` in the same commit (`ui/src/lib/docs.cratemap.test.ts`). T034 passes.
 - [ ] T036 [US5] [UI: after 048 phase 6] Failing test then implementation in `ui/src/lib/logfeed.ts` and its test: `a_host_line_is_listed_with_source_host`; the source joins `thread | adapter | pty`. Drawn in the Diagnostics log table (048 T081). The line form of E8 is the retired file's and is not built.
 
@@ -89,57 +89,57 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 
 ## Phase 7: User Story 6 - The Terminal's columns (Priority: P2)
 
-- [ ] T037 [SUPERSEDED by 048 T052] [US6] D1, D2, D3: the composer for a pane hosting a Thread, its row and its interrupt hint (FR-001's overturn is moot).
-- [ ] T038 [MOOT: the chip and popover values are the retired file's; the chip's data is spec 007's] [US6] D4.
-- [ ] T039 [SUPERSEDED by 048 T054] [US6] D5, the Threads column's furniture: closed by default and one palette row away; redrawn in 048 T098.
-- [ ] T040 [SUPERSEDED by 048 T098] [US6] D6, the Thread card.
-- [ ] T041 [SUPERSEDED by 048 T043] [US6] D7, the tab strip; the worktree state moves to the pane header's branch (048 T041).
-- [ ] T042 [SUPERSEDED by 048 T053] [US6] D8, the status bar: removed, its fields moved field by field.
-- [ ] T043 [SUPERSEDED by 048 T045] [US6] D9, the Block card's motion and state word (048 T044, T045; `base.css:3907` goes with `base.css`, 048 T105).
-- [ ] T044 [SUPERSEDED by 048 T105] [US6] D10, stale comments: each sits in a file 048 rewrites or deletes (`CommandPalette.tsx` T031, `Identity.tsx` T029, `StatusBar.tsx` T053, `useSettings.ts` T083, `base.css` T105, `docs/COMPONENTS.md` T108).
-- [ ] T045 [MOOT: a record of refusals against the retired file] [US6] D11.
-- [ ] T046 [SUPERSEDED by 048 T054] [US6] D12, the column collapse chevrons: both columns open from palette rows.
+- [ ] T037 (left open, feat-parity-016: 048 T052 is DEFERRED; "esc to interrupt" and `agent.interrupt` on Escape are not built) [SUPERSEDED by 048 T052] [US6] D1, D2, D3: the composer for a pane hosting a Thread, its row and its interrupt hint (FR-001's overturn is moot).
+- [x] T038 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: the chip and popover values are the retired file's; the chip's data is spec 007's] [US6] D4.
+- [x] T039 (closed feat-parity-016: 048 T054 is ticked) [SUPERSEDED by 048 T054] [US6] D5, the Threads column's furniture: closed by default and one palette row away; redrawn in 048 T098.
+- [x] T040 (closed feat-parity-016: 048 T098 is ticked) [SUPERSEDED by 048 T098] [US6] D6, the Thread card.
+- [x] T041 (closed feat-parity-016: 048 T043 is ticked) [SUPERSEDED by 048 T043] [US6] D7, the tab strip; the worktree state moves to the pane header's branch (048 T041).
+- [x] T042 (closed feat-parity-016: 048 T053 is ticked) [SUPERSEDED by 048 T053] [US6] D8, the status bar: removed, its fields moved field by field.
+- [x] T043 (closed feat-parity-016: 048 T045 is ticked) [SUPERSEDED by 048 T045] [US6] D9, the Block card's motion and state word (048 T044, T045; `base.css:3907` goes with `base.css`, 048 T105).
+- [x] T044 (closed feat-parity-016: 048 T105 is ticked) [SUPERSEDED by 048 T105] [US6] D10, stale comments: each sits in a file 048 rewrites or deletes (`CommandPalette.tsx` T031, `Identity.tsx` T029, `StatusBar.tsx` T053, `useSettings.ts` T083, `base.css` T105, `docs/COMPONENTS.md` T108).
+- [x] T045 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: a record of refusals against the retired file] [US6] D11.
+- [x] T046 (closed feat-parity-016: 048 T054 is ticked) [SUPERSEDED by 048 T054] [US6] D12, the column collapse chevrons: both columns open from palette rows.
 
 ---
 
 ## Phase 8: Board, the launch modal, Agents and headers
 
-- [ ] T047 [MOOT: D:108-112's copy is the retired file's; the product's honest empty stays in 048 T036's empty-site table] C1, the empty board.
-- [ ] T048 [MOOT: each absence belongs to its spec (011, 005, 013, 010), and the panel goes with the last] C2, the absence panel.
-- [ ] T049 [SUPERSEDED by 048 T060] C3, the refused-drop sentence (`board.css` is deleted).
-- [ ] T050 [SUPERSEDED by 048 T060] C4, deadline and ports: the attention badge on the card (048 T060); the port line is spec 012 T034 and T035.
-- [ ] T051 [MOOT: `Kebab` is replaced by DropdownMenu at its readers, 048 T098] C5.
-- [ ] T052 [SUPERSEDED by 048 T067] C6, the launch modal frame; the cost row is spec 011's.
+- [x] T047 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: D:108-112's copy is the retired file's; the product's honest empty stays in 048 T036's empty-site table] C1, the empty board.
+- [x] T048 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: each absence belongs to its spec (011, 005, 013, 010), and the panel goes with the last] C2, the absence panel.
+- [x] T049 (closed feat-parity-016: 048 T060 is ticked) [SUPERSEDED by 048 T060] C3, the refused-drop sentence (`board.css` is deleted).
+- [x] T050 (closed feat-parity-016: 048 T060 is ticked) [SUPERSEDED by 048 T060] C4, deadline and ports: the attention badge on the card (048 T060); the port line is spec 012 T034 and T035.
+- [x] T051 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: `Kebab` is replaced by DropdownMenu at its readers, 048 T098] C5.
+- [x] T052 (closed feat-parity-016: 048 T067 is ticked) [SUPERSEDED by 048 T067] C6, the launch modal frame; the cost row is spec 011's.
 - [x] T053 (feat-parity-016) [UI: after 048 phase 4] C7. Failing tests in `ui/src/surfaces/board/board.dom.test.tsx`: `a_card_body_click_with_a_thread_opens_it_in_the_terminal`, `a_card_with_no_thread_is_selected_in_place`, `a_drag_or_the_menu_does_not_count_as_a_click`, `the_card_title_says_which_of_the_two_a_click_does`.
 - [x] T054 (feat-parity-016: `openThread` and `clickWhy` on the card view, a Thread this window does not hold selects in place; the drag's trailing click is swallowed in `BoardColumns`) [UI: after 048 phase 4] C7. Implement in `ui/src/surfaces/board/BoardSurface.tsx` and `useBoard.ts` on the 048 card: read `task.thread_id`; set the active Thread and show the Terminal, or select the card. A waiting card keeps 048 T059's route to the request. T053 passes.
-- [ ] T055 [SUPERSEDED by 048 T060] C8, the Board header.
-- [ ] T056 [SUPERSEDED by 048 T060] B4, the card's state (`a_card_says_its_agents_state_in_a_glyph_and_a_word`; live border only while running, 048 T009).
-- [ ] T057 [SUPERSEDED by 048 T059] B6, the column count.
-- [ ] T058 [SUPERSEDED by 048 T063] E11, Agents (048 T062, T063).
-- [ ] T059 [SUPERSEDED by 048 T060] E12, panel surface headers (048 T060, T063, T073, T083).
+- [x] T055 (closed feat-parity-016: 048 T060 is ticked) [SUPERSEDED by 048 T060] C8, the Board header.
+- [x] T056 (closed feat-parity-016: 048 T060 is ticked) [SUPERSEDED by 048 T060] B4, the card's state (`a_card_says_its_agents_state_in_a_glyph_and_a_word`; live border only while running, 048 T009).
+- [x] T057 (closed feat-parity-016: 048 T059 is ticked) [SUPERSEDED by 048 T059] B6, the column count.
+- [x] T058 (closed feat-parity-016: 048 T063 is ticked) [SUPERSEDED by 048 T063] E11, Agents (048 T062, T063).
+- [x] T059 (closed feat-parity-016: 048 T060 is ticked) [SUPERSEDED by 048 T060] E12, panel surface headers (048 T060, T063, T073, T083).
 
 ---
 
 ## Phase 9: Components
 
-- [ ] T060 [MOOT: Glow's type scale is deleted with `base.css` (048 T105); 048 T107 writes the new scale] B1, the 13px rung.
-- [ ] T061 [SUPERSEDED by 048 T067] B2, the launch error banner.
-- [ ] T062 [MOOT: 048 composes on shadcn Card and deletes `design/glow/` (048 T098, T105)] B3, `Section` and `Row`.
-- [ ] T063 [MOOT: 048 bans gradients outside the logo (048 T009) and T098 replaces the gradient stroke] B5, the sparkline area gradient.
-- [ ] T064 [MOOT: spacing rungs of the retired scale] B7.
-- [ ] T065 [MOOT: fades follow shadcn and 048 T015's motion rule] B8.
-- [ ] T066 [SUPERSEDED by 048 T071] B9, diff rows.
+- [x] T060 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: Glow's type scale is deleted with `base.css` (048 T105); 048 T107 writes the new scale] B1, the 13px rung.
+- [x] T061 (closed feat-parity-016: 048 T067 is ticked) [SUPERSEDED by 048 T067] B2, the launch error banner.
+- [x] T062 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: 048 composes on shadcn Card and deletes `design/glow/` (048 T098, T105)] B3, `Section` and `Row`.
+- [x] T063 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: 048 bans gradients outside the logo (048 T009) and T098 replaces the gradient stroke] B5, the sparkline area gradient.
+- [x] T064 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: spacing rungs of the retired scale] B7.
+- [x] T065 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: fades follow shadcn and 048 T015's motion rule] B8.
+- [x] T066 (closed feat-parity-016: 048 T071 is ticked) [SUPERSEDED by 048 T071] B9, diff rows.
 
 ---
 
 ## Phase 10: User Story 7 and systematic rows
 
-- [ ] T067 [MOOT: `Section.empty` dies with Glow; 048 T036's empty-site table holds every empty] [US7] F1.
+- [x] T067 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: `Section.empty` dies with Glow; 048 T036's empty-site table holds every empty] [US7] F1.
 - [x] T068 [UI: after 048 phase 8] F2. Failing test `ui/src/design/design-pack.test.ts`: `the_design_pack_digest_matches_the_line_in_design_md`, hashing `specs/048-redesign-shadcn/design/tervin-theme.css` and `design/screens/*.html` and failing when either moves without the line moving.
 - [x] T069 [UI: after 048 phase 8] F2. Add the "design pack at <digest>" line to `docs/DESIGN.md` as 048 T107 rewrites it. T068 passes.
 - [x] T070 (feat-parity-016: `WellColumn.tsx` and `wellc-probe.ts` were already deleted by spec 049, `16c465d2`, and `type-floor.test.ts` holds no exemption for them; `wellc.ts` is now the buffer reader `outputparse.ts` and `history.ts` import, so it stays; the paragraphs in `docs/PERFORMANCE.md` and `tests/e2e/well.e2e.ts` now say so) F3. Delete `ui/src/terminal/wellc.ts`, `WellColumn.tsx` and `wellc-probe.ts`; keep their measured numbers in `docs/PERFORMANCE.md`; drop their exemptions from `ui/src/design/type-floor.test.ts`; rewrite the paragraphs in `tests/e2e/well.e2e.ts` that describe them as present. Independent of 048.
-- [ ] T071 [SUPERSEDED by 048 T101] F3, `ui/src/surfaces/specs/Surface.tsx`.
-- [ ] T072 [MOOT: already written at `docs/research/2026-11-03-design-defects.md`; the file it reports on stops governing at 048 phase 8] F4.
+- [x] T071 (closed feat-parity-016: 048 T101 is ticked) [SUPERSEDED by 048 T101] F3, `ui/src/surfaces/specs/Surface.tsx`.
+- [x] T072 (closed feat-parity-016: what it names is gone from `ui/src` and the 048 task it cites is ticked) [MOOT: already written at `docs/research/2026-11-03-design-defects.md`; the file it reports on stops governing at 048 phase 8] F4.
 
 ---
 
@@ -153,9 +153,9 @@ was `Tervin.dc.html`, is `[MOOT: reason]`. Either is closed when the named 048 t
 
 ## Phase 12: Gates
 
-- [ ] T076 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
-- [ ] T077 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`ipc.registered.test.ts` for T031, `docs.cratemap.test.ts` for T035, `exports.reachable.test.ts` for T018 and T033).
-- [ ] T078 Real window, after 048 phase 6: Diagnostics with the daemon running, then killed (Connected only before, "Not reachable" after); the frames row while `yes | head -100000` runs and after 60 s idle; a Ledger check naming its head; a high-risk approval confirmed by Touch ID and its clause in Decisions. Write what was and was not seen.
+- [ ] T076 (the coordinator gates the combined tree) `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
+- [ ] T077 (the coordinator gates the combined tree) `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`ipc.registered.test.ts` for T031, `docs.cratemap.test.ts` for T035, `exports.reachable.test.ts` for T018 and T033).
+- [ ] T078 (not done: needs a person at the window and a finger on the sensor) Real window, after 048 phase 6: Diagnostics with the daemon running, then killed (Connected only before, "Not reachable" after); the frames row while `yes | head -100000` runs and after 60 s idle; a Ledger check naming its head; a high-risk approval confirmed by Touch ID and its clause in Decisions. Write what was and was not seen.
 
 ---
 
