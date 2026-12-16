@@ -40,23 +40,23 @@ impl Workspace {
         }
     }
 
-    /// Ask, as Claude Code's hook does, to read `file` standing in `cwd`.
+    /// Ask, as Claude Code's hook does, to run `call` standing in `cwd`.
     fn ask(
         &self,
         thread: &ThreadId,
-        file: &str,
+        call: &Call,
         cwd: &Path,
     ) -> tokio::task::JoinHandle<ArbiterDecision> {
         let arbiter = self.state.arbiter().expect("an arbiter");
         let thread = thread.clone();
-        let input = serde_json::json!({ "file_path": file });
+        let Call(runtime, tool, input) = call.clone();
         let cwd = cwd.display().to_string();
         tokio::spawn(async move {
             arbiter
                 .decide(ArbiterRequest {
                     thread_id: &thread,
-                    runtime_id: agent_runtime::claude::RUNTIME_ID,
-                    tool_name: "Read",
+                    runtime_id: runtime,
+                    tool_name: tool,
                     input: &input,
                     cwd: &cwd,
                     wait: Some(Duration::from_secs(2)),
@@ -66,9 +66,9 @@ impl Workspace {
         })
     }
 
-    /// Whether the read is held for a person, or answered without one.
-    async fn held(&self, thread: &ThreadId, file: &str, cwd: &Path) -> bool {
-        let asked = self.ask(thread, file, cwd);
+    /// Whether the call is held for a person, or answered without one.
+    async fn held(&self, thread: &ThreadId, call: impl Into<Call>, cwd: &Path) -> bool {
+        let asked = self.ask(thread, &call.into(), cwd);
         for _ in 0..80 {
             if asked.is_finished() {
                 let decision = asked.await.unwrap();
@@ -91,9 +91,9 @@ impl Workspace {
         panic!("the read was neither answered nor held")
     }
 
-    /// Read `file` from `cwd` and approve it for the workspace.
-    async fn grant(&self, thread: &ThreadId, file: &str, cwd: &Path) {
-        let asked = self.ask(thread, file, cwd);
+    /// Run `call` from `cwd` and approve it for the workspace.
+    async fn grant(&self, thread: &ThreadId, call: impl Into<Call>, cwd: &Path) {
+        let asked = self.ask(thread, &call.into(), cwd);
         for _ in 0..80 {
             if let [request] = &self.state.rules.pending_requests()[..] {
                 assert!(
@@ -115,6 +115,27 @@ impl Workspace {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         panic!("the credential file's read was not held for a person")
+    }
+}
+
+/// A tool call: the runtime that asks, the tool and its input.
+#[derive(Clone)]
+struct Call(&'static str, &'static str, serde_json::Value);
+
+/// A Claude Code `Read` of the file at this path.
+impl From<&str> for Call {
+    fn from(file: &str) -> Self {
+        Call(
+            agent_runtime::claude::RUNTIME_ID,
+            "Read",
+            serde_json::json!({ "file_path": file }),
+        )
+    }
+}
+
+impl From<&String> for Call {
+    fn from(file: &String) -> Self {
+        file.as_str().into()
     }
 }
 
@@ -153,5 +174,112 @@ fn a_workspace_grant_for_a_file_does_not_cover_a_same_named_file_in_another_dire
                 .await,
             "the grant no longer covers the file it was given for"
         );
+    });
+}
+
+/// A Grep or an ACP write renders without the directory it acts on, so its grant is keyed on
+/// that path as a file tool's is (#606).
+#[test]
+fn a_workspace_grant_for_a_grep_or_an_acp_write_does_not_cover_another_directory() {
+    case(|ws| async move {
+        let grep = |dir: &str| {
+            let path = ws.root.join(dir).join("report").display().to_string();
+            Call(
+                agent_runtime::claude::RUNTIME_ID,
+                "Grep",
+                serde_json::json!({ "pattern": ".env", "path": path }),
+            )
+        };
+        let thread = ThreadId::new();
+        ws.grant(&thread, grep("a"), &ws.root).await;
+        assert!(
+            ws.held(&thread, grep("b"), &ws.root).await,
+            "a grant for a Grep in a/report answered for b/report"
+        );
+        assert!(!ws.held(&thread, grep("a"), &ws.root).await);
+
+        // Long enough that both renderings are cut before the file's name.
+        let deep = ws.root.join(".env-fixtures").join("x".repeat(170));
+        std::fs::create_dir_all(&deep).unwrap();
+        let write = |name: &str| {
+            Call(
+                "gemini-acp",
+                "fs/write_text_file",
+                serde_json::json!({ "path": deep.join(name).display().to_string(), "bytes": 5 }),
+            )
+        };
+        ws.grant(&thread, write("a.txt"), &ws.root).await;
+        assert!(
+            ws.held(&thread, write("b.txt"), &ws.root).await,
+            "a grant for a write to a.txt answered for b.txt"
+        );
+        assert!(!ws.held(&thread, write("a.txt"), &ws.root).await);
+    });
+}
+
+/// A grant is about one file, and a link that now points elsewhere is another (#607).
+#[test]
+fn a_workspace_grant_on_a_dangling_link_does_not_cover_it_once_it_is_repointed() {
+    case(|ws| async move {
+        let a = ws.root.join("a");
+        let link = a.join(".env.local");
+        std::os::unix::fs::symlink(a.join("not-yet"), &link).unwrap();
+        let thread = ThreadId::new();
+        ws.grant(&thread, &link.display().to_string(), &a).await;
+
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(ws.root.join("b").join(".env"), &link).unwrap();
+        assert!(
+            ws.held(&thread, &link.display().to_string(), &a).await,
+            "a grant on a dangling link answered for the file it now points at"
+        );
+    });
+}
+
+/// A `Read` that names its file under `path` is rated by that file, and one whose file cannot
+/// be told is asked about and offered no grant (#608).
+#[test]
+fn a_read_naming_its_file_under_path_or_not_at_all_is_asked_about() {
+    case(|ws| async move {
+        let read = |input| Call(agent_runtime::claude::RUNTIME_ID, "Read", input);
+        let key = ws.root.join(".ssh").join("id_rsa").display().to_string();
+        let thread = ThreadId::new();
+        assert!(
+            ws.held(&thread, read(serde_json::json!({ "path": key })), &ws.root)
+                .await,
+            "a Read of a key under `path` passed unasked"
+        );
+
+        let notes = ws.root.join("a").join("notes.txt").display().to_string();
+        for input in [
+            serde_json::json!({}),
+            serde_json::json!({ "file_path": "" }),
+            serde_json::json!({ "file_path": notes, "path": key }),
+        ] {
+            let asked = ws.ask(&thread, &read(input.clone()), &ws.root);
+            let mut offered = None;
+            for _ in 0..80 {
+                if let [request] = &ws.state.rules.pending_requests()[..] {
+                    offered = Some(request.available_scopes.clone());
+                    resolve_request(
+                        &ws.state,
+                        request.id.as_str(),
+                        ApprovalOutcome::Deny { reason: None },
+                        "user",
+                    );
+                    break;
+                }
+                if asked.is_finished() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            let _ = asked.await;
+            assert_eq!(
+                offered,
+                Some(vec![ApprovalScope::Once]),
+                "{input}: not held, or offered a grant for a file it could not tell"
+            );
+        }
     });
 }

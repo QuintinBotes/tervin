@@ -3759,7 +3759,7 @@ pub fn resolve_request(
         }
     }
 
-    let result = state.rules.resolve(&id, outcome);
+    let (result, granted) = state.rules.resolve_held(&id, outcome);
 
     let (kind, command) = match &result {
         rules_engine::ResolveResult::Approved {
@@ -3782,10 +3782,21 @@ pub fn resolve_request(
             // approval waits for its row (the owner's rule of 2026-12-10), so nothing may run
             // on one Tervin has not tried to record, and nothing between the two moves it past
             // the hold's end. A job that panicked is answered no rather than left waiting (#502).
+            // A grant wider than once goes in force in the same job, after the row is attempted
+            // and before the agent is woken: one whose job panicked leaves none (#609), and one
+            // SQLite refused stands, as the person's approval does (#587).
             let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let (holds, waking, told) = (Arc::clone(&state.holds), id.clone(), Arc::clone(&heard));
+            let (rules, holds, waking, told) = (
+                Arc::clone(&state.rules),
+                Arc::clone(&state.holds),
+                id.clone(),
+                Arc::clone(&heard),
+            );
             let recorded = state.recorder.start(move |rows| {
                 let recorded = rows.record(row);
+                if let Some(granted) = granted {
+                    rules.put_in_force(granted);
+                }
                 let answer = crate::state::HeldAnswer::Approved;
                 told.store(
                     holds.release(&waking, answer),
@@ -3830,7 +3841,7 @@ pub fn resolve_request(
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
             // A person's own decision stands unrecorded, and they are told (#587): a scope
-            // wider than once is already granted, and refusing would overrule them.
+            // wider than once is granted, and refusing would overrule them.
             if let Some(Err(why)) = outcome {
                 return serde_json::json!({
                     "result": answered.0,
