@@ -104,7 +104,7 @@ impl Workspace {
                     cwd: "/tmp",
                     wait,
                     answering: tervin_core::Answering::Policy,
-                    call_id: None,
+                    call_id: Some(CALL),
                 })
                 .await
         })
@@ -520,6 +520,27 @@ mod denial_first {
     }
 
     #[test]
+    fn an_approval_its_hook_had_not_passed_on_at_quit_is_recorded_undelivered() {
+        // #688: the hook read the approval and had neither said so nor hung up.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, _quiet) = approved_through_the_hook(&ws, &gate);
+        assert!(ws.state.close_recorder(Duration::from_secs(10)));
+
+        let mut rows: Vec<String> = ws
+            .state
+            .store
+            .recent_audit(100)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.decision.unwrap_or(row.phase))
+            .collect();
+        rows.reverse();
+        assert_eq!(rows, ["requested", "held", "approved", "undelivered"]);
+    }
+
+    #[test]
     fn a_persons_approval_its_hook_did_not_pass_on_is_recorded_undelivered() {
         // #500: the answer was sent in-process, and the hook's client went before taking it on.
         let ws = Workspace::open();
@@ -721,6 +742,11 @@ mod denial_first {
         assert_eq!(
             ws.recorded(),
             ["requested", "held", "approved", "unanswered", "undelivered"]
+        );
+        // #688: the late approval's `undelivered` is about the approval, not the refusal.
+        assert_eq!(
+            ws.state.store.gate_of_call(&ws.thread, CALL).unwrap(),
+            Some(block_engine::run::Gate::EnforcedUnanswered)
         );
     }
 

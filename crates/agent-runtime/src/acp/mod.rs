@@ -48,7 +48,7 @@ pub mod protocol;
 pub mod registry;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
+    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Delivery, Discovery,
     LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState,
     ProtocolFamily, ProtocolSeen, Result, RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
     SessionMode,
@@ -1342,6 +1342,7 @@ impl Conn {
         files: &[String],
         cwd: &str,
         answering: tervin_core::Answering,
+        delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>,
     ) -> ArbiterDecision {
         match &self.arbiter {
             Some(arbiter) => {
@@ -1349,7 +1350,7 @@ impl Conn {
                 // given after the agent has gone must be told it went unheard, and grant
                 // nothing standing (#621).
                 let mut closing = self.shared.closing.subscribe();
-                let asked = arbiter.decide(ArbiterRequest {
+                let request = ArbiterRequest {
                     thread_id: &self.shared.thread_id,
                     runtime_id: &self.shared.runtime_id,
                     tool_name: tool,
@@ -1367,7 +1368,11 @@ impl Conn {
                     // never asked for.
                     wait: None,
                     answering,
-                });
+                };
+                let asked = match delivered {
+                    Some(rx) => arbiter.decide_reporting(request, rx),
+                    None => arbiter.decide(request),
+                };
                 tokio::select! {
                     decided = asked => decided,
                     _ = closing.wait_for(|closing| *closing) => ArbiterDecision::Unanswered {
@@ -2152,8 +2157,16 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
         Some(_) => "execute",
         None => request.kind.as_str(),
     };
+    let (report, delivered) = tokio::sync::oneshot::channel();
     let decision = conn
-        .decide(tool, &request.raw_input, files, &conn.shared.cwd, answering)
+        .decide(
+            tool,
+            &request.raw_input,
+            files,
+            &conn.shared.cwd,
+            answering,
+            Some(delivered),
+        )
         .await;
 
     // `reason` is `None` when nobody answered. With `wait: None` that arrives only when
@@ -2180,7 +2193,7 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     });
 
     // With what the note says if nobody answered: on delivery, and on a failed write.
-    let (delivered, (sent, not_sent)) = match option {
+    let (written, (sent, not_sent)) = match option {
         Some(option) => {
             if let Some(reason) = &reason {
                 let events = conn
@@ -2190,14 +2203,14 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
                     .decided(&action, allow, reason);
                 conn.shared.emit(events);
             }
-            let delivered = conn
+            let written = conn
                 .respond(
                     &id,
                     json!({ "outcome": { "outcome": "selected", "optionId": option.id } }),
                 )
                 .await;
             (
-                delivered,
+                written,
                 (
                     "Tervin sent the agent's reject option",
                     "Tervin could not deliver the agent's reject option",
@@ -2227,11 +2240,11 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
                     ),
                 );
             }
-            let delivered = conn
+            let written = conn
                 .respond(&id, json!({ "outcome": { "outcome": "cancelled" } }))
                 .await;
             (
-                delivered,
+                written,
                 (
                     "the agent offered no once-only reject option, so Tervin sent cancelled",
                     "the agent offered no once-only reject option, and Tervin could not \
@@ -2240,15 +2253,23 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
             )
         }
     };
+    // Only what reached the pipe was heard, and an allow the agent heard is only its allow-once
+    // option: `cancelled` refuses whatever was decided (#688).
+    let _ = report.send(match decision {
+        _ if !written => Delivery::Unheard,
+        ArbiterDecision::Allow if option.is_some() => Delivery::PassedOn,
+        ArbiterDecision::Allow => Delivery::Unheard,
+        ArbiterDecision::Deny { .. } | ArbiterDecision::Unanswered { .. } => Delivery::Stopped,
+    });
     // After the write, because "sent" is a claim about the pipe: an agent that stopped
     // reading was never told, and a note written first said it was.
     if reason.is_none() {
         conn.shared
-            .note_unanswered(&action, if delivered { sent } else { not_sent });
+            .note_unanswered(&action, if written { sent } else { not_sent });
     }
     // Tervin's answer reaching the agent is the observation that the gate is on this
     // agent's path; an answer that could not be written is not one. The first is kept.
-    if delivered {
+    if written {
         if let Some(seen) = conn.shared.metadata.lock().protocol.as_mut() {
             seen.first_answer_at.get_or_insert_with(chrono::Utc::now);
         }
@@ -2868,6 +2889,7 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
             &[],
             &conn.shared.cwd,
             tervin_core::Answering::Policy,
+            None,
         )
         .await;
 
@@ -3025,6 +3047,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
             &[],
             &cwd_text,
             tervin_core::Answering::Policy,
+            None,
         )
         .await;
     let refused = match &decision {

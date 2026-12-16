@@ -1598,6 +1598,15 @@ impl AppState {
         self.secure_input.read().contains(pane_id)
     }
 
+    /// Close the recorder at quit, writing first what each approval still owes: nothing said its
+    /// agent heard it before Tervin went (#688).
+    pub fn close_recorder(&self, within: Duration) -> bool {
+        for owed in self.holds.take_owed() {
+            self.recorder.queue(move |rows| rows.audit(owed.unheard));
+        }
+        self.recorder.close(within)
+    }
+
     /// The permission arbiter, for adapters registered after startup.
     pub fn arbiter(&self) -> Option<Arc<dyn PermissionArbiter>> {
         self.arbiter.read().clone()
@@ -3388,6 +3397,11 @@ impl Holds {
         self.owed.lock().remove(id)
     }
 
+    /// Take everything still owed, at quit.
+    pub fn take_owed(&self) -> Vec<Owed> {
+        self.owed.lock().drain().map(|(_, owed)| owed).collect()
+    }
+
     /// The host's call id a held request is about, while it is held.
     pub fn call(&self, id: &RequestId) -> Option<String> {
         self.waiting.lock().get(id)?.call.clone()
@@ -3837,7 +3851,7 @@ impl TervinArbiter {
         // goes in force only once the agent heard it, and `undelivered` follows `approved`
         // otherwise (#500, #687).
         // Not a promise: a Block's wait for the recorder to settle would wait out a client that
-        // never says, and lose its Run.
+        // never says, and lose its Run. A quit writes what is still owed (#688).
         let reports = delivered.is_some();
         let settle_on_report = |id: RequestId, delivered: DeliveryReceiver| {
             let (holds, rules, recorder) = (

@@ -4423,9 +4423,11 @@ pub fn resolve_request(
             // and before the agent is woken: one whose job panicked leaves none (#609), one the
             // agent did not hear leaves none (#621), and one SQLite refused stands, as the
             // person's approval does (#587).
-            // What the approval owes if its adapter never says the agent heard it.
+            // What the approval owes if its adapter never says the agent heard it. It carries the
+            // approval's scope, so it is read as about the approval and no refusal (#688).
             let unheard = AuditRecord {
                 detail: Some(UNDELIVERED_APPROVAL.to_string()),
+                scope: Some(scope.label().to_string()),
                 call_id: call.clone(),
                 ..audit_row(
                     request.thread_id.as_ref(),
@@ -4489,6 +4491,7 @@ pub fn resolve_request(
                     // told it did not hear this, rather than left with `approved` (#500, #501).
                     let row = AuditRecord {
                         detail: Some(UNDELIVERED_DETAIL.to_string()),
+                        scope: Some(scope.label().to_string()),
                         call_id: call.clone(),
                         ..audit_row(
                             request.thread_id.as_ref(),
