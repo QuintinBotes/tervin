@@ -273,6 +273,29 @@ describe("The Ledger surface", () => {
     );
   });
 
+  it("a_ledger_that_ends_short_of_its_record_says_where_and_is_not_drawn_intact", async () => {
+    vi.spyOn(api, "ledgerVerify").mockResolvedValue({
+      result: "end_mismatch",
+      checked: 40,
+      recorded_seq: 50,
+      last_seq: 40,
+      detail: "the ledger recorded row 50 as its last, and row 40 is last now",
+    });
+    const container = await show([row()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="ledger-check"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="ledger-end-mismatch"]')).not.toBeNull(),
+    );
+    const said = container.querySelector('[data-testid="ledger-end-mismatch"]')?.textContent ?? "";
+    expect(said).toContain("recorded row 50 as its last, and row 40 is last now");
+    expect(said).toContain("The 40 rows present verify.");
+    expect(container.querySelector('[data-testid="ledger-seal-state"]')?.textContent).toBe(
+      "end does not match",
+    );
+  });
+
   it("an_observed_action_is_never_drawn_as_one_a_gate_allowed", async () => {
     // The claim the whole product rests on. `observed` means Tervin watched it go past
     // and could not have prevented it; drawing it like `enforced_allow` tells the user
@@ -293,6 +316,20 @@ describe("The Ledger surface", () => {
     expect(allowed!.textContent).not.toBe(observed!.textContent);
     expect(api.gateWasEnforceable("enforced_allow")).toBe(true);
     expect(api.gateWasEnforceable("observed")).toBe(false);
+  });
+
+  it("a_row_this_build_cannot_read_is_drawn_as_unreadable_and_never_as_a_known_word", async () => {
+    // #195 and #304: the reader substituted observed, unobserved and an outside tool.
+    const container = await show([
+      row({ gate: "unreadable", outcome: "unreadable", actor: { kind: "unreadable" } }),
+    ]);
+    const [only] = rows(container);
+    const gate = cells(only!)[STOPPABLE]!;
+    expect(gate.textContent).toBe("Unreadable");
+    expect(gate.getAttribute("title")).toContain("cannot read");
+    const said = only!.textContent ?? "";
+    expect(said).toContain("an ending this build cannot read");
+    expect(said).not.toMatch(/Observed|no result reported|You\b/);
   });
 
   it("nothing_asked_is_not_written_as_allowed", async () => {
@@ -395,8 +432,9 @@ describe("The Ledger surface", () => {
       "enforced_unanswered",
       "observed",
       "ungated",
+      "unreadable",
     ];
-    const outcomes: api.LedgerOutcome[] = ["ok", "failed", "interrupted", "unobserved", "refused"];
+    const outcomes: api.LedgerOutcome[] = ["ok", "failed", "interrupted", "unobserved", "refused", "unreadable"];
 
     const container = await show([
       ...gates.map((gate, i) => row({ id: `g${i}`, gate, seq: i + 1 })),
@@ -643,8 +681,7 @@ describe("The Ledger surface", () => {
   });
 
   it("an_empty_ledger_checked_as_intact_says_no_rows_are_present_and_nowhere_that_nothing_ran", async () => {
-    // Rows cut from the end are not detected, so a ledger whose every row was deleted
-    // verifies as intact with nothing checked. What the screen can say is that no rows are
+    // An empty ledger verifies as intact with nothing checked. What the screen can say is that no rows are
     // there; that nothing ran is history neither the read nor the check establishes. Read
     // over the whole rendered screen, because a corrected result beside an empty state that
     // still says otherwise is the same claim made one element over.

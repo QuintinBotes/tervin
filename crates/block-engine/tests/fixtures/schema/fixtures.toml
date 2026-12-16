@@ -18,3 +18,9 @@ version = 2
 file = "v2.sqlite3"
 commit = "9f699dffb0ffd6ac183a8d81b1d06982ae494d1c"
 reason = "Latest commit affecting the workspace store at fixture selection, still stamping 2. The fixture includes rows with the optional task id and spec hash in the seal."
+
+[[fixture]]
+version = 3
+file = "v3.sqlite3"
+commit = "fix-ledger-2 (the commit adding this file)"
+reason = "v2.sqlite3 opened once by that commit's Store::open, which ran schema step 3 and recorded the ledger's end in runs_head, then checkpointed. Same rows as v2."

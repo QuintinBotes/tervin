@@ -449,6 +449,8 @@ export const STRINGS = {
 
   // Whether anything was actually stopping the run. Three answers and never two:
   // `observed` is not a weaker `enforced`, and `ungated` is the absence of a question.
+  "ledger.actor.unreadable": "An actor this build cannot read. Who ran this is not known here.",
+  "ledger.gate.unreadable": "A gate this build cannot read. Nothing here says whether it could have stopped this.",
   "ledger.gate.held": "Tervin held this before it ran and waited for an answer.",
   "ledger.gate.observed": "Tervin saw this and could not stop it. It is recorded, not approved.",
   "ledger.gate.ungated":
@@ -508,6 +510,23 @@ export const STRINGS = {
   "ledger.seal.why.unsealable":
     "One row holds the byte the seal separates fields with, so nothing can say whether it was changed.",
 
+  // Not broken and not intact: the row holds a word this build cannot read, and the seal
+  // is over that word (#195, #304).
+  "ledger.seal.state.unreadable": "seal unreadable",
+  "ledger.seal.detail.unreadable": "row {seq} cannot be read",
+  "ledger.seal.why.unreadable":
+    "One row holds a gate, outcome or actor this build cannot read, so its seal cannot be checked here.",
+  "ledger.unreadable":
+    "Row {seq} cannot be read: {detail}. {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
+  // Every row agrees with the one before it; the last one is not the end the ledger
+  // recorded. Named as a disagreement: a cut and a rewritten record read the same (#155).
+  "ledger.seal.state.endMismatch": "end does not match",
+  "ledger.seal.detail.endMismatch": "the last row is not the recorded end",
+  "ledger.seal.why.endMismatch":
+    "Every row present agrees with the one before it, and the ledger's record of its last row is missing or names a different end.",
+  "ledger.endMismatch.empty": "The end does not match: {detail}.",
+  "ledger.endMismatch":
+    "The end does not match: {detail}. {n, plural, one {The # row present verifies.} other {The # rows present verify.}}",
   "ledger.intact.empty": "No rows are present. An empty ledger is intact.",
   "ledger.intact.walked":
     "{n, plural, one {Walked # run. Its seal matches.} other {Walked all # runs. Every seal matches the row before it.}}",
@@ -2151,7 +2170,7 @@ export const STRINGS = {
   "settings.retention.route":
     "Closes Settings and opens History, where the window is set beside the transcripts it prunes.",
   "settings.seal.hint":
-    "Names the first row that disagrees with the one before it. Rows removed from the end are not detected. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
+    "Names the first row that disagrees with the one before it, or a last row that is not the recorded end. Tamper-evident, not signed: what can write this database can also reseal every row in it.",
   "settings.seal.unread": "The walk did not finish: {reason}. Nothing about the seal changed.",
   "settings.export.hint":
     "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs. The seal is tamper-evident, and proof is the one word it may not be described with.",
@@ -2624,6 +2643,7 @@ export const STRINGS = {
   "decisions.gate.enforced_unanswered": "Unanswered",
   "decisions.gate.observed": "Observed",
   "decisions.gate.ungated": "Not asked",
+  "decisions.gate.unreadable": "Unreadable",
   // Who owns this window's panes, in the three states the supervisor reports. There is
   // no "reconnecting": nothing observes one (the sidebar's daemon dot said the same before
   // phase 6 replaced it), and a lost connection is never worded as an exit.
@@ -2839,7 +2859,7 @@ export const STRINGS = {
     "The newest {n} runs in this machine's ledger, by what stood between each and running. Any older runs are in History.",
   "usage.gates.count": "{count} of {n}",
   "usage.gates.unknown":
-    "A gate word this build does not know is read as Observed (issue #195), so that count can hold runs nobody observed.",
+    "A gate word this build does not know is counted as unreadable, never as one of the gates above.",
   "usage.gates.reading": "Reading the ledger…",
   "usage.board": "On this project's board",
   "usage.board.about":

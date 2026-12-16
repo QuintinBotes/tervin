@@ -6,7 +6,12 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use tervin_core::BlockId;
 
-const FIXTURES: &[(i64, &str)] = &[(1, "v1.sqlite3"), (2, "v2.sqlite3"), (0, "v0.sqlite3")];
+const FIXTURES: &[(i64, &str)] = &[
+    (1, "v1.sqlite3"),
+    (2, "v2.sqlite3"),
+    (3, "v3.sqlite3"),
+    (0, "v0.sqlite3"),
+];
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -101,12 +106,12 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             );
             assert_eq!(
                 row.run.task_id.as_ref().map(|id| id.as_str()),
-                (version == 2 && n == 1).then_some("task_fixture"),
+                (version >= 2 && n == 1).then_some("task_fixture"),
                 "{name}"
             );
             assert_eq!(
                 row.run.spec_hash.as_deref(),
-                (version == 2 && n == 2).then_some("fixture-spec-hash"),
+                (version >= 2 && n == 2).then_some("fixture-spec-hash"),
                 "{name}"
             );
         }

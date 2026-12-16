@@ -698,7 +698,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
-| Workspace SQLite | schema 2 | not stable | `block-engine/tests/schema_fixtures.rs` |
+| Workspace SQLite | schema 3 | not stable | `block-engine/tests/schema_fixtures.rs` |
 | Board SQLite | schema 9 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -2431,8 +2431,9 @@ in-flight view.
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
 is not in the ledger, which is the honest shape: the fleet view owns live state. There are eight
-moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
-Run yet, #303), a gate refusing, an MCP Ledger tool
+moments and `ledger.rs`'s header names each: a Block closing (a pane's, or a command Tervin ran for an agent
+through an ACP terminal, `record_agent_block`, #303; an agent's other commands get no Run until the
+host's call id reaches the Block), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
 as described above, a pull request being opened or merged from Review, a project's check
 ending or being refused, a notes file written by a person's press, and a Proofmesh verification
@@ -2447,9 +2448,11 @@ must never be described as one: anything that can write the file can drop them.
 
 **Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means every row
 present agrees with the one before it, so an edit inside the chain by something that did not
-recompute it is named. Verification walks the rows that are present: rows removed from the end are
-not detected, and a ledger cut at its tail verifies as a shorter, intact one
-(`a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one`). It proves nothing against a determined
+recompute it is named. Rows removed from the end are named too: `runs_head` records the last row in
+the same transaction as each append, and a chain that verifies but does not end there is reported as
+`end_mismatch` (`a_ledger_cut_at_its_tail_is_named_as_ending_short_of_its_recorded_end`, #155). That
+names a disagreement and not a cause, and the record is in the same file: anything that rewrites the
+rows can rewrite it, and a restored copy of the whole file carries its own. It proves nothing against a determined
 local attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
 nowhere honest to put one in an application that ships unsigned, which `SECURITY.md` explains.
 
@@ -2580,8 +2583,8 @@ anywhere: it is what the enum reserves for an action Tervin watched and could no
 inventing one to fill the arm would be the claim this section exists to prevent.
 
 A lookup by text, `Store::gate_for`, found the newest decision about a Block's command line in the
-Block's Thread, and was removed for #226 and #313. A managed agent's own commands never reach the
-recorder (#303), so the Blocks carrying a Thread are a pane's, from a pane opened for that Thread,
+Block's Thread, and was removed for #226 and #313. A managed agent's own commands reach
+`record_agent_block` and never the pane's recorder (#303), so the Blocks carrying a Thread there are a pane's, from a pane opened for that Thread,
 and every decision the text key found there was made for some other call, of any age: a later run
 of the same line, which nothing gated, was sealed `enforced_allow`, `enforced_deny` or
 `enforced_unanswered`. Such a Block
