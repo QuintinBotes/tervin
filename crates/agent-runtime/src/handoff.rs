@@ -101,6 +101,13 @@ const H_DECISIONS_PER: &str = "## Decisions, per ";
 // Written for the receiving hop and never read back: the next hop finds its own.
 const H_LEFT_OUT: &str = "## Left out";
 const H_ASK: &str = "## Ask of next";
+/// The most characters an ask of the next agent may have: Stint's bound (`askOfNext`, 1 to 400),
+/// one instruction and not a second task.
+pub const MAX_ASK: usize = 400;
+const ASK_UNKNOWN_STEP: &str = "Check the unknown step first:";
+// The packet's opening says the record is history, not instruction; the ask is the exception.
+const ASK_INTRO: &str = "Unlike the record around it, this is an instruction for you, given or \
+                         accepted by the person who handed this over:";
 const H_LEFT_OUT_PER: &str = "## Left out, per ";
 const H_ASK_PER: &str = "## Ask of next, per ";
 
@@ -635,6 +642,9 @@ impl ContextBundle {
         // The tool call just requested, which a command started next belongs to: an adapter
         // emits a shell call's request and its command's start back to back.
         let mut requested: Option<usize> = None;
+        // Unkeyed commands by the call id their adapter gave them: two shell calls that overlap
+        // each complete their own start, not whichever started last.
+        let mut by_call: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
 
         // Read first: the host stores a receipt whenever its write lands, which can be before
         // the prompt it names. Keyed on the prompt's event id and nothing in its text.
@@ -659,6 +669,14 @@ impl ContextBundle {
         // the work itself, so it replaces a title and never the reverse.
         let mut task_is_title = false;
         for event in events {
+            // Only a proposal sits between a shell call's request and its start; anything else
+            // means the next command is not that call's.
+            if !matches!(
+                event.payload,
+                EventPayload::CommandProposed { .. } | EventPayload::CommandStarted { .. }
+            ) {
+                requested = None;
+            }
             match &event.payload {
                 EventPayload::ThreadStarted { task_title, .. } => {
                     bundle.origin = event.agent.display_name.clone();
@@ -761,7 +779,10 @@ impl ContextBundle {
                 }
 
                 EventPayload::CommandStarted {
-                    command, block_id, ..
+                    command,
+                    block_id,
+                    call_id,
+                    ..
                 } => {
                     last_completed = None;
                     bundle.commands.push(CommandRecord {
@@ -772,7 +793,15 @@ impl ContextBundle {
                     });
                     completions.push(None);
                     let index = bundle.commands.len() - 1;
-                    match requested.take().filter(|s| steps[*s].command.is_none()) {
+                    let joined = match call_id {
+                        // Claude's shell call names the tool call it is: one step.
+                        Some(call) => steps
+                            .iter()
+                            .position(|s| s.tool == Some(call) && s.command.is_none()),
+                        None => requested.filter(|s| steps[*s].command.is_none()),
+                    };
+                    requested = None;
+                    match joined {
                         Some(s) => steps[s].command = Some(index),
                         None => steps.push(Step {
                             tool: None,
@@ -788,6 +817,9 @@ impl ContextBundle {
                         None => {
                             open = Some(index);
                             last_unkeyed = Some(index);
+                            if let Some(call) = call_id {
+                                by_call.insert(call, index);
+                            }
                         }
                     }
                 }
@@ -798,15 +830,29 @@ impl ContextBundle {
                     exit_code_reported,
                     exit_observed,
                     block_id,
+                    call_id,
                     ..
                 } => {
                     last_completed = None;
                     // A terminal Tervin hosts gives a status or nothing: it has no success
                     // flag to derive one from, so an unreported code there is no outcome.
                     let outcome = (block_id.is_none() || *exit_code_reported).then_some(*exit_code);
-                    let found = match block_id {
-                        Some(id) => by_id.get(id).copied(),
-                        None => open.take(),
+                    let found = match (block_id, call_id.as_deref()) {
+                        (Some(id), _) => by_id.get(id).copied(),
+                        (None, Some(call)) => match by_call.get(call).copied() {
+                            Some(i) => {
+                                if open == Some(i) {
+                                    open = None;
+                                }
+                                Some(i)
+                            }
+                            // Its start is not on the page: the open command may be another
+                            // call's, and is only this one's when it named no call.
+                            None => open
+                                .filter(|i| !by_call.values().any(|v| v == i))
+                                .inspect(|_| open = None),
+                        },
+                        (None, None) => open.take(),
                     };
                     let index = match found.filter(|i| *i < bundle.commands.len()) {
                         Some(i) => {
@@ -851,7 +897,10 @@ impl ContextBundle {
                 }
 
                 EventPayload::CommandOutput {
-                    excerpt, block_id, ..
+                    excerpt,
+                    block_id,
+                    call_id,
+                    ..
                 } => {
                     // Attach to the command it belongs to: the one its id names, the open
                     // one, or, for a stream with no starts in it, the last one still waiting
@@ -860,7 +909,11 @@ impl ContextBundle {
                     // page does not hold is no reason to lend it to another command.
                     let index = match block_id {
                         Some(id) => by_id.get(id).copied(),
-                        None => open.or(last_unkeyed),
+                        None => call_id
+                            .as_deref()
+                            .and_then(|call| by_call.get(call).copied())
+                            .or(open)
+                            .or(last_unkeyed),
                     };
                     if let Some(i) = index {
                         let last = &mut bundle.commands[i];
@@ -980,15 +1033,24 @@ impl ContextBundle {
 
                 EventPayload::ThreadCompleted { result, .. } => {
                     state = ThreadState::Completed;
+                    // A turn that ended reports nothing more for a step still open (Codex's
+                    // declined command, say), so it is not in flight.
+                    steps.clear();
                     if let Some(result) = result {
                         bundle.last_message = Some(result.clone());
                     }
                 }
                 EventPayload::ThreadFailed { reason, .. } => {
                     state = ThreadState::Failed;
+                    steps.clear();
                     bundle.problems.push(format!("The Thread ended: {reason}"));
                 }
-                EventPayload::ThreadState { state: s } => state = *s,
+                EventPayload::ThreadState { state: s } => {
+                    state = *s;
+                    if *s == ThreadState::Idle {
+                        steps.clear();
+                    }
+                }
 
                 _ => {}
             }
@@ -1008,7 +1070,11 @@ impl ContextBundle {
             .map(|step| format!("In-flight step unknown: {step}"))
             .collect();
         bundle.ask_of_next = match (in_flight.first(), state) {
-            (Some(step), _) => format!("Check the unknown step first: {step}."),
+            (Some(step), _) => {
+                // Room for the space, the full stop and the ellipsis `truncate` adds.
+                let (step, _) = truncate(step, MAX_ASK - ASK_UNKNOWN_STEP.chars().count() - 3);
+                format!("{ASK_UNKNOWN_STEP} {step}.")
+            }
             (None, ThreadState::Completed) => "Continue from where it got to.".into(),
             (None, _) => "Continue the task; it was still working when this handoff was taken, \
                           so check its last edits first."
@@ -1481,7 +1547,7 @@ impl ContextBundle {
             out.push('\n');
             if !self.ask_of_next.trim().is_empty() {
                 out.push_str(&format!(
-                    "{H_ASK}\n\n{}\n\n",
+                    "{H_ASK}\n\n{ASK_INTRO}\n{}\n\n",
                     escape_headings(&one_line(self.ask_of_next.trim()))
                 ));
             }
@@ -5949,10 +6015,9 @@ mod tests {
         assert!(at("## Refused actions") < at("## Left out\n"));
         assert!(at("## Left out\n") < at("## Ask of next\n"));
         assert!(at("## Ask of next\n") < at("## What it said last"));
-        assert_eq!(
-            section(&prompt, "## Ask of next").as_deref(),
-            Some("Run the build again and read the first error.")
-        );
+        assert!(section(&prompt, "## Ask of next")
+            .unwrap()
+            .ends_with("\nRun the build again and read the first error."));
 
         let next = hand_over(&bundle, "Codex");
         // The next hop proposes its own ask and lists only what it left out itself.
@@ -6005,5 +6070,139 @@ mod tests {
         let prompt = ContextBundle::from_stint(STINT_KILLED).unwrap().to_prompt();
         assert!(!prompt.contains("## Left out\n"), "{prompt}");
         assert!(!prompt.contains("## Ask of next\n"), "{prompt}");
+    }
+
+    // Review of the built diff (2026-12-16): each test is a finding's input.
+
+    fn started_call(command: &str, call: &str) -> TervinEvent {
+        event(EventPayload::CommandStarted {
+            command: command.into(),
+            block_id: None,
+            allowed: false,
+            call_id: Some(call.into()),
+            by_person: false,
+        })
+    }
+
+    fn completed_call(command: &str, call: Option<&str>) -> TervinEvent {
+        event(EventPayload::CommandCompleted {
+            command: command.into(),
+            exit_code: 0,
+            duration_ms: 1,
+            exit_code_reported: true,
+            exit_observed: false,
+            block_id: None,
+            call_id: call.map(str::to_string),
+            refused: false,
+        })
+    }
+
+    #[test]
+    fn overlapping_commands_are_paired_by_their_call_ids() {
+        let bundle = ContextBundle::from_events(&[
+            started_call("cargo check", "a"),
+            started_call("cargo test", "b"),
+            completed_call("cargo check", Some("a")),
+        ]);
+        assert_eq!(
+            bundle.left_out,
+            vec!["In-flight step unknown: cargo test".to_string()]
+        );
+        assert_eq!(bundle.commands[0].exit_code, Some(0));
+        assert_eq!(bundle.commands[1].exit_code, None);
+    }
+
+    #[test]
+    fn a_command_joins_a_tool_call_only_when_it_names_it_or_follows_it() {
+        let terminal = tervin_core::BlockId::new();
+        // ACP: a read still open, then an unrelated hosted terminal that finished.
+        let bundle = ContextBundle::from_events(&[
+            tool_requested("r", "read", "src/x.rs"),
+            event(EventPayload::ThreadState {
+                state: ThreadState::Reading,
+            }),
+            event(EventPayload::CommandStarted {
+                command: "pwd".into(),
+                block_id: Some(terminal.clone()),
+                allowed: true,
+                call_id: None,
+                by_person: false,
+            }),
+            event(EventPayload::CommandCompleted {
+                command: "pwd".into(),
+                exit_code: 0,
+                duration_ms: 1,
+                exit_code_reported: true,
+                exit_observed: true,
+                block_id: Some(terminal),
+                call_id: None,
+                refused: false,
+            }),
+        ]);
+        assert_eq!(
+            bundle.left_out,
+            vec!["In-flight step unknown: read src/x.rs".to_string()]
+        );
+        // Claude: the command names its tool call, so the two are one step, named by the command.
+        let bundle = ContextBundle::from_events(&[
+            tool_requested("toolu_1", "Bash", "cargo test"),
+            started_call("cargo test -p core", "toolu_1"),
+        ]);
+        assert_eq!(
+            bundle.left_out,
+            vec!["In-flight step unknown: cargo test -p core".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_step_left_open_when_the_turn_ended_is_not_in_flight() {
+        // Codex declines a command: its start, a refusal, no completion, then the turn ends.
+        let bundle = ContextBundle::from_events(&[
+            started_call("cargo publish", "c1"),
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "cargo publish".into(),
+                authority: DecisionAuthority::ProviderNative,
+                reason: Some("Codex declined to run it.".into()),
+            }),
+            event(EventPayload::ThreadState {
+                state: ThreadState::Idle,
+            }),
+        ]);
+        assert!(bundle.left_out.is_empty(), "{:?}", bundle.left_out);
+        assert!(!bundle.ask_of_next.contains("unknown step"));
+        assert_eq!(bundle.refusals.len(), 1);
+    }
+
+    #[test]
+    fn the_proposed_ask_stays_within_its_bound() {
+        let long = format!("echo {}", "x".repeat(365));
+        let bundle = ContextBundle::from_events(&[start(&long)]);
+        assert!(
+            bundle.ask_of_next.chars().count() <= MAX_ASK,
+            "{}",
+            bundle.ask_of_next.chars().count()
+        );
+        assert!(bundle
+            .ask_of_next
+            .starts_with("Check the unknown step first: echo x"));
+        // The whole step is still named under Left out.
+        assert_eq!(
+            bundle.left_out,
+            vec![format!("In-flight step unknown: {long}")]
+        );
+    }
+
+    #[test]
+    fn the_ask_is_told_apart_from_the_record_it_sits_in() {
+        let mut bundle = ContextBundle::from_events(&[start("make")]);
+        bundle.ask_of_next = "Run the failing parser test and report its output.".into();
+        let prompt = bundle.to_prompt();
+        let ask = section(&prompt, "## Ask of next").unwrap();
+        assert!(
+            ask.starts_with("Unlike the record around it, this is"),
+            "{ask}"
+        );
+        assert!(ask.ends_with("\nRun the failing parser test and report its output."));
     }
 }

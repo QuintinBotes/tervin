@@ -8016,8 +8016,9 @@ pub fn prepare_handoff_with(
     ask_of_next: Option<&str>,
     left_out: &[String],
 ) -> Result<HandoffResponse> {
-    // Stint's bound (spec 028 US3): one instruction, not a second task.
-    if ask_of_next.is_some_and(|ask| ask.trim().is_empty() || ask.chars().count() > 400) {
+    if ask_of_next.is_some_and(|ask| {
+        ask.trim().is_empty() || ask.chars().count() > agent_runtime::handoff::MAX_ASK
+    }) {
         return Err(CommandError::new(
             "packet_blank_ask",
             "Write one instruction for the next agent.",
@@ -8400,7 +8401,6 @@ pub async fn deliver_handoff(
         .count()
         .div_ceil(agent_runtime::handoff::CHARS_PER_TOKEN);
     let sent_sha256 = crate::handoff_snapshots::sha256_hex(&text);
-    let started_at = tervin_core::now();
     let to_runtime = identity.display_name.clone();
     match session.send_input(text, Vec::new()).await {
         Ok(sent) => {
@@ -8411,10 +8411,10 @@ pub async fn deliver_handoff(
                     store,
                     &from_thread,
                     to_thread,
+                    &sent.prompt_event,
                     &to_runtime,
                     &sent_sha256,
                     edited,
-                    started_at,
                 ) {
                     receipt_problem = Some(format!(
                         "The packet was handed over, but Tervin could not write it to the ledger \
@@ -8497,12 +8497,13 @@ fn record_handoff_run(
     store: &block_engine::Store,
     from_thread: &ThreadId,
     to_thread: &ThreadId,
+    prompt_event: &tervin_core::EventId,
     to_runtime: &str,
     sent_sha256: &str,
     edited: bool,
-    started_at: tervin_core::Timestamp,
 ) -> std::result::Result<(), String> {
     use block_engine::run::{Actor, Gate, Outcome, Run};
+    let at = tervin_core::now();
     let from = store.get_thread(from_thread).ok().flatten();
     let to = store.get_thread(to_thread).ok().flatten();
     let role = |t: &Option<tervin_core::thread::Thread>| {
@@ -8514,6 +8515,9 @@ fn record_handoff_run(
         "kind": "handoff",
         "from_thread": from_thread,
         "to_thread": to_thread,
+        // The prompt the receipt names: a Thread given several packets has a receipt for each,
+        // and a trace draws each one's row from its own Run.
+        "prompt_event_id": prompt_event,
         "bundle_sha256": sent_sha256,
         "edited": edited,
         "from_runtime": from.as_ref().map(|t| t.agent.display_name.clone()),
@@ -8532,8 +8536,9 @@ fn record_handoff_run(
         repo_root: None,
         worktree: None,
         branch: None,
-        started_at,
-        ended_at: tervin_core::now(),
+        // The moment the bytes were handed over, which is the outcome this row records.
+        started_at: at,
+        ended_at: at,
         exit_code: None,
         outcome: Outcome::Ok,
         // No rule is asked about a person's own press.

@@ -401,9 +401,14 @@ fn a_supplied_ask_and_typed_lines_are_written_and_a_blank_ask_is_refused() {
         &["I did not run the benches.".to_string(), "  ".to_string()],
     )
     .unwrap();
-    assert!(response
-        .prompt
-        .contains("## Ask of next\n\nRead the failing test first.\n"));
+    let ask = response.prompt.split("## Ask of next\n\n").nth(1).unwrap();
+    assert!(
+        ask.split("\n\n")
+            .next()
+            .unwrap()
+            .ends_with("\nRead the failing test first."),
+        "{ask}"
+    );
     assert!(response
         .prompt
         .contains("## Left out\n\n- I did not run the benches.\n\n"));

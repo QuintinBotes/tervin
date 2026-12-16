@@ -3245,6 +3245,8 @@ export interface HandoffWindow {
   text: string;
   /** The ask as typed. The packet is built again with it, so the box holds what goes. */
   ask: string;
+  /** Whether the person wrote the ask. One they did not is proposed again by the host. */
+  askOwn: boolean;
   /** The person's own left-out lines as typed; the host puts the steps it found in flight first. */
   leftOut: string;
   /** What the packet on screen was built with: until the fields match it, the press waits. */

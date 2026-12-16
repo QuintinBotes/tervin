@@ -1032,13 +1032,17 @@ Two sections of the packet are yours to set before it goes. **Ask of next** is t
 instruction for the agent that receives it, up to 400 characters. Tervin proposes it from the
 Thread: "Check the unknown step first: …" when a step was still in flight, "Continue from where
 it got to." when the Thread completed, and otherwise "Continue the task; it was still working
-when this handoff was taken, so check its last edits first." A blank ask cannot be sent: the
-window says "Write one instruction for the next agent." **Left out** is what the leaving agent
+when this handoff was taken, so check its last edits first." The packet tells the receiving
+agent that this one line, unlike the record around it, is an instruction for it. A blank ask
+cannot be sent: the window says "Write one instruction for the next agent." **Left out** is what the leaving agent
 did not finish or did not do, which is not the same as **Not included**, what Tervin did not
-carry. Tervin's own lines there are the steps the Thread's stream began and never ended, each
-"In-flight step unknown: …" (a tool call by its name and input, or the command it ran), first;
+carry. Tervin's own lines there are the steps the Thread's stream began and never ended before its
+last turn did, each "In-flight step unknown: …" (a tool call by its name and input, or the
+command it ran, matched to its own completion by the id its adapter gave it), first;
 then any lines you type; and "nothing recorded" when there are none. Changing the ask or the
-lines builds the packet again, so the box still shows every byte that goes. Once you have
+lines builds the packet again, so the box still shows every byte that goes; the box and the
+press wait until it is back, and an ask you did not write is proposed again from the Thread as
+it is then. Once you have
 edited the box, the two fields lock and you change them in the text, so an edit is never
 rebuilt away. Neither section is read back on the next hop: the ask was for the agent that
 received it, and the next hop proposes its own.

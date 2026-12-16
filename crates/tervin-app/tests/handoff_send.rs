@@ -579,7 +579,7 @@ async fn a_handoff_is_one_run_naming_both_threads_and_the_bytes_sent() {
     let (id, prompt) = world.prepared();
     let text = format!("{prompt}\nOne more line.");
     let taken = world.snapshots.take(&id).unwrap();
-    deliver_handoff(&world.store, taken, &session, &to, agent(), text.clone())
+    let delivered = deliver_handoff(&world.store, taken, &session, &to, agent(), text.clone())
         .await
         .unwrap();
     let runs = world.runs();
@@ -594,6 +594,12 @@ async fn a_handoff_is_one_run_naming_both_threads_and_the_bytes_sent() {
         tervin_app::handoff_snapshots::sha256_hex(&text)
     );
     assert_eq!(intent["edited"], true);
+    // The receipt this Run is about, so a trace of a Thread given several packets draws each
+    // row from its own Run.
+    assert_eq!(
+        intent["prompt_event_id"],
+        delivered.sent.prompt_event_id.as_str()
+    );
     assert_eq!(intent["from_runtime"], "Fixture");
     assert_eq!(intent["to_runtime"], "Fixture");
     assert!(intent["from_role"].is_null() && intent["to_role"].is_null());

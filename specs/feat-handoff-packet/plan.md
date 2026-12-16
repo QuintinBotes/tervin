@@ -15,7 +15,9 @@ parts of US3 still owed on top of that, and nothing the redesign superseded.
   one Run after the adapter handed the bytes over (`Sent.handed_over`), through `append_run`, with
   no change to the seal: actor `human` (the person's press), gate `ungated` (no rule is asked about
   a person's press), outcome `ok`, `thread_id` the receiving Thread, intent
-  `{"kind":"handoff","from_thread","to_thread","bundle_sha256","edited","from_runtime","to_runtime","from_role","to_role"}`.
+  `{"kind":"handoff","from_thread","to_thread","prompt_event_id","bundle_sha256","edited","from_runtime","to_runtime","from_role","to_role"}`;
+  `prompt_event_id` is the prompt the receipt names, so a trace draws each receipt's row from its
+  own Run.
   `bundle_sha256` is the sha256 of the bytes sent (`handoff_snapshots::sha256_hex`, already the
   receipt's comparison). No Run for a send refused, failed, possibly sent, or only queued, the
   same rule as the receipt. A failed Run write never undoes the send: its sentence joins
@@ -27,7 +29,10 @@ change, no digest in `block-engine` (T027/T032 superseded).
 ## The packet (`agent-runtime/src/handoff.rs`, not protected)
 
 - T005: `from_events` keeps every `tool.requested` by id, closed by `tool.completed`; a
-  `command.started` right after a request is that call's command, one step named by the command.
+  `command.started` whose `call_id` is a request's id, or that follows a request with only a
+  proposal between, is that call's command, one step named by the command. Unkeyed commands pair
+  with their completions by `call_id`. A turn's end (idle, completed, failed) closes every open
+  step, as `agent_blocks.rs` does: the host reports nothing more for one.
 - T034: a step begun and never ended is "In-flight step unknown: <step>" in `left_out`; the
   proposed ask follows US3's three sentences; `## Left out` ("- nothing recorded" when empty) and
   `## Ask of next` are written after `## Refused actions` and before `## What it said last`, each
