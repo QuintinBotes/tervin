@@ -18,7 +18,9 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use agent_runtime::claude::hooks::{start_gate, ArbiterHandler, HookGate, REGISTERED_EVENTS};
+use agent_runtime::claude::hooks::{
+    start_gate, ArbiterHandler, HookGate, DELIVERED, REGISTERED_EVENTS,
+};
 use agent_runtime::runtime::{ArbiterDecision, ArbiterRequest};
 use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope, Effect, Pattern, PolicyRule};
 use tervin_app::commands::resolve_request;
@@ -118,6 +120,11 @@ impl Workspace {
     }
 
     fn gate(&self, hold: Duration) -> (HookGate, tempfile::TempDir) {
+        self.gate_on(hold, false)
+    }
+
+    /// The gate on a runtime that blocks a hook that fails, or on one that lets the call run.
+    fn gate_on(&self, hold: Duration, fails_closed: bool) -> (HookGate, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let handler = ArbiterHandler::new(
             self.state.arbiter().expect("no arbiter"),
@@ -131,7 +138,7 @@ impl Workspace {
                 &self.thread,
                 std::path::Path::new("/Apps/Tervin"),
                 Arc::new(handler),
-                false,
+                fails_closed,
                 REGISTERED_EVENTS,
             ))
             .unwrap();
@@ -157,6 +164,31 @@ impl Workspace {
     ) -> std::thread::JoinHandle<serde_json::Value> {
         let (state, id) = (Arc::clone(&self.state), request.id.clone());
         std::thread::spawn(move || resolve_request(&state, id.as_str(), outcome, "user"))
+    }
+
+    /// The Ledger's runs once there are `count`, newest first: a refusal's is written once its
+    /// hook has said whether it passed the answer on.
+    fn runs(&self, count: usize) -> Vec<block_engine::run::SealedRun> {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let runs = self.state.store.recent_runs(10).unwrap();
+            if runs.len() >= count || Instant::now() > until {
+                return runs;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The Audit log once it ends on `last`, oldest first.
+    fn recorded_to(&self, last: &str) -> Vec<String> {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let rows = self.recorded();
+            if rows.last().map(String::as_str) == Some(last) || Instant::now() > until {
+                return rows;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// The Audit log, oldest first.
@@ -187,8 +219,18 @@ fn approve() -> ApprovalOutcome {
     }
 }
 
-/// What the hook's own process does: one line in, one line out.
+/// What the hook's own process does: one line in, one line out, and then the line that says
+/// its answer was passed on to the runtime.
 fn call_the_hook(gate: &HookGate, command: &str) -> serde_json::Value {
+    let (reply, mut stream) = ask_the_hook(gate, command);
+    // A server that asks nothing more has closed its end already.
+    let _ = writeln!(stream, "{DELIVERED}");
+    reply
+}
+
+/// A hook process the runtime stopped once it had read Tervin's answer, before it could pass
+/// the answer on: the late answer of #236.
+fn ask_the_hook(gate: &HookGate, command: &str) -> (serde_json::Value, UnixStream) {
     let mut stream = UnixStream::connect(gate.socket_path()).unwrap();
     stream.set_read_timeout(Some(AT_ONCE)).unwrap();
     let call = serde_json::json!({
@@ -199,10 +241,10 @@ fn call_the_hook(gate: &HookGate, command: &str) -> serde_json::Value {
     });
     writeln!(stream, "{call}").unwrap();
     let mut reply = String::new();
-    BufReader::new(stream)
+    BufReader::new(&stream)
         .read_line(&mut reply)
         .expect("the hook was not answered in time");
-    serde_json::from_str(&reply).unwrap()
+    (serde_json::from_str(&reply).unwrap(), stream)
 }
 
 mod denial_first {
@@ -219,9 +261,44 @@ mod denial_first {
         assert_eq!(reply["exit_code"], 2, "{reply}");
         drop(held);
         assert_eq!(ws.recorded(), ["requested", "denied"]);
-        let runs = ws.state.store.recent_runs(10).unwrap();
+        let runs = ws.runs(1);
         assert_eq!(runs.len(), 1, "the ledger's half of the refusal: {runs:?}");
         assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+    }
+
+    #[test]
+    fn a_rules_denial_its_hook_did_not_pass_on_is_not_sealed_as_enforced() {
+        // #236: on a release that lets the call run once its hook gives up, a refusal the hook
+        // never passed on stopped nothing.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (reply, stopped) = ask_the_hook(&gate, REFUSED);
+        drop(stopped);
+
+        assert_eq!(reply["exit_code"], 2, "{reply}");
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "denied", "undelivered"]
+        );
+        let runs = ws.state.store.recent_runs(10).unwrap();
+        assert!(
+            runs.is_empty(),
+            "an enforced refusal for a call that ran: {runs:?}"
+        );
+    }
+
+    #[test]
+    fn a_rules_denial_on_a_runtime_that_blocks_a_failed_hook_is_enforced_however_it_ended() {
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate_on(Duration::from_secs(60), true);
+
+        drop(ask_the_hook(&gate, REFUSED));
+
+        let runs = ws.runs(1);
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+        assert_eq!(ws.recorded(), ["requested", "denied"]);
     }
 
     #[test]
