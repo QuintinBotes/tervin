@@ -320,10 +320,11 @@ def scenario_unknown_method():
     return "end_turn"
 
 def scenario_outside_the_mounts():
-    # The wave 1 code review's request, byte for byte but for the marker's directory, sent
-    # whatever the client advertised: an agent is not obliged to read the capabilities.
+    # The wave 1 code review's request, byte for byte but for the marker's directory and this
+    # session's id (another's is refused, #664), sent whatever the client advertised: an agent
+    # is not obliged to read the capabilities.
     send({"jsonrpc": "2.0", "id": 100, "method": "terminal/create",
-          "params": {"sessionId": "s1", "command": "/usr/bin/touch",
+          "params": {"sessionId": SESSION, "command": "/usr/bin/touch",
                      "args": [os.environ["OUTSIDE_MARKER"]]}})
     while True:
         reply = read()
