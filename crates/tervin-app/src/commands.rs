@@ -7956,6 +7956,8 @@ pub async fn thread_events(
 pub async fn thread_handoff(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
+    ask_of_next: Option<String>,
+    left_out: Option<Vec<String>>,
 ) -> Result<HandoffResponse> {
     let state = state.inner().clone();
     let id = ThreadId::from_external(thread_id);
@@ -7965,7 +7967,17 @@ pub async fn thread_handoff(
         let started_as = running.identity.display_name.clone();
         names.insert(running.runtime_id.clone(), started_as);
     }
-    blocking(move || prepare_handoff(&state.store, &state.handoff_snapshots, &id, &names)).await
+    blocking(move || {
+        prepare_handoff_with(
+            &state.store,
+            &state.handoff_snapshots,
+            &id,
+            &names,
+            ask_of_next.as_deref(),
+            &left_out.unwrap_or_default(),
+        )
+    })
+    .await
 }
 
 /// How many of a Thread's events a packet is built from.
@@ -7991,6 +8003,26 @@ pub fn prepare_handoff(
     id: &ThreadId,
     names: &std::collections::HashMap<String, String>,
 ) -> Result<HandoffResponse> {
+    prepare_handoff_with(store, snapshots, id, names, None, &[])
+}
+
+/// [`prepare_handoff`] with the person's ask of the next agent, in place of the one Tervin
+/// proposes, and lines they typed for `## Left out`.
+pub fn prepare_handoff_with(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    id: &ThreadId,
+    names: &std::collections::HashMap<String, String>,
+    ask_of_next: Option<&str>,
+    left_out: &[String],
+) -> Result<HandoffResponse> {
+    // Stint's bound (spec 028 US3): one instruction, not a second task.
+    if ask_of_next.is_some_and(|ask| ask.trim().is_empty() || ask.chars().count() > 400) {
+        return Err(CommandError::new(
+            "packet_blank_ask",
+            "Write one instruction for the next agent.",
+        ));
+    }
     let mut held = snapshots.guard();
     let no_record = || {
         CommandError::new(
@@ -8014,6 +8046,17 @@ pub fn prepare_handoff(
         }
     }
     let mut bundle = agent_runtime::ContextBundle::from_events(&events);
+    if let Some(ask) = ask_of_next {
+        bundle.ask_of_next = ask.trim().to_string();
+    }
+    // After the steps Tervin found in flight, which Stint's rule names first.
+    bundle.left_out.extend(
+        left_out
+            .iter()
+            .map(|line| line.trim())
+            .filter(|line| !line.is_empty())
+            .map(str::to_string),
+    );
     let unreadable = rows_read - events.len();
     let beyond = stored - rows_read;
     for line in [
@@ -8356,10 +8399,29 @@ pub async fn deliver_handoff(
         .chars()
         .count()
         .div_ceil(agent_runtime::handoff::CHARS_PER_TOKEN);
+    let sent_sha256 = crate::handoff_snapshots::sha256_hex(&text);
+    let started_at = tervin_core::now();
+    let to_runtime = identity.display_name.clone();
     match session.send_input(text, Vec::new()).await {
         Ok(sent) => {
             taken.spend();
             let mut receipt_problem = None;
+            if sent.handed_over {
+                if let Err(e) = record_handoff_run(
+                    store,
+                    &from_thread,
+                    to_thread,
+                    &to_runtime,
+                    &sent_sha256,
+                    edited,
+                    started_at,
+                ) {
+                    receipt_problem = Some(format!(
+                        "The packet was handed over, but Tervin could not write it to the ledger \
+                         ({e})."
+                    ));
+                }
+            }
             let receipt = if sent.handed_over {
                 let event = tervin_core::TervinEvent::new(
                     identity,
@@ -8375,10 +8437,14 @@ pub async fn deliver_handoff(
                 match store.append_event(&event, None) {
                     Ok(()) => Some(event),
                     Err(e) => {
-                        receipt_problem = Some(format!(
+                        let said = format!(
                             "The packet was handed over, but Tervin could not save the record of \
                              it ({e}), so this Thread will not show it as a packet Tervin built."
-                        ));
+                        );
+                        receipt_problem = Some(match receipt_problem.take() {
+                            Some(earlier) => format!("{earlier} {said}"),
+                            None => said,
+                        });
                         None
                     }
                 }
@@ -8422,6 +8488,66 @@ pub async fn deliver_handoff(
             }
         }
     }
+}
+
+/// The ninth moment in `ledger.rs`'s header: a packet a person sent reached an agent. Written
+/// only once the adapter handed the bytes over, as the receipt is, and filed under the receiving
+/// Thread, whose events hold the receipt the trace draws.
+fn record_handoff_run(
+    store: &block_engine::Store,
+    from_thread: &ThreadId,
+    to_thread: &ThreadId,
+    to_runtime: &str,
+    sent_sha256: &str,
+    edited: bool,
+    started_at: tervin_core::Timestamp,
+) -> std::result::Result<(), String> {
+    use block_engine::run::{Actor, Gate, Outcome, Run};
+    let from = store.get_thread(from_thread).ok().flatten();
+    let to = store.get_thread(to_thread).ok().flatten();
+    let role = |t: &Option<tervin_core::thread::Thread>| {
+        t.as_ref()
+            .and_then(|t| t.role.as_ref())
+            .map(|r| r.name.clone())
+    };
+    let intent = serde_json::json!({
+        "kind": "handoff",
+        "from_thread": from_thread,
+        "to_thread": to_thread,
+        "bundle_sha256": sent_sha256,
+        "edited": edited,
+        "from_runtime": from.as_ref().map(|t| t.agent.display_name.clone()),
+        "to_runtime": to_runtime,
+        "from_role": role(&from),
+        "to_role": role(&to),
+    })
+    .to_string();
+    let run = Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        // The person who pressed Launch or Send in the handoff window.
+        actor: Actor::Human,
+        intent,
+        cwd: to.as_ref().map(|t| t.cwd.clone()).unwrap_or_default(),
+        repo_root: None,
+        worktree: None,
+        branch: None,
+        started_at,
+        ended_at: tervin_core::now(),
+        exit_code: None,
+        outcome: Outcome::Ok,
+        // No rule is asked about a person's own press.
+        gate: Gate::Ungated,
+        thread_id: Some(to_thread.clone()),
+        block_id: None,
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+    };
+    store
+        .append_run(&run)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Search past prompts and agent replies.

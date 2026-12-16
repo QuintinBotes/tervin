@@ -66,6 +66,10 @@ impl World {
         (response.snapshot_id, response.prompt)
     }
 
+    fn runs(&self) -> Vec<block_engine::run::SealedRun> {
+        self.store.recent_runs(100).unwrap()
+    }
+
     fn receipts(&self, thread: &ThreadId) -> Vec<TervinEvent> {
         self.store
             .thread_events(thread, 1_000)
@@ -562,4 +566,108 @@ async fn a_queued_send_writes_no_receipt_and_spends_the_packet() {
     assert!(delivered.receipt.is_none());
     assert!(world.receipts(&to).is_empty());
     assert!(world.snapshots.take(&id).is_none());
+}
+
+/// Spec 028 US3: a handoff that reached an agent is one Run, the receiver's, naming both Threads
+/// and the digest of the bytes sent.
+#[tokio::test]
+async fn a_handoff_is_one_run_naming_both_threads_and_the_bytes_sent() {
+    let world = World::new();
+    let Some((session, _path, to)) = acp_agent(world.dir.path(), false).await else {
+        return;
+    };
+    let (id, prompt) = world.prepared();
+    let text = format!("{prompt}\nOne more line.");
+    let taken = world.snapshots.take(&id).unwrap();
+    deliver_handoff(&world.store, taken, &session, &to, agent(), text.clone())
+        .await
+        .unwrap();
+    let runs = world.runs();
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let run = &runs[0].run;
+    let intent: serde_json::Value = serde_json::from_str(&run.intent).unwrap();
+    assert_eq!(intent["kind"], "handoff");
+    assert_eq!(intent["from_thread"], world.from.as_str());
+    assert_eq!(intent["to_thread"], to.as_str());
+    assert_eq!(
+        intent["bundle_sha256"],
+        tervin_app::handoff_snapshots::sha256_hex(&text)
+    );
+    assert_eq!(intent["edited"], true);
+    assert_eq!(intent["from_runtime"], "Fixture");
+    assert_eq!(intent["to_runtime"], "Fixture");
+    assert!(intent["from_role"].is_null() && intent["to_role"].is_null());
+    assert_eq!(run.actor, block_engine::run::Actor::Human);
+    assert_eq!(run.gate, block_engine::run::Gate::Ungated);
+    assert_eq!(run.outcome, block_engine::run::Outcome::Ok);
+    assert_eq!(run.thread_id.as_ref(), Some(&to));
+    assert!(matches!(
+        world.store.verify_ledger().unwrap(),
+        block_engine::run::Verification::Intact { .. }
+    ));
+    let _ = session.shutdown_and_wait().await;
+}
+
+/// T030: the handoff Run's trace carries the receiver's receipt, which the trace row is drawn from.
+#[tokio::test]
+async fn a_handoff_runs_trace_carries_the_handoff_event() {
+    let world = World::new();
+    let Some((session, _path, to, mut events)) =
+        acp_agent_with_events(world.dir.path(), false).await
+    else {
+        return;
+    };
+    let (id, prompt) = world.prepared();
+    let taken = world.snapshots.take(&id).unwrap();
+    let delivered = deliver_handoff(&world.store, taken, &session, &to, agent(), prompt)
+        .await
+        .unwrap();
+    // The prompt event the adapter emitted, stored as the host's pump would store it.
+    while let Ok(event) = events.try_recv() {
+        world
+            .store
+            .append_event(&event.with_thread(to.clone()), None)
+            .unwrap();
+    }
+    let run = world.runs().remove(0);
+    let trace = tervin_app::work::read_run_trace(&world.store, &run.run.id).unwrap();
+    let receipt = delivered.receipt.expect("a receipt");
+    assert!(
+        trace.events.iter().any(|e| e.id == receipt.id),
+        "{:?}",
+        trace
+            .events
+            .iter()
+            .map(|e| e.payload.kind())
+            .collect::<Vec<_>>()
+    );
+    let _ = session.shutdown_and_wait().await;
+}
+
+/// No Run for a send that did not reach an agent, nor for one only queued.
+#[tokio::test]
+async fn a_send_that_did_not_reach_an_agent_writes_no_run() {
+    let world = World::new();
+    for session in [
+        Arc::new(Answers(|| {
+            RuntimeError::not_sent(RuntimeError::SessionEnded)
+        })) as Arc<dyn AgentSession>,
+        Arc::new(Answers(|| {
+            RuntimeError::possibly_sent(RuntimeError::Io(std::io::Error::other("broken pipe")))
+        })),
+        Arc::new(Queues),
+    ] {
+        let (id, prompt) = world.prepared();
+        let taken = world.snapshots.take(&id).unwrap();
+        let _ = deliver_handoff(
+            &world.store,
+            taken,
+            &session,
+            &ThreadId::new(),
+            agent(),
+            prompt,
+        )
+        .await;
+    }
+    assert!(world.runs().is_empty(), "{:?}", world.runs());
 }

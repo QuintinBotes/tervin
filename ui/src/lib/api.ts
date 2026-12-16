@@ -3117,6 +3117,13 @@ export interface ContextBundle {
   carried_briefing: string | null;
   omissions: string[];
   /**
+   * What the leaving agent did not finish or did not do: each step its stream began and never
+   * ended, then the lines the person typed. Not `omissions`, which is what Tervin did not carry.
+   */
+  left_out: string[];
+  /** The one instruction for the next agent: proposed by the host, the person's to rewrite. */
+  ask_of_next: string;
+  /**
    * What of this Thread's recorded events was left out, in order, in the words of `## Not
    * included`; that section also says what no packet ever holds, which is not listed here.
    */
@@ -3154,8 +3161,12 @@ export interface HandoffResponse {
  * The point of a provider-neutral event stream: what Claude Code did can be handed to
  * an ACP agent or a local model without either knowing the other exists.
  */
-export const threadHandoff = (threadId: string) =>
-  invoke<HandoffResponse>("thread_handoff", { threadId });
+export const threadHandoff = (threadId: string, askOfNext?: string, leftOut?: string[]) =>
+  invoke<HandoffResponse>("thread_handoff", {
+    threadId,
+    askOfNext: askOfNext ?? null,
+    leftOut: leftOut ?? null,
+  });
 
 /** Who receives a handoff: a Thread started for it, or one already running. */
 export type HandoffTarget =

@@ -170,9 +170,28 @@ function Replay({ thread, onReplay }: { thread: string; onReplay: (thread: strin
   );
 }
 
+/**
+ * The two sides of a handoff Run, as its intent names them: both Roles when both Threads had
+ * one, otherwise both runtimes. One side alone is never drawn (spec 028, D:1353).
+ */
+function handoffSides(intent: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(intent);
+  } catch {
+    return null;
+  }
+  const i = parsed as Record<string, unknown> | null;
+  if (i?.kind !== "handoff") return null;
+  const named = (a: unknown, b: unknown) =>
+    typeof a === "string" && a !== "" && typeof b === "string" && b !== "" ? `${a} to ${b}` : null;
+  return named(i.from_role, i.to_role) ?? named(i.from_runtime, i.to_runtime);
+}
+
 /** One Run's trace: its row, its named Block, and its Thread's events in stored order. */
 export function RunTrace({ trace }: { trace: Trace }) {
   const { run, block } = trace;
+  const handoff = handoffSides(run.intent);
   const unreadable = trace.event_rows_read - trace.events.length;
   const field = (label: string, value: ReactNode) => (
     <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-2">
@@ -236,6 +255,14 @@ export function RunTrace({ trace }: { trace: Trace }) {
           return (
             <li key={event.id} className="flex flex-col gap-1">
               <div className="font-mono text-xs text-muted-foreground">{event.ts} · {event.payload.type}</div>
+              {/* Drawn from the receipt the host wrote, never from a prompt that reads like a packet. */}
+              {handoff !== null && event.payload.type === "handoff.received" && (
+                <div data-testid="trace-handoff" className="flex items-center gap-2 text-xs">
+                  <span className="rounded border border-current px-1.5 font-mono text-[var(--activity)]">handoff</span>
+                  <span className="font-mono">{handoff}</span>
+                  <span className="text-muted-foreground">{event.ts}</span>
+                </div>
+              )}
               <p className="m-0 [overflow-wrap:anywhere]">{event.summary}</p>
               {observed && (
                 <p className="m-0 inline-flex items-center gap-1.5 text-xs">

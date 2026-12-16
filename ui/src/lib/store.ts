@@ -3243,6 +3243,12 @@ export interface HandoffWindow {
   handoff: api.HandoffResponse;
   from: { id: string; title: string };
   text: string;
+  /** The ask as typed. The packet is built again with it, so the box holds what goes. */
+  ask: string;
+  /** The person's own left-out lines as typed; the host puts the steps it found in flight first. */
+  leftOut: string;
+  /** What the packet on screen was built with: until the fields match it, the press waits. */
+  builtWith: { ask: string; leftOut: string };
   /** The destination chosen, as a select row id: `profile:<id>` or `thread:<id>`. */
   target: string | null;
   /**
@@ -3256,7 +3262,7 @@ export interface HandoffWindow {
    * window can still be closed, and the send's answer then arrives as a notice.
    */
   sending: boolean;
-  /** The host's answer to the last failed send, and whether it used the packet up. */
+  /** A failed rebuild leaves the packet intact, but a failed send can use it up. */
   problem: { message: string; packetGone: boolean } | null;
 }
 

@@ -400,3 +400,54 @@ describe("Replay", () => {
     expect(view.queryByTestId("run-replay")).toBeNull();
   });
 });
+
+/**
+ * Spec 028 US3 (T031, T037): a handoff Run's trace draws the receiving Thread's receipt as a
+ * `handoff` row naming both sides, by Role when both have one, otherwise by runtime.
+ */
+describe("the handoff row", () => {
+  function handoffTrace(roles: { from: string | null; to: string | null }): Trace {
+    const intent = JSON.stringify({
+      kind: "handoff", from_thread: "thr_a", to_thread: "thread-alpha",
+      bundle_sha256: "b".repeat(64), edited: false,
+      from_runtime: "Claude Code", to_runtime: "Codex", from_role: roles.from, to_role: roles.to,
+    });
+    const received: TervinEvent = {
+      ...event("alpha"), ts: "2026-09-18T10:43:01Z", summary: "Tervin handed over a packet it built",
+      payload: { type: "handoff.received", prompt_event_id: "evt_p", edited: false,
+        snapshot_built_at: "2026-09-18T10:42:00Z", from_thread: "thr_a" },
+    } as TervinEvent;
+    return { ...trace("alpha", 2), run: { ...run("alpha", 2), intent, actor: { kind: "human" }, block_id: null },
+      block: null, events: [event("alpha"), received] };
+  }
+
+  it("a_handoff_row_names_two_roles_or_two_runtimes_never_one", async () => {
+    traces.alpha = handoffTrace({ from: "Coder", to: "Reviewer" });
+    let view = await show();
+    await select(view);
+    let row = view.getByTestId("trace-handoff");
+    expect(row.textContent).toContain("handoff");
+    expect(row.textContent).toContain("Coder to Reviewer");
+    expect(row.textContent).toContain("2026-09-18T10:43:01Z");
+    cleanup();
+
+    traces.alpha = handoffTrace({ from: "Coder", to: null });
+    view = await show();
+    await select(view);
+    row = view.getByTestId("trace-handoff");
+    expect(row.textContent).toContain("Claude Code to Codex");
+    expect(row.textContent).not.toContain("Coder");
+  });
+
+  it("no_row_is_drawn_for_a_briefing_that_was_not_sent", async () => {
+    // A briefing typed or pasted as a prompt, in a Run that is not a handoff: no receipt, no row.
+    const pasted: TervinEvent = {
+      ...event("alpha"),
+      payload: { type: "user.prompted", text: "You are picking up work in progress." },
+    } as TervinEvent;
+    traces.alpha = { ...trace("alpha", 2), events: [pasted] };
+    const view = await show();
+    await select(view);
+    expect(view.queryByTestId("trace-handoff")).toBeNull();
+  });
+});

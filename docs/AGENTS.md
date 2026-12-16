@@ -1022,11 +1022,26 @@ sends nothing.
 Beside the packet, the record says what is in it — which Thread and which runtime it came
 from, the hop before that where there was one, every action that was stopped with the gate
 that stopped it and the agent it happened to, how many of those came from before this
-Thread, and what the bundle left out — with the estimate, "about N tokens of 2,000", and
-any cuts. Nothing in that record is read back out of the text: it is the record `handoff.rs`
+Thread, and what the bundle did not include (the strip says **Not included**) — with the
+estimate, "about N tokens of 2,000", and any cuts. Nothing in that record is read back out of the text: it is the record `handoff.rs`
 built, so editing moves no count. What an edit does change is one word — **edited**,
 meaning the document and the record beside it no longer match. An emptied box cannot be
 sent, and says so.
+
+Two sections of the packet are yours to set before it goes. **Ask of next** is the one
+instruction for the agent that receives it, up to 400 characters. Tervin proposes it from the
+Thread: "Check the unknown step first: …" when a step was still in flight, "Continue from where
+it got to." when the Thread completed, and otherwise "Continue the task; it was still working
+when this handoff was taken, so check its last edits first." A blank ask cannot be sent: the
+window says "Write one instruction for the next agent." **Left out** is what the leaving agent
+did not finish or did not do, which is not the same as **Not included**, what Tervin did not
+carry. Tervin's own lines there are the steps the Thread's stream began and never ended, each
+"In-flight step unknown: …" (a tool call by its name and input, or the command it ran), first;
+then any lines you type; and "nothing recorded" when there are none. Changing the ask or the
+lines builds the packet again, so the box still shows every byte that goes. Once you have
+edited the box, the two fields lock and you change them in the text, so an edit is never
+rebuilt away. Neither section is read back on the next hop: the ask was for the agent that
+received it, and the next hop proposes its own.
 
 What the window says after the press is what Tervin knows. Handed over: the packet reached
 the agent's runtime, and whether it was edited. Queued: a local model's prompt is on its way
@@ -1110,7 +1125,8 @@ goes. When it is longer it is cut in a fixed order, and every cut is named under
 included**: excerpts of all but the last three failing commands, then commands beyond the last
 six, files beyond six, the last message to 1,000 characters, and the task to 1,200. Refusals,
 tests and the history carried from earlier handoffs are never cut, so a packet can still be over
-after every cut, and it says by how much. A history of earlier handoffs over 8,000 characters is
+after every cut, and it says by how much. **Left out** and **Ask of next** are never cut
+either. A history of earlier handoffs over 8,000 characters is
 not cut either: Tervin refuses to build the packet and says to start the next agent from the task
 or attach the earlier packet as a file.
 
@@ -1119,7 +1135,10 @@ newer ones have been prepared, or until its Thread is forgotten. Sending it goes
 own path rather than the composer's: the text arrives exactly as you left it, with nothing
 attached and no `@path` expanded. Tervin records that it handed the packet over, and whether
 you edited it, only when the bytes reached the agent's runtime; a send that may or may not have
-left is said to be exactly that.
+left is said to be exactly that. The same send is a Run in the ledger, filed under the receiving
+Thread, naming both Threads and the sha256 of the bytes sent; its trace in History's Runs view
+draws a **handoff** row, "Coder to Reviewer" when both Threads had a Role, otherwise the two
+runtimes, "Claude Code to Codex". No Run is written for a send that did not reach an agent.
 
 On the receiving Thread, the prompt a packet arrived as is marked "a packet Tervin built and
 handed over unedited" (or "edited before it was sent"), and the next handoff from that Thread
