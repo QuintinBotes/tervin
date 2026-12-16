@@ -1482,7 +1482,9 @@ is the whole list:
 - **Plan steps.** Each step's description, the files it expects to touch, and whether a
   plan was approved and by whose authority.
 - **Run records.** The ledger: what ran, who asked, how it ended, and — spelled out
-  rather than left to be inferred — whether anything was really stopping it.
+  rather than left to be inferred — whether anything was really stopping it. A Task
+  launch's record holds the composed prompt and what the launch printed, so its `intent`
+  is `{"withheld":"task_launch","chars":n}`, as a string, and never the text.
 - **Gate decisions and refusals.** Every `permission.requested`, `granted` and `denied`,
   with the action, the risk, the authority that decided, and whether Tervin could
   actually have intercepted it.

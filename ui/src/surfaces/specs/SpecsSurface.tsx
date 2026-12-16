@@ -196,7 +196,14 @@ const PLAN_VIEW_KEY = "plan.view.";
 
 const revisions = new Map<
   string,
-  { at: string; draft: string | null; steps: Step[]; tookSteps: boolean }
+  {
+    at: string;
+    draft: string | null;
+    /** The file as `draft` began from, which a save names as what it replaces (#246). */
+    draftBase: string | null;
+    steps: Step[];
+    tookSteps: boolean;
+  }
 >();
 
 /**
@@ -362,6 +369,7 @@ export function SpecsSurface() {
    * plan is shown as written rather than as a copy of itself.
    */
   const [draft, setDraft] = useState<string | null>(null);
+  const [draftBase, setDraftBase] = useState<string | null>(null);
   const [tookSteps, setTookSteps] = useState(false);
   const [savingPlan, setSavingPlan] = useState(false);
   /** What `proposed.path` holds on disk, which is what a saved revision is in. */
@@ -429,6 +437,7 @@ export function SpecsSurface() {
     if (kept && proposed && kept.at === proposed.at) {
       setSteps(kept.steps);
       setDraft(kept.draft);
+      setDraftBase(kept.draftBase);
       setTookSteps(kept.tookSteps);
       return;
     }
@@ -515,8 +524,8 @@ export function SpecsSurface() {
   // into a map, on a surface whose renders are already driven by a 1500ms poll.
   useEffect(() => {
     if (!thread || !proposed) return;
-    revisions.set(thread.id, { at: proposed.at, draft, steps, tookSteps });
-  }, [thread, proposed, draft, steps, tookSteps]);
+    revisions.set(thread.id, { at: proposed.at, draft, draftBase, steps, tookSteps });
+  }, [thread, proposed, draft, draftBase, steps, tookSteps]);
 
   /**
    * Whether this plan is a document rather than a list of steps.
@@ -549,6 +558,14 @@ export function SpecsSurface() {
    * that already matched.
    */
   const baseText = fileText ?? proposed?.rawText ?? "";
+
+  // Taken when an edit begins and kept until it is saved or dropped: a file read again
+  // later, on a remount or a Thread refresh, is not what this edit was made from (#246).
+  useEffect(() => {
+    if (draft === null) setDraftBase(null);
+    else setDraftBase((taken) => taken ?? baseText);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
 
   // And taken out again on arrival, when that is where it was left and the document
   // numbers its work. Gated on `wasTakenOut === true` rather than on truthiness, because
@@ -903,7 +920,7 @@ export function SpecsSurface() {
       onClick={() => {
         setSavingPlan(true);
         void api
-          .planSave(thread.id, planText)
+          .planSave(thread.id, planText, draftBase ?? baseText)
           .then((written) => {
             // The file now holds what the draft did, so the draft stands down and the
             // base moves. Without this the surface stays "edited" against an original

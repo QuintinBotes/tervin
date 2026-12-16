@@ -233,6 +233,12 @@ export function useSpecs(): SpecsView {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<api.SpecDetail | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  /**
+   * The file as the edit in `draft` began from, which a save names as what it replaces
+   * (#246). Taken at the first keystroke rather than read from `detail` at Save, because a
+   * check draws the file as it is now and keeps the edit over it.
+   */
+  const draftBase = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   /**
@@ -351,8 +357,10 @@ export function useSpecs(): SpecsView {
   }, [currentProject]);
 
   const edit = useCallback((text: string) => {
-    if (currentProject()) setDraft(text);
-  }, [currentProject]);
+    if (!currentProject()) return;
+    if (draft === null) draftBase.current = detail?.read_problem === null ? detail.text : null;
+    setDraft(text);
+  }, [currentProject, detail, draft]);
 
   const failed = useCallback((e: unknown) => {
     if (currentProject()) pushNotice(describeError(e));
@@ -367,7 +375,7 @@ export function useSpecs(): SpecsView {
     const mine = reading.current;
     setBusy(true);
     void api
-      .specSave(detail.summary.id, submitted)
+      .specSave(detail.summary.id, submitted, draftBase.current)
       .then((next) => {
         if (!currentProject()) return;
         adopt(next, submitted, mine);

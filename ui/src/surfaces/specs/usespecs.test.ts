@@ -446,6 +446,19 @@ describe("Specs belong to the project whose files were read", () => {
     }
   }
 
+  it("a_save_names_the_text_the_edit_began_from_after_a_check_read_a_newer_file", async () => {
+    // #246: a check keeps the reader's edit and draws the file as it is now. The save still
+    // names what the edit was made from, so another editor's save since is refused.
+    const { result, a } = await selected();
+    await act(async () => result.current.edit("Mine."));
+    vi.mocked(api.specRead).mockResolvedValue(detailOf({ text: "Theirs.\n" }));
+    await act(async () => result.current.revalidate());
+    expect(result.current.draft).toBe("Mine.");
+    const save = vi.spyOn(api, "specSave").mockResolvedValue(detailOf());
+    await act(async () => result.current.save());
+    expect(save).toHaveBeenCalledWith(a.summary.id, "Mine.", a.text);
+  });
+
   it("refuses_old_action_closures_as_soon_as_the_switch_begins_before_react_renders", async () => {
     const { result } = await selected();
     const clean = result.current;
