@@ -76,7 +76,8 @@
 //! is claimed, so a step's claim hands it the answer it already had: the column is
 //! settled by a decision about consent, not by whether this queue happened to match. One
 //! claim answers both columns — see [`Claimed`] — and this is the arm where one of the two
-//! answers is deliberately a no-op.
+//! answers is deliberately a no-op. Except once retired: then the Block that takes it may be
+//! another dispatch's, and it is `unresolved` like any retired claim (#690).
 //! ## An allow is not a dispatch
 //!
 //! **Nothing here is claimable until a write to a pane has been observed**, and that one
@@ -205,7 +206,7 @@ struct Origin {
     ///
     /// The [`Actor::Human`] arm is the one that changes nothing, and that is why it is
     /// safe: `ledger::actor_of` already answers `Human` for a Block no origin claimed, so
-    /// a step's claim can only agree with it. See the header.
+    /// a step's claim can only agree with it, or say less once retired. See the header.
     actor: Actor,
     /// The line written to the pane, as written — never the alias expansion.
     ///
@@ -613,14 +614,13 @@ impl PendingOrigins {
         // A Block with a Thread here is a pane's, opened for that Thread, and is claimed like
         // any pane's (#307): a managed agent's own go through `ledger::record_agent_block`.
         let mut origins = self.origins.lock();
-        // The runner's own rule (#666), applied here, where Blocks finish in the shell's order:
-        // its report arrives after this Block's row is written, and a person's identical line
-        // may be reserved before then (#679).
+        // The runner's own rule (#666), applied here, where Blocks finish in the shell's order,
+        // and to the control socket's dispatches too (#690): if the first Block to start in the
+        // pane after a write is another command, the write ran as part of it or runs later.
         for origin in origins.iter_mut() {
             if !origin.judged
                 && origin.pane_id.as_deref() == Some(block.pane_id.as_str())
                 && block.started_at >= origin.at
-                && !matches!(origin.actor, Actor::External { .. })
             {
                 origin.judged = true;
                 origin.retired |= origin.command != block.command.trim();
@@ -629,6 +629,13 @@ impl PendingOrigins {
         let at = origins
             .iter()
             .position(|origin| !origin.reserved && origin.fits(block))?;
+        if origins[at].retired {
+            // This Block may be any later dispatch of the line written before it started, so
+            // each of those may be the next Block's to take, and none names it (#690).
+            for origin in origins.iter_mut() {
+                origin.retired |= !origin.reserved && origin.fits(block);
+            }
+        }
         if origins[at].writing {
             origins[at].reserved = true;
             return Some(Reserved(Held::Waiting(origins[at].id)));
@@ -715,9 +722,9 @@ fn named(value: &str, unnamed: &'static str) -> String {
 impl Origin {
     /// What the Block that took this dispatch is recorded under.
     ///
-    /// A retired one's Block is the dispatch run late or a person's identical line, and nothing
-    /// says which (#666): never the dispatch's approval, and unresolved rather than either name,
-    /// except a step's, whose dispatcher is the person either way.
+    /// A retired one's Block is the dispatch run late, a person's identical line or a later
+    /// dispatch's, and nothing says which (#666, #690): never the dispatch's approval, and
+    /// unresolved rather than any name, a step's included.
     fn claimed(self) -> Claimed {
         if !self.retired {
             return Claimed {
@@ -726,10 +733,7 @@ impl Origin {
             };
         }
         Claimed {
-            actor: match self.actor {
-                Actor::Human => Actor::Human,
-                _ => Actor::Unresolved,
-            },
+            actor: Actor::Unresolved,
             decision: None,
         }
     }
@@ -2041,19 +2045,100 @@ mod tests {
     }
 
     #[test]
-    fn a_steps_retired_dispatch_is_still_the_persons_without_its_approval() {
-        // A step's dispatcher is the person who pressed Run, so its Block names them either way.
+    fn a_steps_retired_dispatch_names_nobody_as_another_dispatch_may_have_taken_it() {
+        // Review of fix-ledger-8, P1.5: the step's `pwd` ran as `echo pwd`, then a tool sent
+        // `pwd`, whose Block takes the step's retired place and so is not the person's either.
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();
         let id = origins.gated_for_a_step("pwd", "/tmp/p", Some("row"), tervin_core::now());
         origins
             .write_in_order(pane.as_str(), Some(id), || Ok::<(), ()>(()))
             .unwrap();
-        assert!(origins.not_run(id));
+        let at = tervin_core::now();
         assert_eq!(
-            origins.claim(&block(&pane, "pwd", "/tmp/p", tervin_core::now(), 10)),
+            origins.claim(&block(&pane, "echo pwd", "/tmp/p", at, 10)),
+            None
+        );
+        let b = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/tmp/p",
+            pane.as_str(),
+            Some("b"),
+            at + chrono::Duration::milliseconds(20),
+        );
+        origins.written(b);
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 30)),
             Some(Claimed {
-                actor: Actor::Human,
+                actor: Actor::Unresolved,
+                decision: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_later_identical_dispatch_lends_the_person_no_name_after_a_retired_one() {
+        // #690: A's `pwd` ran as `echo pwd`; B then sent `pwd`, and the person typed `pwd`
+        // within B's window. B's Block takes A's retired place, so the person's must not take B's.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let a = origins.gated_for_trigger("A", "pwd", "/tmp/p", Some("a"), tervin_core::now());
+        origins
+            .write_in_order(pane.as_str(), Some(a), || Ok::<(), ()>(()))
+            .unwrap();
+        let at = tervin_core::now();
+        assert_eq!(
+            origins.claim(&block(&pane, "echo pwd", "/tmp/p", at, 10)),
+            None
+        );
+        let b = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/tmp/p",
+            pane.as_str(),
+            Some("b"),
+            at + chrono::Duration::milliseconds(20),
+        );
+        origins.written(b);
+        let unresolved = Some(Claimed {
+            actor: Actor::Unresolved,
+            decision: None,
+        });
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 30)),
+            unresolved
+        );
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 40)),
+            unresolved
+        );
+    }
+
+    #[test]
+    fn a_control_socket_dispatch_the_pane_ran_as_another_command_names_no_later_block() {
+        // #690: `echo ` was left at the prompt, so the tool's `pwd` ran as `echo pwd`, and the
+        // person then typed `pwd` inside the window.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.dispatched_by_external(
+            "deploy.sh",
+            "pwd",
+            "/tmp/p",
+            pane.as_str(),
+            Some("row"),
+            at,
+        );
+        origins.written(id);
+        assert_eq!(
+            origins.claim(&block(&pane, "echo pwd", "/tmp/p", at, 10)),
+            None
+        );
+        assert_eq!(
+            origins.claim(&block(&pane, "pwd", "/tmp/p", at, 2_000)),
+            Some(Claimed {
+                actor: Actor::Unresolved,
                 decision: None,
             })
         );
