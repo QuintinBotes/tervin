@@ -35,9 +35,11 @@
 //! **What this is not.** It is *tamper-evident*, not tamper-proof, and it is not signed.
 //! Anyone who can write the database can also recompute the whole chain. An intact result
 //! means every row present agrees with the one before it, so an edit inside the chain by
-//! something that did not recompute it is named; rows removed from the end are not
-//! detected, since a ledger cut at its tail is a shorter chain that agrees with itself; and
-//! it proves nothing against a determined local attacker. Signing would need somewhere to keep a key, and there is nowhere honest to
+//! something that did not recompute it is named. Rows removed from the end are named too,
+//! against the end the ledger recorded beside its rows ([`LedgerEnd`]), which only shows
+//! that the two disagree: anything that rewrites the rows can rewrite that record as well,
+//! and a restored copy of the whole file carries its own. It proves nothing against a
+//! determined local attacker. Signing would need somewhere to keep a key, and there is nowhere honest to
 //! put one in an application that is deliberately unsigned. Nothing in Tervin may
 //! describe an export from here as signed until that changes.
 
@@ -67,6 +69,12 @@ pub enum Actor {
     /// the connecting process runs as this user. The ledger records what was claimed and
     /// frames it as a claim, which is what `ActionContext::external` does one layer up.
     External { tool: String },
+    /// A kind this build cannot read (#304), never appended and never verified.
+    ///
+    /// Not [`Actor::External`]: that is a word this build knows, and a row read as it was
+    /// resealed over bytes it never held. The stored kind is not carried, so no reader can
+    /// draw it as a known one.
+    Unreadable,
 }
 
 impl Actor {
@@ -77,6 +85,7 @@ impl Actor {
             Self::Agent { .. } => "agent",
             Self::Trigger { .. } => "trigger",
             Self::External { .. } => "external",
+            Self::Unreadable => "unreadable",
         }
     }
 
@@ -91,16 +100,15 @@ impl Actor {
             Self::Agent { runtime_id } => runtime_id,
             Self::Trigger { name } => name,
             Self::External { tool } => tool,
+            Self::Unreadable => "",
         }
     }
 
     /// Rebuild an actor from the two columns it is stored as.
     ///
-    /// An unrecognised kind becomes [`Actor::External`] with the kind as the tool name,
-    /// rather than being dropped or guessed at. A row written by a later build names an
-    /// actor this one has never heard of, and "something outside this build asked" is
-    /// true of exactly that — where reading it as a person would put an action in the
-    /// user's own name.
+    /// An unrecognised kind becomes [`Actor::Unreadable`], never a known actor: reading it
+    /// as a person would put an action in the user's own name, and as an outside tool
+    /// would seal it over a kind it does not hold (#304).
     pub fn from_columns(kind: &str, name: &str) -> Self {
         match kind {
             "human" => Self::Human,
@@ -113,13 +121,7 @@ impl Actor {
             "external" => Self::External {
                 tool: name.to_string(),
             },
-            other => Self::External {
-                tool: if name.is_empty() {
-                    other.to_string()
-                } else {
-                    format!("{other}: {name}")
-                },
-            },
+            _ => Self::Unreadable,
         }
     }
 }
@@ -150,6 +152,9 @@ pub enum Gate {
     /// Distinct from [`Gate::EnforcedAllow`], which is a decision. This is the absence of
     /// a question — the ordinary case for `ls`, and a very different sentence.
     Ungated,
+    /// A stored word this build cannot read (#195). Never appended; verification names
+    /// the row instead of resealing it over a word it never held.
+    Unreadable,
 }
 
 impl Gate {
@@ -160,6 +165,7 @@ impl Gate {
             Self::EnforcedUnanswered => "enforced_unanswered",
             Self::Observed => "observed",
             Self::Ungated => "ungated",
+            Self::Unreadable => "unreadable",
         }
     }
 
@@ -209,6 +215,8 @@ pub enum Outcome {
     /// was refused" is exactly what a person goes to the ledger to find. A record only of
     /// what ran would be a record with the refusals edited out.
     Refused,
+    /// A stored word this build cannot read (#304), as [`Gate::Unreadable`].
+    Unreadable,
 }
 
 impl Outcome {
@@ -219,6 +227,7 @@ impl Outcome {
             Self::Interrupted => "interrupted",
             Self::Unobserved => "unobserved",
             Self::Refused => "refused",
+            Self::Unreadable => "unreadable",
         }
     }
 
@@ -339,6 +348,12 @@ pub enum RefusedCause {
          recorded."
     )]
     UnreadableTime(&'static str),
+    /// A gate, outcome or actor this build could not read back (#304).
+    #[error(
+        "a run's {0} is one this build cannot read, so the row is refused rather than \
+         sealed over a word it never held."
+    )]
+    UnreadableWord(&'static str),
 }
 
 impl Run {
@@ -485,6 +500,9 @@ impl Run {
         if self.spec_hash.as_deref().is_some_and(str::is_empty) {
             return Some(RefusedCause::EmptySpecHash);
         }
+        if let Some(field) = self.unreadable_field() {
+            return Some(RefusedCause::UnreadableWord(field));
+        }
         // `verify` reseals over the time read back, and the reader cannot parse a year past
         // 9999 (`+10000-…`) or before 0.
         for (name, at) in [
@@ -497,6 +515,19 @@ impl Run {
         }
         self.field_carrying_the_separator()
             .map(RefusedCause::SeparatorIn)
+    }
+
+    /// The first of the gate, the outcome and the actor kind this build could not read.
+    pub fn unreadable_field(&self) -> Option<&'static str> {
+        if self.gate == Gate::Unreadable {
+            Some("gate")
+        } else if self.outcome == Outcome::Unreadable {
+            Some("outcome")
+        } else if self.actor == Actor::Unreadable {
+            Some("actor kind")
+        } else {
+            None
+        }
     }
 
     /// The first field entering [`Run::canonical`] that holds a NUL, if any does.
@@ -710,6 +741,88 @@ pub enum Verification {
         /// What is wrong, in one sentence.
         detail: String,
     },
+    /// A row holding a gate, outcome or actor kind this build cannot read (#195, #304).
+    ///
+    /// Neither intact nor broken: the seal is over the stored word, which this build does
+    /// not hold, so recomputing it would check bytes the row never had.
+    Unreadable {
+        /// How many rows verified before this one.
+        checked: usize,
+        at_seq: i64,
+        run_id: RunId,
+        /// `gate`, `outcome` or `actor kind`.
+        field: String,
+        /// What is wrong, in one sentence.
+        detail: String,
+    },
+    /// Every row present verifies, and the last of them is not the end the ledger recorded.
+    ///
+    /// Stated as a disagreement and nothing more: a cut at the tail, a removed or altered
+    /// record of the end, or both, all read the same from here (#155).
+    EndMismatch {
+        /// How many rows verified, which is all of them.
+        checked: usize,
+        /// The row the ledger recorded as its last, or `None` where no record is left.
+        recorded_seq: Option<i64>,
+        /// The last row present, or `None` for a ledger with no rows.
+        last_seq: Option<i64>,
+        /// What disagrees, in one sentence.
+        detail: String,
+    },
+}
+
+/// The row a ledger recorded as its last, kept beside its rows (`runs_head`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerEnd {
+    pub seq: i64,
+    pub run_id: RunId,
+    pub hash: String,
+}
+
+/// [`verify`], then whether the last row present is the end the ledger recorded.
+///
+/// `None` is no record. That is right only for a ledger with no rows: every append
+/// writes the record in its own transaction, and opening an older file writes it once.
+pub fn verify_with_end(rows: &[SealedRun], end: Option<&LedgerEnd>) -> Verification {
+    let walked = verify(rows);
+    if !matches!(walked, Verification::Intact { .. }) {
+        return walked;
+    }
+    let last = rows.last();
+    let agrees = match (end, last) {
+        (None, None) => true,
+        (Some(end), Some(last)) => {
+            end.seq == last.seq && end.run_id == last.run.id && end.hash == last.hash
+        }
+        _ => false,
+    };
+    if agrees {
+        return walked;
+    }
+    let recorded_seq = end.map(|e| e.seq);
+    let last_seq = last.map(|l| l.seq);
+    let detail = match (recorded_seq, last_seq) {
+        (Some(recorded), Some(last)) if recorded == last => format!(
+            "the ledger recorded row {recorded} as its last, and the row {last} present is \
+             not the one it recorded"
+        ),
+        (Some(recorded), Some(last)) => {
+            format!("the ledger recorded row {recorded} as its last, and row {last} is last now")
+        }
+        (Some(recorded), None) => {
+            format!("the ledger recorded row {recorded} as its last, and no rows are present")
+        }
+        (None, Some(last)) => {
+            format!("the ledger holds {last} rows and no record of where it ends")
+        }
+        (None, None) => unreachable!("no rows and no record agree"),
+    };
+    Verification::EndMismatch {
+        checked: rows.len(),
+        recorded_seq,
+        last_seq,
+        detail,
+    }
 }
 
 /// Check a ledger's chain, in order.
@@ -739,6 +852,18 @@ pub fn verify(rows: &[SealedRun]) -> Verification {
                 at_seq: sealed.seq,
                 run_id: sealed.run.id.clone(),
                 detail: "this row does not follow the one before it".to_string(),
+            };
+        }
+        if let Some(field) = sealed.run.unreadable_field() {
+            return Verification::Unreadable {
+                checked: index,
+                at_seq: sealed.seq,
+                run_id: sealed.run.id.clone(),
+                field: field.to_string(),
+                detail: format!(
+                    "this row's {field} is a word this build cannot read, so its seal \
+                     cannot be checked here"
+                ),
             };
         }
         // **Before the hash is recomputed, because a matching hash is exactly what this
@@ -1218,13 +1343,11 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_actor_is_read_as_something_outside_this_build_and_never_as_you() {
+    fn an_unknown_actor_is_read_as_unreadable_and_never_as_you_or_a_known_tool() {
         // A row written by a later build. Reading it as a person would put an action in
         // the user's own name in the one record the product asks to be believed about.
         let unknown = Actor::from_columns("scheduler", "nightly");
-        assert_eq!(unknown.kind(), "external");
-        assert!(unknown.name().contains("scheduler"));
-        assert_ne!(unknown, Actor::Human);
+        assert_eq!(unknown, Actor::Unreadable);
     }
 
     #[test]

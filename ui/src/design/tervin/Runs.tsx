@@ -89,7 +89,7 @@ export function RunsView({
                         <td className="px-3 py-2">
                           <span
                             className="inline-flex items-center gap-1.5"
-                            title={row.enforceable ? "Tervin could stop this action." : "This was not an enforceable gate."}
+                            title={row.enforceable === null ? "This build cannot read this gate." : row.enforceable ? "Tervin could stop this action." : "This was not an enforceable gate."}
                           >
                             {row.gate === GATE_LABEL.observed && <Eye aria-hidden className="size-3.5 text-muted-foreground" />}
                             {row.gate}
@@ -189,7 +189,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
       <h2 className="m-0 text-[15px] font-semibold">Run {run.id}</h2>
       <p className={PRE}>{run.intent}</p>
       <p className={MUTED}>{OUTCOME_LABEL[run.outcome]} · <span>{GATE_LABEL[run.gate]}</span></p>
-      <p className={MUTED}>{gateWasEnforceable(run.gate) ? "Tervin could stop this action." : run.gate === "observed" ? "Tervin observed this action and could not stop it." : "No gate was asked."}</p>
+      <p className={MUTED}>{gateWasEnforceable(run.gate) ? "Tervin could stop this action." : run.gate === "observed" ? "Tervin observed this action and could not stop it." : run.gate === "unreadable" ? "This build cannot read the gate this row recorded." : "No gate was asked."}</p>
       <dl className="m-0 flex flex-col gap-1 text-xs">
         {field("Started", run.started_at)}
         {field("Ended", run.ended_at)}

@@ -542,6 +542,8 @@ impl Normalizer {
             EventPayload::CommandStarted {
                 command: command.to_string(),
                 block_id: Some(block.clone()),
+                // Only called once Tervin Rules allowed the terminal and Tervin started it.
+                allowed: true,
             },
         )];
         self.transition(ThreadState::Executing, &mut out);
@@ -1123,7 +1125,7 @@ mod tests {
         let started = n.command_started("cargo test", &block);
         assert!(started.iter().any(|e| matches!(
             &e.payload,
-            EventPayload::CommandStarted { block_id: Some(b), .. } if *b == block
+            EventPayload::CommandStarted { block_id: Some(b), allowed: true, .. } if *b == block
         )));
         let events = n.command_finished(
             "cargo test",

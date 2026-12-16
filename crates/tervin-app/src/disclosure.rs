@@ -349,7 +349,9 @@ pub fn run_row(sealed: &SealedRun) -> Value {
         // Spelled out rather than left for the client to infer from `gate`. "Was anything
         // really stopping this" is the one thing an agent must not get wrong about
         // Tervin, and a client that had to know the vocabulary would eventually guess.
-        "was_enforceable": run.gate.was_enforceable(),
+        // Null for a gate this build cannot read: neither answer is known (#195).
+        "was_enforceable": (run.gate != block_engine::run::Gate::Unreadable)
+            .then(|| run.gate.was_enforceable()),
     });
     if let Some(thread_id) = &run.thread_id {
         row["thread_id"] = json!(thread_id.as_str());
@@ -586,7 +588,9 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             "risk": risk_row(risk),
         }),
 
-        EventPayload::CommandStarted { command, block_id } => json!({
+        EventPayload::CommandStarted {
+            command, block_id, ..
+        } => json!({
             "command": command,
             "block_id": block_id.as_ref().map(|b| b.as_str()),
         }),
@@ -1021,5 +1025,14 @@ mod tests {
         // empty object.
         assert_eq!(row["intent"], json!("cargo test"));
         assert_eq!(row["was_enforceable"], json!(true));
+    }
+
+    #[test]
+    fn a_gate_this_build_cannot_read_is_served_as_unreadable_and_not_as_unenforceable() {
+        let mut unread = sealed();
+        unread.run.gate = block_engine::run::Gate::Unreadable;
+        let row = run_row(&unread);
+        assert_eq!(row["gate"], json!("unreadable"));
+        assert_eq!(row["was_enforceable"], json!(null));
     }
 }
