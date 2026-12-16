@@ -31,7 +31,7 @@ already arrives from outside the binary along four routes:
   why the gate can stand between them. The instruction files and MCP config the ecosystem
   already writes are read where they are, not through a
   Tervin-shaped registry.
-- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is twenty-five
+- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is twenty-nine
   verbs over a local socket, off by default, and off means there is no socket. A fill
   sends no Return; `--submit` is evaluated by the real Rules engine as `external tool
   "tervin ctl"` — attributable, audited before it is decided, and a denial means the
@@ -50,7 +50,8 @@ already arrives from outside the binary along four routes:
   ending something Tervin saw running, or could not see into, is refused unless a rule the
   person wrote allows it. `notify` (#558) promises one path with a program's OSC 777: the
   person's notification switches decide it, and its title is Tervin's frame around the tool's
-  self-reported name.
+  self-reported name. `read-screen` (spec 040 T028) promises that a pane's screen leaves only
+  on the person's attach from that pane's menu, one read each time, never the scrollback.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay
@@ -134,11 +135,13 @@ is which is the point of this page:
   argument**, and the shape it has to take is the growth path below: one verb at a time,
   each a permanent promise.
 
-**Verbs declined, recorded so a later argument starts here.** `read-screen --pane <id>`
-(spec 040 US3) is declined: a pane's visible text is command output, `Wider::CommandOutput` is
+**A verb once declined, and how it was built.** `read-screen --pane <id>` (spec 040 US3) was
+declined while a pane's visible text was only command output: `Wider::CommandOutput` is
 `NOT_BUILT` in `disclosure.rs`, and CLAUDE.md forbids a path that sends what the person did not
-attach. It could exist only through a per-request attach by the person at the window, which is the
-owner's open question (040 T028); until it is answered there is no code for it.
+attach. The owner decided on 2026-12-10 (040 T028) that the person attaching that pane, once each
+time, is the attach, so it is built that way and no other: `Wider::Screen` is `per attach`, the
+attach is a row in the pane's own menu, one attach serves one read within five minutes, and the
+scrollback is still not served.
 
 **Acting MCP tools recorded here: `tervin_memory_append`.** Spec 040 FR-010: a tool that acts is
 named on this line, with its verb's argument against the four conditions above, before `tools/list`

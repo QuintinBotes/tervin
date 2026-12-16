@@ -43,6 +43,10 @@ and exit code, or says it was still running when the wait ran out. Ask again in 
 `list-blocks --pane <id>` lists a pane's recent commands. Nothing here gives you what a command
 printed. Run it so it writes to a file if you need that.
 
+To see a pane's screen, ask the person to attach it: right-click the pane and choose "Let an agent
+read this screen once". Then `read-screen --pane <id>` gives you that screen as lines, once, within
+five minutes. Without an attach it is refused and says so. It is never the scrollback.
+
 To follow several things at once, keep one connection open:
 
 ```sh
@@ -122,7 +126,8 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Move between the commands of a pane | `tervin ctl list-blocks` |
 | Notice a command ending, a pane exiting, a request answered | `tervin ctl watch` |
 | Read what a command printed | refused: What a command printed is withheld from every reader outside, by the owner's decision of 2026-12-10 (spec 040 T032). |
-| Read and search the screen and scrollback | refused: The screen and scrollback are served only when the person attaches that pane, once each time, by the owner's decision of 2026-12-10 (spec 040 T028), and that is not built. list-blocks and read-block give each command's facts. |
+| Read the screen | `tervin ctl read-screen (once the person attaches the pane)` |
+| Search the scrollback | refused: The scrollback is not served to an agent (spec 040 FR-008). read-screen gives the screen once the person attaches the pane; list-blocks and read-block give each command's facts. |
 | Search Blocks and files everywhere | refused: tervin ctl has no search verb. An agent running tervin mcp can search file and note text through its knowledge tool, which is off until the person turns it on (spec 014). |
 | Paste from the paste history | refused: The paste history is what the person copied, and nothing they did not attach is handed outside. An agent types its own text with send-text. |
 | Open a tab | `tervin ctl open-tab` |

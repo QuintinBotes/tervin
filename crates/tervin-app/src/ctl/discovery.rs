@@ -64,6 +64,11 @@ const LIMITS: &[(&str, &str)] = &[
         "What a command printed is never served, by the owner's decision of 2026-12-10.",
     ),
     (
+        "read-screen",
+        "Only after the person attaches the pane from its menu: one attach serves one read, \
+         within five minutes, and never the scrollback. Refused in a pane reading a password.",
+    ),
+    (
         "try-command",
         "Answers as send-text --submit would be decided, with nothing sent, held or recorded; \
          a grant the person gives later, or a rule added later, can change the answer.",
