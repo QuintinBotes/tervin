@@ -172,6 +172,8 @@ export interface ApprovalAnswer {
   result: string;
   /** The text to run instead, when the answer was an edit. */
   command: string | null;
+  /** The dispatch an approval of a trigger's or step's request was filed as (#306). */
+  origin?: number | null;
 }
 
 /** What a step did, once its Block arrived. */
@@ -1044,8 +1046,7 @@ async function passGate(
       if (still.kind !== "observed") {
         return { kind: "halt", outcome: { kind: "pane_lost", at, reason: refusal(still) } };
       }
-      // A question a person answered is not a dispatch the host recorded, so it has none.
-      return { kind: "allowed", command, expanded, origin: null };
+      return { kind: "allowed", command, expanded, origin: answer.origin ?? null };
     }
 
     if (answer.result === "denied") {

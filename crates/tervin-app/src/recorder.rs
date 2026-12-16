@@ -49,9 +49,9 @@ impl Rows {
     ///
     /// For the allows: what Tervin does on its own is not done unrecorded, and what a person
     /// decided stands and they are told (#587). See [`NOT_RECORDED`].
-    pub fn record(&self, mut row: AuditRecord) -> Result<(), String> {
+    pub fn record(&self, mut row: AuditRecord) -> Result<String, String> {
         let thread_id = row.thread_id.as_ref().map(ThreadId::from_external);
-        if let Err(e) = self.store.append_call_audit(
+        match self.store.append_call_audit(
             thread_id.as_ref(),
             &row.actor,
             &row.action,
@@ -63,18 +63,20 @@ impl Rows {
             row.detail.as_deref(),
             row.call_id.as_deref(),
         ) {
-            // The verdict and not the action, which can carry whatever was typed into it.
-            let verdict = row.decision.as_deref().unwrap_or(&row.phase);
-            tracing::warn!("a permission decision ({verdict}) could not be recorded: {e}");
-            row.id = RequestId::new().to_string();
-            row.ts = tervin_core::now().to_rfc3339();
-            row.unrecorded = Some(e.to_string());
-            let mut unrecorded = self.unrecorded.lock();
-            unrecorded.insert(0, row);
-            unrecorded.truncate(MOST_UNRECORDED);
-            return Err(e.to_string());
+            Ok(id) => Ok(id),
+            Err(e) => {
+                // The verdict and not the action, which can carry whatever was typed into it.
+                let verdict = row.decision.as_deref().unwrap_or(&row.phase);
+                tracing::warn!("a permission decision ({verdict}) could not be recorded: {e}");
+                row.id = RequestId::new().to_string();
+                row.ts = tervin_core::now().to_rfc3339();
+                row.unrecorded = Some(e.to_string());
+                let mut unrecorded = self.unrecorded.lock();
+                unrecorded.insert(0, row);
+                unrecorded.truncate(MOST_UNRECORDED);
+                Err(e.to_string())
+            }
         }
-        Ok(())
     }
 
     /// The rows SQLite refused since launch, newest first.

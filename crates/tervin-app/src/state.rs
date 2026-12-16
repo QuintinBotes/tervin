@@ -3801,7 +3801,7 @@ impl TervinArbiter {
                     ..decided("allowed")
                 };
                 match self.recorder.attempted(move |rows| rows.record(row)).await {
-                    Some(Ok(())) => ArbiterDecision::Allow,
+                    Some(Ok(_)) => ArbiterDecision::Allow,
                     // Nobody decided this but Tervin, so it is not done unrecorded (#587), and a
                     // recording that panicked is answered rather than left hanging (#502).
                     Some(Err(why)) => ArbiterDecision::Deny {

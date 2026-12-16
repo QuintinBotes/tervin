@@ -2589,8 +2589,7 @@ Block's Thread, and was removed for #226 and #313. A managed agent's own command
 and every decision the text key found there was made for some other call, of any age: a later run
 of the same line, which nothing gated, was sealed `enforced_allow`, `enforced_deny` or
 `enforced_unanswered`. Such a Block
-now reads `Ungated`: the origin join does not claim a Block with a Thread (#307 is about that
-pane's actor), so the under-claim is the answer for all of them.
+reads `Ungated` unless a dispatch into that pane is claimed for it, as in any pane (#307).
 
 ### There is no under-claiming direction for a name
 
@@ -2607,9 +2606,11 @@ be consumed and that table is append-only by contract, and because what it store
 sentence (`trigger “Rust error”`) a structured `Actor` could only be *parsed* back out of.
 
 **The hazard is the join, not the queue.** A trigger dispatching `pnpm build` and a person typing it a
-moment later are the same string, so a claim requires all of: no Thread on the Block, the same
+moment later are the same string, so a claim requires all of: the same
 command line, the same directory, the pane the bytes went to, a start inside five seconds, and
-nothing having claimed it already. Any one failing leaves the row `human`.
+nothing having claimed it already. Any one failing leaves the row `human`, or `unresolved` in a pane
+opened for a Thread (#307): a line there was typed by the person, by the Thread's agent, or sent
+by a dispatch the claim missed, and nothing recorded says which, so it names none of them. A managed agent's own Blocks never reach a claim.
 `a_person_running_the_same_command_after_a_trigger_did_is_still_the_person` and
 `a_command_the_socket_submitted_is_recorded_in_the_ledger_as_the_tool_and_not_as_the_user` are the
 two halves.
@@ -2662,8 +2663,13 @@ now, and the origin carries the id to the Run via `PendingOrigins::gated_for_a_s
 did not move with it:** that origin names `Actor::Human`, the value `ledger::actor_of` reaches for a
 Block nothing claimed.
 
-**What is still under-claimed, in all three routes.** A step held for approval is answered minutes later
-and reaches a prompt outside the window an origin lives in, so its Run says `Ungated`; a step whose
+**A request held for a person is parked as it is held** (#306). `evaluate_action` asks a trigger's
+or step's line through `evaluate_waiting`, whose `before_held` parks the request before any resolver
+can see it, and only the resolver whose `resolve_held` took the request settles it: an approval
+becomes a gated origin carrying the approval row's id, which `rules_resolve`'s answer hands to the
+runner as `origin`; a denial or an edit drops it.
+
+**What is still under-claimed, in all three routes.** A step whose
 audit write failed carries no id and says the same; and a step gated but never submitted lends its
 gate to nothing, which is
 `a_step_the_rules_allowed_and_nothing_submitted_lends_its_gate_to_nothing`. All of it rests on one
