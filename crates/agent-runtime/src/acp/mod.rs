@@ -2432,9 +2432,7 @@ fn write_resolved(
     content: &str,
     asked_about: Option<Looks>,
 ) -> std::result::Result<(), (i64, String)> {
-    use std::io::{ErrorKind, Write};
-    use std::os::unix::fs::MetadataExt;
-    let err = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
+    use std::io::ErrorKind;
     let check = |meta: &std::fs::Metadata| match unfit(path, meta, "written") {
         Some(message) => Err((ERR_REFUSED, message)),
         None if asked_about.is_some_and(|was| was != looks(meta)) => Err(changed(path)),
@@ -2460,7 +2458,7 @@ fn write_resolved(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| failed(parent, &e, ERR_INTERNAL, "written"))?;
     }
-    let mut file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
+    let file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
         ErrorKind::AlreadyExists => changed(path),
         ErrorKind::NotFound if asked_about.is_some() => changed(path),
         _ => not_opened(path, &e, ERR_INTERNAL, "written"),
@@ -2478,7 +2476,11 @@ fn write_resolved(
         return Err(changed(path));
     }
     let done = (|| {
-        check(&file.metadata().map_err(err)?)?;
+        if let Some(refused) = refused {
+            return Err(refused);
+        }
+        let meta = file.metadata().map_err(err)?;
+        check(&meta)?;
         if asked_about.is_some() {
             file.set_len(0).map_err(err)?;
         }
@@ -2522,6 +2524,25 @@ async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
                 .await;
             return;
         }
+    write_opened(path, file, content, asked_about)
+}
+
+/// The rest of [`write_resolved`], once `file` is open: made by it if `asked_about` is `None`.
+fn write_opened(
+    path: &Path,
+    mut file: std::fs::File,
+    content: &str,
+    asked_about: Option<Looks>,
+) -> std::result::Result<(), (i64, String)> {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+    let err = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
+    let check = |meta: &std::fs::Metadata| match unfit(path, meta, "written") {
+        Some(message) => Err((ERR_REFUSED, message)),
+        None if asked_about.is_some_and(|was| was != looks(meta)) => Err(changed(path)),
+        None => Ok(()),
+    };
     };
 
     let file = path.clone();
@@ -2534,13 +2555,31 @@ async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
         }
     };
 
+    // Another Tervin has its own set. Only a file system with no flock goes on without one (#463).
+    let fd = file.as_raw_fd();
+    let locked = unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } == 0;
+    let refused =
+        (!locked)
+            .then(std::io::Error::last_os_error)
+            .and_then(|e| match e.raw_os_error() {
+                Some(libc::ENOTSUP | libc::EOPNOTSUPP) => None,
+                _ if e.kind() == std::io::ErrorKind::WouldBlock => Some(changed(path)),
+                _ => Some(err(e)),
+            });
     let events = {
         let mut n = conn.shared.normalizer.lock();
         n.ingest(protocol::SessionUpdate::ToolCall {
             id: format!("tervin-fs-read-{id}"),
+        } else if meta.len() != 0 {
+            // Another write filled the file we made before we got the lock (#463).
+            return Err(changed(path));
             title: format!("Read {}", path.display()),
             kind: "read".into(),
             status: "completed".into(),
+    if locked {
+        // A child forked during the write may still hold the file open (#463).
+        unsafe { libc::flock(fd, libc::LOCK_UN) };
+    }
             raw_input: json!({ "path": path.display().to_string() }),
         })
     };
@@ -3374,6 +3413,41 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_this_write_made_is_not_written_once_another_write_has_filled_it() {
+        // #463, #515: B was asked about the empty file A made, and wrote it before A's turn.
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let path = root.join("result.txt");
+        let mut options = std::fs::File::options();
+        let made = open_resolved(&path, options.write(true).create_new(true)).unwrap();
+        write_resolved(&root, &path, "by B\n", looks_now(&path)).unwrap();
+        let wrote = write_opened(&path, made, "by A, longer\n", None);
+        assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "by B\n");
+    }
+
+    #[test]
+    fn a_file_another_tervin_is_writing_is_not_written() {
+        // #463, #515. A lock taken through another open of the file stands in for the other
+        // process: it is held per open file, not per process.
+        use std::os::fd::AsRawFd;
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let path = root.join("f.md");
+        std::fs::write(&path, "was\n").unwrap();
+        let asked_about = looks_now(&path);
+        let other = std::fs::File::open(&path).unwrap();
+        assert_eq!(unsafe { libc::flock(other.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let wrote = write_resolved(&root, &path, "by this one\n", asked_about);
+        assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "was\n");
+        // Let go of, it is written. Unlocked rather than closed: a child another test forks
+        // meanwhile can hold the descriptor open.
+        assert_eq!(unsafe { libc::flock(other.as_raw_fd(), libc::LOCK_UN) }, 0);
+        write_resolved(&root, &path, "by this one\n", asked_about).unwrap();
+    }
+
     #[test]
     fn a_file_swapped_after_its_path_was_checked_is_neither_read_nor_written() {
         // #464. Each is what the check would have refused, there by the time it is opened.
