@@ -31,6 +31,7 @@ import { t } from "@/lib/strings";
 import { EditImpact } from "@/design/tervin/EditImpact";
 import { NOT_CONFIRMED, reachSentence } from "@/components/ApprovalSheet";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
+import { Literal } from "@/design/tervin/Literal";
 
 /** The minute clock the wait is read from: a wait in minutes has nothing to say per second. */
 const MINUTE_MS = 60_000;
@@ -111,7 +112,7 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
               data-testid="approval-card-command"
               className="rounded-md border border-terminal-border bg-terminal px-3 py-2.5 font-mono text-sm [overflow-wrap:anywhere] select-text"
             >
-              {request.action}
+              <Literal text={request.action} preserveNewlines />
             </div>
           </div>
 
