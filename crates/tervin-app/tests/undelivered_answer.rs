@@ -119,6 +119,8 @@ fn an_approval_after_the_agent_went_away_says_it_did_not_hear_it() {
         // A hook whose socket closed, or an ACP Thread that ended: the wait is dropped.
         asked.abort();
         let _ = asked.await;
+        // What the end of a hold records is still recorded when the wait is dropped (#610).
+        assert_eq!(ws.last_decision(), "unanswered");
 
         let answer = ws.approve(&request);
         assert_eq!(answer["result"], "undelivered", "{answer}");

@@ -668,7 +668,12 @@ async fn serve_one(
         }
         "PreToolUse" => {
             fire();
-            handler.decide(&request).await
+            // A client that has gone hears no answer, so its question is dropped with it and a
+            // person's later approval is recorded as undelivered, not approved (#610).
+            tokio::select! {
+                decision = handler.decide(&request) => decision,
+                () = hung_up(&stream) => return None,
+            }
         }
         // Observed and never answered with a veto. `can_use_tool` holds and answers the
         // same call, and a refusal sent beside it could race an approval that nothing
@@ -703,6 +708,25 @@ async fn serve_one(
     let _ = respond(&mut stream, &decision, event).await;
 
     decision.is_deny().then(|| describe_action(&request))
+}
+
+/// Resolves once the client has closed its end. The only client, [`run_hook_client`], sends one
+/// line and waits with both halves open, so an end of input is a client that has gone: one that
+/// half-closes to wait is not answered, and is refused as a gate that stopped is. Anything more it
+/// writes is read and dropped, a buffer at a time, yielding so the decision still runs.
+async fn hung_up(stream: &tokio::net::UnixStream) {
+    let mut buf = [0u8; 4096];
+    loop {
+        if stream.readable().await.is_err() {
+            return;
+        }
+        match stream.try_read(&mut buf) {
+            Ok(0) => return,
+            Ok(_) => tokio::task::yield_now().await,
+            Err(e) if e.kind() != std::io::ErrorKind::WouldBlock => return,
+            Err(_) => {}
+        }
+    }
 }
 
 /// A tool event Tervin can answer: a tool named, and its input an object.
@@ -2522,6 +2546,61 @@ mod tests {
                 "{version}"
             );
         }
+    }
+
+    /// Never answers, and says when its question was dropped.
+    struct Dropped(parking_lot::Mutex<Option<tokio::sync::oneshot::Sender<()>>>);
+    #[async_trait::async_trait]
+    impl HookHandler for Dropped {
+        async fn decide(&self, _: &HookRequest) -> HookDecision {
+            struct Told(Option<tokio::sync::oneshot::Sender<()>>);
+            impl Drop for Told {
+                fn drop(&mut self) {
+                    if let Some(tx) = self.0.take() {
+                        let _ = tx.send(());
+                    }
+                }
+            }
+            let _told = Told(self.0.lock().take());
+            std::future::pending().await
+        }
+    }
+
+    /// The hook's process went away while its question was held: the question is dropped,
+    /// which is what tells a later approval it was not heard (#610).
+    #[tokio::test]
+    async fn a_question_whose_hook_hung_up_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, dropped) = tokio::sync::oneshot::channel();
+        let gate = start_gate(
+            dir.path(),
+            &ThreadId::new(),
+            Path::new("/Apps/Tervin"),
+            Arc::new(Dropped(parking_lot::Mutex::new(Some(tx)))),
+            true,
+            PRE_TOOL_USE_ONLY,
+        )
+        .await
+        .unwrap();
+        let mut stream = tokio::net::UnixStream::connect(gate.socket_path())
+            .await
+            .unwrap();
+        let line = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "ls"},
+            "cwd": "/tmp",
+        });
+        stream
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        drop(stream);
+        tokio::time::timeout(std::time::Duration::from_secs(5), dropped)
+            .await
+            .expect("the question outlived the hook that asked it")
+            .unwrap();
     }
 
     /// Refuses any shell command, so the live test has something unambiguous to see.
