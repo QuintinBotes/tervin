@@ -730,6 +730,17 @@ pub struct ArbiterRequest<'a> {
 #[async_trait]
 pub trait PermissionArbiter: Send + Sync {
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision;
+
+    /// [`Self::decide`] for an adapter that says, once it has sent a refusal on, whether the
+    /// runtime was stopped by it: `true` on `delivered`, and `false` or a dropped sender where
+    /// it may not have been. A refusal is sealed as enforced only on `true` (#236, #210).
+    async fn decide_reporting(
+        &self,
+        request: ArbiterRequest<'_>,
+        _delivered: tokio::sync::oneshot::Receiver<bool>,
+    ) -> ArbiterDecision {
+        self.decide(request).await
+    }
 }
 
 #[derive(Debug, Clone)]

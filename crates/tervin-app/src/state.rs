@@ -3361,7 +3361,7 @@ struct Launched {
 }
 
 /// Runs its closure when dropped, unless it was taken out first.
-struct OnDrop<F: FnOnce()>(Option<F>);
+pub(crate) struct OnDrop<F: FnOnce()>(pub(crate) Option<F>);
 
 impl<F: FnOnce()> Drop for OnDrop<F> {
     fn drop(&mut self) {
@@ -3446,6 +3446,29 @@ fn record_refusal(
 #[async_trait::async_trait]
 impl PermissionArbiter for TervinArbiter {
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.decide_with(request, None).await
+    }
+
+    async fn decide_reporting(
+        &self,
+        request: ArbiterRequest<'_>,
+        delivered: tokio::sync::oneshot::Receiver<bool>,
+    ) -> ArbiterDecision {
+        self.decide_with(request, Some(delivered)).await
+    }
+}
+
+/// What the audit log says of a refusal its adapter did not report passing on (#236).
+const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it was not \
+     reported passed on before the agent stopped waiting, so the Ledger does not record that it \
+     stopped anything.";
+
+impl TervinArbiter {
+    async fn decide_with(
+        &self,
+        request: ArbiterRequest<'_>,
+        delivered: Option<tokio::sync::oneshot::Receiver<bool>>,
+    ) -> ArbiterDecision {
         let ArbiterRequest {
             thread_id,
             runtime_id,
@@ -3628,6 +3651,36 @@ impl PermissionArbiter for TervinArbiter {
                 record_refusal(&rows.store, &thread_id, &runtime_id, &action, &ground, gate);
             });
         };
+        // The same half for an adapter that reports on its refusals: sealed once it says the
+        // runtime was stopped, since one that gave up first ran the call (#236, #210).
+        let refuse_once_delivered = |delivered: tokio::sync::oneshot::Receiver<bool>| {
+            let (thread_id, runtime_id) = (thread_id.clone(), runtime_id.to_string());
+            let (ground, action) = (ground.clone(), action.clone());
+            // Counted from now, so a quit waits for the row this report decides.
+            let promised = self.recorder.promise();
+            tokio::spawn(async move {
+                let stopped = delivered.await.unwrap_or(false);
+                promised.queue(move |rows| {
+                    if stopped {
+                        let gate = Gate::EnforcedDeny;
+                        record_refusal(
+                            &rows.store,
+                            &thread_id,
+                            &runtime_id,
+                            &action,
+                            &ground,
+                            gate,
+                        );
+                    } else {
+                        let not = crate::commands::UNDELIVERED;
+                        rows.audit(AuditRecord {
+                            detail: Some(UNDELIVERED_REFUSAL.to_string()),
+                            ..audit_row(Some(&thread_id), "tervin", &action, "decided", Some(not))
+                        });
+                    }
+                });
+            });
+        };
 
         let mut woken = None;
         // One moment, so what an answer is measured against is what this stops waiting at.
@@ -3687,7 +3740,13 @@ impl PermissionArbiter for TervinArbiter {
                     detail: Some(reason.clone()),
                     ..decided("denied")
                 };
-                refuse(row, Gate::EnforcedDeny);
+                match delivered {
+                    Some(delivered) => {
+                        self.recorder.queue(move |rows| rows.audit(row));
+                        refuse_once_delivered(delivered);
+                    }
+                    None => refuse(row, Gate::EnforcedDeny),
+                }
                 ArbiterDecision::Deny { reason }
             }
             // The action needs a human, and the agent waits for one.
@@ -3790,13 +3849,20 @@ impl PermissionArbiter for TervinArbiter {
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
                     Some(HeldAnswer::Approved) => ArbiterDecision::Allow,
-                    Some(HeldAnswer::Denied { reason }) => ArbiterDecision::Deny { reason },
+                    // The decision's own row is its decider's; the Run waits for the adapter's
+                    // report, and an adapter that gives none leaves none (#210).
+                    Some(HeldAnswer::Denied { reason }) => {
+                        if let Some(delivered) = delivered {
+                            refuse_once_delivered(delivered);
+                        }
+                        ArbiterDecision::Deny { reason }
+                    }
                     // From the top, so a raised limit answers nothing the rules would ask.
                     Some(HeldAnswer::AskAgain) => {
                         let left = until.map(|until| {
                             until.saturating_duration_since(tokio::time::Instant::now())
                         });
-                        self.decide(ArbiterRequest {
+                        let again = ArbiterRequest {
                             thread_id,
                             runtime_id,
                             tool_name,
@@ -3805,8 +3871,11 @@ impl PermissionArbiter for TervinArbiter {
                             cwd,
                             wait: left.or(wait),
                             answering,
-                        })
-                        .await
+                        };
+                        match delivered {
+                            Some(delivered) => self.decide_reporting(again, delivered).await,
+                            None => self.decide(again).await,
+                        }
                     }
                     None => {
                         // Stop waiting, so a later answer is told it went unheard.
