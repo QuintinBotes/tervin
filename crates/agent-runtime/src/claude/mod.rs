@@ -1600,12 +1600,14 @@ fn gate_events(
     };
     // The hook is a real gate: the action had not run when this was decided.
     risk.enforceable = true;
+    // One id for both: the denial answers this request (#710).
+    let request_id = tervin_core::RequestId::new();
 
     vec![
         event(
             format!("Permission requested: {action}"),
             tervin_core::EventPayload::PermissionRequested {
-                request_id: tervin_core::RequestId::new(),
+                request_id: request_id.clone(),
                 action: action.clone(),
                 risk,
                 interceptable: true,
@@ -1620,7 +1622,7 @@ fn gate_events(
                 format!("{action} refused; not known whether the agent stopped")
             },
             tervin_core::EventPayload::PermissionDenied {
-                request_id: None,
+                request_id: Some(request_id),
                 action,
                 authority: tervin_core::events::DecisionAuthority::Tervin,
                 reason: Some(reason.clone()),
@@ -2573,6 +2575,17 @@ HELP",
         );
         let kinds: Vec<&str> = events.iter().map(|e| e.kind()).collect();
         assert_eq!(kinds, vec!["permission.requested", "permission.denied"]);
+        // #710: the denial answers the request, so a reader pairing them by id closes the gate.
+        let asked = match &events[0].payload {
+            tervin_core::EventPayload::PermissionRequested { request_id, .. } => request_id.clone(),
+            other => panic!("got {other:?}"),
+        };
+        match &events[1].payload {
+            tervin_core::EventPayload::PermissionDenied { request_id, .. } => {
+                assert_eq!(request_id.as_ref(), Some(&asked))
+            }
+            other => panic!("got {other:?}"),
+        }
 
         match &events[0].payload {
             tervin_core::EventPayload::PermissionRequested {

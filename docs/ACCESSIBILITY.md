@@ -336,11 +336,11 @@ names are asserted on the DOM, and how a zoom, a move or a mark is announced is 
 - **Specs plan-step reorder is pointer-only.** `SpecsSurface.tsx` uses `reorder.ts`;
   the step's drag handle has no tabIndex, arrow-key reorder, or chord. This is a missing
   keyboard path, not a supported claim from the mounted pointer tests.
-- **An approval in a pane is answered by a press, not by a chord.** The card the pane
+- **An approval in a pane is refused by a chord and allowed by a press.** The card the pane
   draws (`design/tervin/ApprovalCard.tsx`) takes no focus, the pane refuses typing while it
-  is drawn, and its buttons are reached with Tab like any others. The brief draws ⌘⏎ on
-  Allow once and ⌘. on Deny; neither is bound, because ⌘. already interrupts the current
-  turn and the chords wait for a review. The modal approval sheet keeps its own order,
+  is drawn, and its buttons are reached with Tab like any others. ⌘. denies the request the
+  card shows while the keyboard is in that pane or on the card; no chord allows. The brief's
+  ⌘⏎ on Allow once is not bound. The modal approval sheet keeps its own order,
   above. Nobody has answered one with VoiceOver.
 - **No skip link.** There is no "skip to the terminal" and no way to jump between
   landmarks other than the rotor.

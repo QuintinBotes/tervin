@@ -105,11 +105,66 @@ describe("the graph", () => {
     expect(container.querySelectorAll("marker")).toHaveLength(2);
   });
 
-  it("labels_every_edge_with_the_word_the_runtime_reported", () => {
+  it("each_edge_kind_has_its_own_dash_and_its_word_is_the_paths_title", () => {
+    // Spec 010 T027, T067: the theme has no cyan, amber or violet, so a kind is told apart by
+    // its dash, and its word is the line's title rather than a pill on it (D:1233).
+    const kinds = ["calls", "gate", "blocked", "spawn", "handoff", "join"] as const;
+    const nodes: GraphNodeInput[] = ["a", ...kinds].map((id) => ({ id, tag: id, caption: id, state: "idle" }));
+    const edges: GraphEdgeInput[] = kinds.map((kind) => ({ from: "a", to: kind, label: `the ${kind} word`, kind }));
+    const { container } = graph({ nodes, edges, clusters: [] });
+    expect(container.querySelectorAll('[data-slot="graph-edge-label"]')).toHaveLength(0);
+    const paths = [...container.querySelectorAll('[data-slot="graph-edge"]')];
+    const dashes = paths.map((path) => {
+      expect(path.getAttribute("class")).toContain("stroke-muted-foreground");
+      expect(path.getAttribute("data-kind")).toBe(path.querySelector("title")!.textContent!.split(" ")[1]);
+      // The dash at rest: the one class that is not under the live selector.
+      return path.getAttribute("class")!.split(" ").find((name) => name.startsWith("[stroke-dasharray:"));
+    });
+    expect(paths.map((path) => path.querySelector("title")!.textContent).sort()).toEqual(
+      kinds.map((kind) => `the ${kind} word`).sort(),
+    );
+    expect(dashes.every(Boolean)).toBe(true);
+    expect(new Set(dashes).size).toBe(kinds.length);
+  });
+
+  it("the_dash_travels_only_on_a_live_edge_under_a_live_playhead", () => {
+    // `live` is false under a scrubbed playhead (`fleet.ts`), so the attribute is the whole
+    // condition here, and the loop is keyed on it alone.
     const { container } = graph();
-    expect(
-      [...container.querySelectorAll('[data-slot="graph-edge-label"]')].map((el) => el.textContent),
-    ).toEqual(["handoff", "handoff"]);
+    const [live, still] = [...container.querySelectorAll('[data-slot="graph-edge"]')];
+    expect(live!.hasAttribute("data-live")).toBe(true);
+    expect(still!.hasAttribute("data-live")).toBe(false);
+    for (const path of [live!, still!]) {
+      const loops = path.getAttribute("class")!.split(" ").filter((name) => name.includes("animate-"));
+      expect(loops.every((name) => name.startsWith("data-[live]:"))).toBe(true);
+    }
+  });
+
+  it("a_flagged_node_is_ringed_by_its_flag_and_only_a_deadline_is_destructive", () => {
+    const nodes: GraphNodeInput[] = [
+      { id: "a", tag: "CC", caption: "a", state: "running", flag: "stalled", alert: "a stalled" },
+      { id: "b", tag: "Q", caption: "b", state: "waiting", kind: "you", flag: "deadline", alert: "b expires" },
+      { id: "c", tag: "CC", caption: "c", state: "idle" },
+    ];
+    const { container } = graph({ nodes, edges: [], clusters: [] });
+    const ring = (id: number) =>
+      container.querySelectorAll('[data-slot="graph-node"]')[id]!.querySelector('[data-slot="graph-node-flag"]');
+    expect(ring(0)!.getAttribute("class")).toContain("stroke-foreground");
+    expect(ring(1)!.getAttribute("class")).toContain("stroke-destructive");
+    expect(ring(2)).toBeNull();
+    // A flagged node does not glow: the flag says something is wrong, and a bloom would say not.
+    expect(container.querySelector('[data-slot="graph-node"] [data-live]')).toBeNull();
+  });
+
+  it("a_dimmed_node_is_faint_by_an_opacity_on_its_group", () => {
+    const nodes: GraphNodeInput[] = [
+      { id: "a", tag: "CC", caption: "a", state: "idle", dim: true },
+      { id: "b", tag: "CC", caption: "b", state: "idle" },
+    ];
+    const { container } = graph({ nodes, edges: [], clusters: [] });
+    const [dim, kept] = [...container.querySelectorAll('[data-slot="graph-node"]')];
+    expect(dim!.getAttribute("class")).toContain("opacity-25");
+    expect(kept!.getAttribute("class")).not.toContain("opacity-25");
   });
 
   it("boxes_the_threads_of_one_spec_and_names_the_spec_above_it", () => {
@@ -544,9 +599,9 @@ describe("the code view (spec 053 T006)", () => {
     expect(container.querySelectorAll('[data-slot="graph-edge-label"]')).toHaveLength(0);
     const edge = container.querySelector('[data-slot="graph-edge"]')!;
     expect(edge.querySelector("title")!.textContent).toBe("path dependency");
-    // The agents' views keep the word on the line.
+    // The agents' views do the same since spec 010 T027: no word sits on a line anywhere.
     cleanup();
-    expect(graph().container.querySelectorAll('[data-slot="graph-edge-label"]')).toHaveLength(2);
+    expect(graph().container.querySelectorAll('[data-slot="graph-edge-label"]')).toHaveLength(0);
   });
 
   it("the_canvas_names_packages_and_dependencies_in_the_code_view", () => {

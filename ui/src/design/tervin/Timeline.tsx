@@ -89,8 +89,18 @@ export interface TimelineProps {
    */
   activity: boolean;
   onLive: () => void;
-  /** The moment under the playhead, in mono at the right: `14:22:07`. */
-  stamp: string;
+  /**
+   * How far into how long, in mono at the right (spec 010 T044, the owner's default for T006):
+   * `live, 12m 48s so far` on the present, `3m 12s of 12m 48s` scrubbed.
+   */
+  readout: string;
+  /** The wall clock under the playhead, `14:22:07`: the readout's title and the slider's value. */
+  stampTitle: string;
+  /**
+   * What the left edge cannot claim: a sentence where a Thread's first event in this window is
+   * not its start, so the track does not begin where that run did. Absent, the left edge is a start.
+   */
+  gap?: string | null;
   /** The six labels under the track: `0m`, `2m`, … */
   ticks: string[];
   /**
@@ -128,7 +138,9 @@ export function Timeline({
   live,
   activity,
   onLive,
-  stamp,
+  readout,
+  stampTitle,
+  gap = null,
   ticks,
   ends = [],
 }: TimelineProps) {
@@ -196,6 +208,17 @@ export function Timeline({
             }}
           />
         ))}
+        {gap && (
+          // The start's twin of the end mark below: a sentence, because nothing else on the
+          // track says that its left edge is not where the run began.
+          <span
+            data-slot="timeline-gap"
+            className="absolute left-0 h-3 w-1.5 rounded-sm bg-muted-foreground"
+            role="img"
+            aria-label={gap}
+            title={gap}
+          />
+        )}
         {ends.length > 0 && (
           // The statement and not the colour on one: nothing else on the track says that its
           // end is not the end, so the mark carries the sentence itself.
@@ -228,7 +251,7 @@ export function Timeline({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(position * 100)}
-            aria-valuetext={stamp}
+            aria-valuetext={stampTitle}
             tabIndex={0}
             onPointerDown={(event) => {
               const container = track.current;
@@ -279,6 +302,7 @@ export function Timeline({
           size="icon-xs"
           onClick={onPlayPause}
           aria-label={playing ? "Pause" : "Play"}
+          title={playing ? "Pause" : "Play"}
         >
           {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
         </Button>
@@ -287,14 +311,16 @@ export function Timeline({
           size="xs"
           onClick={() => onSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)}
           aria-label={`Playback speed, ${speed} times. Press to cycle.`}
+          title="Playback speed"
         >
           {`${speed}x`}
         </Button>
         <span
           data-slot="timeline-stamp"
           className="ml-auto font-mono text-xs tabular-nums text-muted-foreground"
+          title={stampTitle || undefined}
         >
-          {stamp}
+          {readout}
         </span>
         {/* The word, always. A reader who cannot tell whether the graph beside this is now
             or a moment they dragged to is reading the wrong picture with no way to know.
