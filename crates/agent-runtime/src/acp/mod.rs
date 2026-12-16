@@ -2247,7 +2247,24 @@ fn open_resolved(
     options: &mut std::fs::OpenOptions,
 ) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    options.custom_flags(NO_LINKS).open(path)
+    // A pipe may have taken the file's place. Only a lease should make us wait (#514).
+    let file = match options.custom_flags(NO_LINKS | libc::O_NONBLOCK).open(path) {
+        // Waited for as before, once it is still a file: the lease let go of, a pipe can be
+        // there by the second open.
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            if !std::fs::symlink_metadata(path)?.is_file() {
+                return Err(std::io::Error::from_raw_os_error(libc::ENXIO));
+            }
+            return options.custom_flags(NO_LINKS).open(path);
+        }
+        opened => opened?,
+    };
+    let fd = file.as_raw_fd();
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags == -1 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(file)
 }
 
 /// Why a file Tervin looked at, or has open, is not `done` ("read", "written"), if it is not.
@@ -2303,6 +2320,7 @@ type Looks = (u64, u64, u64, i64, i64);
 
 fn looks_now(path: &Path) -> Option<Looks> {
     std::fs::metadata(path).ok().as_ref().map(looks)
+    use std::os::fd::AsRawFd;
 }
 
 fn looks(meta: &std::fs::Metadata) -> Looks {
@@ -2334,6 +2352,15 @@ fn read_resolved(
             "{what}, above Tervin's {} MB limit for a single read. Read a range, or search it \
              instead.",
             largest / (1024 * 1024)
+/// [`failed`] for [`open_resolved`], where `ENXIO` is a pipe with nobody at its other end in the
+/// place of the file that was checked (#514). Elsewhere it is the device failing.
+fn not_opened(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, String) {
+    match e.raw_os_error() {
+        Some(libc::ENXIO) => replaced(path, done),
+        _ => failed(path, e, code, done),
+    }
+}
+
         );
         (ERR_REFUSED, message)
     };
@@ -2349,7 +2376,8 @@ fn read_resolved(
     // Before it is opened, because only opening a FIFO already lets its other end go on (#449),
     // and again on what was opened, which can be another file by then (#464).
     check(&std::fs::metadata(path).map_err(failed)?)?;
-    let file = open_resolved(path, std::fs::File::options().read(true)).map_err(failed)?;
+    let file = open_resolved(path, std::fs::File::options().read(true))
+        .map_err(|e| not_opened(path, &e, ERR_INVALID_PARAMS, "read"))?;
     let meta = file.metadata().map_err(failed)?;
     check(&meta)?;
 
@@ -2435,7 +2463,7 @@ fn write_resolved(
     let mut file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
         ErrorKind::AlreadyExists => changed(path),
         ErrorKind::NotFound if asked_about.is_some() => changed(path),
-        _ => err(e),
+        _ => not_opened(path, &e, ERR_INTERNAL, "written"),
     })?;
     let meta = file.metadata().map_err(err)?;
     check(&meta)?;
@@ -3382,6 +3410,36 @@ mod tests {
         for name in ["f.md", "linked.md", "second.md"] {
             let kept = std::fs::read_to_string(outside.path().join(name)).unwrap();
             assert_eq!(kept, "outside\n", "{name}");
+        }
+    }
+
+    #[test]
+    fn a_pipe_opened_where_a_checked_file_was_is_not_waited_on() {
+        // #514. As if the FIFO was put there after the look: it is opened, nobody at its other end.
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = std::fs::canonicalize(dir.path()).unwrap().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        for write in [false, true] {
+            let (sent, opened) = std::sync::mpsc::channel();
+            let path = pipe.clone();
+            std::thread::spawn(move || {
+                let mut options = std::fs::File::options();
+                let file = open_resolved(&path, options.read(!write).write(write));
+                let _ = sent.send(file.map(|file| file.metadata().unwrap().is_file()));
+            });
+            let opened = opened.recv_timeout(std::time::Duration::from_secs(5));
+            if opened.is_err() {
+                // So the open that waits ends with the test.
+                let _ = std::fs::File::options()
+                    .read(write)
+                    .write(!write)
+                    .open(&pipe);
+            }
+            assert!(
+                matches!(opened, Ok(Err(_)) | Ok(Ok(false))),
+                "write {write}: {opened:?}"
+            );
         }
     }
 
