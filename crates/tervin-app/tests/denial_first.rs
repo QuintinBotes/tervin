@@ -434,13 +434,73 @@ mod denial_first {
     }
 
     #[test]
-    fn a_persons_approval_sent_as_its_hook_hung_up_is_the_last_word() {
-        // #660: the person was told `approved`, so nothing says nobody answered.
+    fn a_persons_approval_sent_as_its_hook_hung_up_is_kept_and_not_heard() {
+        // #660: the person was told `approved`, so nothing says nobody answered; and #500: the
+        // hook had gone before it wrote the answer, so the agent did not hear it.
         let ws = Workspace::open();
         drop(hang_up_while_held(&ws, Some((approve(), "approved"))));
 
-        assert_eq!(ws.recorded(), ["requested", "held", "approved"]);
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "held", "approved", "undelivered"]
+        );
         assert!(ws.state.store.recent_runs(10).unwrap().is_empty());
+    }
+
+    /// Hold `ASKED` through the hook, approve it, and hand back the hook's reply and socket.
+    fn approved_through_the_hook(
+        ws: &Workspace,
+        gate: &HookGate,
+    ) -> (serde_json::Value, UnixStream) {
+        std::thread::scope(|scope| {
+            let asking = scope.spawn(|| ask_the_hook(gate, ASKED));
+            let held = ws.held();
+            assert_eq!(
+                ws.press(&held, approve()).join().unwrap()["result"],
+                "approved"
+            );
+            asking.join().unwrap()
+        })
+    }
+
+    #[test]
+    fn a_persons_approval_its_hook_did_not_pass_on_is_recorded_undelivered() {
+        // #500: the answer was sent in-process, and the hook's client went before taking it on.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (reply, gone) = approved_through_the_hook(&ws, &gate);
+        drop(gone);
+
+        assert_eq!(reply["exit_code"], 0, "{reply}");
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "held", "approved", "undelivered"]
+        );
+    }
+
+    #[test]
+    fn a_hook_slow_to_say_it_took_an_approval_on_holds_up_no_other_record() {
+        // A Block that ends meanwhile waits for the recorder to settle before it files its Run.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, _quiet) = approved_through_the_hook(&ws, &gate);
+
+        assert!(ws.state.recorder.settle(Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_persons_approval_its_hook_passed_on_is_the_last_word() {
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, mut stream) = approved_through_the_hook(&ws, &gate);
+        writeln!(stream, "{DELIVERED}").unwrap();
+        drop(stream);
+
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(ws.recorded(), ["requested", "held", "approved"]);
     }
 
     #[test]
@@ -594,10 +654,11 @@ mod denial_first {
         let pressed = ws.press(&request, approve());
 
         let answer = ws.answer(&mut asked, AT_ONCE);
-        assert!(
-            matches!(answer, Some(ArbiterDecision::Unanswered { .. })),
-            "{answer:?}"
-        );
+        let Some(ArbiterDecision::Unanswered { reason }) = answer else {
+            panic!("{answer:?}")
+        };
+        // #501: the answer took the request, so the agent is not sent to answer it again.
+        assert!(!reason.contains("still waiting"), "{reason}");
         drop(held);
         assert_eq!(pressed.join().unwrap()["result"], "undelivered");
         // And then that the approval was not heard (#500).
@@ -663,6 +724,25 @@ mod denial_first {
         );
         let answer = ws.answer(&mut asked, AT_ONCE);
         assert!(matches!(answer, Some(ArbiterDecision::Allow)), "{answer:?}");
+    }
+
+    #[test]
+    fn an_approval_the_agent_did_not_hear_is_not_said_to_stand_when_sqlite_will_not_take_it() {
+        // #500, #501: it put nothing in force and reached nobody, so nothing of it stood.
+        let ws = Workspace::open();
+        let mut asked = ws.ask(ASKED, Some(Duration::from_millis(300)));
+        let request = ws.held();
+        let answer = ws.answer(&mut asked, AT_ONCE);
+        assert!(
+            matches!(answer, Some(ArbiterDecision::Unanswered { .. })),
+            "{answer:?}"
+        );
+        assert!(ws.state.recorder.settle(Duration::from_secs(10)));
+        refuse_decided_rows();
+
+        let pressed = ws.press(&request, approve()).join().unwrap();
+        assert_eq!(pressed["result"], "undelivered", "{pressed}");
+        assert!(pressed["notice"].is_null(), "{pressed}");
     }
 }
 
