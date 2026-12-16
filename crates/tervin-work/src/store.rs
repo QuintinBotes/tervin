@@ -2815,7 +2815,12 @@ impl Store {
             )
             .optional()?
             .transpose()?
-            .filter(|stored| stored.project_root == opened.project_root)
+            // Bound since it was opened unbound is still this edit's Role, if the binding is
+            // to the project this save binds it to.
+            .filter(|stored| {
+                stored.project_root == opened.project_root
+                    || (opened.project_root.is_empty() && stored.project_root == role.project_root)
+            })
             .ok_or(WorkError::RoleChanged)?;
         let mut clash = false;
         let merged = Role {

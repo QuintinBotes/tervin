@@ -642,6 +642,33 @@ fn an_editor_holding_an_older_copy_is_refused_where_both_changed_one_field() {
 }
 
 #[test]
+fn two_windows_on_one_project_each_editing_an_unbound_role_both_keep_their_edit() {
+    // A's save binds the Role to this project; B, which opened it unbound, changes another
+    // field and saves into the same project, which is where A's save already put it.
+    let f = Fixture::new();
+    let (_, mine) = f.project("tervin");
+    let b = Board::open(&f.dir.path().join("board.sqlite3")).expect("the second window");
+    let legacy = f.legacy_role("Reviewer");
+    let opened = f.board.role(&mine, &legacy).unwrap().unwrap();
+
+    let a = RoleDraft {
+        instructions: "A's instructions.".to_string(),
+        ..edit_of(&opened)
+    };
+    work::save_role(&f.board, &mine, &a, tervin_core::now()).expect("A binds it");
+    let theirs = RoleDraft {
+        colour: "#FF9F1C".to_string(),
+        ..edit_of(&opened)
+    };
+    let saved = work::save_role(&b, &mine, &theirs, tervin_core::now())
+        .expect("B's edit touches nothing A changed")
+        .role;
+    assert_eq!(saved.instructions, "A's instructions.");
+    assert_eq!(saved.colour, "#FF9F1C");
+    assert_eq!(saved.project_root, mine);
+}
+
+#[test]
 fn a_role_another_window_bound_to_its_project_is_not_saved_from_one_that_opened_it_unbound() {
     // Both windows list the Role at the empty root; B's save binds it to B's project, and
     // A's save, made from the unbound copy, would take it into A's.

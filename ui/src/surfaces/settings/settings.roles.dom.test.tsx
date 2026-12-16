@@ -209,6 +209,21 @@ describe("creating and editing a Role", () => {
     expect(sent.handoffRules).toEqual(["hand to Reviewer"]);
   });
 
+  it("a_save_refused_as_changed_keeps_what_was_typed_and_reads_the_list_again", async () => {
+    // #292: another window changed a field this edit changed too.
+    vi.mocked(api.roleList).mockResolvedValue([view()]);
+    vi.mocked(api.roleSave).mockRejectedValue({ code: "role_changed", message: "This Role was changed" });
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+    fireEvent.change(rendered.getByTestId("role-instructions"), { target: { value: "Mine." } });
+    vi.mocked(api.roleList).mockResolvedValue([view({ name: "Renamed elsewhere" })]);
+    fireEvent.click(rendered.getByTestId("role-save"));
+
+    expect((await rendered.findByTestId("role-problem")).textContent).toContain("was changed");
+    expect((rendered.getByTestId("role-instructions") as HTMLTextAreaElement).value).toBe("Mine.");
+    expect(await rendered.findByText("Renamed elsewhere")).toBeTruthy();
+  });
+
   it("a_form_opened_in_one_project_closes_when_the_window_switches_to_another", async () => {
     // #402: the host binds a save to the window's project at the moment Save is pressed,
     // so a draft of X's unbound Role left open across a switch would be bound to Y.
