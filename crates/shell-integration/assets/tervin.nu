@@ -21,17 +21,22 @@
 # not observed: a test in `tests/real_shells.rs` prints the whole stream an installed
 # nushell writes after such a `cd`, and the machine it was written on had no nushell.
 # The OSC 7 is not taken over here (spec 037, plan.md D7). The title is turned off
-# below: nushell 0.117 writes it after its own `133;C`, so that name closed every Block
-# run in the directory at its start, with status 0 (#212).
+# below: nushell 0.117 writes it after its own command-start mark, so that name closed
+# every Block run in the directory at its start, with status 0 (#212).
 #
 # Disable with: $env.TERVIN_SHELL_INTEGRATION = '0'
 
 # Ahead of the load guard, because a nested nushell inherits `TERVIN_NU_LOADED` with the
 # vendor directory and still draws its own title. OSC 9;9 writes the directory raw too.
-# A user autoload file runs after this one and can turn either back on.
+# A user autoload file runs after this one and can turn either back on. An empty title
+# at each prompt stands in for nushell's, so a title a finished program set is cleared
+# and the tab falls back to the directory Tervin already has from OSC 7.
 if (($env.TERM_PROGRAM? | default '') == 'Tervin') and (($env.TERVIN_SHELL_INTEGRATION? | default '1') != '0') {
     $env.config.shell_integration.osc2 = false
     $env.config.shell_integration.osc9_9 = false
+    $env.config.hooks.pre_prompt = (
+        $env.config.hooks.pre_prompt | append {|| print -n "\u{1b}]2;\u{7}" }
+    )
 }
 
 if (($env.TERM_PROGRAM? | default '') == 'Tervin') and (($env.TERVIN_SHELL_INTEGRATION? | default '1') != '0') and (($env.TERVIN_NU_LOADED? | default '0') != '1') {

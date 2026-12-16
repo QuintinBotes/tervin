@@ -2261,7 +2261,9 @@ fn nushell_s_title_writes_no_mark_out_of_a_directory_name() {
     std::fs::write(
         config.join("nushell").join("config.nu"),
         "$env.config.show_banner = false\n$env.PROMPT_COMMAND = {|| 'nu' }\n\
-         $env.PROMPT_COMMAND_RIGHT = {|| '' }\n",
+         $env.PROMPT_COMMAND_RIGHT = {|| '' }\n\
+         $env.config.shell_integration.osc2 = true\n\
+         $env.config.shell_integration.osc9_9 = true\n",
     )
     .expect("could not write config.nu");
 
@@ -2302,4 +2304,18 @@ fn nushell_s_title_writes_no_mark_out_of_a_directory_name() {
         observed.text
     );
     assert_eq!(observed.exit_codes_after_typing(), vec![Some(0)]);
+    // The title a program left is cleared at the prompt instead.
+    assert!(
+        observed.text.contains("\x1b]2;\x07"),
+        "no empty title was written. Output was: {:?}",
+        observed.text
+    );
+    // Both sequences that carry the directory raw are off, though the config turned them on.
+    for raw in ["\x1b]9;9;", "tervin-bel\x07"] {
+        assert!(
+            !observed.text.contains(raw),
+            "{raw:?} was written. Output was: {:?}",
+            observed.text
+        );
+    }
 }
