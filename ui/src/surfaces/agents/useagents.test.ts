@@ -513,3 +513,30 @@ describe("the queue's order", () => {
     expect(result.current.decisions.map((row) => row.id)).toEqual(["unknown", "wide", "narrow"]);
   });
 });
+
+describe("filtering by role (spec 010 T041)", () => {
+  it("filtering_by_a_role_keeps_only_threads_launched_as_that_role_and_says_which_role_is_on", () => {
+    const coder: api.ThreadRole = { id: "role_coder", name: "Coder", glyph: "coder", colour: "#000000" };
+    const tester: api.ThreadRole = { id: "role_tester", name: "Tester", glyph: "tester", colour: "#000000" };
+    seed(
+      [
+        thread({ id: "a", role: coder }),
+        thread({ id: "b", state: "completed", role: tester }),
+        thread({ id: "c", state: "completed", role: coder }),
+        // No role: in no role's list, as the Roles view has it in no node.
+        thread({ id: "d" }),
+      ],
+      { pendingApprovals: [request({ id: "req_a", thread_id: "a" }), request({ id: "req_b", thread_id: "b" })] },
+    );
+    act(() => useWorkspace.getState().setAgentsRoleFilter({ id: "role_coder", name: "Coder" }));
+    const { result } = renderHook(() => useAgents());
+    // All three groups narrow: the requests waiting on you, the running and the finished.
+    expect(result.current.rows.map((row) => row.id).sort()).toEqual(["a", "c"]);
+    expect(result.current.decisions.map((decision) => decision.id)).toEqual(["req_a"]);
+    expect(result.current.roleFilter?.label).toBe("Showing Threads launched as Coder");
+    // A visible way out, and pressing it shows every Thread again.
+    act(() => result.current.roleFilter!.clear.onClick!());
+    expect(result.current.roleFilter).toBeNull();
+    expect(result.current.rows).toHaveLength(4);
+  });
+});

@@ -65,7 +65,9 @@ describe("what the preview draws", () => {
   it("the_preview_draws_every_thread_live_in_the_threads_view_and_nothing_else", () => {
     useWorkspace.setState({
       threads: {
-        thr_one: thread(),
+        // Heard from just now: a Thread silent since New Year's Day is stalled, and a flagged
+        // node does not bloom (spec 010 T033).
+        thr_one: thread({ events: [event("thread.started", new Date().toISOString())] }),
         thr_two: thread({ id: "thr_two", title: "second", state: "completed" }),
       },
     });
