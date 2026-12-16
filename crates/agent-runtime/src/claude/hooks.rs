@@ -14,7 +14,8 @@
 //!    [`FULL_REGISTRATION_SINCE`] on the rest of [`REGISTERED_EVENTS`] as well.
 //! 3. Before each tool call, and at each of those events, the agent runs that command,
 //!    handing it the event's input on stdin.
-//! 4. The command asks the running Tervin. Only `PreToolUse` reaches Tervin Rules; every
+//! 4. The command asks the running Tervin. Only `PreToolUse` reaches Tervin Rules, and
+//!    `TaskCompleted` is refused while the Board Task's checks have not passed; every
 //!    other event is observed and answered with nothing, `PermissionRequest` included,
 //!    because `can_use_tool` answers the same question. A refusal is written to stderr
 //!    and exits 2. Anything else says nothing and exits 0. The server's reply is a typed
@@ -46,7 +47,7 @@
 //! an ACP agent blocked on `session/request_permission` waits as long as a person takes,
 //! which this gate does not.
 
-use crate::runtime::{ArbiterDecision, ArbiterRequest, Delivery, PermissionArbiter};
+use crate::runtime::{ArbiterDecision, ArbiterRequest, Delivery, HostHooks, PermissionArbiter};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -199,6 +200,8 @@ pub struct HookRequest {
     pub tool_use_id: String,
     /// The runtime's own mode, recorded so the timeline can show the two together.
     pub permission_mode: String,
+    /// `TaskCompleted`: the task the agent says it finished, in its own words.
+    pub task_subject: String,
 }
 
 /// Tervin's answer, as it travels from the server to its own client: a closed set
@@ -214,7 +217,8 @@ pub enum HookDecision {
     /// what it means rather than `Defer`, which it used to be called, because the
     /// runtime's own `defer` is a real answer that parks the call and ends the turn.
     NoObjection,
-    /// Rules refused. `PreToolUse` only: the reason on stderr, exit 2.
+    /// Rules refused a tool call, or a Task's checks a completion: the reason on stderr,
+    /// exit 2.
     Deny { reason: String },
     /// The input could not be answered as the event it named. Exit 2 on `PreToolUse`,
     /// where it is a refusal on every runtime, and 1 everywhere else, where 2 would keep
@@ -236,7 +240,9 @@ impl HookDecision {
     pub fn render(&self, event: &str) -> Option<(i32, Option<String>)> {
         match self {
             Self::NoObjection if !event.is_empty() => Some((0, None)),
-            Self::Deny { reason } if event == "PreToolUse" => Some((2, Some(reason.clone()))),
+            Self::Deny { reason } if matches!(event, "PreToolUse" | "TaskCompleted") => {
+                Some((2, Some(reason.clone())))
+            }
             Self::ProtocolError { reason } if REGISTERED_EVENTS.contains(&event) => Some((
                 failure_exit(event),
                 Some(format!("{HOOK_STDERR_PREFIX}protocol error: {reason}")),
@@ -433,6 +439,11 @@ pub trait HookHandler: Send + Sync {
     /// Asked for `PreToolUse` alone; every other event is answered by the server.
     async fn decide(&self, request: &HookRequest) -> HookDecision;
 
+    /// Asked whether the agent may mark a task complete.
+    async fn task_completed(&self, _request: &HookRequest) -> HookDecision {
+        HookDecision::NoObjection
+    }
+
     /// [`Self::decide`], told through `delivered` what the gate knows of a refusal.
     async fn decide_reporting(
         &self,
@@ -467,6 +478,8 @@ pub struct ArbiterHandler {
     events: Option<EventObserver>,
     /// How long a tool call may be held for a person; set by the gate from the runtime.
     hold: std::time::Duration,
+    /// What answers for the Task this Thread works on, where the app has one.
+    tasks: Option<Arc<dyn HostHooks>>,
 }
 
 impl ArbiterHandler {
@@ -477,7 +490,14 @@ impl ArbiterHandler {
             observer: None,
             events: None,
             hold: HOLD_BUDGET,
+            tasks: None,
         }
+    }
+
+    /// Ask `tasks` whether a completion may stand.
+    pub fn answering_for_tasks(mut self, tasks: Arc<dyn HostHooks>) -> Self {
+        self.tasks = Some(tasks);
+        self
     }
 
     /// Hand every observed event's input to `observer`.
@@ -554,6 +574,24 @@ impl HookHandler for ArbiterHandler {
             },
         };
 
+        if let Some(observer) = &self.observer {
+            observer(request, &decision);
+        }
+        decision
+    }
+
+    async fn task_completed(&self, request: &HookRequest) -> HookDecision {
+        let Some(tasks) = &self.tasks else {
+            return HookDecision::NoObjection;
+        };
+        let decision = match tasks
+            .task_completed(&self.thread_id, &request.task_subject)
+            .await
+        {
+            Ok(None) => HookDecision::NoObjection,
+            Ok(Some(reason)) => HookDecision::Deny { reason },
+            Err(reason) => HookDecision::ProtocolError { reason },
+        };
         if let Some(observer) = &self.observer {
             observer(request, &decision);
         }
@@ -710,10 +748,11 @@ async fn serve_one(
             fire();
             HookDecision::NoObjection
         }
-        // Nothing to check a completion against until spec 001 gives a task its gates.
+        // Refused while the Task's checks have not passed. The runtime ignores `onFailure`
+        // here, so the refusal holds only while Tervin answers (research R13).
         "TaskCompleted" => {
             fire();
-            HookDecision::NoObjection
+            handler.task_completed(&request).await
         }
         "SubagentStart" | "SubagentStop" | "Stop" => {
             fire();
@@ -842,6 +881,9 @@ async fn respond(
 
 /// How an action reads in the timeline and in a denial list.
 pub fn describe_action(request: &HookRequest) -> String {
+    if request.hook_event_name == "TaskCompleted" {
+        return format!("complete: {}", request.task_subject);
+    }
     if let Some(command) = request.tool_input.get("command").and_then(Value::as_str) {
         return command.to_string();
     }
@@ -1125,6 +1167,7 @@ mod tests {
             tool_input: input,
             tool_use_id: "toolu_1".into(),
             permission_mode: "default".into(),
+            ..Default::default()
         }
     }
 
@@ -2149,6 +2192,8 @@ mod tests {
                 "Tervin hook: protocol error: P",
             ),
             ("SessionStart", NO_OBJECTION, 0, ""),
+            // Exit 2 refuses the completion and hands the reason back to the agent.
+            ("TaskCompleted", DENY, 2, "Denied by Tervin Rules: R"),
         ];
         for event in &REGISTERED_EVENTS[1..] {
             cases.push((event, NO_OBJECTION, 0, ""));
@@ -2173,7 +2218,9 @@ mod tests {
             ("", PROTOCOL_ERROR),
         ];
         for event in &REGISTERED_EVENTS[1..] {
-            cases.push((event, DENY));
+            if *event != "TaskCompleted" {
+                cases.push((event, DENY));
+            }
         }
         for (event, reply) in cases {
             let (code, out, err) = client_against(&stdin_for(event), reply).await;
@@ -2412,14 +2459,120 @@ mod tests {
 
     #[tokio::test]
     async fn a_task_completed_off_the_board_is_never_refused() {
-        // Until spec 001 gives it a gate to read, there is nothing to refuse with, and a
-        // refusal invented from nothing would stop work for no reason.
+        // With nothing that answers for a Task's checks there is nothing to refuse with,
+        // and a refusal invented from nothing would stop work for no reason.
         let (_dir, gate, arbiter, _) = refusing_gate().await;
         let (code, out, err) =
             run_client_capturing(gate.socket_path(), &task_completed().to_string()).await;
         assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
         assert_eq!(arbiter.asked(), 0);
         assert_eq!(fired(&gate), ["TaskCompleted"]);
+    }
+
+    /// Answers a completion as it was built to, and keeps what it was asked.
+    struct Checks {
+        answer: Result<Option<String>, String>,
+        asked: parking_lot::Mutex<Vec<(ThreadId, String)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::runtime::HostHooks for Checks {
+        async fn task_completed(
+            &self,
+            thread: &ThreadId,
+            subject: &str,
+        ) -> Result<Option<String>, String> {
+            self.asked
+                .lock()
+                .push((thread.clone(), subject.to_string()));
+            self.answer.clone()
+        }
+    }
+
+    /// The shipping handler with `checks` answering for the Task, and every decision kept.
+    async fn checked_gate(
+        answer: Result<Option<String>, String>,
+    ) -> (
+        tempfile::TempDir,
+        HookGate,
+        ThreadId,
+        Arc<Checks>,
+        Arc<parking_lot::Mutex<Vec<HookDecision>>>,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let thread_id = ThreadId::new();
+        let checks = Arc::new(Checks {
+            answer,
+            asked: Default::default(),
+        });
+        let decisions = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let kept = decisions.clone();
+        let handler = Arc::new(
+            ArbiterHandler::new(Arc::new(RefusesEverything::default()), thread_id.clone())
+                .answering_for_tasks(checks.clone())
+                .observed_by(Box::new(move |_, decision| {
+                    kept.lock().push(decision.clone())
+                })),
+        );
+        let gate = start_gate(
+            dir.path(),
+            &thread_id,
+            Path::new("/Apps/Tervin"),
+            handler,
+            true,
+            REGISTERED_EVENTS,
+        )
+        .await
+        .unwrap();
+        (dir, gate, thread_id, checks, decisions)
+    }
+
+    #[tokio::test]
+    async fn a_completion_whose_check_has_not_passed_is_refused_with_the_reason() {
+        let reason = "This Task's check \"tests\" has not passed.";
+        let (_dir, gate, thread_id, checks, decisions) =
+            checked_gate(Ok(Some(reason.to_string()))).await;
+        let (code, out, err) =
+            run_client_capturing(gate.socket_path(), &task_completed().to_string()).await;
+        assert_eq!((code, out.as_str(), err.trim()), (2, "", reason));
+        assert_eq!(
+            *checks.asked.lock(),
+            [(thread_id, "probe task".to_string())]
+        );
+        assert_eq!(
+            *decisions.lock(),
+            [HookDecision::Deny {
+                reason: reason.to_string()
+            }],
+            "the refusal reaches the timeline"
+        );
+        assert_eq!(fired(&gate), ["TaskCompleted"]);
+        assert_eq!(gate.denials(), ["complete: probe task"]);
+    }
+
+    #[tokio::test]
+    async fn a_completion_whose_checks_passed_is_let_through_in_silence() {
+        let (_dir, gate, _, _, decisions) = checked_gate(Ok(None)).await;
+        let (code, out, err) =
+            run_client_capturing(gate.socket_path(), &task_completed().to_string()).await;
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
+        assert_eq!(*decisions.lock(), [HookDecision::NoObjection]);
+        assert!(gate.denials().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_completion_tervin_could_not_check_is_said_and_not_refused() {
+        // The runtime ignores `onFailure` here, so this gate does not fail closed: the
+        // person is told the completion went unchecked, and the agent is not stopped.
+        let (_dir, gate, _, _, _) = checked_gate(Err("the board could not be read".into())).await;
+        let (code, out, err) =
+            run_client_capturing(gate.socket_path(), &task_completed().to_string()).await;
+        assert_eq!((code, out.as_str()), (1, ""));
+        assert_eq!(
+            err.trim(),
+            "Tervin hook: protocol error: the board could not be read"
+        );
+        assert!(gate.denials().is_empty());
     }
 
     #[tokio::test]

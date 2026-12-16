@@ -27,7 +27,7 @@ The server sends a typed reply; the client checks it against the event its own s
 | `SubagentStart` | `no_objection`, `protocol_error` | nothing, exit 0 | none | `Tervin hook:` line, exit 1 | start of the subagent record if its key is matched (data-model E9) |
 | `SubagentStop` | `no_objection`, `protocol_error` | nothing, exit 0 | none | `Tervin hook:` line, exit 1 | stop attempt on the record; never `subagent.finished` |
 | `Stop` | `no_objection`, `protocol_error` | nothing, exit 0 | none | `Tervin hook:` line, exit 1 | stop attempt with `transcript_path`; the turn boundary is the `result` line |
-| `TaskCompleted` | `no_objection`, `protocol_error` (and a refusal after spec 001) | nothing, exit 0 | after spec 001: reason on stderr, exit 2 | `Tervin hook:` line, exit 1 | `HookRun` row; after spec 001 a refusal is `permission.denied { action: "complete: <subject>", authority: Tervin }` |
+| `TaskCompleted` | `no_objection`, `deny`, `protocol_error` | nothing, exit 0 | `deny` while the Board Task's checks have not passed: reason on stderr, exit 2 | `Tervin hook:` line, exit 1 | `HookRun` row; a refusal is `permission.denied { action: "complete: <subject>", authority: Tervin }` and a `denied` audit row |
 | empty or missing name | none | | | `Tervin hook:` line, exit 1; never the arbiter | `runtime.unclassified` with the raw payload |
 | any other name | `no_objection` | nothing, exit 0 | none | | `runtime.unclassified` with the raw payload |
 | stdin not JSON | none; the client does not connect | | | `Tervin hook:` line, exit 1 | the `HookRun` row |

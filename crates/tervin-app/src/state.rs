@@ -1533,7 +1533,12 @@ impl AppState {
                 },
             }),
         });
-        *state.agents.write() = RuntimeRegistry::new(Some(arbiter.clone()));
+        let tasks = Arc::new(crate::gates::Completion {
+            board: Arc::clone(&state.work),
+            recorder: Arc::clone(&state.recorder),
+        });
+        *state.agents.write() =
+            RuntimeRegistry::with_host_hooks(Some(arbiter.clone()), Some(tasks));
         // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
         // construction, so their arguments mean after a restart what they meant before it.
         // One whose id is a built-in's keeps the built-in, and `resolve_launch` refuses its
