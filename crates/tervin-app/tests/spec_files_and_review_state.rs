@@ -224,6 +224,41 @@ fn saving_a_spec_writes_the_file_and_leaves_it_waiting_to_be_reviewed_again() {
 }
 
 #[test]
+fn a_spec_changed_on_disk_after_it_was_read_is_not_saved_over() {
+    // #246: another editor saved the file after the surface read it.
+    let f = Fixture::new();
+    let path = f.write("raced.md", FULL);
+    let id = work::list_specs(&f.board, f.root()).expect("a listing")[0]
+        .id
+        .clone();
+    let theirs = FULL.replace("A Spec is a file", "A Spec is their file");
+    std::fs::write(&path, &theirs).expect("the other editor's save");
+
+    // Approved as it stands, by the other window: a refused stale save leaves that be.
+    f.board
+        .set_spec_status(&id, SpecStatus::Approved, chrono::Utc::now())
+        .expect("approve it by hand");
+
+    let mine = FULL.replace("A Spec is a file", "A Spec is my file");
+    let refused = work::save_spec_text_over(&f.board, f.root(), &id, &mine, Some(FULL))
+        .expect_err("a Spec changed on disk was saved over");
+    assert_eq!(refused.code, "changed_on_disk", "{refused:?}");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), theirs);
+    assert_eq!(
+        work::read_spec(&f.board, f.root(), &id)
+            .expect("the detail")
+            .summary
+            .status,
+        SpecStatus::Approved,
+        "a save that wrote nothing withdrew the approval of what is there"
+    );
+
+    work::save_spec_text_over(&f.board, f.root(), &id, &mine, Some(&theirs))
+        .expect("a save of what is there");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), mine);
+}
+
+#[test]
 fn a_slug_that_would_leave_the_specs_directory_is_refused_and_writes_nothing() {
     let f = Fixture::new();
     // Written through the store directly, because no listing would ever produce this

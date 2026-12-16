@@ -333,11 +333,23 @@ pub fn approval_row(request: &rules_engine::ApprovalRequest) -> Value {
 /// `intent` does not, and the rule that nothing leaves this machine the user did not
 /// attach is easier to keep when the default is no. Adding one is a decision somebody
 /// makes on purpose, with a reason written beside it.
+///
+/// **A task launch's `intent` is withheld whole (#254).** It is the JSON `attempt_launch`
+/// seals: the composed prompt, the launch error, which can be an adapter or docker echoing
+/// what it was sent, and the image's probe replies. A projection of its fields would trust
+/// the row's shape, and any field of a row the ledger accepts can carry that text, so a
+/// reader is told only that it was withheld and how long it was.
 pub fn run_row(sealed: &SealedRun) -> Value {
     let run = &sealed.run;
+    let intent = match &run.task_id {
+        Some(_) => {
+            json!({ "withheld": "task_launch", "chars": run.intent.chars().count() }).to_string()
+        }
+        None => run.intent.clone(),
+    };
     let mut row = json!({
         "seq": sealed.seq,
-        "intent": run.intent,
+        "intent": intent,
         "actor": { "kind": run.actor.kind(), "name": run.actor.name() },
         "cwd": run.cwd,
         "branch": run.branch,
@@ -1024,8 +1036,44 @@ mod tests {
         }
         // The fields that are served, so this is not a test that would pass against an
         // empty object.
-        assert_eq!(row["intent"], json!("cargo test"));
         assert_eq!(row["was_enforceable"], json!(true));
+        assert_eq!(row["branch"], json!("main"));
+    }
+
+    #[test]
+    fn a_task_launchs_intent_is_withheld_whole_and_any_other_is_served() {
+        // #254: a task launch's intent is the sealed JSON holding the composed prompt, the
+        // launch error and the image's probe replies, and any field of a row `append_run`
+        // accepts could carry them, so none of it is served: only that it was withheld.
+        let mut launch = sealed();
+        let secret = "Acceptance criteria: the private roadmap";
+        launch.run.intent = json!({
+            "kind": "task_launch",
+            "prompt": secret,
+            "base": secret,
+            "mounts": [secret],
+            "error": "docker: refused",
+            "isolation_detail": { "agent_in_image": "claude 9.9" },
+        })
+        .to_string();
+        let row = run_row(&launch);
+        let served = row.to_string();
+        for leaked in [secret, "docker: refused", "claude 9.9"] {
+            assert!(!served.contains(leaked), "{leaked:?} was served: {row}");
+        }
+        let intent: Value = serde_json::from_str(row["intent"].as_str().expect("a string"))
+            .expect("the withholding is JSON");
+        assert_eq!(intent["withheld"], json!("task_launch"));
+        assert_eq!(
+            intent["chars"],
+            json!(launch.run.intent.chars().count()),
+            "{intent}"
+        );
+
+        let mut command = sealed();
+        command.run.task_id = None;
+        command.run.spec_hash = None;
+        assert_eq!(run_row(&command)["intent"], json!("cargo test"));
     }
 
     #[test]

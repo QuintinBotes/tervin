@@ -482,6 +482,10 @@ pub enum WorkError {
          to another. Nothing was filed."
     )]
     RoleNotInProject { row: usize },
+    /// An edit of a Role made from a copy another save has since changed in a field this
+    /// edit changes too, or of a Role since deleted or bound to another project (#292).
+    #[error("the Role was changed or deleted after it was opened")]
+    RoleChanged,
     /// A stored value this build cannot read.
     ///
     /// Reported rather than defaulted. A status word or a timestamp written by a later
@@ -2780,52 +2784,91 @@ impl Store {
     pub fn save_role(&self, role: &Role) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        tx.execute(
-            "INSERT INTO roles
-                (id, project_root, name, colour, glyph, default_mode, instructions,
-                 handoff_rules, subagent_policy, tools, permission, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?13, ?10, ?11)
-             ON CONFLICT(id) DO UPDATE SET
-                project_root = excluded.project_root,
-                name = excluded.name,
-                colour = excluded.colour,
-                glyph = excluded.glyph,
-                default_mode = excluded.default_mode,
-                instructions = excluded.instructions,
-                handoff_rules = excluded.handoff_rules,
-                subagent_policy = excluded.subagent_policy,
-                tools = excluded.tools,
-                permission = excluded.permission,
-                updated_at = excluded.updated_at",
-            params![
-                role.id.as_str(),
-                role.project_root,
-                role.name,
-                role.colour,
-                glyph_wire(role.glyph)?,
-                wire(role.default_mode)?,
-                role.instructions,
-                serde_json::to_string(&role.handoff_rules)?,
-                role.subagent_policy,
-                rfc3339(&role.created_at),
-                rfc3339(&role.updated_at),
-                serde_json::to_string(&role.tools)?,
-                wire(role.permission)?,
-            ],
-        )
-        .map_err(|error| {
-            if is_a_duplicate(&error) {
-                WorkError::Invalid(format!(
-                    "another role in this project is already called {:?}, which is how a \
-                     person picks one and cannot be shared",
-                    role.name
-                ))
-            } else {
-                WorkError::Sqlite(error)
-            }
-        })?;
+        write_role(&tx, role)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// [`Self::save_role`] for an edit of `opened`, the Role as its editor read it, and
+    /// answering with what was written (#292).
+    ///
+    /// A field the editor left as it read it takes the stored value, so another window's
+    /// save of that field since is kept. A field both changed, to different values, refuses
+    /// the whole save with [`WorkError::RoleChanged`], as does a row that is gone or now
+    /// bound to another project. Compared inside the write's immediate transaction, so no
+    /// save lands between the comparison and the write.
+    pub fn save_role_over(&self, role: &Role, opened: &Role) -> Result<Role> {
+        fn take<T: PartialEq + Clone>(mine: &T, opened: &T, stored: &T, clash: &mut bool) -> T {
+            if mine == opened {
+                return stored.clone();
+            }
+            *clash |= stored != opened && stored != mine;
+            mine.clone()
+        }
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let stored = tx
+            .query_row(
+                "SELECT * FROM roles WHERE id = ?1",
+                params![role.id.as_str()],
+                |row| Ok(role_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            // Bound since it was opened unbound is still this edit's Role, if the binding is
+            // to the project this save binds it to.
+            .filter(|stored| {
+                stored.project_root == opened.project_root
+                    || (opened.project_root.is_empty() && stored.project_root == role.project_root)
+            })
+            .ok_or(WorkError::RoleChanged)?;
+        let mut clash = false;
+        let merged = Role {
+            id: stored.id.clone(),
+            project_root: role.project_root.clone(),
+            name: take(&role.name, &opened.name, &stored.name, &mut clash),
+            colour: take(&role.colour, &opened.colour, &stored.colour, &mut clash),
+            glyph: take(&role.glyph, &opened.glyph, &stored.glyph, &mut clash),
+            default_mode: take(
+                &role.default_mode,
+                &opened.default_mode,
+                &stored.default_mode,
+                &mut clash,
+            ),
+            instructions: take(
+                &role.instructions,
+                &opened.instructions,
+                &stored.instructions,
+                &mut clash,
+            ),
+            handoff_rules: take(
+                &role.handoff_rules,
+                &opened.handoff_rules,
+                &stored.handoff_rules,
+                &mut clash,
+            ),
+            subagent_policy: take(
+                &role.subagent_policy,
+                &opened.subagent_policy,
+                &stored.subagent_policy,
+                &mut clash,
+            ),
+            tools: take(&role.tools, &opened.tools, &stored.tools, &mut clash),
+            permission: take(
+                &role.permission,
+                &opened.permission,
+                &stored.permission,
+                &mut clash,
+            ),
+            created_at: stored.created_at,
+            updated_at: role.updated_at,
+        };
+        if clash {
+            return Err(WorkError::RoleChanged);
+        }
+        write_role(&tx, &merged)?;
+        tx.commit()?;
+        Ok(merged)
     }
 
     /// One of this project's Roles, by id.
@@ -4738,6 +4781,55 @@ fn glyph_wire(glyph: Option<RoleGlyph>) -> Result<String> {
         Some(glyph) => wire(glyph),
         None => Ok(String::new()),
     }
+}
+
+/// The one write of a Role, shared by [`Store::save_role`] and [`Store::save_role_over`].
+fn write_role(tx: &rusqlite::Transaction<'_>, role: &Role) -> Result<()> {
+    tx.execute(
+        "INSERT INTO roles
+                (id, project_root, name, colour, glyph, default_mode, instructions,
+                 handoff_rules, subagent_policy, tools, permission, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?13, ?10, ?11)
+             ON CONFLICT(id) DO UPDATE SET
+                project_root = excluded.project_root,
+                name = excluded.name,
+                colour = excluded.colour,
+                glyph = excluded.glyph,
+                default_mode = excluded.default_mode,
+                instructions = excluded.instructions,
+                handoff_rules = excluded.handoff_rules,
+                subagent_policy = excluded.subagent_policy,
+                tools = excluded.tools,
+                permission = excluded.permission,
+                updated_at = excluded.updated_at",
+        params![
+            role.id.as_str(),
+            role.project_root,
+            role.name,
+            role.colour,
+            glyph_wire(role.glyph)?,
+            wire(role.default_mode)?,
+            role.instructions,
+            serde_json::to_string(&role.handoff_rules)?,
+            role.subagent_policy,
+            rfc3339(&role.created_at),
+            rfc3339(&role.updated_at),
+            serde_json::to_string(&role.tools)?,
+            wire(role.permission)?,
+        ],
+    )
+    .map_err(|error| {
+        if is_a_duplicate(&error) {
+            WorkError::Invalid(format!(
+                "another role in this project is already called {:?}, which is how a \
+                     person picks one and cannot be shared",
+                role.name
+            ))
+        } else {
+            WorkError::Sqlite(error)
+        }
+    })?;
+    Ok(())
 }
 
 fn role_from_row(row: &Row<'_>) -> Result<Role> {

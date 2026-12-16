@@ -234,7 +234,8 @@
 //! would move it forward on every edit — the store's upsert no longer overwrites it, and
 //! this is the other half of that fix: the value written back is the one read out.
 //! `updated_at` is now, and a caller able to name it could record an edit as having
-//! happened yesterday.
+//! happened yesterday. All three ride in `opened`, the Role as the editor read it, which is
+//! compared with the row and never written.
 //!
 //! **A glyph is required of a new Role and never removed from one that has one.**
 //! [`checked_glyph`] is the whole of that rule and carries the argument.
@@ -760,6 +761,11 @@ pub struct RoleDraft {
     /// The Role being edited, or absent for one that does not exist yet.
     #[serde(default)]
     pub id: Option<String>,
+    /// That Role as the editor read it. Compared with the row and never written: a field
+    /// left as it was read keeps whatever another save put there since, and a field both
+    /// changed refuses the save (#292). Absent, the edit is written whole, as before.
+    #[serde(default)]
+    pub opened: Option<Role>,
     pub name: String,
     /// The accent, as a hex colour. Checked here: see [`checked_colour`].
     pub colour: String,
@@ -1437,16 +1443,21 @@ pub async fn speckit_save_ticks(
 }
 
 /// Write a Spec's file back, and send it for review again.
+///
+/// `expected` is the file as the editor read it, and a file that no longer holds it is
+/// refused as `changed_on_disk` rather than replaced (#246). Null where the editor had no
+/// text to compare, because the file could not be read: that save is written as before.
 #[tauri::command]
 pub async fn spec_save(
     state: State<'_, Arc<AppState>>,
     spec_id: String,
     text: String,
+    expected: Option<String>,
 ) -> Result<SpecDetail> {
     let board = state.work.clone();
     let root = state.project_root();
     let id = SpecId::from_external(spec_id);
-    blocking(move || save_spec_text(&board, &root, &id, &text)).await
+    blocking(move || save_spec_text_over(&board, &root, &id, &text, expected.as_deref())).await
 }
 
 /// Approve a Spec, naming the text that was reviewed, and promote every Task under it.
@@ -3386,6 +3397,18 @@ fn clashing_slugs(
 /// has asked anyone to look at, and an edited one has been asked about and now has a
 /// change in it.
 pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Result<SpecDetail> {
+    save_spec_text_over(board, root, id, text, None)
+}
+
+/// [`save_spec_text`], refused as `changed_on_disk` where `expected` is given and the file
+/// no longer holds it (#246).
+pub fn save_spec_text_over(
+    board: &Board,
+    root: &Path,
+    id: &SpecId,
+    text: &str,
+    expected: Option<&str>,
+) -> Result<SpecDetail> {
     let _operation = spec_operation(board)?;
     let spec = row(board, root, id)?;
     let path = spec_file(root, &spec.slug)?;
@@ -3428,6 +3451,21 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
         }
     }
 
+    // Before the approval is touched, so a stale save that writes nothing does not withdraw
+    // another window's approval of what is there. `replace_beside` compares again at the
+    // rename, which is the check that holds; this one only orders the refusal first.
+    if let Some(expected) = expected {
+        if std::fs::read(&target).ok().as_deref() != Some(expected.as_bytes()) {
+            return Err(CommandError::new(
+                "changed_on_disk",
+                format!(
+                    "{} changed on disk after it was opened here. Nothing was written.",
+                    path.display()
+                ),
+            ));
+        }
+    }
+
     let now = chrono::Utc::now();
     // **First, and durably.** See the ruling above: the alternative order leaves a
     // replacement document under an approval nobody gave it, and an error on this line
@@ -3442,13 +3480,19 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
     // directory the write holds, so a directory anywhere else, inside the project or not, is
     // not where the file goes, and the one it is goes under whatever spelling the volume
     // gives it. The kernel's name for the held directory is not read: it is a name.
-    crate::commands::replace_beside(&target, text, None, None, &|_, held| {
-        crate::commands::is_directory_below(
-            root,
-            &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
-            held,
-        )
-    })?;
+    crate::commands::replace_beside(
+        &target,
+        text,
+        None,
+        expected.map(str::as_bytes),
+        &|_, held| {
+            crate::commands::is_directory_below(
+                root,
+                &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
+                held,
+            )
+        },
+    )?;
     #[cfg(test)]
     tests::spec_checkpoint(tests::SpecPoint::Written);
 
@@ -4387,12 +4431,22 @@ pub fn save_role(
         updated_at: now,
     };
 
-    board.save_role(&role).map_err(|e| match e {
+    let saved = match (&existing, &draft.opened) {
+        (Some(_), Some(opened)) => board.save_role_over(&role, opened),
+        _ => board.save_role(&role).map(|()| role),
+    };
+    let role = saved.map_err(|e| match e {
         // The one `Invalid` this write produces: `roles_project_name` is UNIQUE, and the
         // store's sentence already names the key it reports. A code of its own because
         // the editor has a use for the difference — it is a name to change, not a disk to
         // go looking at.
         tervin_work::WorkError::Invalid(message) => CommandError::new("role_name_taken", message),
+        tervin_work::WorkError::RoleChanged => CommandError::new(
+            "role_changed",
+            "This Role was changed in another window after you opened it, in a field you \
+             changed too, so nothing was saved. Copy what you want to keep, then open the \
+             Role again to start from what is there now.",
+        ),
         other => CommandError::new("board_unwritable", other),
     })?;
 

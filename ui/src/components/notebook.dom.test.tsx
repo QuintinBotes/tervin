@@ -110,6 +110,7 @@ function viewOf(path: string, runsDropped = 0): api.NotebookView {
     segments,
     problems: [],
     bytes: 200,
+    text: JSON.stringify(segments),
     consent: { state: "given", at: "2026-08-12T09:00:00Z" },
     digest: "d1d1d1",
     runs_dropped: runsDropped,
@@ -337,6 +338,14 @@ describe("notebooks", () => {
 
     fireEvent.click(getByTestId("notebook-save"));
     await waitFor(() => expect(queryByTestId("notebook-unsaved-run")).toBeNull());
+    // #246: a new notebook has no file to compare with, and every later save names the
+    // file as the save before it left it, so an edit made elsewhere since is not replaced.
+    const saves = vi.mocked(api.notebookSave).mock;
+    const left = await Promise.all(saves.results.map((r) => r.value as Promise<api.NotebookView>));
+    expect(saves.calls.map((call) => call[2])).toEqual([
+      null,
+      ...left.slice(0, -1).map((view) => view.text),
+    ]);
 
     // Close it and open it again from the listing: the run is in the file, resolved
     // against the Block, with what the command printed.

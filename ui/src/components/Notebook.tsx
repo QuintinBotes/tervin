@@ -169,7 +169,13 @@ export function Notebook() {
     async (current: Open) => {
       setRefusal(null);
       try {
-        const file = await api.notebookSave(current.path, { segments: current.segments });
+        // What the file held when this copy was read: a file changed since is refused
+        // rather than replaced (#246).
+        const file = await api.notebookSave(
+          current.path,
+          { segments: current.segments },
+          current.file?.text ?? null,
+        );
         setOpen({ path: current.path, file, segments: file.segments, dirty: false });
         setEditing(false);
         await reload();

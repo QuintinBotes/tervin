@@ -190,7 +190,7 @@ fn a_plan_recorded_with_a_path_that_climbs_out_of_the_project_is_not_saved() {
 
     let store = Store::open_in_memory().expect("a store");
     let id = thread_with_plan(&store, Some(&recorded));
-    let refused = save_plan_text(&store, &id, "mine\n", &project, &[], &[]);
+    let refused = save_plan_text(&store, &id, "mine\n", None, &project, &[], &[]);
 
     assert_eq!(
         std::fs::read_to_string(&victim).expect("read"),
@@ -222,7 +222,7 @@ fn a_plan_reached_through_a_committed_link_out_of_the_project_is_not_saved() {
 
     let store = Store::open_in_memory().expect("a store");
     let id = thread_with_plan(&store, Some(&recorded.display().to_string()));
-    let refused = save_plan_text(&store, &id, "mine\n", &project, &[], &[]);
+    let refused = save_plan_text(&store, &id, "mine\n", None, &project, &[], &[]);
 
     assert_eq!(
         std::fs::read_to_string(&victim).expect("read"),
@@ -251,6 +251,7 @@ fn a_plan_in_the_agents_own_plans_directory_or_in_the_project_is_saved() {
             &store,
             &id,
             "# As the reader revised it\n",
+            None,
             &project,
             &[],
             std::slice::from_ref(&plans),
@@ -279,7 +280,7 @@ fn a_plan_that_climbs_from_one_profiles_plans_directory_into_anothers_is_not_sav
 
     let store = Store::open_in_memory().expect("a store");
     let id = thread_with_plan(&store, Some(&recorded));
-    let refused = save_plan_text(&store, &id, "mine\n", &project, &[], &[a, b]);
+    let refused = save_plan_text(&store, &id, "mine\n", None, &project, &[], &[a, b]);
 
     assert_eq!(
         std::fs::read_to_string(&victim).expect("read"),
@@ -305,7 +306,7 @@ fn a_plan_reached_through_a_link_from_one_plans_directory_into_anothers_is_not_s
 
     let store = Store::open_in_memory().expect("a store");
     let id = thread_with_plan(&store, Some(&recorded));
-    let refused = save_plan_text(&store, &id, "mine\n", &project, &[], &[a, b]);
+    let refused = save_plan_text(&store, &id, "mine\n", None, &project, &[], &[a, b]);
 
     assert_eq!(
         std::fs::read_to_string(&victim).expect("read"),
@@ -340,7 +341,7 @@ fn a_link_between_plans_directories_is_not_forgiven_by_a_broader_root_that_holds
             .is_none(),
         "another profile's plan was read through a link in A's directory"
     );
-    let refused = save_plan_text(&store, &id, "mine\n", &profiles, &[], &roots);
+    let refused = save_plan_text(&store, &id, "mine\n", None, &profiles, &[], &roots);
 
     assert_eq!(
         std::fs::read_to_string(&victim).expect("read"),
@@ -413,4 +414,43 @@ fn a_thread_that_planned_again_after_five_thousand_events_reads_its_newest_plan(
         read, "# The newest plan\n",
         "an older plan was read in a Thread longer than the events searched"
     );
+}
+
+#[test]
+fn a_plan_changed_on_disk_after_it_was_read_is_not_saved_over() {
+    // #246: the agent, or an editor, wrote the file after the surface read it. The save
+    // names what it read, and a file that no longer holds that is left as it is.
+    let (_dir, project, _elsewhere) = project_and_elsewhere();
+    let plan = project.join("PLAN.md");
+    std::fs::write(&plan, "# As the reader saw it\n").expect("write");
+    let store = Store::open_in_memory().expect("a store");
+    let id = thread_with_plan(&store, Some(&plan.display().to_string()));
+    std::fs::write(&plan, "# The agent's later revision\n").expect("the later write");
+
+    let refused = save_plan_text(
+        &store,
+        &id,
+        "# As the reader revised it\n",
+        Some("# As the reader saw it\n"),
+        &project,
+        &[],
+        &[],
+    )
+    .expect_err("a plan changed on disk was saved over");
+    assert_eq!(refused.code, "changed_on_disk", "{refused:?}");
+    assert_eq!(
+        std::fs::read_to_string(&plan).expect("read"),
+        "# The agent's later revision\n"
+    );
+
+    save_plan_text(
+        &store,
+        &id,
+        "# As the reader revised it\n",
+        Some("# The agent's later revision\n"),
+        &project,
+        &[],
+        &[],
+    )
+    .expect("a save of what is there");
 }
