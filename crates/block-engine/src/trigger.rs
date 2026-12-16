@@ -111,10 +111,11 @@ const FIRE_WINDOW: Duration = Duration::from_secs(1);
 /// How many times a minute one trigger's `run` or `start_thread` may be carried out
 /// before it turns itself off.
 ///
-/// D:1449's number, the one `tervin_work::RULE_MOVES_PER_CHANGE` also holds. Counted per
-/// Block the action is carried out for, because a trigger acts once per Block however many
-/// of its lines match: what reaches eleven Blocks in a minute is a trigger whose action
-/// makes it fire again, directly or through another trigger or an agent it started.
+/// D:1449's number, the one `tervin_work::RULE_MOVES_PER_CHANGE` also holds. Counted as each
+/// command is written or Thread launched, after the renderer has already held a trigger to
+/// one action per Block and a quiet time after each: what still reaches eleven in a minute
+/// is a trigger whose action makes it fire again, directly or through another trigger or an
+/// agent it started.
 pub const LOOP_GUARD_PER_MINUTE: u32 = 10;
 
 /// Where a trigger came from.

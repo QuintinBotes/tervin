@@ -28,17 +28,20 @@ already withheld or never served: `ToolRequested.input_summary`, `ToolCompleted.
 
 ## Spec 016 T073-T075: the trigger loop guard
 
-`block_engine::trigger::LOOP_GUARD_PER_MINUTE = 10` (D:1449). `AppState::guard_dispatch` counts,
-per trigger (a project's keyed by its project), the distinct Blocks its `run`/`start_thread`
-was carried out for in the last 60 s; a repeat Block is not counted, so a build printing fifty
-matching lines is one. The eleventh trips: that match carries nothing to run or start
-(`trigger_fired_payload` empties both when `note_match` answers `None`), `trigger://tripped`
-puts the host's sentence on the rail, and `switch_off_tripped` (on its own thread) writes an
-audit row and, for a trigger from Settings, stores it `enabled = false` with `tripped = at`
-through `save_triggers_over`, re-read on a conflict. `CompiledTriggers::compile` lists a
-disabled trigger with `tripped` as `TriggerTrouble::LoopGuard`, so the Triggers overlay shows
-it off with its sentence. A tripped trigger stays held in memory (and `match_refusal` refuses
-matches noted before the trip) until a person turns it on: `put_global_in_force` re-arms only
-on an off-to-on change, and `triggers_save` clears `tripped` on every enabled trigger. The
-guard never writes `enabled = true`, and leaves a trigger already off untouched.
-A project's trigger is held for the session; Tervin does not write `.tervin/`.
+`block_engine::trigger::LOOP_GUARD_PER_MINUTE = 10` (D:1449). Counted where the action is
+carried out, not where `TriggerFired` is handled (review round 1, P1: the renderer holds most
+matches back, so counting matches tripped ordinary triggers and let waiting Blocks through):
+`commands::match_acts` in `pty_write` (one write per command) and before the launch in
+`start_thread_agent` calls `AppState::count_match_action`, which runs `guard_dispatch` per
+trigger (a project's keyed by its project) over the last 60 s. The eleventh trips: it is refused
+as `trigger_withheld` with the guard's sentence, which the step runner and the Thread launcher
+already say in the rail; `switch_off_tripped` writes an audit row and, for a trigger from
+Settings, stores it `enabled = false` with `tripped = at` through `save_triggers_over`, re-read
+on a conflict and abandoned if a person turned it on meanwhile. `CompiledTriggers::compile`
+lists a disabled trigger with `tripped` as `TriggerTrouble::LoopGuard`, so the Triggers overlay
+shows it off with its sentence. A tripped trigger stays held in memory (`match_refusal` refuses
+its matches too) until a person turns it on: `set_global_triggers`, which every path that
+replaces the user's set goes through, re-arms only on an off-to-on change, and `triggers_save`
+clears `tripped` on every enabled trigger. The guard never writes `enabled = true`, and leaves a
+trigger already off untouched. A project's trigger is held for the session; Tervin does not
+write `.tervin/`.
