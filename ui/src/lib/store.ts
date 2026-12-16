@@ -1163,6 +1163,8 @@ export interface Appearance {
   inlineSuggestions: boolean;
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
+  /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
+  graphemes: boolean;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
@@ -1534,6 +1536,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   gridLigatures: false,
   inlineSuggestions: false,
   suggestionAcceptKey: "right",
+  graphemes: false,
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,

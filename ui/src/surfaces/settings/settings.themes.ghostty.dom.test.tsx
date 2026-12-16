@@ -83,6 +83,10 @@ describe("importing a Ghostty theme into the palette editor", () => {
     );
 
     expect(view.getByTestId("theme-message").textContent).toContain("Nothing is saved");
+    // What it read and could not keep is said, not dropped silently (#337).
+    expect(view.getByTestId("theme-message").textContent).toContain(
+      "Read and not kept, as a palette has no place for them: cursor-text, selection-background, selection-foreground.",
+    );
     expect(useWorkspace.getState().customPalettes).toEqual([]);
   });
 
@@ -111,6 +115,9 @@ describe("importing a Ghostty theme into the palette editor", () => {
     await waitFor(() => expect(input("theme-name").value).toBe("Dracula"));
     expect(input("theme-colour-blue").value).toBe("#bd93f9");
     expect(input("theme-note").value).toContain("iTerm2 colour scheme drawn for #282a36");
+    expect(view.getByTestId("theme-message").textContent).toContain(
+      "Read and not kept, as a palette has no place for them: Bold Color, Cursor Guide Color",
+    );
     expect(useWorkspace.getState().customPalettes).toEqual([]);
   });
 });

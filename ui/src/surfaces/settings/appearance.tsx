@@ -489,6 +489,16 @@ export function AppearanceSection() {
         />
       </Group>
 
+      <Group label={t("settings.label.emojiWidths")} hint={t("settings.graphemes.hint")}>
+        <SwitchRow
+          on={a.graphemes}
+          onChange={(graphemes) => s.setAppearance({ graphemes })}
+          label={a.graphemes ? "Measured by grapheme cluster" : "Unicode 11 widths"}
+          hint="Draws a flag, a skin tone or a ZWJ family as one two-cell character. Experimental in xterm.js."
+          testId="graphemes"
+        />
+      </Group>
+
       <Group
         label={t("settings.label.ligaturesInTheInterface")}
         // Two switches because they reach different text, and the hint says where the

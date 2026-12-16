@@ -194,9 +194,10 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         // screen (#390).
         setDraft(editing ? (d) => ({ ...d, text: imported.text, ansi: imported.ansi }) : imported);
         setMessage(
-          // `carried` is present only for a file written before the split, and then it
-          // is the more important half of the sentence: something in that file is not
-          // in the form, and the person who wrote it is the one who will look for it.
+          // `carried` is present only for a file written before the split, or another
+          // terminal's file with colours a palette has no place for, and then it is the
+          // more important half of the sentence: something in that file is not in the
+          // form, and the person who wrote it is the one who will look for it.
           `${read.carried ? `${read.carried} ` : ""}Loaded ` +
             `${editing ? `the colours of ${read.palette.name}` : read.palette.name} from ` +
             `${picked}${editing ? ` into ${base.name}` : ""}. Nothing is saved until you save it.`,
