@@ -866,12 +866,15 @@ fn evaluates_an_unread_value(text: &str, segments: &[Segment]) -> bool {
                 .map(|(n, _)| n.as_str()),
         );
         match seg.name.as_str() {
+            // The names they set when given none.
             "read" | "mapfile" | "readarray" | "vared" | "getopts" => unseen.extend(
-                seg.args
-                    .iter()
-                    .filter(|a| !a.starts_with('-'))
-                    // zsh's `read 'n?prompt'`.
-                    .map(|a| a.split('?').next().unwrap_or_default()),
+                ["REPLY", "MAPFILE"].into_iter().chain(
+                    seg.args
+                        .iter()
+                        .filter(|a| !a.starts_with('-'))
+                        // zsh's `read 'n?prompt'`.
+                        .map(|a| a.split('?').next().unwrap_or_default()),
+                ),
             ),
             "export" | "declare" | "typeset" | "local" | "readonly" | "integer" | "float" => unseen
                 .extend(seg.args.iter().filter_map(|a| {
@@ -886,23 +889,33 @@ fn evaluates_an_unread_value(text: &str, segments: &[Segment]) -> bool {
     if unseen.is_empty() {
         return false;
     }
-    // Each body is read once, from its opener to its closer or the text's end.
+    // Each body is read once, from its opener to the closer that balances it, or the text's
+    // end: `$(( ((1)) + n ))` and `$[a[0]+n]` hold their closer.
     let mut bodies: Vec<&str> = Vec::new();
     let b = text.as_bytes();
     let mut i = 0;
     while i + 1 < b.len() {
-        let close = match (b[i], b[i + 1]) {
-            (b'(', b'(') => "))",
-            (b'$', b'[') => "]",
+        let (open, close, mut depth) = match (b[i], b[i + 1]) {
+            (b'(', b'(') => (b'(', b')', 2),
+            (b'$', b'[') => (b'[', b']', 1),
             _ => {
                 i += 1;
                 continue;
             }
         };
         let start = i + 2;
-        let end = text[start..]
-            .find(close)
-            .map_or(text.len(), |at| start + at);
+        let mut end = start;
+        while end < b.len() {
+            if b[end] == open {
+                depth += 1;
+            } else if b[end] == close {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            end += 1;
+        }
         bodies.push(&text[start..end]);
         i = end;
     }
@@ -8675,6 +8688,10 @@ mod tests {
             "read -r n < f; (( n ))",
             "n=$(cat f); let n",
             "read n < f; echo $[n + 1]",
+            // Review round 1: read's own name, and a body holding its closer.
+            "read < f; echo $((REPLY))",
+            "read n < f; echo $[arr[0]+n]",
+            "read n < f; echo $(( ((1)) + n ))",
         ] {
             assert_eq!(assess(line).level, RiskLevel::High, "{line}");
         }
