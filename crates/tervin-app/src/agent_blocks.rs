@@ -292,6 +292,14 @@ impl AgentBlocks {
         update
     }
 
+    /// Close the calls a turn left open, for a host whose turn's end is not an event (#303).
+    pub fn turn_ended(&self, thread_id: &ThreadId) -> BlockUpdate {
+        BlockUpdate {
+            abandoned: self.open.lock().abandon_calls(thread_id),
+            ..BlockUpdate::default()
+        }
+    }
+
     /// Close anything still open for a Thread, for a session that ended abruptly.
     pub fn close_thread(&self, thread_id: &ThreadId) -> Option<Block> {
         let flight = self.open.lock().by_thread.remove(thread_id)?;
@@ -321,12 +329,21 @@ impl Open {
     }
 }
 
+/// What a call's Block id starts with.
+const CALL_BLOCK: &str = "blk_call_";
+
 /// The Block id of one host call: the same for the same call, however often it is read.
 fn call_block_id(thread_id: &ThreadId, call: &str) -> BlockId {
     use sha2::Digest as _;
     let digest = sha2::Sha256::digest(format!("{}\0{call}", thread_id.as_str()));
     let hex: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
-    BlockId::from_external(format!("blk_call_{hex}"))
+    BlockId::from_external(format!("{CALL_BLOCK}{hex}"))
+}
+
+/// A call's Block already written: a replay of it, which would otherwise write over the
+/// bookmark, note and tags the person gave it (#303). Only Blocks are written when they end.
+fn replayed(store: &Store, block: &Block) -> bool {
+    block.id.as_str().starts_with(CALL_BLOCK) && matches!(store.get_block(&block.id), Ok(Some(_)))
 }
 
 /// Finish a Block: attach output, parse it, and stamp the outcome.
@@ -380,6 +397,9 @@ pub fn apply(
     }
     persist_finished(store, &update);
     for block in &update.abandoned {
+        if replayed(store, block) {
+            continue;
+        }
         if let Err(e) = store.upsert_block(block) {
             tracing::warn!("could not persist an agent Block: {e}");
         }
@@ -401,6 +421,9 @@ fn persist_finished(store: &Store, update: &BlockUpdate) {
     let Some(block) = &update.finished else {
         return;
     };
+    if replayed(store, block) {
+        return;
+    }
     if let Err(e) = store.upsert_block(block) {
         tracing::warn!("could not persist an agent Block: {e}");
         return;
@@ -675,6 +698,38 @@ mod tests {
         ];
         feed(&store, &AgentBlocks::new(), &thread_id, &calls);
         feed(&store, &AgentBlocks::new(), &thread_id, &calls);
+        assert_eq!(store.recent_runs(5).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_pane_turn_that_ends_closes_its_open_calls() {
+        // Review round 1, finding 10: an observed session's turn end is not an event, so a
+        // call with no result stayed running.
+        let thread_id = thread();
+        let blocks = AgentBlocks::new();
+        blocks.observe(&thread_id, &call_started("sleep 9", "t1"));
+        let ended = blocks.turn_ended(&thread_id);
+        assert_eq!(ended.abandoned.len(), 1);
+        assert_eq!(blocks.in_flight(), 0);
+    }
+
+    #[test]
+    fn a_replayed_call_keeps_what_the_person_gave_its_block() {
+        // Review round 1, finding 4: the replay's fresh Block wrote over the bookmark and note.
+        let (store, _dir, thread_id) = store_with_thread("claude-code");
+        let calls = [
+            call_started("cargo test", "t1"),
+            call_completed(0, "t1", false),
+        ];
+        let blocks = AgentBlocks::new();
+        let id = blocks.observe(&thread_id, &calls[0]).started.unwrap().id;
+        persist_finished(&store, &blocks.observe(&thread_id, &calls[1]));
+        store.set_bookmark(&id, true).unwrap();
+        store.set_note(&id, Some("the flaky one")).unwrap();
+        feed(&store, &AgentBlocks::new(), &thread_id, &calls);
+        let kept = store.get_block(&id).unwrap().unwrap();
+        assert!(kept.bookmarked);
+        assert_eq!(kept.note.as_deref(), Some("the flaky one"));
         assert_eq!(store.recent_runs(5).unwrap().len(), 1);
     }
 

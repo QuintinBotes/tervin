@@ -3294,6 +3294,8 @@ impl Holds {
             // What it asked for goes with the wait; an answer given later needs none of it.
             Some(waiter) => {
                 waiter.edit = None;
+                // An answer given now reaches no call, so it is written against none (#303).
+                waiter.call = None;
                 waiter.tx.take().is_some()
             }
             None => false,

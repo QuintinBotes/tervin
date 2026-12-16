@@ -282,7 +282,7 @@ pub fn record_agent_block(
     let (Some(call), Some(thread_id)) = (&update.finished_call, &block.thread_id) else {
         return Ok(None);
     };
-    if update.finished_refused || store.has_run_for_block(&block.id)? {
+    if update.finished_refused {
         return Ok(None);
     }
     let gate = match store.gate_of_call(thread_id, call)? {
@@ -295,7 +295,11 @@ pub fn record_agent_block(
     } else {
         actor_of(store, block, None)
     };
-    append_block_run(store, block, ended_at, actor, gate).map(Some)
+    // Checked in the append's own transaction: a replayed call is the same Block.
+    let run = block_run(block, ended_at, actor, gate);
+    Ok(store
+        .append_run_once_for_block(&run)?
+        .map(|sealed| sealed.run.id))
 }
 
 /// The Run for a finished Block, appended.
@@ -306,7 +310,13 @@ fn append_block_run(
     actor: Actor,
     gate: Gate,
 ) -> Result<RunId, block_engine::StoreError> {
-    let run = Run {
+    let run = block_run(block, ended_at, actor, gate);
+    Ok(store.append_run(&run)?.run.id)
+}
+
+/// The Run a finished Block is recorded as.
+fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, gate: Gate) -> Run {
+    Run {
         id: RunId::new(),
         // Not yet linked. An agent turn is not a durable object in this build — there is
         // no id for the turn a command belonged to — so this is `None` rather than
@@ -337,8 +347,7 @@ fn append_block_run(
         // ledger that nothing recorded, which is the one thing a trace may not do.
         task_id: None,
         spec_hash: None,
-    };
-    Ok(store.append_run(&run)?.run.id)
+    }
 }
 
 /// Record an action a gate stopped, or let go of before anybody answered.

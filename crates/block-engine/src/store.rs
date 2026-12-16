@@ -2196,25 +2196,22 @@ impl Store {
         let words = stmt.query_map(params![thread_id.as_str(), call_id], |r| {
             r.get::<_, Option<String>>(0)
         })?;
+        // An approval the agent did not hear (`undelivered`, written after it) decided
+        // nothing for this call: what stood is whatever came before it.
+        let mut unheard = false;
         for word in words {
-            if let Some(gate) = word?.as_deref().and_then(gate_recorded_as) {
-                return Ok(Some(gate));
+            match word?.as_deref() {
+                Some("undelivered") => unheard = true,
+                Some("approved") if std::mem::take(&mut unheard) => {}
+                Some(word) => {
+                    if let Some(gate) = gate_recorded_as(word) {
+                        return Ok(Some(gate));
+                    }
+                }
+                None => {}
             }
         }
         Ok(None)
-    }
-
-    /// Whether a Run already names this Block, so a replayed call is not recorded twice.
-    pub fn has_run_for_block(&self, block_id: &BlockId) -> Result<bool> {
-        let conn = self.conn.lock();
-        Ok(conn
-            .query_row(
-                "SELECT 1 FROM runs WHERE block_id = ?1 LIMIT 1",
-                params![block_id.as_str()],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some())
     }
 
     /// Append one run to the ledger, sealing it against the row before it.
@@ -2236,6 +2233,24 @@ impl Store {
     /// reading back what it just wrote. Its id is the caller's with a mark on the end
     /// ([`crate::run::Run::marked_id`]), and is the one the row is found by.
     pub fn append_run(&self, run: &crate::run::Run) -> Result<crate::run::SealedRun> {
+        self.append_run_if(run, false)?
+            .ok_or_else(|| StoreError::Invalid("the ledger refused the row".to_string()))
+    }
+
+    /// [`Store::append_run`], unless a Run already names this run's Block, asked in the
+    /// same transaction as the append so two writers of one replayed call write one (#303).
+    pub fn append_run_once_for_block(
+        &self,
+        run: &crate::run::Run,
+    ) -> Result<Option<crate::run::SealedRun>> {
+        self.append_run_if(run, true)
+    }
+
+    fn append_run_if(
+        &self,
+        run: &crate::run::Run,
+        once_for_block: bool,
+    ) -> Result<Option<crate::run::SealedRun>> {
         // Before the lock and before the seal, because the row must not exist. `None`
         // and `Some("")` are the same sentence to a reader and different bytes to the
         // seal, and `Run::caused_by` refuses the pair for a caller that goes through
@@ -2257,6 +2272,18 @@ impl Store {
         run.id = run.marked_id();
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if let (true, Some(block)) = (once_for_block, &run.block_id) {
+            let named = tx
+                .query_row(
+                    "SELECT 1 FROM runs WHERE block_id = ?1 LIMIT 1",
+                    params![block.as_str()],
+                    |_| Ok(()),
+                )
+                .optional()?;
+            if named.is_some() {
+                return Ok(None);
+            }
+        }
         // `ORDER BY seq DESC LIMIT 1` rather than `MAX(seq)`, so the hash comes from the
         // same row as the number and the two cannot describe different rows.
         let tail: Option<(i64, String)> = tx
@@ -2306,12 +2333,12 @@ impl Store {
         )?;
         tx.commit()?;
 
-        Ok(crate::run::SealedRun {
+        Ok(Some(crate::run::SealedRun {
             run,
             seq,
             prev_hash,
             hash,
-        })
+        }))
     }
 
     /// What the gate decided in one named `decided` row.
@@ -3936,6 +3963,14 @@ mod ledger_tests {
         assert_eq!(store.gate_of_call(&thread, "a").unwrap(), None);
         row(&thread, "a", "approved");
         row(&thread, "b", "denied");
+        // Review round 1: a late approval the agent never heard is not the call's decision.
+        for word in ["held", "unanswered", "approved", "undelivered"] {
+            row(&thread, "late", word);
+        }
+        assert_eq!(
+            store.gate_of_call(&thread, "late").unwrap(),
+            Some(Gate::EnforcedUnanswered)
+        );
         row(&other, "a", "denied");
         store
             .append_audit(

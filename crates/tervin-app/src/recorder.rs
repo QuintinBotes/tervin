@@ -74,6 +74,14 @@ impl Rows {
     pub fn unrecorded(&self) -> Vec<AuditRecord> {
         self.unrecorded.lock().clone()
     }
+
+    /// Whether SQLite refused a row about this call, so the audit cannot say what decided it.
+    pub fn unrecorded_call(&self, thread_id: &ThreadId, call: &str) -> bool {
+        self.unrecorded.lock().iter().any(|row| {
+            row.call_id.as_deref() == Some(call)
+                && row.thread_id.as_deref() == Some(thread_id.as_str())
+        })
+    }
 }
 
 /// An audit row as both ends of this path write one. `id` and `ts` are the store's to fill.
@@ -234,5 +242,22 @@ mod tests {
             .unwrap()
             .block_on(recorder.attempted(|_| -> () { panic!("a row that panicked") }));
         assert!(ran.is_none());
+    }
+
+    /// #303, review round 1: an approval SQLite would not take left its call with no
+    /// decision, and the call's Run said nothing could have stopped it.
+    #[test]
+    fn a_call_whose_decision_was_not_written_is_known_by_its_id() {
+        let (store, _dir) = will_not_record();
+        let recorder = Recorder::new(Arc::new(store)).unwrap();
+        let thread = ThreadId::new();
+        let row = AuditRecord {
+            call_id: Some("toolu_a".to_string()),
+            ..audit_row(Some(&thread), "user", "cargo test", "decided", Some("approved"))
+        };
+        assert!(recorder.rows().record(row).is_err());
+        assert!(recorder.rows().unrecorded_call(&thread, "toolu_a"));
+        assert!(!recorder.rows().unrecorded_call(&thread, "toolu_b"));
+        assert!(!recorder.rows().unrecorded_call(&ThreadId::new(), "toolu_a"));
     }
 }

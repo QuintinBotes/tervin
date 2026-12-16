@@ -634,7 +634,12 @@ fn pane_sink(
             state.set_secure_input(&pane_id, false);
             // The Threads stay on disk — the conversation happened. Only the live
             // session mapping goes, so a new agent in a reused pane id starts clean.
-            state.pane_agents.forget_pane(&pane_id);
+            for thread_id in state.pane_agents.forget_pane(&pane_id) {
+                let update = state.agent_blocks.turn_ended(&thread_id);
+                if !update.abandoned.is_empty() {
+                    crate::agent_blocks::apply(&state.store, &state.blocks, &app, update);
+                }
+            }
             state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
             let _ = app.emit(
                 "pane://exited",
@@ -1440,6 +1445,14 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                                     update,
                                 );
                             }
+                        }
+                    }
+                    // The turn's end is not an event here: a call it left open has no
+                    // result coming, and is closed with no Run (#303).
+                    if let Some((thread_id, tervin_core::ThreadState::Idle)) = &observation.state {
+                        let update = state.agent_blocks.turn_ended(thread_id);
+                        if !update.abandoned.is_empty() {
+                            crate::agent_blocks::apply(&state.store, &state.blocks, &app, update);
                         }
                     }
                     if let Some((thread_id, thread_state)) = &observation.state {
@@ -6742,11 +6755,23 @@ pub(crate) async fn register_launched_thread(
                     let (store, app) = (store.clone(), app.clone());
                     let watch = app_state.blocks.clone();
                     let recorder = Arc::clone(&app_state.recorder);
+                    let thread = thread_id.clone();
+                    let mut update = update;
                     off_the_loop("recording an agent's command as a Block", move || {
                         // The call's decision was queued before the host heard it, so it is
-                        // written before its Run reads it (#303).
-                        if update.finished_call.is_some() {
-                            recorder.settle(std::time::Duration::from_secs(5));
+                        // written before its Run reads it (#303). One the audit does not hold
+                        // (still queued, or refused by SQLite) leaves the call with no Run
+                        // rather than one saying nothing decided it.
+                        if let Some(call) = &update.finished_call {
+                            if !recorder.settle(std::time::Duration::from_secs(5))
+                                || recorder.rows().unrecorded_call(&thread, call)
+                            {
+                                tracing::warn!(
+                                    "an agent's command was not recorded in the ledger: the \
+                                     decision made for it is not in the audit log"
+                                );
+                                update.finished_call = None;
+                            }
                         }
                         crate::agent_blocks::apply(&store, &watch, &app, update);
                     })

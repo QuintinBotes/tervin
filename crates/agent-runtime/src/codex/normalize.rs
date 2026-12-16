@@ -63,6 +63,10 @@ pub struct CodexNormalizer {
     project: Option<String>,
     /// The id Codex reported for its own session, which is also its resume handle.
     codex_session: Option<String>,
+    /// What a `codex exec` process's item ids are scoped by: each process counts them from
+    /// `item_0` again under the same Thread, so the bare id names a different command in
+    /// the next turn (#303). Not set on the app server, whose ids are the approval's own.
+    call_scope: Option<String>,
     /// A fresh app-server thread's explicit launch model, until a reroute mixes rates.
     app_server_cost_model: Option<String>,
     /// Lines that were not JSON, or were JSON of a shape this build cannot use.
@@ -92,6 +96,7 @@ impl CodexNormalizer {
             cwd: cwd.into(),
             project,
             codex_session: None,
+            call_scope: None,
             app_server_cost_model: None,
             unrecognised: 0,
             hook_runs: Vec::new(),
@@ -164,6 +169,12 @@ impl CodexNormalizer {
             }
         };
 
+        if matches!(
+            parsed,
+            Envelope::ThreadStarted { .. } | Envelope::TurnStarted
+        ) {
+            self.call_scope = Some(uuid::Uuid::new_v4().simple().to_string());
+        }
         match parsed {
             Envelope::ThreadStarted { thread_id } => {
                 self.codex_session = Some(thread_id.clone());
@@ -796,6 +807,7 @@ impl CodexNormalizer {
 
             Item::CommandExecution {
                 id,
+                source,
                 command,
                 cwd,
                 status,
@@ -803,7 +815,13 @@ impl CodexNormalizer {
                 duration_ms,
                 aggregated_output,
             } => {
-                let call_id = Some(id).filter(|id| !id.is_empty());
+                let call_id =
+                    Some(id)
+                        .filter(|id| !id.is_empty())
+                        .map(|id| match &self.call_scope {
+                            Some(scope) => format!("{scope}:{id}"),
+                            None => id,
+                        });
                 // The command may run somewhere other than where the Thread started. Taken
                 // before its own events are built, because a Block takes its directory from
                 // the start event (#243), and kept for every later event.
@@ -821,7 +839,8 @@ impl CodexNormalizer {
                             block_id: None,
                             allowed: false,
                             call_id,
-                            by_person: false,
+                            // The person's own command in Codex's session is theirs (#307).
+                            by_person: source.as_deref() == Some("userShell"),
                         },
                     ));
                     return out;
@@ -1129,6 +1148,9 @@ enum Item {
         /// The item's id, which the app server's approval request names as `itemId`.
         #[serde(default)]
         id: String,
+        /// Who started it: `agent`, or `userShell` for the person's own command.
+        #[serde(default)]
+        source: Option<String>,
         #[serde(default)]
         command: String,
         #[serde(default)]
@@ -1296,6 +1318,52 @@ mod tests {
             "/proj",
             Some("proj".to_string()),
         )
+    }
+
+    fn started_call(events: &[TervinEvent]) -> (Option<String>, bool) {
+        events
+            .iter()
+            .find_map(|e| match &e.payload {
+                EventPayload::CommandStarted {
+                    call_id, by_person, ..
+                } => Some((call_id.clone(), *by_person)),
+                _ => None,
+            })
+            .expect("no command started")
+    }
+
+    #[test]
+    fn an_exec_items_id_names_one_command_however_many_turns_count_from_item_0() {
+        // #303, review round 1: each `codex exec` process counts from `item_0`, so the
+        // second turn's command became the first's Block and lost its Run.
+        let mut n = normalizer();
+        let item = |command: &str| {
+            format!(
+                r#"{{"type":"item.started","item":{{"id":"item_0","type":"command_execution","command":"{command}","status":"in_progress"}}}}"#
+            )
+        };
+        n.line(REAL_THREAD_STARTED);
+        n.line(REAL_TURN_STARTED);
+        let first = started_call(&n.line(&item("cargo check"))).0;
+        n.line(REAL_THREAD_STARTED);
+        n.line(REAL_TURN_STARTED);
+        let second = started_call(&n.line(&item("cargo test"))).0;
+        assert!(first.is_some() && second.is_some());
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn the_persons_own_command_in_codexs_session_is_theirs() {
+        // #303, review round 1: `source: userShell` was discarded and the Run named Codex.
+        let mut n = normalizer();
+        let item = |source: &str| {
+            serde_json::json!({"item": {"id": "c1", "type": "commandExecution", "source": source,
+                "command": "git status", "cwd": "/proj", "status": "inProgress"}})
+        };
+        let person = n.app_server_notification("item/started", &item("userShell"));
+        assert_eq!(started_call(&person), (Some("c1".to_string()), true));
+        let agent = n.app_server_notification("item/started", &item("agent"));
+        assert_eq!(started_call(&agent), (Some("c1".to_string()), false));
     }
 
     #[test]

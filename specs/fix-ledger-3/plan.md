@@ -60,3 +60,36 @@ get no Run here.
   (round 1's third finding on `fix-ledger-recording`).
 
 #307 depends on item 3 and on an unresolved-actor representation; not attempted.
+
+## Review round 1 (review-round1.md), and what was done
+
+1. Claude refusals missed by the text heuristic (introduced): a result is read as not run
+   from the host's own evidence (`tool_result_meta.non_execution_kind`, a `reject`
+   decision, `toolDenialKind`), or an error with no streams; the permission-text heuristic
+   is gone from this path. Test: `a_call_the_host_did_not_run_completes_as_refused`
+   (the three captured refusals).
+2. A late approval read as the call's allow (introduced): `undelivered` voids the
+   `approved` before it in `gate_of_call`, and a hold that stopped waiting drops its call
+   id. Test: `a_calls_gate_is_its_own_latest_decision_and_never_another_calls`.
+3. Codex `exec` ids reused per process (introduced): scoped by a nonce per process turn.
+   Test: `an_exec_items_id_names_one_command_however_many_turns_count_from_item_0`.
+4. A replay wrote over a Block's annotations (introduced): a call's Block already written
+   is not written again. Test: `a_replayed_call_keeps_what_the_person_gave_its_block`.
+5. Codex `userShell` named the agent (introduced): `source` is read. Test:
+   `the_persons_own_command_in_codexs_session_is_theirs`.
+6. The decision not in the audit when the Run reads it (introduced): a settle that times
+   out, or a decision SQLite refused for the call, leaves the call with no Run. Test:
+   `a_call_whose_decision_was_not_written_is_known_by_its_id`.
+7. A forgotten or first-seen session replayed (introduced): an observed session's
+   transcript is read from where it stood when Tervin began following it. Test:
+   `a_session_first_seen_part_way_through_reads_only_what_comes_after`.
+8. A background Bash sealed at its launch (introduced): not keyed by its call id, so it
+   writes no Run. Test: `a_background_call_is_not_keyed_by_its_launch`.
+9. The replay check not atomic (introduced): asked inside the append's transaction
+   (`Store::append_run_once_for_block`).
+10. Observed calls left open (introduced): closed at the turn's end and the pane's exit.
+    Test: `a_pane_turn_that_ends_closes_its_open_calls`.
+11. A person's denial has no refusal Run (pre-existing): not changed; reported.
+12. Legacy unmarked rows and an empty-vs-NULL optional field (pre-existing, seal format):
+    not changed; reported on #646.
+13. A year-10000 time from an older build (pre-existing): not changed; reported on #646.
