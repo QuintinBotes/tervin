@@ -3526,6 +3526,11 @@ const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it
      reported passed on before the agent stopped waiting, so the Ledger does not record that it \
      stopped anything.";
 
+/// What the audit log says, after `approved`, of an approval its adapter did not report passing on
+/// (#500).
+const UNDELIVERED_APPROVAL: &str = "The agent may not have heard this approval: its runtime was \
+     not reported taking it on, so it is not known that the call ran on it.";
+
 impl TervinArbiter {
     async fn decide_with(
         &self,
@@ -3758,6 +3763,24 @@ impl TervinArbiter {
             });
         };
 
+        // `approved` is written before the agent is woken, and this follows it when the agent's
+        // runtime is not known to have taken the answer on (#500).
+        let unheard_approval = |delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>| {
+            let row = AuditRecord {
+                detail: Some(UNDELIVERED_APPROVAL.to_string()),
+                ..decided(UNDELIVERED)
+            };
+            let promised = self.recorder.promise();
+            tokio::spawn(async move {
+                if let Some(delivered) = delivered {
+                    if delivered.await == Ok(Delivery::PassedOn) {
+                        return;
+                    }
+                }
+                promised.queue(move |rows| rows.audit(row));
+            });
+        };
+
         let mut woken = None;
         // One moment, so what an answer is measured against is what this stops waiting at.
         let mut until = None;
@@ -3880,6 +3903,7 @@ impl TervinArbiter {
                 // a denial was sent first: that is the person's, and its delivery is reported as
                 // one this read would have been (#650).
                 let refuse_late = &refuse_once_delivered;
+                let unheard_late = &unheard_approval;
                 let mut gone = Waiting {
                     woken,
                     delivered,
@@ -3913,8 +3937,12 @@ impl TervinArbiter {
                                     return;
                                 }
                                 // Recorded by `resolve_request` before it was sent, and the
-                                // person was told it stood (#660).
-                                Some(HeldAnswer::Approved) => return,
+                                // person was told it stood (#660); with the wait dropped,
+                                // nothing wrote it to the agent (#500).
+                                Some(HeldAnswer::Approved) => {
+                                    unheard_late(None);
+                                    return;
+                                }
                                 _ => {}
                             }
                             if limited {
@@ -3961,7 +3989,12 @@ impl TervinArbiter {
 
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
-                    Some(HeldAnswer::Approved) => ArbiterDecision::Allow,
+                    Some(HeldAnswer::Approved) => {
+                        if delivered.is_some() {
+                            unheard_approval(delivered);
+                        }
+                        ArbiterDecision::Allow
+                    }
                     // The decision's own row is its decider's; the Run waits for the adapter's
                     // report, and an adapter that gives none leaves none (#210).
                     Some(HeldAnswer::Denied { reason }) => {

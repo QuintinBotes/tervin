@@ -4398,8 +4398,9 @@ pub fn resolve_request(
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
             // A person's own decision stands unrecorded, and they are told (#587): a scope
-            // wider than once is granted, and refusing would overrule them.
-            if let Some(Err(why)) = outcome {
+            // wider than once is granted, and refusing would overrule them. One the agent did not
+            // hear granted nothing and ran nothing, so nothing of it stood (#500).
+            if let (Some(Err(why)), "approved") = (outcome, answered.0) {
                 return serde_json::json!({
                     "result": answered.0,
                     "command": answered.1,

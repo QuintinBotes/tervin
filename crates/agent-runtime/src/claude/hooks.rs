@@ -734,17 +734,30 @@ async fn serve_one(
         }
     };
     let sent = respond(&mut stream, &decision, event).await;
-    if let (Some(report), true) = (delivered, decision.is_deny()) {
-        // The client can still be killed after saying `delivered` and before exiting 2.
-        // Only a runtime that blocks a failed hook stops the call either way (#651).
-        let delivery = if fails_closed {
-            Delivery::Stopped
-        } else if sent.is_ok() && passed_on(&mut stream).await {
-            Delivery::PassedOn
-        } else {
-            Delivery::Unheard
-        };
-        let _ = report.send(delivery);
+    match delivered {
+        Some(report) if decision.is_deny() => {
+            // The client can still be killed after saying `delivered` and before exiting 2.
+            // Only a runtime that blocks a failed hook stops the call either way (#651).
+            let delivery = if fails_closed {
+                Delivery::Stopped
+            } else if sent.is_ok() && passed_on(&mut stream).await {
+                Delivery::PassedOn
+            } else {
+                Delivery::Unheard
+            };
+            let _ = report.send(delivery);
+        }
+        // Only a person's approval is still listened for: a client gone before it took the
+        // answer on did not hear it (#500).
+        Some(report) if !report.is_closed() => {
+            let heard = sent.is_ok() && passed_on(&mut stream).await;
+            let _ = report.send(if heard {
+                Delivery::PassedOn
+            } else {
+                Delivery::Unheard
+            });
+        }
+        _ => {}
     }
 
     decision.is_deny().then(|| describe_action(&request))
@@ -943,7 +956,8 @@ pub fn run_hook_client(socket: &Path) -> i32 {
     };
     // Only once the refusal is on its way to a runtime still reading this hook: one that has
     // given up on it and let the call run has closed the pipe, or ended this process (#236).
-    if code == 2 && told {
+    // A go-ahead is said too, so an approval this process never took on is known (#500).
+    if code == 0 || (code == 2 && told) {
         let _ = writeln!(stream, "{DELIVERED}");
     }
     code
@@ -994,7 +1008,7 @@ fn answer(event: &str, reply: &Value) -> (i32, Option<String>) {
     }
 }
 
-/// The line the client sends back once it has passed a refusal on to the runtime. It cannot
+/// The line the client sends back once it has passed a refusal, or a go-ahead, on to the runtime. It cannot
 /// report its own exit, so on a runtime that lets a call run this is `delivered`, never
 /// enforced (#236, #651).
 pub const DELIVERED: &str = "delivered";
