@@ -399,6 +399,92 @@ def scenario_too_long():
         pass
     os._exit(0)
 
+def scenario_too_long_unmarked():
+    """Answer or ask in a line over the limit whose id is late, quoted, or negative (#516)."""
+    long = "x" * (33 * 1024 * 1024)
+    shape = os.environ["FAKE_LONG_SHAPE"]
+    if shape == "negative":
+        send({"jsonrpc": "2.0", "id": -1, "method": "fs/write_text_file",
+              "params": {"sessionId": SESSION, "path": os.environ["WRITE_FILE"], "content": long}})
+        while True:
+            msg = read()
+            if msg is None:
+                os._exit(0)
+            if "method" not in msg and msg.get("id") == -1:
+                break
+        say("ASKED=%s\n" % json.dumps(msg.get("error")))
+        return "end_turn"
+    if shape == "late":
+        line = ('{"jsonrpc":"2.0","result":{"stopReason":"end_turn","x":"%s"},"id":%d}'
+                % (long, prompt_id))
+    else:
+        line = ('{"jsonrpc":"2.0","id":"%d","error":{"code":-32603,"message":"%s"}}'
+                % (prompt_id, long))
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
+    # The answer above is the only one, so nothing else may end the turn.
+    while read() is not None:
+        pass
+    os._exit(0)
+
+def scenario_pile():
+    """Ask for more than Tervin should hold, read none of it for a while, then read it all."""
+    count = int(os.environ["FAKE_PILE"])
+    for n in range(count):
+        send({"jsonrpc": "2.0", "id": 6000 + n, "method": "fs/read_text_file",
+              "params": {"sessionId": SESSION, "path": os.environ["BIG_FILE"]}})
+    say("SENT-ALL\n")
+    time.sleep(3)
+    with open(os.environ["FAKE_READING"], "w") as marker:
+        marker.write("reading")
+    answered = 0
+    while answered < count:
+        msg = read()
+        if msg is None:
+            os._exit(0)
+        if "method" not in msg and 6000 <= (msg.get("id") or 0) < 6000 + count:
+            answered += 1
+    return "end_turn"
+
+def scenario_terminal_left():
+    """Run a shell that leaves a child running after it exits, and say nothing more of it."""
+    created = call("terminal/create", {
+        "sessionId": SESSION,
+        "command": "/bin/sh",
+        "args": ["-c", "sleep 60 & echo $! > '%s'" % os.environ["CHILD_PID"]],
+        "cwd": os.environ["PROJECT_ROOT"],
+    })
+    tid = created["result"]["terminalId"]
+    call("terminal/wait_for_exit", {"sessionId": SESSION, "terminalId": tid})
+    if os.environ.get("FAKE_RELEASE"):
+        call("terminal/release", {"sessionId": SESSION, "terminalId": tid})
+    return "end_turn"
+
+def scenario_heavy_waits():
+    """Wait on a command twice with long requests, read a file, then kill what is waited on."""
+    created = call("terminal/create", {
+        "sessionId": SESSION, "command": "/bin/sleep", "args": ["120"],
+        "cwd": os.environ["PROJECT_ROOT"],
+    })
+    tid = created["result"]["terminalId"]
+    pad = "x" * (31 * 1024 * 1024)
+    for rid in (7001, 7002):
+        send({"jsonrpc": "2.0", "id": rid, "method": "terminal/wait_for_exit",
+              "params": {"sessionId": SESSION, "terminalId": tid, "pad": pad}})
+    send({"jsonrpc": "2.0", "id": 7003, "method": "fs/read_text_file",
+          "params": {"sessionId": SESSION, "path": os.environ["BIG_FILE"]}})
+    send({"jsonrpc": "2.0", "id": 7004, "method": "terminal/kill",
+          "params": {"sessionId": SESSION, "terminalId": tid}})
+    waiting = {7001, 7002, 7003, 7004}
+    while waiting:
+        msg = read()
+        if msg is None:
+            os._exit(0)
+        if "method" not in msg:
+            waiting.discard(msg.get("id"))
+    say("ALL-ANSWERED\n")
+    return "end_turn"
+
 def scenario_ask_and_leave():
     """Ask, then exit without waiting for the answer: the agent is gone while it is held."""
     send({"jsonrpc": "2.0", "id": 4243, "method": "session/request_permission", "params": {
@@ -471,6 +557,14 @@ def run(name):
         return scenario_stuck()
     if name == "too-long":
         return scenario_too_long()
+    if name == "too-long-unmarked":
+        return scenario_too_long_unmarked()
+    if name == "pile":
+        return scenario_pile()
+    if name == "terminal-left":
+        return scenario_terminal_left()
+    if name == "heavy-waits":
+        return scenario_heavy_waits()
     if name == "bypass-mode":
         return scenario_report_mode()
     if name == "refusal":
@@ -529,6 +623,10 @@ def main():
                 log.write("REPLY %s\n" % ("error" if reply and "error" in reply
                                           else json.dumps(reply)))
         elif method == "initialize":
+            # Asks before the version is agreed, and reads none of the refusals until after.
+            for n in range(int(os.environ.get("FAKE_FLOOD", "0"))):
+                send({"jsonrpc": "2.0", "id": 5000 + n, "method": "fs/read_text_file",
+                      "params": {"sessionId": SESSION, "path": "/nowhere"}})
             if os.environ.get("FAKE_CAPABILITIES"):
                 # What the client offered, in the agent's own record of it.
                 with open(os.environ["FAKE_CAPABILITIES"], "w") as log:
@@ -562,11 +660,27 @@ def main():
                 available.insert(1, {"id": "bypassPermissions",
                                      "name": "Bypass permissions",
                                      "description": "Runs everything without asking."})
+            if os.environ.get("FAKE_UNSOLICITED"):
+                # An answer to nothing Tervin asked, naming another session.
+                send({"jsonrpc": "2.0", "id": 9999, "result": {"sessionId": "another-session"}})
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "sessionId": SESSION,
                 "modes": {"currentModeId": "default", "availableModes": available},
             }})
+            if os.environ.get("FAKE_EARLY_FOREIGN"):
+                # Right behind the answer that names this session, a request for another.
+                send({"jsonrpc": "2.0", "id": 77, "method": "fs/read_text_file",
+                      "params": {"sessionId": "another-session",
+                                 "path": os.environ["FAKE_EARLY_FOREIGN"]}})
+            if os.environ.get("FAKE_DEAF_AFTER_NEW"):
+                # Never reads again, and never ends.
+                time.sleep(120)
         elif method == "session/load":
+            if os.environ.get("FAKE_EARLY_FOREIGN"):
+                # Before the load is answered, a request for another session.
+                send({"jsonrpc": "2.0", "id": 78, "method": "fs/read_text_file",
+                      "params": {"sessionId": "another-session",
+                                 "path": os.environ["FAKE_EARLY_FOREIGN"]}})
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/set_mode":
             mode = msg.get("params", {}).get("modeId", mode)
@@ -579,6 +693,11 @@ def main():
             send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": stop}})
         elif method == "session/cancel":
             pass
+        elif method is None:
+            # An answer to something the agent asked outside a scenario's own wait.
+            if mid in (77, 78):
+                with open(os.environ["FAKE_RECEIVED"], "a") as log:
+                    log.write("EARLY %s %s\n" % (mid, "error" if "error" in msg else "read"))
         elif mid is not None:
             send({"jsonrpc": "2.0", "id": mid,
                   "error": {"code": -32601, "message": "no such method"}})
@@ -3653,4 +3772,273 @@ async fn a_prompt_to_a_host_that_cannot_steer_is_sent_as_a_prompt_and_never_as_a
         "{steered:?}"
     );
     let _ = launched.session.shutdown_and_wait().await;
+}
+
+/// Wait for `path` to say `want`, or give up after a while.
+async fn written(path: &Path, want: &str) -> String {
+    for _ in 0..100 {
+        let read = std::fs::read_to_string(path).unwrap_or_default();
+        if read.contains(want) {
+            return read;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn a_request_for_another_session_is_refused_while_this_one_opens() {
+    // #516: sent before `session/load` was answered, or right behind `session/new`'s answer,
+    // it was read before Tervin had said what this session is, and this project answered it.
+    let fixture = Fixture::new();
+    let Some(python) = python() else {
+        return;
+    };
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "kept\n").unwrap();
+    let log = fixture.root().join("received.log");
+    let env = vec![
+        (
+            "FAKE_EARLY_FOREIGN".to_string(),
+            notes.display().to_string(),
+        ),
+        ("FAKE_RECEIVED".to_string(), log.display().to_string()),
+    ];
+    let Some((_, session)) = run_scenario(&fixture, "basic", env.clone(), arbiter()).await else {
+        return;
+    };
+    let said = written(&log, "EARLY 77").await;
+    let _ = session.session.shutdown().await;
+    assert!(said.contains("EARLY 77 error"), "{said}");
+
+    // Nor does an answer to nothing Tervin asked name this session.
+    std::fs::remove_file(&log).unwrap();
+    let mut unsolicited = env.clone();
+    unsolicited.push(("FAKE_UNSOLICITED".to_string(), "1".to_string()));
+    let Some((_, session)) = run_scenario(&fixture, "basic", unsolicited, arbiter()).await else {
+        return;
+    };
+    let said = written(&log, "EARLY 77").await;
+    let _ = session.session.shutdown().await;
+    assert!(said.contains("EARLY 77 error"), "{said}");
+
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![fixture.script.display().to_string(), "basic".to_string()],
+    )
+    .with_arbiter(arbiter());
+    let mut config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string());
+    config.env = env;
+    let resumed = tokio::time::timeout(TIMEOUT, runtime.resume("fake-session-1", config))
+        .await
+        .expect("resume timed out")
+        .expect("resume failed");
+    let said = written(&log, "EARLY 78").await;
+    let _ = resumed.session.shutdown().await;
+    assert!(said.contains("EARLY 78 error"), "{said}");
+}
+
+#[tokio::test]
+async fn refusals_the_agent_has_not_read_yet_do_not_hold_up_the_handshake() {
+    // #516: the reader wrote each refusal itself, and once the pipe was full it read nothing
+    // more, the version answer included, until the handshake timed out.
+    let fixture = Fixture::new();
+    let env = vec![("FAKE_FLOOD".to_string(), "3000".to_string())];
+    let Some((events, session)) = run_scenario(&fixture, "basic", env, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(kinds(&events).last(), Some(&"thread.completed"));
+}
+
+#[tokio::test]
+async fn answers_the_agent_is_not_reading_are_held_only_up_to_a_limit() {
+    // #516: every request was read and answered at once, so the replies an agent had not read
+    // were held however many there were. Past a limit, its next message waits instead.
+    let fixture = Fixture::new();
+    let big = fixture.root().join("big.txt");
+    std::fs::write(&big, "x".repeat(3 * 1024 * 1024)).unwrap();
+    let reading = fixture.root().join("reading");
+    let env = vec![
+        ("FAKE_PILE".to_string(), "40".to_string()),
+        ("BIG_FILE".to_string(), big.display().to_string()),
+        ("FAKE_READING".to_string(), reading.display().to_string()),
+    ];
+    let Some(python) = python() else {
+        return;
+    };
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![fixture.script.display().to_string(), "pile".to_string()],
+    )
+    .with_arbiter(arbiter());
+    let mut config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string())
+        .with_prompt("do the thing");
+    config.env = env;
+    let mut launched = tokio::time::timeout(TIMEOUT, runtime.launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    let mut seen_reading = None;
+    let mut ended = false;
+    while let Ok(Some(event)) = tokio::time::timeout(TIMEOUT, launched.events.recv()).await {
+        if let EventPayload::AgentMessage { text, .. } = &event.payload {
+            if text.contains("SENT-ALL") {
+                seen_reading = Some(reading.exists());
+            }
+        }
+        if matches!(
+            event.payload,
+            EventPayload::ThreadCompleted { .. } | EventPayload::ThreadFailed { .. }
+        ) {
+            ended = true;
+            break;
+        }
+    }
+    let _ = launched.session.shutdown().await;
+    assert!(ended, "the turn never ended");
+    assert_eq!(
+        seen_reading,
+        Some(true),
+        "the message after the pile was read before the agent read any answer"
+    );
+}
+
+#[tokio::test]
+async fn a_child_a_command_left_running_is_ended_with_the_session() {
+    // #516: only the command itself was ended, and what it started in the background ran on;
+    // and once ended, a stop could return before it was.
+    for release in [false, true] {
+        let fixture = Fixture::new();
+        let pid_file = fixture.root().join("child.pid");
+        let mut env = vec![
+            (
+                "PROJECT_ROOT".to_string(),
+                fixture.root().display().to_string(),
+            ),
+            ("CHILD_PID".to_string(), pid_file.display().to_string()),
+        ];
+        if release {
+            env.push(("FAKE_RELEASE".to_string(), "1".to_string()));
+        }
+        let Some((_, session)) = run_scenario(&fixture, "terminal-left", env, arbiter()).await
+        else {
+            return;
+        };
+        let pid = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .to_string();
+        assert!(!pid.is_empty());
+        tokio::time::timeout(TIMEOUT, session.session.shutdown_and_wait())
+            .await
+            .expect("the stop never finished")
+            .unwrap();
+        let running = || {
+            let ps = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&ps.stdout).trim().to_string();
+            !state.is_empty() && !state.starts_with('Z')
+        };
+        // Its SIGKILL was sent before the stop returned; only its delivery is waited for.
+        let mut gone = false;
+        for _ in 0..5 {
+            if !running() {
+                gone = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        if !gone {
+            let _ = std::process::Command::new("kill").arg(&pid).status();
+            panic!("the background child {pid} outlived the stop (released: {release})");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_kill_behind_long_waits_is_still_read() {
+    // Review of #516: two waits held the room a read needed, and the kill that would end them
+    // was behind the read, so nothing was ever read again.
+    let fixture = Fixture::new();
+    let big = fixture.root().join("big.txt");
+    std::fs::write(&big, "x".repeat(1024)).unwrap();
+    let env = vec![
+        (
+            "PROJECT_ROOT".to_string(),
+            fixture.root().display().to_string(),
+        ),
+        ("BIG_FILE".to_string(), big.display().to_string()),
+    ];
+    let Some((events, session)) = run_scenario(&fixture, "heavy-waits", env, arbiter()).await
+    else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert!(agent_said(&events).contains("ALL-ANSWERED"));
+}
+
+#[tokio::test]
+async fn an_answer_too_long_to_read_ends_its_turn_whatever_its_id_looks_like() {
+    // #516: one whose id came after its result, or was quoted, or that carried an error, was
+    // not known for the answer, and the turn waited for good.
+    for shape in ["late", "quoted-error"] {
+        let fixture = Fixture::new();
+        let env = vec![("FAKE_LONG_SHAPE".to_string(), shape.to_string())];
+        let Some((events, session)) =
+            run_scenario(&fixture, "too-long-unmarked", env, arbiter()).await
+        else {
+            return;
+        };
+        let _ = session.session.shutdown().await;
+        assert_eq!(kinds(&events).last(), Some(&"thread.failed"), "{shape}");
+    }
+}
+
+#[tokio::test]
+async fn a_request_too_long_to_read_is_refused_under_a_negative_id() {
+    // #516: the cut parser read only ids of zero and above, so `-1` was never answered.
+    let fixture = Fixture::new();
+    let target = fixture.root().join("made.md");
+    let env = vec![
+        ("FAKE_LONG_SHAPE".to_string(), "negative".to_string()),
+        ("WRITE_FILE".to_string(), target.display().to_string()),
+    ];
+    let Some((events, session)) = run_scenario(&fixture, "too-long-unmarked", env, arbiter()).await
+    else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    assert!(said.contains("-32600"), "{said}");
+    assert!(!target.exists());
+}
+
+#[tokio::test]
+async fn a_first_prompt_an_agent_never_reads_fails_the_start_rather_than_hanging_it() {
+    // #516: written at the start with no deadline, it waited on a pipe nobody emptied.
+    let fixture = Fixture::new();
+    let Some(python) = python() else {
+        return;
+    };
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![fixture.script.display().to_string(), "basic".to_string()],
+    )
+    .with_arbiter(arbiter());
+    let mut config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string())
+        .with_prompt("x".repeat(4 * 1024 * 1024));
+    config.env = vec![("FAKE_DEAF_AFTER_NEW".to_string(), "1".to_string())];
+    let launched = tokio::time::timeout(TIMEOUT * 2, runtime.launch(config))
+        .await
+        .expect("the start hung on a prompt nobody read");
+    assert!(launched.is_err());
 }
