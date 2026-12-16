@@ -624,6 +624,18 @@ describe("what the Specs hook does with two answers and one reader", () => {
       result.current.draft,
       "text typed during a save was discarded when the save answered",
     ).toBe("typed while the save was in flight");
+
+    // The file now holds the first revision, so that is what the next save compares with:
+    // the base the first save named is gone from disk, and no base at all only creates (#673).
+    vi.mocked(api.specSave).mockResolvedValue(detailOf({ text: "typed while the save was in flight" }));
+    await act(async () => {
+      result.current.save();
+    });
+    expect(api.specSave).toHaveBeenLastCalledWith(
+      "spec_1",
+      "typed while the save was in flight",
+      "first revision",
+    );
   });
 
   it("names_the_digest_of_the_text_it_was_shown_when_it_approves", async () => {

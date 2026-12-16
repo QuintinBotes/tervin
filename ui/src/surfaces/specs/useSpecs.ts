@@ -353,6 +353,8 @@ export function useSpecs(): SpecsView {
     if (reading.current !== mine) return;
     landed.current += 1;
     setDetail(next);
+    // A draft typed during the save carries on over what the save wrote, not what it replaced.
+    if (submitted !== null) draftBase.current = next.read_problem === null ? next.text : null;
     setDraft((current) => (current === submitted ? null : current));
   }, [currentProject]);
 

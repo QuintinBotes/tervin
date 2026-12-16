@@ -436,7 +436,12 @@ async fn a_packet_whose_thread_is_forgotten_during_the_send_is_not_put_back() {
         .snapshots
         .forget_thread(&world.store, &world.from)
         .unwrap();
-    world.store.upsert_thread(&row).unwrap();
+    // This Store refuses to write it back (#130); another Tervin on the file would not.
+    let rewritten = world.store.upsert_thread(&row);
+    assert!(matches!(
+        rewritten,
+        Err(block_engine::StoreError::Forgotten(_))
+    ));
 
     let error = deliver_handoff(
         &world.store,

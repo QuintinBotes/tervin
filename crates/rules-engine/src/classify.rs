@@ -393,6 +393,8 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
     let mut subst_depth = 0usize;
     let mut subst: String = String::new();
     let mut subshell_depth = 0usize;
+    // The double quote a `"$(…)"` opened in, resumed where the substitution ends (#165).
+    let mut resume: Option<char> = None;
 
     let chars: Vec<char> = command.chars().collect();
     let mut i = 0;
@@ -423,6 +425,10 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             continue;
         }
 
+        // Inside double quotes `$(…)` still runs, and its own quotes are its own.
+        if quote == Some('"') && subst_depth == 0 && c == '$' && chars.get(i + 1) == Some(&'(') {
+            resume = quote.take();
+        }
         // Single quotes suppress everything, including substitution.
         if let Some(q) = quote {
             if c == q {
@@ -474,6 +480,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
                 // A substitution runs on its own, not in the pipeline its host is in,
                 // and the pending `|` still belongs to the piece being accumulated.
                 pieces.push((std::mem::take(&mut subst), false, true));
+                quote = resume.take();
             } else {
                 subst.push(c);
             }
@@ -487,6 +494,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             } else {
                 subst_depth = 0;
                 pieces.push((std::mem::take(&mut subst), false, true));
+                quote = resume.take();
             }
             i += 1;
             continue;
@@ -551,6 +559,12 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         // left alone, and the command inside keeps the pipe that led into the group.
         // Whitespace before a command is never kept (below), so where one starts is where
         // `current` is empty, which is one comparison and not a pass over what it holds.
+        // After a control word too, which is a piece of its own: `if (cd x && make); then` (#165).
+        let control =
+            current.ends_with(char::is_whitespace) && CONTROL_WORDS.contains(&current.trim_end());
+        if control && c == '(' {
+            pieces.push((std::mem::take(&mut current), piped, false));
+        }
         if c == '(' && current.is_empty() {
             subshell_depth += 1;
             i += 1;
@@ -783,6 +797,18 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
     expand_except(segments, line, lookup, &[])
 }
 
+/// Variables whose value programs other than git run as a command line (#166).
+const RUN_AS_COMMANDS: [&str; 8] = [
+    "PAGER",
+    "MANPAGER",
+    "EDITOR",
+    "VISUAL",
+    "LESSOPEN",
+    "LESSCLOSE",
+    "PROMPT_COMMAND",
+    "PS4",
+];
+
 /// The wrappers first read through for #166. A line holding one is read without them too, and
 /// nothing that reading found unread is lost: neither its rating nor an allow rule's coverage.
 const READ_THROUGH_SINCE_166: [&str; 6] = ["busybox", "toybox", "setsid", "flock", "watch", "ssh"];
@@ -851,6 +877,16 @@ fn expand_except(
     if line.fed {
         ask_about_a_fed_shell(&mut out);
     }
+    if out.segments.iter().any(|s| function_body(s).is_some())
+        && (names_a_positional(line.typed) || out.segments.iter().any(|s| s.name == "eval"))
+    {
+        unread(
+            &mut out,
+            "Defines a function whose body runs what its caller passes it, which Tervin does \
+             not see."
+                .to_string(),
+        );
+    }
     if evaluates_an_unread_value(line.typed, &out.segments) {
         unread(
             &mut out,
@@ -863,6 +899,54 @@ fn expand_except(
         unread(&mut out, git::ROUTE_REASON.to_string());
     }
     out
+}
+
+/// The words after a function definition's `{` or `(`: `f() {`, `f () {`, `function f {` and
+/// `function f() {`. `None` for anything else.
+fn function_body(seg: &Segment) -> Option<Vec<String>> {
+    let name = |n: &str| {
+        !n.is_empty()
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+    };
+    let args: Vec<&str> = seg.args.iter().map(String::as_str).collect();
+    let rest = match args.as_slice() {
+        [f, "()", open, rest @ ..] | [f, open, rest @ ..]
+            if seg.name == "function" && name(f.trim_end_matches("()")) && is_open(open) =>
+        {
+            rest
+        }
+        _ if seg.name == "function" => return None,
+        ["()", open, rest @ ..] if name(&seg.program) && is_open(open) => rest,
+        [open, rest @ ..] if seg.program.strip_suffix("()").is_some_and(name) && is_open(open) => {
+            rest
+        }
+        _ => return None,
+    };
+    Some(rest.iter().map(|w| w.to_string()).collect())
+}
+
+fn is_open(word: &str) -> bool {
+    matches!(word, "{" | "(")
+}
+
+/// Whether `text` reads a positional parameter, or a name by indirection, which a function's
+/// body takes from wherever it is later called: `f() { rm "$@"; }` then `f -rf ~` (#165).
+fn names_a_positional(text: &str) -> bool {
+    text.match_indices('$').any(|(at, _)| {
+        let rest = &text[at + 1..];
+        let braced = rest.strip_prefix('{');
+        let rest = braced.unwrap_or(rest);
+        if braced.is_some() && rest.starts_with('!') {
+            return true;
+        }
+        let rest = rest
+            .strip_prefix(['#'])
+            .filter(|r| braced.is_some() || r.starts_with(|c: char| c.is_ascii_digit()))
+            .unwrap_or(rest);
+        rest.starts_with(|c: char| c.is_ascii_digit() || c == '@' || c == '*')
+            || rest.starts_with("argv")
+    })
 }
 
 /// Whether arithmetic (`$((…))`, `((…))`, `$[…]`, `let`) names a variable the line set to what
@@ -1901,6 +1985,17 @@ fn input_decides(ran: &[Segment], placeholder: Option<&str>) -> bool {
         if replaced(first) {
             return true;
         }
+        // An option this list does not know may take `first` as its value, which leaves the
+        // subcommand to the input: `xargs kubectl --user demo` (#519).
+        let behind_option = seg
+            .args
+            .iter()
+            .position(|a| a == first)
+            .and_then(|at| at.checked_sub(1))
+            .is_some_and(|at| seg.args[at].starts_with("--") && !seg.args[at].contains('='));
+        if seg.name != "gh" && behind_option {
+            return words.next().is_none_or(replaced);
+        }
         if seg.name != "gh" || !matches!(first, "pr" | "release" | "repo") {
             return false;
         }
@@ -2021,6 +2116,22 @@ fn expand_one(
     if let Some(reason) = unread_syntax(&seg.raw) {
         unread(out, reason.to_string());
     }
+    // A variable a program runs as a command, set on the line: its value is read as one (#166).
+    let exported = (seg.name == "export")
+        .then(|| seg.args.iter().filter_map(|a| a.split_once('=')))
+        .into_iter()
+        .flatten();
+    let commands: Vec<String> = seg
+        .env
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .chain(exported)
+        .filter(|(name, _)| RUN_AS_COMMANDS.contains(name))
+        .map(|(_, value)| value.to_string())
+        .collect();
+    for value in commands {
+        expand_text(&value, depth + 1, budget, out, verdict);
+    }
     // `{` and `}` alone open and close a group, and `[` and `[[` are the test commands.
     // Anywhere else in the word that names the program, the shell rewrites the word
     // before it runs it: `{rm,} -rf ~`, `/bin/r? -rf ~`.
@@ -2036,10 +2147,13 @@ fn expand_one(
         );
     }
     // `f() { …; }` runs its body wherever `f` is later written, and `! (rm -rf ~)` is a
-    // subshell the splitter opens only where a command starts.
-    if seg.name == "function"
-        || seg.program.contains(['(', ')'])
-        || seg.args.first().is_some_and(|a| a.starts_with("()"))
+    // subshell the splitter opens only where a command starts. A definition whose body it can
+    // read is read: the body's first command here, the rest as the line's (#165).
+    let body = function_body(&seg);
+    if body.is_none()
+        && (seg.name == "function"
+            || seg.program.contains(['(', ')'])
+            || seg.args.first().is_some_and(|a| a.starts_with("()")))
     {
         unread(
             out,
@@ -2087,6 +2201,7 @@ fn expand_one(
     };
 
     match program.as_str() {
+        _ if body.is_some() => follow(body, out, budget),
         p if CONTROL_WORDS.contains(&p) => follow(Some(args.clone()), out, budget),
         // The splitter knows no `pattern)`, so an arm's command is read as its pattern.
         "case" => unread(
@@ -2124,12 +2239,6 @@ fn expand_one(
             }
             if code.is_empty() && !from_file {
                 code.extend(args.get(i).map(String::as_str));
-            }
-            if from_file {
-                unread(
-                    out,
-                    format!("Runs a `{program}` program from a file, which Tervin does not read."),
-                );
             }
             if code.iter().any(|c| awk_starts_programs(c)) {
                 unread(
@@ -2291,13 +2400,8 @@ fn expand_one(
         "trap" => {
             if let Some([script, _signal, ..]) = after_options(&args, &[], 0, shell_argv).as_deref()
             {
+                // What it runs later is the script read here (#165).
                 if !matches!(script.as_str(), "" | "-") {
-                    unread(
-                        out,
-                        "Sets a command to run when the shell exits or is signalled, which \
-                         Tervin does not follow."
-                            .to_string(),
-                    );
                     expand_text(script, depth + 1, budget, out, verdict);
                 }
             }
@@ -2336,6 +2440,30 @@ fn expand_one(
                 expand_text(&words.join(" "), depth + 1, budget, out, verdict);
             }
         }
+        // It runs its arguments, or its input's lines, as commands through a shell (#166).
+        "parallel" | "sem" if !matches!(args.as_slice(), [a] if a == "--version" || a == "--help") => {
+            unread(
+                out,
+                format!("Runs commands `{program}` builds from its arguments and input, which Tervin does not read."),
+            )
+        }
+        // An editor command can start a shell: `vim -c '!rm -rf ~' f` (#166).
+        "vi" | "vim" | "nvim" | "view" | "vimdiff" | "gvim" | "mvim" | "ex" | "rvim" | "rview"
+        | "evim"
+            if args.iter().any(|a| {
+                matches!(a.as_str(), "-c" | "--cmd" | "--remote-send" | "--remote-expr")
+                    || a.strip_prefix('+').is_some_and(|c| !c.chars().all(|c| c.is_ascii_digit()))
+            }) =>
+        {
+            unread(
+                out,
+                format!("Gives `{program}` editor commands on the line, which Tervin does not read."),
+            )
+        }
+        "sed" | "gsed" if sed_runs_commands(&args) => unread(
+            out,
+            format!("Gives `{program}` a script that runs a command, which Tervin does not read."),
+        ),
         "tar" | "bsdtar" | "gtar" if tar_starts_programs(&args) => unread(
             out,
             format!("Gives `{program}` an option that runs a program Tervin does not read."),
@@ -2582,6 +2710,11 @@ fn brace_makes_an_option(word: &str) -> bool {
 /// where the scan finds them, and `print "system("` prints. One pass: the line is an
 /// agent's to choose, and its length with it.
 fn awk_starts_programs(source: &str) -> bool {
+    // Every way awk starts a program is spelled with one of these, however the text reads: a
+    // `/` inside brackets needs no reading at all without them (#165).
+    if !source.contains(['|', '@', '\\']) && !source.contains("system") {
+        return false;
+    }
     if source.contains('/')
         && source
             .split("system")
@@ -2849,7 +2982,8 @@ fn unread_syntax(raw: &str) -> Option<&'static str> {
                     ) && chars.get(i + 5).is_none_or(|c| c.is_whitespace())
                         && (i == 0
                             || chars[i - 1].is_whitespace()
-                                && (i < 2 || chars[i - 2] != '\\'))) =>
+                                && (i < 2 || chars[i - 2] != '\\')))
+                    && !value_escape(&chars, i) =>
             {
                 return Some(
                     "Quotes a word with `$'…'`, whose escapes Tervin does not decode, so \
@@ -2859,7 +2993,6 @@ fn unread_syntax(raw: &str) -> Option<&'static str> {
             (None, '\'' | '"') => quote = Some(c),
             (Some('"'), '"') => quote = None,
             (Some('"'), '`') => return Some(QUOTED),
-            (Some('"'), '$') if chars.get(i + 1) == Some(&'(') => return Some(QUOTED),
             (None, '`') => return Some(DEEP),
             (None, '$' | '<' | '>') if chars.get(i + 1) == Some(&'(') => return Some(DEEP),
             // A `(` inside a word is zsh's glob qualifier, whose `e` runs its text and whose
@@ -2879,6 +3012,34 @@ fn unread_syntax(raw: &str) -> Option<&'static str> {
         }
     }
     None
+}
+
+/// Whether the `$'…'` at `at` is `\n`, `\t` or `\r` ending its word, after a plain name and `=`
+/// or a one-letter option: the value of one variable or option, which spells no program, flag
+/// or path (#165): `IFS=$'\n'`, `sort -t$'\t'`. `\0` is not, since bash drops it.
+fn value_escape(chars: &[char], at: usize) -> bool {
+    let start = chars[..at]
+        .iter()
+        .rposition(|c| c.is_whitespace())
+        .map_or(0, |p| p + 1);
+    let prefix: String = chars[start..at].iter().collect();
+    let name = |n: &str| {
+        n.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    let valued = prefix
+        .strip_suffix('=')
+        .is_some_and(|n| name(n.strip_suffix('+').unwrap_or(n)))
+        || prefix
+            .strip_prefix('-')
+            .is_some_and(|o| o.len() == 1 && o.chars().all(|c| c.is_ascii_alphabetic()));
+    valued
+        && (start < 2 || chars[start - 2] != '\\')
+        && matches!(
+            chars.get(at + 2..at + 5),
+            Some(['\\', 'n' | 't' | 'r', '\''])
+        )
+        && chars.get(at + 5).is_none_or(|c| c.is_whitespace())
 }
 
 /// Whether the qualifiers after a word's `(` hold `e`, or `+` before a function's name, read
@@ -3611,6 +3772,11 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
         let recursive = seg.has_short('r') || seg.has_short('R') || seg.has_flag(&["--recursive"]);
         let forced = seg.has_short('f') || seg.has_flag(&["--force"]);
         let targets: Vec<&String> = seg.args.iter().filter(|a| !a.starts_with('-')).collect();
+        // A variable before `--` may hold `-rf`: `x=-rf; rm $x ~/y` (#166). Quoted and alone it is
+        // one word, and `rm -rf` with no file deletes nothing.
+        let options = seg.args.split(|a| a == "--").next().unwrap_or_default();
+        let variable = options.iter().any(|a| a.contains(['$', '`']))
+            && (targets.len() > 1 || expands_unquoted(&seg.raw));
         let catastrophic = targets.iter().any(|t| {
             let t = t.trim_end_matches('/');
             matches!(t, "/" | "~" | "" | "/*" | "$HOME" | "~/*") || t == cwd.trim_end_matches('/')
@@ -3624,22 +3790,27 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                 reason: "Deletes a root, home, or whole-project path.".to_string(),
                 side_effects: vec!["Irreversible. Not recoverable through Git.".to_string()],
             });
-        } else if recursive || forced || seg.continues_from_input {
+        } else if recursive || forced || seg.continues_from_input || variable {
             // Its files named by its input, it deletes as many as `find -delete` (#528).
             out.push(Finding {
                 rule: "destructive.rm",
                 level: RiskLevel::High,
                 categories: &[RiskCategory::Destructive],
-                reason: format!(
-                    "Deletes {} without confirmation.",
-                    if recursive {
-                        "directories recursively"
-                    } else if forced {
-                        "files forcibly"
-                    } else {
-                        "every file its input names"
-                    }
-                ),
+                reason: if recursive || forced || seg.continues_from_input {
+                    format!(
+                        "Deletes {} without confirmation.",
+                        if recursive {
+                            "directories recursively"
+                        } else if forced {
+                            "files forcibly"
+                        } else {
+                            "every file its input names"
+                        }
+                    )
+                } else {
+                    "Deletes with options a variable may hold, which Tervin does not read."
+                        .to_string()
+                },
                 side_effects: vec![
                     "Untracked and ignored files are not recoverable through Git.".to_string(),
                 ],
@@ -3929,6 +4100,208 @@ fn gh_command(args: &[String]) -> [&str; 2] {
     }
 }
 
+/// Whether GNU sed's script runs a command: the `e` command, or `s`'s `e` flag (#166). The
+/// script is `-e`'s values joined as GNU joins them, or the first operand where there is no
+/// `-e` or `-f`; `--sandbox` refuses both. A script this does not follow to its end runs a
+/// command if it holds an `e` at all, since neither form can be spelled without one.
+fn sed_runs_commands(args: &[String]) -> bool {
+    let (mut scripts, mut operand, mut from_file) = (Vec::new(), None, false);
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        if word == "--" {
+            operand = operand.or(words.next());
+            break;
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            // getopt takes any prefix that names one option.
+            let (name, value) = long
+                .split_once('=')
+                .map_or((long, None), |(n, v)| (n, Some(v)));
+            let names = |full: &str, least: usize| name.len() >= least && full.starts_with(name);
+            if names("sandbox", 2) {
+                return false;
+            } else if names("expression", 1) {
+                scripts.extend(value.or_else(|| words.next()));
+            } else if names("file", 1) {
+                from_file = true;
+                value.is_none().then(|| words.next());
+            } else if names("line-length", 1) && value.is_none() {
+                words.next();
+            }
+            continue;
+        }
+        let Some(cluster) = word.strip_prefix('-').filter(|c| !c.is_empty()) else {
+            operand = operand.or(Some(word));
+            continue;
+        };
+        // `-i` takes the rest of its word as a suffix; `-e`, `-f` and `-l` the rest or the next.
+        if let Some(at) = cluster.find(['i', 'e', 'f', 'l']) {
+            let option = &cluster[at..at + 1];
+            let rest = &cluster[at + 1..];
+            let value = match option {
+                "i" => continue,
+                _ if rest.is_empty() => words.next().unwrap_or_default(),
+                _ => rest,
+            };
+            match option {
+                "e" => scripts.push(value),
+                "f" => from_file = true,
+                _ => {}
+            }
+        }
+    }
+    if scripts.is_empty() && !from_file {
+        scripts.extend(operand);
+    }
+    let script = scripts.join("\n");
+    sed_script_runs(&script).unwrap_or_else(|| script.contains('e'))
+}
+
+/// [`sed_runs_commands`] over one script: `None` where it cannot follow it.
+fn sed_script_runs(script: &str) -> Option<bool> {
+    let c: Vec<char> = script.chars().collect();
+    let mut i = 0;
+    // Past a delimited part: `/re/`, or `s`'s and `y`'s, a backslash escaping the next character.
+    let delimited = |i: &mut usize, d: char| -> Option<()> {
+        loop {
+            match c.get(*i)? {
+                '\\' => *i += 2,
+                &x if x == d => {
+                    *i += 1;
+                    return Some(());
+                }
+                _ => *i += 1,
+            }
+        }
+    };
+    loop {
+        while c.get(i).is_some_and(|&x| x.is_whitespace() || x == ';') {
+            i += 1;
+        }
+        if i >= c.len() {
+            return Some(false);
+        }
+        for _ in 0..2 {
+            match c[i] {
+                '0'..='9' => {
+                    i += c[i..]
+                        .iter()
+                        .take_while(|x| x.is_ascii_digit() || **x == '~')
+                        .count()
+                }
+                '$' => i += 1,
+                '/' => {
+                    i += 1;
+                    delimited(&mut i, '/')?;
+                }
+                '\\' => {
+                    let d = *c.get(i + 1)?;
+                    i += 2;
+                    delimited(&mut i, d)?;
+                }
+                _ => {}
+            }
+            i += c[i..]
+                .iter()
+                .take_while(|x| matches!(x, 'I' | 'M' | ' '))
+                .count();
+            if c.get(i) != Some(&',') {
+                break;
+            }
+            i += 1 + c[i + 1..].iter().take_while(|x| **x == ' ').count();
+            if matches!(c.get(i), Some('+' | '~')) {
+                i += 1 + c[i + 1..].iter().take_while(|x| x.is_ascii_digit()).count();
+                break;
+            }
+        }
+        i += c[i..].iter().take_while(|x| matches!(x, ' ' | '!')).count();
+        let command = *c.get(i)?;
+        i += 1;
+        match command {
+            'e' => return Some(true),
+            '{' | '}' | '=' | 'd' | 'D' | 'g' | 'G' | 'h' | 'H' | 'n' | 'N' | 'p' | 'P' | 'x'
+            | 'z' | 'F' => {}
+            'l' | 'q' | 'Q' | 'L' => {
+                i += c[i..]
+                    .iter()
+                    .take_while(|x| x.is_ascii_digit() || **x == ' ')
+                    .count();
+            }
+            // A label ends at `;` here, which reads more as commands, never less.
+            ':' | 'b' | 't' | 'T' | 'v' => {
+                i += c[i..]
+                    .iter()
+                    .take_while(|x| !matches!(x, ';' | '\n'))
+                    .count();
+            }
+            // Text to the end of its line, which a backslash continues.
+            'a' | 'i' | 'c' => {
+                while c.get(i).is_some_and(|&x| x != '\n') {
+                    i += if c[i] == '\\' { 2 } else { 1 };
+                }
+            }
+            '#' | 'r' | 'R' | 'w' | 'W' => {
+                i += c[i..].iter().take_while(|x| **x != '\n').count();
+            }
+            's' | 'y' => {
+                let d = *c.get(i)?;
+                i += 1;
+                delimited(&mut i, d)?;
+                delimited(&mut i, d)?;
+                // `s`'s flags; `w` takes the rest of the line as its file.
+                if command == 's' {
+                    let flags = c[i..]
+                        .iter()
+                        .take_while(|x| x.is_ascii_digit() || "gpiImMe".contains(**x))
+                        .count();
+                    if c[i..i + flags].contains(&'e') {
+                        return Some(true);
+                    }
+                    i += flags;
+                    if c.get(i) == Some(&'w') {
+                        i += c[i..].iter().take_while(|x| **x != '\n').count();
+                    }
+                }
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// Whether the shell expands anything in `raw` outside quotes, where it also splits the result.
+fn expands_unquoted(raw: &str) -> bool {
+    let (mut quote, mut escaped) = (None, false);
+    for c in raw.chars() {
+        match (quote, c) {
+            _ if std::mem::take(&mut escaped) => {}
+            (Some(q), _) if c == q => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => escaped = true,
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '$' | '`') => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether the shell expands anything in `raw`: a `$` or a backtick outside single quotes.
+fn expands(raw: &str) -> bool {
+    let (mut quote, mut escaped) = (None, false);
+    for c in raw.chars() {
+        match (quote, c) {
+            _ if std::mem::take(&mut escaped) => {}
+            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => escaped = true,
+            (None, '\'' | '"') => quote = Some(c),
+            (_, '$' | '`') => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// What a `gh` command changes on GitHub (#280).
 fn github(seg: &Segment) -> Option<Finding> {
     if seg.has_flag(&["--help", "-h"]) {
@@ -3942,7 +4315,7 @@ fn github(seg: &Segment) -> Option<Finding> {
         ["pr", "close"] => (RiskLevel::High, "Closes a pull request on GitHub."),
         ["release", "delete"] => (RiskLevel::High, "Deletes a release on GitHub."),
         ["repo", "delete"] => (RiskLevel::Critical, "Deletes a repository on GitHub."),
-        _ if api && gh_api_writes(&seg.args) => (
+        _ if api && gh_api_writes(&seg.args, expands(&seg.raw)) => (
             RiskLevel::High,
             "Sends a request that can change something on GitHub.",
         ),
@@ -3960,7 +4333,9 @@ fn github(seg: &Segment) -> Option<Finding> {
 /// Whether a `gh api` request is more than a read: a method other than `GET` or `HEAD`, or a
 /// field or a body and no method, which makes it a `POST`. Every GraphQL request is a `POST`,
 /// so one of those is read by what its query starts with.
-fn gh_api_writes(args: &[String]) -> bool {
+/// `expands` says the shell may rewrite a word (a `$` or a backtick outside single quotes), so a
+/// comment that names one may end before a mutation.
+fn gh_api_writes(args: &[String], expands: bool) -> bool {
     let (mut method, mut fields, mut body, mut endpoint) = (None, Vec::new(), false, None);
     let mut operands: Vec<&str> = Vec::new();
     let mut words = args.iter().map(String::as_str);
@@ -4022,6 +4397,15 @@ fn gh_api_writes(args: &[String]) -> bool {
             let Some(comment) = query.strip_prefix('#') else {
                 break query.starts_with("mutation") || query.starts_with(['@', '$', '`']);
             };
+            // `"query=#$document"`: the expansion may hold the new line and the mutation (#519).
+            if expands
+                && comment
+                    .split('\n')
+                    .next()
+                    .is_some_and(|c| c.contains(['$', '`']))
+            {
+                break true;
+            }
             // A comment hides no mutation on the line after it (#519).
             query = comment.split_once('\n').map_or("", |(_, rest)| rest);
         };
@@ -4896,6 +5280,8 @@ mod tests {
             "awk '{ getline line < \"other\"; print line } # a | b' file",
             "awk -e '{print $1}' getline.txt",
             "awk -F'|' '{n = split($2, parts, /|/); print n / 2}' file",
+            // A program in a file is one, as `python3 prog.py`'s is (#165).
+            "awk -f prog.awk file",
         ] {
             assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
         }
@@ -4911,8 +5297,6 @@ mod tests {
             "awk '{x = n++ / 2; print | \"sh\"; y = x / 2}' file",
             "awk -e 'BEGIN{system(\"id\")}' file",
             "awk --source='BEGIN{system(\"id\")}' file",
-            // A program in a file is one Tervin has not read.
-            "awk -f prog.awk file",
         ] {
             at_least_high(cmd);
         }
@@ -6067,9 +6451,22 @@ mod tests {
         let rank =
             |line: &str| level_rank(&format!("{:?}", classify(line, "/Users/dev/proj").level));
         let mut raised = Vec::new();
-        for (line, before) in corpus.iter().zip(before) {
+        // #165 lowered these, each an awk or a `trap` line, by decision: corpus index and level.
+        let lowered: std::collections::HashMap<usize, u8> =
+            include_str!("../tests/fixtures/274/lowered-by-165.tsv")
+                .lines()
+                .filter_map(|row| row.split_once('\t'))
+                .map(|(at, level)| {
+                    (
+                        at.parse().expect("an index"),
+                        level.parse().expect("a level"),
+                    )
+                })
+                .collect();
+        for (at, (line, before)) in corpus.iter().zip(before).enumerate() {
             let now = rank(line);
-            assert!(now >= before, "`{line}` was {before} and is now {now}");
+            let floor = lowered.get(&at).copied().unwrap_or(before);
+            assert!(now >= floor, "`{line}` was {before} and is now {now}");
             if now > before {
                 raised.push(line);
             }
@@ -6707,8 +7104,8 @@ mod tests {
             on_a_small_stack(format!("awk 'BEGIN{{{}system(\"id\")}}'", " ".repeat(n)))
                 >= RiskLevel::High
         );
-        // A regex that never ends is not skipped as one.
-        assert!(on_a_small_stack(format!("awk '/{}'", "a".repeat(n))) >= RiskLevel::High);
+        // A regex that never ends is not skipped as one, where what follows could start a program.
+        assert!(on_a_small_stack(format!("awk '/{}|'", "a".repeat(n))) >= RiskLevel::High);
         // The awk reader finds nothing in a run of `(`. FR-035's scan reads `((` as arithmetic
         // and asks at the `}` that meets an open `(` (code review round 3 finding 4), and that
         // is the only reason.
@@ -7181,7 +7578,6 @@ mod tests {
             "coproc W { rm -rf ~; }",
             "trap 'rm -rf ~' EXIT",
             "trap -- 'rm -rf ~' EXIT INT",
-            "trap cleanup EXIT",
             "alias x='rm -rf ~'; x",
             "alias ll='ls -la'",
             // The one judgment call: a variable is not a name Tervin can read, however
@@ -8659,6 +9055,134 @@ mod tests {
         // Review round 1, finding 5: a second reading of `env -S` spends no budget of the line's.
         let line = "env -S 'echo\\_ok'; ".repeat(85) + "env -iS 'env sudo make install'";
         assert_eq!(assess(&line).level, RiskLevel::Critical);
+    }
+
+    #[test]
+    fn the_lines_166_left_ask() {
+        // #166: what fix-classifier-6 left Low. Each starts a program whose code is on the line.
+        for line in [
+            "parallel rm -rf ::: ~/x",
+            "parallel ::: 'rm -rf ~/x'",
+            "ls | parallel rm -rf",
+            "vim -c '!rm -rf ~/x' f",
+            "vim -c ':!rm -rf ~/x' f",
+            "vim +'!rm -rf ~/x' f",
+            "nvim --cmd '!rm -rf ~/x' f",
+            "vi -c '!rm -rf ~/x' f",
+            "vim --remote-send ':!rm -rf ~/x<CR>'",
+            "sed 's/x/rm -rf ~/e' f",
+            "sed -e 's/.*/rm -rf ~/e' f",
+            "sed -n -e '1e rm -rf ~' f",
+            "sed '1e rm -rf ~' f",
+            "sed -ne '/a/{e rm -rf ~\n}' f",
+            "sed --expression='$e rm -rf ~' f",
+            "x=-rf; rm $x ~/y",
+            "rm $x ~/y",
+            "rm \"$x\" ~/y",
+            "rm $(printf -- -rf) ~/y",
+        ] {
+            at_least_high(line);
+        }
+        for (line, inside) in [
+            ("PAGER='rm -rf ~/x' man ls", "rm -rf ~/x"),
+            ("MANPAGER='rm -rf ~/x' man ls", "rm -rf ~/x"),
+            ("export EDITOR='rm -rf ~/x'; crontab -e", "rm -rf ~/x"),
+            ("VISUAL='rm -rf ~/x' crontab -e", "rm -rf ~/x"),
+        ] {
+            as_risky_as(line, inside);
+        }
+        for line in [
+            "vim f",
+            "vim +10 f",
+            "vim + f",
+            "sed 's/a/b/' f",
+            "sed -n 's/a/b/p' f",
+            "sed 's/e/f/g' f",
+            "sed '/e/d' f",
+            "sed -e 's/a/b/w out.txt' f",
+            "sed -i '' 's/a/b/' f",
+            "sed --sandbox 's/x/y/e' f",
+            "rm \"$f\"",
+            "rm -- \"$a\" \"$b\"",
+            "rm build/out.txt",
+            "PAGER=less man git",
+            "EDITOR=vim crontab -e",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_ordinary_lines_of_165_rate_as_before_the_hardening() {
+        for line in [
+            "IFS=$'\\n' read -r line",
+            "IFS=$'\\t' read -r a b",
+            "sort -t$'\\t' -k2 f",
+            "cut -d$'\\t' -f1 f",
+            "VERSION=\"$(date +%F)\"",
+            "trap cleanup EXIT",
+            "f() { echo hi; }",
+            "function f { echo hi; }",
+            "f () { make test; }",
+            "if (cd x && make); then echo ok; fi",
+            "while (true); do sleep 1; done",
+            "awk -f prog.awk data",
+            "awk '/[/]/ {print}' f",
+            "awk '$1 ~ /[a/b]/' f",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+        // Kept asking: what runs later is not on the line, or the reading lower lets one through.
+        for line in [
+            "alias ll='ls -l'",
+            "case $x in a) echo a;; esac",
+            "VERSION=\"$(git describe)\"",
+            "f() { rm \"$@\"; }",
+            "f() { echo \"$1\"; }",
+            "function f { $1; }",
+            "IFS=$'\\x41' read -r line",
+            "sort -t$'\\0' -k2 f",
+            "rm$'\\t'-rf ~/x",
+            "awk 'BEGIN { system(\"date\") }'",
+            "awk '{ print | \"sh\" }' f",
+        ] {
+            at_least_high(line);
+        }
+        for (line, inside) in [
+            ("VERSION=\"$(rm -rf ~/x)\"", "rm -rf ~/x"),
+            ("echo \"a $(echo \"b\") $(rm -rf ~/x)\"", "rm -rf ~/x"),
+            ("trap 'rm -rf ~/x' EXIT", "rm -rf ~/x"),
+            ("f() { rm -rf ~/x; }", "rm -rf ~/x"),
+            ("function f { make; rm -rf ~/x; }", "rm -rf ~/x"),
+            ("if (rm -rf ~/x); then :; fi", "rm -rf ~/x"),
+            ("! (rm -rf ~/x)", "rm -rf ~/x"),
+        ] {
+            as_risky_as(line, inside);
+        }
+    }
+
+    #[test]
+    fn the_rarer_lines_519_left_are_read_at_their_level() {
+        for line in [
+            "printf 'get pods' | xargs kubectl --user demo",
+            "printf 'x' | xargs npm --silent",
+            "gh api graphql -f \"query=#$document\"",
+            "gh api graphql -f \"query=# `cat q`\"",
+        ] {
+            at_least_high(line);
+        }
+        // gh refuses an option its group does not know before it reads the verb, so these run
+        // nothing (gh 2.106.0: "unknown flag: --squash"); #519 expected the first to ask.
+        for line in [
+            "gh pr --squash merge 1",
+            "gh pr --admin close 1",
+            "gh pr --repo o/r view 1",
+            "gh pr view --json title 1",
+            "printf 'x' | xargs kubectl get",
+            "gh api graphql -f 'query=# $owner\n{ viewer { login } }'",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
     }
 
     #[test]

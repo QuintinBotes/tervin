@@ -34,7 +34,17 @@ pub struct Seen {
 
 impl Seen {
     pub fn of(state: &AppState) -> Self {
-        let names = crate::commands::runtime_display_names(&state.agents.read());
+        // One statement each, so no read of `threads` is still held when the next is taken: a
+        // writer queued between two reads would wait on the first while the second waits on it.
+        let live = crate::work::live_review_threads(&state.threads);
+        let busy = state
+            .threads
+            .read()
+            .iter()
+            .filter(|(_, runtime)| runtime.session.turn_active())
+            .map(|(id, _)| id.clone())
+            .collect();
+        let runtimes = crate::work::running_names(&state.threads);
         Self {
             worktrees: state
                 .worktrees
@@ -42,23 +52,9 @@ impl Seen {
                 .iter()
                 .map(|(id, worktree)| (id.clone(), worktree.path.clone()))
                 .collect(),
-            live: crate::work::live_review_threads(&state.threads),
-            busy: state
-                .threads
-                .read()
-                .iter()
-                .filter(|(_, runtime)| runtime.session.turn_active())
-                .map(|(id, _)| id.clone())
-                .collect(),
-            runtimes: state
-                .threads
-                .read()
-                .iter()
-                .map(|(id, runtime)| {
-                    let id_of = &runtime.runtime_id;
-                    (id.clone(), names.get(id_of).unwrap_or(id_of).to_string())
-                })
-                .collect(),
+            live,
+            busy,
+            runtimes,
         }
     }
 }
