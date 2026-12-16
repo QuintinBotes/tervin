@@ -448,6 +448,9 @@ impl AcpRuntime {
             tokio::spawn(async move {
                 read_stream(stdout, conn.clone()).await;
                 conn.shared.running.store(false, Ordering::SeqCst);
+                // Nothing it is asked can be answered now, so a question it is held on stops
+                // waiting, as one whose process exited does (#621).
+                conn.shared.closing.send_replace(true);
                 // Nothing will answer outstanding requests now; releasing the
                 // waiters turns a hang into an error.
                 conn.shared.pending.lock().clear();
@@ -1298,25 +1301,33 @@ impl Conn {
     ) -> ArbiterDecision {
         match &self.arbiter {
             Some(arbiter) => {
-                arbiter
-                    .decide(ArbiterRequest {
-                        thread_id: &self.shared.thread_id,
-                        runtime_id: &self.shared.runtime_id,
-                        tool_name: tool,
-                        input,
-                        files,
-                        cwd,
-                        // No budget, and this is the strongest gate Tervin has rather
-                        // than an oversight. The agent is blocked inside
-                        // `session/request_permission`, which ACP gives no timeout on
-                        // purpose, so a person may go and read the diff before deciding
-                        // and the answer they give is still the one that takes effect.
-                        // Putting a deadline here would invent a refusal the protocol
-                        // never asked for.
-                        wait: None,
-                        answering,
-                    })
-                    .await
+                // Dropped when the session ends, as a hook's is when it hangs up: an answer
+                // given after the agent has gone must be told it went unheard, and grant
+                // nothing standing (#621).
+                let mut closing = self.shared.closing.subscribe();
+                let asked = arbiter.decide(ArbiterRequest {
+                    thread_id: &self.shared.thread_id,
+                    runtime_id: &self.shared.runtime_id,
+                    tool_name: tool,
+                    input,
+                    files,
+                    cwd,
+                    // No budget, and this is the strongest gate Tervin has rather
+                    // than an oversight. The agent is blocked inside
+                    // `session/request_permission`, which ACP gives no timeout on
+                    // purpose, so a person may go and read the diff before deciding
+                    // and the answer they give is still the one that takes effect.
+                    // Putting a deadline here would invent a refusal the protocol
+                    // never asked for.
+                    wait: None,
+                    answering,
+                });
+                tokio::select! {
+                    decided = asked => decided,
+                    _ = closing.wait_for(|closing| *closing) => ArbiterDecision::Unanswered {
+                        reason: "the agent's session ended while it waited".into(),
+                    },
+                }
             }
             None => ArbiterDecision::Deny {
                 reason: "No Tervin Rules arbiter is configured for this session.".into(),
@@ -2011,7 +2022,13 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     // Tervin Rules answer only what the agent says it will run and Tervin can read as a
     // command line. Anything else, a command under another label included, is a question
     // whose answer the agent may take for something else (review rounds 1 and 2).
+    //
+    // With no once-only allow option a yes could only be sent as `cancelled` and recorded as
+    // approved, so nobody is asked; a deny rule still answers, and is recorded (#500).
     let answering = match command {
+        _ if !request.options.iter().any(|o| o.is_allow_once()) => {
+            tervin_core::Answering::RefuseOnly
+        }
         Some(line) if request.kind == "execute" && reads_as_a_command(line) => {
             tervin_core::Answering::Policy
         }

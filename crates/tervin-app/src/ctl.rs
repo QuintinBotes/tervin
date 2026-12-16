@@ -1614,11 +1614,11 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             bytes.push(CLEAR_LINE);
             bytes.extend_from_slice(text.as_bytes());
             bytes.push(b'\r');
-            // Audited, stamped and filed before the write, and withdrawn when it fails. A
-            // Block cannot start before the bytes that cause it, and one that ends at once
-            // is claimed by the ledger as it ends, which can be before the write returns
-            // here (#586); nothing was sent when the write fails, so a dispatch left behind
-            // there would put an external tool's name on whatever the user typed next.
+            // Audited, stamped and filed before the write, and settled after it: written, or
+            // withdrawn when it fails. A Block cannot start before the bytes that cause it, and
+            // one that ends at once is claimed by the ledger as it ends, which can be before the
+            // write returns here (#586); such a claim waits for the write to settle, since
+            // nothing was sent when it fails and the Block is then whoever typed it.
             let recorded = audit_pair(deps, &ctx.actor, effective, "allowed", &reason);
             if recorded.is_none() {
                 return error(crate::recorder::NOT_RECORDED);
@@ -1643,19 +1643,22 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 at,
             );
             match (deps.pane_write)(pane_id, &bytes) {
-                Ok(()) => match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
-                    Some(block_id) => json!({
-                        "ok": true,
-                        "submitted": true,
-                        "block_id": block_id.as_str(),
-                    }),
-                    None => json!({
-                        "ok": true,
-                        "submitted": true,
-                        "block_id": Value::Null,
-                        "block": NO_BLOCK_SEEN,
-                    }),
-                },
+                Ok(()) => {
+                    deps.origins.written(dispatch);
+                    match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
+                        Some(block_id) => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": block_id.as_str(),
+                        }),
+                        None => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": Value::Null,
+                            "block": NO_BLOCK_SEEN,
+                        }),
+                    }
+                }
                 // Allowed and then not delivered is two facts; the reply carries the
                 // second and claims nothing about a command that never arrived.
                 Err(e) => {
@@ -2744,6 +2747,32 @@ mod tests {
             }
         );
         assert!(claimed.decision.is_some(), "the Block lost its gate");
+    }
+
+    #[test]
+    fn the_persons_block_that_ends_while_a_failing_submit_is_written_stays_theirs() {
+        // #586's remainder: the person runs the same line in that pane between the filing and
+        // a write that then fails, and their Block ends meanwhile.
+        let origins = Arc::new(crate::origin::PendingOrigins::default());
+        let mut deps = one_pane(Arc::clone(&origins), || {});
+        let ledger = Arc::clone(&origins);
+        let claim = Arc::new(Mutex::new(None));
+        let joined = Arc::clone(&claim);
+        deps.pane_write = Arc::new(move |_, _| {
+            let ledger = Arc::clone(&ledger);
+            let claimed = std::thread::spawn(move || ledger.claim(&finished_at_once("pwd")));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            *joined.lock().unwrap() = Some(claimed);
+            Err(anyhow::anyhow!("the pane is closing"))
+        });
+        let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        let claimed = claim.lock().unwrap().take().expect("nothing was written");
+        assert_eq!(
+            claimed.join().unwrap(),
+            None,
+            "the person's Block was filed under the tool"
+        );
     }
 
     #[test]

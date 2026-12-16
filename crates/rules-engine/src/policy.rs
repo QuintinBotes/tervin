@@ -1076,6 +1076,14 @@ impl RulesEngine {
                 matched_rule: None,
             });
         }
+        // After every refusal a rule or the Role gives, so their reasons stand; a preview reads it
+        // as the refusal it is, and a request holds nothing either way.
+        if answering == tervin_core::Answering::RefuseOnly {
+            return decided(Decision::Deny {
+                reason: NO_YES_REACHES.to_string(),
+                matched_rule: None,
+            });
+        }
         // One answer each time: a standing yes would be the level, or the limit, switched off.
         let at_limit = ctx.terms.limit.as_ref();
         let human_once = human_once || changes || at_limit.is_some();
@@ -1350,10 +1358,19 @@ impl RulesEngine {
     /// Put a grant from [`Self::resolve_held`] in force, unless grants were cleared since it was
     /// given: a Thread that stopped meanwhile must not get its Task grant back.
     pub fn put_in_force(&self, granted: Granted) {
+        self.put_in_force_if(granted, || true);
+    }
+
+    /// [`Self::put_in_force`] only if `deliver` reports that the agent heard the approval: one
+    /// nobody received grants nothing standing (#621). `deliver` runs under the grants lock, so
+    /// an agent it wakes cannot ask again before the grant is there. Returns what it reported.
+    pub fn put_in_force_if(&self, granted: Granted, deliver: impl FnOnce() -> bool) -> bool {
         let mut grants = self.grants.write();
-        if self.cleared.load(std::sync::atomic::Ordering::SeqCst) == granted.cleared {
+        let heard = deliver();
+        if heard && self.cleared.load(std::sync::atomic::Ordering::SeqCst) == granted.cleared {
             grants.push(granted.grant);
         }
+        heard
     }
 
     /// Take a request back unanswered, because what it was asked about has changed. `false` if
@@ -1492,6 +1509,10 @@ fn refusal(request: &ApprovalRequest, outcome: &ApprovalOutcome) -> Option<Strin
         _ => None,
     }
 }
+
+/// Why a request asked under [`tervin_core::Answering::RefuseOnly`] is refused.
+pub const NO_YES_REACHES: &str = "The agent offered no once-only allow option, so no approval \
+                                  could reach it, and Tervin refused it without asking.";
 
 /// What `resolve` concluded.
 #[derive(Debug, Clone)]
@@ -2378,6 +2399,50 @@ mod tests {
             }
             other => panic!("expected re-evaluation, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_request_no_yes_can_reach_is_refused_and_held_for_nobody() {
+        // #500: nothing low enough to allow, nothing high enough to ask about; a deny rule
+        // still speaks for itself.
+        let e = engine();
+        let mut rule = PolicyRule::new(
+            "No push",
+            Pattern::Regex {
+                pattern: r"git\s+push".to_string(),
+            },
+            Effect::Deny,
+        );
+        rule.reason = "Pushing is disabled here.".to_string();
+        e.add_rule(rule);
+        let refuse = |action| {
+            e.evaluate_with(
+                action,
+                ActionKind::Command,
+                &ctx(),
+                tervin_core::Answering::RefuseOnly,
+            )
+        };
+        for action in ["ls", "rm -rf build/"] {
+            match refuse(action) {
+                Decision::Deny { reason, .. } => assert_eq!(reason, NO_YES_REACHES),
+                other => panic!("{action}: expected a refusal, got {other:?}"),
+            }
+        }
+        match refuse("git push") {
+            Decision::Deny { reason, .. } => assert!(reason.contains("disabled"), "{reason}"),
+            other => panic!("expected the rule's denial, got {other:?}"),
+        }
+        assert_eq!(e.pending_count(), 0);
+        // A trial reads it the same way, and names the rule only where one answered.
+        let trial = |action| e.preview(action, &ctx(), tervin_core::Answering::RefuseOnly);
+        let quiet = trial("ls");
+        assert!(
+            matches!(&quiet.decision, Decision::Deny { reason, .. } if reason == NO_YES_REACHES)
+        );
+        assert_eq!(quiet.rule, None);
+        assert_eq!(trial("git push").rule.as_deref(), Some("No push"));
+        assert_eq!(e.pending_count(), 0);
     }
 
     #[test]

@@ -152,4 +152,8 @@ pub enum Answering {
     #[default]
     Policy,
     HumanOnce,
+    /// For a request whose runtime offers no way to take a yes for this one request: a deny
+    /// rule answers with its own reason, and otherwise Tervin refuses it, asking nobody, whose
+    /// approval could only be recorded and never delivered (#500).
+    RefuseOnly,
 }
