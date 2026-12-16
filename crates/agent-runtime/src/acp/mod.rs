@@ -1280,24 +1280,32 @@ impl Conn {
     ) -> ArbiterDecision {
         match &self.arbiter {
             Some(arbiter) => {
-                arbiter
-                    .decide(ArbiterRequest {
-                        thread_id: &self.shared.thread_id,
-                        runtime_id: &self.shared.runtime_id,
-                        tool_name: tool,
-                        input,
-                        cwd,
-                        // No budget, and this is the strongest gate Tervin has rather
-                        // than an oversight. The agent is blocked inside
-                        // `session/request_permission`, which ACP gives no timeout on
-                        // purpose, so a person may go and read the diff before deciding
-                        // and the answer they give is still the one that takes effect.
-                        // Putting a deadline here would invent a refusal the protocol
-                        // never asked for.
-                        wait: None,
-                        answering,
-                    })
-                    .await
+                // Dropped when the session ends, as a hook's is when it hangs up: an answer
+                // given after the agent has gone must be told it went unheard, and grant
+                // nothing standing (#621).
+                let mut closing = self.shared.closing.subscribe();
+                let asked = arbiter.decide(ArbiterRequest {
+                    thread_id: &self.shared.thread_id,
+                    runtime_id: &self.shared.runtime_id,
+                    tool_name: tool,
+                    input,
+                    cwd,
+                    // No budget, and this is the strongest gate Tervin has rather
+                    // than an oversight. The agent is blocked inside
+                    // `session/request_permission`, which ACP gives no timeout on
+                    // purpose, so a person may go and read the diff before deciding
+                    // and the answer they give is still the one that takes effect.
+                    // Putting a deadline here would invent a refusal the protocol
+                    // never asked for.
+                    wait: None,
+                    answering,
+                });
+                tokio::select! {
+                    decided = asked => decided,
+                    _ = closing.wait_for(|closing| *closing) => ArbiterDecision::Unanswered {
+                        reason: "the agent's session ended while it waited".into(),
+                    },
+                }
             }
             None => ArbiterDecision::Deny {
                 reason: "No Tervin Rules arbiter is configured for this session.".into(),

@@ -396,6 +396,18 @@ def scenario_too_long():
         pass
     os._exit(0)
 
+def scenario_ask_and_leave():
+    """Ask, then exit without waiting for the answer: the agent is gone while it is held."""
+    send({"jsonrpc": "2.0", "id": 4243, "method": "session/request_permission", "params": {
+        "sessionId": SESSION,
+        "toolCall": {"title": "Run `ls -la`", "kind": "execute",
+                     "rawInput": {"command": "ls -la"}},
+        "options": [{"optionId": "once", "name": "Allow once", "kind": "allow_once"}],
+    }})
+    send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
+    time.sleep(0.5)
+    os._exit(0)
+
 def scenario_report_mode():
     say("MODE=%s" % mode)
     return "end_turn"
@@ -413,6 +425,8 @@ def run(name):
         return ask_permission("ls -la")
     if name == "deaf":
         return scenario_deaf()
+    if name == "ask-and-leave":
+        return scenario_ask_and_leave()
     if name == "scf-approval":
         return scenario_scf_approval()
     if name == "fs":
@@ -2073,6 +2087,47 @@ async fn a_command_is_rated_in_the_directory_it_will_run_in() {
         agent_said(&events)
     );
     assert_eq!(*asked_in.lock().unwrap(), [sub.display().to_string()]);
+}
+
+/// Never answers, and says when it stops being asked.
+struct WaitsForever(Arc<std::sync::atomic::AtomicBool>);
+
+struct SaysWhenDropped(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for SaysWhenDropped {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl PermissionArbiter for WaitsForever {
+    async fn decide(&self, _request: ArbiterRequest<'_>) -> ArbiterDecision {
+        let _asked = SaysWhenDropped(Arc::clone(&self.0));
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn a_question_whose_agent_has_gone_stops_waiting_for_a_person() {
+    // #621: a wait that outlived its agent took a later approval as heard, and put its
+    // standing grant in force.
+    let fixture = Fixture::new();
+    let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let arbiter = Arc::new(WaitsForever(Arc::clone(&dropped)));
+    let Some((_, session)) = run_scenario(&fixture, "ask-and-leave", Vec::new(), arbiter).await
+    else {
+        return;
+    };
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    while !dropped.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the wait outlived the agent that asked"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let _ = session.session.shutdown().await;
 }
 
 /// An arbiter nobody answered: every question comes back `Unanswered`.
