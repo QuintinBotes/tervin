@@ -2357,6 +2357,19 @@ retained, so the server reaches `LaunchConfig::offered_mcp` only as the preview 
 --format csv` into a directory of Tervin's own under the system temporary directory, read by
 `code_map.rs` as data and removed. Only the imports it resolved between two files are drawn.
 
+**`proofmesh_watch.rs` keeps the snapshot fresh as a spec 041 sidecar, and says how stale it is**
+(#343). Every place a Proofmesh answer is drawn (Reach, the code map's Proofmesh source, the launch
+row) draws `proofmesh_freshness` with it: `proofmesh status --fresh` and `proofmesh status`, which
+start nothing, and Tervin's own git for how many commits the snapshot is behind. Beside it, the
+`proofmesh watch <repository>` sidecar: Tervin names the program itself, so there is no
+`sidecars.toml` to consent to; it starts only on the person's press, for the project that is open
+(never a path the window names), shows its whole command line and Proofmesh's memory budget first,
+restarts with spec 041's backoff (1 s doubling to 60 s, stopped after five exits in ten minutes),
+and is ended with its whole process group when the person stops it, the project closes or Tervin
+quits. It gets the same cleared environment with `GIT_ALLOW_PROTOCOL=""`, and a repository whose
+own configuration names a diff program is refused before each start, as Reach refuses it. It is not
+started `--warm`: a warm adapter leaves its process group and outlives a stop.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds

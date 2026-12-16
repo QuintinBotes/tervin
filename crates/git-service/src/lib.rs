@@ -1088,6 +1088,16 @@ impl GitService {
         Ok(keys)
     }
 
+    /// How many commits HEAD at `root` has that `commit` does not.
+    pub fn commits_since(&self, root: &Path, commit: &str) -> Result<u64> {
+        let range = format!("{commit}..HEAD");
+        let count = self.run(root, &["rev-list", "--count", "--end-of-options", &range])?;
+        count
+            .trim()
+            .parse()
+            .map_err(|_| std::io::Error::other("git did not answer with a count").into())
+    }
+
     /// The commit `a` and `b` last shared, as git's full id. Both are taken as values.
     pub fn merge_base(&self, root: &Path, a: &str, b: &str) -> Result<String> {
         self.run(root, &["merge-base", "--end-of-options", a, b])

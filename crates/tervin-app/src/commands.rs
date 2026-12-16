@@ -2588,6 +2588,55 @@ pub async fn proofmesh_reach(
     .await
 }
 
+/// How stale Proofmesh's snapshot of the open project is, and its watch's row (#343). Starts
+/// nothing: `proofmesh status` reads the snapshot and the working tree.
+#[tauri::command]
+pub async fn proofmesh_freshness(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::proofmesh_watch::Freshness> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        Ok(crate::proofmesh_watch::freshness(
+            &app.proofmesh,
+            &app.proofmesh_watch,
+            &app.git,
+            &app.project_root(),
+        ))
+    })
+    .await
+}
+
+/// Start `proofmesh watch` for the open project, on the person's press (#343). The project is
+/// the one open in Tervin, never a path the window names.
+#[tauri::command]
+pub async fn proofmesh_watch_start(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::proofmesh_watch::Freshness> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let project = app.project_root();
+        app.proofmesh_watch
+            .start(&app.proofmesh, &app.git, &project)
+            .map_err(|e| CommandError::new("proofmesh", e))?;
+        Ok(crate::proofmesh_watch::freshness(
+            &app.proofmesh,
+            &app.proofmesh_watch,
+            &app.git,
+            &project,
+        ))
+    })
+    .await
+}
+
+/// Stop the watch, on the person's press (#343).
+#[tauri::command]
+pub async fn proofmesh_watch_stop(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::proofmesh_watch::Freshness> {
+    state.proofmesh_watch.stop("Stopped by you.");
+    proofmesh_freshness(state).await
+}
+
 /// Run `work` in the one checkout `root` names exactly ([`crate::review_git::checkout`]).
 ///
 /// The verdict lock is held throughout, so no squash, launch or worktree removal of
@@ -10374,6 +10423,8 @@ pub fn follow_project(state: &Arc<AppState>, cwd: &str) -> Option<String> {
 /// produced the link — see [`navigation_for`].
 pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     *state.project_root.lock() = path.to_path_buf();
+    // A watch belongs to the project it was started for (#343).
+    state.proofmesh_watch.keep_only(path);
     // Remembered so the next launch opens here rather than re-inferring.
     let _ = state
         .store
@@ -14202,7 +14253,9 @@ fn ghostty_stray_option(text: &str) -> Option<String> {
         let key = line.split_once('=')?.0.trim();
         let option = (1..=64).contains(&key.len())
             && key.starts_with(|c: char| c.is_ascii_lowercase())
-            && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
         if key == "palette" || GHOSTTY_KEYS.contains(&key) {
             colour = true;
         } else if !option {
@@ -19872,10 +19925,18 @@ mod tests {
         let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/design");
         let ghostty = std::fs::read_to_string(design.join("ghostty-dracula.fixture.txt")).unwrap();
         let config = root.join("config");
-        std::fs::write(&config, format!("{ghostty}font-size = 14\nfont-family = x\n")).unwrap();
+        std::fs::write(
+            &config,
+            format!("{ghostty}font-size = 14\nfont-family = x\n"),
+        )
+        .unwrap();
         let error = read_theme_file(&config).expect_err("a config was returned");
         assert_eq!(error.code, "not_a_theme");
-        assert!(error.message.contains("sets font-size,"), "{}", error.message);
+        assert!(
+            error.message.contains("sets font-size,"),
+            "{}",
+            error.message
+        );
         // A key the list does not hold is placed by its line, never repeated (review round 1).
         let token = root.join("token");
         std::fs::write(&token, "background = #282a36\nsk-live-1234 = x\n").unwrap();
@@ -19893,8 +19954,16 @@ mod tests {
             let path = root.join(name);
             std::fs::write(&path, text).unwrap();
             let error = read_theme_file(&path).expect_err(name);
-            assert!(!error.message.contains("sk-live"), "{name}: {}", error.message);
-            assert!(!error.message.contains("api-token"), "{name}: {}", error.message);
+            assert!(
+                !error.message.contains("sk-live"),
+                "{name}: {}",
+                error.message
+            );
+            assert!(
+                !error.message.contains("api-token"),
+                "{name}: {}",
+                error.message
+            );
         }
     }
 

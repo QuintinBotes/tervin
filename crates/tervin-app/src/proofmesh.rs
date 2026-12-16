@@ -460,8 +460,85 @@ impl Proofmesh {
     }
 }
 
+/// What `proofmesh status` says of the project's current snapshot, and of the working tree beside
+/// it (#343). Untrusted, like every [`Answer`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Status {
+    pub snapshot: String,
+    /// The commit the snapshot was built from, where Proofmesh named one.
+    pub commit: Option<String>,
+    /// The working tree, read now, is exactly what the snapshot was built from.
+    pub current: bool,
+    /// How many files differ from the snapshot.
+    pub changed: u64,
+    /// The index running now: its phase and count, as Proofmesh wrote them.
+    pub indexing: Option<String>,
+    /// The last index failed, and Proofmesh's reason.
+    pub failed: Option<String>,
+}
+
+impl Proofmesh {
+    /// The installed program and Proofmesh's id for the project at `project`, which must be a
+    /// root it knows.
+    pub(crate) fn resolve(&self, project: &Path) -> Result<(Program, PathBuf, String), Unanswered> {
+        let program = self.program.clone().map_or_else(Program::find, Ok)?;
+        let root = std::fs::canonicalize(project).map_err(|_| Unanswered::NotRegistered)?;
+        let repository = program.repository(&root, Instant::now() + LONGEST_CALL)?;
+        Ok((program, root, repository))
+    }
+
+    /// `proofmesh status --fresh` and `proofmesh status`, which start nothing: the first compares
+    /// the working tree with the snapshot, the second names its commit and any index running.
+    pub fn status(&self, project: &Path) -> Result<Status, Unanswered> {
+        let (program, _, repository) = self.resolve(project)?;
+        let deadline = Instant::now() + LONGEST_CALL;
+        let fresh = program.json(
+            &["status", &repository, "--fresh", "--json"],
+            &[0],
+            deadline,
+        )?;
+        let whole = program.json(&["status", &repository, "--json"], &[0], deadline)?;
+        if fresh["repository_id"] != repository.as_str()
+            || whole["snapshot"]["repository_id"] != repository.as_str()
+        {
+            return Err(failed("its answer was not about this project"));
+        }
+        let (Some(snapshot), Some(current)) =
+            (fresh["snapshot_id"].as_str(), fresh["current"].as_bool())
+        else {
+            return Err(failed("its answer was not one Tervin can read"));
+        };
+        let job = whole["data"]["jobs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|j| j["state"] == "running");
+        Ok(Status {
+            snapshot: tidy(snapshot),
+            // Only the snapshot of `status --fresh` is compared, so only its commit is named.
+            commit: (whole["snapshot"]["id"] == snapshot)
+                .then(|| whole["snapshot"]["commit"].as_str())
+                .flatten()
+                .filter(|c| (4..=64).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_hexdigit()))
+                .map(str::to_string),
+            current,
+            changed: fresh["changed_count"].as_u64().unwrap_or_default(),
+            indexing: job.map(|j| {
+                let phase = tidy(j["phase"].as_str().unwrap_or("starting"));
+                match (j["done"].as_u64(), j["total"].as_u64()) {
+                    (Some(done), Some(total)) => format!("{phase} {done}/{total}"),
+                    _ => phase,
+                }
+            }),
+            failed: fresh["failed_job"]["error"]
+                .as_str()
+                .map(|e| tidy(e).chars().take(200).collect()),
+        })
+    }
+}
+
 /// [`clean`] with room for a sentence: Proofmesh's limitations run to three hundred characters.
-fn tidy(text: &str) -> String {
+pub(crate) fn tidy(text: &str) -> String {
     const LONGEST: usize = 600;
     let kept: String = text
         .chars()
@@ -479,8 +556,8 @@ fn tidy(text: &str) -> String {
 
 /// The installed Proofmesh, and the whole environment it is given.
 #[derive(Debug, Clone)]
-struct Program {
-    path: PathBuf,
+pub(crate) struct Program {
+    pub(crate) path: PathBuf,
     /// It is a Node script that finds `node` on its PATH.
     search: OsString,
     /// shortcut: Tervin's own environment only, so a value set in the login shell's files is not
@@ -524,7 +601,7 @@ impl Program {
         })
     }
 
-    fn command(&self) -> std::process::Command {
+    pub(crate) fn command(&self) -> std::process::Command {
         let mut command = std::process::Command::new(&self.path);
         command
             .env_clear()
@@ -759,6 +836,7 @@ cd "$(dirname "$0")" || exit 9
 echo "$*" >> ran
 if [ "$1" = repo ]; then cat repos; exit 0; fi
 if [ "$1" = completeness ] || [ "$1" = tests ]; then cat "$1.json"; exit "$(cat "$1.code")"; fi
+if [ "$1" = status ]; then cat "status$3.json"; exit 0; fi
 if [ "$1" = export ]; then mkdir "$6" && cp -R exported/. "$6"/ && echo "$6" > exported-to; exit $?; fi
 echo $$ >> pids
 env > env
@@ -1163,6 +1241,45 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         proofmesh.write("tests.json", tests);
         proofmesh.write("tests.code", &tests_code.to_string());
         proofmesh
+    }
+
+    /// #343: staleness is what `status --fresh` and `status` say, and of this project only.
+    #[test]
+    fn status_reads_the_snapshots_commit_freshness_and_the_running_index() {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        proofmesh.write(
+            "status--fresh.json",
+            r#"{"repository_id":"repo_a","snapshot_id":"snap_1","current":false,"changed_count":2,"failed_job":null}"#,
+        );
+        proofmesh.write(
+            "status--json.json",
+            r#"{"snapshot":{"id":"snap_1","repository_id":"repo_a","commit":"0123abc"},"data":{"jobs":[{"state":"running","phase":"analyze typescript","done":400,"total":2800}]}}"#,
+        );
+        let status = proofmesh
+            .client
+            .status(proofmesh.project.path())
+            .expect("an answer");
+        assert_eq!(
+            status,
+            Status {
+                snapshot: "snap_1".into(),
+                commit: Some("0123abc".into()),
+                current: false,
+                changed: 2,
+                indexing: Some("analyze typescript 400/2800".into()),
+                failed: None,
+            }
+        );
+        let ran = proofmesh.left("ran");
+        assert!(ran.contains("status repo_a --fresh --json"), "{ran}");
+        assert!(!ran.contains("index") && !ran.contains("watch"), "{ran}");
+
+        // Another repository's answer is no answer.
+        proofmesh.write(
+            "status--fresh.json",
+            r#"{"repository_id":"repo_b","snapshot_id":"snap_1","current":true,"changed_count":0}"#,
+        );
+        assert!(proofmesh.client.status(proofmesh.project.path()).is_err());
     }
 
     #[test]

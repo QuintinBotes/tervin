@@ -8,6 +8,7 @@
 
 import type { ReactNode } from "react";
 import { Files } from "lucide-react";
+import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { useConflicts } from "@/surfaces/review/useConflicts";
@@ -63,6 +64,7 @@ export function ReachSection({ reach }: { reach: ReturnType<typeof useReach> }) 
       </div>
       {reach.problem && <Problem>{reach.problem}</Problem>}
       {reach.banner && <p className="m-0" data-testid="review-reach-banner">{reach.banner}</p>}
+      {reach.banner && <ProofmeshFresh />}
       {reach.range && <p className="m-0 text-muted-foreground">{reach.range}</p>}
       {reach.uncommitted && <p className="m-0 text-muted-foreground">{reach.uncommitted}</p>}
       {reach.rows.map((row) => (

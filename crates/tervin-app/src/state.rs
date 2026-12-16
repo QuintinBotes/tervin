@@ -976,6 +976,8 @@ pub struct AppState {
     pub keep_awake: Mutex<Option<crate::macos::keep_awake::Assertion>>,
     /// The `proofmesh mcp` each project's questions go to (#341). Empty until one is asked.
     pub proofmesh: crate::proofmesh::Proofmesh,
+    /// `proofmesh watch` for the open project, once the person starts it (#343).
+    pub proofmesh_watch: crate::proofmesh_watch::Watch,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1395,6 +1397,7 @@ impl AppState {
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
             proofmesh: crate::proofmesh::Proofmesh::default(),
+            proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             store,
             work,
             launches: crate::work::Launches::default(),
