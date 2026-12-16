@@ -45,6 +45,7 @@ export function VerificationRecipe({ id }: { id: string }) {
       <p className="m-0 text-muted-foreground">{t("recipe.expires", { at: recipe.expires_at })}</p>
       {open && (
         <>
+          <p className="m-0 text-destructive">{t("recipe.unsandboxed")}</p>
           <p className="m-0 text-muted-foreground">{t("recipe.asYou")}</p>
           <div>
             <Button variant="outline" size="xs" disabled={busy !== null} onClick={() => act("running", api.proofmeshRecipeRun(recipe.id, recipe.binding_hash), setRan)}>
@@ -55,9 +56,8 @@ export function VerificationRecipe({ id }: { id: string }) {
       )}
       {ran && (
         <div data-testid="recipe-ran" role="status" className="flex flex-col gap-0.5 font-mono [overflow-wrap:anywhere] select-text">
+          {/* Proofmesh's own lines say how the recipe ended; its CLI's exit does not. */}
           {[...ran.approved, ...ran.ran].map((line, i) => <span key={i}>{line}</span>)}
-          <span className="font-sans">{ran.exit_code === null ? t("recipe.noExit") : t("recipe.exit", { code: ran.exit_code })}</span>
-          {ran.unrecorded && <span className="font-sans text-destructive">{ran.unrecorded}</span>}
         </div>
       )}
       {problem && <p className="m-0 text-destructive" role="alert">{problem}</p>}

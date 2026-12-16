@@ -40,15 +40,17 @@ pub struct Recipe {
 pub struct Ran {
     pub approved: Vec<String>,
     pub ran: Vec<String>,
+    /// `proofmesh verification run`'s own exit, not the recipe's: its printed line says that.
     pub exit_code: Option<i32>,
-    /// A Ledger row that could not be written, which is not a reason to say the run failed.
-    pub unrecorded: Option<String>,
 }
 
 /// The longest a run is waited for past its own limit, and the longest limit honoured.
 const SLACK: Duration = Duration::from_secs(60);
 const LONGEST_RUN: Duration = Duration::from_secs(60 * 60);
-const MAX_OUTPUT: u64 = 64 * 1024;
+/// `approve` prints the whole binding, indented, so this is room for a long argv.
+const MAX_OUTPUT: u64 = 1024 * 1024;
+/// Proofmesh's own default where a recipe names no limit.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// The recipe `id` names, read from the person's Proofmesh for the project at `project`.
 pub async fn read(proofmesh: &Proofmesh, project: &Path, id: &str) -> Result<Recipe, String> {
@@ -78,8 +80,7 @@ pub async fn read(proofmesh: &Proofmesh, project: &Path, id: &str) -> Result<Rec
         {
             let timeout = v["binding"]["recipe"]["timeout_s"]
                 .as_u64()
-                .map_or(LONGEST_RUN, Duration::from_secs)
-                .min(LONGEST_RUN);
+                .map_or(DEFAULT_TIMEOUT, Duration::from_secs);
             Ok(Recipe {
                 id: said,
                 state,
@@ -100,7 +101,10 @@ fn shown(binding: &Value) -> String {
         .unwrap_or_default()
         .chars()
         .map(|c| match c {
-            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' => {
+            '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}' => {
                 format!("\\u{:04x}", c as u32)
             }
             c => c.to_string(),
@@ -111,15 +115,16 @@ fn shown(binding: &Value) -> String {
 /// Approve and run `current`, the recipe as just read again, where it is still the one the
 /// person was shown (`shown_hash`) and nobody has approved it yet.
 ///
-/// `permit` puts each command to Rules as the person's own press. Each command that ran is one
-/// Ledger row, the person's.
+/// `permit` puts each command to Rules as the person's own press, and `record` writes each command
+/// that ran as one Ledger row, the person's. A run is not started after an approval nobody could
+/// record.
 pub fn approve_and_run(
     proofmesh: &Proofmesh,
     project: &Path,
     current: &Recipe,
     shown_hash: &str,
     permit: impl Fn(&str) -> crate::commands::Result<Gate>,
-    ledger: &block_engine::Store,
+    record: impl Fn(&Run) -> Result<(), String>,
 ) -> Result<Ran, String> {
     if current.binding_hash != shown_hash {
         return Err("The recipe is not the one shown, so nothing was approved or run.".into());
@@ -130,28 +135,52 @@ pub fn approve_and_run(
             current.state
         ));
     }
+    // Past this Tervin stops waiting while the recipe may still run, so it is never started.
+    if current.timeout > LONGEST_RUN {
+        return Err(format!(
+            "The recipe allows {} s, longer than Tervin waits for a run ({} s), so it was not approved or run.",
+            current.timeout.as_secs(),
+            LONGEST_RUN.as_secs()
+        ));
+    }
     let (program, root, _) = proofmesh
         .resolve(project, true)
         .map_err(|e| e.to_string())?;
-    let mut unrecorded = None;
-    let mut one = |verb: &str, within: Duration| -> Result<(Vec<String>, Option<i32>), String> {
+    let one = |verb: &str, within: Duration| -> Result<(Vec<String>, Option<i32>), String> {
         let command = format!("proofmesh verification {verb} {}", current.id);
         let gate = permit(&command).map_err(|e| e.message)?;
         let mut child = program.command();
         child.args(["verification", verb, &current.id]);
         let started_at = chrono::Utc::now();
-        let ran = binaries::run_bounded(&mut child, within, MAX_OUTPUT);
-        let (outcome, code, out) = match ran {
-            Ok((status, out)) if status.success() => (Outcome::Ok, status.code(), out),
-            Ok((status, out)) => (Outcome::Failed, status.code(), out),
-            Err(binaries::RunFailure::NotStarted(why)) => {
-                return Err(format!(
-                    "Proofmesh could not be started ({why}), so nothing ran."
-                ))
-            }
-            // Stopped by Tervin: what it did meanwhile is not known.
-            Err(_) => (Outcome::Unobserved, None, Vec::new()),
-        };
+        let (outcome, code, out, stopped) =
+            match binaries::run_bounded(&mut child, within, MAX_OUTPUT) {
+                Ok((status, out)) if status.success() => (Outcome::Ok, status.code(), out, None),
+                Ok((status, out)) => (Outcome::Failed, status.code(), out, None),
+                Err(binaries::RunFailure::NotStarted(why)) => {
+                    return Err(format!(
+                        "Proofmesh could not be started ({why}), so nothing ran."
+                    ))
+                }
+                // Stopped by Tervin either way: what it did meanwhile is not known.
+                Err(binaries::RunFailure::Overflow { .. }) => (
+                    Outcome::Unobserved,
+                    None,
+                    Vec::new(),
+                    Some(format!(
+                        "`proofmesh verification {verb}` printed more than {} KiB and was stopped.",
+                        MAX_OUTPUT / 1024
+                    )),
+                ),
+                Err(binaries::RunFailure::TimedOut) => (
+                    Outcome::Unobserved,
+                    None,
+                    Vec::new(),
+                    Some(format!(
+                        "`proofmesh verification {verb}` did not finish in {} s and was stopped.",
+                        within.as_secs()
+                    )),
+                ),
+            };
         let run = Run {
             id: tervin_core::RunId::new(),
             parent_id: None,
@@ -172,8 +201,14 @@ pub fn approve_and_run(
             task_id: None,
             spec_hash: None,
         };
-        if let Err(e) = ledger.append_run(&run) {
-            unrecorded = Some(format!("The Ledger row could not be written: {e}"));
+        let unrecorded = record(&run)
+            .err()
+            .map(|e| format!(" The Ledger row for it could not be written: {e}"));
+        if let Some(why) = stopped {
+            return Err(format!("{why}{}", unrecorded.unwrap_or_default()));
+        }
+        if let Some(why) = unrecorded {
+            return Err(format!("`proofmesh verification {verb}` ended.{why}"));
         }
         let lines = String::from_utf8_lossy(&out)
             .lines()
@@ -181,26 +216,17 @@ pub fn approve_and_run(
             .filter(|l| !l.is_empty())
             .take(80)
             .collect();
-        match outcome {
-            Outcome::Unobserved => Err(format!(
-                "`proofmesh verification {verb}` did not finish in {} s and was stopped.",
-                within.as_secs()
-            )),
-            _ => Ok((lines, code)),
-        }
+        Ok((lines, code))
     };
     let (approved, code) = one("approve", LONGEST_CALL)?;
     if code != Some(0) {
         return Err("Proofmesh did not approve it, so nothing ran.".into());
     }
-    let (ran, exit_code) = one("run", current.timeout + SLACK).map_err(|e| {
-        format!("{e} It was approved; Proofmesh runs an approved recipe once, before it expires.")
-    })?;
+    let (ran, exit_code) = one("run", current.timeout + SLACK)?;
     Ok(Ran {
         approved,
         ran,
         exit_code,
-        unrecorded,
     })
 }
 
@@ -214,8 +240,17 @@ mod tests {
     /// `get_verification`'s answer about `repo_a`, in `state`.
     fn holding(state: &str) -> String {
         format!(
-            r#"printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{"repository_id":"repo_a","commit":"0123abc"}},"freshness":{{"status":"as_of_snapshot"}},"data":{{"verification":{{"id":"{ID}","state":"{state}","binding_hash":"h1","expires_at":"2026-12-16T15:00:00Z","binding":{{"snapshot_id":"snap_1","recipe":{{"command":["pnpm","test","\\u202eevil"],"timeout_s":5}}}}}}}}}}}}}}\n' "$id""#
+            r#"printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{"repository_id":"repo_a","commit":"0123abc"}},"freshness":{{"status":"as_of_snapshot"}},"data":{{"verification":{{"id":"{ID}","state":"{state}","binding_hash":"h1","expires_at":"2026-12-16T15:00:00Z","binding":{{"snapshot_id":"snap_1","recipe":{{"command":["pnpm","test","\\u202eevil","a\\u2060b\\ufeffc"],"timeout_s":5}}}}}}}}}}}}}}\n' "$id""#
         )
+    }
+
+    fn into(ledger: &block_engine::Store) -> impl Fn(&Run) -> Result<(), String> + '_ {
+        |run| {
+            ledger
+                .append_run(run)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }
     }
 
     fn permit_all(
@@ -239,6 +274,7 @@ mod tests {
         assert!(recipe.binding.contains("\"pnpm\""), "{}", recipe.binding);
         // A character that reverses what follows it on screen is shown as its escape.
         assert!(recipe.binding.contains("\\u202eevil"), "{}", recipe.binding);
+        assert!(recipe.binding.contains("a\\u2060b\\ufeffc"), "{}", recipe.binding);
         assert!(!proofmesh.left("ran").contains("verification"));
         // An id outside Proofmesh's grammar is never sent.
         assert!(read(&proofmesh.client, proofmesh.project.path(), "vr_x;rm")
@@ -267,7 +303,7 @@ mod tests {
             &recipe,
             "h1",
             permit_all(&asked),
-            &ledger,
+            into(&ledger),
         )
         .expect("it ran");
         assert_eq!(ran.exit_code, Some(0));
@@ -316,7 +352,7 @@ mod tests {
             &recipe,
             "h0",
             permit_all(&asked),
-            &ledger,
+            into(&ledger),
         );
         assert!(other.is_err());
         let approved = Recipe {
@@ -329,7 +365,7 @@ mod tests {
             &approved,
             "h1",
             permit_all(&asked),
-            &ledger,
+            into(&ledger),
         );
         assert!(again.unwrap_err().contains("approved"));
         assert!(asked.lock().is_empty());
@@ -353,7 +389,7 @@ mod tests {
             &recipe,
             "h1",
             permit_all(&asked),
-            &ledger,
+            into(&ledger),
         );
         assert!(refused.is_err());
         assert!(!proofmesh.left("ran").contains("verification run"));
@@ -371,9 +407,74 @@ mod tests {
                     "Tervin Rules stopped it.",
                 ))
             },
-            &ledger,
+            into(&ledger),
         );
         assert_eq!(stopped.unwrap_err(), "Tervin Rules stopped it.");
         assert_eq!(proofmesh.left("ran").matches("verification").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_recipe_longer_than_tervin_waits_or_an_unrecorded_approval_runs_nothing() {
+        let proofmesh = Scripted::answering(
+            &holding("prepared").replace(r#""timeout_s":5"#, r#""timeout_s":7200"#),
+        );
+        proofmesh.write("verification-approve.out", "approved\n");
+        proofmesh.write("verification-approve.code", "0");
+        proofmesh.write("verification-run.out", "finished\n");
+        proofmesh.write("verification-run.code", "0");
+        let asked = parking_lot::Mutex::new(Vec::new());
+        let long = read(&proofmesh.client, proofmesh.project.path(), ID)
+            .await
+            .unwrap();
+        let refused = approve_and_run(
+            &proofmesh.client,
+            proofmesh.project.path(),
+            &long,
+            "h1",
+            permit_all(&asked),
+            |_| Ok(()),
+        );
+        assert!(refused.unwrap_err().contains("7200 s"));
+        assert!(asked.lock().is_empty());
+
+        let short = Recipe {
+            timeout: Duration::from_secs(5),
+            ..long
+        };
+        let unrecorded = approve_and_run(
+            &proofmesh.client,
+            proofmesh.project.path(),
+            &short,
+            "h1",
+            permit_all(&asked),
+            |_| Err("disk full".into()),
+        );
+        assert!(unrecorded.unwrap_err().contains("disk full"));
+        assert!(proofmesh.left("ran").contains("verification approve"));
+        assert!(!proofmesh.left("ran").contains("verification run"));
+    }
+
+    #[tokio::test]
+    async fn an_approval_that_prints_too_much_is_said_as_that_and_not_as_a_timeout() {
+        let proofmesh = Scripted::answering(&holding("prepared"));
+        proofmesh.write(
+            "verification-approve.out",
+            &"x".repeat(MAX_OUTPUT as usize + 10),
+        );
+        proofmesh.write("verification-approve.code", "0");
+        let recipe = read(&proofmesh.client, proofmesh.project.path(), ID)
+            .await
+            .unwrap();
+        let asked = parking_lot::Mutex::new(Vec::new());
+        let said = approve_and_run(
+            &proofmesh.client,
+            proofmesh.project.path(),
+            &recipe,
+            "h1",
+            permit_all(&asked),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+        assert!(said.contains("printed more than"), "{said}");
     }
 }

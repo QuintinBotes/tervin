@@ -949,8 +949,10 @@ impl CodexNormalizer {
                     .flatten()
                     .filter_map(|block| block["text"].as_str())
                     .collect();
+                // Only a call Codex says completed answered anything (a declined one never ran).
                 let output_summary =
-                    crate::mcp::proofmesh_summary(&name, is_error, &text).unwrap_or_default();
+                    crate::mcp::proofmesh_summary(&name, status != CommandStatus::Completed, &text)
+                        .unwrap_or_default();
                 vec![self.event(
                     name.clone(),
                     EventPayload::ToolCompleted {
@@ -1998,5 +2000,9 @@ mod tests {
         // Another server's tool of the same name, and a call that failed.
         assert_ne!(summary("other", "completed"), "Proofmesh verdict: refuted");
         assert_ne!(summary("proofmesh", "failed"), "Proofmesh verdict: refuted");
+        assert_ne!(
+            summary("proofmesh", "declined"),
+            "Proofmesh verdict: refuted"
+        );
     }
 }

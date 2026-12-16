@@ -3159,7 +3159,9 @@ function CapabilityStrip({ caps }: { caps: api.Capabilities }) {
  * and a timestamp always differ, and it is the shown line that becomes noise.
  */
 function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
-  return a.payload.type === b.payload.type && a.summary === b.summary;
+  // Two of the agent's Proofmesh calls differ in what they answered, which the summary does not say (#344).
+  const answered = (e: api.TervinEvent) => (e.payload as { output_summary?: unknown }).output_summary;
+  return a.payload.type === b.payload.type && a.summary === b.summary && answered(a) === answered(b);
 }
 
 /**

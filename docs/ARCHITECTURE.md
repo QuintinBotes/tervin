@@ -2411,9 +2411,12 @@ verification approve` and `run`. The normalisers read the id from the answer as 
 call. Approve and run is one press made with that binding on screen: it names the binding's hash,
 the host reads the recipe again and refuses one whose hash differs or that is no longer `prepared`,
 and then runs the two commands, each put to Rules as the person's own (`work::permit`, as a pull
-request's press is) and each a Ledger row of the person's. The recipe is the agent's choice and runs
+request's press is, and refused once another project is open) and each a Ledger row of the
+person's; a row that cannot be written stops before the run. A recipe allowing longer than the hour
+Tervin waits is refused before approval. The recipe is the agent's choice and runs
 the project's code on this machine; without `--container` Proofmesh limits its time and output but
-not its network, which is why only a person's press reaches it.
+not its network or files, which the recipe says before the press, and which is why only a person's
+press reaches it.
 
 ## The ledger is a table nothing may change
 

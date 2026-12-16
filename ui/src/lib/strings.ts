@@ -2503,8 +2503,8 @@ export const STRINGS = {
   "recipe.run": "Approve and run",
   "recipe.running": "Approving and running…",
   "recipe.asYou": "Both commands are yours: Tervin Rules is asked about each, and each is a row of yours in the Ledger.",
-  "recipe.exit": "It ended with exit {code}.",
-  "recipe.noExit": "It ended without an exit code.",
+  "recipe.unsandboxed":
+    "Tervin runs it without a container: Proofmesh then limits its time and output only. The command runs as a plain process on this Mac, with your files and network, whatever the binding says.",
   /** What a deletion leaves calling it (#344): Proofmesh's word, at the commit it read. */
   "review.deletion.used":
     "Proofmesh, reading commit {commit}: {n, plural, one {# place uses} other {# places use}} {name}, which this deletes:",

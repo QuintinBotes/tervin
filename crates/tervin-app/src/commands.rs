@@ -2672,8 +2672,22 @@ pub async fn proofmesh_recipe_run(
             &project,
             &current,
             &binding_hash,
-            |command| crate::work::permit(&app, command),
-            &app.store,
+            // Rules is asked about the project the press was made in, or not at all.
+            |command| {
+                if app.project_root() != project {
+                    return Err(CommandError::new(
+                        "project_changed",
+                        "Another project is open now, so it was not approved or run.",
+                    ));
+                }
+                crate::work::permit(&app, command)
+            },
+            |run| {
+                app.store
+                    .append_run(run)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            },
         )
         .map_err(|e| CommandError::new("proofmesh", e))
     })

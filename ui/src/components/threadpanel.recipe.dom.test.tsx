@@ -67,7 +67,6 @@ it("a_recipe_is_approved_and_run_only_after_its_binding_is_drawn_and_names_that_
     approved: [`approved ${ID} by me`],
     ran: [`verification ${ID} finished: exit 0`],
     exit_code: 0,
-    unrecorded: null,
   });
   thread([
     completed("proofmesh/prepare_verification", `Proofmesh verification recipe: ${ID}`),
@@ -85,6 +84,8 @@ it("a_recipe_is_approved_and_run_only_after_its_binding_is_drawn_and_names_that_
   await act(async () => fireEvent.click(offers[0]!));
   expect(read).toHaveBeenCalledWith(ID);
   expect(screen.getByTestId("recipe-binding").textContent).toBe(RECIPE.binding);
+  // What the binding cannot promise is said before the press: no container, no network limit.
+  expect(screen.getByTestId("recipe").textContent).toContain("without a container");
   expect(run).not.toHaveBeenCalled();
 
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Approve and run" })));
@@ -99,4 +100,14 @@ it("a_recipe_proofmesh_no_longer_holds_as_prepared_offers_no_approval", async ()
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read the recipe" })));
   expect(screen.getByTestId("recipe").textContent).toContain("expired");
   expect(screen.queryByRole("button", { name: "Approve and run" })).toBeNull();
+});
+
+it("two_consecutive_proofmesh_answers_that_differ_are_two_rows", () => {
+  thread([
+    completed("proofmesh/verify_claim", "Proofmesh verdict: supported"),
+    completed("proofmesh/verify_claim", "Proofmesh verdict: refuted"),
+  ]);
+  render(<ThreadPanel />);
+  const chips = screen.getAllByTestId("thread-event-claim").map((c) => c.textContent);
+  expect(chips).toEqual(["agent's Proofmesh check: supported", "agent's Proofmesh check: refuted"]);
 });

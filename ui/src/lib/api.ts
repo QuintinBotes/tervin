@@ -2456,8 +2456,8 @@ export interface ProofmeshRecipe {
 export interface ProofmeshRecipeRan {
   approved: string[];
   ran: string[];
+  /** `proofmesh verification run`'s exit, not the recipe's. */
   exit_code: number | null;
-  unrecorded: string | null;
 }
 /** Read a recipe from the person's Proofmesh. Runs nothing. */
 export const proofmeshRecipe = (id: string) => invoke<ProofmeshRecipe>("proofmesh_recipe", { id });
