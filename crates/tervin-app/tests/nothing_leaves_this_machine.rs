@@ -216,7 +216,7 @@ const OUTBOUND: &[Site] = &[
         constructs: &["reqwest"],
         reaches: "the base URL of an OpenAI-compatible endpoint the user configured — \
                   `http://127.0.0.1:1234/v1` and its neighbours by default, or any \
-                  address typed into Settings. reqwest follows redirects and consults \
+                  address typed into Settings. reqwest follows a redirect only within that origin (#611) and consults \
                   the proxy settings in the environment.",
         carries: "on `POST /v1/chat/completions`, the conversation: each turn is the \
                   prompt the user typed with the text of the `Attachment`s they chose, \
