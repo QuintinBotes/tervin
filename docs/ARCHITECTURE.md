@@ -2627,7 +2627,10 @@ and from another trigger's write of the same line, is the id the gate's answer c
 
 A write the shell runs as another command (`echo ` left at the prompt makes `pwd` run as `echo
 pwd`) fits no Block, so `steprunner`, whose first Block after the write is then another command,
-tells the host by id with `pty_write_not_run` (#666). The dispatch is *retired*, not withdrawn: it
+tells the host by id with `pty_write_not_run` (#666). That report comes after the other Block's row
+is written, too late when a person's identical line finishes first, so the host applies the same
+rule where Blocks finish, in the shell's order: if the first Block that started in the pane after
+the write is another command, it retires the dispatch (#679). The dispatch is *retired*, not withdrawn: it
 keeps its place, and the Block that would have claimed it takes it and is `unresolved`, without the
 dispatch's approval: that Block is the dispatch run late or a person's identical line, and nothing
 says which (a step's stays `human`, its dispatcher either way). No other dispatch moves up to a
@@ -2966,8 +2969,9 @@ On an older runtime Tervin writes a `delivered` audit row if the client reports 
 on, or an `undelivered` row otherwise (#236). It writes no Run in either case. Even after receiving
 `delivered`, Tervin cannot see whether the client exited 2 (#651). The same holds for a person's
 denial of a held request (#210). One sent just as the hook hung up keeps its row and gets the same report,
-rather than an `unanswered` row (#650), and an approval sent then is the last word, with no
-`unanswered` row after it. A hold nobody answered is reported the same way and sealed
+rather than an `unanswered` row (#650), and an approval sent then is kept, with no
+`unanswered` row after it. The hook never wrote that approval, so `undelivered` follows it, as it
+follows one whose client did not report passing it on (#500). A hold nobody answered is reported the same way and sealed
 `enforced_unanswered` only on that runtime; its timeline says *blocked* only there too, and
 elsewhere that whether the agent stopped is not known (#660). A call that ran after a refusal not known to have stopped it
 is recorded as one Tervin saw (`observed`), not as refused. Other adapters do not report yet. For those, a rule's denial is

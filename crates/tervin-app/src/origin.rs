@@ -232,9 +232,13 @@ struct Origin {
     writing: bool,
     /// Held for the claim waiting on that write, so a later Block cannot take it meanwhile.
     reserved: bool,
-    /// Its runner saw the pane run another command instead (#666): kept in its place, so the
-    /// Block that would have claimed it takes it, and no other moves up. See [`Origin::claimed`].
+    /// Its runner, or [`PendingOrigins::reserve`] by the runner's rule, saw the pane run another
+    /// command instead (#666, #679): kept in its place, so the Block that would have claimed it
+    /// takes it, and no other moves up. See [`Origin::claimed`].
     retired: bool,
+    /// The first Block in its pane after its write has finished: only that one ends its
+    /// runner's wait, so only that one may retire it (#679).
+    judged: bool,
 }
 
 /// A dispatch, once a Block has been recognised as it.
@@ -543,6 +547,7 @@ impl PendingOrigins {
             writing,
             reserved: false,
             retired: false,
+            judged: false,
         });
         id
     }
@@ -608,6 +613,19 @@ impl PendingOrigins {
         // A Block with a Thread here is a pane's, opened for that Thread, and is claimed like
         // any pane's (#307): a managed agent's own go through `ledger::record_agent_block`.
         let mut origins = self.origins.lock();
+        // The runner's own rule (#666), applied here, where Blocks finish in the shell's order:
+        // its report arrives after this Block's row is written, and a person's identical line
+        // may be reserved before then (#679).
+        for origin in origins.iter_mut() {
+            if !origin.judged
+                && origin.pane_id.as_deref() == Some(block.pane_id.as_str())
+                && block.started_at >= origin.at
+                && !matches!(origin.actor, Actor::External { .. })
+            {
+                origin.judged = true;
+                origin.retired |= origin.command != block.command.trim();
+            }
+        }
         let at = origins
             .iter()
             .position(|origin| !origin.reserved && origin.fits(block))?;
@@ -1658,28 +1676,31 @@ mod tests {
         // bound — the least visible way to get one.
         let origins = PendingOrigins::default();
         let at = tervin_core::now();
-        let pane = tervin_core::PaneId::new();
-        for n in 0..=MAX_PENDING_ORIGINS {
+        // A pane each: in one pane, the first command run after them all would retire the rest (#679).
+        let panes: Vec<_> = (0..=MAX_PENDING_ORIGINS)
+            .map(|_| tervin_core::PaneId::new())
+            .collect();
+        for (n, pane) in panes.iter().enumerate() {
             let command = format!("echo {n}");
             dispatched_by_trigger(
                 &origins,
                 &format!("t{n}"),
                 &command,
                 "/tmp/project",
-                &pane,
+                pane,
                 at,
             );
         }
 
         assert_eq!(
-            origins.claim(&block(&pane, "echo 0", "/tmp/project", at, 40)),
+            origins.claim(&block(&panes[0], "echo 0", "/tmp/project", at, 40)),
             None,
             "the evicted dispatch was still claimable"
         );
-        for n in 1..=MAX_PENDING_ORIGINS {
+        for (n, pane) in panes.iter().enumerate().skip(1) {
             let command = format!("echo {n}");
             assert_eq!(
-                actor_claimed(&origins, &block(&pane, &command, "/tmp/project", at, 40)),
+                actor_claimed(&origins, &block(pane, &command, "/tmp/project", at, 40)),
                 Some(Actor::Trigger {
                     name: format!("t{n}")
                 }),
@@ -1902,10 +1923,91 @@ mod tests {
     }
 
     #[test]
+    fn a_dispatch_the_pane_ran_as_another_command_names_no_later_block_before_its_runner_says_so() {
+        // #679: `echo pwd`'s row is slow to be written, so the person's `pwd` reaches the claim
+        // before the renderer hears of `echo pwd` and retires the trigger's dispatch.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let id =
+            origins.gated_for_trigger("Where", "pwd", "/tmp/p", Some("row"), tervin_core::now());
+        origins
+            .write_in_order(pane.as_str(), Some(id), || Ok::<(), ()>(()))
+            .unwrap();
+        let at = tervin_core::now();
+        let echo = origins.reserve(&block(&pane, "echo pwd", "/tmp/p", at, 10));
+        let persons = block(&pane, "pwd", "/tmp/p", at, 2_000);
+        let reserved = origins.reserve(&persons);
+        assert_eq!(
+            origins.settle(echo, &block(&pane, "echo pwd", "/tmp/p", at, 10)),
+            None
+        );
+        assert_eq!(
+            origins.settle(reserved, &persons),
+            Some(Claimed {
+                actor: Actor::Unresolved,
+                decision: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_dispatch_its_own_block_holds_is_not_retired_by_the_next() {
+        // #679: the next command can finish before the write its Block waits on has settled.
+        let origins = PendingOrigins::default();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.gated_for_trigger("Where", "pwd", "/tmp/p", None, tervin_core::now());
+        let mut own = None;
+        origins
+            .write_in_order(pane.as_str(), Some(id), || {
+                let at = tervin_core::now();
+                let pwd = block(&pane, "pwd", "/tmp/p", at, 10);
+                own = Some((origins.reserve(&pwd), pwd));
+                let _ = origins.reserve(&block(&pane, "ls", "/tmp/p", at, 20));
+                Ok::<(), ()>(())
+            })
+            .unwrap();
+        let (reserved, pwd) = own.unwrap();
+        assert_eq!(
+            origins.settle(reserved, &pwd).map(|claimed| claimed.actor),
+            Some(Actor::Trigger {
+                name: "Where".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn only_the_first_block_after_a_write_can_retire_it() {
+        // Review of fix-ledger-7, P2: B's `pwd` ran first and ended A's runner's wait as A's own,
+        // so the person's `sleep 1` after it says nothing about A's `pwd`, which then ran.
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let b =
+            origins.dispatched_by_external("deploy.sh", "pwd", "/tmp/p", pane.as_str(), None, at);
+        origins.written(b);
+        dispatched_by_trigger(&origins, "A", "pwd", "/tmp/p", &pane, at);
+        assert!(origins
+            .claim(&block(&pane, "pwd", "/tmp/p", at, 10))
+            .is_some());
+        assert_eq!(
+            origins.claim(&block(&pane, "sleep 1", "/tmp/p", at, 20)),
+            None
+        );
+        assert_eq!(
+            actor_claimed(&origins, &block(&pane, "pwd", "/tmp/p", at, 1_030)),
+            Some(Actor::Trigger {
+                name: "A".to_string()
+            })
+        );
+    }
+
+    #[test]
     fn a_dispatch_retired_by_its_runner_moves_no_other_dispatchs_name() {
         // Review of fix-ledger-5, P1.1: a person's queued `echo pwd` ran after tool A wrote `pwd`,
         // so A's runner retired A, and A's `pwd` then ran after all, before B's.
         // Review of fix-ledger-6, P1.1: A's own Block is then unresolved, never the person's.
+        // B's write came before `echo pwd` too, so B is retired with it (#679): unresolved, and
+        // never A's name.
         let origins = PendingOrigins::default();
         let pane = tervin_core::PaneId::new();
         let a = origins.gated_for_trigger("A", "pwd", "/tmp/p", Some("a"), tervin_core::now());
@@ -1932,10 +2034,8 @@ mod tests {
         assert_eq!(
             origins.claim(&block(&pane, "pwd", "/tmp/p", at, 30)),
             Some(Claimed {
-                actor: Actor::Trigger {
-                    name: "B".to_string()
-                },
-                decision: Some("b".to_string()),
+                actor: Actor::Unresolved,
+                decision: None,
             })
         );
     }
