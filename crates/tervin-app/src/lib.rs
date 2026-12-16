@@ -1520,12 +1520,8 @@ pub fn run() -> anyhow::Result<()> {
             // recorder below can still take the rows that say so (#555).
             drop(link_state.ctl.lock().take());
             // A denial reaches its agent before it is recorded, so a quit can arrive in
-            // between. SQLite's own busy timeout: long enough for a row already waiting
-            // on another process to be taken or refused.
-            if !link_state
-                .recorder
-                .settle(std::time::Duration::from_secs(5))
-            {
+            // between; from here on one is recorded first (#523).
+            if !link_state.recorder.close(recorder::QUIT_WAIT) {
                 tracing::warn!("Tervin quit with permission decisions still unrecorded");
             }
         }
