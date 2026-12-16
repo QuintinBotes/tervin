@@ -2015,6 +2015,21 @@ async fn handle_request(
             )
             .await
         }
+        // A terminal is found by its id alone, which another session's request can name (#664).
+        client_method::TERMINAL_CREATE
+        | client_method::TERMINAL_OUTPUT
+        | client_method::TERMINAL_WAIT_FOR_EXIT
+        | client_method::TERMINAL_KILL
+        | client_method::TERMINAL_RELEASE
+            if elsewhere =>
+        {
+            conn.respond_error(
+                &id,
+                ERR_INVALID_PARAMS,
+                "That is not this session's id, so no terminal was run, read, killed or released.",
+            )
+            .await
+        }
         client_method::FS_READ_TEXT_FILE => handle_read(conn, id, params).await,
         client_method::FS_WRITE_TEXT_FILE => handle_write(conn, id, params).await,
         client_method::TERMINAL_CREATE => handle_terminal_create(conn, id, params).await,
