@@ -3463,15 +3463,16 @@ impl PermissionArbiter for TervinArbiter {
                 })
             }
             // A search reads its directory, the cwd without one, and the files its pattern names:
-            // rated from whichever rates highest, the directory on a tie (#521).
+            // rated from whichever rates highest, the directory on a tie (#521). Grep's pattern
+            // is read as a name too, so `.env` in it still asks as its rendering did.
             agent_runtime::claude::RUNTIME_ID if matches!(tool_name, "Grep" | "Glob" | "LS") => {
                 let field = |key| input.get(key).and_then(serde_json::Value::as_str);
-                let names = match tool_name {
-                    "Glob" => field("pattern"),
-                    "Grep" => field("glob"),
-                    _ => None,
+                let (pattern, glob) = match tool_name {
+                    "Glob" => (field("pattern"), None),
+                    "Grep" => (field("pattern"), field("glob")),
+                    _ => (None, None),
                 };
-                [names, Some(field("path").unwrap_or("."))]
+                [pattern, glob, Some(field("path").unwrap_or("."))]
                     .into_iter()
                     .flatten()
                     .map(|path| Subject::File {
@@ -3559,12 +3560,13 @@ impl PermissionArbiter for TervinArbiter {
         // leaves the path out. An empty one is a file that could not be told, offered Once only.
         let claude = runtime_id == agent_runtime::claude::RUNTIME_ID;
         let file = match &subject {
-            Some(Subject::File { path, .. }) => Some(path.unwrap_or("")),
-            _ if claude && CLAUDE_FILE_WRITES.contains(&tool_name) => named_file(input),
-            // Without a path these search the cwd (#606).
+            // Without a path these search the cwd (#606), and a grant stays the directory's
+            // when the pattern decided the rating (#521).
             _ if claude && matches!(tool_name, "Grep" | "Glob" | "LS") => {
                 Some(input.get("path").and_then(|v| v.as_str()).unwrap_or("."))
             }
+            Some(Subject::File { path, .. }) => Some(path.unwrap_or("")),
+            _ if claude && CLAUDE_FILE_WRITES.contains(&tool_name) => named_file(input),
             _ if tool_name == "fs/write_text_file" => {
                 Some(input.get("path").and_then(|v| v.as_str()).unwrap_or(""))
             }
