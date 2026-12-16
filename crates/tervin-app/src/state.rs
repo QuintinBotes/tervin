@@ -1943,6 +1943,11 @@ impl AppState {
             .collect()
     }
 
+    /// Every worktree Tervin cut, whole, for a caller that needs where in one a Thread works.
+    pub fn thread_worktrees(&self) -> Vec<ThreadWorktree> {
+        self.worktrees.read().values().cloned().collect()
+    }
+
     /// The worktree a Thread's edits go to, if it has one of its own.
     pub fn thread_worktree(&self, id: &ThreadId) -> Option<ThreadWorktree> {
         self.worktrees.read().get(id).cloned()

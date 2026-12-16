@@ -2280,6 +2280,40 @@ pub async fn git_identity(
     .await
 }
 
+/// The directory Review reads, given one already confined to the project or a Thread's worktree.
+///
+/// A worktree is a checkout of the whole repository, and the Thread in it works where the
+/// project is, `cwd`: asked about from its top, Review would show and apply what lies outside
+/// the project (#672). So a directory above the Thread's is narrowed to it, and one beside
+/// it is refused.
+pub fn review_dir(dir: PathBuf, worktrees: &[ThreadWorktree]) -> Result<PathBuf> {
+    for worktree in worktrees {
+        let (Ok(top), Ok(cwd)) = (worktree.path.canonicalize(), worktree.cwd.canonicalize()) else {
+            continue;
+        };
+        if !dir.starts_with(&top) || dir.starts_with(&cwd) {
+            continue;
+        }
+        if cwd.starts_with(&dir) {
+            return Ok(cwd);
+        }
+        return Err(CommandError::new(
+            "outside_project",
+            format!("{} is outside the open project.", dir.display()),
+        ));
+    }
+    Ok(dir)
+}
+
+fn review_root(
+    requested: Option<String>,
+    project: &Path,
+    threads: &[ThreadWorktree],
+) -> Result<PathBuf> {
+    let roots: Vec<PathBuf> = threads.iter().map(|t| t.path.clone()).collect();
+    review_dir(confined_to_project(requested, project, &roots)?, threads)
+}
+
 /// Review names files from the repository top even when the project starts below it.
 fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(PathBuf, String)>> {
     let Some(repo) = git.repo_root(dir) else {
@@ -2339,9 +2373,9 @@ pub async fn git_diff(
 ) -> Result<Vec<FileDiff>> {
     let git = state.git.clone();
     let project = state.project_root();
-    let worktrees = state.worktree_roots();
+    let threads = state.thread_worktrees();
     blocking(move || {
-        let dir = confined_to_project(root, &project, &worktrees)?;
+        let dir = review_root(root, &project, &threads)?;
         review_diff(&git, &dir, mode, path)
     })
     .await
@@ -2476,13 +2510,13 @@ pub async fn git_apply_hunks(
 ) -> Result<()> {
     let git = state.git.clone();
     let project = state.project_root();
-    let worktrees = state.worktree_roots();
+    let threads = state.thread_worktrees();
     blocking(move || {
         // The same checkout the diff was read from. Staging a hunk against the project
         // tree because that is where this command used to look would apply an agent's
         // change to a file it never edited — the failure worth spending an argument on,
         // because git would accept it whenever the two trees are close enough.
-        let dir = confined_to_project(root, &project, &worktrees)?;
+        let dir = review_root(root, &project, &threads)?;
         let Some((repo, within)) = review_scope(&git, &dir)? else {
             return Err(CommandError::new("no_repo", "Not a git repository."));
         };
@@ -3444,14 +3478,14 @@ pub async fn review_deletions(
     use crate::deletions::{Change, Checked, MOST_REMOVED, WITHIN};
     let git = state.git.clone();
     let project = state.project_root();
-    let worktrees = state.worktree_roots();
+    let threads = state.thread_worktrees();
     // A turn for the git work, so reads for the window never take every blocking thread.
     let Ok(turn) = crate::impact::advisory_turn().await else {
         return Ok(Checked::Nothing);
     };
     let read = blocking(move || {
         let _turn = turn;
-        let dir = confined_to_project(root, &project, &worktrees)?;
+        let dir = review_root(root, &project, &threads)?;
         let Some((repo, within)) = review_scope(&git, &dir)? else {
             return Ok(None);
         };
