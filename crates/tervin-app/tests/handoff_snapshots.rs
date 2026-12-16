@@ -140,14 +140,16 @@ fn forgetting_every_thread_removes_every_snapshot() {
 
 #[test]
 fn preparing_a_forgotten_thread_keeps_nothing_even_while_its_agent_still_writes() {
-    // A forgotten Thread whose agent is still running goes on appending events with no row
-    // behind them; those prove nothing about the record that was deleted.
-    let (_dir, store) = store();
+    // Events with no row behind them prove nothing about the record that was deleted. This
+    // Store refuses them for a Thread it forgot (#130); another Tervin on the same file, whose
+    // agent is still running, does not know it was forgotten and appends them.
+    let (dir, store) = store();
     let snapshots = HandoffSnapshots::default();
     let id = recorded(&store, "a task");
     snapshots.forget_thread(&store, &id).unwrap();
+    let other = Store::open(&dir.path().join("tervin.db")).unwrap();
     append(
-        &store,
+        &other,
         &id,
         EventPayload::AgentMessage {
             text: "still working".into(),

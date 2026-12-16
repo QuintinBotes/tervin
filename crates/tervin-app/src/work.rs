@@ -300,7 +300,7 @@
 //! interrupted state from a save that never happened by the pair `status` and
 //! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
 //! was interrupted leaves `Clarifying` with none.
-use crate::commands::{blocking, CommandError, Result};
+use crate::commands::{blocking, CommandError, Expected, Result};
 use crate::pull_request::{
     CreateDraft, Created, Gh, MergeShown, Merged, PullRequestView, PullRequests,
 };
@@ -1446,7 +1446,8 @@ pub async fn speckit_save_ticks(
 ///
 /// `expected` is the file as the editor read it, and a file that no longer holds it is
 /// refused as `changed_on_disk` rather than replaced (#246). Null where the editor had no
-/// text to compare, because the file could not be read: that save is written as before.
+/// text to compare, because the file could not be read: that save only creates, and a file
+/// that is there is refused as `already_exists` (#673).
 #[tauri::command]
 pub async fn spec_save(
     state: State<'_, Arc<AppState>>,
@@ -1685,7 +1686,7 @@ pub fn describe_review_gates(
     board: &Board,
     store: &block_engine::Store,
     root: &Path,
-    runtimes: &HashMap<ThreadId, String>,
+    running: &HashMap<ThreadId, String>,
     names: &HashMap<String, String>,
 ) {
     let roles = board.roles(&project_key(root)).unwrap_or_default();
@@ -1700,9 +1701,9 @@ pub fn describe_review_gates(
             row.role_name = Some(role.name.clone());
             row.role_colour = Some(role.colour.clone());
         }
-        let live = row.task.thread_id.as_ref().and_then(|id| runtimes.get(id));
-        if let Some(runtime) = live {
-            row.runtime_name = Some(named(runtime));
+        let live = row.task.thread_id.as_ref().and_then(|id| running.get(id));
+        if let Some(name) = live {
+            row.runtime_name = Some(name.clone());
             row.runtime_source = Some(RuntimeSource::Thread);
         } else if let Some(runtime) = store
             .list_runs(Some(&row.task.id), None, 1, None)
@@ -1798,18 +1799,25 @@ pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview
     let live = live_review_threads(&state.threads);
     let store = state.store.clone();
     let names = crate::commands::runtime_display_names(&state.agents.read());
-    let runtimes: HashMap<ThreadId, String> = state
-        .threads
-        .read()
-        .iter()
-        .map(|(id, runtime)| (id.clone(), runtime.runtime_id.clone()))
-        .collect();
+    let runtimes = running_names(&state.threads);
     blocking(move || {
         let mut rows = list_review_gates(&board, &git, &root, &live)?;
         describe_review_gates(&mut rows, &board, &store, &root, &runtimes, &names);
         Ok(rows)
     })
     .await
+}
+
+/// What each Thread this window holds was started as, by the name it calls itself. Not the
+/// registry's entry for its runtime id, which another agent can have taken since (#133).
+pub fn running_names(
+    threads: &parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
+) -> HashMap<ThreadId, String> {
+    let threads = threads.read();
+    let named = threads
+        .iter()
+        .map(|(id, runtime)| (id.clone(), runtime.identity.display_name.clone()));
+    named.collect()
 }
 
 /// A retained registry entry proves ownership, while the adapter observes whether
@@ -3397,17 +3405,30 @@ fn clashing_slugs(
 /// has asked anyone to look at, and an edited one has been asked about and now has a
 /// change in it.
 pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Result<SpecDetail> {
-    save_spec_text_over(board, root, id, text, None)
+    save_spec_text_expecting(board, root, id, text, Expected::Anything)
 }
 
 /// [`save_spec_text`], refused as `changed_on_disk` where `expected` is given and the file
-/// no longer holds it (#246).
+/// no longer holds it (#246). Where it is not, the editor read no text, and the save only
+/// creates: a file that is there, too large to read or made since, is refused as
+/// `already_exists` rather than replaced unseen (#673).
 pub fn save_spec_text_over(
     board: &Board,
     root: &Path,
     id: &SpecId,
     text: &str,
     expected: Option<&str>,
+) -> Result<SpecDetail> {
+    let expected = expected.map_or(Expected::Absent, |text| Expected::Text(text.as_bytes()));
+    save_spec_text_expecting(board, root, id, text, expected)
+}
+
+fn save_spec_text_expecting(
+    board: &Board,
+    root: &Path,
+    id: &SpecId,
+    text: &str,
+    expected: Expected<'_>,
 ) -> Result<SpecDetail> {
     let _operation = spec_operation(board)?;
     let spec = row(board, root, id)?;
@@ -3454,8 +3475,8 @@ pub fn save_spec_text_over(
     // Before the approval is touched, so a stale save that writes nothing does not withdraw
     // another window's approval of what is there. `replace_beside` compares again at the
     // rename, which is the check that holds; this one only orders the refusal first.
-    if let Some(expected) = expected {
-        if std::fs::read(&target).ok().as_deref() != Some(expected.as_bytes()) {
+    match expected {
+        Expected::Text(expected) if std::fs::read(&target).ok().as_deref() != Some(expected) => {
             return Err(CommandError::new(
                 "changed_on_disk",
                 format!(
@@ -3464,6 +3485,17 @@ pub fn save_spec_text_over(
                 ),
             ));
         }
+        Expected::Absent if std::fs::symlink_metadata(&target).is_ok() => {
+            return Err(CommandError::new(
+                "already_exists",
+                format!(
+                    "{} is on disk but could not be read here, so this save would replace \
+                     it unseen. Nothing was written.",
+                    path.display()
+                ),
+            ));
+        }
+        _ => {}
     }
 
     let now = chrono::Utc::now();
@@ -3480,19 +3512,13 @@ pub fn save_spec_text_over(
     // directory the write holds, so a directory anywhere else, inside the project or not, is
     // not where the file goes, and the one it is goes under whatever spelling the volume
     // gives it. The kernel's name for the held directory is not read: it is a name.
-    crate::commands::replace_beside(
-        &target,
-        text,
-        None,
-        expected.map(str::as_bytes),
-        &|_, held| {
-            crate::commands::is_directory_below(
-                root,
-                &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
-                held,
-            )
-        },
-    )?;
+    crate::commands::write_beside(&target, text, expected, &|_, held| {
+        crate::commands::is_directory_below(
+            root,
+            &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
+            held,
+        )
+    })?;
     #[cfg(test)]
     tests::spec_checkpoint(tests::SpecPoint::Written);
 

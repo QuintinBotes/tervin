@@ -1943,6 +1943,11 @@ impl AppState {
             .collect()
     }
 
+    /// Every worktree Tervin cut, whole, for a caller that needs where in one a Thread works.
+    pub fn thread_worktrees(&self) -> Vec<ThreadWorktree> {
+        self.worktrees.read().values().cloned().collect()
+    }
+
     /// The worktree a Thread's edits go to, if it has one of its own.
     pub fn thread_worktree(&self, id: &ThreadId) -> Option<ThreadWorktree> {
         self.worktrees.read().get(id).cloned()
@@ -1990,9 +1995,14 @@ impl AppState {
                 let runtime_id = live
                     .map(|r| r.runtime_id.clone())
                     .unwrap_or_else(|| worktree.branch.clone());
+                // A running Thread by what it was started as: another agent can have taken
+                // its runtime id in the registry since (#133).
+                let runtime_name = live
+                    .map(|r| r.identity.display_name.clone())
+                    .unwrap_or_else(|| named(&runtime_id));
                 crate::open_files::ThreadLocation {
                     thread_id: id.to_string(),
-                    runtime_name: named(&runtime_id),
+                    runtime_name,
                     runtime_id,
                     dir: worktree.path.clone(),
                     branch: Some(worktree.branch.clone()),
@@ -2009,7 +2019,7 @@ impl AppState {
                 .filter(|(id, _)| !worktrees.contains_key(*id))
                 .map(|(id, runtime)| crate::open_files::ThreadLocation {
                     thread_id: id.to_string(),
-                    runtime_name: named(&runtime.runtime_id),
+                    runtime_name: runtime.identity.display_name.clone(),
                     runtime_id: runtime.runtime_id.clone(),
                     dir: runtime.placement.cwd().to_path_buf(),
                     branch: None,
