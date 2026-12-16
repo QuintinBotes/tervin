@@ -234,7 +234,8 @@
 //! would move it forward on every edit — the store's upsert no longer overwrites it, and
 //! this is the other half of that fix: the value written back is the one read out.
 //! `updated_at` is now, and a caller able to name it could record an edit as having
-//! happened yesterday.
+//! happened yesterday. All three ride in `opened`, the Role as the editor read it, which is
+//! compared with the row and never written.
 //!
 //! **A glyph is required of a new Role and never removed from one that has one.**
 //! [`checked_glyph`] is the whole of that rule and carries the argument.
@@ -760,6 +761,11 @@ pub struct RoleDraft {
     /// The Role being edited, or absent for one that does not exist yet.
     #[serde(default)]
     pub id: Option<String>,
+    /// That Role as the editor read it. Compared with the row and never written: a field
+    /// left as it was read keeps whatever another save put there since, and a field both
+    /// changed refuses the save (#292). Absent, the edit is written whole, as before.
+    #[serde(default)]
+    pub opened: Option<Role>,
     pub name: String,
     /// The accent, as a hex colour. Checked here: see [`checked_colour`].
     pub colour: String,
@@ -4387,12 +4393,22 @@ pub fn save_role(
         updated_at: now,
     };
 
-    board.save_role(&role).map_err(|e| match e {
+    let saved = match (&existing, &draft.opened) {
+        (Some(_), Some(opened)) => board.save_role_over(&role, opened),
+        _ => board.save_role(&role).map(|()| role),
+    };
+    let role = saved.map_err(|e| match e {
         // The one `Invalid` this write produces: `roles_project_name` is UNIQUE, and the
         // store's sentence already names the key it reports. A code of its own because
         // the editor has a use for the difference — it is a name to change, not a disk to
         // go looking at.
         tervin_work::WorkError::Invalid(message) => CommandError::new("role_name_taken", message),
+        tervin_work::WorkError::RoleChanged => CommandError::new(
+            "role_changed",
+            "This Role was changed in another window after you opened it, in a field you \
+             changed too, so nothing was saved. Copy what you want to keep, then open the \
+             Role again to start from what is there now.",
+        ),
         other => CommandError::new("board_unwritable", other),
     })?;
 

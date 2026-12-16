@@ -435,7 +435,7 @@ describe("what Settings says about a Role and what deleting one would cost", () 
 describe("the Role form, between the row and the host", () => {
   it("opens_on_the_stored_row_so_an_edit_does_not_erase_what_it_never_showed", () => {
     const form = roleFormOf(role());
-    expect(form.editing).toBe("role_1");
+    expect(form.editing).toEqual(role());
     expect(form.instructions).toBe("Run the suite before you answer.");
     // One rule per line, which is the form's contract and the only reason it is a string.
     expect(form.handoffRules).toBe("hand to Reviewer\nnever to Planner");
@@ -470,7 +470,8 @@ describe("the Role form, between the row and the host", () => {
   it("names_none_of_the_three_columns_the_host_owns", () => {
     // `project_root`, `created_at` and `updated_at`. A webview able to name the first
     // could write into another project's board; one able to name the second would move a
-    // Role's creation time forward on every edit.
+    // Role's creation time forward on every edit. `opened` holds all three, which the host
+    // compares with the row and never writes (#292).
     const built = roleFromForm(roleFormOf(role()));
     expect("draft" in built).toBe(true);
     if (!("draft" in built)) return;
@@ -482,6 +483,7 @@ describe("the Role form, between the row and the host", () => {
       "id",
       "instructions",
       "name",
+      "opened",
       "permission",
       "subagentPolicy",
       "tools",

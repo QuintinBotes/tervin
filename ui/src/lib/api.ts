@@ -5991,6 +5991,12 @@ export interface RoleView {
 export interface RoleDraft {
   /** The Role being edited, or absent for one that does not exist yet. */
   id?: string;
+  /**
+   * That Role as it was when the form opened. The host compares it and writes none of it: a
+   * field left as it was keeps another window's later save of it, and a field both changed
+   * refuses the save as `role_changed` (#292).
+   */
+  opened?: Role;
   name: string;
   colour: string;
   /**
@@ -6026,7 +6032,8 @@ export const roleList = () => invoke<RoleView[]>("role_list");
  * host's write is a single upsert over every column, and a second command would be free to
  * omit one. Refusals worth drawing: `role_name_taken`, `glyph_required`, `bad_colour`,
  * `empty_role_name`, `role_name_too_long`, `unknown_tool_kind`, `read_required`, and
- * `no_such_role` for an id this project's board does not hold.
+ * `no_such_role` for an id this project's board does not hold, and `role_changed` where another
+ * save changed a field this edit changes too.
  */
 export const roleSave = (draft: RoleDraft) => invoke<RoleView>("role_save", { draft });
 
