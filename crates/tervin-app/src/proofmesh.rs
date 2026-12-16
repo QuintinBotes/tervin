@@ -33,9 +33,12 @@ use crate::macos::notify::program::clean;
 ///
 /// Proofmesh serves dozens, some of which start an index, save a note or prepare a command for a
 /// person to approve. `verify_claim` keeps a record of the claim in Proofmesh's own data
-/// directory; none of the five touches the project or runs its code.
-pub const READ_TOOLS: [&str; 5] = [
+/// directory; none of the seven touches the project or runs its code. `get_symbol` and
+/// `read_evidence` say which bytes of a file Proofmesh read (#342).
+pub const READ_TOOLS: [&str; 7] = [
     "workspace_status",
+    "get_symbol",
+    "read_evidence",
     "get_symbols_at",
     "analyze_impact",
     "find_tests",
@@ -593,7 +596,7 @@ impl Program {
     fn start(&self) -> Result<(Child, Pipes), Unanswered> {
         let mut command = tokio::process::Command::from(self.command());
         let mut child = command
-            // The two profiles the five tools are in.
+            // The two profiles the seven tools are in.
             .args(["mcp", "--tools", "core,claims"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -745,7 +748,7 @@ impl Pipes {
 
 #[cfg(test)]
 #[cfg(unix)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
@@ -781,14 +784,14 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         )
     }
 
-    struct Scripted {
+    pub(crate) struct Scripted {
         dir: tempfile::TempDir,
-        project: tempfile::TempDir,
-        client: Proofmesh,
+        pub(crate) project: tempfile::TempDir,
+        pub(crate) client: Proofmesh,
     }
 
     impl Scripted {
-        fn answering(answer: &str) -> Self {
+        pub(crate) fn answering(answer: &str) -> Self {
             let dir = tempfile::tempdir().expect("temp dir");
             let path = dir.path().join("proofmesh");
             std::fs::write(&path, SCRIPT).expect("script");
@@ -810,7 +813,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
             scripted
         }
 
-        fn register(&self, repositories: &[(&str, &Path)]) {
+        pub(crate) fn register(&self, repositories: &[(&str, &Path)]) {
             let listed: String = repositories
                 .iter()
                 .map(|(id, root)| {
@@ -820,12 +823,12 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
             self.write("repos", &listed);
         }
 
-        fn write(&self, name: &str, text: &str) {
+        pub(crate) fn write(&self, name: &str, text: &str) {
             std::fs::write(self.dir.path().join(name), text).expect("write");
         }
 
         /// What the script left in a file; empty when it never ran that far.
-        fn left(&self, name: &str) -> String {
+        pub(crate) fn left(&self, name: &str) -> String {
             std::fs::read_to_string(self.dir.path().join(name)).unwrap_or_default()
         }
 
