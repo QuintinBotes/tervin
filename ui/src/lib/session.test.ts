@@ -648,6 +648,8 @@ describe("startsAgent", () => {
     ["env", "-S", "\\tclaude\\t-p"],
     ["env", "-Sclaude\\cignored"],
     ["sh", "-c", "exec env 2>/dev/null -S 'claude\\_-p'"],
+    // The shell's own escapes first, then env's.
+    ["/bin/sh", "-c", "exec /usr/bin/env -S \\claude\\\\_-p\\\\_status"],
     ["npx", "-y", "@openai/codex@latest", "exec", "x"],
     ["npx", "@google/gemini-cli"],
     ["sudo", "-u", "me", "timeout", "5", "codex"],
@@ -679,6 +681,8 @@ describe("startsAgent", () => {
     ["tmux", "new-session", "-A", "-s", "work"],
     // Only what an escape spells counts, not that the words `env -S` are there.
     ["/usr/bin/env", "/usr/bin/printf", "%s\\n", "env", "-S"],
+    // No `env` to read the escape, so `\n` parts nothing.
+    ["/usr/bin/printf", "claude\\n"],
   ])("is false of %s %s %s %s %s %s", (...command) => {
     expect(starts(...(command as [string, ...string[]]))).toBe(false);
   });

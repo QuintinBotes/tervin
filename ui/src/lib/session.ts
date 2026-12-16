@@ -609,9 +609,15 @@ export function startsAgent({ program, args }: HeldCommand, agents: string[]): b
   const names = agents.map((name) => name.toLowerCase());
   const file = (word: string) => word.slice(word.lastIndexOf("/") + 1).toLowerCase();
   if (names.includes(file(program))) return true;
+  // Where `env` is named, also as `env -S` reads a word, where these escapes part it, and as it
+  // reads one a shell has unescaped first (#484).
+  const split = [program, ...args].some((word) => /env/i.test(word));
+  const envRead = (word: string) => word.replace(/\\[_cfnrtv]/g, " ");
   const words = (file(program) === "ssh" ? sshCommandWords(args) : [program, ...args]).flatMap(
-    // Also as `env -S` reads it, where these escapes part words (#484).
-    (word) => (word.includes("\\") ? [word, word.replace(/\\[_cfnrtv]/g, " ")] : [word]),
+    (word) =>
+      split && word.includes("\\")
+        ? [word, envRead(word), envRead(word.replace(/\\([\s\S])/g, "$1"))]
+        : [word],
   );
   return words.some((word) => {
     const plain = word.replace(/["'\\]/g, "").toLowerCase();
