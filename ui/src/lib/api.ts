@@ -2691,6 +2691,72 @@ export const rulesProject = () => invoke<ProjectPolicy>("rules_project");
 export const rulesProjectAnswer = (root: string, digest: string | null) =>
   invoke<ProjectPolicy>("rules_project_answer", { root, digest });
 
+/** One thing Proofmesh found, where it is. Its text, cleaned by the host and drawn as text. */
+export interface ImpactPlace {
+  name: string;
+  path: string;
+  line: number | null;
+  /** Proofmesh found it by a name or a convention, not a resolved call. */
+  inferred: boolean;
+}
+
+/** What Proofmesh found, the first of it, and whether it stopped before it had looked everywhere. */
+export interface ImpactFound {
+  total: number;
+  at_least: boolean;
+  /** Some of `total` rest on a name or a convention, so they may not reach it. */
+  inferred: boolean;
+  shown: ImpactPlace[];
+}
+
+/**
+ * What an agent's file edit reaches, as the person's own Proofmesh has it (#342).
+ *
+ * `nothing` is most requests: not an edit, no Proofmesh, or a project it was never given.
+ * `difference` is what Tervin saw of the agent's copy of the file beside the bytes Proofmesh read,
+ * and `none_seen` is not that there is none elsewhere. An empty `subjects` is a question about the whole of `file`.
+ */
+export type EditImpact =
+  | { state: "nothing" }
+  | { state: "unanswered"; why: string }
+  | {
+      state: "reach";
+      commit: string;
+      difference: "none_seen" | "other_file" | "not_compared";
+      subjects: string[];
+      file: string;
+      dependents: ImpactFound;
+      tests: ImpactFound;
+      limitations: string[];
+    };
+
+/** One declaration a file's change deletes, and what Proofmesh says uses it (#344). */
+export interface Deletion {
+  name: string;
+  /** Its first line on the diff's old side. */
+  line: number;
+  /** Proofmesh's verdict on "nothing uses it". */
+  verdict: "supported" | "refuted" | "inconclusive" | "invalid";
+  used: number;
+  users: { path: string; line: number | null }[];
+  /** Why Proofmesh says it is used, when it names no place that uses it. */
+  why: string | null;
+  limitations: string[];
+}
+
+export type DeletionCheck =
+  | { state: "nothing" }
+  | { state: "unanswered"; why: string }
+  | { state: "deleted"; commit: string; deleted: Deletion[] };
+
+/** What the person's Proofmesh says of what a file's change deletes, in the mode Review draws it. */
+export const reviewDeletions = (path: string, mode: DiffMode, root?: string) =>
+  invoke<DeletionCheck>("review_deletions", { path, mode, root: root ?? null });
+
+/** Information beside a waiting request, and never a reason to keep its buttons waiting. */
+export const approvalImpact = (requestId: string) =>
+  invoke<EditImpact>("approval_impact", { requestId });
+
 /**
  * What Tervin Rules would do with a command that has not run yet.
  *
