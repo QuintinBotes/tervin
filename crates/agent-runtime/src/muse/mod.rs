@@ -1148,6 +1148,7 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
                     runtime_id: RUNTIME_ID,
                     tool_name: &kind,
                     input: &input,
+                    files: &[],
                     cwd: &shared.cwd,
                     // Muse holds an approval with no timer (research R5), so a person may
                     // read whatever they need first.

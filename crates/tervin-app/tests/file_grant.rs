@@ -58,6 +58,7 @@ impl Workspace {
                     runtime_id: agent_runtime::claude::RUNTIME_ID,
                     tool_name: "Read",
                     input: &input,
+                    files: &[],
                     cwd: &cwd,
                     wait: Some(Duration::from_secs(2)),
                     answering: Answering::Policy,

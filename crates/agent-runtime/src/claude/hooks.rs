@@ -502,6 +502,7 @@ impl HookHandler for ArbiterHandler {
                 runtime_id: super::RUNTIME_ID,
                 tool_name: &request.tool_name,
                 input: &request.tool_input,
+                files: &[],
                 cwd: &request.cwd,
                 wait: Some(self.hold),
                 answering: tervin_core::Answering::Policy,

@@ -609,6 +609,7 @@ fn a_claude_code_request_matching_a_user_deny_rule_is_denied_with_its_reason_and
             runtime_id: "claude-code",
             tool_name: "Bash",
             input: &input,
+            files: &[],
             cwd: &ws.cwd,
             wait: Some(std::time::Duration::from_secs(1)),
             answering: tervin_core::Answering::Policy,

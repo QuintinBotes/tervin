@@ -512,6 +512,9 @@ pub struct PermissionRequest {
     pub kind: String,
     /// The tool's raw arguments, used for risk classification.
     pub raw_input: Value,
+    /// Files the tool call names beside its input, in `locations` and then in diffs,
+    /// each once in the order named (#513).
+    pub files: Vec<String>,
     /// The options the agent will accept as an answer.
     pub options: Vec<PermissionOption>,
 }
@@ -538,6 +541,17 @@ impl PermissionOption {
 
 pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
     let tool_call = params.get("toolCall").unwrap_or(params);
+
+    let items = |key: &str| tool_call[key].as_array().into_iter().flatten();
+    let diffs = items("content").filter(|item| item["type"] == "diff");
+    let mut seen = std::collections::HashSet::new();
+    let files = items("locations")
+        .chain(diffs)
+        .filter_map(|item| item["path"].as_str())
+        .filter(|path| !path.is_empty())
+        .filter(|path| seen.insert(*path))
+        .map(String::from)
+        .collect();
 
     let options = params
         .get("options")
@@ -581,6 +595,7 @@ pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
             .unwrap_or("other")
             .to_string(),
         raw_input: tool_call.get("rawInput").cloned().unwrap_or(Value::Null),
+        files,
         options,
     })
 }
@@ -953,6 +968,31 @@ mod tests {
                 option.id
             );
         }
+    }
+
+    #[test]
+    fn a_permission_request_keeps_the_files_named_beside_its_input() {
+        // #513. Each once, in the order named; text content and a location with no path name none.
+        let request = parse_permission_request(&json!({
+            "sessionId":"s1",
+            "toolCall":{
+                "kind":"edit",
+                "title":"Update config",
+                "locations":[{"path":"/p/a"},{"line":3},{"path":""},{"path":"/p/.env","line":3}],
+                "content":[
+                    {"type":"diff","path":"/p/.env","oldText":"a","newText":"b"},
+                    {"type":"content","content":{"type":"text","text":"/p/text"}},
+                    {"type":"diff","path":"/p/b","newText":"c"}
+                ]
+            }
+        }))
+        .unwrap();
+        assert_eq!(request.files, ["/p/a", "/p/.env", "/p/b"]);
+        assert_eq!(
+            request.raw_input,
+            Value::Null,
+            "the input is as it was sent"
+        );
     }
 
     #[test]

@@ -42,6 +42,7 @@ impl Workspace {
                     runtime_id: "gemini-acp",
                     tool_name: "execute",
                     input: &input,
+                    files: &[],
                     cwd: "/tmp",
                     wait,
                     answering: Answering::Policy,

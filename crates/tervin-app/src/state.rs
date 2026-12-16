@@ -3352,6 +3352,7 @@ impl PermissionArbiter for TervinArbiter {
             runtime_id,
             tool_name,
             input,
+            files,
             cwd,
             wait,
             answering,
@@ -3364,7 +3365,8 @@ impl PermissionArbiter for TervinArbiter {
         // the way the classifier has to read it. Everything below hangs off this
         // string: `RulesEngine::evaluate` hands it to `classify`, matches policy
         // patterns against it, and keys standing grants on it.
-        let action = match shell_command(tool_name, input) {
+        let command = shell_command(tool_name, input);
+        let action = match command {
             Some(command) => command.to_string(),
             None => format!(
                 "{tool_name} {}",
@@ -3374,8 +3376,8 @@ impl PermissionArbiter for TervinArbiter {
 
         // Muse's subjects are rated from their kind, and so is a file Claude Code reads: its
         // path is a name, and read as a command line `/notes; diskutil list` was Critical
-        // (#521). Every other request is rated as it was, which spec 003 does not touch.
-        let subject = match runtime_id {
+        // (#521).
+        let mut subject = match runtime_id {
             agent_runtime::muse::RUNTIME_ID => {
                 agent_runtime::muse::protocol::rated_subject(tool_name, input)
             }
@@ -3390,6 +3392,25 @@ impl PermissionArbiter for TervinArbiter {
             }
             _ => None,
         };
+        let ground = (self.ground)(Some(thread_id), cwd);
+        if subject.is_none() && command.is_none() && !files.is_empty() {
+            // The first file wins a tie, and `max_by_key` keeps the last (#513).
+            let file = files
+                .iter()
+                .rev()
+                .map(|file| Subject::File {
+                    kind: tool_name,
+                    access: Some("write"),
+                    path: Some(file),
+                })
+                .max_by_key(|subject| rules_engine::classify_subject(subject, &ground).level);
+            // Never below what its input was rated: `{"path":"/p/.env"}` there is High, and
+            // that is what asks for Touch ID.
+            let rated =
+                |subject: &Subject<'_>| rules_engine::classify_subject(subject, &ground).level;
+            let input = rules_engine::classify(&action, cwd).level;
+            subject = file.filter(|file| rated(file) >= input);
+        }
         let kind = match &subject {
             Some(Subject::File { access, .. }) if *access != Some("read") => ActionKind::FileWrite,
             Some(Subject::Network { .. }) => ActionKind::NetworkRequest,
@@ -3407,7 +3428,6 @@ impl PermissionArbiter for TervinArbiter {
         // an audit row is attributed to, and one arbiter serves every adapter — a
         // Gemini session asking to `rm -rf` a directory must not be presented to the
         // user as Claude Code asking.
-        let ground = (self.ground)(Some(thread_id), cwd);
         // On its own, because counting takes this lock to write.
         let level = self
             .terms
@@ -3608,6 +3628,7 @@ impl PermissionArbiter for TervinArbiter {
                             runtime_id,
                             tool_name,
                             input,
+                            files,
                             cwd,
                             wait: left.or(wait),
                             answering,
@@ -3712,6 +3733,7 @@ mod tests {
             runtime_id: "gemini-acp",
             tool_name,
             input,
+            files: &[],
             cwd: "/tmp",
             // A budget rather than `None`, which is what the real ACP adapter passes:
             // with no budget and nobody to answer, every held case in this module would
@@ -4329,6 +4351,7 @@ mod tests {
                 runtime_id: "gemini-acp",
                 tool_name: "execute",
                 input: &input,
+                files: &[],
                 cwd: "/tmp",
                 wait: None,
                 answering: tervin_core::Answering::Policy,
@@ -4372,6 +4395,7 @@ mod tests {
                 runtime_id: "gemini-acp",
                 tool_name: "execute",
                 input: &input,
+                files: &[],
                 cwd: "/tmp",
                 wait: None,
                 answering: tervin_core::Answering::Policy,
@@ -4553,6 +4577,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_acp_edit_is_rated_by_the_files_it_names_beside_its_input() {
+        // #513. The files are the subject; the action's text is what it was, for every rule.
+        use tervin_core::RiskLevel::{High, Moderate};
+        let input = serde_json::json!({});
+        for (tool, files, level, named) in [
+            ("edit", vec!["/tmp/p/.env"], High, "/tmp/p/.env"),
+            // A file, not a line for a shell to read.
+            (
+                "edit",
+                vec!["/tmp/drop table notes.txt"],
+                Moderate,
+                "drop table notes.txt",
+            ),
+            // The one that rates highest is the one shown.
+            (
+                "move",
+                vec!["/tmp/a", "/etc/hosts", "/tmp/b"],
+                High,
+                "/etc/hosts",
+            ),
+        ] {
+            let (arbiter, _dir) = arbiter();
+            let thread = ThreadId::new();
+            let files: Vec<String> = files.into_iter().map(String::from).collect();
+            let mut request = ask(&thread, tool, &input);
+            request.files = &files;
+            request.answering = tervin_core::Answering::HumanOnce;
+            let _ = arbiter.decide(request).await;
+            let pending = arbiter.rules.pending_requests();
+            assert_eq!(pending.len(), 1, "{files:?}");
+            assert_eq!(pending[0].action, format!("{tool} {{}}"));
+            assert_eq!(
+                pending[0].risk.level, level,
+                "{files:?}: {:?}",
+                pending[0].risk
+            );
+            assert!(
+                pending[0].reason.contains(named),
+                "{files:?}: {}",
+                pending[0].reason
+            );
+            assert!(
+                !pending[0].reason.contains("Drops"),
+                "{}",
+                pending[0].reason
+            );
+        }
+
+        // Never rated below its input: a `.env` there stays High beside a harmless location.
+        let (beside, _beside_dir) = arbiter();
+        let (thread, files) = (ThreadId::new(), vec!["/tmp/notes.md".to_string()]);
+        let named = serde_json::json!({"path": "/tmp/p/.env"});
+        let mut request = ask(&thread, "edit", &named);
+        request.files = &files;
+        request.answering = tervin_core::Answering::HumanOnce;
+        let _ = beside.decide(request).await;
+        assert_eq!(beside.rules.pending_requests()[0].risk.level, High);
+
+        // An exact deny of the action's text still refuses it.
+        let (arbiter, _dir) = arbiter();
+        arbiter.rules.add_rule(rules_engine::PolicyRule::new(
+            "No edits",
+            rules_engine::Pattern::Exact {
+                command: "edit {}".to_string(),
+            },
+            rules_engine::Effect::Deny,
+        ));
+        let (thread, files) = (ThreadId::new(), vec!["/tmp/a".to_string()]);
+        let mut request = ask(&thread, "edit", &input);
+        request.files = &files;
+        request.answering = tervin_core::Answering::HumanOnce;
+        assert_eq!(answered(&arbiter, request).await, "denied");
+    }
+
+    #[tokio::test]
     async fn a_codex_shell_request_is_judged_as_the_whole_command_it_runs() {
         // Long enough that a summary would cut the destructive tail off the sheet.
         let (arbiter, _dir) = arbiter();
@@ -4632,6 +4731,7 @@ mod tests {
                 runtime_id: "gemini-acp",
                 tool_name: "execute",
                 input: &input,
+                files: &[],
                 cwd: "/tmp",
                 wait: Some(A_MOMENT),
                 answering: tervin_core::Answering::Policy,
