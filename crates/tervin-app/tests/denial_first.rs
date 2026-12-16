@@ -383,10 +383,12 @@ mod denial_first {
         assert!(ws.state.store.recent_runs(10).unwrap().is_empty());
     }
 
-    #[test]
-    fn a_persons_denial_sent_as_its_hook_hung_up_is_kept_with_its_delivery() {
-        // #650: the denial is in the hold's receiver when the hook's hang-up drops the wait.
-        let ws = Workspace::open();
+    /// Hold `ASKED` for a hook that reports what became of a refusal, press `pressed` if given,
+    /// then drop the wait as a hook's hang-up does. The report is the caller's to send or drop.
+    fn hang_up_while_held(
+        ws: &Workspace,
+        pressed: Option<(ApprovalOutcome, &str)>,
+    ) -> tokio::sync::oneshot::Sender<agent_runtime::runtime::Delivery> {
         let arbiter = ws.state.arbiter().expect("no arbiter");
         let (thread, input) = (ws.thread.clone(), serde_json::json!({ "command": ASKED }));
         let (report, delivered) = tokio::sync::oneshot::channel();
@@ -409,19 +411,66 @@ mod denial_first {
                 std::task::Poll::Ready(std::future::Future::poll(asked.as_mut(), cx).is_pending())
             });
             assert!(pending.await);
-            assert_eq!(
-                ws.press(&ws.held(), deny()).join().unwrap()["result"],
-                "denied"
-            );
+            let held = ws.held();
+            if let Some((outcome, result)) = pressed {
+                assert_eq!(ws.press(&held, outcome).join().unwrap()["result"], result);
+            }
             drop(asked);
         });
-        drop(report);
+        report
+    }
+
+    #[test]
+    fn a_persons_denial_sent_as_its_hook_hung_up_is_kept_with_its_delivery() {
+        // #650: the denial is in the hold's receiver when the hook's hang-up drops the wait.
+        let ws = Workspace::open();
+        drop(hang_up_while_held(&ws, Some((deny(), "denied"))));
 
         assert_eq!(
             ws.recorded_to("undelivered"),
             ["requested", "held", "denied", "undelivered"]
         );
         assert!(ws.state.store.recent_runs(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_persons_approval_sent_as_its_hook_hung_up_is_the_last_word() {
+        // #660: the person was told `approved`, so nothing says nobody answered.
+        let ws = Workspace::open();
+        drop(hang_up_while_held(&ws, Some((approve(), "approved"))));
+
+        assert_eq!(ws.recorded(), ["requested", "held", "approved"]);
+        assert!(ws.state.store.recent_runs(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_hold_its_hook_hung_up_on_is_not_sealed_as_a_refusal() {
+        // #660: a runtime that lets the call run once its hook gives up was stopped by nothing.
+        let ws = Workspace::open();
+        drop(hang_up_while_held(&ws, None));
+
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "held", "unanswered", "undelivered"]
+        );
+        assert!(ws.state.store.recent_runs(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_hold_its_hook_hung_up_on_is_sealed_where_the_runtime_blocks_a_failed_hook() {
+        let ws = Workspace::open();
+        let report = hang_up_while_held(&ws, None);
+        report
+            .send(agent_runtime::runtime::Delivery::Stopped)
+            .unwrap();
+
+        let runs = ws.runs(1);
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(
+            runs[0].run.gate,
+            block_engine::run::Gate::EnforcedUnanswered
+        );
+        assert_eq!(ws.recorded(), ["requested", "held", "unanswered"]);
     }
 
     #[test]
@@ -434,7 +483,12 @@ mod denial_first {
 
         assert_eq!(reply["exit_code"], 2, "{reply}");
         drop(held);
-        assert_eq!(ws.recorded(), ["requested", "held", "unanswered"]);
+        // #660: passed on to a runtime that does not say what it did with it.
+        assert_eq!(
+            ws.recorded_to("delivered"),
+            ["requested", "held", "unanswered", "delivered"]
+        );
+        assert!(ws.state.store.recent_runs(10).unwrap().is_empty());
     }
 
     #[test]

@@ -2290,13 +2290,15 @@ impl Store {
         // An approval the agent did not hear (`undelivered`, written after it) decided
         // nothing for this call: what stood is whatever came before it. A refusal not known
         // to have stopped the call (`undelivered` or `delivered`) did not stop one that ran
-        // (#651), so that call was only seen.
+        // (#651), so that call was only seen; nor did an unanswered hold told to it (#660).
         let mut unheard = false;
         for word in words {
             match word?.as_deref() {
                 Some("undelivered" | "delivered") => unheard = true,
                 Some("approved") if std::mem::take(&mut unheard) => {}
-                Some("denied") if unheard => return Ok(Some(crate::run::Gate::Observed)),
+                Some("denied" | "unanswered") if unheard => {
+                    return Ok(Some(crate::run::Gate::Observed))
+                }
                 Some(word) => {
                     if let Some(gate) = gate_recorded_as(word) {
                         return Ok(Some(gate));
@@ -4088,9 +4090,15 @@ mod ledger_tests {
             Some(Gate::EnforcedDeny)
         );
         assert_eq!(store.gate_of_call(&thread, "c").unwrap(), None);
-        // #651: a refusal passed on, or not, and never known to have stopped the call.
-        for (call, told) in [("d", "delivered"), ("e", "undelivered")] {
-            row(&thread, call, "denied");
+        // #651: a refusal passed on, or not, and never known to have stopped the call; and an
+        // unanswered hold told to the runtime as one (#660).
+        for (call, said, told) in [
+            ("d", "denied", "delivered"),
+            ("e", "denied", "undelivered"),
+            ("f", "unanswered", "delivered"),
+            ("g", "unanswered", "undelivered"),
+        ] {
+            row(&thread, call, said);
             row(&thread, call, told);
             assert_eq!(
                 store.gate_of_call(&thread, call).unwrap(),

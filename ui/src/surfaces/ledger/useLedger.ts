@@ -57,6 +57,8 @@ function whoRan(actor: LedgerActor): {
         tone: "tone-ink2",
         why: t("ledger.actor.external", { tool: actor.tool }),
       };
+    case "unresolved":
+      return { name: "Not known", role: null, tone: "tone-ink2", why: t("ledger.actor.unresolved") };
     case "unreadable":
       return { name: "unreadable", role: null, tone: "tone-amber", why: t("ledger.actor.unreadable") };
   }
@@ -148,8 +150,8 @@ const FILTERS: readonly {
     id: "not-you",
     label: "Not you",
     why: t("ledger.filter.notYou"),
-    // An unreadable actor is not known to be someone else.
-    keeps: (r) => r.actor.kind !== "human" && r.actor.kind !== "unreadable",
+    // An unreadable or unresolved actor is not known to be someone else.
+    keeps: (r) => !["human", "unreadable", "unresolved"].includes(r.actor.kind),
   },
   {
     id: "couldnt-stop",

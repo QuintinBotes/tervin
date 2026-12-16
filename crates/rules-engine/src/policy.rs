@@ -1461,6 +1461,11 @@ impl RulesEngine {
         out
     }
 
+    /// Whether `id` is still held for an answer.
+    pub fn is_pending(&self, id: &RequestId) -> bool {
+        self.pending.read().contains_key(id)
+    }
+
     pub fn pending_count(&self) -> usize {
         self.pending.read().len()
     }
