@@ -1755,6 +1755,7 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|l| l.task_id == task.as_str());
             if held && self.rules.withdraw(&request.id) {
+                withdraw_banner(&self.recorder, &request.id, crate::macos::notify::withdraw);
                 self.holds.release(&request.id, HeldAnswer::AskAgain);
             }
         }
@@ -3389,6 +3390,14 @@ fn banner_due(rules: &RulesEngine, holds: &Holds, id: &RequestId) -> bool {
             .any(|request| &request.id == id)
 }
 
+/// Take back an answered request's banner from the recorder's queue, where its banner job runs:
+/// one queued before the answer took the request has posted by then, and one queued after finds
+/// it answered and posts nothing (#501).
+pub(crate) fn withdraw_banner(recorder: &Recorder, id: &RequestId, take_back: fn(&str)) {
+    let id = id.as_str().to_string();
+    recorder.queue(move |_| take_back(&id));
+}
+
 /// What each Thread launched for a Task is held to beyond the rules.
 ///
 /// In memory only, because a Thread's session does not outlive the application either; and
@@ -3538,6 +3547,11 @@ const DELIVERED_REFUSAL: &str = "This refusal was passed on to the agent's runti
 const UNDELIVERED_REFUSAL: &str = "The agent may not have heard this refusal: it was not \
      reported passed on before the agent stopped waiting, so the Ledger does not record that it \
      stopped anything.";
+
+/// What the audit log says, after `approved`, of an approval its adapter did not report passing on
+/// (#500).
+const UNDELIVERED_APPROVAL: &str = "The agent may not have heard this approval: its runtime was \
+     not reported taking it on, so it is not known that the call ran on it.";
 
 impl TervinArbiter {
     async fn decide_with(
@@ -3771,6 +3785,26 @@ impl TervinArbiter {
             });
         };
 
+        // `approved` is written before the agent is woken, and this follows it when the agent's
+        // runtime is not known to have taken the answer on (#500).
+        // Not a promise: a Block's wait for the recorder to settle would wait out a client that
+        // never says, and lose its Run.
+        let unheard_approval = |delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>| {
+            let row = AuditRecord {
+                detail: Some(UNDELIVERED_APPROVAL.to_string()),
+                ..decided(UNDELIVERED)
+            };
+            let recorder = Arc::clone(&self.recorder);
+            tokio::spawn(async move {
+                if let Some(delivered) = delivered {
+                    if delivered.await == Ok(Delivery::PassedOn) {
+                        return;
+                    }
+                }
+                recorder.queue(move |rows| rows.audit(row));
+            });
+        };
+
         let mut woken = None;
         // One moment, so what an answer is measured against is what this stops waiting at.
         let mut until = None;
@@ -3893,6 +3927,7 @@ impl TervinArbiter {
                 // a denial was sent first: that is the person's, and its delivery is reported as
                 // one this read would have been (#650).
                 let refuse_late = &refuse_once_delivered;
+                let unheard_late = &unheard_approval;
                 let mut gone = Waiting {
                     woken,
                     delivered,
@@ -3926,8 +3961,12 @@ impl TervinArbiter {
                                     return;
                                 }
                                 // Recorded by `resolve_request` before it was sent, and the
-                                // person was told it stood (#660).
-                                Some(HeldAnswer::Approved) => return,
+                                // person was told it stood (#660); with the wait dropped,
+                                // nothing wrote it to the agent (#500).
+                                Some(HeldAnswer::Approved) => {
+                                    unheard_late(None);
+                                    return;
+                                }
                                 _ => {}
                             }
                             if limited {
@@ -3974,7 +4013,12 @@ impl TervinArbiter {
 
                 match answer {
                     // Sent only after its row was attempted: see `resolve_request`.
-                    Some(HeldAnswer::Approved) => ArbiterDecision::Allow,
+                    Some(HeldAnswer::Approved) => {
+                        if delivered.is_some() {
+                            unheard_approval(delivered);
+                        }
+                        ArbiterDecision::Allow
+                    }
                     // The decision's own row is its decider's; the Run waits for the adapter's
                     // report, and an adapter that gives none leaves none (#210).
                     Some(HeldAnswer::Denied { reason }) => {
@@ -4014,12 +4058,23 @@ impl TervinArbiter {
                         // sentence about what did *not* happen and it has to be true at
                         // the moment it is said: the request is still pending, so
                         // "answer it and retry" is an instruction that will work.
-                        let reason = format!(
-                            "Held for a person by Tervin Rules: {}. Nobody \
-                             answered before this attempt had to be let go, so nothing \
-                             was decided: the request is still waiting in Tervin.",
-                            request.reason
-                        );
+                        // An answer that took the request while its row waited on the
+                        // database left nothing to answer again (#501).
+                        let reason = if self.rules.is_pending(&request.id) {
+                            format!(
+                                "Held for a person by Tervin Rules: {}. Nobody \
+                                 answered before this attempt had to be let go, so nothing \
+                                 was decided: the request is still waiting in Tervin.",
+                                request.reason
+                            )
+                        } else {
+                            format!(
+                                "Held for a person by Tervin Rules: {}. An answer came too \
+                                 late to reach this attempt, which had to be let go, and the \
+                                 request is no longer waiting in Tervin.",
+                                request.reason
+                            )
+                        };
                         // A row of its own, and not `denied`. Nobody decided this: the
                         // request is still pending and can still be answered, and what
                         // ran out was Tervin's ability to make that answer matter to this
@@ -4966,6 +5021,34 @@ mod tests {
         let late = ask();
         let _woken = holds.hold(late.clone(), Some(tokio::time::Instant::now()));
         assert!(!banner_due(&rules, &holds, &late), "its hold is over");
+    }
+
+    #[test]
+    fn an_answer_withdraws_a_banner_whose_job_passed_its_check_before_the_answer() {
+        // #501: the banner job saw the request waiting, the sheet answered it, and then the
+        // banner was posted. Its withdrawal comes after the post, whatever the timing.
+        static SAID: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+        let store = Arc::new(block_engine::Store::open_in_memory().expect("an in-memory store"));
+        let recorder = Recorder::new(store).unwrap();
+        let (checked, check) = std::sync::mpsc::channel();
+        let (answered, answer) = std::sync::mpsc::channel::<()>();
+        recorder.queue(move |_| {
+            checked.send(()).unwrap();
+            answer.recv().unwrap();
+            SAID.lock().push("posted".into());
+        });
+        check.recv().unwrap();
+        let id = RequestId::new();
+        withdraw_banner(&recorder, &id, |id| {
+            SAID.lock().push(format!("withdrew {id}"))
+        });
+        answered.send(()).unwrap();
+
+        assert!(recorder.settle(Duration::from_secs(10)));
+        assert_eq!(
+            *SAID.lock(),
+            ["posted".to_string(), format!("withdrew {id}")]
+        );
     }
 
     #[test]

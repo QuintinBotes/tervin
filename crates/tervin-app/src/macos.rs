@@ -2502,6 +2502,17 @@ pub mod notify {
             Delivery::Handed
         }
 
+        pub fn withdraw(identifier: &str) {
+            if !is_bundled() {
+                return;
+            }
+            let center = UNUserNotificationCenter::currentNotificationCenter();
+            let identifiers = NSArray::from_retained_slice(&[NSString::from_str(identifier)]);
+            // Both: one still being added is pending, and one on screen is delivered.
+            center.removePendingNotificationRequestsWithIdentifiers(&identifiers);
+            center.removeDeliveredNotificationsWithIdentifiers(&identifiers);
+        }
+
         define_class!(
             /// The object macOS calls when somebody presses a button on a banner.
             ///
@@ -2622,6 +2633,8 @@ pub mod notify {
             Delivery::NotAttempted("Notification Center is macOS only; this build posts nothing.")
         }
 
+        pub fn withdraw(_identifier: &str) {}
+
         pub fn install(_responder: Responder) -> Installed {
             Installed::NotAttempted(
                 "Notification Center is macOS only; this build registers no notification \
@@ -2647,6 +2660,13 @@ pub mod notify {
     /// this module existed.
     pub fn post(notification: &Notification) -> Delivery {
         platform::post(notification)
+    }
+
+    /// Take back the notification posted under `identifier`, on screen or still on its way.
+    /// For an approval banner, the request id: a request answered elsewhere leaves no banner
+    /// whose buttons answer nothing (#501).
+    pub fn withdraw(identifier: &str) {
+        platform::withdraw(identifier)
     }
 
     /// Who gets told that a button was pressed.
