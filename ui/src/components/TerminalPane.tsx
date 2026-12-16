@@ -3951,7 +3951,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           event.preventDefault();
           owner.suggestion = null;
           term.element?.querySelector("[data-inline-suggestion]")?.remove();
-          writeToPane(paneId, suggested);
+          const wrote = writeToPane(paneId, suggested);
+          if (wrote !== "written") {
+            useWorkspace
+              .getState()
+              .pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+          }
           return false;
         }
         if (event.type === "keydown") {

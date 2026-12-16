@@ -2139,7 +2139,7 @@ export const STRINGS = {
   "settings.signature.why":
     "A Developer ID costs $99 a year, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not.",
   "settings.localFirst.hint":
-    "Tervin sends nothing you did not attach: a turn carries the prompt you typed and what you chose to put with it.",
+    "Tervin sends only your prompt and the attachments you choose as the content of a turn.",
   "settings.auditLog.hint":
     "Append-only. Records what was requested, what was decided, by whom, and what ran.",
   "settings.policyRules.hint":
