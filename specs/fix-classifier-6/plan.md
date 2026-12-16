@@ -12,3 +12,13 @@ that can write, delete, run code or reach the network, and the c1a352a floor sta
 | #224 | A word's zsh glob qualifier holding `e` or `+` (`*(e:…:)`, `*(+fn)`) is unread. |
 | #233, #234 | Arithmetic (`$((…))`, `((…))`, `$[…]`, `let`) naming a variable the line set to what it cannot read (a value holding `$` or a backtick, `read`, `mapfile`) is unread. |
 | #166 | Read through: `busybox`, `setsid`, `flock`, `watch` and `ssh`'s remote command; `ssh -o ProxyCommand/LocalCommand` and tar's command options are unread. The rest is listed in the hand-back. |
+
+## Review round 1 (NO-GO), and what was done
+
+1. Allow coverage widened by a git the wrapper's command shows (`env 'GIT_SSH_COMMAND=x' true; setsid git status`): the reading without the #166 wrappers is taken beside it and its unread findings kept, so coverage needs both.
+2. A lease seen only by a reading not kept (`git -C . push --force-with-lease>push.log origin main`): the rule reads every reading's reasons, the floor's included.
+3. ssh options after the destination: read, so `ssh host -p 2222 git push --force …` and `ssh host -o ProxyCommand=…` ask.
+4. Quadratic `names_a_state_parameter` (exposed by `busybox printf -commands…`): the option prefix is measured once per word.
+5. Continued here-document lines are quadratic: present at the base, not changed.
+P2: python `-W`/`-X`, ruby `-I`/`-r`, node `-r` take values, `-mjson.tool` is a module; `REPLY`/`MAPFILE`; nested arithmetic bodies; a qualifier after another's argument; `L+1` is a size; `watch -x` runs argv; tar's `-I` in a cluster. Left: `cat x | ssh host python3` (the remote script loses the pipe, as `bash -c` does).
+P3 left: the Force push regex matches `echo 'git push --force'` (at the base); `forces_a_push` classifies the line again.
