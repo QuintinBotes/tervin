@@ -1226,6 +1226,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_spawn,
             commands::pty_attach,
             commands::pty_write,
+            commands::pty_write_not_run,
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,

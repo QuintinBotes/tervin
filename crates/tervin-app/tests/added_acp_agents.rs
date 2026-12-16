@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tervin_app::commands::{
-    add_acp_agent, resolve_launch, start_thread_agent, CommandError, ThreadStartRequest,
+    add_acp_agent, resolve_launch, start_thread_agent, CommandError, StartedThread,
+    ThreadStartRequest,
 };
 use tervin_app::state::AppState;
 use tervin_app::work::{
@@ -269,6 +270,16 @@ impl World {
     /// Start a Thread's agent from a profile, through the resolution and the assembly a
     /// Thread uses, and read back the arguments it was started with.
     async fn launch(&self, profile_id: &str) -> Result<Vec<String>, CommandError> {
+        let started = self.start_agent(profile_id).await?;
+        started.launched.session.shutdown().await.unwrap();
+        Ok(
+            serde_json::from_slice(&std::fs::read(self.project.join("argv.json")).unwrap())
+                .unwrap(),
+        )
+    }
+
+    /// Start a Thread's agent from a profile as [`Self::launch`] does, and leave it running.
+    async fn start_agent(&self, profile_id: &str) -> Result<StartedThread, CommandError> {
         // The request's model and effort, both `None` below, as `thread_start` passes them.
         let resolved = resolve_launch(&self.state, Some(profile_id), None, None)?;
         let mut request = ThreadStartRequest {
@@ -296,13 +307,8 @@ impl World {
             ),
         )
         .await
-        .expect("the launch timed out")
-        .expect("the launch failed");
-        started.launched.session.shutdown().await.unwrap();
-        Ok(
-            serde_json::from_slice(&std::fs::read(self.project.join("argv.json")).unwrap())
-                .unwrap(),
-        )
+        .expect("the launch timed out")?;
+        Ok(started)
     }
 
     /// Launch `profile_id`, and hold that it was refused before anything started, with a
@@ -496,6 +502,40 @@ async fn an_added_acp_agent_launches_with_its_arguments_once() {
         ["--acp", "--model=x"],
         "the agent was not started with each of its arguments once"
     );
+}
+
+#[tokio::test]
+async fn a_running_thread_is_named_as_the_agent_it_started_as_once_another_takes_its_id() {
+    // #133: "Helper" and "HELPER" are both `helper-acp`, so adding the second replaced the
+    // adapter a running Helper Thread was started from, and the window named that Thread from
+    // the registry: as HELPER.
+    let Some(world) = World::start(CLAUDE_ONLY) else {
+        return;
+    };
+    let id = world.add("Helper", &[]).expect("Add refused Helper");
+    let started = world.start_agent(&id).await.expect("Helper did not start");
+    let runtime = world.state.agents.read().get(&id).unwrap();
+    // What `register_launched_thread` holds, which needs a window to call.
+    world.state.threads.write().insert(
+        started.thread_id.clone(),
+        tervin_app::state::ThreadRuntime {
+            session: Arc::from(started.launched.session),
+            profile_id: id.clone(),
+            runtime_id: id.clone(),
+            identity: runtime.identity(),
+            placement: started.placement,
+        },
+    );
+    assert_eq!(world.add("HELPER", &[]).expect("Add refused HELPER"), id);
+
+    let thread = started.thread_id;
+    let located = world.state.thread_locations();
+    let location = located.iter().find(|l| l.thread_id == thread.to_string());
+    assert_eq!(location.unwrap().runtime_name, "Helper");
+    let seen = tervin_app::review_git::Seen::of(&world.state);
+    assert_eq!(seen.runtimes[&thread], "Helper");
+    let held = world.state.threads.write().remove(&thread).unwrap();
+    held.session.shutdown().await.unwrap();
 }
 
 #[tokio::test]
