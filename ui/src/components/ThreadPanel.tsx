@@ -49,6 +49,7 @@ import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
 import { Shortcut } from "./Shortcut";
+import { VerificationRecipe } from "./VerificationRecipe";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /**
@@ -3213,6 +3214,18 @@ function claimVerdict(event: api.TervinEvent): string | null {
   return /^Proofmesh verdict: (supported|refuted|inconclusive|invalid)$/.exec(output_summary ?? "")?.[1] ?? null;
 }
 
+/** The id of a verification recipe the agent prepared with Proofmesh (#344), read as the runtime wrote it. */
+function recipeId(event: api.TervinEvent): string | null {
+  if (event.payload.type !== "tool.completed") return null;
+  const { tool_name, output_summary, is_error } = event.payload as {
+    tool_name?: string;
+    output_summary?: string;
+    is_error?: boolean;
+  };
+  if (is_error !== false || proofmeshTool(tool_name) !== "prepare_verification") return null;
+  return /^Proofmesh verification recipe: (vr_[A-Za-z0-9]{1,64})$/.exec(output_summary ?? "")?.[1] ?? null;
+}
+
 function TimelineRow({
   event,
   repeated = 1,
@@ -3254,6 +3267,7 @@ function TimelineRow({
   // that costs.
   const severity = severityOf(event);
   const verdict = claimVerdict(event);
+  const recipe = recipeId(event);
 
   return (
     <div
@@ -3347,6 +3361,12 @@ function TimelineRow({
               {t("thread.event.observed")}
             </div>
           )}
+        </div>
+      )}
+
+      {recipe && (
+        <div className="mt-1" style={{ paddingLeft: DETAIL_INDENT }}>
+          <VerificationRecipe id={recipe} />
         </div>
       )}
     </div>

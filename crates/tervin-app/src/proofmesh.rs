@@ -33,9 +33,10 @@ use crate::macos::notify::program::clean;
 ///
 /// Proofmesh serves dozens, some of which start an index, save a note or prepare a command for a
 /// person to approve. `verify_claim` keeps a record of the claim in Proofmesh's own data
-/// directory; none of the seven touches the project or runs its code. `get_symbol` and
-/// `read_evidence` say which bytes of a file Proofmesh read (#342).
-pub const READ_TOOLS: [&str; 7] = [
+/// directory; none of the eight touches the project or runs its code. `get_symbol` and
+/// `read_evidence` say which bytes of a file Proofmesh read (#342). `get_verification` reads a
+/// recipe an agent prepared, for the person to read before approving it (#344).
+pub const READ_TOOLS: [&str; 8] = [
     "workspace_status",
     "get_symbol",
     "read_evidence",
@@ -43,6 +44,7 @@ pub const READ_TOOLS: [&str; 7] = [
     "analyze_impact",
     "find_tests",
     "verify_claim",
+    "get_verification",
 ];
 
 /// The longest one question may take, whatever the caller allows. Proofmesh's own default
@@ -699,7 +701,7 @@ impl Program {
     fn start(&self) -> Result<(Child, Pipes), Unanswered> {
         let mut command = tokio::process::Command::from(self.command());
         let mut child = command
-            // The two profiles the seven tools are in.
+            // The two profiles the eight tools are in.
             .args(["mcp", "--tools", "core,claims"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -870,6 +872,7 @@ echo "$*" >> ran
 if [ "$1" = repo ]; then cat repos; exit 0; fi
 if [ "$1" = completeness ] || [ "$1" = tests ]; then cat "$1.json"; exit "$(cat "$1.code")"; fi
 if [ "$1" = status ]; then cat "status$3.json"; exit 0; fi
+if [ "$1" = verification ]; then cat "verification-$2.out"; exit "$(cat "verification-$2.code")"; fi
 if [ "$1" = export ]; then mkdir "$6" && cp -R exported/. "$6"/ && echo "$6" > exported-to; exit $?; fi
 echo $$ >> pids
 env > env
