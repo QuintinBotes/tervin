@@ -1139,10 +1139,17 @@ impl RulesEngine {
         // Under `HumanOnce` steps 3 and 4 are not taken: a standing grant or an allow rule
         // answering would be an approval nobody gave for this request.
         let answerable = forced_prompt.is_none() && !human_once;
-        // Step 3's grants, read under the same guard: a deny swapped in after the rules were read
-        // could otherwise lose to a grant published after it (#631).
-        let granted = answerable.then(|| self.find_grant(action, ctx)).flatten();
+        // Step 3's grants, copied under the same guard: a deny swapped in after the rules were
+        // read could otherwise lose to a grant published after it (#631). The filesystem is
+        // asked about them only once the guard is gone, so no rules writer waits on a disk.
+        let named = file_of(ctx);
+        let candidates = if answerable {
+            self.grant_candidates(action, ctx, &named)
+        } else {
+            Vec::new()
+        };
         drop(rules);
+        let granted = find_grant(candidates, ctx, named);
         let vouch = self.vouch.read().clone();
         // A Critical line is never decided by an allow rule (spec 006 FR-006); the request names
         // the rule it did not honour.
@@ -1463,13 +1470,12 @@ impl RulesEngine {
         grants.clear();
     }
 
-    fn find_grant(&self, action: &str, ctx: &ActionContext) -> Option<ApprovalScope> {
-        // Narrowed under the lock by what costs nothing to read; the filesystem is asked only
-        // after, outside it, and only once a grant with this text, actor, file and scope exists,
-        // so an evaluation with nothing to inherit costs no filesystem call.
-        let named = file_of(ctx);
-        let candidates: Vec<Grant> = self
-            .grants
+    /// The grants that could cover `action`, narrowed by what costs nothing to read; the
+    /// filesystem is asked only after, outside every lock, in [`find_grant`], and only once a
+    /// grant with this text, actor, file and scope exists, so an evaluation with nothing to
+    /// inherit costs no filesystem call.
+    fn grant_candidates(&self, action: &str, ctx: &ActionContext, named: &File) -> Vec<Grant> {
+        self.grants
             .read()
             .iter()
             .filter(|g| {
@@ -1491,23 +1497,28 @@ impl RulesEngine {
                     }
             })
             .cloned()
-            .collect();
-        let here = std::cell::OnceCell::new();
-        let on_disk = std::cell::OnceCell::new();
-        candidates
-            .into_iter()
-            .find(|g| {
-                (g.file.is_none()
-                    || g.found
-                        == *on_disk.get_or_init(|| named.clone().flatten().and_then(|f| found(&f))))
-                    && (g.scope != ApprovalScope::Workspace
-                        || here
-                            .get_or_init(|| place_of(ctx))
-                            .as_ref()
-                            .is_some_and(|p| g.place.as_ref() == Some(p)))
-            })
-            .map(|g| g.scope)
+            .collect()
     }
+}
+
+/// The first of `candidates` that still covers `ctx`: the same file on disk, and for a Workspace
+/// grant the same place.
+fn find_grant(candidates: Vec<Grant>, ctx: &ActionContext, named: File) -> Option<ApprovalScope> {
+    let here = std::cell::OnceCell::new();
+    let on_disk = std::cell::OnceCell::new();
+    candidates
+        .into_iter()
+        .find(|g| {
+            (g.file.is_none()
+                || g.found
+                    == *on_disk.get_or_init(|| named.clone().flatten().and_then(|f| found(&f))))
+                && (g.scope != ApprovalScope::Workspace
+                    || here
+                        .get_or_init(|| place_of(ctx))
+                        .as_ref()
+                        .is_some_and(|p| g.place.as_ref() == Some(p)))
+        })
+        .map(|g| g.scope)
 }
 
 /// Why `outcome` cannot answer `request`, or `None` when it can: what a `once_only`
