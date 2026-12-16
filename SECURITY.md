@@ -261,7 +261,11 @@ a cleared umask, since a umask of 077 would narrow an un-narrowed socket by itse
 directory, the lock and the log. `socket_dir()` falls back to a short private directory under the
 temp directory when a path no longer fits beside your data, since a Unix socket path is capped
 near 104 bytes, and that fallback is named from the data directory so two profiles never share
-one.
+one. Where only your account can add a name to the temp directory, as macOS gives each account its
+own, the fallback is made by whatever binds in it rather than at every start, so a start that binds
+nothing leaves nothing behind (`startup_makes_no_temp_socket_directory_that_nothing_binds_in`,
+#407). Where the temp directory is shared it is still made at startup, so the name is held before
+anyone else can take it; one that is already there is checked either way.
 
 **One daemon per socket, decided by a lock and not by a file.** `Supervisor::bind` takes an
 exclusive `flock` on `<socket>.lock` before binding, so "is another daemon running?" is a question
@@ -406,10 +410,13 @@ already did. PowerShell's status field is `$LASTEXITCODE` as the hook finds it: 
 be a number, and it can be stale, since a native command that exits 7 followed by `Write-Output ok`
 reports 7 for the second. nushell writes its own OSC 7, and Tervin neither encodes it nor takes it
 over. Round 1 of spec 037's review read nushell 0.114.1's source as encoding control bytes and
-non-ASCII but not a literal `%`, so a directory named `%41` is recorded as `A`, and as writing the
-directory raw into its OSC 2 title, which writes the mark its OSC 7 does not. That is read, not
-observed: `nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it` prints
-what an installed nushell writes, and the machine this was written on had none.
+non-ASCII but not a literal `%`, so a directory named `%41` is recorded as `A`;
+`nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it` prints what an
+installed nushell writes. nushell 0.117 was observed writing the directory raw into its OSC 2 title
+after its own `133;C`, so a name holding `133;D;0` closed every Block run in it at its start, with
+status 0. The hook turns that title and OSC 9;9 off in every nushell it is read by, a nested one
+included (`nushell_s_title_writes_no_mark_out_of_a_directory_name`, #212); a user autoload file
+runs after it and can turn them back on, and nushell's stock prompt still prints the directory raw.
 
 **Alias enumeration** runs `$SHELL -ic alias`, which sources your rc files. The output is treated
 as untrusted input and only ever parsed, never executed, which is why discovered profiles are

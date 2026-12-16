@@ -655,8 +655,10 @@ pub struct CtlServer {
 impl CtlServer {
     /// Bind the socket and serve until dropped.
     pub fn start(socket: PathBuf, deps: CtlDeps) -> std::io::Result<Self> {
+        // Made here, not only at startup: under a deep home the temp fallback is left to
+        // whoever binds in it (#407).
         if let Some(dir) = socket.parent() {
-            tervin_core::paths::create_private_dir(dir)?;
+            tervin_core::paths::create_socket_dir(dir)?;
         }
         // A stale socket from a crashed session would make `bind` fail.
         let _ = std::fs::remove_file(&socket);
