@@ -643,12 +643,78 @@ impl Program {
 
     /// Proofmesh's id for the repository at `root`.
     ///
-    /// Asked of the CLI for every question, because the protocol has no quick way to say it:
+    /// Asked of Proofmesh for every question, because the protocol has no quick way to say it:
     /// with one repository registered, a question that names none is answered about that one,
     /// whichever project it is. Not kept, because `proofmesh repo move` gives an id another
-    /// root. A tenth of a second, measured with 26 registered.
+    /// root. A sixth of a second, measured with 26 registered.
     fn repository(&self, root: &Path, deadline: Instant) -> Result<String, Unanswered> {
-        self.registration(root, deadline).map(|(id, _)| id)
+        self.registered(root, deadline).map(|(id, _)| id)
+    }
+
+    /// The id and name Proofmesh's catalog gives the repository at `root`.
+    ///
+    /// Read from `list_repositories`' JSON rather than `proofmesh repo list`, whose lines carry
+    /// a name and a root as written: one with a line break in it can end in a line that reads as
+    /// another repository's, root and all (#636).
+    fn registered(&self, root: &Path, deadline: Instant) -> Result<(String, String), Unanswered> {
+        let root = root.to_str().ok_or(Unanswered::NotRegistered)?;
+        let listed = self.catalog(deadline)?;
+        let mut here = listed.iter().filter(|entry| entry["root"] == root);
+        let (Some(entry), None) = (here.next(), here.next()) else {
+            return Err(Unanswered::NotRegistered);
+        };
+        let id = entry["id"].as_str().filter(|id| {
+            // Drawn in a command line, so its own grammar and nothing else.
+            id.strip_prefix("repo_").is_some_and(|rest| {
+                !rest.is_empty()
+                    && rest.len() <= 64
+                    && rest.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+        });
+        match (id, entry["name"].as_str()) {
+            (Some(id), Some(name)) => Ok((id.to_string(), name.to_string())),
+            _ => Err(failed("it could not list the projects it knows")),
+        }
+    }
+
+    /// Every repository Proofmesh's catalog holds, as its MCP server lists them, asked over a
+    /// stdin that holds the whole exchange and then ends.
+    fn catalog(&self, deadline: Instant) -> Result<Vec<Value>, Unanswered> {
+        let unlisted = || failed("it could not list the projects it knows");
+        let (asked, mut asking) = std::io::pipe().map_err(|_| unlisted())?;
+        let hello = json!({
+            "protocolVersion": crate::mcp_server::LEGACY_PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": { "name": "tervin", "version": env!("CARGO_PKG_VERSION") },
+        });
+        let exchange = [
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": hello }),
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": "list_repositories", "arguments": { "include_missing": true },
+            }}),
+        ]
+        .iter()
+        .map(|message| format!("{message}\n"))
+        .collect::<String>();
+        // Well under a pipe's buffer, so this cannot wait for the reader.
+        std::io::Write::write_all(&mut asking, exchange.as_bytes()).map_err(|_| unlisted())?;
+        drop(asking);
+        let mut command = self.command();
+        command.args(["mcp", "--tools", "core"]).stdin(asked);
+        let left = deadline.saturating_duration_since(Instant::now());
+        let (_, out) = binaries::run_bounded(&mut command, left, MAX_ANSWER_BYTES as u64)
+            .map_err(|_| unlisted())?;
+        String::from_utf8_lossy(&out)
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find(|message| message["id"] == 2)
+            .and_then(|mut answer| {
+                answer["result"]["structuredContent"]["data"]["repositories"]
+                    .as_array_mut()
+                    .map(std::mem::take)
+            })
+            .ok_or_else(unlisted)
     }
 
     /// [`Self::repository`], and whether a person trusted it for build evaluation, under which
@@ -658,6 +724,7 @@ impl Program {
         root: &Path,
         deadline: Instant,
     ) -> Result<(String, bool), Unanswered> {
+        let (id, name) = self.registered(root, deadline)?;
         let mut command = self.command();
         command.args(["repo", "list"]);
         let left = deadline.saturating_duration_since(Instant::now());
@@ -666,12 +733,13 @@ impl Program {
         if !status.success() {
             return Err(failed("it could not list the projects it knows"));
         }
-        let root = root.to_str().ok_or(Unanswered::NotRegistered)?;
-        String::from_utf8_lossy(&listed)
-            .lines()
-            .find_map(|line| repository_at(line, root))
-            .map(|(id, trusted)| (id.to_string(), trusted))
-            .ok_or(Unanswered::NotRegistered)
+        // Only this listing says so. Its line is known whole from the catalog, and another
+        // repository's name can at most add the words, which makes the watch refuse (#636).
+        let root = root.to_string_lossy();
+        let trusted = format!("\n{}", String::from_utf8_lossy(&listed)).contains(&format!(
+            "\n{id}  {name}  {root}  trusted: build evaluation\n"
+        ));
+        Ok((id, trusted))
     }
 
     /// One CLI command's JSON, where it exits with one of `fine`. Its stderr is not read: an
@@ -718,30 +786,6 @@ impl Program {
         };
         Ok((child, pipes))
     }
-}
-
-/// The id on a line of `proofmesh repo list`, if the line is for `root`, and whether a person
-/// trusted it for build evaluation: `<id>  <name>  <root>`, and `  trusted: build evaluation`
-/// after it where one did.
-fn repository_at<'a>(line: &'a str, root: &str) -> Option<(&'a str, bool)> {
-    let mut fields = line.splitn(3, "  ");
-    let id = fields.next()?;
-    // Drawn in a command line, so its own grammar and nothing else.
-    if !id.strip_prefix("repo_").is_some_and(|rest| {
-        !rest.is_empty() && rest.len() <= 64 && rest.bytes().all(|b| b.is_ascii_alphanumeric())
-    }) {
-        return None;
-    }
-    let _name = fields.next()?;
-    let listed = fields.next()?;
-    // The suffix can be part of a directory's name. Neither reading wins if both exist.
-    let trusted = match listed.strip_suffix("  trusted: build evaluation") {
-        Some(short) if root == short && !Path::new(listed).is_dir() => true,
-        Some(short) if root == listed && !Path::new(short).is_dir() => false,
-        None if root == listed => false,
-        _ => return None,
-    };
-    Some((id, trusted))
 }
 
 struct Pipes {
@@ -864,11 +908,34 @@ pub(crate) mod tests {
     /// Long enough for a shell script to start on a loaded machine.
     const PLENTY: Duration = Duration::from_secs(10);
 
+    /// How a scripted `proofmesh` answers the catalog's listing, from `repos.json`: one line for
+    /// a script that is `cd`'d into its own directory.
+    pub(crate) const LISTS: &str = r#"if [ "$1" = mcp ] && [ "$3" = core ]; then while IFS= read -r line; do case "$line" in *list_repositories*) printf '{"jsonrpc":"2.0","id":2,"result":{"structuredContent":{"data":{"repositories":%s}}}}\n' "$(cat repos.json)" ;; esac; done; exit 0; fi"#;
+
+    /// What a `proofmesh` in `dir` knows: each repository's id, name, root and whether it is
+    /// trusted, in `repo list`'s words in `repos` and the catalog's in `repos.json`.
+    pub(crate) fn listing(dir: &Path, repositories: &[(&str, &str, &Path, bool)]) {
+        let mut lines = String::new();
+        let mut json = Vec::new();
+        for (id, name, root, trusted) in repositories {
+            let suffix = if *trusted {
+                "  trusted: build evaluation"
+            } else {
+                ""
+            };
+            lines.push_str(&format!("{id}  {name}  {}{suffix}\n", root.display()));
+            json.push(json!({ "id": id, "name": name, "root": root, "root_exists": true }));
+        }
+        std::fs::write(dir.join("repos"), lines).expect("repos");
+        std::fs::write(dir.join("repos.json"), Value::from(json).to_string()).expect("repos.json");
+    }
+
     /// A `proofmesh` written in sh: it lists the repositories in `repos`, and as a server keeps
     /// what it was sent and runs `answer` for every tool call.
     const SCRIPT: &str = r#"#!/bin/sh
 cd "$(dirname "$0")" || exit 9
 echo "$*" >> ran
+LISTS
 if [ "$1" = repo ]; then cat repos; exit 0; fi
 if [ "$1" = completeness ] || [ "$1" = tests ]; then cat "$1.json"; exit "$(cat "$1.code")"; fi
 if [ "$1" = status ]; then cat "status$3.json"; exit 0; fi
@@ -905,7 +972,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         pub(crate) fn answering(answer: &str) -> Self {
             let dir = tempfile::tempdir().expect("temp dir");
             let path = dir.path().join("proofmesh");
-            std::fs::write(&path, SCRIPT).expect("script");
+            std::fs::write(&path, SCRIPT.replace("LISTS", LISTS)).expect("script");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
             let scripted = Self {
                 client: Proofmesh {
@@ -925,13 +992,16 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         }
 
         pub(crate) fn register(&self, repositories: &[(&str, &Path)]) {
-            let listed: String = repositories
+            let roots: Vec<PathBuf> = repositories
                 .iter()
-                .map(|(id, root)| {
-                    format!("{id}  name  {}\n", root.canonicalize().unwrap().display())
-                })
+                .map(|(_, root)| root.canonicalize().unwrap())
                 .collect();
-            self.write("repos", &listed);
+            let listed: Vec<_> = repositories
+                .iter()
+                .zip(&roots)
+                .map(|((id, _), root)| (*id, "name", root.as_path(), false))
+                .collect();
+            listing(self.dir.path(), &listed);
         }
 
         pub(crate) fn write(&self, name: &str, text: &str) {
@@ -1070,7 +1140,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         assert_eq!(extra, Vec::<&str>::new());
         assert_eq!(
             proofmesh.left("ran"),
-            "repo list\nmcp --tools core,claims\n"
+            "mcp --tools core\nmcp --tools core,claims\n"
         );
     }
 
@@ -1178,48 +1248,46 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
         assert_eq!(proofmesh.left("pids"), "");
     }
 
-    #[test]
-    fn a_trust_suffix_matches_only_without_a_competing_directory() {
-        let parent = tempfile::tempdir().unwrap();
-        let short = parent.path().join("app");
-        let long = parent.path().join("app  trusted: build evaluation");
-        let line = format!("repo_1  my app  {}", long.display());
-        let at = |root: &Path| repository_at(&line, root.to_str().unwrap()).map(|(id, _)| id);
+    #[tokio::test]
+    async fn a_name_that_spans_lines_does_not_lend_another_project_this_ones_root() {
+        // #636: `repo list` writes a name as it is, so the line one with a break in it ends in
+        // reads as a registration of this project, under the other's id.
+        let proofmesh = Scripted::answering(&about("repo_b"));
+        let root = proofmesh.project.path().canonicalize().unwrap();
+        let elsewhere = tempfile::tempdir().expect("temp dir");
+        let name = format!("b  {}\nrepo_c  c", root.display());
+        let listed = [("repo_b", name.as_str(), elsewhere.path(), false)];
+        listing(proofmesh.dir.path(), &listed);
+        assert_eq!(
+            proofmesh.ask().await.expect_err("not registered"),
+            Unanswered::NotRegistered
+        );
+        assert_eq!(proofmesh.left("pids"), "", "no server was asked about it");
 
-        std::fs::create_dir(&short).unwrap();
-        assert_eq!(at(&short), Some("repo_1"));
-        std::fs::create_dir(&long).unwrap();
-        assert_eq!((at(&short), at(&long)), (None, None));
-        std::fs::remove_dir(&short).unwrap();
-        assert_eq!(at(&long), Some("repo_1"));
-    }
-
-    #[test]
-    fn a_repository_is_matched_by_its_whole_root() {
-        let at = |line| repository_at(line, "/code/app").map(|(id, _)| id);
-        assert_eq!(at("repo_1  app  /code/app"), Some("repo_1"));
-        assert_eq!(
-            at("repo_1  my app  /code/app  trusted: build evaluation"),
-            Some("repo_1")
+        // Registered too, it is this one's id that is asked about, and its own trust that counts.
+        let name = format!(
+            "b  {}  trusted: build evaluation\nrepo_c  c",
+            root.display()
         );
-        // #343: the watch refuses a trusted one, and draws an id only of Proofmesh's grammar.
+        let listed = [
+            ("repo_a", "app", root.as_path(), false),
+            ("repo_b", name.as_str(), elsewhere.path(), false),
+        ];
+        listing(proofmesh.dir.path(), &listed);
+        let program = proofmesh.client.program.clone().unwrap();
+        let deadline = Instant::now() + PLENTY;
         assert_eq!(
-            repository_at("repo_1  app  /code/app", "/code/app"),
-            Some(("repo_1", false))
+            program.registration(&root, deadline),
+            Ok(("repo_a".to_string(), false))
+        );
+        listing(
+            proofmesh.dir.path(),
+            &[("repo_a", "my  app", root.as_path(), true)],
         );
         assert_eq!(
-            repository_at(
-                "repo_1  app  /code/app  trusted: build evaluation",
-                "/code/app"
-            ),
-            Some(("repo_1", true))
+            program.registration(&root, deadline),
+            Ok(("repo_a".to_string(), true))
         );
-        assert_eq!(at("repo_\u{202e}1  app  /code/app"), None);
-        assert_eq!(at("repo_  app  /code/app"), None);
-        assert_eq!(at("repo_1  app  /old/code/app"), None);
-        assert_eq!(at("repo_1  app  /code/app/inner"), None);
-        assert_eq!(at("repo_1  app  /odd  /code/app"), None);
-        assert_eq!(at("warning  app  /code/app"), None);
     }
 
     #[tokio::test]

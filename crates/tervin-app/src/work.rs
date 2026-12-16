@@ -6692,12 +6692,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();
         let program = dir.path().join("proofmesh");
-        let listed = format!(
-            "repo_a  p  {}\n",
-            project.path().canonicalize().unwrap().display()
+        let root = project.path().canonicalize().unwrap();
+        crate::proofmesh::tests::listing(dir.path(), &[("repo_a", "p", &root, false)]);
+        let script = format!(
+            "#!/bin/sh\ncd \"$(dirname \"$0\")\"\n{}\ncat repos\n",
+            crate::proofmesh::tests::LISTS
         );
-        std::fs::write(dir.path().join("repos"), listed).unwrap();
-        std::fs::write(&program, "#!/bin/sh\ncat \"$(dirname \"$0\")/repos\"\n").unwrap();
+        std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         let proofmesh = crate::proofmesh::Proofmesh::scripted(program.clone());
         let claude = agent_runtime::claude::ClaudeCodeRuntime::new();
