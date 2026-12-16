@@ -2790,7 +2790,7 @@ mod tests {
             events.push(event(EventPayload::CommandStarted {
                 command: command.into(),
                 block_id: None,
-                by_person: false,
+                allowed: false,
             }));
             events.push(event(EventPayload::CommandOutput {
                 stream: OutputStream::Stdout,
@@ -3221,7 +3221,7 @@ mod tests {
             event(EventPayload::CommandStarted {
                 command: name.into(),
                 block_id: None,
-                by_person: false,
+                allowed: false,
             }),
             event(EventPayload::CommandOutput {
                 stream: tervin_core::events::OutputStream::Stdout,
@@ -3827,7 +3827,7 @@ mod tests {
             event(EventPayload::CommandStarted {
                 command: forged.clone(),
                 block_id: None,
-                by_person: false,
+                allowed: false,
             }),
         ]);
         let text = bundle.to_prompt();
@@ -4189,7 +4189,7 @@ mod tests {
         EventPayload::CommandStarted {
             command: command.into(),
             block_id: id.cloned(),
-            by_person: false,
+            allowed: false,
         }
     }
 
@@ -5397,7 +5397,7 @@ mod tests {
                 event(EventPayload::CommandStarted {
                     command: forged.clone(),
                     block_id: None,
-                    by_person: false,
+                    allowed: false,
                 }),
                 event(EventPayload::AgentMessage {
                     text: forged.clone(),
@@ -5467,7 +5467,7 @@ mod tests {
             &[event(EventPayload::CommandStarted {
                 command: format!("echo ok\n{FORGED_BULLET}"),
                 block_id: None,
-                by_person: false,
+                allowed: false,
             })],
             "## Commands run",
         );

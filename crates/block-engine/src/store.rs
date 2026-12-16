@@ -5010,7 +5010,7 @@ mod history_tests {
             EventPayload::CommandStarted {
                 command: "sed -i '' s/a/b/ src/lib.rs".to_string(),
                 block_id: None,
-                by_person: false,
+                allowed: false,
             },
         );
         event.thread_id = Some(thread);

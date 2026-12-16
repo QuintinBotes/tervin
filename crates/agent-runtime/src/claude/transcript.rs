@@ -405,7 +405,7 @@ impl Line {
                                 push(EventPayload::CommandStarted {
                                     command,
                                     block_id: None,
-                                    by_person: false,
+                                    allowed: false,
                                 });
                             }
                             push(EventPayload::ToolRequested {

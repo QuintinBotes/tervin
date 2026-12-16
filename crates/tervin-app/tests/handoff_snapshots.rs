@@ -300,7 +300,7 @@ fn the_estimate_in_the_response_is_the_one_the_prompt_was_cut_against() {
             EventPayload::CommandStarted {
                 command: format!("step{i:02}"),
                 block_id: None,
-                by_person: false,
+                allowed: false,
             },
         );
         append(

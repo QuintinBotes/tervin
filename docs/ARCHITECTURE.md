@@ -2412,8 +2412,9 @@ in-flight view.
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
 is not in the ledger, which is the honest shape: the fleet view owns live state. There are seven
-moments and `ledger.rs`'s header names each: a Block closing (a pane's, or an agent session's through
-`record_agent_block`, #303, which says `ungated` until the host's call id reaches the Block), a gate refusing, an MCP Ledger tool
+moments and `ledger.rs`'s header names each: a Block closing (a pane's, or a command Tervin ran for an agent
+through an ACP terminal, `record_agent_block`, #303; an agent's other commands get no Run until the
+host's call id reaches the Block), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
 as described above, a pull request being opened or merged from Review, a project's check
 ending or being refused, and a notes file written by a person's press.

@@ -324,7 +324,7 @@ impl MuseNormalizer {
                     EventPayload::CommandStarted {
                         command,
                         block_id: None,
-                        by_person: true,
+                        allowed: false,
                     },
                 )]
             }
@@ -563,7 +563,7 @@ mod tests {
         let started = feed(&mut n, "item/started", json!({"item": item}));
         assert!(started[0].summary.starts_with("You ran: git status"));
         assert!(
-            matches!(&started[0].payload, EventPayload::CommandStarted { command, by_person: true, .. } if command == "git status")
+            matches!(&started[0].payload, EventPayload::CommandStarted { command, allowed: false, .. } if command == "git status")
         );
         let done = json!({"itemId": "u1", "kind": "userShell", "turnId": null, "revision": 2, "status": "completed", "commandText": "git status", "exitCode": 0, "durationMs": 12});
         let completed = feed(&mut n, "item/completed", json!({"item": done}));

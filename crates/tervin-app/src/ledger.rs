@@ -16,8 +16,9 @@
 //!
 //!  1. **A pane's Block closes** ([`record_block`]). Something ran and Tervin watched it
 //!     end; a Block that closed without its completion mark says `Unobserved` rather than
-//!     guess. An agent's Block closing is this moment too ([`record_agent_block`], #303),
-//!     kept apart from the pane's because nothing dispatched into a pane can claim it.
+//!     guess. A command Tervin ran for an agent through an ACP terminal is this moment
+//!     too ([`record_agent_block`], #303); an agent's other commands reach no moment yet,
+//!     because only the host reports them.
 //!  2. **A gate refuses** ([`record_refusal`], called by the agent arbiter in
 //!     `state.rs`). Something did not run, and Tervin is the reason: a Rules denial, or a
 //!     held request that ended unanswered.
@@ -227,27 +228,24 @@ pub fn record_block(
     append_block_run(store, block, ended_at, actor, gate).map(Some)
 }
 
-/// Record a Block an agent's session produced, once it has finished (#303).
+/// Record a command Tervin ran for an agent, once it has finished (#303).
 ///
-/// The agent's, read from its Thread as [`actor_of`] reads it, unless the person ran the
-/// command in that session (Muse's `userShell`): naming the agent there would be #307's
-/// mistake. **The gate is [`Gate::Ungated`]**, the under-claim this module fails towards:
-/// the host's call id does not yet reach the Block, and a decision found by Thread and
-/// text would be another call's (#226).
+/// **Only a command Tervin Rules allowed and Tervin started itself** (an ACP terminal,
+/// `CommandStarted::allowed`), and that is evidence of both columns: it ran, because
+/// Tervin's own waiter saw it end, and an enforceable gate let it through. Every other
+/// agent Block is a host's report, which can be a refused proposal, a replayed transcript
+/// or a result paired with the wrong call, so it writes nothing until the host's call id
+/// carries the decision to it. The actor is the Thread's agent, as [`actor_of`] reads it.
 pub fn record_agent_block(
     store: &Store,
     block: &Block,
-    by_person: bool,
+    allowed: bool,
 ) -> Result<Option<RunId>, block_engine::StoreError> {
-    let Some(ended_at) = block.ended_at else {
+    let Some(ended_at) = block.ended_at.filter(|_| allowed) else {
         return Ok(None);
     };
-    let actor = if by_person {
-        Actor::Human
-    } else {
-        actor_of(store, block, None)
-    };
-    append_block_run(store, block, ended_at, actor, Gate::Ungated).map(Some)
+    let actor = actor_of(store, block, None);
+    append_block_run(store, block, ended_at, actor, Gate::EnforcedAllow).map(Some)
 }
 
 /// The Run for a finished Block, appended.

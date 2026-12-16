@@ -1233,7 +1233,7 @@ impl Normalizer {
                     EventPayload::CommandStarted {
                         command: cmd.clone(),
                         block_id: None,
-                        by_person: false,
+                        allowed: false,
                     },
                 ));
 

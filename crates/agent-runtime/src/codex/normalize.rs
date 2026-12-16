@@ -814,7 +814,7 @@ impl CodexNormalizer {
                         EventPayload::CommandStarted {
                             command: command.clone(),
                             block_id: None,
-                            by_person: false,
+                            allowed: false,
                         },
                     ));
                     return out;

@@ -38,8 +38,10 @@ Protected surfaces touched: the ledger's seal (verification) and the SQLite sche
 
 ## #303: a managed agent's commands
 
-- `agent_blocks::apply` records a Run when an agent Block finishes (a new moment beside
-  `record_block`, which stays the pane's). Actor: the Thread's runtime, or `Human` for a
-  command the event says the person ran (Muse `userShell`, carried as
-  `CommandStarted.by_person`). Gate: `Ungated`, because the host's call id is not yet
-  carried from the gate to the Block; matching by Thread and text is what #226 removed.
+- Narrowed after review round 1 (findings 3 to 6): only a command Tervin Rules allowed and
+  Tervin started itself (an ACP terminal) is recorded, as the Thread's agent with
+  `enforced_allow`, when its own waiter sees it end. `CommandStarted.allowed` carries that
+  from the one place it is true (`acp::normalize::command_started`).
+- Every other agent Block (Claude, Codex, Muse, transcripts) is the host's report: it can
+  be a refused proposal, a replay of a resumed transcript, or paired with the wrong
+  result, so it writes no Run until the host's call id reaches the Block.
