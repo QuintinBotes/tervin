@@ -956,6 +956,7 @@ fn a_thread_in_a_project_never_opened_meets_its_denies() {
             runtime_id: "claude-code",
             tool_name: "Bash",
             input: &input,
+            files: &[],
             cwd: &cwd.display().to_string(),
             wait: Some(std::time::Duration::from_millis(200)),
             answering: tervin_core::Answering::Policy,

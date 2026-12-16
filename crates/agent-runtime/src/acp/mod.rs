@@ -1969,6 +1969,7 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
         let ground = rules_engine::Ground {
             cwd: conn.shared.cwd.clone(),
             worktree_root: None,
+            repository: None,
             project_root: Some(conn.shared.project_root.display().to_string()),
             home: std::env::var("HOME").ok(),
         };
