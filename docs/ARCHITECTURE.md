@@ -2345,7 +2345,8 @@ as Proofmesh's, and it changes nothing Rules decides.
 `proofmesh_reach(root)` takes the checkout Review shows, compares its HEAD with where it forked from
 the project's checkout (or, for the project, from its upstream), and asks about the project's main
 checkout, where a Task's branch is reachable, so no copy is registered or indexed in place. It may
-index the head commit, so it never runs on opening Review. Uncommitted work is said to be left out.
+index the head commit, so it never runs on opening Review. Uncommitted work is said to be left out. Proofmesh's own `git diff` reads the repository's textconv, so a repository whose local or worktree
+configuration names a `diff.<driver>.textconv` or `.command` is refused by key before Proofmesh starts.
 
 **A launch can be given `proofmesh mcp`, and only by the person** (#339). The launch preview asks
 `proofmesh repo list` whether it knows the project and the adapter whether it can take a server for

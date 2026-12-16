@@ -525,6 +525,22 @@ pub fn reach(
     checkout: &Checkout,
 ) -> Result<crate::proofmesh::Reach> {
     let (base, head) = range(git, project_root, checkout)?;
+    // Proofmesh's own `git diff` reads the repository's textconv, so a program a cloned
+    // repository names would run on this press. The project's checkout is the one Proofmesh
+    // reads; the copy's worktree configuration is checked too.
+    let mut named = git.repository_diff_programs(project_root)?;
+    named.extend(git.repository_diff_programs(&checkout.path)?);
+    named.sort();
+    named.dedup();
+    if !named.is_empty() {
+        return Err(CommandError::new(
+            "repository_programs",
+            format!(
+                "This repository's own configuration names a diff program ({}), and Proofmesh would run it while it compares the commits. Remove the setting to check what this change reaches.",
+                named.join(", ")
+            ),
+        ));
+    }
     let mut reach = proofmesh
         .reach(project_root, &base, &head)
         .map_err(|e| CommandError::new("proofmesh", e))?;
@@ -702,6 +718,61 @@ mod tests {
             ended: false,
             busy: false,
         }
+    }
+
+    /// P1-1 of review round 1: Proofmesh's `git diff` reads the repository's own textconv,
+    /// so a cloned repository could have a press of Reach run its script.
+    #[test]
+    fn reach_refuses_a_repository_that_names_its_own_diff_program() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("p");
+        std::fs::create_dir(&project).unwrap();
+        git(&project, &["init", "-q", "-b", "main"]);
+        std::fs::write(project.join(".gitattributes"), "*.conv diff=conv\n").unwrap();
+        git(&project, &["add", "."]);
+        git(&project, &["commit", "-q", "-m", "fork"]);
+        let copy = dir.path().join("copy");
+        git(
+            &project,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "tervin/a",
+                copy.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(copy.join("a.conv"), "x\n").unwrap();
+        git(&copy, &["add", "."]);
+        git(&copy, &["commit", "-q", "-m", "agent"]);
+
+        let program = dir.path().join("proofmesh");
+        let listed = format!("repo_a  p  {}\n", project.canonicalize().unwrap().display());
+        std::fs::write(dir.path().join("repos"), listed).unwrap();
+        std::fs::write(
+            &program,
+            "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$1\" >> ran\nif [ \"$1\" = repo ]; then cat repos; exit 0; fi\nexit 2\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let proofmesh = crate::proofmesh::Proofmesh::scripted(program);
+        let service = GitService::new();
+        let agent = at(&copy, Some(copy.to_str().unwrap()));
+        let ran = || std::fs::read_to_string(dir.path().join("ran")).unwrap_or_default();
+
+        for key in ["diff.conv.textconv", "diff.conv.command"] {
+            git(&project, &["config", "--local", key, "./conv.sh"]);
+            let refused = reach(&service, &proofmesh, &project, &agent).unwrap_err();
+            assert_eq!(refused.code, "repository_programs");
+            assert!(refused.message.contains(key), "{}", refused.message);
+            assert_eq!(ran(), "", "Proofmesh was started");
+            git(&project, &["config", "--local", "--unset", key]);
+        }
+        // Without one, Proofmesh is asked.
+        assert!(reach(&service, &proofmesh, &project, &agent).is_err());
+        assert!(ran().contains("completeness"), "{}", ran());
     }
 
     #[test]
