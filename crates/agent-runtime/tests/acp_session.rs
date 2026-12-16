@@ -320,10 +320,11 @@ def scenario_unknown_method():
     return "end_turn"
 
 def scenario_outside_the_mounts():
-    # The wave 1 code review's request, byte for byte but for the marker's directory, sent
-    # whatever the client advertised: an agent is not obliged to read the capabilities.
+    # The wave 1 code review's request, byte for byte but for the marker's directory and this
+    # session's id (another's is refused, #664), sent whatever the client advertised: an agent
+    # is not obliged to read the capabilities.
     send({"jsonrpc": "2.0", "id": 100, "method": "terminal/create",
-          "params": {"sessionId": "s1", "command": "/usr/bin/touch",
+          "params": {"sessionId": SESSION, "command": "/usr/bin/touch",
                      "args": [os.environ["OUTSIDE_MARKER"]]}})
     while True:
         reply = read()
@@ -1699,6 +1700,64 @@ async fn a_file_request_for_another_session_is_refused() {
     }
     for reply in &replies[3..] {
         assert_eq!(reply["result"]["content"], json!("kept\n"), "{reply}");
+    }
+}
+
+#[tokio::test]
+async fn a_terminal_request_for_another_session_is_refused() {
+    // #664: the terminal id alone chose the terminal, so another session's request read,
+    // killed or released this one's command.
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let tid = "tervin-term-1";
+    let other = "fake-session-2";
+    let mine = "fake-session-1";
+    let requests = json!([
+        [1, "terminal/create", { "sessionId": mine, "command": "/bin/sleep", "args": ["120"], "cwd": root }],
+        [2, "terminal/output", { "sessionId": other, "terminalId": tid }],
+        [3, "terminal/kill", { "sessionId": other, "terminalId": tid }],
+        [4, "terminal/release", { "sessionId": other, "terminalId": tid }],
+        [5, "terminal/wait_for_exit", { "sessionId": other, "terminalId": tid }],
+        [6, "terminal/create", { "sessionId": other, "command": "/bin/echo", "args": ["x"], "cwd": root }],
+        [7, "terminal/output", { "sessionId": mine, "terminalId": tid }],
+        [8, "terminal/kill", { "sessionId": mine, "terminalId": tid }],
+        [9, "terminal/wait_for_exit", { "sessionId": mine, "terminalId": tid }],
+        [10, "terminal/release", { "sessionId": mine, "terminalId": tid }],
+    ]);
+    let (arbiter, asked) = recording_arbiter();
+    let Some((replies, session)) = answers(&fixture, requests, arbiter).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(replies.len(), 10, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["terminalId"],
+        json!(tid),
+        "{}",
+        replies[0]
+    );
+    for reply in &replies[1..6] {
+        assert_eq!(reply["error"]["code"], json!(-32602), "{reply}");
+        let said = reply["error"]["message"].as_str().unwrap_or_default();
+        assert!(said.contains("not this session's id"), "{reply}");
+    }
+    assert_eq!(
+        asked.lock().unwrap().len(),
+        1,
+        "only this session's command is asked about"
+    );
+    // Still running, so still this session's to read, kill and release.
+    let output = replies[6]["result"]
+        .as_object()
+        .expect("this session's output is answered");
+    assert_eq!(
+        output.get("exitStatus"),
+        Some(&Value::Null),
+        "{}",
+        replies[6]
+    );
+    for reply in &replies[7..] {
+        assert!(reply.get("error").is_none(), "{reply}");
     }
 }
 
