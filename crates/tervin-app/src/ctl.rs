@@ -1628,6 +1628,17 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 ask::decided(&deps.store, effective, "denied", SECURE_INPUT_REFUSAL);
                 return error(SECURE_INPUT_REFUSAL);
             }
+            // The rules answered for where the pane stood; somewhere else, another project's
+            // rules speak, and the dispatch filed below would name the wrong place (#630).
+            let stayed = (deps.panes)()
+                .into_iter()
+                .any(|p| p.id == pane_id && p.cwd == pane.cwd && p.host == pane.host);
+            if !stayed {
+                let said = "The pane moved while the command was recorded. Nothing was sent; \
+                            submit it again.";
+                ask::decided(&deps.store, effective, "denied", said);
+                return error(said);
+            }
             let at = tervin_core::now();
             // Expected before the write, so the Block it starts is this submit's and not a
             // later one's of the same line.
@@ -2772,6 +2783,34 @@ mod tests {
             claimed.join().unwrap(),
             None,
             "the person's Block was filed under the tool"
+        );
+    }
+
+    #[test]
+    fn an_allowed_submit_is_not_sent_once_the_pane_moved_while_it_was_recorded() {
+        // #630: an allow read where the pane stood is not an allow wherever it went next.
+        let mut deps = one_pane(Arc::default(), || panic!("sent to a pane that had moved"));
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        deps.panes = Arc::new(move || {
+            let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vec![PaneRow {
+                id: "p1".to_string(),
+                title: None,
+                cwd: if n == 0 { "/work" } else { "/elsewhere" }.to_string(),
+                alive: Some(true),
+                supervisor_lost: None,
+                window: "main".to_string(),
+                host: "local".to_string(),
+            }]
+        });
+        let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        let last = deps.store.recent_audit(1).unwrap().remove(0);
+        assert_eq!(
+            last.decision.as_deref(),
+            Some("denied"),
+            "{:?}",
+            last.detail
         );
     }
 
