@@ -1999,6 +1999,7 @@ export const STRINGS = {
   "settings.label.keyboardHintBar": "Keyboard hint bar",
   "settings.label.layout": "Layout",
   "settings.label.ligaturesInTheInterface": "Ligatures in the interface",
+  "settings.label.emojiWidths": "Emoji widths",
   "settings.label.localFirst": "Local-first",
   "settings.label.mcpServer": "MCP server",
   "settings.label.knowledge": "Project knowledge over MCP",
@@ -2139,7 +2140,7 @@ export const STRINGS = {
   "settings.signature.why":
     "A Developer ID costs $99 a year, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not.",
   "settings.localFirst.hint":
-    "Tervin sends nothing you did not attach: a turn carries the prompt you typed and what you chose to put with it.",
+    "Tervin sends only your prompt and the attachments you choose as the content of a turn.",
   "settings.auditLog.hint":
     "Append-only. Records what was requested, what was decided, by whom, and what ran.",
   "settings.policyRules.hint":
@@ -2241,6 +2242,8 @@ export const STRINGS = {
     "The lines the terminal draws are mirrored into a live region a screen reader can read; it covers the grid only.",
   "settings.accessibility.hint":
     "The workspace chrome carries roles and names, and the waiting count is a live region; the terminal grid is read a different way, which is the switch below.",
+  "settings.graphemes.hint":
+    "Reaches output written after it is turned on. The shell measures emoji with its own tables, so a command line holding one can sit a cell off while you edit it.",
   "settings.ligatures.toggle": "Renders => and != as single glyphs, where the font provides them.",
   "settings.ligatures.hint":
     "Tervin's own monospaced text, and the terminal grid on its own switch. The grid joins a fixed list of sequences (=> != === -> and the like), so a ligature your font has for anything else is not drawn.",

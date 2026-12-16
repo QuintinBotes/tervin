@@ -120,10 +120,12 @@ because a fingerprint needs a finger.
 
 ## Data handling
 
-**Nothing leaves your machine that you did not attach.** Prompts and explicit `Attachment`s go to
-the runtime you selected. There is no code path that sends scrollback, file contents, or
-environment variables: the promise is enforced by there being no other way in. This holds for
-local endpoints too. One exception was decided by the owner (spec 014, 2026-12-10): with
+**Nothing leaves your machine that you did not attach.** This promise covers the content of a
+turn. Tervin passes your prompt and explicit `Attachment`s to the runtime you selected. It adds
+no scrollback, file contents or environment variables to the prompt. This holds for local
+endpoints too. The table below lists credentials separately, including what Tervin hands an
+ACP agent for an HTTP MCP server.
+One exception was decided by the owner (spec 014, 2026-12-10): with
 *Project files over MCP* switched on in Settings, off by default, `tervin mcp` hands the agent
 that runs it passages of a project's text, for a project whose search you switched on, and
 records each search in the Ledger.
@@ -141,16 +143,17 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Fourteen, as of this writing, and the test above fails when a fifteenth appears. Ten reach
-something, one of them only ever on this machine. One starts a program on this machine that is not asked to reach anything, and the last
-three rows are files that hold one of git's network verbs as a word to recognise, listed because the
-scan reads text and cannot tell a word matched from a word run.
+Fifteen, as of this writing, and the test above fails when a sixteenth appears. Ten reach
+something, two of them only ever on this machine. One passes a checked URL to an agent and
+one starts a local program that opens no connection. The last three rows hold git network
+verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
-| `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint you configured. Every address Tervin probes unasked is `127.0.0.1`, so on an unmodified install this leaves nothing; a remote address is one you typed. The list is not counted here because it grows: `known_local_endpoints` in that file is where it is written down. | On `POST /v1/chat/completions`, your prompt and the text of your attachments. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. A probed port may be held by something that is not a model server (on a stock Mac, AirPlay answers `:5000`), and such a program receives that one bodiless `GET` and nothing further. |
+| `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint. Every built-in address in `known_local_endpoints` is on `127.0.0.1`. You can add a remote address. The client follows a redirect only within the address you configured, and refuses one to another host (#611). | On `POST /v1/chat/completions`, your prompt and the text of your attachments. From Describe a command (⇧⌘L), the words you typed in that box and a fixed instruction asking for one line, to the endpoint you chose there, and nothing about the machine. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. Both requests carry the endpoint's bearer token if you configured one. |
 | `agent-runtime/src/models.rs` | One of three hosts named in the provider table, `api.anthropic.com`, `api.openai.com` and `generativelanguage.googleapis.com`, on its model-list route, when you press Test on that provider's row under Settings, Model providers. The button names the host and the variable before anything is sent; nothing is sent at startup, at discovery or when the panel opens. The client follows no redirect and uses no proxy, so the connection goes to the host the button named. | One header holding the value of the variable the button named (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), read from Tervin's environment or, where that lacks it, your login shell, for that one request. No body and no query. The value is not written to a file, logged, sent to the window or kept between presses. |
-| `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
+| `agent-runtime/src/local/identify.rs` | The configured model endpoint's host and port, using the same client as `local/mod.rs`, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
+| `agent-runtime/src/mcp.rs` | The MCP server URL you configured in `mcp.json` (HTTPS, or HTTP on loopback only). Tervin checks the URL with `reqwest::Url`. The ACP agent connects to the server. | When a session starts or resumes, Tervin passes each enabled HTTP server's name, checked URL and headers over stdio to an ACP agent that declares HTTP MCP support. If you set `bearerTokenEnv`, Tervin adds the token from that variable as a bearer header and omits the server if the token is missing or unusable. The agent decides which MCP requests to send. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
@@ -165,12 +168,11 @@ scan reads text and cannot tell a word matched from a word run.
 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
 Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own
-connection to its own provider. No test here can speak for what it sends; what Tervin controls is
-that it is handed your prompt and your attachments and nothing else. And **the destination is
-subject to your proxy settings**, since reqwest consults `ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY`
-and, on macOS, the system network configuration, exactly as `curl` does, except the provider test
-in `agent-runtime/src/models.rs`, which uses no proxy: its button names one destination, and a
-network that requires a proxy for it answers "could not establish" with the error's kind.
+connection to its own provider and any MCP servers it uses. No test here can speak for what
+that program sends. And **the model endpoint client respects proxy settings** in the environment
+(`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`). The provider test in
+`agent-runtime/src/models.rs` uses no proxy. Its button names one destination, and a network
+that requires a proxy for it answers "could not establish" with the error's kind.
 
 The scan finds the shapes it names. A call assembled at runtime, or an outbound path spelled in a
 way nobody listed, is invisible to it: it is a tripwire on the plausible edit rather than a proof

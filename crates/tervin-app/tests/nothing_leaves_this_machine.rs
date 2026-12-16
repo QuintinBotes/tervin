@@ -173,7 +173,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Fourteen rows, ten of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Fifteen rows, ten of which reach something. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -207,21 +207,24 @@ struct Site {
 ///
 /// The fourteenth is spec 044's network guard for a browser preview, which is here the other
 /// way round from the rest: it opens connections so that a page cannot.
+///
+/// The fifteenth is #176's HTTP MCP configuration. Tervin checks the URL with `reqwest`
+/// and the ACP agent makes the connection.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
         constructs: &["reqwest"],
         reaches: "the base URL of an OpenAI-compatible endpoint the user configured — \
                   `http://127.0.0.1:1234/v1` and its neighbours by default, or any \
-                  address typed into Settings. reqwest is built with its default proxy \
-                  behaviour, so a proxy set in the environment or in macOS's network \
-                  settings applies here as it does to curl.",
+                  address typed into Settings. reqwest follows a redirect only within that origin (#611) and consults \
+                  the proxy settings in the environment.",
         carries: "on `POST /v1/chat/completions`, the conversation: each turn is the \
                   prompt the user typed with the text of the `Attachment`s they chose, \
-                  and nothing else. On `GET /v1/models`, which runs at discovery and so \
+                  or, for Describe a command, the description and a fixed instruction \
+                  asking for one line. On `GET /v1/models`, which runs at discovery and so \
                   outside any turn, no body at all — including when the port turns out \
                   to be held by something that is not a model server, which on a stock \
-                  Mac `:5000` is.",
+                  Mac `:5000` is. Both requests carry the endpoint's bearer token if configured.",
     },
     Site {
         path: "crates/agent-runtime/src/models.rs",
@@ -241,7 +244,7 @@ const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/identify.rs",
         constructs: &["reqwest"],
-        reaches: "the same host and port as the entry above, on a product's own route \
+        reaches: "the configured model endpoint's host and port, on a product's own route \
                   (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than \
                   under `/v1`. No route is tried until that endpoint's `GET /v1/models` \
                   has answered, and the search stops at the first route that replies, so \
@@ -250,6 +253,17 @@ const OUTBOUND: &[Site] = &[
                   token — the key was configured for the model API, not for a route \
                   whose semantics Tervin does not know. Like the model list it runs at \
                   discovery, outside any turn.",
+    },
+    Site {
+        path: "crates/agent-runtime/src/mcp.rs",
+        constructs: &["reqwest"],
+        reaches: "the MCP server URL the person configured in `mcp.json` (HTTPS, or HTTP \
+                  on loopback only). Tervin uses `reqwest::Url` to check the address. The \
+                  ACP agent opens the connection.",
+        carries: "over stdio to an ACP agent that declares HTTP MCP support, the enabled \
+                  server's name, checked URL and headers. If `bearerTokenEnv` names a \
+                  variable, its value goes in the Authorization header. An absent or \
+                  unusable token leaves that server out.",
     },
     Site {
         path: "crates/session-manager/src/probe.rs",
@@ -777,9 +791,9 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 15] = [
+    const NUMERAL: [&str; 16] = [
         "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-        "Eleven", "Twelve", "Thirteen", "Fourteen",
+        "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

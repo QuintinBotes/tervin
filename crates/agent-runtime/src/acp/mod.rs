@@ -619,11 +619,28 @@ impl AcpRuntime {
             if let Some(error) = mcp_error {
                 shared.note(Severity::Warning, error);
             }
-            shared.metadata.lock().mcp_servers = mcp.declared_states();
+            // shortcut: the process environment only; 042 T007's login-shell read is not
+            // built yet, and a token exported only in a shell profile reads as unset.
+            let (servers, left_out) = mcp.to_acp(init.agent_capabilities.mcp.http, |name| {
+                std::env::var(name).ok()
+            });
+            for sentence in left_out {
+                shared.note(Severity::Warning, sentence);
+            }
+            // Only what was passed on: a server left out above is not declared to anyone.
+            shared.metadata.lock().mcp_servers = mcp
+                .declared_states()
+                .into_iter()
+                .filter(|s| {
+                    servers
+                        .as_array()
+                        .is_some_and(|a| a.iter().any(|e| e["name"] == *s.name))
+                })
+                .collect();
 
             let session_params = json!({
                 "cwd": config.cwd,
-                "mcpServers": mcp.to_acp(),
+                "mcpServers": servers,
             });
 
             let result = match load {

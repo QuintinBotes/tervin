@@ -3596,6 +3596,16 @@ export interface CommandSuggestion {
 export const commandHistory = (query: string, project: string | null, limit = 40) =>
   invoke<CommandSuggestion[]>("command_history", { query, project, limit });
 
+/**
+ * One command line for what the person described, from a model endpoint (#566).
+ *
+ * Sends the description and a fixed instruction to the endpoint named, and nothing else.
+ * The host refuses any runtime that is not a model endpoint, because an agent could act on
+ * the words. The line comes back to be read and filled at the prompt; it is never run.
+ */
+export const proposeCommandLine = (runtimeId: string, description: string) =>
+  invoke<string>("propose_command_line", { runtimeId, description });
+
 /** A directory offered for `cd`, ranked by match and frecency. */
 export interface DirSuggestion {
   path: string;

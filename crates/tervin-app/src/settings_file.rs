@@ -69,6 +69,9 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("lineHeight", Kind::Num(1.0, 2.0)),
     ("ligatures", Kind::Bool),
     ("gridLigatures", Kind::Bool),
+    ("inlineSuggestions", Kind::Bool),
+    ("suggestionAcceptKey", Kind::OneOf(&["right", "end", "ctrl+f"])),
+    ("graphemes", Kind::Bool),
     ("cursorStyle", Kind::OneOf(&["block", "underline", "bar"])),
     (
         "optionAsMeta",
