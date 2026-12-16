@@ -20,7 +20,7 @@ use crate::acp::{known_acp_agents, AcpRuntime};
 use crate::claude::ClaudeCodeRuntime;
 use crate::local::{known_local_endpoints, LocalModelRuntime};
 use crate::profile::SavedEndpoint;
-use crate::runtime::{AgentRuntime, Discovery, PermissionArbiter};
+use crate::runtime::{AgentRuntime, Discovery, HostHooks, PermissionArbiter};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use std::sync::Arc;
@@ -154,12 +154,24 @@ impl RuntimeRegistry {
     /// implementation entirely — the spec is data, not code — which is the whole
     /// argument for integrating with a protocol rather than with vendors.
     pub fn new(arbiter: Option<Arc<dyn PermissionArbiter>>) -> Self {
+        Self::with_host_hooks(arbiter, None)
+    }
+
+    /// [`Self::new`], with `tasks` answering Claude Code's `TaskCompleted`.
+    pub fn with_host_hooks(
+        arbiter: Option<Arc<dyn PermissionArbiter>>,
+        tasks: Option<Arc<dyn HostHooks>>,
+    ) -> Self {
         let mut runtimes: Vec<Arc<dyn AgentRuntime>> = Vec::new();
 
-        runtimes.push(Arc::new(match arbiter.clone() {
-            Some(a) => ClaudeCodeRuntime::new().with_arbiter(a),
-            None => ClaudeCodeRuntime::new(),
-        }));
+        let mut claude = ClaudeCodeRuntime::new();
+        if let Some(a) = arbiter.clone() {
+            claude = claude.with_arbiter(a);
+        }
+        if let Some(tasks) = tasks {
+            claude = claude.with_host_hooks(tasks);
+        }
+        runtimes.push(Arc::new(claude));
 
         // Codex's app-server asks before running a command its sandbox would block, and
         // Tervin Rules answer, through a person. `exec`, its fallback, never asks.

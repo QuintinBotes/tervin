@@ -82,7 +82,7 @@ pub use path::{resolve_in, Located};
 pub use profile::{AgentProfile, ImportCandidate, ProfileConfig, SavedEndpoint};
 pub use registry::{agent_programs, RuntimeRegistry, GENERIC_AGENTS};
 pub use runtime::{
-    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
+    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery, HostHooks,
     LaunchChoice, LaunchConfig, LaunchOptions, LaunchedSession, PermissionArbiter, PermissionState,
     Presence, ProtocolFamily, ProtocolSeen, Reached, RuntimeError, Sent, SessionMetadata,
 };
