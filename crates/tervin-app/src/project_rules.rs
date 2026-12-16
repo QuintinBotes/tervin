@@ -370,9 +370,10 @@ pub fn answer(
 /// the audit row naming the rules is queued on the recorder, ahead of the row of the decision
 /// they serve. A file read before keeps what was read then.
 pub fn meet(state: &AppState, ground: &rules_engine::Ground) {
-    let Some(place) = place_of(ground) else {
+    let Ok(here) = std::fs::canonicalize(&ground.cwd) else {
         return;
     };
+    let mapped = mapped_place(ground, &here);
     let in_force: Vec<String> = state
         .rules
         .rules()
@@ -385,32 +386,34 @@ pub fn meet(state: &AppState, ground: &rules_engine::Ground) {
         .home
         .as_deref()
         .and_then(|h| std::fs::canonicalize(h).ok());
-    for dir in place.ancestors() {
-        if home.as_deref().is_some_and(|home| home.starts_with(dir)) {
-            break;
-        }
-        if let Some(within) = dir.to_str().filter(|d| !in_force.iter().any(|w| w == d)) {
-            put_in_force_first(state, dir, within);
-        }
-        if dir.join(".git").exists() {
-            break;
+    // The checkout's own files as well as its repository's: a restriction either holds is one
+    // the action meets (#626 review).
+    for place in std::iter::once(here).chain(mapped) {
+        for dir in place.ancestors() {
+            if home.as_deref().is_some_and(|home| home.starts_with(dir)) {
+                break;
+            }
+            if let Some(within) = dir.to_str().filter(|d| !in_force.iter().any(|w| w == d)) {
+                put_in_force_first(state, dir, within);
+            }
+            if dir.join(".git").exists() {
+                break;
+            }
         }
     }
 }
 
-/// Where `ground` stands, canonical: a Thread's worktree stands for the same place in the
-/// repository it was cut from, whether or not that subdirectory exists there.
-fn place_of(ground: &rules_engine::Ground) -> Option<PathBuf> {
-    let here = std::fs::canonicalize(&ground.cwd).ok()?;
-    let mapped = ground
-        .worktree_root
-        .as_deref()
-        .zip(ground.repository.as_deref())
-        .and_then(|(worktree, repo)| {
-            let inside = here.strip_prefix(worktree).ok()?;
-            Some(std::fs::canonicalize(repo).ok()?.join(inside))
-        });
-    Some(mapped.unwrap_or(here))
+/// Where `here`, canonical, stands in the repository a Thread's worktree holding it was cut
+/// from, whether or not that subdirectory exists there. The worktree is canonicalised as the
+/// engine places it, so a linked spelling of it still maps.
+fn mapped_place(ground: &rules_engine::Ground, here: &Path) -> Option<PathBuf> {
+    let worktree = std::fs::canonicalize(ground.worktree_root.as_deref()?).ok()?;
+    let inside = here.strip_prefix(worktree).ok()?;
+    Some(
+        std::fs::canonicalize(ground.repository.as_deref()?)
+            .ok()?
+            .join(inside),
+    )
 }
 
 /// [`meet`]'s half for one root: its denies and asks. Nothing is deleted here; a stale approval
