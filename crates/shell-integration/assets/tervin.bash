@@ -105,17 +105,25 @@ __tervin_report_git() {
 # rest. `PROMPT_COMMAND` is an array on bash 5.1 and a string before it, so both are read:
 # the string form is split on `;` the way bash itself runs it.
 __tervin_is_prompt_entry() {
-  local entry
   if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+    local entry
     for entry in "${PROMPT_COMMAND[@]}"; do
       [[ -n "$entry" && "$1" == "$entry" ]] && return 0
     done
   else
-    local IFS=';'
-    for entry in $PROMPT_COMMAND; do
-      entry="${entry#"${entry%%[![:space:]]*}"}"
-      entry="${entry%"${entry##*[![:space:]]}"}"
-      [[ -n "$entry" && "$1" == "$entry" ]] && return 0
+    # Cut by hand rather than split unquoted: that split was also expanded as file names,
+    # which read the working directory on every command (seconds in a large one) and let a
+    # file name stand in for an entry (#399). Held in the positional parameters, which no
+    # caller can make readonly: a failed assignment in a DEBUG trap ends the handler.
+    # Each cut copies the rest, so a command that is no part of the string, which is
+    # nearly every command, is answered before the first.
+    [[ "${PROMPT_COMMAND-}" == *"$1"* ]] || return 1
+    builtin set -- "$1" "${PROMPT_COMMAND-};"
+    while [[ -n "$2" ]]; do
+      builtin set -- "$1" "${2#*;}" "${2%%;*}"
+      builtin set -- "$1" "$2" "${3#"${3%%[![:space:]]*}"}"
+      builtin set -- "$1" "$2" "${3%"${3##*[![:space:]]}"}"
+      [[ -n "$3" && "$1" == "$3" ]] && return 0
     done
   fi
   return 1

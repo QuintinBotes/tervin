@@ -1670,6 +1670,56 @@ fn the_bash_hook_runs_a_debug_trap_that_was_already_installed_and_still_reports_
 }
 
 #[test]
+fn a_bash_prompt_entry_a_file_name_would_match_is_still_told_from_a_typed_command() {
+    // The string form of `PROMPT_COMMAND` was split unquoted, so each entry was also
+    // expanded as a file name: every lookup read the working directory, seconds a command
+    // in a large one (#399), and a file named `true x` turned the entry `true [x]` into
+    // something else. The entry was then reported as a command before the first prompt,
+    // and the trap's guard dropped the command the user typed.
+    for bash in every_bash() {
+        let home = Scratch::new("bash-globbed-prompt-entry");
+        std::fs::write(home.0.join("true x"), "").expect("could not write a file");
+        std::fs::write(
+            home.0.join(".bash_profile"),
+            "cd \"$HOME\"\nbuiltin set +f\nshopt -u failglob\nunset GLOBIGNORE PROMPT_COMMAND\nPROMPT_COMMAND='true [x]'\n",
+        )
+        .expect("could not write a .bash_profile");
+
+        // A glob in the typed command proves globbing is still on in the user's shell.
+        std::fs::write(home.0.join("glob-marker-42"), "").expect("could not write a file");
+        let observed = observe_with_env(
+            Shell::Bash,
+            &bash,
+            &["-l"],
+            "echo gl[o]b-marker-4[2]",
+            &[("HOME", home.0.display().to_string())],
+        );
+
+        assert_eq!(
+            observed.commands_before_typing,
+            0,
+            "{}: a prompt entry was reported as a command. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+        assert_eq!(
+            observed.reported_commands_after_typing(),
+            vec!["echo gl[o]b-marker-4[2]".to_string()],
+            "{}: the typed command was not reported. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+        assert_eq!(observed.exit_codes_after_typing(), vec![Some(0)]);
+        assert!(
+            printed_on_a_line_of_its_own(&observed.text, "glob-marker-42"),
+            "{}: the typed glob was not expanded. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+    }
+}
+
+#[test]
 fn the_zsh_hook_puts_its_end_mark_back_when_a_theme_rewrites_the_prompt_each_time() {
     // The marker at the foot of `tervin.zsh` is appended **once**, at load, and any
     // `precmd` that assigns `PROMPT` afterwards takes it with it. Three stock oh-my-zsh
