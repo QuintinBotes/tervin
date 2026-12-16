@@ -3361,7 +3361,7 @@ struct Launched {
 }
 
 /// Runs its closure when dropped, unless it was taken out first.
-struct OnDrop<F: FnOnce()>(Option<F>);
+pub(crate) struct OnDrop<F: FnOnce()>(pub(crate) Option<F>);
 
 impl<F: FnOnce()> Drop for OnDrop<F> {
     fn drop(&mut self) {
