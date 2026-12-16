@@ -2334,10 +2334,16 @@ impl Store {
     pub fn verify_ledger(&self) -> Result<crate::run::Verification> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
-        let rows = {
+        let (rows, unlike): (Vec<_>, Vec<_>) = {
             let mut stmt = tx.prepare(&format!("{RUN_COLUMNS} ORDER BY seq ASC"))?;
-            let rows = stmt.query_map([], run_from_row)?;
+            let rows = stmt.query_map([], |r| {
+                let sealed = run_from_row(r)?;
+                let unlike = stored_unlike_decoded(r, &sealed.run)?;
+                Ok((sealed, unlike))
+            })?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?
+                .into_iter()
+                .unzip()
         };
         let end = tx
             .query_row(
@@ -2353,6 +2359,25 @@ impl Store {
             )
             .optional()?;
         tx.commit()?;
+        // The seal is recomputed over the decoded Run, so a stored value the reader
+        // normalises (a name on a person, an exit code past `i32`, a respelled time) has to
+        // be caught here, in chain order with everything `verify` checks (#646).
+        if let Some(at) = unlike.iter().position(Option::is_some) {
+            let walked = crate::run::verify(&rows[..=at]);
+            if !matches!(walked, crate::run::Verification::Intact { .. }) {
+                return Ok(walked);
+            }
+            let field = unlike[at].unwrap_or_default();
+            return Ok(crate::run::Verification::Broken {
+                checked: at,
+                at_seq: rows[at].seq,
+                run_id: rows[at].run.id.clone(),
+                detail: format!(
+                    "this row's {field} on disk is not a value the ledger writes, so it was \
+                     changed after the row was sealed"
+                ),
+            });
+        }
         Ok(crate::run::verify_with_end(&rows, end.as_ref()))
     }
 
@@ -3048,6 +3073,35 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
         seq: r.get(1)?,
         prev_hash: r.get(18)?,
         hash: r.get(19)?,
+    })
+}
+
+/// The first column [`run_from_row`] read into something other than what is stored.
+///
+/// Those are the columns `append_run` would write differently from the decoded Run, so the
+/// row on disk is not the row the seal was recomputed over (#646). A gate, outcome or actor
+/// kind this build cannot read is left to `verify`, which names it unreadable.
+fn stored_unlike_decoded(
+    r: &rusqlite::Row<'_>,
+    run: &crate::run::Run,
+) -> rusqlite::Result<Option<&'static str>> {
+    if run.unreadable_field().is_some() {
+        return Ok(None);
+    }
+    let actor_name: String = r.get(4)?;
+    let started: String = r.get(10)?;
+    let ended: String = r.get(11)?;
+    let exit_code: Option<i64> = r.get(12)?;
+    Ok(if actor_name != run.actor.name() {
+        Some("actor name")
+    } else if started != rfc3339(&run.started_at) {
+        Some("started_at")
+    } else if ended != rfc3339(&run.ended_at) {
+        Some("ended_at")
+    } else if exit_code != run.exit_code.map(i64::from) {
+        Some("exit_code")
+    } else {
+        None
     })
 }
 
@@ -3776,6 +3830,40 @@ mod ledger_tests {
                 panic!("a row whose {column} this build cannot read was verified");
             };
             assert_eq!((checked, at_seq, named.as_str()), (1, 2, field));
+        }
+    }
+
+    #[test]
+    fn an_edit_the_reader_would_normalise_away_is_not_intact() {
+        // #646: each of these decoded to the Run that was sealed, so the recomputed seal
+        // matched a row that is no longer on disk.
+        for edit in [
+            "UPDATE runs SET actor_name = 'someone' WHERE seq = 2",
+            "UPDATE runs SET exit_code = 2147483648 WHERE seq = 2",
+            "UPDATE runs SET started_at = replace(started_at, '+00:00', 'Z') WHERE seq = 2",
+            "UPDATE runs SET ended_at = replace(ended_at, '+00:00', '-00:00') WHERE seq = 2",
+        ] {
+            let (store, dir) = store();
+            for intent in ["ls", "pwd", "id"] {
+                let mut quiet = run(intent);
+                quiet.actor = Actor::Human;
+                quiet.exit_code = None;
+                quiet.outcome = Outcome::Unobserved;
+                quiet.gate = Gate::Observed;
+                store.append_run(&quiet).unwrap();
+            }
+            let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+            other
+                .execute_batch("DROP TRIGGER runs_refuse_update;")
+                .unwrap();
+            assert_eq!(other.execute(edit, []).unwrap(), 1, "{edit}");
+            let Verification::Broken {
+                checked, at_seq, ..
+            } = store.verify_ledger().unwrap()
+            else {
+                panic!("{edit} verified as the row that was sealed");
+            };
+            assert_eq!((checked, at_seq), (1, 2), "{edit}");
         }
     }
 
