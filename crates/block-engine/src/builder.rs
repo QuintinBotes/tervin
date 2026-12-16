@@ -687,7 +687,13 @@ impl BlockBuilder {
                 // it: `exit` from an SSH session, and a local script's OSC 52 write was
                 // covered by a decision the user made about a build server, and announced
                 // as having come from one.
-                self.host = host.clone().unwrap_or_else(|| LOCAL_HOST.to_string());
+                self.host = match host {
+                    // A remote machine named the way this one is recorded would be read as this
+                    // one; its fully qualified spelling is the same name and cannot be (#659).
+                    Some(remote) if remote == LOCAL_HOST => format!("{remote}."),
+                    Some(remote) => remote.clone(),
+                    None => LOCAL_HOST.to_string(),
+                };
                 if self.phase == Phase::Unsynced {
                     self.phase = Phase::AtPrompt;
                 }
@@ -1498,6 +1504,16 @@ mod tests {
         assert!(events
             .iter()
             .any(|e| matches!(e, BlockEvent::Finished(b) if b.status == BlockStatus::Unknown)));
+    }
+
+    #[test]
+    fn a_remote_host_named_local_is_not_this_machine() {
+        // #659 review: the rules read `local` as this machine and meet its project's allows.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, b"\x1b]7;file://local/Users/dev/proj\x07"));
+        assert_ne!(b.host(), LOCAL_HOST);
+        b.consume(&chunk(&pane, b"\x1b]7;file://localhost/Users/dev/proj\x07"));
+        assert_eq!(b.host(), LOCAL_HOST);
     }
 
     #[test]
