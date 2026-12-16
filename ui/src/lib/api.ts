@@ -6477,14 +6477,23 @@ export const CTL_OPEN_TAB_EVENT = "ctl://open-tab";
 
 /**
  * Where `tervin ctl focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and
- * `rename-tab` arrive (#557), once the host has put each to Tervin Rules, written its audit
+ * `rename-tab` arrive (#557), and `group-tab`, `collapse-group` and `expand-group` (#572), once the host has put each to Tervin Rules, written its audit
  * rows, and checked a close against what it saw running. `paneId` is the host's id; a tab
- * verb acts on the tab holding that pane. `name` is set for a rename, already cleaned.
+ * verb acts on the tab holding that pane. `name` is set for a rename or a group, already cleaned.
  */
 export const CTL_WINDOW_EVENT = "ctl://window";
 
 export interface CtlWindowAct {
-  verb: "focus-pane" | "focus-tab" | "close-pane" | "close-tab" | "rename-pane" | "rename-tab";
+  verb:
+    | "focus-pane"
+    | "focus-tab"
+    | "close-pane"
+    | "close-tab"
+    | "rename-pane"
+    | "rename-tab"
+    | "group-tab"
+    | "collapse-group"
+    | "expand-group";
   paneId: string;
   name: string | null;
   /** Who asked, in the host's frame: `external tool “<name>”`. */

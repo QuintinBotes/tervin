@@ -8271,6 +8271,9 @@ mod tests {
             "close-tab",
             "rename-pane",
             "rename-tab",
+            "group-tab",
+            "collapse-group",
+            "expand-group",
             "notify",
         ];
         let named: HashSet<&str> = crate::git::CTL_READS
