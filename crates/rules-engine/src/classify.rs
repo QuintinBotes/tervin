@@ -2345,15 +2345,23 @@ fn expand_one(
             "Runs a script file in the current shell, which Tervin does not read.".to_string(),
         ),
         p if wrapper(p, verdict.bash).is_some() => {
-            for argv in commands(out) {
-                // After the lock file, `-c` hands the next word to `sh -c` (#166).
-                match argv.as_slice() {
-                    [option, script, ..]
-                        if p == "flock" && matches!(option.as_str(), "-c" | "--command") =>
-                    {
+            let command = |a: &str| matches!(a, "-c" | "--command") || a.starts_with("--command=");
+            if p == "flock" {
+                // `-c` hands its word to `sh -c` before or after the lock file (#166).
+                let mut words = args.iter();
+                while let Some(a) = words.next() {
+                    let script = match a.as_str() {
+                        "-c" | "--command" => words.next().map(String::as_str),
+                        _ => a.strip_prefix("--command="),
+                    };
+                    if let Some(script) = script {
                         expand_text(script, depth + 1, budget, out, verdict);
                     }
-                    _ => follow(Some(argv), out, budget),
+                }
+            }
+            for argv in commands(out) {
+                if !(p == "flock" && argv.first().is_some_and(|a| command(a))) {
+                    follow(Some(argv), out, budget);
                 }
             }
         }
@@ -8747,6 +8755,8 @@ mod tests {
             ("flock /tmp/l rm -rf x", "rm -rf x"),
             ("flock -w 5 /tmp/l rm -rf x", "rm -rf x"),
             ("flock /tmp/l -c 'rm -rf x'", "rm -rf x"),
+            ("flock -c 'rm -rf build' /tmp/l", "rm -rf build"),
+            ("flock --command='rm -rf build' /tmp/l", "rm -rf build"),
             ("watch rm -rf x", "rm -rf x"),
             ("watch -n 5 'rm -rf x'", "rm -rf x"),
             ("ssh host rm -rf x", "rm -rf x"),
