@@ -635,7 +635,7 @@ describe("SECURITY.md against the code it describes", () => {
     expect(CTL).toMatch(/const SOCKET_MODE: u32 = 0o600;/);
     expect(CTL).toContain("from_mode(SOCKET_MODE)");
     expect(CTL).toMatch(/const DIR_MODE: u32 = 0o700;/);
-    expect(CTL).toContain("create_private_dir(dir)");
+    expect(CTL).toContain("create_socket_dir(dir)");
     expect(socket).toContain("`0600`");
     expect(socket).toContain("`0700`");
 
