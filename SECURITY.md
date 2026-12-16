@@ -533,8 +533,9 @@ which the ledger files under whoever the shell reports typed it, while the audit
 pressed the key. And Tervin cannot read the line an `enter` answers, which is why it is put to you.
 
 **The pane and tab verbs are each gated as themselves, and a close never ends what Tervin saw
-running unless a rule allows it** (#557). `focus-pane`, `focus-tab`, `rename-pane` and
-`rename-tab` run nothing and are rated Low; a name is passed through the same cleaning a program's
+running unless a rule allows it** (#557). `focus-pane`, `focus-tab`, `rename-pane`,
+`rename-tab` and the tab group verbs `group-tab`, `collapse-group` and `expand-group` (#572) run
+nothing and are rated Low; a name is passed through the same cleaning a program's
 notice is, so it carries no control or bidirectional character. `close-pane` and `close-tab` are
 rated by what they would end: a pane where Tervin saw nothing running closes, and one with a
 command or a Tervin-started agent running, no shell integration (a directory report alone is not

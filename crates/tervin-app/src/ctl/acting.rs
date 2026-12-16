@@ -188,8 +188,8 @@ pub(super) fn carry_out(
     }
 }
 
-/// A pane or tab verb (#557): `focus-pane`, `focus-tab`, `close-pane`, `close-tab`,
-/// `rename-pane` and `rename-tab`, each put to the rules as itself.
+/// `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane`, `rename-tab` (#557),
+/// `group-tab`, `collapse-group` and `expand-group` (#572) each go to the rules as themselves.
 ///
 /// A close is rated by what it would end. Where Tervin saw nothing running it `Discards` and is
 /// let through; where something runs, or Tervin cannot see whether anything does, it `Ends`,
@@ -201,7 +201,10 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
         return error(format!("No pane {pane_id} in this window."));
     };
     let action = match &act {
-        WindowAct::RenamePane(name) | WindowAct::RenameTab(name) | WindowAct::Notify(name) => {
+        WindowAct::RenamePane(name)
+        | WindowAct::RenameTab(name)
+        | WindowAct::GroupTab(name)
+        | WindowAct::Notify(name) => {
             format!("{} {name}", act.verb())
         }
         _ => act.verb().to_string(),

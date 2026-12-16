@@ -45,7 +45,8 @@ already arrives from outside the binary along four routes:
   what it does rather than from the caller's word: a key that only stops is let through,
   `enter` and `ctrl-d` are put to the person, and nothing outside the list is sent.
   `focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and `rename-tab` (#557)
-  are six verbs, each rated and audited as itself; the promise of the two closes is that one
+  are six verbs, and `group-tab`, `collapse-group` and `expand-group` (#572) three more, each rated
+  and audited as itself; the promise of the two closes is that one
   ending something Tervin saw running, or could not see into, is refused unless a rule the
   person wrote allows it. `notify` (#558) promises one path with a program's OSC 777: the
   person's notification switches decide it, and its title is Tervin's frame around the tool's
