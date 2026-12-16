@@ -1183,10 +1183,19 @@ impl RulesEngine {
     /// Put a grant from [`Self::resolve_held`] in force, unless grants were cleared since it was
     /// given: a Thread that stopped meanwhile must not get its Task grant back.
     pub fn put_in_force(&self, granted: Granted) {
+        self.put_in_force_if(granted, || true);
+    }
+
+    /// [`Self::put_in_force`] only if `deliver` reports that the agent heard the approval: one
+    /// nobody received grants nothing standing (#621). `deliver` runs under the grants lock, so
+    /// an agent it wakes cannot ask again before the grant is there. Returns what it reported.
+    pub fn put_in_force_if(&self, granted: Granted, deliver: impl FnOnce() -> bool) -> bool {
         let mut grants = self.grants.write();
-        if self.cleared.load(std::sync::atomic::Ordering::SeqCst) == granted.cleared {
+        let heard = deliver();
+        if heard && self.cleared.load(std::sync::atomic::Ordering::SeqCst) == granted.cleared {
             grants.push(granted.grant);
         }
+        heard
     }
 
     /// Take a request back unanswered, because what it was asked about has changed. `false` if

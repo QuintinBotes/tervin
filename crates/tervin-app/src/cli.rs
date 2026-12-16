@@ -517,7 +517,8 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<text>",
                 required: true,
             }],
-            sentence: "raise a notice on a pane, titled with the name of the external tool, on the \
+            sentence:
+                "raise a notice on a pane, titled with the name of the external tool, on the \
                        notice rail and as a banner only if your switch for program \
                        notifications is on, exactly as OSC 777 from a program is",
         },
