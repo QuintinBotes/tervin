@@ -3729,6 +3729,8 @@ pub fn classify_subject(subject: &Subject<'_>, ground: &crate::blast::Ground) ->
             let inside = matches!(reach, Some(Reach::InsideWorktree | Reach::InsideProject));
             let reads = access == Some("read");
             let level = match (reads, inside) {
+                // A read of a file it does not name could be of any file (#608).
+                _ if path.is_none() => RiskLevel::High,
                 (true, true) => RiskLevel::Low,
                 (true, false) | (false, true) => RiskLevel::Moderate,
                 (false, false) => RiskLevel::High,
@@ -3865,7 +3867,7 @@ mod subject_tests {
 
     #[test]
     fn a_file_read_outside_the_project_or_on_unknown_ground_is_moderate() {
-        for path in [Some("/etc/hosts"), Some("/Users/dev/notes.txt"), None] {
+        for path in [Some("/etc/hosts"), Some("/Users/dev/notes.txt")] {
             assert_eq!(
                 file(Some("read"), path).level,
                 RiskLevel::Moderate,
@@ -3885,6 +3887,18 @@ mod subject_tests {
             &nowhere,
         );
         assert_eq!(rated.level, RiskLevel::Moderate, "{rated:?}");
+    }
+
+    /// Which file it reads cannot be told, so it is asked about as one outside the project is
+    /// not (#608).
+    #[test]
+    fn a_file_read_that_names_no_path_is_high() {
+        let rated = file(Some("read"), None);
+        assert_eq!(rated.level, RiskLevel::High, "{rated:?}");
+        assert!(
+            rated.reasons.join(" ").contains("names no path"),
+            "{rated:?}"
+        );
     }
 
     #[test]
