@@ -1536,6 +1536,7 @@ impl AppState {
                     ..Default::default()
                 },
             }),
+            publish_guard: Arc::new(crate::publish_guard::Guard::locate),
         });
         let tasks = Arc::new(crate::gates::Completion {
             board: Arc::clone(&state.work),
@@ -3808,6 +3809,9 @@ struct TervinArbiter {
     /// is removed, and a ground read at startup would place paths against somewhere the
     /// action was never aimed.
     ground: GroundReader,
+    /// publish-guard, looked for when an action publishes or commits (spec 026 FR-002), through
+    /// a closure for `ground`'s reason: a test hands it a stand-in.
+    publish_guard: Arc<dyn Fn() -> Option<crate::publish_guard::Guard> + Send + Sync>,
 }
 
 /// Where an action is standing, asked for at the moment of the decision.
@@ -4160,9 +4164,48 @@ impl TervinArbiter {
             };
             self.recorder.queue(move |rows| rows.audit(row));
         };
-        let decision =
-            self.rules
-                .evaluate_waiting(&action, kind, subject.as_ref(), &ctx, answering, held);
+        // Spec 026 FR-002: publish-guard reads what a publish or a commit would carry before the
+        // rules do, so its refusal opens no sheet. A clean scan approves nothing.
+        let scanned = if crate::publish_guard::scans(&action) {
+            let (name, shown) = match command {
+                Some(command) => (
+                    "Bash".to_string(),
+                    serde_json::json!({ "command": command }),
+                ),
+                None => (tool_name.to_string(), input.clone()),
+            };
+            // What is left of the hold, which the rules' own hold below is counted against too,
+            // as are finding the plugin and waiting for a thread to look for it on.
+            let left = wait.map_or(crate::publish_guard::BUDGET, |w| {
+                w.saturating_sub(asked.elapsed())
+            });
+            let deadline = std::time::Instant::now() + left.min(crate::publish_guard::BUDGET);
+            let (find, cwd) = (Arc::clone(&self.publish_guard), cwd.to_string());
+            tokio::task::spawn_blocking(move || {
+                let budget = deadline.saturating_duration_since(std::time::Instant::now());
+                find()?.check(&name, &shown, &cwd, budget)
+            })
+            .await
+            .unwrap_or_else(|_| {
+                Some(crate::publish_guard::Refusal {
+                    reason: crate::publish_guard::UNREADABLE.to_string(),
+                    authority: "tervin".to_string(),
+                })
+            })
+        } else {
+            None
+        };
+        let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
+        let decision = match scanned {
+            Some(refused) => Decision::Deny {
+                reason: refused.reason,
+                matched_rule: None,
+            },
+            None => {
+                self.rules
+                    .evaluate_waiting(&action, kind, subject.as_ref(), &ctx, answering, held)
+            }
+        };
 
         match decision {
             Decision::Allow { reason, .. } => {
@@ -4183,10 +4226,15 @@ impl TervinArbiter {
                 }
             }
             Decision::Deny { reason, .. } => {
-                let row = AuditRecord {
+                let mut row = AuditRecord {
                     detail: Some(reason.clone()),
                     ..decided("denied")
                 };
+                // The report's first line, as spec 026 has it; the agent is told all of it.
+                if refused_by.is_some() {
+                    row.authority = refused_by;
+                    row.detail = reason.lines().next().map(str::to_string);
+                }
                 match delivered {
                     Some(delivered) => {
                         self.recorder.queue(move |rows| rows.audit(row));
@@ -4469,6 +4517,7 @@ mod tests {
                     home: Some("/Users/nobody".to_string()),
                     repository: None,
                 }),
+                publish_guard: Arc::new(|| None),
             },
             dir,
         )
@@ -5700,6 +5749,107 @@ mod tests {
             .expect("the request itself should be recorded, not only the decision");
         assert_eq!(requested.actor, "gemini-acp");
         assert_eq!(requested.thread_id.as_deref(), Some(thread.as_str()));
+    }
+
+    /// A stand-in for publish-guard that refuses everything it is shown and leaves `ran` behind.
+    fn refusing_guard(dir: &std::path::Path) -> (crate::publish_guard::Guard, std::path::PathBuf) {
+        let (script, ran) = (dir.join("guard"), dir.join("ran"));
+        std::fs::write(
+            &script,
+            format!(
+                "cat > '{}'\nprintf '%s\\n' '{}'\n",
+                ran.display(),
+                r#"{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"stand-in found ███"}}"#
+            ),
+        )
+        .unwrap();
+        let guard = crate::publish_guard::Guard {
+            node: "/bin/sh".into(),
+            script,
+            env: Vec::new(),
+        };
+        (guard, ran)
+    }
+
+    #[tokio::test]
+    async fn a_publish_the_scan_refuses_is_denied_before_any_sheet_with_the_scan_as_authority() {
+        // Spec 026 FR-002 and SC-001.
+        let (mut arbiter, dir) = arbiter();
+        let (guard, ran) = refusing_guard(dir.path());
+        let guard = Arc::new(guard);
+        arbiter.publish_guard = Arc::new(move || {
+            Some(crate::publish_guard::Guard {
+                node: guard.node.clone(),
+                script: guard.script.clone(),
+                env: Vec::new(),
+            })
+        });
+        let thread = ThreadId::new();
+
+        let input = serde_json::json!({ "command": "ls -la" });
+        assert_eq!(
+            answered(&arbiter, ask(&thread, "execute", &input)).await,
+            "ran"
+        );
+        assert!(
+            !ran.exists(),
+            "a line that publishes nothing is not scanned"
+        );
+
+        // A hold long enough for the scan to start, which A_MOMENT is not.
+        let input = serde_json::json!({ "command": "git push origin main" });
+        let asked = ArbiterRequest {
+            wait: Some(Duration::from_secs(10)),
+            ..ask(&thread, "execute", &input)
+        };
+        match arbiter.decide(asked).await {
+            ArbiterDecision::Deny { reason } => assert_eq!(reason, "stand-in found ███"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(arbiter.rules.pending_count(), 0);
+        let shown: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&ran).unwrap()).unwrap();
+        assert_eq!(shown["tool_name"], "Bash");
+        assert_eq!(shown["tool_input"]["command"], "git push origin main");
+        assert_eq!(shown["cwd"], "/tmp");
+
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let entries = arbiter.recorder.rows().store.recent_audit(10).unwrap();
+        let denied = entries
+            .iter()
+            .find(|e| e.decision.as_deref() == Some("denied"))
+            .expect("the refusal is recorded");
+        assert_eq!(denied.authority.as_deref(), Some("publish-guard"));
+        assert_eq!(denied.detail.as_deref(), Some("stand-in found ███"));
+        assert!(!entries
+            .iter()
+            .any(|e| e.decision.as_deref() == Some("held")));
+    }
+
+    #[tokio::test]
+    async fn a_github_mcp_write_is_scanned_with_its_own_name_and_input() {
+        let (mut arbiter, dir) = arbiter();
+        let (guard, ran) = refusing_guard(dir.path());
+        let guard = Arc::new(guard);
+        arbiter.publish_guard = Arc::new(move || {
+            Some(crate::publish_guard::Guard {
+                node: guard.node.clone(),
+                script: guard.script.clone(),
+                env: Vec::new(),
+            })
+        });
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "owner": "o", "repo": "r", "title": "t" });
+        let asked = ArbiterRequest {
+            runtime_id: "claude-code",
+            wait: Some(Duration::from_secs(10)),
+            ..ask(&thread, "mcp__github__create_issue", &input)
+        };
+        assert_eq!(answered(&arbiter, asked).await, "denied");
+        let shown: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&ran).unwrap()).unwrap();
+        assert_eq!(shown["tool_name"], "mcp__github__create_issue");
+        assert_eq!(shown["tool_input"], input);
     }
 
     /// A Muse `approval/request` as the adapter hands it over: the subject's `kind` as the

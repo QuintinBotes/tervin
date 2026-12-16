@@ -496,7 +496,7 @@ mod tests {
                 "Tervin did not read an option of this git command as safe.",
             ),
             (
-                "git push origin \"$branch\"",
+                "git fetch origin \"$branch\"",
                 "Tervin did not read what the shell makes of a word on this line.",
             ),
             (
@@ -512,10 +512,6 @@ mod tests {
                 "Tervin did not read where this fetch stores what it fetches.",
             ),
             (
-                "git push",
-                "Tervin did not read the refs this push changes on a remote it cannot read.",
-            ),
-            (
                 "git push --dry-run origin HEAD",
                 "Tervin did not read the refs this push changes on a remote it cannot read.",
             ),
@@ -524,6 +520,19 @@ mod tests {
             assert_eq!(text.as_deref(), Some(said), "`{line}`");
             assert!(flag_tokens(said).is_empty(), "`{line}` names a flag");
             assert!(said.starts_with("Tervin "), "`{line}` describes the command");
+        }
+    }
+
+    #[test]
+    fn a_push_is_explained_as_the_publish_it_is() {
+        // Spec 026 FR-001: what a push does is said before what Tervin did not read of it.
+        for line in ["git push", "git push origin \"$branch\""] {
+            let text = sentence(line);
+            assert_eq!(
+                text.as_deref(),
+                Some("Publishes commits to a remote."),
+                "`{line}`"
+            );
         }
     }
 
