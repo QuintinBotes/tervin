@@ -126,7 +126,8 @@ and 2):
    response." Each runtime keeps its row above, with its newest report and the per-turn counts
    this window saw.
 2. **How long agents' requests for permission waited.** Why, verbatim: "Approval wait is not
-   recorded: answers carry no request id." Board gates are drawn, from the board's own requested
+   recorded: no answer is tied to the moment its request was asked." (Claude Code hook
+   refusals carry their request id since #710, but both events are built after the decision.) Board gates are drawn, from the board's own requested
    and answered times; this sentence is about the requests agents make.
 
 Both reasons change rather than stay: "no command reads them back by day" and "no command pairs
