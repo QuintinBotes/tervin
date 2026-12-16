@@ -1232,7 +1232,7 @@ waits: approving would merge here and delete a branch that may be under review t
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: twenty-eight verbs over a local socket that a running
+`tervin ctl` is the scripting surface: twenty-nine verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1245,6 +1245,7 @@ tervin ctl list-panes
 tervin ctl read-block <block-id>
 tervin ctl wait-block <block-id> [--timeout <seconds>]
 tervin ctl list-blocks --pane <pane-id>
+tervin ctl read-screen --pane <pane-id>
 tervin ctl try-command [--pane <pane-id>] "git push --force"
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
@@ -1454,6 +1455,24 @@ holding the pane in the named group, beside the group's other tabs, and an empty
 tab in no group. Each runs nothing (Low), and a group name is cleaned as a tab name is. A collapsed
 group still shows the tab on screen and any tab that wants you.
 
+### Reading a pane's screen
+
+`read-screen` gives an agent the screen of one pane, as you saw it, only when you attach that pane:
+right-click it and choose **Let an agent read this screen once** (the row is there while external
+control is on). The window hands Tervin the screen it is drawing, and the next `read-screen` of that
+pane gets it, once, within five minutes; any request spends the attach, so a second read needs a
+second attach. It is the screen and never the scrollback: the rows of the live screen, or of the
+alternate screen a full-screen program is drawing, with a row the terminal wrapped joined to the one
+it continues and wide characters once. Where you have scrolled to does not change it. It is rated
+Low, audited as `read-screen` before it is answered, and a rule can deny it; a rule that asks refuses
+it, because your attach is the one yes it takes. A pane reading a password is not attached and not
+read. Without an attach the refusal tells the agent where your menu row is.
+
+```sh
+$ tervin ctl read-screen --pane "$TERVIN_PANE"
+{"ok":true,"pane_id":"…","screen":{"lines":["$ cargo test","test result: ok"],"cols":120,"rows":40,"alternate":false,"attached_at":"…"}}
+```
+
 ### Notices
 
 `notify` raises a notice on a pane: inside a Tervin pane it is that pane, from `TERVIN_PANE`, unless
@@ -1526,7 +1545,8 @@ that".
 `tervin ctl disclosure` prints all of this back at you: what the surface serves, which
 widenings are on, which are off, and which are **not built** — a different word on
 purpose. Command output, file contents and environment have no code path and no setting;
-reporting them as "off" would be a switch claiming a capability Tervin has declined.
+reporting them as "off" would be a switch claiming a capability Tervin has declined. A
+pane's screen is **per attach**: served by `read-screen` only after you attach that pane, once.
 
 ### What a CLI cannot do to a Thread
 

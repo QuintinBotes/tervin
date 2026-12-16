@@ -672,6 +672,7 @@ mod tests {
                 cwd: cwd.to_string(),
                 ..Default::default()
             }),
+            screens: Arc::default(),
         };
         (deps, writes)
     }

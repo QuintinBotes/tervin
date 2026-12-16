@@ -1855,6 +1855,13 @@ fn the_disclosure_table_says_what_is_off_and_what_was_never_built() {
         assert_eq!(row["state"], json!("not built"), "{row}");
         assert_eq!(row["setting"], Value::Null, "{row}");
     }
+
+    // The screen is served one read at a time, on the person's attach, and has no setting.
+    let screen = by_name
+        .get("screen")
+        .unwrap_or_else(|| panic!("screen is not in the table: {table}"));
+    assert_eq!(screen["state"], json!("per attach"), "{screen}");
+    assert_eq!(screen["setting"], Value::Null, "{screen}");
 }
 
 #[test]
@@ -1997,7 +2004,7 @@ fn tervin_ctl_reads_a_thread_a_plan_and_the_ledger_from_the_real_binary() {
     assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
     let table: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
     assert!(
-        table["widenings"].as_array().is_some_and(|w| w.len() == 6),
+        table["widenings"].as_array().is_some_and(|w| w.len() == 7),
         "{table}"
     );
 
@@ -3937,4 +3944,165 @@ fn tervin_ctl_notify_lands_on_the_pane_named_by_tervin_pane() {
     assert_eq!(seen[0].0, pane_id.as_str());
     assert_eq!(seen[0].1, "external tool “tervin ctl”");
     assert_eq!(seen[0].2, ctl::WindowAct::Notify("build done".to_string()));
+}
+
+// ---------------------------------------------------------------- read-screen (spec 040 T028)
+
+/// A screen as the window captures it: a wide character, a row xterm wrapped onto the next,
+/// and the alternate screen a full-screen program draws on.
+fn screen() -> ctl::screen::Screen {
+    ctl::screen::Screen {
+        lines: vec![
+            "$ echo 漢字".to_string(),
+            "a line long enough to wrap onto a second row".to_string(),
+        ],
+        cols: 20,
+        rows: 4,
+        alternate: true,
+    }
+}
+
+fn attach(ws: &Workspace, pane_id: &PaneId) {
+    tervin_app::commands::attach_screen(&ws.state, pane_id.as_str(), screen())
+        .expect("the attach was refused");
+}
+
+#[test]
+fn a_screen_is_not_served_until_the_person_attaches_the_pane() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+
+    let reply = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(reply.get("screen").is_none(), "{reply}");
+    let why = reply["error"].as_str().unwrap_or_default();
+    assert!(
+        why.contains("attach") && why.contains("menu"),
+        "the refusal does not say how the person attaches it: {why}"
+    );
+    assert_eq!(
+        rows_for(&ws, "read-screen"),
+        vec![external("requested"), by_tervin("denied")]
+    );
+}
+
+#[test]
+fn an_allowed_read_screen_is_attributed_to_the_external_actor_and_serves_one_read() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+
+    let reply = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    assert_eq!(reply["pane_id"], json!(pane_id.as_str()));
+    let served = &reply["screen"];
+    assert_eq!(served["lines"], json!(screen().lines), "{reply}");
+    assert_eq!(served["alternate"], json!(true));
+    assert_eq!(
+        (served["cols"].clone(), served["rows"].clone()),
+        (json!(20), json!(4))
+    );
+    assert!(served["attached_at"].is_string(), "{reply}");
+    assert_eq!(
+        rows_for(&ws, "read-screen"),
+        vec![external("requested"), by_tervin("allowed")]
+    );
+
+    // Once each time: the attach was spent by that read.
+    let again = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(again["ok"], json!(false), "{again}");
+    assert!(again.get("screen").is_none(), "{again}");
+}
+
+#[test]
+fn a_denied_read_screen_does_not_happen_and_says_why() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+        "No screens from outside",
+        rules_engine::Pattern::Program {
+            program: "read-screen".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    ));
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+
+    let reply = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply.get("screen").is_none(),
+        "a denied read served the screen"
+    );
+    assert!(
+        reply["error"]
+            .as_str()
+            .is_some_and(|why| why.contains("No screens from outside")),
+        "{reply}"
+    );
+    assert_eq!(
+        rows_for(&ws, "read-screen"),
+        vec![external("requested"), by_tervin("denied")]
+    );
+}
+
+#[test]
+fn a_pane_that_is_not_echoing_serves_no_screen() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    // The prompt waits for a line, so the attach lands while the pane still echoes.
+    let (pane_id, output) = ws.open_shell_running(&format!("read _go; {PASSWORD_PROMPT}"));
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    ws.state
+        .pane_write(&pane_id, b"\n")
+        .expect("could not start the prompt");
+    wait_for_output(&output, "Password: ");
+    wait_for_secure_input(&ws.state, &pane_id, true, &output);
+
+    let reply = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(reply.get("screen").is_none(), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .is_some_and(|why| why.contains("does not echo")),
+        "{reply}"
+    );
+    // And the window cannot attach it while the prompt is up.
+    let refused = tervin_app::commands::attach_screen(&ws.state, pane_id.as_str(), screen());
+    assert!(refused.is_err(), "a pane reading a password was attached");
+}
+
+#[test]
+fn a_screen_is_not_served_while_the_switch_is_off() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    // Off by default: nothing could read an attach, so the window is told so.
+    let refused = tervin_app::commands::attach_screen(&ws.state, pane_id.as_str(), screen());
+    let why = format!(
+        "{:?}",
+        refused.expect_err("an attach was kept with the switch off")
+    );
+    assert!(why.contains("External control is off"), "{why}");
+}
+
+#[test]
+fn tervin_ctl_read_screen_prints_the_attached_screen_from_the_real_binary() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let _client = ws.serve();
+    attach(&ws, &pane_id);
+
+    let (code, stdout, stderr) = run_ctl(ws.home(), &["read-screen", "--pane", pane_id.as_str()]);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["screen"]["lines"][0], json!("$ echo 漢字"), "{reply}");
 }

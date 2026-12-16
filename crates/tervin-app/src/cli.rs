@@ -64,6 +64,8 @@ pub const VERB_LIST_APPROVALS: &str = "list-approvals";
 pub const VERB_WAIT_BLOCK: &str = "wait-block";
 /// A pane's newest Blocks, without their output (#554).
 pub const VERB_LIST_BLOCKS: &str = "list-blocks";
+/// A pane's screen, once each time the person attaches that pane (spec 040 T028).
+pub const VERB_READ_SCREEN: &str = "read-screen";
 /// What Tervin Rules would answer for a line, with nothing run, held or recorded (#101).
 pub const VERB_TRY_COMMAND: &str = "try-command";
 
@@ -348,6 +350,20 @@ pub static CTL: WordSpec = WordSpec {
             operands: &[],
             sentence: "list the newest Blocks of one pane as JSON, newest first: the id, command, \
                        status and exit code of each, and never what it printed",
+        },
+        VerbSpec {
+            verb: VERB_READ_SCREEN,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: true,
+                sentence: "whose screen to read",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[],
+            sentence: "print, as JSON, the screen of one pane as the person saw it when they \
+                       attached it from the menu of that pane; one attach serves one read, within \
+                       five minutes, and never the scrollback",
         },
         VerbSpec {
             verb: VERB_TRY_COMMAND,
@@ -1698,6 +1714,7 @@ mod tests {
                 VERB_READ_BLOCK,
                 VERB_WAIT_BLOCK,
                 VERB_LIST_BLOCKS,
+                VERB_READ_SCREEN,
                 VERB_TRY_COMMAND,
                 VERB_OPEN_TAB,
                 VERB_LIST_THREADS,

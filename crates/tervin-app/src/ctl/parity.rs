@@ -34,10 +34,10 @@ const LAYOUT: &str = "The arrangement of panes is the person's: an agent splitti
      them would move what the person is reading. Splitting panes from scripts is not built, \
      by the owner's decision (spec 051 Q7); open-tab gives an agent a shell of its own.";
 
-/// Reading the screen waits on the person attaching the pane.
-const SCREEN: &str = "The screen and scrollback are served only when the person attaches that \
-     pane, once each time, by the owner's decision of 2026-12-10 (spec 040 T028), and that is \
-     not built. list-blocks and read-block give each command's facts.";
+/// The scrollback stays the person's: only the screen is served, and only on an attach.
+const SCROLLBACK: &str = "The scrollback is not served to an agent (spec 040 FR-008). read-screen \
+     gives the screen once the person attaches the pane; list-blocks and read-block give each \
+     command's facts.";
 
 pub static PARITY: &[Row] = &[
     Row {
@@ -101,15 +101,14 @@ pub static PARITY: &[Row] = &[
         ),
     },
     Row {
-        person: "Read and search the screen and scrollback",
-        actions: &[
-            "search.open",
-            "search.next",
-            "search.prev",
-            "scrollback.vi",
-            "terminal.selectAll",
-        ],
-        agent: Agent::Refused(SCREEN),
+        person: "Read the screen",
+        actions: &["terminal.selectAll"],
+        agent: Agent::Verb("read-screen (once the person attaches the pane)"),
+    },
+    Row {
+        person: "Search the scrollback",
+        actions: &["search.open", "search.next", "search.prev", "scrollback.vi"],
+        agent: Agent::Refused(SCROLLBACK),
     },
     Row {
         person: "Search Blocks and files everywhere",
