@@ -1141,6 +1141,12 @@ function beginWait<T>(settle: (result: T) => void): Wait<T> {
   };
 }
 
+/**
+ * Answers that decided nothing: the request is still pending, and the person can answer it
+ * again (#667). `commands.rs`'s `UNCONFIRMED`, `UNAVAILABLE` and `ONCE_ONLY`.
+ */
+const NOT_A_DECISION = new Set(["unconfirmed", "unavailable", "once_only"]);
+
 /** Wait for one request to be answered, or for the run to be called off. */
 function waitForAnswer(
   ports: StepPorts,
@@ -1156,7 +1162,9 @@ function waitForAnswer(
     // The pane is re-checked after the answer instead.
     wait.whenDone(
       ports.watchApprovals((answer) => {
-        if (answer.requestId === requestId) wait.done(answer);
+        if (answer.requestId === requestId && !NOT_A_DECISION.has(answer.result)) {
+          wait.done(answer);
+        }
       }),
     );
     wait.whenDone(control.onCancel(() => wait.done("cancelled")));
