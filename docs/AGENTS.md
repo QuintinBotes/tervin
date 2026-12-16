@@ -1521,7 +1521,10 @@ by somebody at the machine: the text of your prompts, the agent's own messages, 
 body of a plan document as opposed to its steps. Until then they arrive as an object
 saying `withheld`, how many characters were withheld, and the setting that would serve
 them — because a script needs to tell "there was nothing there" from "you are not shown
-that".
+that". A runtime's own words that can echo what it was sent are held with the prompt: the
+reason a Thread failed, the reason a runtime or its hook gave for a refusal (Tervin's own
+reasons are served), and anything an adapter appended after the kind of a message it could
+not classify.
 
 `tervin ctl disclosure` prints all of this back at you: what the surface serves, which
 widenings are on, which are off, and which are **not built** — a different word on
