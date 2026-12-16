@@ -112,7 +112,12 @@ fn attributions(
     repo: &Path,
     names: &HashMap<String, String>,
 ) -> Vec<PathAttribution> {
-    attribute_paths(repo, store.file_attributions(2000).unwrap(), names)
+    attribute_paths(
+        repo,
+        store.file_attributions(2000).unwrap(),
+        names,
+        &HashMap::new(),
+    )
 }
 
 /// The names the shipping registry knows, which is what the command resolves with.
@@ -153,6 +158,29 @@ fn a_file_two_threads_changed_names_the_newest_and_the_overlap() {
     assert_eq!(rows[0].also.len(), 1, "the overlap is surfaced, not merged");
     assert_eq!(rows[0].also[0].thread_id, codex.as_str());
     assert_eq!(rows[0].also[0].runtime_name, "Codex");
+}
+
+#[test]
+fn a_running_threads_edit_is_named_as_the_agent_it_started_as() {
+    // #133: "Helper" and "HELPER" are both `helper-acp`, and the registry names the second.
+    let repo = Repo::new();
+    let store = Store::open_in_memory().unwrap();
+    let helper = ThreadId::new();
+    let file = repo.path().join("src/main.rs");
+    let edit = applied("helper-acp", &helper, &file, &repo.path(), 1);
+    store.append_event(&edit, None).unwrap();
+    let names = HashMap::from([("helper-acp".to_string(), "HELPER".to_string())]);
+    let running = HashMap::from([(helper.clone(), "Helper".to_string())]);
+    let rows = attribute_paths(
+        &repo.path(),
+        store.file_attributions(2000).unwrap(),
+        &names,
+        &running,
+    );
+    assert_eq!(rows[0].author.runtime_name, "Helper");
+    // Once it has stopped, the registry is all there is to name it by.
+    let rows = attributions(&store, &repo.path(), &names);
+    assert_eq!(rows[0].author.runtime_name, "HELPER");
 }
 
 #[test]

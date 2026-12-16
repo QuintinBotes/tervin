@@ -2550,6 +2550,7 @@ pub async fn review_attribution(
     // process, and holding it across a thread boundary would put every Thread launch
     // behind a Review refresh.
     let names = runtime_display_names(&state.agents.read());
+    let running = crate::work::running_names(&state.threads);
     blocking(move || {
         let dir = confined_to_project(root, &project, &worktrees)?;
         // Review shows one working tree, so a repository is what makes any of these
@@ -2560,7 +2561,7 @@ pub async fn review_attribution(
         let rows = store
             .file_attributions(ATTRIBUTION_EVENTS)
             .map_err(CommandError::from)?;
-        let mut claims = attribute_paths(&repo, rows, &names);
+        let mut claims = attribute_paths(&repo, rows, &names, &running);
         let key = crate::work::project_key(&project);
         let tasks = board
             .tasks(&tervin_work::TaskFilter {
@@ -3022,10 +3023,14 @@ pub fn runtime_display_names(
 ///
 /// Separate from the command so it can be driven against a real store and a real
 /// repository without a Tauri handle.
+///
+/// `running` names each Thread this window holds as it was started, which the registry's entry
+/// for its runtime id may no longer be (#133); `names` names the rest.
 pub fn attribute_paths(
     repo: &Path,
     rows: Vec<block_engine::FileAttribution>,
     names: &std::collections::HashMap<String, String>,
+    running: &std::collections::HashMap<ThreadId, String>,
 ) -> Vec<PathAttribution> {
     // Insertion order is the answer's order — the store hands these over newest first,
     // and a map that sorted by path would lose that.
@@ -3047,8 +3052,9 @@ pub fn attribute_paths(
             continue;
         }
         entry.push(ThreadClaim {
-            runtime_name: names
-                .get(&row.runtime_id)
+            runtime_name: running
+                .get(&ThreadId::from_external(row.thread_id.clone()))
+                .or_else(|| names.get(&row.runtime_id))
                 .cloned()
                 .unwrap_or_else(|| row.runtime_id.clone()),
             thread_id: row.thread_id,
@@ -7610,7 +7616,12 @@ pub async fn thread_handoff(
 ) -> Result<HandoffResponse> {
     let state = state.inner().clone();
     let id = ThreadId::from_external(thread_id);
-    let names = runtime_display_names(&state.agents.read());
+    let mut names = runtime_display_names(&state.agents.read());
+    // A running Thread by what it was started as: another agent can have its runtime id now (#133).
+    if let Some(running) = state.threads.read().get(&id) {
+        let started_as = running.identity.display_name.clone();
+        names.insert(running.runtime_id.clone(), started_as);
+    }
     blocking(move || prepare_handoff(&state.store, &state.handoff_snapshots, &id, &names)).await
 }
 
