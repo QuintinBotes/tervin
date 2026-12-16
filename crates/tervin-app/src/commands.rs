@@ -3523,11 +3523,9 @@ pub async fn rules_evaluate(
     sequence: Option<bool>,
 ) -> Result<EvaluationResult> {
     let cwd = line_cwd(&state, cwd);
-    // No thread: this route is a person or a trigger, and neither has a worktree of its
-    // own. So a path outside the project is reported as outside, and a path inside it is
-    // inside — the `InsideWorktree` reach simply does not arise here, which is honest
-    // rather than incomplete.
-    let ground = state.ground_for(None, &cwd);
+    // A person or a trigger has no worktree of its own, but a line in a Thread's worktree
+    // stands where that Thread does, as one through `tervin ctl` does (#626).
+    let ground = state.ground_at(&cwd);
     let app = state.inner().clone();
     // Its audit rows can wait seconds for another process's lock on the database, and a
     // Tokio worker kept waiting is one that cannot carry a denial to an agent (#442).
@@ -3624,7 +3622,7 @@ pub fn rules_preview(
     cwd: Option<String>,
 ) -> RulePreview {
     let cwd = line_cwd(&state, cwd);
-    let ground = state.ground_for(None, &cwd);
+    let ground = state.ground_at(&cwd);
     let mut ctx = ActionContext::user(cwd).standing_in(
         ground.worktree_root,
         ground.project_root,
@@ -3690,11 +3688,12 @@ pub fn evaluate_action(
     // Two of the three arms are the user, and that is the settled answer rather than a
     // gap: a `.tervin/` step is asked for by the person who read every line of the
     // sequence and pressed Run. See [`Asker`], and docs/ARCHITECTURE.md for the argument.
-    let ctx = match asker {
+    let mut ctx = match asker {
         Asker::Trigger(name) => ActionContext::trigger(name, cwd),
         Asker::Step | Asker::Person => ActionContext::user(cwd),
     }
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
+    ctx.ground.repository = ground.repository;
     // Before the request can be held: a person may answer it at once, and the answer's row
     // has to come after this one (#502). Who writes it, and why, is said below.
     if !matches!(asker, Asker::Person) {

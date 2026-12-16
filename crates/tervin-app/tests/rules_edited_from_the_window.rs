@@ -1155,3 +1155,28 @@ fn the_last_row_names_the_rules_in_force_after_a_meeting_during_a_reload() {
         .expect("no row named the project's rules");
     assert_eq!(last.detail, Some(serde_json::to_string(&in_force).unwrap()));
 }
+
+/// A trigger's line put to the rules from the window in a Thread's worktree stands in the
+/// repository the worktree was cut from, so that project's deny meets it (#626).
+#[test]
+fn a_trigger_in_a_threads_worktree_meets_the_rules_of_its_repository() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let checkout = worktree_of(&ws, &project, "t3").display().to_string();
+    let result = evaluate_action(
+        &ws.state.rules,
+        &ws.state.store,
+        &ws.state.origins,
+        &shell_integration::ShellAliases::default(),
+        "rm -rf dist",
+        &checkout,
+        Asker::Trigger("on-build"),
+        ws.state.ground_at(&checkout),
+    );
+    assert!(
+        matches!(result.decision, Decision::Deny { .. }),
+        "{:?}",
+        result.decision
+    );
+}
