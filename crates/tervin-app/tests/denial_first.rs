@@ -96,6 +96,7 @@ impl Workspace {
                     runtime_id: "claude-code",
                     tool_name: "Bash",
                     input: &input,
+                    files: &[],
                     cwd: "/tmp",
                     wait,
                     answering: tervin_core::Answering::Policy,
