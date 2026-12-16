@@ -912,12 +912,15 @@ const STATE_PARAMETERS: [&str; 38] = [
 /// which letter takes the value is not read (`print -vdirstack /tmp`, reading (j)(4)'s rule).
 fn names_a_state_parameter(word: &str) -> bool {
     let continues = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
+    // How far the word's `-` and its letters run, measured once: per match it was quadratic
+    // (review of fix-classifier-6, finding 4).
+    let letters = word.strip_prefix('-').map_or(0, |rest| {
+        1 + rest.bytes().take_while(u8::is_ascii_alphabetic).count()
+    });
     STATE_PARAMETERS.iter().any(|name| {
         word.match_indices(name).any(|(at, _)| {
             let before = &word[..at];
-            let attached = before.len() > 1
-                && before.starts_with('-')
-                && before[1..].bytes().all(|b| b.is_ascii_alphabetic());
+            let attached = at > 1 && at <= letters;
             (attached || !continues(before.as_bytes().last()))
                 && !continues(word.as_bytes().get(at + name.len()))
         })

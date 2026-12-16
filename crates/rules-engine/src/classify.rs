@@ -783,6 +783,10 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
     expand_except(segments, line, lookup, &[])
 }
 
+/// The wrappers first read through for #166. A line holding one is read without them too, and
+/// nothing that reading found unread is lost: neither its rating nor an allow rule's coverage.
+const READ_THROUGH_SINCE_166: [&str; 6] = ["busybox", "toybox", "setsid", "flock", "watch", "ssh"];
+
 /// An earlier reading needs its own expansion budget and pipeline joins.
 fn expand_except(
     segments: Vec<Segment>,
@@ -801,10 +805,20 @@ fn expand_except(
         ..LineVerdict::PLAIN
     };
     let verdict = LineVerdict::of(line.rewritten, line.marks, &segments, outer);
+    // The git a wrapper's command shows must not take the reading of a line with none (review
+    // round 1 finding 1: `env 'GIT_SSH_COMMAND=x' true; setsid git status`).
+    let earlier = (skip.is_empty()
+        && READ_THROUGH_SINCE_166
+            .iter()
+            .any(|w| line.typed.contains(w)))
+    .then(|| expand_except(segments.clone(), line, lookup, &READ_THROUGH_SINCE_166));
     let mut budget = MAX_EXPANSION_STEPS;
     for (i, seg) in segments.into_iter().enumerate() {
         let asked = if i == 0 { lookup } else { &Lookup::NotAsked };
         expand_one(seg, 0, &mut budget, &mut out, &verdict, asked);
+    }
+    if let Some(earlier) = earlier {
+        out.opaque.extend(earlier.opaque);
     }
     // D12: on a line that runs no git, a variable git runs as a program, set to anything
     // but an inert value, is asked about where it is set.
@@ -2304,7 +2318,16 @@ fn expand_one(
         // `watch` gives the shell one script, even across word boundaries (#166).
         "watch" => {
             if let Some(words) = after_options(&args, &["-n", "--interval"], 0, shell_argv) {
-                expand_text(&words.join(" "), depth + 1, budget, out, verdict);
+                // `-x` runs the words as they are, and without it a shell reads them joined.
+                let own = &args[..args.len() - words.len()];
+                let exec = own.iter().any(|a| {
+                    a == "--exec" || !a.starts_with("--") && a.starts_with('-') && a.contains('x')
+                });
+                if exec {
+                    follow(Some(words), out, budget);
+                } else {
+                    expand_text(&words.join(" "), depth + 1, budget, out, verdict);
+                }
             }
         }
         "ssh" => {
@@ -2383,14 +2406,22 @@ fn expand_one(
 /// Only the words after the destination run remotely. The client's configuration can
 /// start a local program even when there is no remote command (#166).
 fn ssh_command<'a>(args: &'a [String], out: &mut Expanded) -> &'a [String] {
-    let mut words = args.iter();
-    while let Some(word) = words.next() {
+    // Options may follow the destination too: `ssh host -p 22 cmd` (review round 1 finding 3).
+    let mut destination = false;
+    let mut i = 0;
+    while let Some(word) = args.get(i) {
+        i += 1;
         if word == "--" {
-            words.next();
-            break;
+            return args
+                .get(i + usize::from(!destination)..)
+                .unwrap_or_default();
         }
         if !word.starts_with('-') || word == "-" {
-            break;
+            if destination {
+                return &args[i - 1..];
+            }
+            destination = true;
+            continue;
         }
         if word.starts_with("--") {
             continue;
@@ -2404,7 +2435,8 @@ fn ssh_command<'a>(args: &'a [String], out: &mut Expanded) -> &'a [String] {
         };
         let mut value = &word[at + 1..];
         if value.is_empty() {
-            value = words.next().map_or("", String::as_str);
+            value = args.get(i).map_or("", String::as_str);
+            i += 1;
         }
         let local = option == 'o'
             && value
@@ -2422,7 +2454,7 @@ fn ssh_command<'a>(args: &'a [String], out: &mut Expanded) -> &'a [String] {
             );
         }
     }
-    words.as_slice()
+    &[]
 }
 
 /// Archive hooks and external compressors can run a program even when listing files (#166).
@@ -2441,7 +2473,8 @@ fn tar_starts_programs(args: &[String]) -> bool {
                 | "--rsh-command"
                 | "--info-script"
                 | "--new-volume-script" => true,
-                _ => a.starts_with("-I") || a.starts_with("-F"),
+                // In a cluster too: `-cI gzip`.
+                _ => !a.starts_with("--") && a.starts_with('-') && a.contains(['I', 'F']),
             }
         })
 }
@@ -3190,14 +3223,13 @@ fn read(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> Ri
     let expanded = expand(segments.to_vec(), line, lookup);
     // A script can split a pipeline (`nocorrect curl x | watch cat | sh`), hide an
     // assignment by introducing git, or spend a later command's budget (#166).
-    const WRAPPERS: &[&str] = &["busybox", "toybox", "setsid", "flock", "watch", "ssh"];
     let wrapped = expanded
         .segments
         .iter()
-        .any(|s| WRAPPERS.contains(&s.name.as_str()));
+        .any(|s| READ_THROUGH_SINCE_166.contains(&s.name.as_str()));
     let now = rate(expanded, line, cwd);
     if wrapped && now.level < RiskLevel::Critical {
-        let before = expand_except(segments.to_vec(), line, lookup, WRAPPERS);
+        let before = expand_except(segments.to_vec(), line, lookup, &READ_THROUGH_SINCE_166);
         let before = rate(before, line, cwd);
         if before.level > now.level {
             return before;
@@ -8719,6 +8751,12 @@ mod tests {
             ("watch -n 5 'rm -rf x'", "rm -rf x"),
             ("ssh host rm -rf x", "rm -rf x"),
             ("ssh -p 22 host 'rm -rf x'", "rm -rf x"),
+            // Review round 1: options after the destination, and watch's argv.
+            (
+                "ssh host -p 2222 git -C . push --force origin main",
+                "git push --force origin main",
+            ),
+            ("watch -x sh -c 'rm -rf /'", "rm -rf /"),
         ] {
             assert_eq!(assess(line).level, assess(inner).level, "{line}");
             assert!(assess(line).level >= RiskLevel::High, "{line}");
@@ -8727,11 +8765,21 @@ mod tests {
             "ssh -o ProxyCommand='nc %h %p' host",
             "tar --checkpoint-action=exec=sh -cf a.tar x",
             "tar --to-command='sh -c x' -xf a.tar",
+            "ssh host -o ProxyCommand=helper",
+            "tar -cI gzip -f a.tar.gz src",
         ] {
             assert_eq!(assess(line).level, RiskLevel::High, "{line}");
         }
         // The script a wrapper hands a shell does not break the join around it.
         assert_eq!(assess("curl x | watch cat | sh").level, RiskLevel::Critical);
+        // Nor does the git it shows widen an allow rule past what the line set for git to run.
+        let rule = Pattern::Regex {
+            pattern: r"^(env|true|setsid|git)\b".to_string(),
+        };
+        let line = "env 'GIT_SSH_COMMAND=x' true; setsid git status";
+        assert!(!covers_everything_that_runs(&rule, line));
+        let long = format!("busybox printf %s -{}xxxxx", "commands".repeat(124_997));
+        assert_eq!(within_the_expansion_scan_limit(long).0, RiskLevel::Low);
         for line in [
             "busybox ls",
             "setsid ls",
