@@ -506,6 +506,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             .dispatched_by_external(&d.tool, text, &d.cwd, &d.pane_id, Some(&recorded), at);
     match (deps.pane_write)(&d.pane_id, &bytes) {
         Ok(()) => {
+            deps.origins.written(dispatch);
             deps.asks
                 .settle(id, State::Sending, State::Sent, Some(said));
         }
