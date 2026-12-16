@@ -149,7 +149,8 @@
 //! *Reaches no filesystem*, so there is nothing to confine and a check would be
 //! theatre:
 //!
-//! - [`rules_evaluate`] — `cwd` is classified as a string and recorded in the audit.
+//! - [`rules_evaluate`] — `cwd` is classified as a string and recorded in the audit; `pane`
+//!   only looks up the place the host already records for that pane.
 //! - [`rules_preview`] — `cwd` is put to the rules as [`rules_evaluate`] puts it and recorded
 //!   nowhere; the engine canonicalises it to place it among project roots and opens nothing.
 //! - [`command_inspect`] — the same string, handed to the same classifier, which reads
@@ -3521,11 +3522,8 @@ pub async fn rules_evaluate(
     cwd: Option<String>,
     trigger: Option<String>,
     sequence: Option<bool>,
+    pane: Option<String>,
 ) -> Result<EvaluationResult> {
-    let cwd = line_cwd(&state, cwd);
-    // A person or a trigger has no worktree of its own, but a line in a Thread's worktree
-    // stands where that Thread does, as one through `tervin ctl` does (#626).
-    let ground = state.ground_at(&cwd);
     let app = state.inner().clone();
     // Its audit rows can wait seconds for another process's lock on the database, and a
     // Tokio worker kept waiting is one that cannot carry a denial to an agent (#442).
@@ -3538,25 +3536,79 @@ pub async fn rules_evaluate(
             (None, true) => Asker::Step,
             (None, false) => Asker::Person,
         };
-        Ok(evaluate_action(
-            &app.rules,
-            &app.store,
-            &app.origins,
+        evaluate_line(
+            &app,
             &crate::aliases_snapshot(),
             &command,
-            &cwd,
+            cwd,
+            pane.as_deref(),
             asker,
-            ground,
-        ))
+        )
     })
     .await
 }
 
-/// Where a line put to the rules from the window stands: the one place [`rules_evaluate`] and
-/// [`rules_preview`] read it, so a preview answers for the directory an evaluation would.
-fn line_cwd(state: &AppState, cwd: Option<String>) -> String {
-    cwd.unwrap_or_else(|| state.project_root().display().to_string())
+/// The body of [`rules_evaluate`]: `command` put to the rules where [`line_place`] stands it.
+pub fn evaluate_line(
+    state: &AppState,
+    aliases: &ShellAliases,
+    command: &str,
+    cwd: Option<String>,
+    pane: Option<&str>,
+    asker: Asker<'_>,
+) -> Result<EvaluationResult> {
+    let (host, ground) = line_place(state, cwd, pane)?;
+    Ok(evaluate_action_on(
+        &host,
+        &state.rules,
+        &state.store,
+        &state.origins,
+        aliases,
+        command,
+        &ground.cwd.clone(),
+        asker,
+        ground,
+    ))
 }
+
+/// Where a line put to the rules from the window stands, and on which host: the one place
+/// [`rules_evaluate`] and [`rules_preview`] read it, so a preview answers for the place an
+/// evaluation would.
+///
+/// A named pane stands where its shell last said it was, on the host it said: the window's
+/// cwd for a pane that ssh'd away is its last local one, and this machine's project rules
+/// and grants do not speak for a line that runs elsewhere (#659), as in `ctl::submit_context`.
+/// A line with no Thread named stands where a Thread's worktree does (#626).
+pub fn line_place(
+    state: &AppState,
+    cwd: Option<String>,
+    pane: Option<&str>,
+) -> Result<(String, rules_engine::Ground)> {
+    let (cwd, host) = match pane {
+        Some(id) => state
+            .panes
+            .read()
+            .get(&PaneId::from_external(id))
+            .map(|p| (p.builder.cwd().to_string(), p.builder.host().to_string()))
+            .ok_or_else(|| CommandError::new("no_pane", format!("No pane {id} in this window.")))?,
+        None => (
+            cwd.unwrap_or_else(|| state.project_root().display().to_string()),
+            LOCAL_HOST.to_string(),
+        ),
+    };
+    let ground = if host == LOCAL_HOST {
+        state.ground_at(&cwd)
+    } else {
+        rules_engine::Ground {
+            cwd,
+            ..Default::default()
+        }
+    };
+    Ok((host, ground))
+}
+
+/// What a pane's shell reports for this machine, and what every local context carries.
+const LOCAL_HOST: &str = "local";
 
 /// What Tervin Rules would answer for a line nobody has run (spec 006 US2), the same for the
 /// person in Settings and for an agent through `tervin ctl try-command`.
@@ -3620,16 +3672,22 @@ pub fn rules_preview(
     state: State<'_, Arc<AppState>>,
     command: String,
     cwd: Option<String>,
-) -> RulePreview {
-    let cwd = line_cwd(&state, cwd);
-    let ground = state.ground_at(&cwd);
-    let mut ctx = ActionContext::user(cwd).standing_in(
+    pane: Option<String>,
+) -> Result<RulePreview> {
+    let (host, ground) = line_place(&state, cwd, pane.as_deref())?;
+    let mut ctx = ActionContext::user(ground.cwd.clone()).standing_in(
         ground.worktree_root,
         ground.project_root,
         ground.home,
     );
     ctx.ground.repository = ground.repository;
-    preview_line(&state.rules, &crate::aliases_snapshot(), &command, &ctx)
+    ctx.host = host;
+    Ok(preview_line(
+        &state.rules,
+        &crate::aliases_snapshot(),
+        &command,
+        &ctx,
+    ))
 }
 
 /// The open project's `.tervin/policy.yaml`, read now and put in force as it may be.
@@ -3678,6 +3736,27 @@ pub fn evaluate_action(
     asker: Asker<'_>,
     ground: rules_engine::Ground,
 ) -> EvaluationResult {
+    evaluate_action_on(
+        LOCAL_HOST, rules, store, origins, aliases, command, cwd, asker, ground,
+    )
+}
+
+/// [`evaluate_action`] for a line that runs on `host`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "evaluate_action's, and the host the line runs on"
+)]
+fn evaluate_action_on(
+    host: &str,
+    rules: &RulesEngine,
+    store: &block_engine::Store,
+    origins: &crate::origin::PendingOrigins,
+    aliases: &ShellAliases,
+    command: &str,
+    cwd: &str,
+    asker: Asker<'_>,
+    ground: rules_engine::Ground,
+) -> EvaluationResult {
     let expansion = aliases.expand_command_line(command);
     let effective = if expansion.changed() {
         expansion.expanded.as_str()
@@ -3694,6 +3773,7 @@ pub fn evaluate_action(
     }
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
     ctx.ground.repository = ground.repository;
+    ctx.host = host.to_string();
     // Before the request can be held: a person may answer it at once, and the answer's row
     // has to come after this one (#502). Who writes it, and why, is said below.
     if !matches!(asker, Asker::Person) {

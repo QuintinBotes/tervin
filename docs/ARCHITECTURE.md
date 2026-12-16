@@ -919,8 +919,9 @@ refuses both prefixes and `rules.project:`, and `rules_remove` and `rules_switch
 only an evaluation puts its request in the pending set, so a preview and an evaluation of one line
 cannot disagree. It returns the rule that decided, an ask rule's included, which an
 `ApprovalRequest` does not carry. `commands::preview_line` adds the alias expansion and the
-inspection, and both the Settings field (`rules_preview`, as the person, with the `cwd`
-`rules_evaluate` uses) and `tervin ctl try-command` (as the context `send-text --submit` is decided
+inspection, and both the Settings field (`rules_preview`, as the person, standing where
+`rules_evaluate` stands a line: a named pane's own directory and host, so a pane that ssh'd away is
+not met by this machine's project rules, #659) and `tervin ctl try-command` (as the context `send-text --submit` is decided
 under) answer through it, so an agent is told what the person is.
 
 A third source, `RuleSource::Project`, is a project's `.tervin/policy.yaml`
@@ -2957,7 +2958,10 @@ On an older runtime Tervin writes a `delivered` audit row if the client reports 
 on, or an `undelivered` row otherwise (#236). It writes no Run in either case. Even after receiving
 `delivered`, Tervin cannot see whether the client exited 2 (#651). The same holds for a person's
 denial of a held request (#210). One sent just as the hook hung up keeps its row and gets the same report,
-rather than an `unanswered` row (#650). A call that ran after a refusal not known to have stopped it
+rather than an `unanswered` row (#650), and an approval sent then is the last word, with no
+`unanswered` row after it. A hold nobody answered is reported the same way and sealed
+`enforced_unanswered` only on that runtime; its timeline says *blocked* only there too, and
+elsewhere that whether the agent stopped is not known (#660). A call that ran after a refusal not known to have stopped it
 is recorded as one Tervin saw (`observed`), not as refused. Other adapters do not report yet. For those, a rule's denial is
 sealed when decided, as before, and a person's denial writes no Run.
 
