@@ -27,8 +27,9 @@ the old behaviour and cannot happen while starts precede ends.
 Cost: in the type-ahead case (A's command queued behind a person's line, then runs), a B of the
 same line written before A's Block started loses its name too.
 
-## Removed: `pty_write_not_run`, `PendingOrigins::not_run`, the runner's `notRun`
+## Not removed: `pty_write_not_run`
 
-The host now retires on the same Block the runner would report (the first to start after the
-write), earlier and in order, so the renderer's report only repeated it. Removing it also takes
-away the renderer's ability to retire any dispatch by id (fix-ledger-6 review, P1.4).
+Removed in 9369c7cb on the reading that the host repeats it, and restored after review (P1.3):
+the runner's write boundary (`submittedAt`, before the IPC) is earlier than the host's (`at`,
+under `in_order`), so a Block started between the two (a `read` that swallows the line) is the
+runner's evidence and not the host's.

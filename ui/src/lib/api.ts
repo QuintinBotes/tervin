@@ -1650,6 +1650,12 @@ export const ptyWrite = (
   triggerMatch: number | null = null,
 ) => invoke<void>("pty_write", { paneId, data: Array.from(data), origin, triggerMatch });
 
+/**
+ * The write that carried dispatch `origin` ran as another command (#666), so the host files the
+ * Block that would have been its without the dispatch's name or approval.
+ */
+export const ptyWriteNotRun = (origin: number) => invoke<void>("pty_write_not_run", { origin });
+
 export const ptyResize = (paneId: string, cols: number, rows: number) =>
   invoke<void>("pty_resize", { paneId, cols, rows });
 
