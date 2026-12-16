@@ -104,7 +104,7 @@ impl Workspace {
                     cwd: "/tmp",
                     wait,
                     answering: tervin_core::Answering::Policy,
-                    call_id: None,
+                    call_id: Some(CALL),
                 })
                 .await
         })
@@ -389,24 +389,35 @@ mod denial_first {
         ws: &Workspace,
         pressed: Option<(ApprovalOutcome, &str)>,
     ) -> tokio::sync::oneshot::Sender<agent_runtime::runtime::Delivery> {
+        hang_up_while_held_reporting(ws, pressed, true)
+    }
+
+    /// [`hang_up_while_held`], for an adapter that reports delivery or one that does not.
+    fn hang_up_while_held_reporting(
+        ws: &Workspace,
+        pressed: Option<(ApprovalOutcome, &str)>,
+        reporting: bool,
+    ) -> tokio::sync::oneshot::Sender<agent_runtime::runtime::Delivery> {
         let arbiter = ws.state.arbiter().expect("no arbiter");
         let (thread, input) = (ws.thread.clone(), serde_json::json!({ "command": ASKED }));
         let (report, delivered) = tokio::sync::oneshot::channel();
         ws.runtime.block_on(async {
-            let mut asked = Box::pin(arbiter.decide_reporting(
-                ArbiterRequest {
-                    thread_id: &thread,
-                    runtime_id: "claude-code",
-                    tool_name: "Bash",
-                    input: &input,
-                    files: &[],
-                    cwd: "/tmp",
-                    wait: Some(Duration::from_secs(60)),
-                    answering: tervin_core::Answering::Policy,
-                    call_id: None,
-                },
-                delivered,
-            ));
+            let request = ArbiterRequest {
+                thread_id: &thread,
+                runtime_id: "claude-code",
+                tool_name: "Bash",
+                input: &input,
+                files: &[],
+                cwd: "/tmp",
+                wait: Some(Duration::from_secs(60)),
+                answering: tervin_core::Answering::Policy,
+                call_id: None,
+            };
+            let mut asked = if reporting {
+                arbiter.decide_reporting(request, delivered)
+            } else {
+                arbiter.decide(request)
+            };
             let pending = std::future::poll_fn(|cx| {
                 std::task::Poll::Ready(std::future::Future::poll(asked.as_mut(), cx).is_pending())
             });
@@ -434,6 +445,23 @@ mod denial_first {
     }
 
     #[test]
+    fn an_approval_sent_as_a_wait_that_reports_nothing_was_dropped_is_not_heard() {
+        // Review of #687: an adapter that does not report delivery owes nothing to settle, and
+        // its dropped wait is still the only word that the agent did not hear the approval.
+        let ws = Workspace::open();
+        drop(hang_up_while_held_reporting(
+            &ws,
+            Some((approve(), "approved")),
+            false,
+        ));
+
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "held", "approved", "undelivered"]
+        );
+    }
+
+    #[test]
     fn a_persons_approval_sent_as_its_hook_hung_up_is_kept_and_not_heard() {
         // #660: the person was told `approved`, so nothing says nobody answered; and #500: the
         // hook had gone before it wrote the answer, so the agent did not hear it.
@@ -452,15 +480,124 @@ mod denial_first {
         ws: &Workspace,
         gate: &HookGate,
     ) -> (serde_json::Value, UnixStream) {
+        approved_through_the_hook_as(ws, gate, approve())
+    }
+
+    fn approved_through_the_hook_as(
+        ws: &Workspace,
+        gate: &HookGate,
+        approval: ApprovalOutcome,
+    ) -> (serde_json::Value, UnixStream) {
         std::thread::scope(|scope| {
             let asking = scope.spawn(|| ask_the_hook(gate, ASKED));
             let held = ws.held();
             assert_eq!(
-                ws.press(&held, approve()).join().unwrap()["result"],
+                ws.press(&held, approval).join().unwrap()["result"],
                 "approved"
             );
             asking.join().unwrap()
         })
+    }
+
+    fn approve_for_the_task(ws: &Workspace) -> ApprovalOutcome {
+        ApprovalOutcome::Approve {
+            scope: ApprovalScope::Task {
+                thread_id: ws.thread.clone(),
+            },
+        }
+    }
+
+    /// `ASKED` again, held briefly: what the rules then say of it.
+    fn asked_again(ws: &Workspace) -> Option<ArbiterDecision> {
+        let mut again = ws.ask(ASKED, Some(Duration::from_millis(300)));
+        ws.answer(&mut again, AT_ONCE)
+    }
+
+    #[test]
+    fn a_task_grant_its_hook_did_not_pass_on_is_not_in_force() {
+        // #687: the agent never heard the approval, so it granted nothing standing.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, gone) = approved_through_the_hook_as(&ws, &gate, approve_for_the_task(&ws));
+        drop(gone);
+        assert_eq!(
+            ws.recorded_to("undelivered"),
+            ["requested", "held", "approved", "undelivered"]
+        );
+
+        let again = asked_again(&ws);
+        assert!(
+            matches!(again, Some(ArbiterDecision::Unanswered { .. })),
+            "{again:?}"
+        );
+    }
+
+    #[test]
+    fn a_task_grant_its_hook_passed_on_is_in_force() {
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, mut stream) = approved_through_the_hook_as(&ws, &gate, approve_for_the_task(&ws));
+        writeln!(stream, "{DELIVERED}").unwrap();
+        drop(stream);
+        std::thread::sleep(Duration::from_millis(300));
+
+        let again = asked_again(&ws);
+        assert!(matches!(again, Some(ArbiterDecision::Allow)), "{again:?}");
+    }
+
+    #[test]
+    fn an_approval_still_being_recorded_as_tervin_quits_is_recorded_undelivered() {
+        // Review of #688: the quit found nothing owed, and the approval's job then woke a hook
+        // that said nothing before Tervin was gone.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+        let held = ws.hold_the_database();
+
+        std::thread::scope(|scope| {
+            let asking = scope.spawn(|| ask_the_hook(&gate, ASKED));
+            let pressed = ws.press(&ws.held(), approve());
+            std::thread::sleep(Duration::from_millis(300));
+            let quitting = scope.spawn(|| ws.state.close_recorder(Duration::from_secs(20)));
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+            let (_, _quiet) = asking.join().unwrap();
+            assert_eq!(pressed.join().unwrap()["result"], "approved");
+            assert!(quitting.join().unwrap());
+        });
+
+        let mut rows: Vec<String> = ws
+            .state
+            .store
+            .recent_audit(100)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.decision.unwrap_or(row.phase))
+            .collect();
+        rows.reverse();
+        assert_eq!(rows, ["requested", "held", "approved", "undelivered"]);
+    }
+
+    #[test]
+    fn an_approval_its_hook_had_not_passed_on_at_quit_is_recorded_undelivered() {
+        // #688: the hook read the approval and had neither said so nor hung up.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, _quiet) = approved_through_the_hook(&ws, &gate);
+        assert!(ws.state.close_recorder(Duration::from_secs(10)));
+
+        let mut rows: Vec<String> = ws
+            .state
+            .store
+            .recent_audit(100)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.decision.unwrap_or(row.phase))
+            .collect();
+        rows.reverse();
+        assert_eq!(rows, ["requested", "held", "approved", "undelivered"]);
     }
 
     #[test]
@@ -661,10 +798,15 @@ mod denial_first {
         assert!(!reason.contains("still waiting"), "{reason}");
         drop(held);
         assert_eq!(pressed.join().unwrap()["result"], "undelivered");
-        // And then that the approval was not heard (#500).
+        // And that the approval was not heard (#500), in its own job, which a quit waits for (#688).
         assert_eq!(
             ws.recorded(),
-            ["requested", "held", "approved", "unanswered", "undelivered"]
+            ["requested", "held", "approved", "undelivered", "unanswered"]
+        );
+        // #688: the late approval's `undelivered` is about the approval, not the refusal.
+        assert_eq!(
+            ws.state.store.gate_of_call(&ws.thread, CALL).unwrap(),
+            Some(block_engine::run::Gate::EnforcedUnanswered)
         );
     }
 

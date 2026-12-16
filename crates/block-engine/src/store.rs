@@ -2280,22 +2280,28 @@ impl Store {
     ) -> Result<Option<crate::run::Gate>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            "SELECT decision FROM audit
+            "SELECT decision, scope IS NOT NULL FROM audit
               WHERE thread_id = ?1 AND call_id = ?2 AND phase = 'decided'
               ORDER BY rowid DESC",
         )?;
         let words = stmt.query_map(params![thread_id.as_str(), call_id], |r| {
-            r.get::<_, Option<String>>(0)
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, bool>(1)?))
         })?;
         // An approval the agent did not hear (`undelivered`, written after it) decided
         // nothing for this call: what stood is whatever came before it. A refusal not known
         // to have stopped the call (`undelivered` or `delivered`) did not stop one that ran
         // (#651), so that call was only seen; nor did an unanswered hold told to it (#660).
-        let mut unheard = false;
+        // An approval's `undelivered` carries its scope and is about the approval alone, so a
+        // hold that ran out between the two is still read as it ended (#688); one written
+        // without a scope, as every one was before, is about the decision before it.
+        let (mut unheard, mut approval_unheard) = (false, false);
         for word in words {
-            match word?.as_deref() {
+            let (word, scoped) = word?;
+            match word.as_deref() {
+                Some("undelivered") if scoped => approval_unheard = true,
                 Some("undelivered" | "delivered") => unheard = true,
-                Some("approved") if std::mem::take(&mut unheard) => {}
+                Some("approved")
+                    if std::mem::take(&mut approval_unheard) || std::mem::take(&mut unheard) => {}
                 Some("denied" | "unanswered") if unheard => {
                     return Ok(Some(crate::run::Gate::Observed))
                 }
@@ -4105,6 +4111,76 @@ mod ledger_tests {
                 Some(Gate::Observed),
                 "{told}"
             );
+        }
+        // #688: an approval's `undelivered` carries its scope and is about the approval alone,
+        // whichever refusal came between; a refusal's own delivery row still says it was seen.
+        let scoped = |call: &str, word: &str, scope: Option<&str>| {
+            store
+                .append_call_audit(
+                    Some(&thread),
+                    "tervin",
+                    "echo ok",
+                    "decided",
+                    Some(word),
+                    None,
+                    scope,
+                    None,
+                    None,
+                    Some(call),
+                )
+                .unwrap();
+        };
+        let once = Some("once");
+        for (call, rows, gate) in [
+            (
+                "h",
+                &[
+                    ("approved", once),
+                    ("unanswered", None),
+                    ("undelivered", once),
+                ][..],
+                Some(Gate::EnforcedUnanswered),
+            ),
+            (
+                "i",
+                &[
+                    ("approved", once),
+                    ("unanswered", None),
+                    ("delivered", None),
+                    ("undelivered", once),
+                ][..],
+                Some(Gate::Observed),
+            ),
+            (
+                "j",
+                &[
+                    ("approved", once),
+                    ("unanswered", None),
+                    ("undelivered", once),
+                    ("undelivered", None),
+                ][..],
+                Some(Gate::Observed),
+            ),
+            (
+                "k",
+                &[
+                    ("unanswered", None),
+                    ("delivered", None),
+                    ("approved", once),
+                    ("undelivered", once),
+                ][..],
+                Some(Gate::Observed),
+            ),
+            (
+                "l",
+                &[("held", None), ("approved", once), ("undelivered", once)][..],
+                None,
+            ),
+        ] {
+            for (word, scope) in rows {
+                scoped(call, word, *scope);
+            }
+            assert_eq!(store.gate_of_call(&thread, call).unwrap(), gate, "{call}");
         }
     }
 

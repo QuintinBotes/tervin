@@ -1525,7 +1525,7 @@ pub fn run() -> anyhow::Result<()> {
             drop(link_state.ctl.lock().take());
             // A denial reaches its agent before it is recorded, so a quit can arrive in
             // between; from here on one is recorded first (#523).
-            if !link_state.recorder.close(recorder::QUIT_WAIT) {
+            if !link_state.close_recorder(recorder::QUIT_WAIT) {
                 tracing::warn!("Tervin quit with permission decisions still unrecorded");
             }
         }
