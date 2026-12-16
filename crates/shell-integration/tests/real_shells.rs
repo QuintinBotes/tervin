@@ -253,6 +253,7 @@ fn observe_with_env(
         Duration::ZERO,
         false,
         extra_env,
+        None,
     )
 }
 
@@ -279,6 +280,7 @@ fn observe_through_prompt(
         Duration::ZERO,
         true,
         extra_env,
+        None,
     )
 }
 
@@ -298,6 +300,7 @@ fn observe_written(
     drain: Duration,
     through_prompt: bool,
     extra_env: &[(&str, String)],
+    cwd: Option<&Path>,
 ) -> Observed {
     let scratch = Scratch::new(shell.name());
     let injection = prepare_injection(
@@ -326,7 +329,7 @@ fn observe_written(
         // `PROMPT_COMMAND`'s entries against the working directory on every command
         // (#354), and in a `$TMPDIR` of hundreds of thousands of entries that made each
         // bash test take 10 to 38 s and fail under load. The same holds below.
-        Some(scratch.0.display().to_string()),
+        Some(cwd.unwrap_or(&scratch.0).display().to_string()),
     );
     config.env.extend(injection.env.clone());
     config
@@ -1239,6 +1242,7 @@ fn observe_pasted(shell: Shell, program: &Path, args: &[&str]) -> Option<Observe
         PASTE_DRAIN,
         false,
         &[],
+        None,
     );
     // DECSET 2004, written by the line editor itself. xterm.js reads the same bytes and
     // answers `term.modes.bracketedPasteMode` from them, which is what the UI asks.
@@ -2188,9 +2192,10 @@ fn nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it
     // A record, not a fix. nushell writes its own OSC 7 and Tervin does not take it over
     // (spec 037, plan.md D7). What round 1 read in nushell 0.114.1's source, and what this
     // prints the installed nushell doing: its OSC 7 encodes control bytes and non-ASCII
-    // but not a literal `%`, so `%41` is recorded as `A`, and its OSC 2 title carries the
-    // directory raw, which writes the mark its OSC 7 does not. The whole stream is printed,
-    // title included, because the title is the half the OSC 7 cannot show.
+    // but not a literal `%`, so `%41` is recorded as `A`. Its OSC 2 title carried the
+    // directory raw, which the hook now turns off (#212). The whole stream is printed,
+    // title included, so a title the hook failed to turn off shows. The shell starts in
+    // the directory, because nushell 0.117's `cd` refuses a name with a control byte.
     let Some(nu) = find(&["nu"]) else {
         eprintln!("skipping: nushell is not installed");
         return;
@@ -2203,27 +2208,96 @@ fn nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it
     let scratch = Scratch::new("nu-dirs");
     for dir in [scratch.0.join(FORGING_NAME), scratch.0.join("%41")] {
         std::fs::create_dir_all(&dir).expect("could not create the directory");
-        let observed = observe_through_prompt(
+        let observed = observe_written(
             Shell::Nushell,
             &nu,
             &[],
-            &cd_into(Shell::Nushell, &dir),
+            "print ok\r",
+            Duration::ZERO,
+            false,
             &[],
+            Some(&dir),
         );
         eprintln!(
-            "nushell {version}, cd into {:?}:\nsignals after typing: {:?}\nwhole stream: {:?}",
+            "nushell {version}, started in {:?}:\nsignals: {:?}\nwhole stream: {:?}",
             dir.display().to_string(),
-            observed.after_typing(),
+            observed.signals,
             observed.text
         );
-        // The one thing claimed: nushell reported a directory at all after the `cd`.
+        // The one thing claimed: nushell reported a directory at all.
         assert!(
             observed
-                .after_typing()
+                .signals
                 .iter()
                 .any(|s| matches!(s, ShellSignal::Cwd { .. })),
-            "nushell {version} reported no directory after the cd. Output was: {:?}",
+            "nushell {version} reported no directory. Output was: {:?}",
             observed.text
         );
     }
+}
+
+#[test]
+fn nushell_s_title_writes_no_mark_out_of_a_directory_name() {
+    // nushell writes the directory raw into its OSC 2 title, once at each prompt and once
+    // after its own `133;C`, before the command runs (#212). A directory named with a BEL
+    // and `133;D;0` then closed every Block run in it at its start, with status 0, and the
+    // command's output fell outside it. The hook turns the title off.
+    let Some(nu) = find(&["nu"]) else {
+        eprintln!("skipping: nushell is not installed");
+        return;
+    };
+    let scratch = Scratch::new("nu-title");
+    let dir = scratch.0.join(FORGING_NAME);
+    std::fs::create_dir_all(&dir).expect("could not create the directory");
+    // A fixed prompt, as `Probe` gives the other shells. Both home directories are stand-ins,
+    // so neither the user's autoload files nor a vendor file under the data home can set a
+    // prompt that prints the directory. The shell starts in the directory, because
+    // nushell's `cd` refuses a name with control bytes in it.
+    let config = scratch.0.join("config");
+    std::fs::create_dir_all(config.join("nushell")).expect("could not create a config");
+    std::fs::create_dir_all(scratch.0.join("data")).expect("could not create a data home");
+    std::fs::write(
+        config.join("nushell").join("config.nu"),
+        "$env.config.show_banner = false\n$env.PROMPT_COMMAND = {|| 'nu' }\n\
+         $env.PROMPT_COMMAND_RIGHT = {|| '' }\n",
+    )
+    .expect("could not write config.nu");
+
+    let observed = observe_written(
+        Shell::Nushell,
+        &nu,
+        &[],
+        "print ('o' + 'k-212')\r",
+        Duration::ZERO,
+        false,
+        &[
+            ("XDG_CONFIG_HOME", config.display().to_string()),
+            (
+                "XDG_DATA_HOME",
+                scratch.0.join("data").display().to_string(),
+            ),
+        ],
+        Some(&dir),
+    );
+
+    assert_eq!(
+        observed.exits_before_typing, 0,
+        "a completion arrived before anything was typed. Output was: {:?}",
+        observed.text
+    );
+    // The read stops at the first completion after typing, so it is the shell's own only
+    // if the command's output came before it.
+    let started = observed
+        .text
+        .rfind("\x1b]133;C")
+        .expect("nushell reported no command start");
+    let rest = &observed.text[started..];
+    let output = rest.find("ok-212").unwrap_or(usize::MAX);
+    let finished = rest.find("\x1b]133;D").unwrap_or(usize::MAX);
+    assert!(
+        output < finished,
+        "the command was closed before its output. Output was: {:?}",
+        observed.text
+    );
+    assert_eq!(observed.exit_codes_after_typing(), vec![Some(0)]);
 }
