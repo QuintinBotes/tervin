@@ -994,10 +994,11 @@ async fn a_once_only_approval_never_selects_a_standing_option() {
         !said.contains("OPTION=all"),
         "a standing grant was sent: {said}"
     );
-    // Nothing could have been approved, so nothing was (#500): the record says it was
-    // cancelled, rather than drawing a grant that was never sent.
+    // The decision was an approval and the agent got a cancellation: the record says
+    // both, rather than drawing a grant that was never sent.
     let (granted, reason) = the_decision(&decisions);
     assert!(!granted, "a cancelled request was drawn as approved");
+    assert!(reason.starts_with("Allowed by Tervin Rules"), "{reason}");
     assert!(reason.contains("no once-only allow option"), "{reason}");
     assert!(
         notes
@@ -1008,23 +1009,31 @@ async fn a_once_only_approval_never_selects_a_standing_option() {
 }
 
 #[tokio::test]
-async fn a_request_no_approval_could_reach_is_not_put_to_a_person() {
+async fn a_request_no_approval_could_reach_is_refused_without_asking_anyone() {
     // #500: offered no once-only allow option, a person's yes would be sent as `cancelled`
-    // and recorded as approved. Nobody is asked; the request is cancelled and says why.
+    // and recorded as approved. Tervin Rules refuse it instead, holding it for nobody.
     let options = serde_json::json!([
         {"optionId": "all", "name": "Always allow", "kind": "allow_always"},
         {"optionId": "no", "name": "Reject", "kind": "reject_once"},
     ]);
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let arbiter = Arc::new(RecordsWhere(Arc::clone(&asked)));
-    let Some((said, decisions, _)) = answered_with_options("allow", options, arbiter).await else {
+    let answering = Arc::new(Mutex::new(Vec::new()));
+    let arbiter = Arc::new(RulesWithNobodyHome {
+        rules: rules_engine::RulesEngine::new(),
+        answering: Arc::clone(&answering),
+    });
+    let Some((said, decisions, _)) = answered_with_options("allow", options, arbiter.clone()).await
+    else {
         return;
     };
-    assert!(
-        asked.lock().unwrap().is_empty(),
-        "the request was put to Tervin Rules"
+    assert_eq!(
+        answering.lock().unwrap().as_slice(),
+        [tervin_core::Answering::RefuseOnly]
     );
-    assert!(said.contains("OUTCOME=cancelled"), "{said}");
+    assert!(
+        arbiter.rules.pending_requests().is_empty(),
+        "it was held for a person"
+    );
+    assert!(said.contains("OPTION=no"), "{said}");
     let (granted, reason) = the_decision(&decisions);
     assert!(!granted);
     assert!(reason.contains("no once-only allow option"), "{reason}");

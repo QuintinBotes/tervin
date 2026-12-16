@@ -938,6 +938,12 @@ impl RulesEngine {
                 matched_rule: None,
             };
         }
+        if answering == tervin_core::Answering::RefuseOnly {
+            return Decision::Deny {
+                reason: NO_YES_REACHES.to_string(),
+                matched_rule: None,
+            };
+        }
         // One answer each time: a standing yes would be the level, or the limit, switched off.
         let at_limit = ctx.terms.limit.as_ref();
         let human_once = human_once || changes || at_limit.is_some();
@@ -1334,6 +1340,10 @@ fn refusal(request: &ApprovalRequest, outcome: &ApprovalOutcome) -> Option<Strin
         _ => None,
     }
 }
+
+/// Why a request asked under [`tervin_core::Answering::RefuseOnly`] is refused.
+pub const NO_YES_REACHES: &str = "The agent offered no once-only allow option, so no approval \
+                                  could reach it, and Tervin refused it without asking.";
 
 /// What `resolve` concluded.
 #[derive(Debug, Clone)]
@@ -2220,6 +2230,41 @@ mod tests {
             }
             other => panic!("expected re-evaluation, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_request_no_yes_can_reach_is_refused_and_held_for_nobody() {
+        // #500: nothing low enough to allow, nothing high enough to ask about; a deny rule
+        // still speaks for itself.
+        let e = engine();
+        let mut rule = PolicyRule::new(
+            "No push",
+            Pattern::Regex {
+                pattern: r"git\s+push".to_string(),
+            },
+            Effect::Deny,
+        );
+        rule.reason = "Pushing is disabled here.".to_string();
+        e.add_rule(rule);
+        let refuse = |action| {
+            e.evaluate_with(
+                action,
+                ActionKind::Command,
+                &ctx(),
+                tervin_core::Answering::RefuseOnly,
+            )
+        };
+        for action in ["ls", "rm -rf build/"] {
+            match refuse(action) {
+                Decision::Deny { reason, .. } => assert_eq!(reason, NO_YES_REACHES),
+                other => panic!("{action}: expected a refusal, got {other:?}"),
+            }
+        }
+        match refuse("git push") {
+            Decision::Deny { reason, .. } => assert!(reason.contains("disabled"), "{reason}"),
+            other => panic!("expected the rule's denial, got {other:?}"),
+        }
+        assert_eq!(e.pending_count(), 0);
     }
 
     #[test]
