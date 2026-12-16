@@ -824,10 +824,84 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
     if line.fed {
         ask_about_a_fed_shell(&mut out);
     }
+    if evaluates_an_unread_value(line.typed, &out.segments) {
+        unread(
+            &mut out,
+            "Evaluates as arithmetic a value Tervin did not read, which can assign or run a \
+             command."
+                .to_string(),
+        );
+    }
     if git::names_a_route(line.typed, &out.segments) {
         unread(&mut out, git::ROUTE_REASON.to_string());
     }
     out
+}
+
+/// Whether arithmetic (`$((…))`, `((…))`, `$[…]`, `let`) names a variable the line set to what
+/// it cannot read (#233, #234): arithmetic evaluates a name's value as an expression, so
+/// `n="${a}ands[git]=1"` or a `read n` from a file holding `commands[git]=1` rewrites what
+/// runs as git. A literal value is read already; a name the line never set is not judged here.
+fn evaluates_an_unread_value(text: &str, segments: &[Segment]) -> bool {
+    let unread_value = |v: &str| v.contains(['$', '`']);
+    let mut unseen: HashSet<&str> = HashSet::new();
+    for seg in segments {
+        unseen.extend(
+            seg.env
+                .iter()
+                .filter(|(_, v)| unread_value(v))
+                .map(|(n, _)| n.as_str()),
+        );
+        match seg.name.as_str() {
+            "read" | "mapfile" | "readarray" | "vared" | "getopts" => unseen.extend(
+                seg.args
+                    .iter()
+                    .filter(|a| !a.starts_with('-'))
+                    // zsh's `read 'n?prompt'`.
+                    .map(|a| a.split('?').next().unwrap_or_default()),
+            ),
+            "export" | "declare" | "typeset" | "local" | "readonly" | "integer" | "float" => {
+                unseen.extend(seg.args.iter().filter_map(|a| {
+                    a.split_once('=')
+                        .filter(|(_, v)| unread_value(v))
+                        .map(|(n, _)| n.trim_end_matches('+'))
+                }))
+            }
+            _ => {}
+        }
+    }
+    unseen.remove("");
+    if unseen.is_empty() {
+        return false;
+    }
+    // Each body is read once, from its opener to its closer or the text's end.
+    let mut bodies: Vec<&str> = Vec::new();
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i + 1 < b.len() {
+        let close = match (b[i], b[i + 1]) {
+            (b'(', b'(') => "))",
+            (b'$', b'[') => "]",
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        let start = i + 2;
+        let end = text[start..].find(close).map_or(text.len(), |at| start + at);
+        bodies.push(&text[start..end]);
+        i = end;
+    }
+    bodies.extend(
+        segments
+            .iter()
+            .filter(|s| s.name == "let")
+            .flat_map(|s| s.args.iter().map(String::as_str)),
+    );
+    bodies.iter().any(|body| {
+        body.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|name| unseen.contains(name))
+    })
 }
 
 /// The commands `command` runs, wrappers looked through. For policy rules, which have
@@ -8374,6 +8448,29 @@ mod tests {
             "echo $((e+1))",
             "(echo e)",
             "ls '*(e:x:)'",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
+    fn arithmetic_on_a_value_the_line_did_not_write_asks() {
+        // #233 and #234: arithmetic evaluates a name's value as an expression, and
+        // `commands[git]=1` in it rewrites what later runs as git.
+        for line in [
+            "a=comm; n=\"${a}ands[git]=1\"; echo $((n))",
+            "read n < f; echo $((n))",
+            "read -r n < f; (( n ))",
+            "n=$(cat f); let n",
+            "read n < f; echo $[n + 1]",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::High, "{line}");
+        }
+        for line in [
+            "x=5; echo $((x+1))",
+            "echo $((1+2))",
+            "read n < f; echo \"$n\"",
+            "n=$(cat f); echo $n",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
