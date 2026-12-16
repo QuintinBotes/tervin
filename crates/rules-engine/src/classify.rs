@@ -6451,9 +6451,22 @@ mod tests {
         let rank =
             |line: &str| level_rank(&format!("{:?}", classify(line, "/Users/dev/proj").level));
         let mut raised = Vec::new();
-        for (line, before) in corpus.iter().zip(before) {
+        // #165 lowered these, each an awk or a `trap` line, by decision: corpus index and level.
+        let lowered: std::collections::HashMap<usize, u8> =
+            include_str!("../tests/fixtures/274/lowered-by-165.tsv")
+                .lines()
+                .filter_map(|row| row.split_once('\t'))
+                .map(|(at, level)| {
+                    (
+                        at.parse().expect("an index"),
+                        level.parse().expect("a level"),
+                    )
+                })
+                .collect();
+        for (at, (line, before)) in corpus.iter().zip(before).enumerate() {
             let now = rank(line);
-            assert!(now >= before, "`{line}` was {before} and is now {now}");
+            let floor = lowered.get(&at).copied().unwrap_or(before);
+            assert!(now >= floor, "`{line}` was {before} and is now {now}");
             if now > before {
                 raised.push(line);
             }
