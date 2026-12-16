@@ -12,7 +12,7 @@ against the working directory: every command paid a directory scan, and a file n
 stand in for an entry. The string is now cut on `;` with parameter expansion, held in the
 positional parameters (no caller can make those readonly, so no assignment can abort the
 DEBUG trap), after a substring check that answers every command that is no part of the
-string at once. The array branch is unchanged. No option is changed, nothing forks.
+string at once. The array branch is unchanged. No option is changed, and nothing forks beyond the `$(declare -p ...)` the helper already ran.
 Test: `a_bash_prompt_entry_a_file_name_would_match_is_still_told_from_a_typed_command`
 (#354's, with a globbing typed command), failed on the old hook on bash 3.2.57.
 
