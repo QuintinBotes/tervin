@@ -957,7 +957,7 @@ pub fn run_hook_client(socket: &Path) -> i32 {
     // Only once the refusal is on its way to a runtime still reading this hook: one that has
     // given up on it and let the call run has closed the pipe, or ended this process (#236).
     // A go-ahead is said too, so an approval this process never took on is known (#500).
-    if code == 0 || (code == 2 && told) {
+    if (code == 0 && event == "PreToolUse") || (code == 2 && told) {
         let _ = writeln!(stream, "{DELIVERED}");
     }
     code

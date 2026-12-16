@@ -3773,19 +3773,21 @@ impl TervinArbiter {
 
         // `approved` is written before the agent is woken, and this follows it when the agent's
         // runtime is not known to have taken the answer on (#500).
+        // Not a promise: a Block's wait for the recorder to settle would wait out a client that
+        // never says, and lose its Run.
         let unheard_approval = |delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>| {
             let row = AuditRecord {
                 detail: Some(UNDELIVERED_APPROVAL.to_string()),
                 ..decided(UNDELIVERED)
             };
-            let promised = self.recorder.promise();
+            let recorder = Arc::clone(&self.recorder);
             tokio::spawn(async move {
                 if let Some(delivered) = delivered {
                     if delivered.await == Ok(Delivery::PassedOn) {
                         return;
                     }
                 }
-                promised.queue(move |rows| rows.audit(row));
+                recorder.queue(move |rows| rows.audit(row));
             });
         };
 

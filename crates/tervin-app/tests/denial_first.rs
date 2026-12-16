@@ -448,11 +448,17 @@ mod denial_first {
     }
 
     /// Hold `ASKED` through the hook, approve it, and hand back the hook's reply and socket.
-    fn approved_through_the_hook(ws: &Workspace, gate: &HookGate) -> (serde_json::Value, UnixStream) {
+    fn approved_through_the_hook(
+        ws: &Workspace,
+        gate: &HookGate,
+    ) -> (serde_json::Value, UnixStream) {
         std::thread::scope(|scope| {
             let asking = scope.spawn(|| ask_the_hook(gate, ASKED));
             let held = ws.held();
-            assert_eq!(ws.press(&held, approve()).join().unwrap()["result"], "approved");
+            assert_eq!(
+                ws.press(&held, approve()).join().unwrap()["result"],
+                "approved"
+            );
             asking.join().unwrap()
         })
     }
@@ -471,6 +477,17 @@ mod denial_first {
             ws.recorded_to("undelivered"),
             ["requested", "held", "approved", "undelivered"]
         );
+    }
+
+    #[test]
+    fn a_hook_slow_to_say_it_took_an_approval_on_holds_up_no_other_record() {
+        // A Block that ends meanwhile waits for the recorder to settle before it files its Run.
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate(Duration::from_secs(60));
+
+        let (_, _quiet) = approved_through_the_hook(&ws, &gate);
+
+        assert!(ws.state.recorder.settle(Duration::from_secs(1)));
     }
 
     #[test]
