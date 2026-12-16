@@ -206,7 +206,8 @@ file's deny rule refuses it; rewriting the file takes the rule out of force and 
   `RulesEngine::preview(action, kind, ctx, extra: Option<&PolicyRule>)`, `evaluate` without the
   pending insert; `evaluate` is written over it so the two cannot drift.
 - **FR-006**: In `evaluate` and `preview`, an allow rule covering a line rated `Critical` does
-  not decide it; the request's reason names the rule as overridden.
+  not decide it; the request's reason names the rule as overridden. A project's allow is not named
+  there: naming it would mean asking its vouch, which reads the database (#654).
 - **FR-007**: `Member::Policy` at `.tervin/policy.yaml`, parsed with `serde_norway` under the
   bounds `workflow.rs` already has: a top-level `rules:` list of maps with `name`, `match`
   (`exact | prefix | program | regex`), the pattern text, `effect` (`deny | require_approval`

@@ -4028,10 +4028,18 @@ mod tests {
             Effect::Allow,
         ));
         e.vouch_with(std::sync::Arc::new(|_, _| panic!("asked the vouch")));
-        assert!(matches!(
-            e.evaluate("rm -rf /", ActionKind::Command, &here),
-            Decision::RequireApproval { .. }
+        let held = require(e.evaluate("rm -rf /", ActionKind::Command, &here));
+        assert!(!held.reason.contains("“Mine”"), "{}", held.reason);
+        // An allow of the person's own is still named, with no vouch to ask.
+        e.add_rule(PolicyRule::new(
+            "Theirs",
+            Pattern::Exact {
+                command: "rm -rf /".into(),
+            },
+            Effect::Allow,
         ));
+        let held = require(e.evaluate("rm -rf /", ActionKind::Command, &here));
+        assert!(held.reason.contains("“Theirs”"), "{}", held.reason);
     }
 
     #[test]
