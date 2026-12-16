@@ -5885,41 +5885,6 @@ pub fn attempt_launch<T>(
             "The approved notes about this project changed since the preview. Preview again.",
         ));
     }
-    // A Role tightened since the preview holds its next Thread, which is this one. One whose
-    // name or text changed would launch under words the person no longer sees in Settings.
-    // A loosened one launches at the level the preview showed.
-    if let Some(shown) = &prepared.role {
-        let stored = board
-            .role(&shown.project_root, &shown.id)
-            .map_err(|e| CommandError::new("board_unreadable", e))?
-            .ok_or_else(|| {
-                CommandError::new("launch_unmet", "The selected role no longer exists.")
-            })?;
-        if stored.permission > shown.permission {
-            return Err(CommandError::new(
-                "stale_preview",
-                format!(
-                    "The Role {} is stricter than this preview showed. Preview again.",
-                    shown.name
-                ),
-            ));
-        }
-        if (
-            &stored.name,
-            &stored.instructions,
-            stored.glyph,
-            &stored.colour,
-        ) != (&shown.name, &shown.instructions, shown.glyph, &shown.colour)
-        {
-            return Err(CommandError::new(
-                "stale_preview",
-                format!(
-                    "The Role {} changed since this preview. Preview again.",
-                    shown.name
-                ),
-            ));
-        }
-    }
     let now = chrono::Utc::now();
     // One nested value beside `mounts`, the same the preview carried, and no key at all
     // for a worktree launch, so its row is the string it always was (review-gate item 7).
@@ -5962,12 +5927,24 @@ pub fn attempt_launch<T>(
         prepared.approved_hash.clone(),
     )
     .map_err(|refused| CommandError::new("refused_cause", refused))?;
-    board.claim_task_launch(
-        &prepared.task,
-        &prepared.criteria,
-        prepared.approved_hash.as_deref(),
-        &prepared.thread_id,
-    )?;
+    board
+        .claim_task_launch(
+            &prepared.task,
+            &prepared.criteria,
+            prepared.approved_hash.as_deref(),
+            &prepared.thread_id,
+            prepared.role.as_ref(),
+        )
+        .map_err(|e| match (e, &prepared.role) {
+            (tervin_work::WorkError::RoleChanged, Some(shown)) => CommandError::new(
+                "stale_preview",
+                format!(
+                    "The Role {} changed since this preview. Preview again.",
+                    shown.name
+                ),
+            ),
+            (other, _) => other.into(),
+        })?;
     let mut created = None;
     let mut recorded = None;
     let mut allocated_port = None;

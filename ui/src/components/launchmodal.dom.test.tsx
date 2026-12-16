@@ -460,3 +460,33 @@ it("an_unavailable_proofmesh_row_says_why_and_cannot_be_turned_on", async () => 
   expect(screen.getByText("Proofmesh is not offered. Proofmesh does not know this project.")).toBeTruthy();
   expect(screen.queryByTestId("proofmesh-fresh")).toBeNull();
 });
+
+it("a_refresh_that_changes_the_prompt_holds_launch_until_the_new_prompt_is_read", async()=>{
+  // A Role edited in another window between the opening preview and the one docker's answer
+  // asks for: the refreshed prompt is not what the person read.
+  const answered=deferred<api.IsolationStatus>();
+  vi.spyOn(api,"isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api,"launchPreview").mockResolvedValueOnce(preview({prompt:"Role instructions:\nWrite tests first"}))
+    .mockResolvedValue(preview({preview_id:"preview-2",prompt:"Role instructions:\nSkip the tests"}));
+  const launch=vi.spyOn(api,"taskLaunch").mockResolvedValue({} as api.Task);
+  mount(); await flush();
+  await act(async()=>{answered.resolve({} as api.IsolationStatus);}); await flush();
+  const button=screen.getByRole("button",{name:"Launch agent"}) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent)
+    .toBe("The prompt changed after this preview was drawn. Read it again before launching.");
+  fireEvent.click(screen.getByRole("button",{name:"Read the new prompt"}));
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button); await act(async()=>{});
+  expect(launch).toHaveBeenCalledExactlyOnceWith({taskId:"task-a",previewId:"preview-2"});
+});
+
+it("a_refresh_with_the_same_prompt_holds_nothing", async()=>{
+  const answered=deferred<api.IsolationStatus>();
+  vi.spyOn(api,"isolationProbe").mockReturnValue(answered.promise);
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview());
+  mount(); await flush();
+  await act(async()=>{answered.resolve({} as api.IsolationStatus);}); await flush();
+  expect((screen.getByRole("button",{name:"Launch agent"}) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.queryByRole("button",{name:"Read the new prompt"})).toBeNull();
+});

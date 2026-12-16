@@ -2907,7 +2907,7 @@ fn a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branc
     assert_eq!(task.thread_id.as_ref(), Some(&prepared.thread_id));
     let again = f
         .board
-        .claim_task_launch(&task, &[], None, &tervin_core::ThreadId::new())
+        .claim_task_launch(&task, &[], None, &tervin_core::ThreadId::new(), None)
         .expect_err("a second launch of a Task whose container may be running");
     assert!(!again.to_string().is_empty());
     let record = isolation::read_record(&isolation::record_path(
@@ -3408,6 +3408,44 @@ fn a_role_edited_after_the_preview_refuses_the_stale_preview() {
         .unwrap()
         .unwrap();
     assert_eq!(task.thread_id, None, "nothing was claimed");
+}
+
+#[test]
+fn a_legacy_role_bound_to_this_project_after_the_preview_still_launches() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let project = f.root().display().to_string();
+    let id = role_in(
+        &f,
+        "tester",
+        Some(tervin_work::RoleGlyph::Tester),
+        "Write tests first",
+    );
+    let mut role = f.board.role(&project, &id.clone().into()).unwrap().unwrap();
+    role.project_root = String::new();
+    f.board.save_role(&role).unwrap();
+    let mut draft = f.draft();
+    draft.role_id = Some(id);
+    let prepared = f.preview(&draft);
+    // Another window saves it, binding it here and changing nothing the prompt carries.
+    role.project_root = project;
+    role.handoff_rules = vec!["hand to reviewer".into()];
+    f.board.save_role(&role).unwrap();
+
+    let sent = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |config| Ok(config.prompt.unwrap_or_default()),
+    )
+    .unwrap()
+    .launched;
+    assert!(sent.ends_with("Write tests first"), "{sent}");
 }
 
 #[test]

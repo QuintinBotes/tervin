@@ -69,7 +69,7 @@ mod tests {
         let mut task = card(&board, "/project");
         let original = tervin_core::ThreadId::new();
         board
-            .claim_task_launch(&task, &[], None, &original)
+            .claim_task_launch(&task, &[], None, &original, None)
             .unwrap();
         task.thread_id = Some(tervin_core::ThreadId::new());
         board.update_task(&task).unwrap();
