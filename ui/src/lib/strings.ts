@@ -393,13 +393,14 @@ export const STRINGS = {
     "The palette, search, Settings and the rest. These hold the keyboard already, so Escape is a binding here and a bare letter still is not.",
   "keymap.scope.composer": "In an agent composer",
   "keymap.scope.composer.hint": "The prompt box on the Agents surface.",
+  "keymap.scope.approval": "In a pane drawing an approval",
+  "keymap.scope.approval.hint":
+    "A pane whose agent is waiting on a request Tervin can still stop. The terminal's keys work here too. Only a refusal is bound: allowing takes a press on the card.",
 
   "keymap.none.searchNext":
     "Nothing dispatches it. Stepping through matches exists only inside the search overlay, on Enter and ⇧Enter.",
   "keymap.none.searchPrev":
     "Nothing dispatches it. ⇧Enter steps backwards inside the search overlay.",
-  "keymap.none.agentApprove":
-    "Nothing dispatches it. A request is answered where it is shown: the approval sheet, the inspector's Thread card, or the queue on the Agents surface. Answering is several decisions, not one (deny, edit and run, approve once, for this workspace, or for this task), and a chord would have to pick one without saying which.",
   "keymap.none.agentMode":
     "Nothing dispatches it, and there is no agent mode to cycle: a Thread runs under an agent profile, which ⇧⌘P opens.",
   "keymap.component.composerSend":
@@ -2803,7 +2804,7 @@ export const STRINGS = {
   "graph.view.threads": "Threads",
   "graph.view.threads.tip": "One circle per Thread, boxed by the Task it was launched from",
   "graph.view.roles": "Roles",
-  "graph.view.roles.tip": "One circle per Thread, named by the role it was launched as",
+  "graph.view.roles.tip": "One circle per stored role, holding the Threads launched as it",
   "graph.reset": "Reset view",
   "graph.reset.from": "Reset view, from {zoom}%",
   "graph.inspector.label": "Inspector",
@@ -2839,6 +2840,52 @@ export const STRINGS = {
   "graph.inspector.handoffs": "Handoffs",
   "graph.inspector.handoffs.none": "none recorded",
   "graph.inspector.handoffs.packet": "began from a packet Tervin built",
+  "graph.gate.refused": "refused",
+  "graph.gate.allowed": "allowed",
+  "graph.gate.observed": "observed",
+  "graph.gate.open": "decision open",
+  "graph.gate.unanswered": "no verdict recorded",
+  "graph.inspector.action": "Action",
+  "graph.inspector.verdict": "Verdict",
+  "graph.inspector.authority": "Decided by",
+  "graph.inspector.answered": "Answered in",
+  "graph.inspector.deadline": "Deadline",
+  "graph.inspector.flag": "Flag",
+  "graph.inspector.agents": "Agents",
+  "graph.inspector.mode": "Default mode",
+  "graph.inspector.filter": "Filter Agents by role",
+  "graph.flag.stalled": "{name} has produced no output for {for}. Nothing failed.",
+  "graph.flag.stalled.tool":
+    "{name} has produced no output for {for}. Nothing failed; it is waiting on a tool that is waiting on nothing.",
+  "graph.flag.bottleneck": "{tag} has been open for {for}, {n} times the longest call that finished.",
+  "graph.flag.bottleneck.only":
+    "{tag} has been open for {for}, and no call on this Thread has finished to compare it with.",
+  "graph.flag.waiting": "{role} has a decision open. Work behind this role does not move until you answer.",
+  "graph.role.agents": "{n, plural, one {# agent} other {# agents}}",
+  "graph.role.waiting": "{n} waiting",
+  "graph.role.handoffs": "{n, plural, one {# handoff} other {# handoffs}}",
+  "graph.meter.roles": "{tokens} tok last turn, {k} of {m} reporting",
+  "graph.alerts.label": "Flags",
+  "graph.alerts.trace": "{n, plural, one {# node needs a look} other {# nodes need a look}}",
+  "graph.alerts.threads": "{n, plural, one {# Thread needs a look} other {# Threads need a look}}",
+  "graph.alerts.roles": "{n, plural, one {# role needs a look} other {# roles need a look}}",
+  "graph.filter.trace": "Flagged only",
+  "graph.filter.trace.on": "Showing {n} flagged",
+  "graph.filter.trace.tip": "Dim every node Tervin has not flagged",
+  "graph.filter.waiting": "Waiting only",
+  "graph.filter.waiting.on": "Showing waiting",
+  "graph.filter.threads.tip": "Dim every Thread that is not waiting on you",
+  "graph.filter.roles.tip": "Dim every role with nothing waiting on you",
+  "graph.legend.label": "Roles",
+  "graph.note.trace": "A column per Thread, in the order things happened in it.",
+  "graph.note.threads": "A box is a Spec, and a line is a handoff Tervin recorded.",
+  "graph.note.roles": "A line counts the handoffs recorded between two roles' Threads.",
+  "graph.inspector.request": "Request, {verdict}",
+  "graph.readout.live": "live, {span} so far",
+  "graph.readout.at": "{at} of {span}",
+  "graph.track.gap": "Recorded from {time}; earlier events were not kept by this window",
+  "agents.role.on": "Showing Threads launched as {name}",
+  "agents.role.clear": "Show every Thread",
   // Usage (spec 011) shows each estimate with the price list date.
   "usage.note": "Estimates use short-context rates. Longer requests may cost more.",
   "usage.agents": "Agents in this window",
@@ -2905,7 +2952,7 @@ export const STRINGS = {
   "usage.notDrawn.days.why":
     "A stored usage report does not say whether its counts are a running total or one turn's, so these reports cannot be reliably totalled by day. Codex reports both kinds under one name; a local model reports its latest response.",
   "usage.notDrawn.waits": "How long agents' requests for permission waited",
-  "usage.notDrawn.waits.why": "Approval wait is not recorded: answers carry no request id.",
+  "usage.notDrawn.waits.why": "Approval wait is not recorded: no answer is tied to the moment its request was asked.",
   "usage.notDrawn.where":
     "Why each is not computed, and what would change that, is in specs/011-overview-insights/review-gate.md.",
 } as const;
@@ -2995,7 +3042,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // The keyboard: a chord that does nothing, said as doing nothing.
   "keymap.none.searchNext",
   "keymap.none.searchPrev",
-  "keymap.none.agentApprove",
   "keymap.none.agentMode",
   "keymap.component.composerSend",
   "keymap.component.composerRoute",

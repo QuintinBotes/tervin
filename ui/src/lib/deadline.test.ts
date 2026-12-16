@@ -158,7 +158,7 @@ describe("the one module both surfaces read", () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
         if (entry.isDirectory()) walk(join(dir, entry.name), rel);
-        else if (/\.tsx?$/.test(entry.name) && !entry.name.includes(".test.")) sources.push(rel);
+        else if (/\.tsx?$/.test(entry.name) && !entry.name.includes(".test.") && !entry.name.includes(".fixture.")) sources.push(rel);
       }
     };
     walk(SRC, "");

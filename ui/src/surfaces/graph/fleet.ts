@@ -13,6 +13,7 @@
  */
 
 import type * as api from "../../lib/api";
+import { deadlineKind } from "../../lib/deadline";
 import type { CostPoint, ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { deckGroup, inFlight } from "../../lib/threadstate";
@@ -37,7 +38,24 @@ export interface FleetInput {
   now: number;
   /** The playhead, in ms since the epoch, or null while it is on the present. */
   cut: number | null;
+  /** The stored Roles (`role_list`): the Roles view is one circle per each (T039). */
+  roles: api.Role[];
+  /** The requests held for a person (`rules_pending`): open gates, and their deadlines (T035). */
+  approvals: api.ApprovalRequest[];
 }
+
+/**
+ * How long a working Thread may report nothing before it is flagged stalled (spec 010 FR-007).
+ *
+ * Two minutes. A working runtime emits `agent.message`, `tool.*` or `command.output` as it goes,
+ * and Claude Code's subagents report progress every few seconds
+ * (`crates/agent-runtime/src/claude/normalize.rs`, at its `task_started` arm), so two minutes of
+ * nothing is not a gap between reports. A tool call longer than this is its own node's
+ * `bottleneck`: a shorter bound would flag the agent for its tool's work, and a longer one names
+ * a stall late. The interval is to the last event of any kind, so a runtime that never reports
+ * tokens can still stall, and one streaming messages cannot.
+ */
+export const STALL_AFTER_MS = 120_000;
 
 export interface Fleet {
   nodes: GraphNodeInput[];
@@ -118,6 +136,7 @@ function toolCalls(
   thread: ThreadView,
   cluster: string | undefined,
   cut: number | null,
+  now: number,
 ): { nodes: GraphNodeInput[]; edges: GraphEdgeInput[] } {
   const seen = (ts: string) => cut === null || Date.parse(ts) <= cut;
   const ended = new Map<string, { failed: boolean; ms: number | null }>();
@@ -129,6 +148,8 @@ function toolCalls(
   }
   const nodes: GraphNodeInput[] = [];
   const edges: GraphEdgeInput[] = [];
+  // The longest call that finished, which an open one has to outlast to be the bottleneck (T034).
+  const longest = Math.max(0, ...[...ended.values()].map((end) => end.ms ?? 0));
 
   // Subagents (T026): a node per `Task` call a `subagent.progress` names, drawn from that
   // event alone, so a runtime that reports none draws none and says nothing about one. Its
@@ -178,13 +199,28 @@ function toolCalls(
     const caption = !end
       ? "still open"
       : `${end.failed ? "failed" : "succeeded"}${end.ms === null ? "" : `, ${formatDuration(end.ms)}`}`;
+    const tag = summary.split(/\s+/)[0] || (text(event.payload, "tool_name") ?? "tool");
+    // Open on a working Thread, on the present, longer than the bound and than every call that
+    // finished (T034). The ratio is named only where a finished span exists to divide by.
+    const open = !end && cut === null && inFlight(thread.state) ? now - Date.parse(event.ts) : 0;
+    const bottleneck =
+      open > STALL_AFTER_MS && open > longest
+        ? {
+            flag: "bottleneck" as const,
+            alert:
+              longest > 0
+                ? t("graph.flag.bottleneck", { tag, for: formatElapsed(open), n: Math.round(open / longest) })
+                : t("graph.flag.bottleneck.only", { tag, for: formatElapsed(open) }),
+          }
+        : {};
     nodes.push({
       id,
       thread: thread.id,
       kind: "tool",
       // The first word of what it ran, as the design tags it: `cargo` for `cargo test`.
-      tag: summary.split(/\s+/)[0] || (text(event.payload, "tool_name") ?? "tool"),
+      tag,
       caption,
+      ...bottleneck,
       // Open on a Thread still working is running; on one that stopped, or under a scrubbed
       // playhead, it is only open.
       state: end ? (end.failed ? "failed" : "done") : inFlight(thread.state) && cut === null ? "running" : "idle",
@@ -196,6 +232,191 @@ function toolCalls(
     edges.push({ from, to: id, label: "ran", kind: "calls" });
   }
   return { nodes, edges };
+}
+
+/**
+ * The requests for permission one Thread made, as Trace draws them (spec 010 T025): a node per
+ * `permission.requested`, joined to the agent that was asked and to nothing else, because the
+ * request names no tool call (T007). Its verdict is the `permission.granted` or `.denied` that
+ * carries its `request_id`; an answer that names none closes nothing, since nothing says which
+ * request it answered. A request Tervin could only watch is "observed", whatever followed
+ * (FR-015). Open, on a Thread waiting on you, it is drawn waiting: a dashed ring and the word,
+ * never the attention colour (T066). On the present, a request this window holds for the
+ * Thread is an open gate too, and its deadline is read off the request (T035).
+ */
+function gates(
+  thread: ThreadView,
+  cluster: string | undefined,
+  cut: number | null,
+  now: number,
+  approvals: api.ApprovalRequest[],
+): { nodes: GraphNodeInput[]; edges: GraphEdgeInput[] } {
+  const seen = (ts: string) => cut === null || Date.parse(ts) <= cut;
+  const answered = new Map<string, string>();
+  for (const event of thread.events) {
+    if ((event.payload.type !== "permission.granted" && event.payload.type !== "permission.denied") || !seen(event.ts)) {
+      continue;
+    }
+    const id = text(event.payload, "request_id");
+    if (id) answered.set(id, event.payload.type);
+  }
+  const held = new Map(
+    (cut === null ? approvals : []).filter((request) => request.thread_id === thread.id).map((request) => [request.id, request]),
+  );
+  const waiting = cut === null && deckGroup(thread.state) === "waiting";
+  const nodes: GraphNodeInput[] = [];
+  const edges: GraphEdgeInput[] = [];
+  const draw = (requestId: string, at: number, verdict: string | undefined, interceptable: boolean) => {
+    const id = `${thread.id}:gate:${requestId}`;
+    const request = held.get(requestId);
+    // A request the window holds is waiting on you, whatever the Thread's own state says.
+    const open = interceptable && verdict === undefined && (waiting || request !== undefined);
+    const deadline = open && request ? deadlineKind(request, now) : null;
+    nodes.push({
+      id,
+      thread: thread.id,
+      kind: open ? "you" : "gate",
+      tag: open ? "Q" : "gate",
+      caption: !interceptable
+        ? t("graph.gate.observed")
+        : verdict === "permission.granted"
+          ? t("graph.gate.allowed")
+          : verdict === "permission.denied"
+            ? t("graph.gate.refused")
+            : open
+              ? t("graph.gate.open")
+              : t("graph.gate.unanswered"),
+      state: open ? "waiting" : verdict ? "done" : "idle",
+      cluster,
+      at,
+      ...(deadline && !deadline.open && { flag: "deadline" as const, alert: deadline.why }),
+    });
+    edges.push(
+      open
+        ? { from: thread.id, to: id, label: "no verdict yet", kind: "blocked" }
+        : { from: thread.id, to: id, label: "deferred", kind: "gate" },
+    );
+  };
+  const drawn = new Set<string>();
+  for (const event of thread.events) {
+    if (event.payload.type !== "permission.requested" || !seen(event.ts)) continue;
+    const requestId = text(event.payload, "request_id");
+    if (!requestId || drawn.has(requestId)) continue;
+    drawn.add(requestId);
+    draw(requestId, Date.parse(event.ts), answered.get(requestId), event.payload.interceptable !== false);
+  }
+  for (const request of held.values()) {
+    if (!drawn.has(request.id)) draw(request.id, Date.parse(request.created_at), undefined, request.interceptable !== false);
+  }
+  return { nodes, edges };
+}
+
+/**
+ * Whether a Thread is stalled, and the sentence (spec 010 T033): working, on the present, and
+ * silent for longer than `STALL_AFTER_MS` by its last event of any kind. The sentence blames a
+ * tool only while one is open and no request is, because a request open is the Thread waiting
+ * on a person, not on nothing.
+ */
+function stall(thread: ThreadView, now: number, cut: number | null): Pick<GraphNodeInput, "flag" | "alert"> {
+  if (cut !== null || deckGroup(thread.state) !== "working") return {};
+  const stamps = thread.events.map((event) => Date.parse(event.ts)).filter(Number.isFinite);
+  if (stamps.length === 0) return {};
+  const quiet = now - Math.max(...stamps);
+  if (quiet <= STALL_AFTER_MS) return {};
+  const openIds = (asked: string, closed: string[], field: string) => {
+    const closedIds = new Set(
+      thread.events.filter((event) => closed.includes(event.payload.type)).map((event) => text(event.payload, field)),
+    );
+    return thread.events.some(
+      (event) => event.payload.type === asked && !closedIds.has(text(event.payload, field)),
+    );
+  };
+  const toolOpen = openIds("tool.requested", ["tool.completed"], "tool_use_id");
+  const requestOpen = openIds("permission.requested", ["permission.granted", "permission.denied"], "request_id");
+  const words = { name: thread.title, for: formatElapsed(quiet) };
+  return {
+    flag: "stalled",
+    alert: toolOpen && !requestOpen ? t("graph.flag.stalled.tool", words) : t("graph.flag.stalled", words),
+  };
+}
+
+/**
+ * The Roles view (spec 010 T039, T040, T058): one circle per stored Role, holding the Threads
+ * launched as it. A Thread with no Role, or under one no longer stored, is in no node (R5: no
+ * stand-in bucket). Two roles are joined only by the host's handoff receipts between their
+ * Threads, counted, and the meter sums each Thread's last turn and says how many reported.
+ */
+function foldRoles(
+  shown: ThreadView[],
+  roles: api.Role[],
+  costs: Record<string, CostPoint[]>,
+  cut: number | null,
+): Fleet {
+  const members = new Map(roles.map((role) => [role.id, [] as ThreadView[]]));
+  const roleOf = new Map<string, string>();
+  for (const thread of shown) {
+    const id = thread.role?.id;
+    if (id !== undefined && members.has(id)) {
+      members.get(id)!.push(thread);
+      roleOf.set(thread.id, id);
+    }
+  }
+  const nodes: GraphNodeInput[] = roles.map((role) => {
+    const mine = members.get(role.id)!;
+    const states = mine.map((thread) => stateAt(thread, cut));
+    const waiting = states.filter((state) => state === "waiting").length;
+    const tags = [...new Set(mine.map((thread) => tagFor(thread.runtimeId)))];
+    const turns = mine.flatMap((thread) => {
+      const last = (costs[thread.id] ?? []).filter((point) => cut === null || !(point.at > cut)).at(-1);
+      return last ? [last.delta] : [];
+    });
+    return {
+      id: `role:${role.id}`,
+      kind: "agent",
+      tag: tags.length === 0 ? "none" : tags.length === 1 ? tags[0]! : `${tags[0]}+`,
+      // Named by its role and its count, "Coder: 2 agents", which the caption already is.
+      role: role.name,
+      glyph: role.glyph ?? undefined,
+      caption: [t("graph.role.agents", { n: mine.length }), waiting > 0 && t("graph.role.waiting", { n: waiting })]
+        .filter(Boolean)
+        .join(" · "),
+      state: waiting > 0 ? "waiting" : states.includes("running") ? "running" : "idle",
+      meter:
+        turns.length === 0
+          ? t("graph.meter.none")
+          : t("graph.meter.roles", {
+              tokens: turns.reduce((sum, n) => sum + n, 0).toLocaleString("en-US"),
+              k: turns.length,
+              m: mine.length,
+            }),
+      ...(waiting > 0 && { flag: "waiting" as const, alert: t("graph.flag.waiting", { role: role.name }) }),
+    };
+  });
+
+  const onGraph = new Map(shown.map((thread) => [thread.id, thread]));
+  const pairs = new Map<string, { from: string; to: string; n: number; live: boolean }>();
+  for (const thread of shown) {
+    for (const event of thread.events) {
+      if (event.payload.type !== "handoff.received" || (cut !== null && Date.parse(event.ts) > cut)) continue;
+      const source = onGraph.get(text(event.payload, "from_thread") ?? "");
+      const from = source && roleOf.get(source.id);
+      const to = roleOf.get(thread.id);
+      if (!source || !from || !to || from === to) continue;
+      const key = `${from}->${to}`;
+      const pair = pairs.get(key) ?? { from, to, n: 0, live: false };
+      pair.n += 1;
+      pair.live ||= cut === null && inFlight(source.state) && inFlight(thread.state);
+      pairs.set(key, pair);
+    }
+  }
+  const edges: GraphEdgeInput[] = [...pairs.values()].map((pair) => ({
+    from: `role:${pair.from}`,
+    to: `role:${pair.to}`,
+    label: t("graph.role.handoffs", { n: pair.n }),
+    kind: "handoff",
+    live: pair.live,
+  }));
+  return { nodes, edges, clusters: [] };
 }
 
 /**
@@ -227,7 +448,7 @@ function meter(points: CostPoint[] | undefined, now: number, cut: number | null)
     : t("graph.meter.undated", { tokens });
 }
 
-export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut }: FleetInput): Fleet {
+export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut, roles, approvals }: FleetInput): Fleet {
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   const specById = new Map(specs.map((s) => [s.id, s]));
 
@@ -245,6 +466,7 @@ export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut
     const first = firstAt(thread);
     return first === undefined || first <= cut;
   });
+  if (view === "roles") return foldRoles(shown, roles, costs, cut);
 
   // A box is a Task in Trace and a Spec in Threads (FR-006), each read through the sealed Run
   // that names the Thread; Roles draws none, since a role is under no Spec.
@@ -275,18 +497,20 @@ export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut
       : { caption: thread.title }),
     state: stateAt(thread, cut),
     meter: meter(costs[thread.id], now, cut),
+    ...stall(thread, now, cut),
     cluster: clusterOf(thread),
     // The head of its lane in Trace.
     at: firstAt(thread),
   }));
 
-  // Trace alone draws what a Thread did; Threads and Roles are one circle per Thread.
+  // Trace alone draws what a Thread did; Threads is one circle per Thread.
   const edges: GraphEdgeInput[] = [];
   if (view === "trace") {
     for (const thread of shown) {
-      const calls = toolCalls(thread, clusterOf(thread), cut);
-      nodes.push(...calls.nodes);
-      edges.push(...calls.edges);
+      const calls = toolCalls(thread, clusterOf(thread), cut, now);
+      const asked = gates(thread, clusterOf(thread), cut, now, approvals);
+      nodes.push(...calls.nodes, ...asked.nodes);
+      edges.push(...calls.edges, ...asked.edges);
     }
   }
 
@@ -294,24 +518,22 @@ export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut
   // the Thread it was built from, which is one record naming both ends. Drawn only where both
   // are on the graph and the receipt is by the playhead; the dash travels only while both are
   // in flight under a live playhead. Roles counts them instead (T058).
-  if (view === "trace" || view === "threads") {
-    const onGraph = new Map(shown.map((thread) => [thread.id, thread]));
-    const drawn = new Set<string>();
-    for (const thread of shown) {
-      for (const event of thread.events) {
-        if (event.payload.type !== "handoff.received" || (cut !== null && Date.parse(event.ts) > cut)) continue;
-        const from = text(event.payload, "from_thread");
-        const source = from === undefined ? undefined : onGraph.get(from);
-        if (!source || source.id === thread.id || drawn.has(`${source.id}->${thread.id}`)) continue;
-        drawn.add(`${source.id}->${thread.id}`);
-        edges.push({
-          from: source.id,
-          to: thread.id,
-          label: "handoff",
-          kind: "handoff",
-          live: cut === null && inFlight(source.state) && inFlight(thread.state),
-        });
-      }
+  const onGraph = new Map(shown.map((thread) => [thread.id, thread]));
+  const drawn = new Set<string>();
+  for (const thread of shown) {
+    for (const event of thread.events) {
+      if (event.payload.type !== "handoff.received" || (cut !== null && Date.parse(event.ts) > cut)) continue;
+      const from = text(event.payload, "from_thread");
+      const source = from === undefined ? undefined : onGraph.get(from);
+      if (!source || source.id === thread.id || drawn.has(`${source.id}->${thread.id}`)) continue;
+      drawn.add(`${source.id}->${thread.id}`);
+      edges.push({
+        from: source.id,
+        to: thread.id,
+        label: "handoff",
+        kind: "handoff",
+        live: cut === null && inFlight(source.state) && inFlight(thread.state),
+      });
     }
   }
 
@@ -338,15 +560,58 @@ function unreported(label: string): InspectorRow {
 
 /**
  * What the inspector says about a node (spec 010 T022, T029), from its Thread, the node
- * `deriveFleet` drew for it, the board's Tasks and the sealed Runs, and nothing else. Every absence is a
- * sentence in the muted ink, never a blank. A gate's rows come with T025.
+ * `deriveFleet` drew for it, the board's Tasks, the sealed Runs and the held requests, and nothing
+ * else. Every absence is a sentence in the muted ink, never a blank.
  */
 export function inspectorRows(
   thread: ThreadView,
   node: GraphNodeInput,
   tasks: api.Task[],
   runs: api.SealedRun[],
+  approvals: api.ApprovalRequest[] = [],
+  now: number = Date.now(),
 ): InspectorRow[] {
+  // The flag box: what Tervin noticed, above what was recorded.
+  const flagged = node.alert ? [{ label: t("graph.inspector.flag"), value: node.alert }] : [];
+  return [...flagged, ...recordRows(thread, node, tasks, runs, approvals, now)];
+}
+
+/** A gate's rows (spec 010 T025): what was asked, the answer that named it, and its deadline. */
+function gateRows(thread: ThreadView, node: GraphNodeInput, approvals: api.ApprovalRequest[], now: number): InspectorRow[] {
+  const requestId = node.id.slice(`${thread.id}:gate:`.length);
+  const asked = thread.events.find(
+    (event) => event.payload.type === "permission.requested" && text(event.payload, "request_id") === requestId,
+  );
+  const answer = thread.events.find(
+    (event) =>
+      (event.payload.type === "permission.granted" || event.payload.type === "permission.denied") &&
+      text(event.payload, "request_id") === requestId,
+  );
+  const held = approvals.find((request) => request.id === requestId);
+  const action = (asked && text(asked.payload, "action")) ?? held?.action;
+  const verdict = node.caption === t("graph.gate.open") || node.caption === t("graph.gate.unanswered")
+    ? { label: t("graph.inspector.verdict"), value: t("graph.inspector.ledger.pending"), absent: true }
+    : { label: t("graph.inspector.verdict"), value: node.caption };
+  const took = asked && answer ? Date.parse(answer.ts) - Date.parse(asked.ts) : NaN;
+  const authority = answer && text(answer.payload, "authority");
+  return [
+    action ? { label: t("graph.inspector.action"), value: action } : unreported(t("graph.inspector.action")),
+    verdict,
+    ...(authority ? [{ label: t("graph.inspector.authority"), value: authority }] : []),
+    ...(Number.isFinite(took) ? [{ label: t("graph.inspector.answered"), value: formatDuration(took) }] : []),
+    ...(held ? [{ label: t("graph.inspector.deadline"), value: deadlineKind(held, now).word }] : []),
+  ];
+}
+
+function recordRows(
+  thread: ThreadView,
+  node: GraphNodeInput,
+  tasks: api.Task[],
+  runs: api.SealedRun[],
+  approvals: api.ApprovalRequest[],
+  now: number,
+): InspectorRow[] {
+  if (node.kind === "gate" || node.kind === "you") return gateRows(thread, node, approvals, now);
   if (node.kind === "tool") {
     const request = thread.events.find(
       (event) =>
@@ -401,5 +666,20 @@ export function inspectorRows(
     sealed
       ? { label: t("graph.inspector.ledger"), value: sealed.hash }
       : { label: t("graph.inspector.ledger"), value: t("graph.inspector.ledger.pending"), absent: true },
+  ];
+}
+
+/**
+ * What the inspector says about a role in the Roles view (spec 010 T039, D:1178-1184): how many
+ * Threads were launched as it, its stored default mode, and its tokens last turn.
+ */
+export function roleRows(role: api.Role, node: GraphNodeInput): InspectorRow[] {
+  return [
+    ...(node.alert ? [{ label: t("graph.inspector.flag"), value: node.alert }] : []),
+    { label: t("graph.inspector.agents"), value: node.caption },
+    { label: t("graph.inspector.mode"), value: role.default_mode.replace(/_/g, " ") },
+    node.meter === t("graph.meter.none")
+      ? { label: t("graph.inspector.tokens"), value: t("graph.meter.none"), absent: true }
+      : { label: t("graph.inspector.tokens"), value: node.meter ?? t("graph.meter.none") },
   ];
 }

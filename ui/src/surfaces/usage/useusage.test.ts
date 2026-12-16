@@ -366,10 +366,10 @@ describe("what Usage cannot show", () => {
     for (const row of NOT_DRAWN) expect(row.what).not.toMatch(/earlier launch/i);
   });
 
-  it("says_approval_wait_is_not_recorded_because_answers_carry_no_request_id", () => {
+  it("says_approval_wait_is_not_recorded_because_no_answer_is_tied_to_when_it_was_asked", () => {
     expect(NOT_DRAWN).toContainEqual({
       what: "How long agents' requests for permission waited",
-      why: "Approval wait is not recorded: answers carry no request id.",
+      why: "Approval wait is not recorded: no answer is tied to the moment its request was asked.",
     });
   });
 
