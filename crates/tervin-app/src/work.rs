@@ -4716,7 +4716,8 @@ fn container_env_refusal(profile: &agent_runtime::profile::AgentProfile) -> Opti
 /// exist, and the `uid:gid` is the repository's, which `attempt_launch` checks the new
 /// checkout against. The image is the saved one's pinned id while its tag still names it
 /// (T037), and each saved extra mount's source is made canonical, refused when it does not
-/// resolve or reaches `git_dir`. Nothing here runs docker.
+/// resolve or reaches `git_dir`, and every one refused when that could not be found. Nothing
+/// here runs docker.
 #[allow(
     clippy::too_many_arguments,
     reason = "Each is a separate fact the Plan is composed from, and the preview holds them apart."
@@ -4727,7 +4728,7 @@ fn container_plan(
     profile: &agent_runtime::profile::AgentProfile,
     root: &Path,
     repo: &Path,
-    git_dir: &Path,
+    git_dir: Option<&Path>,
     worktree: &Path,
     project_subdir: &Path,
     thread: &ThreadId,
@@ -4786,7 +4787,10 @@ fn container_plan(
     }
     .named("launch", thread.as_str());
     plan.add_mount(iso::Mount::same_path(mount, iso::Mode::Rw))?;
+    let unfound = "Tervin could not find the repository's git directory, so it cannot tell \
+                   whether an extra mount reaches it";
     for written in extra_mounts(docker) {
+        let git_dir = git_dir.ok_or(unfound)?;
         if let Some(why) = iso::reaches_a_config_location(written, &docker.config_locations)
             .or_else(|| iso::reaches_the_git_directory(written, git_dir))
         {
@@ -4800,7 +4804,9 @@ fn container_plan(
         })?;
     }
     for mount in &plan.mounts {
-        if let Some(why) = iso::reaches_a_config_location(mount, &docker.config_locations) {
+        if let Some(why) = iso::reaches_a_config_location(mount, &docker.config_locations)
+            .or_else(|| git_dir.and_then(|g| iso::reaches_the_git_directory(mount, g)))
+        {
             return Err(why);
         }
     }
@@ -5438,7 +5444,7 @@ pub fn preview_launch(
         .collect();
     let thread_id = ThreadId::new();
     let worktree = worktrees.join(thread_id.as_str()).display().to_string();
-    let git_dir = git.common_dir(&repo).unwrap_or_else(|| repo.join(".git"));
+    let git_dir = git.common_dir(&repo);
     let plan_for = |tier| {
         container_plan(
             tier,
@@ -5446,7 +5452,7 @@ pub fn preview_launch(
             &profile,
             root,
             &repo,
-            &git_dir,
+            git_dir.as_deref(),
             Path::new(&worktree),
             &project_subdir,
             &thread_id,
