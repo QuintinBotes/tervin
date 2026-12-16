@@ -135,12 +135,19 @@ pub fn socket_dir_for(data_dir: &Path) -> PathBuf {
 }
 
 /// Create the socket directory for a data directory and hand back the path.
+#[cfg(test)]
+fn ensure_socket_dir_for(data_dir: &Path) -> std::io::Result<PathBuf> {
+    let dir = socket_dir_for(data_dir);
+    create_socket_dir(&dir)?;
+    Ok(dir)
+}
+
+/// Create a directory to bind sockets in, as [`socket_dir`] names it.
 ///
 /// The 0700 mode is the authentication for everything bound in here, so a directory
 /// that cannot be given that mode is an error rather than a warning.
-fn ensure_socket_dir_for(data_dir: &Path) -> std::io::Result<PathBuf> {
-    let dir = socket_dir_for(data_dir);
-    create_private_dir(&dir)?;
+pub fn create_socket_dir(dir: &Path) -> std::io::Result<()> {
+    create_private_dir(dir)?;
     #[cfg(unix)]
     {
         // The temp fallback can live in a directory other accounts can write to, where
@@ -148,14 +155,31 @@ fn ensure_socket_dir_for(data_dir: &Path) -> std::io::Result<PathBuf> {
         // directory — only the owner may `chmod`, so `set_permissions` fails with
         // EPERM on someone else's — but a symlink planted at the name is chmod'd at its
         // target and would leave the socket somewhere the planter chose.
-        if std::fs::symlink_metadata(&dir)?.file_type().is_symlink() {
+        if std::fs::symlink_metadata(dir)?.file_type().is_symlink() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
                 format!("{} is a symlink, not a directory", dir.display()),
             ));
         }
     }
-    Ok(dir)
+    Ok(())
+}
+
+/// Whether only this account can add a name to the temp directory, going by its owner
+/// and mode bits: macOS gives each account its own, and Linux's `/tmp` is shared.
+fn temp_dir_is_private() -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: `geteuid` takes nothing and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        std::fs::metadata(std::env::temp_dir())
+            .is_ok_and(|m| m.uid() == me && m.mode() & 0o022 == 0)
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
 }
 
 /// A stable, short discriminator for a path.
@@ -180,9 +204,24 @@ pub fn ensure_dirs() -> std::io::Result<()> {
     std::fs::create_dir_all(data_dir())?;
     std::fs::create_dir_all(shell_dir())?;
     create_private_dir(&runtime_dir())?;
-    // Usually the same directory as `runtime_dir`, and a no-op second time. Different
-    // only under a home deep enough that a socket path would not fit.
-    ensure_socket_dir_for(&data_dir())?;
+    socket_dir_at_startup(&data_dir())
+}
+
+/// The socket directory's share of [`ensure_dirs`].
+///
+/// Usually the same directory as `runtime_dir`, and a no-op second time. Different only
+/// under a home deep enough that a socket path would not fit, and then made here only
+/// where another account could take the name first; elsewhere each binder makes it, so
+/// a start that binds nothing leaves nothing in the temp directory (#407). One that is
+/// already there is checked either way.
+fn socket_dir_at_startup(data_dir: &Path) -> std::io::Result<()> {
+    let dir = socket_dir_for(data_dir);
+    if dir == data_dir.join("run")
+        || std::fs::symlink_metadata(&dir).is_ok()
+        || !temp_dir_is_private()
+    {
+        create_socket_dir(&dir)?;
+    }
     Ok(())
 }
 
@@ -849,6 +888,33 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn startup_makes_no_temp_socket_directory_that_nothing_binds_in() {
+        // Every start under a deep home made `$TMPDIR/tervin-<hash>` and nothing removed
+        // it, so each throwaway home of a test or an e2e run left one behind (#407).
+        let (home, data) = deep_data_dir();
+        let dir = socket_dir_for(&data);
+        socket_dir_at_startup(&data).expect("startup must succeed");
+        assert_eq!(
+            dir.exists(),
+            !temp_dir_is_private(),
+            "the temp directory is made only where the name has to be held, {}",
+            dir.display()
+        );
+
+        // A binder makes it.
+        create_socket_dir(&dir).expect("a binder makes the directory");
+        assert_eq!(mode_of(&dir) & 0o777, 0o700);
+        std::fs::remove_dir(&dir).expect("it was empty");
+
+        // One that is there is still checked at startup, as before.
+        std::os::unix::fs::symlink(&home, &dir).expect("could not plant a link");
+        let refused = socket_dir_at_startup(&data);
+        std::fs::remove_file(&dir).ok();
+        assert!(refused.is_err(), "a link at the name must be refused");
         std::fs::remove_dir_all(&home).ok();
     }
 

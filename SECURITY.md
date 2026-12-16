@@ -261,7 +261,11 @@ a cleared umask, since a umask of 077 would narrow an un-narrowed socket by itse
 directory, the lock and the log. `socket_dir()` falls back to a short private directory under the
 temp directory when a path no longer fits beside your data, since a Unix socket path is capped
 near 104 bytes, and that fallback is named from the data directory so two profiles never share
-one.
+one. Where only your account can add a name to the temp directory, as macOS gives each account its
+own, the fallback is made by whatever binds in it rather than at every start, so a start that binds
+nothing leaves nothing behind (`startup_makes_no_temp_socket_directory_that_nothing_binds_in`,
+#407). Where the temp directory is shared it is still made at startup, so the name is held before
+anyone else can take it; one that is already there is checked either way.
 
 **One daemon per socket, decided by a lock and not by a file.** `Supervisor::bind` takes an
 exclusive `flock` on `<socket>.lock` before binding, so "is another daemon running?" is a question
