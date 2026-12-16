@@ -1178,12 +1178,60 @@ fn open_spill(dir: &Path, block_id: &BlockId, head: &[u8]) -> std::io::Result<(P
     let path = dir.join(format!("{block_id}.raw"));
     // A name already there is not this Block's to truncate.
     let mut file = File::create_new(&path)?;
+    // Held while the command runs, so a sweep in this process or another leaves it be (#312).
+    // A file system with no locks is covered by the sweep's age instead.
+    let _ = file.try_lock();
     if let Err(err) = file.write_all(head) {
         // No Block will name it, so nothing would ever prune it (#430).
         let _ = std::fs::remove_file(&path);
         return Err(err);
     }
     Ok((path, file))
+}
+
+/// Remove the spill files in `dir` of commands that never finished, and say how many (#312).
+///
+/// A file goes only when no Block names it (as stored, or where a stored link leads), it has not
+/// changed for `older_than`, and nobody holds its lock: a running command's builder holds one,
+/// and the age covers the moment between a command's end and the row that names its file.
+/// `dir` is one database's own, so `named` is the whole of what could name a file in it.
+pub fn sweep_spills(dir: &Path, named: &[PathBuf], older_than: std::time::Duration) -> usize {
+    let named: std::collections::HashSet<PathBuf> = named
+        .iter()
+        .flat_map(|path| [Some(path.clone()), std::fs::canonicalize(path).ok()])
+        .flatten()
+        .collect();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut swept = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let young = meta
+            .modified()
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_none_or(|age| age < older_than);
+        if !meta.is_file()
+            || path.extension().is_none_or(|e| e != "raw")
+            || young
+            || named.contains(&path)
+            || std::fs::canonicalize(&path).is_ok_and(|real| named.contains(&real))
+        {
+            continue;
+        }
+        // Held through the removal, so a builder that has just made it cannot be writing.
+        let Ok(file) = File::open(&path) else {
+            continue;
+        };
+        if file.try_lock().is_ok() && std::fs::remove_file(&path).is_ok() {
+            swept += 1;
+        }
+    }
+    swept
 }
 
 #[cfg(test)]
@@ -1824,6 +1872,64 @@ mod tests {
         let kept = std::fs::read(block.output.spill_path.as_ref().unwrap()).unwrap();
         assert_eq!(kept, vec![b'A'; MAX_INLINE_OUTPUT + 1]);
         assert!(says_it_lost_output(&block), "{:?}", block.note);
+    }
+
+    /// The file of a command that never finished is removed once it is old and nobody holds
+    /// it; one a Block names, one being written, a young one, and one that is not a spill's
+    /// own file are kept (#312).
+    #[test]
+    fn a_spill_nobody_names_or_writes_is_swept_and_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(format!("{name}.raw"));
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for name in ["named", "linked", "orphan", "stale", "young"] {
+            std::fs::write(at(name), name).unwrap();
+            if name != "young" {
+                let file = File::options().write(true).open(at(name)).unwrap();
+                file.set_modified(old).unwrap();
+            }
+        }
+        std::fs::write(dir.path().join("notes.txt"), "not a spill").unwrap();
+        let link = dir.path().join("link.raw");
+        std::os::unix::fs::symlink(at("linked"), &link).unwrap();
+        // The handle a running command's builder holds, in this process or another.
+        let (_, held) = {
+            let (mut b, pane) = running_in(dir.path());
+            b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT + 1]));
+            let flight = b.current.take().unwrap();
+            flight.spill.unwrap()
+        };
+        let held_path = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| {
+                p.extension().is_some_and(|e| e == "raw") && {
+                    let name = p.file_stem().unwrap().to_string_lossy().to_string();
+                    !["named", "linked", "orphan", "stale", "young", "link"]
+                        .contains(&name.as_str())
+                }
+            })
+            .unwrap();
+        File::options()
+            .write(true)
+            .open(&held_path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+
+        let swept = sweep_spills(
+            dir.path(),
+            &[at("named"), link.clone()],
+            std::time::Duration::from_secs(600),
+        );
+
+        assert_eq!(swept, 2, "the two old ones nobody names or holds");
+        assert!(!at("orphan").exists() && !at("stale").exists());
+        for kept in [at("named"), at("linked"), at("young"), link, held_path] {
+            assert!(kept.exists(), "{kept:?} was removed");
+        }
+        assert!(dir.path().join("notes.txt").exists());
+        drop(held);
     }
 
     /// A name already on disk is not this Block's to truncate (#369).

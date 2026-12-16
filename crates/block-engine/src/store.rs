@@ -89,6 +89,9 @@ const UPGRADES: &[(i64, &str)] = &[(3, RECORD_THE_LEDGERS_END)];
 const RECORD_THE_LEDGERS_END: &str = "INSERT INTO runs_head (only, seq, run_id, hash) \
      SELECT 1, seq, id, hash FROM runs ORDER BY seq DESC LIMIT 1;";
 
+/// The `kv` key holding the id this database's spill directory is named by (#312).
+const SPILL_OWNER_KEY: &str = "spill_owner";
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("database error: {0}")]
@@ -937,6 +940,38 @@ impl Store {
         )
         .optional()
         .map_err(StoreError::from)
+    }
+
+    /// The directory this database's spill files are written to, under `blocks` (#312).
+    ///
+    /// Named by an id kept in the database itself, so a database moved aside takes its files
+    /// with it in name, and a sweep run for another database never reaches them. Two processes
+    /// opening it at once are given one id: the first insert wins and both read it back.
+    pub fn spill_dir(&self, blocks: &Path) -> Result<PathBuf> {
+        let fresh = uuid::Uuid::new_v4().simple().to_string();
+        self.kv_swap(SPILL_OWNER_KEY, None, &fresh)?;
+        match self.kv_get(SPILL_OWNER_KEY)? {
+            // A directory name and nothing more, whatever was written there.
+            Some(id) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+                Ok(blocks.join(id))
+            }
+            _ => Err(StoreError::Invalid(
+                "This database's spill directory is not named by an id Tervin wrote.".into(),
+            )),
+        }
+    }
+
+    /// Every spill file a Block in this database names, as it was stored.
+    pub fn spill_paths(&self) -> Result<Vec<PathBuf>> {
+        let conn = self.conn.lock();
+        let mut stmt =
+            conn.prepare("SELECT output_spill FROM blocks WHERE output_spill IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(PathBuf::from(row?));
+        }
+        Ok(out)
     }
 
     /// Full raw output, reading the spill file when the Block has one.
@@ -6655,6 +6690,48 @@ mod migration_tests {
         let by = |id: &str| read.iter().find(|t| t.id.as_str() == id).unwrap();
         assert_eq!(by("thr_before").role, None);
         assert_eq!(by("thr_role").role, launched.role);
+    }
+
+    #[test]
+    fn each_database_owns_a_spill_directory_of_its_own() {
+        // #312: a database moved aside kept its spill files in the one shared directory, where
+        // nothing could tell them from the new database's.
+        let dir = tempfile::tempdir().unwrap();
+        let blocks = dir.path().join("blocks");
+        let path = dir.path().join("workspace.db");
+        let first = Store::open(&path).unwrap().spill_dir(&blocks).unwrap();
+        assert_eq!(
+            Store::open(&path).unwrap().spill_dir(&blocks).unwrap(),
+            first
+        );
+        assert!(first.starts_with(&blocks) && first != blocks);
+
+        std::fs::rename(&path, dir.path().join("workspace.db.aside")).unwrap();
+        let second = Store::open(&path).unwrap().spill_dir(&blocks).unwrap();
+        assert_ne!(second, first);
+        let aside = Store::open(&dir.path().join("workspace.db.aside")).unwrap();
+        assert_eq!(aside.spill_dir(&blocks).unwrap(), first);
+    }
+
+    #[test]
+    fn the_spill_files_named_are_every_blocks() {
+        let store = Store::open_in_memory().unwrap();
+        let mut block = Block::new(PaneId::new(), SessionId::new(), "cat big", "/tmp", "local");
+        block.output.spill_path = Some(PathBuf::from("/data/blocks/a.raw"));
+        store.upsert_block(&block).unwrap();
+        store
+            .upsert_block(&Block::new(
+                PaneId::new(),
+                SessionId::new(),
+                "ls",
+                "/tmp",
+                "local",
+            ))
+            .unwrap();
+        assert_eq!(
+            store.spill_paths().unwrap(),
+            vec![PathBuf::from("/data/blocks/a.raw")]
+        );
     }
 
     #[test]
