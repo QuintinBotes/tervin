@@ -796,6 +796,55 @@ fn an_attach_to_a_pane_whose_child_has_finished_reports_it_finished_and_owes_no_
 }
 
 #[test]
+fn an_attach_sent_the_moment_a_pane_is_said_to_have_exited_owes_no_boundary() {
+    // `Exited` is the end of every claim a pane made, so whoever has heard it and attaches
+    // must find the pane finished rather than a session still waiting to be reaped (#503).
+    // Asked from inside the callback that hears it, the narrowest gap a client can make.
+    let daemon = Daemon::start();
+    let second = Arc::new(DaemonClient::connect(daemon.socket()).expect("could not connect"));
+    for round in 0..40 {
+        let pane_id = PaneId::new();
+        let answer = Arc::new(Mutex::new(None));
+        let (asker, answered, id) = (Arc::clone(&second), Arc::clone(&answer), pane_id.clone());
+        let first = DaemonClient::connect(daemon.socket()).expect("could not connect");
+        first
+            .spawn(
+                PtyConfig::command(
+                    pane_id.clone(),
+                    "/bin/sh",
+                    vec!["-c".to_string(), "printf 'done\\n'".to_string()],
+                    Some(std::env::temp_dir().display().to_string()),
+                ),
+                Arc::new(move |event: PtyEvent| {
+                    if matches!(event, PtyEvent::Exited { .. }) {
+                        let boundary = Arc::new(AtomicBool::new(false));
+                        let fired = Arc::clone(&boundary);
+                        let status = asker.attach(
+                            &id,
+                            Arc::new(|_: PtyEvent| {}),
+                            Box::new(move |_| fired.store(true, Ordering::SeqCst)),
+                        );
+                        *answered.lock() =
+                            Some((status.map(|s| s.alive), boundary.load(Ordering::SeqCst)));
+                    }
+                }),
+            )
+            .expect("could not open a pane");
+        wait_until("the attach answering", || answer.lock().is_some());
+        let (alive, boundary) = answer.lock().take().expect("answered");
+        assert_eq!(
+            alive.ok(),
+            Some(false),
+            "round {round}: not answered finished"
+        );
+        assert!(
+            !boundary,
+            "round {round}: a pane said to have exited was given a boundary"
+        );
+    }
+}
+
+#[test]
 fn an_attach_to_a_pane_no_daemon_ever_had_is_refused_with_a_reason_naming_it() {
     // The snapshot on disk outlives the daemon that ran its panes. A saved id that
     // means nothing here has to be refused in words a caller can act on, because
