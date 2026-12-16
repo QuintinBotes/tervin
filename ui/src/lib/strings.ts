@@ -2952,7 +2952,7 @@ export const STRINGS = {
   "usage.notDrawn.days.why":
     "A stored usage report does not say whether its counts are a running total or one turn's, so these reports cannot be reliably totalled by day. Codex reports both kinds under one name; a local model reports its latest response.",
   "usage.notDrawn.waits": "How long agents' requests for permission waited",
-  "usage.notDrawn.waits.why": "Approval wait is not recorded: answers carry no request id.",
+  "usage.notDrawn.waits.why": "Approval wait is not recorded: no answer is tied to the moment its request was asked.",
   "usage.notDrawn.where":
     "Why each is not computed, and what would change that, is in specs/011-overview-insights/review-gate.md.",
 } as const;
