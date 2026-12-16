@@ -189,6 +189,66 @@ pub fn thread_sent(state: &Arc<AppState>, thread: &ThreadId) {
     });
 }
 
+/// Answers an agent's host when it says a task is complete: refused while the Board Task its
+/// Thread works on has a check that has not passed on the work as it is, so a gated Task is
+/// not called done without the evidence (spec 029 US2).
+pub struct Completion {
+    pub board: Arc<Board>,
+    pub recorder: Arc<Recorder>,
+}
+
+#[async_trait::async_trait]
+impl agent_runtime::HostHooks for Completion {
+    async fn task_completed(
+        &self,
+        thread: &ThreadId,
+        subject: &str,
+    ) -> Result<Option<String>, String> {
+        let refused = unpassed(&self.board, thread).map_err(|e| {
+            format!("Tervin could not read this Task's checks ({e}), so this completion was not checked.")
+        })?;
+        if let Some(reason) = &refused {
+            let row = AuditRecord {
+                detail: Some(reason.clone()),
+                ..audit_row(
+                    Some(thread),
+                    "tervin",
+                    &format!("complete: {subject}"),
+                    "decided",
+                    Some("denied"),
+                )
+            };
+            self.recorder.queue(move |rows| rows.audit(row));
+        }
+        Ok(refused)
+    }
+}
+
+/// Why the Task on `thread` is not done yet: the first of its project's checks that has not
+/// passed on its last run, or `None` where it is off the board or its project has none.
+fn unpassed(board: &Board, thread: &ThreadId) -> Result<Option<String>, tervin_work::WorkError> {
+    let Some(task) = board.task_on_thread(thread)? else {
+        return Ok(None);
+    };
+    let ran = board.task_gates(&task.id)?;
+    let gates = board.project_gates(&task.project_root)?;
+    Ok(gates.into_iter().enumerate().find_map(|(position, gate)| {
+        let last = ran.iter().find(|r| {
+            r.position == position as i64 && r.name == gate.name && r.command == gate.command
+        });
+        let what = match last {
+            Some(r) if r.result == GateResult::Pass => return None,
+            Some(r) => format!("did not pass on its last run ({})", r.said),
+            None => "has not run on the work as it is now".to_string(),
+        };
+        Some(format!(
+            "This Task's check \"{}\" {what}, so it cannot be marked complete yet. Run `{}` \
+             and fix what it finds; Tervin runs the checks itself when this turn ends.",
+            gate.name, gate.command
+        ))
+    }))
+}
+
 /// Let go in so many words: closing the file would leave it held by any process that is
 /// being started at that moment and has not yet closed its copy.
 struct Lock(std::fs::File);

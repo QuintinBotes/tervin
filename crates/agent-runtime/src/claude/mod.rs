@@ -35,7 +35,7 @@ pub mod normalize;
 pub mod transcript;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
+    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery, HostHooks,
     LaunchConfig, LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic,
     RuntimeError, Sent, SessionMetadata,
 };
@@ -221,6 +221,8 @@ pub struct ClaudeCodeRuntime {
     /// The channel relay as the last discovery read it from `--help`: kept so the
     /// declaration and the discovery row give one answer between two discoveries.
     relay: Mutex<RelayReading>,
+    /// What answers `TaskCompleted` for the Board Task a Thread works on.
+    tasks: Option<Arc<dyn HostHooks>>,
 }
 
 /// The relay reading and how many discoveries have started, under one lock.
@@ -367,7 +369,15 @@ impl ClaudeCodeRuntime {
             arbiter: None,
             executable: std::env::current_exe().ok(),
             relay: RelayReading::unread(),
+            tasks: None,
         }
+    }
+
+    /// Wire in what refuses a task's completion while its Board Task's checks have not
+    /// passed.
+    pub fn with_host_hooks(mut self, tasks: Arc<dyn HostHooks>) -> Self {
+        self.tasks = Some(tasks);
+        self
     }
 
     /// Wire Tervin Rules in as the permission arbiter, used if and when the
@@ -531,8 +541,12 @@ impl ClaudeCodeRuntime {
             .and_then(|s| s.to_str())
             .map(String::from);
 
+        let mut handler = hooks::ArbiterHandler::new(arbiter, config.thread_id.clone());
+        if let Some(tasks) = self.tasks.clone() {
+            handler = handler.answering_for_tasks(tasks);
+        }
         let handler = Arc::new(
-            hooks::ArbiterHandler::new(arbiter, config.thread_id.clone())
+            handler
                 .holding(hooks::hold_budget(fails_closed))
                 .observed_by(Box::new(move |request, decision| {
                     for event in gate_events(
@@ -1566,6 +1580,18 @@ fn gate_events(
             .with_thread(thread_id.clone())
             .with_location(project.clone(), Some(cwd.to_string()))
     };
+    // The Task's checks refused it and no person was asked, so there is no request to pair.
+    if request.hook_event_name == "TaskCompleted" {
+        return vec![event(
+            format!("{action} refused"),
+            tervin_core::EventPayload::PermissionDenied {
+                request_id: None,
+                action,
+                authority: tervin_core::events::DecisionAuthority::Tervin,
+                reason: Some(reason.clone()),
+            },
+        )];
+    }
 
     let mut risk = match request.tool_input.get("command").and_then(Value::as_str) {
         Some(command) => rules_engine::classify(command, cwd),
@@ -2389,6 +2415,7 @@ HELP",
             arbiter: Some(Arc::new(Yes)),
             executable: None,
             relay: RelayReading::unread(),
+            tasks: None,
         };
         let (tx, _rx) = mpsc::unbounded_channel();
         let (gate, notes) = rt
@@ -2610,6 +2637,42 @@ HELP",
     }
 
     #[test]
+    fn a_refused_completion_is_one_denied_row_naming_the_task() {
+        // Nothing was asked of a person, so there is no request row to pair it with.
+        let reason = "This Task's check \"tests\" has not passed.";
+        let events = gate_events(
+            &AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
+            &tervin_core::ThreadId::new(),
+            &None,
+            "/tmp",
+            &hooks::HookRequest {
+                hook_event_name: "TaskCompleted".into(),
+                task_subject: "Retry the charge".into(),
+                ..Default::default()
+            },
+            &hooks::HookDecision::Deny {
+                reason: reason.into(),
+            },
+            false,
+        );
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].summary, "complete: Retry the charge refused");
+        match &events[0].payload {
+            tervin_core::EventPayload::PermissionDenied {
+                action,
+                authority,
+                reason: said,
+                ..
+            } => {
+                assert_eq!(action, "complete: Retry the charge");
+                assert_eq!(*authority, tervin_core::events::DecisionAuthority::Tervin);
+                assert_eq!(said.as_deref(), Some(reason));
+            }
+            other => panic!("got {other:?}"),
+        }
+    }
+
+    #[test]
     fn an_allowed_action_adds_no_timeline_noise() {
         // Tervin had no opinion. A row per allowed action would bury the ones that
         // matter.
@@ -2740,6 +2803,7 @@ HELP",
             arbiter: None,
             executable: None,
             relay: RelayReading::unread(),
+            tasks: None,
         };
         let d = rt.discover().await;
         assert!(!d.available);
