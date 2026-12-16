@@ -1,7 +1,7 @@
 //! The code map's host reader (spec 053): how a project's code fits together, read on a
 //! press from a source that already knows it. Tervin parses no source code.
 //!
-//! One command, `code_map_read(source)` in `commands.rs`, reaches [`read`], with three
+//! One command, `code_map_read(source)` in `commands.rs`, reaches [`read`], with four
 //! arms. **The project root is the host's, never the webview's**: the command takes no
 //! path, as `role_list` takes none, and the graph file's location is fixed relative to
 //! the root. The answer names the root it read, so the window can drop an answer for a
@@ -16,6 +16,10 @@
 //! (`research.md` R1, measured). It runs the cargo the person's environment selects, which
 //! is a trust in their own environment and home configuration and not a sandbox
 //! (`review-gate.md`, item 1). Nothing here asks git anything.
+//!
+//! **The fourth arm is Proofmesh's** (#345): `crate::proofmesh` starts the person's own
+//! `proofmesh export` into a temporary directory of its own and removes it once this file has
+//! read the export as data. It is the only other program, and it starts only on a press.
 //!
 //! **Nothing here writes**, and every read is bounded while it reads: cargo's output by
 //! `binaries::run_bounded`, every file by [`read_bounded`]. Past a bound is an error that
@@ -52,6 +56,7 @@ pub enum CodeMapSource {
     Cargo,
     Node,
     GraphFile,
+    Proofmesh,
 }
 
 /// A map of one project from one source. Structure only: names, project-relative
@@ -159,6 +164,9 @@ pub fn read(source: CodeMapSource, root: &Path) -> Result<CodeMap, String> {
         ),
         CodeMapSource::Node => read_node(root),
         CodeMapSource::GraphFile => read_graph_file(root, MAX_GRAPH_FILE_BYTES),
+        CodeMapSource::Proofmesh => crate::proofmesh::Proofmesh::default().export(root, |dir| {
+            read_proofmesh_export(root, dir, MAX_GRAPH_FILE_BYTES)
+        }),
     }
 }
 
@@ -394,6 +402,114 @@ fn relative(path: &Path, root: &Path) -> Option<String> {
         .ok()
         .or_else(|| resolved.as_deref().and_then(|r| path.strip_prefix(r).ok()))?;
     Some(rel.to_string_lossy().into_owned())
+}
+
+// ============================================================ proofmesh
+
+/// A Proofmesh CSV export of the project's current snapshot, read as data (#345): the
+/// imports Proofmesh resolved from one repository file to another, as file pairs the window
+/// rolls up as it does a graph file's. Everything else it exported is counted, not drawn.
+pub fn read_proofmesh_export(root: &Path, dir: &Path, max_bytes: u64) -> Result<CodeMap, String> {
+    let meta: serde_json::Value =
+        serde_json::from_slice(&read_bounded(&dir.join("metadata.json"), 64 * 1024)?)
+            .map_err(|_| "Proofmesh's export has no metadata Tervin can read.".to_string())?;
+    let said = |key: &str| {
+        meta[key]
+            .as_str()
+            .filter(|v| v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+            .map(str::to_string)
+    };
+    let (snapshot, commit) = (said("snapshot"), said("commit"));
+    let short = commit
+        .as_deref()
+        .map_or("an unnamed commit", |c| &c[..c.len().min(7)]);
+    let mut map = empty_map(
+        CodeMapSource::Proofmesh,
+        root,
+        &format!(
+            "Proofmesh snapshot {} at {short}; only the imports it resolved between files are drawn",
+            snapshot.as_deref().unwrap_or("unnamed")
+        ),
+    );
+    map.origin = Origin {
+        program: Some("proofmesh".into()),
+        built_at_commit: commit,
+        ..Origin::default()
+    };
+
+    let bytes = read_bounded(&dir.join("edges.csv"), max_bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines = text.lines();
+    let header = csv_fields(lines.next().unwrap_or_default());
+    let column = |name: &str| header.iter().position(|h| h == name);
+    let (Some(source), Some(target), Some(kind), Some(resolution)) = (
+        column("source"),
+        column("target"),
+        column("type"),
+        column("resolution"),
+    ) else {
+        return Err("Proofmesh's export is not one Tervin can read.".into());
+    };
+    let mut pairs: BTreeMap<(String, String), u64> = BTreeMap::new();
+    for line in lines {
+        let row = csv_fields(line);
+        let field = |i: usize| row.get(i).map_or("", String::as_str);
+        let file = |i: usize| {
+            field(i)
+                .strip_prefix("file:")
+                .filter(|p| is_repository_path(p))
+        };
+        let not_drawn = match (field(kind), field(resolution), file(source), file(target)) {
+            ("imports", "resolved", Some(from), Some(to)) => {
+                if from != to {
+                    *pairs.entry((from.into(), to.into())).or_default() += 1;
+                }
+                continue;
+            }
+            ("imports", "resolved", _, _) => "imports with an end in no repository file".into(),
+            ("imports", _, _, _) => "imports Proofmesh did not resolve".into(),
+            (other, _, _, _) => format!("{other} links between symbols"),
+        };
+        *map.not_drawn.entry(not_drawn).or_default() += 1;
+    }
+    if pairs.len() > MAX_FILE_PAIRS {
+        map.truncated = Some(format!(
+            "Stopped at {MAX_FILE_PAIRS} file pairs of {}; the rest are not drawn.",
+            pairs.len()
+        ));
+    }
+    map.file_pairs = pairs
+        .into_iter()
+        .take(MAX_FILE_PAIRS)
+        .map(|((from, to), n)| FilePair {
+            from,
+            to,
+            relations: BTreeMap::from([("imports".to_string(), n)]),
+        })
+        .collect();
+    Ok(map)
+}
+
+/// One CSV record's fields, quotes taken off and `""` read as one quote.
+///
+/// shortcut: one record per line; a field holding a line break splits its record, which
+/// Proofmesh's paths, kinds and ids never do. Read records properly if an export ever has one.
+fn csv_fields(line: &str) -> Vec<String> {
+    let (mut fields, mut field) = (Vec::new(), String::new());
+    let (mut quoted, mut chars) = (false, line.chars().peekable());
+    while let Some(c) = chars.next() {
+        match (c, quoted) {
+            ('"', true) if chars.peek() == Some(&'"') => {
+                chars.next();
+                field.push('"');
+            }
+            ('"', _) => quoted = !quoted,
+            (',', false) => fields.push(std::mem::take(&mut field)),
+            (c, _) => field.push(c),
+        }
+    }
+    fields.push(field);
+    fields
 }
 
 // ============================================================ graph file

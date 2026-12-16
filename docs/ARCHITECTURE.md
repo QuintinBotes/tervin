@@ -2328,6 +2328,10 @@ index the head commit, so it never runs on opening Review. Uncommitted work is s
 one launch (`AgentRuntime::mcp_offer`); the draft's `proofmesh` flag is part of what the preview
 retained, so the server reaches `LaunchConfig::offered_mcp` only as the preview showed it.
 
+**The code map's fourth source is Proofmesh's snapshot** (#345): on a press, `proofmesh export
+--format csv` into a directory of Tervin's own under the system temporary directory, read by
+`code_map.rs` as data and removed. Only the imports it resolved between two files are drawn.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds

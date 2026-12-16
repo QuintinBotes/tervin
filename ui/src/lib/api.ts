@@ -2575,7 +2575,7 @@ export const gitRebaseRun = (root: string, steps: RebaseStep[], shown: string) =
 // ------------------------------------------------------------------ code map
 
 /** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */
-export type CodeMapSource = "cargo" | "node" | "graph_file";
+export type CodeMapSource = "cargo" | "node" | "graph_file" | "proofmesh";
 
 /** Mirrors `CodeNode`. `dir` is project-relative; `""` is the root. */
 export interface CodeNode {

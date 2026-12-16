@@ -15,6 +15,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -233,6 +234,9 @@ impl Proofmesh {
 /// answer in time", never a part of one.
 pub const LONGEST_REACH: Duration = Duration::from_secs(300);
 
+/// How long `proofmesh export` may take: it streams a sealed snapshot and indexes nothing.
+const LONGEST_EXPORT: Duration = Duration::from_secs(60);
+
 /// The most rows of one kind a [`Reach`] carries; the count says how many there were.
 const MAX_ROWS: usize = 200;
 
@@ -383,6 +387,49 @@ impl Proofmesh {
         let root = std::fs::canonicalize(project).map_err(|_| Unanswered::NotRegistered)?;
         program.repository(&root, Instant::now() + LONGEST_CALL)?;
         Ok(program.path)
+    }
+
+    /// The project's current snapshot exported as CSV into a directory of Tervin's own, handed
+    /// to `read` and removed after (#345). A press in the Graph surface, and nothing else.
+    pub fn export<T>(
+        &self,
+        project: &Path,
+        read: impl FnOnce(&Path) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let program = self
+            .program
+            .clone()
+            .map_or_else(Program::find, Ok)
+            .map_err(|e| e.to_string())?;
+        let root =
+            std::fs::canonicalize(project).map_err(|_| Unanswered::NotRegistered.to_string())?;
+        let deadline = Instant::now() + LONGEST_EXPORT;
+        let repository = program
+            .repository(&root, deadline)
+            .map_err(|e| e.to_string())?;
+        // Readable by this user alone, and removed whatever the export or the read did.
+        let dir = std::env::temp_dir().join(format!("tervin-proofmesh-{}", uuid::Uuid::new_v4()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .map_err(|e| {
+                format!("Tervin could not make a directory for Proofmesh's export ({e}).")
+            })?;
+        // Proofmesh makes this directory itself and refuses one that exists.
+        let out = dir.join("export");
+        let mut command = program.command();
+        command
+            .args(["export", &repository, "--format", "csv", "--out"])
+            .arg(&out);
+        let left = deadline.saturating_duration_since(Instant::now());
+        let answer = match binaries::run_bounded(&mut command, left, 64 * 1024) {
+            Ok((status, _)) if status.success() => read(&out),
+            Ok(_) => Err("Proofmesh could not export this project's snapshot. Index it with proofmesh index first.".into()),
+            Err(binaries::RunFailure::TimedOut) => Err(Unanswered::TimedOut.to_string()),
+            Err(_) => Err(failed("it could not be started").to_string()),
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        answer
     }
 
     /// A client of `program` in place of the installed one, for a test outside this module.
@@ -677,6 +724,7 @@ cd "$(dirname "$0")" || exit 9
 echo "$*" >> ran
 if [ "$1" = repo ]; then cat repos; exit 0; fi
 if [ "$1" = completeness ] || [ "$1" = tests ]; then cat "$1.json"; exit "$(cat "$1.code")"; fi
+if [ "$1" = export ]; then mkdir "$6" && cp -R exported/. "$6"/ && echo "$6" > exported-to; exit $?; fi
 echo $$ >> pids
 env > env
 while IFS= read -r line; do
@@ -1155,6 +1203,33 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":{{"snapshot":{{
                 .client
                 .reach(other.project.path(), "--output=/tmp/x", HEAD),
             Err(failed("Tervin did not name two commits"))
+        );
+    }
+
+    #[test]
+    fn an_export_is_read_in_a_directory_of_its_own_and_removed_after() {
+        let proofmesh = Scripted::answering(&about("repo_a"));
+        std::fs::create_dir(proofmesh.dir.path().join("exported")).unwrap();
+        proofmesh.write("exported/edges.csv", "id,source\n");
+        let read = proofmesh
+            .client
+            .export(proofmesh.project.path(), |dir| {
+                std::fs::read_to_string(dir.join("edges.csv")).map_err(|e| e.to_string())
+            })
+            .expect("an export");
+        assert_eq!(read, "id,source\n");
+        let ran = proofmesh.left("ran");
+        assert!(ran.contains("export repo_a --format csv --out "), "{ran}");
+        let to = proofmesh.left("exported-to");
+        assert!(
+            !to.trim().is_empty() && !Path::new(to.trim()).exists(),
+            "{to} was left"
+        );
+
+        let elsewhere = tempfile::tempdir().unwrap();
+        assert_eq!(
+            proofmesh.client.export(elsewhere.path(), |_| Ok(())),
+            Err("Proofmesh does not know this project.".into())
         );
     }
 
