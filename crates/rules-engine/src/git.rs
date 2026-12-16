@@ -127,6 +127,14 @@ const FORCE_PUSH_WITH_LEASE: Rule = Rule {
     reason: "Force-pushes with a lease, rewriting remote history.",
     side_effect: "Refuses if the remote moved, but still replaces published commits.",
 };
+/// Whether git, as the classifier reads `command`, force-pushes: the built-in Force push
+/// rule's question, answered by the reader rather than by a second account of git's argv (#152).
+pub(crate) fn forces_a_push(command: &str) -> bool {
+    let reasons = crate::classify::classify(command, "").reasons;
+    [FORCE_PUSH.reason, FORCE_PUSH_WITH_LEASE.reason]
+        .iter()
+        .any(|forced| reasons.iter().any(|r| r == forced))
+}
 const PUSH_DELETE: Rule = Rule {
     id: "git.push_delete",
     // `--mirror`'s level, which deletes in the same way.
