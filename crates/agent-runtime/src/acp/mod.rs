@@ -3487,9 +3487,10 @@ pub fn declared_mcp_servers(names: &[String]) -> Vec<McpServerState> {
 mod tests {
     use super::*;
 
+    type Due = Vec<(&'static str, Box<dyn FnOnce()>)>;
+
     thread_local! {
-        static MEANWHILE: std::cell::RefCell<Vec<(&'static str, Box<dyn FnOnce()>)>> =
-            std::cell::RefCell::new(Vec::new());
+        static MEANWHILE: std::cell::RefCell<Due> = std::cell::RefCell::new(Vec::new());
     }
 
     /// Have `act` happen at `at`, as if something else acted between two of Tervin's steps.
