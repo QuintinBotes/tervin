@@ -343,7 +343,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "agent.stop", label: "Interrupt the current turn", keys: "mod+.", when: "global" },
   // The keyboard refuses and never allows (the owner, 2026-12-10): allowing takes a press
   // on the card, so no chord in any scope is bound to an approval.
-  { id: "approval.deny", label: "Deny the request in this pane", keys: "mod+.", when: "approval" },
+  { id: "approval.deny", label: "Deny this pane's request", keys: "mod+.", when: "approval" },
   { id: "agent.mode", label: "Cycle agent mode", keys: "shift+tab", when: "composer" },
   { id: "composer.send", label: "Send to agent", keys: "mod+enter", when: "composer" },
   // ⌘I is what Warp puts on the same switch, so it is the chord a hand arriving from

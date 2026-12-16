@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { leavesTheWorktree, type ApprovalRequest } from "@/lib/api";
-import { answerStillReaches, approvalsForThread, useWorkspace } from "@/lib/store";
+import { answerStillReaches, approvalsForThread, holdEndsIn, useWorkspace } from "@/lib/store";
 import { t } from "@/lib/strings";
 import { EditImpact } from "@/design/tervin/EditImpact";
 import { NOT_CONFIRMED, reachSentence } from "@/components/ApprovalSheet";
@@ -70,11 +70,11 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
   // Drawn again the moment a hold runs out, so the card says it is too late when Cmd+. stops
   // denying, rather than up to a minute after.
   useEffect(() => {
-    const left = Date.parse(request.holds_until ?? "") - Date.now();
+    const left = holdEndsIn(request, Date.now());
     if (!(left > 0)) return;
     const timer = setTimeout(() => setNow(Date.now()), left + 1);
     return () => clearTimeout(timer);
-  }, [request.holds_until]);
+  }, [request]);
 
   const agent = request.actor;
   const held = request.interceptable;

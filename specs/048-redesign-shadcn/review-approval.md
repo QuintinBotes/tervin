@@ -109,7 +109,7 @@ its last key cannot press a focused Allow; a denial needs a fresh press, so an i
 down cannot deny a request that arrives under it, and a modifier pressed between repeats is
 not a fresh press; a field on the card (the token limit) keeps its own keys; a terminal
 binding rebound onto Cmd+. is reported as a conflict with the denial; the palette offers no
-"Deny the request in this pane" row (the palette holds the keyboard, so it could deny
+"Deny this pane's request" row (the palette holds the keyboard, so it could deny
 nothing); the hint bar is read again when a hold runs out; #702's clear runs before the
 send, so a late clear cannot erase the new turn's checks and a send that fails or may have
 gone leaves no old pass. Not changed, as before this work: Cmd+Return or Return on a focused

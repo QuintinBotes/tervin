@@ -536,7 +536,7 @@ describe("the palette sources that read state the workspace already holds", () =
     const view = await mountApp();
     search(view, "Deny the request");
     expect(paletteRows(view).map((row) => row.label)).not.toContain(
-      "Deny the request in this pane",
+      "Deny this pane's request",
     );
   });
 

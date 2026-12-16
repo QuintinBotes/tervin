@@ -407,7 +407,7 @@ most damage. Every action is in the palette, and a palette row for an action not
 **says the reason rather than closing in silence**. Mouse support is additive.
 
 **The keyboard refuses an approval and never allows one.** In a pane drawing a request Tervin can
-still stop, `⌘.` is Deny the request in this pane (`approval.deny`, in the `approval` scope); anywhere
+still stop, `⌘.` is Deny this pane's request (`approval.deny`, in the `approval` scope); anywhere
 else it is Interrupt the current turn. Allowing takes a press on the card's button, by the owner's
 decision, so the brief's `⌘⏎` on Allow once is not bound and `design/tervin/ApprovalCard.tsx` draws no
 key cap. The pane refuses typing while the card is drawn, so Return reaches neither the shell nor the

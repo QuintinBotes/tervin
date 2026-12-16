@@ -40,6 +40,7 @@ import {
   describeHost,
   inspectorVisible,
   keyContextFor,
+  holdEndsIn,
   keyedApproval,
   paneHoldsApproval,
   newPaneCwd,
@@ -3136,13 +3137,14 @@ function useKeyContext(): KeyContext {
   // Read again when a held request's deadline passes, since nothing in the store changes
   // then and Cmd+. stops denying at that moment.
   const [, redraw] = useState(0);
-  const deadline = keyedApproval(focused, state)?.holds_until;
+  const keyed = keyedApproval(focused, state);
+  const endsAt = keyed ? holdEndsIn(keyed, 0) : NaN;
   useEffect(() => {
-    const left = Date.parse(deadline ?? "") - Date.now();
+    const left = endsAt - Date.now();
     if (!(left > 0)) return;
     const timer = setTimeout(() => redraw((n) => n + 1), left + 1);
     return () => clearTimeout(timer);
-  }, [deadline]);
+  }, [endsAt]);
 
   return keyContextFor(focused, state);
 }

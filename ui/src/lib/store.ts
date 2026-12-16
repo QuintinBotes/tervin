@@ -9832,6 +9832,14 @@ export function answerStillReaches(request: api.ApprovalRequest, now: number): b
 }
 
 /**
+ * Milliseconds until a held request's hold runs out, or NaN when it has none or it will not
+ * parse: what a view times its redraw by, so it says "too late" the moment that is true.
+ */
+export function holdEndsIn(request: api.ApprovalRequest, now: number): number {
+  return Date.parse(request.holds_until ?? "") - now;
+}
+
+/**
  * How long a held request was held for, as a person reads it: whole seconds, or a half
  * where the hold is short enough for the half to matter. Read off the request rather than
  * a constant, because the hold depends on the runtime that asked.
