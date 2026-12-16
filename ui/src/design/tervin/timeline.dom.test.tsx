@@ -50,7 +50,8 @@ function timeline(props: Partial<Parameters<typeof Timeline>[0]> = {}) {
       // arriving" is yes. The pill's own scenario below hands both answers in.
       activity={true}
       onLive={() => {}}
-      stamp="14:22:07"
+      readout="6m 12s of 10m 00s"
+      stampTitle="14:22:07"
       ticks={TICKS}
       {...props}
     />,
@@ -313,9 +314,42 @@ describe("the timeline", () => {
     expect(onLive).toHaveBeenCalledTimes(1);
   });
 
-  it("prints_the_stamp_and_the_ticks_it_was_given", () => {
+  it("the_stamp_slot_reads_how_far_into_how_long_and_the_wall_clock_is_its_title", () => {
+    // Spec 010 T044, the owner's default for T006: the readout is visible, the wall clock is
+    // its title and what the playhead reads out.
     const { container } = timeline();
-    expect(container.querySelector('[data-slot="timeline-stamp"]')!.textContent).toBe("14:22:07");
+    const slot = container.querySelector('[data-slot="timeline-stamp"]')!;
+    expect(slot.textContent).toBe("6m 12s of 10m 00s");
+    expect(slot.getAttribute("title")).toBe("14:22:07");
+    expect(container.querySelector('[data-slot="timeline-playhead"]')!.getAttribute("aria-valuetext")).toBe("14:22:07");
+  });
+
+  it("a_track_that_does_not_begin_at_a_start_says_from_when_it_was_recorded", () => {
+    const gap = "Recorded from 14:02:11; earlier events were not kept by this window";
+    const { container } = timeline({ gap });
+    const mark = container.querySelector('[data-slot="timeline-gap"]')!;
+    // The statement and not the colour on one: it carries its own sentence.
+    expect(mark.getAttribute("role")).toBe("img");
+    expect(mark.getAttribute("aria-label")).toBe(gap);
+    expect(mark.getAttribute("title")).toBe(gap);
+    expect(mark.getAttribute("class")).toContain("left-0");
+    cleanup();
+    expect(timeline().container.querySelector('[data-slot="timeline-gap"]')).toBeNull();
+  });
+
+  it("play_and_the_speed_control_are_titled", () => {
+    const paused = timeline({ playing: false });
+    const titles = () => [...document.querySelectorAll("button")].map((el) => el.getAttribute("title"));
+    expect(titles()).toContain("Play");
+    expect(titles()).toContain("Playback speed");
+    paused.unmount();
+    timeline({ playing: true });
+    expect(titles()).toContain("Pause");
+  });
+
+  it("prints_the_readout_and_the_ticks_it_was_given", () => {
+    const { container } = timeline();
+    expect(container.querySelector('[data-slot="timeline-stamp"]')!.textContent).toBe("6m 12s of 10m 00s");
     expect(
       [...container.querySelectorAll('[data-slot="timeline-ticks"] span')].map((el) => el.textContent),
     ).toEqual(TICKS);

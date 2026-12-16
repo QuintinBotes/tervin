@@ -1170,6 +1170,9 @@ pub struct AppState {
     /// (#470, #471, #491). Equal ones are kept once, so this grows with the definitions
     /// and answers seen, not with the matches.
     matches: RwLock<Vec<MatchedTrigger>>,
+    /// When each trigger acted in the last minute, and the ones the loop guard has turned
+    /// off in this process. See [`AppState::guard_dispatch`].
+    loop_guard: Mutex<HashMap<GuardKey, GuardCount>>,
     /// How many answers this process has given about each project's `.tervin/`, by
     /// [`consent_key`]. A match notes the count before it reads the answer, and a write
     /// for it is refused once the count has moved: a withdrawal then stops what waits.
@@ -1470,6 +1473,7 @@ impl AppState {
             global_triggers: Mutex::new((revision, Arc::new(stored_triggers.clone()))),
             project_consent: Mutex::new(None),
             matches: RwLock::new(Vec::new()),
+            loop_guard: Mutex::new(HashMap::new()),
             consent_answers: Mutex::new(HashMap::new()),
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
@@ -1544,6 +1548,7 @@ impl AppState {
                     ..Default::default()
                 },
             }),
+            publish_guard: Arc::new(crate::publish_guard::Guard::locate),
         });
         let tasks = Arc::new(crate::gates::Completion {
             board: Arc::clone(&state.work),
@@ -2234,7 +2239,7 @@ impl AppState {
     /// Called with [`trigger_change`](Self::trigger_change) held, with the revision `global`
     /// was stored or read at.
     fn put_global_in_force(&self, revision: String, global: &[Trigger]) -> Arc<ActiveTriggers> {
-        *self.global_triggers.lock() = (revision, Arc::new(global.to_vec()));
+        self.set_global_triggers(revision, Arc::new(global.to_vec()));
         // Composed with the project's, which this call did not touch and must not drop:
         // the user editing their own triggers is not an answer about the directory, and
         // a save that quietly took the project's set out of force would be one.
@@ -2300,13 +2305,30 @@ impl AppState {
         let stored = match read_triggers_at(&self.store) {
             Ok((stored, None, revision)) => {
                 let stored = Arc::new(stored);
-                *self.global_triggers.lock() = (revision, Arc::clone(&stored));
+                self.set_global_triggers(revision, Arc::clone(&stored));
                 stored
             }
             _ => Arc::clone(&self.global_triggers.lock().1),
         };
         *self.project_triggers.write() = Arc::new(project.clone());
         self.put_in_force(&stored, &project, read)
+    }
+
+    /// Replace the user's own set in force, with [`trigger_change`](Self::trigger_change) held.
+    ///
+    /// A person turning a trigger on again is the one answer to the loop guard; a save that
+    /// only leaves it on, between the trip and the guard's own write, is not.
+    fn set_global_triggers(&self, revision: String, global: Arc<Vec<Trigger>>) {
+        let before = std::mem::replace(
+            &mut *self.global_triggers.lock(),
+            (revision, Arc::clone(&global)),
+        );
+        let mut guard = self.loop_guard.lock();
+        for on in global.iter().filter(|t| t.enabled) {
+            if before.1.iter().any(|was| was.id == on.id && !was.enabled) {
+                guard.remove(&(None, on.id.clone()));
+            }
+        }
     }
 
     /// Compile both sets together, swap them in, and hand them to every open pane.
@@ -2415,6 +2437,115 @@ impl AppState {
         matches.len() - 1
     }
 
+    /// Count one action a trigger is about to carry out: a command written at a pane's
+    /// prompt, or a Thread launched.
+    ///
+    /// Counted where the action happens rather than where the match arrived, because the
+    /// renderer holds most matches back (one action per Block, a quiet time after each).
+    /// The eleventh within a minute trips the guard, and a tripped trigger is held until a
+    /// person turns it on again: the guard only ever turns a trigger off.
+    pub fn guard_dispatch(
+        &self,
+        trigger: &Trigger,
+        project: Option<&ProjectRead>,
+        now: Instant,
+    ) -> LoopGuard {
+        let mut guard = self.loop_guard.lock();
+        let count = guard.entry(guard_key(trigger, project)).or_default();
+        if count.tripped {
+            return LoopGuard::Held;
+        }
+        count
+            .recent
+            .retain(|at| now.saturating_duration_since(*at) < Duration::from_secs(60));
+        count.recent.push_back(now);
+        if count.recent.len() <= block_engine::trigger::LOOP_GUARD_PER_MINUTE as usize {
+            return LoopGuard::Pass;
+        }
+        count.tripped = true;
+        count.recent.clear();
+        let at = tervin_core::now();
+        LoopGuard::Tripped {
+            at,
+            sentence: loop_guard_sentence(trigger, at),
+        }
+    }
+
+    /// [`Self::guard_dispatch`] for the match kept under `number`, turning the trigger off
+    /// when this action trips it. The sentence refusing the action, or `None` to carry it out.
+    pub fn count_match_action(&self, number: usize) -> Option<String> {
+        let matched = self.matches.read().get(number).cloned()?;
+        match self.guard_dispatch(&matched.trigger, matched.project.as_ref(), Instant::now()) {
+            LoopGuard::Pass => None,
+            LoopGuard::Held => Some(format!(
+                "Trigger “{}” was turned off by the loop guard.",
+                matched.trigger.name
+            )),
+            LoopGuard::Tripped { at, sentence } => {
+                self.switch_off_tripped(&matched.trigger, at);
+                Some(sentence)
+            }
+        }
+    }
+
+    /// Turn off a trigger the loop guard tripped: through the save path for one from
+    /// Settings, so it stays off across a restart, and with an audit row either way.
+    pub fn switch_off_tripped(&self, trigger: &Trigger, at: tervin_core::Timestamp) {
+        let sentence = loop_guard_sentence(trigger, at);
+        if let Err(e) = self.store.append_audit(
+            None,
+            &format!("trigger “{}”", trigger.name),
+            "loop guard",
+            "decided",
+            Some("off"),
+            Some("tervin"),
+            None,
+            None,
+            Some(&sentence),
+        ) {
+            tracing::warn!("the loop guard's audit row was not written: {e}");
+        }
+        // A project's trigger is its file's, which Tervin does not write: it stays held in
+        // this process instead.
+        if trigger.source != TriggerSource::Global {
+            return;
+        }
+        // Read again for each try, so a save in between is laid under this one rather
+        // than replaced by it (#494). A tripped trigger is held here whether or not this
+        // lands, and the refusal saying so is said either way.
+        for _ in 0..5 {
+            // A person turning it on again since the trip is the answer to it.
+            if !self
+                .loop_guard
+                .lock()
+                .get(&guard_key(trigger, None))
+                .is_some_and(|c| c.tripped)
+            {
+                return;
+            }
+            let Ok((mut stored, None, revision)) = read_triggers_at(&self.store) else {
+                return;
+            };
+            let Some(found) = stored.iter_mut().find(|t| t.id == trigger.id) else {
+                return;
+            };
+            // Off already is the person's choice, and stays theirs.
+            if !found.enabled {
+                return;
+            }
+            found.enabled = false;
+            found.tripped = Some(at);
+            match self.save_triggers_over(&revision, &stored) {
+                Ok(Some(_)) => return,
+                Ok(None) => continue,
+                Err(e) => {
+                    tracing::warn!("the loop guard could not store its trigger as off: {e}");
+                    return;
+                }
+            }
+        }
+    }
+
     /// Why the match kept under `number` may not do `act` any more, or `None` if it may.
     ///
     /// In memory, because a write asks it on the window's thread: a project's trigger
@@ -2427,6 +2558,12 @@ impl AppState {
             return Some("Tervin has no record of the trigger match that asked for this.".into());
         };
         let name = &matched.trigger.name;
+        let key = guard_key(&matched.trigger, matched.project.as_ref());
+        if self.loop_guard.lock().get(&key).is_some_and(|c| c.tripped) {
+            return Some(format!(
+                "Trigger “{name}” was turned off by the loop guard after it matched."
+            ));
+        }
         if let Some(read) = &matched.project {
             if self.consent_answers(&read.key) != matched.answers {
                 return Some(format!(
@@ -2556,6 +2693,46 @@ pub struct MatchedTrigger {
     pub project: Option<ProjectRead>,
     /// [`AppState::consent_answers`] for that project, read before its answer was.
     pub answers: u64,
+}
+
+/// What [`AppState::guard_dispatch`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoopGuard {
+    /// Carry it out.
+    Pass,
+    /// Tripped earlier: carry nothing out.
+    Held,
+    /// Tripped by this dispatch, which is not carried out, at `at`; the sentence to say.
+    Tripped {
+        at: tervin_core::Timestamp,
+        sentence: String,
+    },
+}
+
+fn guard_key(trigger: &Trigger, project: Option<&ProjectRead>) -> GuardKey {
+    let project = project.filter(|_| trigger.source == TriggerSource::Project);
+    (project.map(|read| read.key.clone()), trigger.id.clone())
+}
+
+/// What a trigger the loop guard turned off at `at` says, in one wording wherever it is said.
+pub fn loop_guard_sentence(trigger: &Trigger, at: tervin_core::Timestamp) -> String {
+    block_engine::TriggerProblem {
+        id: trigger.id.clone(),
+        name: trigger.name.clone(),
+        source: trigger.source,
+        trouble: block_engine::trigger::TriggerTrouble::LoopGuard { at },
+    }
+    .sentence()
+}
+
+/// A trigger as the loop guard counts it: a project's by the project, because every
+/// project's first trigger has the same id (#491).
+type GuardKey = (Option<String>, String);
+
+#[derive(Default)]
+struct GuardCount {
+    recent: std::collections::VecDeque<Instant>,
+    tripped: bool,
 }
 
 /// What a match is asking to do, for [`AppState::match_refusal`].
@@ -3644,6 +3821,9 @@ struct TervinArbiter {
     /// is removed, and a ground read at startup would place paths against somewhere the
     /// action was never aimed.
     ground: GroundReader,
+    /// publish-guard, looked for when an action publishes or commits (spec 026 FR-002), through
+    /// a closure for `ground`'s reason: a test hands it a stand-in.
+    publish_guard: Arc<dyn Fn() -> Option<crate::publish_guard::Guard> + Send + Sync>,
 }
 
 /// Where an action is standing, asked for at the moment of the decision.
@@ -3996,9 +4176,48 @@ impl TervinArbiter {
             };
             self.recorder.queue(move |rows| rows.audit(row));
         };
-        let decision =
-            self.rules
-                .evaluate_waiting(&action, kind, subject.as_ref(), &ctx, answering, held);
+        // Spec 026 FR-002: publish-guard reads what a publish or a commit would carry before the
+        // rules do, so its refusal opens no sheet. A clean scan approves nothing.
+        let scanned = if crate::publish_guard::scans(&action) {
+            let (name, shown) = match command {
+                Some(command) => (
+                    "Bash".to_string(),
+                    serde_json::json!({ "command": command }),
+                ),
+                None => (tool_name.to_string(), input.clone()),
+            };
+            // What is left of the hold, which the rules' own hold below is counted against too,
+            // as are finding the plugin and waiting for a thread to look for it on.
+            let left = wait.map_or(crate::publish_guard::BUDGET, |w| {
+                w.saturating_sub(asked.elapsed())
+            });
+            let deadline = std::time::Instant::now() + left.min(crate::publish_guard::BUDGET);
+            let (find, cwd) = (Arc::clone(&self.publish_guard), cwd.to_string());
+            tokio::task::spawn_blocking(move || {
+                let budget = deadline.saturating_duration_since(std::time::Instant::now());
+                find()?.check(&name, &shown, &cwd, budget)
+            })
+            .await
+            .unwrap_or_else(|_| {
+                Some(crate::publish_guard::Refusal {
+                    reason: crate::publish_guard::UNREADABLE.to_string(),
+                    authority: "tervin".to_string(),
+                })
+            })
+        } else {
+            None
+        };
+        let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
+        let decision = match scanned {
+            Some(refused) => Decision::Deny {
+                reason: refused.reason,
+                matched_rule: None,
+            },
+            None => {
+                self.rules
+                    .evaluate_waiting(&action, kind, subject.as_ref(), &ctx, answering, held)
+            }
+        };
 
         match decision {
             Decision::Allow { reason, .. } => {
@@ -4019,10 +4238,15 @@ impl TervinArbiter {
                 }
             }
             Decision::Deny { reason, .. } => {
-                let row = AuditRecord {
+                let mut row = AuditRecord {
                     detail: Some(reason.clone()),
                     ..decided("denied")
                 };
+                // The report's first line, as spec 026 has it; the agent is told all of it.
+                if refused_by.is_some() {
+                    row.authority = refused_by;
+                    row.detail = reason.lines().next().map(str::to_string);
+                }
                 match delivered {
                     Some(delivered) => {
                         self.recorder.queue(move |rows| rows.audit(row));
@@ -4305,6 +4529,7 @@ mod tests {
                     home: Some("/Users/nobody".to_string()),
                     repository: None,
                 }),
+                publish_guard: Arc::new(|| None),
             },
             dir,
         )
@@ -5536,6 +5761,107 @@ mod tests {
             .expect("the request itself should be recorded, not only the decision");
         assert_eq!(requested.actor, "gemini-acp");
         assert_eq!(requested.thread_id.as_deref(), Some(thread.as_str()));
+    }
+
+    /// A stand-in for publish-guard that refuses everything it is shown and leaves `ran` behind.
+    fn refusing_guard(dir: &std::path::Path) -> (crate::publish_guard::Guard, std::path::PathBuf) {
+        let (script, ran) = (dir.join("guard"), dir.join("ran"));
+        std::fs::write(
+            &script,
+            format!(
+                "cat > '{}'\nprintf '%s\\n' '{}'\n",
+                ran.display(),
+                r#"{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"stand-in found ███"}}"#
+            ),
+        )
+        .unwrap();
+        let guard = crate::publish_guard::Guard {
+            node: "/bin/sh".into(),
+            script,
+            env: Vec::new(),
+        };
+        (guard, ran)
+    }
+
+    #[tokio::test]
+    async fn a_publish_the_scan_refuses_is_denied_before_any_sheet_with_the_scan_as_authority() {
+        // Spec 026 FR-002 and SC-001.
+        let (mut arbiter, dir) = arbiter();
+        let (guard, ran) = refusing_guard(dir.path());
+        let guard = Arc::new(guard);
+        arbiter.publish_guard = Arc::new(move || {
+            Some(crate::publish_guard::Guard {
+                node: guard.node.clone(),
+                script: guard.script.clone(),
+                env: Vec::new(),
+            })
+        });
+        let thread = ThreadId::new();
+
+        let input = serde_json::json!({ "command": "ls -la" });
+        assert_eq!(
+            answered(&arbiter, ask(&thread, "execute", &input)).await,
+            "ran"
+        );
+        assert!(
+            !ran.exists(),
+            "a line that publishes nothing is not scanned"
+        );
+
+        // A hold long enough for the scan to start, which A_MOMENT is not.
+        let input = serde_json::json!({ "command": "git push origin main" });
+        let asked = ArbiterRequest {
+            wait: Some(Duration::from_secs(10)),
+            ..ask(&thread, "execute", &input)
+        };
+        match arbiter.decide(asked).await {
+            ArbiterDecision::Deny { reason } => assert_eq!(reason, "stand-in found ███"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(arbiter.rules.pending_count(), 0);
+        let shown: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&ran).unwrap()).unwrap();
+        assert_eq!(shown["tool_name"], "Bash");
+        assert_eq!(shown["tool_input"]["command"], "git push origin main");
+        assert_eq!(shown["cwd"], "/tmp");
+
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let entries = arbiter.recorder.rows().store.recent_audit(10).unwrap();
+        let denied = entries
+            .iter()
+            .find(|e| e.decision.as_deref() == Some("denied"))
+            .expect("the refusal is recorded");
+        assert_eq!(denied.authority.as_deref(), Some("publish-guard"));
+        assert_eq!(denied.detail.as_deref(), Some("stand-in found ███"));
+        assert!(!entries
+            .iter()
+            .any(|e| e.decision.as_deref() == Some("held")));
+    }
+
+    #[tokio::test]
+    async fn a_github_mcp_write_is_scanned_with_its_own_name_and_input() {
+        let (mut arbiter, dir) = arbiter();
+        let (guard, ran) = refusing_guard(dir.path());
+        let guard = Arc::new(guard);
+        arbiter.publish_guard = Arc::new(move || {
+            Some(crate::publish_guard::Guard {
+                node: guard.node.clone(),
+                script: guard.script.clone(),
+                env: Vec::new(),
+            })
+        });
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "owner": "o", "repo": "r", "title": "t" });
+        let asked = ArbiterRequest {
+            runtime_id: "claude-code",
+            wait: Some(Duration::from_secs(10)),
+            ..ask(&thread, "mcp__github__create_issue", &input)
+        };
+        assert_eq!(answered(&arbiter, asked).await, "denied");
+        let shown: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&ran).unwrap()).unwrap();
+        assert_eq!(shown["tool_name"], "mcp__github__create_issue");
+        assert_eq!(shown["tool_input"], input);
     }
 
     /// A Muse `approval/request` as the adapter hands it over: the subject's `kind` as the

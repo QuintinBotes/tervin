@@ -58,6 +58,7 @@ pub mod project_rules;
 pub mod proofmesh;
 pub mod proofmesh_watch;
 pub mod providers;
+pub mod publish_guard;
 pub mod pull_request;
 pub mod quick;
 pub mod recorder;

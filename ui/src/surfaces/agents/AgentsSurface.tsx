@@ -50,6 +50,22 @@ export function AgentsSurface() {
     <SurfaceFrame
       header={
         <PageHeader title={agents.title}>
+          {agents.roleFilter && (
+            <>
+              <span data-testid="agents-role-filter" className="text-sm text-muted-foreground">
+                {agents.roleFilter.label}
+              </span>
+              <Button
+                variant="ghost"
+                size="lg"
+                data-testid={agents.roleFilter.clear.testId}
+                title={agents.roleFilter.clear.title}
+                onClick={agents.roleFilter.clear.onClick}
+              >
+                {agents.roleFilter.clear.children}
+              </Button>
+            </>
+          )}
           {agents.closeTimeline && (
             <Button
               variant="ghost"

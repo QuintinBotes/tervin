@@ -50,8 +50,11 @@ export type GraphNodeState = "idle" | "running" | "waiting" | "done" | "failed" 
 /** What a node stands for: an agent, a tool call, a gate, an open request to you, a join. */
 export type GraphNodeKind = "agent" | "tool" | "gate" | "you" | "join";
 
-/** What a node is flagged for, which is a glyph and a sentence rather than a colour. */
-export type GraphNodeFlag = "stalled" | "bottleneck" | "deadline";
+/**
+ * What a node is flagged for, which is a glyph and a sentence rather than a colour. `waiting`
+ * is the Roles view's: a role with a decision open on one of its Threads (spec 010 US4.2).
+ */
+export type GraphNodeFlag = "stalled" | "bottleneck" | "deadline" | "waiting";
 
 /** Which observed relation an edge is: each has its own dash and its word in a title. */
 export type GraphEdgeKind = "calls" | "gate" | "blocked" | "spawn" | "handoff" | "join";
@@ -85,7 +88,11 @@ export interface GraphNodeInput {
   /** The Thread it belongs to, which is its column in Trace. */
   thread?: string;
   flag?: GraphNodeFlag;
+  /** The flag's sentence: what the alert row and the inspector say about it. */
+  alert?: string;
   selected?: boolean;
+  /** Drawn faint, because the view's filter is on and this node is not what it keeps. */
+  dim?: boolean;
   /** Tokens last turn and how long ago, or the sentence for none: drawn while selected or flagged. */
   meter?: string;
   /** When it happened, in ms: its row down its Thread's column in Trace. */

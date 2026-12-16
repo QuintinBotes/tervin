@@ -8,16 +8,21 @@
  * keeps plain Return from answering the agent's own prompt, or running a line in the shell,
  * is the pane refusing the keystroke while its approval is drawn.
  *
- * The chords the design draws on the card's buttons (Cmd+Return, Cmd+.) wait for a review
- * that has not run; `no_chord_answers_a_pending_permission_request` in
- * `app.keybindings.dom.test.tsx` holds that no chord answers.
+ * The keyboard only refuses (the owner, 2026-12-10): Cmd+. denies the request drawn in the
+ * focused pane, and no chord allows. The last block holds that.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
+import {
+  installBrowserGaps,
+  mountApp,
+  pressKey,
+  resetWorkspace,
+  setWindowWidth,
+} from "./app.harness";
 import * as api from "./lib/api";
-import { overlayOpen, useWorkspace } from "./lib/store";
+import { keyContextFor, overlayOpen, useWorkspace } from "./lib/store";
 
 const THREAD = "thr_inline";
 
@@ -339,5 +344,176 @@ describe("an approval drawn in its pane", () => {
       outcome: "approve",
       scope: { scope: "task", thread_id: THREAD },
     });
+  });
+});
+
+describe("the approval's keys: Cmd+. denies, nothing allows", () => {
+  /** A pane drawing `asked`, with its Thread selected so an interrupt would be seen. */
+  async function drawn(...asked: api.ApprovalRequest[]) {
+    await paneWithAgent();
+    useWorkspace.setState({ activeThreadId: THREAD });
+    const resolve = vi.spyOn(api, "rulesResolve").mockResolvedValue({ result: "denied" } as never);
+    const interrupt = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
+    ask(...asked);
+    paneInput().focus();
+    return { resolve, interrupt };
+  }
+
+  const cmdPeriod = (target: Element = paneInput(), repeat = false) =>
+    pressKey(target, ".", { meta: true, repeat });
+
+  it("cmd_period_denies_it_and_does_not_stop_the_agent", async () => {
+    const { resolve, interrupt } = await drawn(request());
+    expect(cmdPeriod()).toEqual({ reachedTarget: false });
+    await act(async () => {});
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledWith("req_inline", {
+      outcome: "deny",
+      reason: "Denied by the user.",
+    });
+    expect(interrupt).not.toHaveBeenCalled();
+  });
+
+  it("cmd_period_from_the_cards_own_button_denies_it_too", async () => {
+    const { resolve } = await drawn(request());
+    const deny = card()!.querySelector<HTMLElement>('[data-testid="approval-card-deny"]')!;
+    deny.focus();
+    cmdPeriod(deny);
+    await act(async () => {});
+    expect(resolve).toHaveBeenCalledWith("req_inline", expect.objectContaining({ outcome: "deny" }));
+  });
+
+  it("cmd_period_stops_the_agent_when_no_request_is_drawn", async () => {
+    const { resolve, interrupt } = await drawn();
+    cmdPeriod();
+    expect(interrupt).toHaveBeenCalledWith(THREAD);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("cmd_return_allows_nothing", async () => {
+    const { resolve } = await drawn(request());
+    vi.mocked(api.ptyWrite).mockClear();
+    pressKey(paneInput(), "Enter", { meta: true });
+    await act(async () => {});
+    expect(resolve).not.toHaveBeenCalled();
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().pendingApprovals).toHaveLength(1);
+  });
+
+  it("no_bare_key_and_no_other_chord_answers_a_request_in_a_pane", async () => {
+    const { resolve } = await drawn(request());
+    // Shift+Cmd+A was "Approve pending request" and dispatched nothing; it is gone now.
+    pressKey(paneInput(), "a", { meta: true, shift: true });
+    pressKey(paneInput(), ".", {});
+    pressKey(paneInput(), " ", {});
+    await act(async () => {});
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("a_request_tervin_cannot_stop_is_not_denied_by_cmd_period", async () => {
+    const { resolve, interrupt } = await drawn(request({ interceptable: false }));
+    cmdPeriod();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(interrupt).toHaveBeenCalledWith(THREAD);
+  });
+
+  it("an_expired_hold_does_not_offer_an_answer_that_would_not_reach_the_agent", async () => {
+    const { resolve } = await drawn(
+      request({ holds_until: new Date(Date.now() - 1_000).toISOString() }),
+    );
+    cmdPeriod();
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("an_unreadable_deadline_is_not_denied_by_cmd_period", async () => {
+    const { resolve } = await drawn(request({ holds_until: "not a time" }));
+    cmdPeriod();
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("two_requests_in_one_pane_are_denied_one_press_at_a_time", async () => {
+    const { resolve, interrupt } = await drawn(
+      request({ id: "req_a" }),
+      request({ id: "req_b", action: "rm -rf build" }),
+    );
+    cmdPeriod();
+    // The first is answered and the second is drawn in its place, while Cmd+. is still held.
+    ask(request({ id: "req_b", action: "rm -rf build" }));
+    expect(cmdPeriod(paneInput(), true)).toEqual({ reachedTarget: false });
+    ask();
+    expect(cmdPeriod(paneInput(), true)).toEqual({ reachedTarget: false });
+    await act(async () => {});
+    expect(resolve.mock.calls.map(([id]) => id)).toEqual(["req_a"]);
+    expect(interrupt).not.toHaveBeenCalled();
+  });
+
+  it("cmd_period_outside_the_pane_does_not_deny", async () => {
+    const { resolve, interrupt } = await drawn(request());
+    (document.activeElement as HTMLElement | null)?.blur();
+    cmdPeriod(document.body);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(interrupt).toHaveBeenCalledWith(THREAD);
+  });
+
+  it("a_custom_deny_chord_pressed_outside_the_pane_denies_nothing", async () => {
+    useWorkspace.setState({
+      customKeybindings: [{ id: "c1", action: "approval.deny", keys: "mod+y", when: "global" }],
+    });
+    const { resolve } = await drawn(request());
+    (document.activeElement as HTMLElement | null)?.blur();
+    pressKey(document.body, "y", { meta: true });
+    await act(async () => {});
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("a_held_interrupt_does_not_deny_a_request_that_arrives_under_it", async () => {
+    const { resolve, interrupt } = await drawn();
+    cmdPeriod();
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    ask(request());
+    expect(cmdPeriod(paneInput(), true)).toEqual({ reachedTarget: false });
+    await act(async () => {});
+    expect(resolve).not.toHaveBeenCalled();
+    // A fresh press denies it.
+    cmdPeriod();
+    await act(async () => {});
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it("a_custom_deny_sequence_is_consumed_and_never_reaches_the_allow_button", async () => {
+    useWorkspace.setState({
+      customKeybindings: [
+        { id: "c3", action: "approval.deny", keys: "mod+y enter", when: "approval" },
+      ],
+    });
+    const { resolve } = await drawn(request());
+    const allow = card()!.querySelector<HTMLElement>('[data-testid="approval-card-allow"]')!;
+    allow.focus();
+    pressKey(allow, "y", { meta: true });
+    expect(pressKey(allow, "Enter")).toEqual({ reachedTarget: false });
+    await act(async () => {});
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("a_field_on_the_card_keeps_its_own_keys", async () => {
+    await drawn(request());
+    const field = document.createElement("input");
+    document.querySelector("[data-approval-card]")!.appendChild(field);
+    expect(keyContextFor(field, useWorkspace.getState())).toBe("composer");
+    expect(keyContextFor(paneInput(), useWorkspace.getState())).toBe("approval");
+  });
+
+  it("a_custom_text_chord_does_not_type_into_a_pane_holding_an_approval", async () => {
+    useWorkspace.setState({
+      customKeybindings: [
+        { id: "c2", action: "terminal.sendText", arg: "y\\r", keys: "mod+y", when: "terminal" },
+      ],
+    });
+    const { resolve } = await drawn(request());
+    vi.mocked(api.ptyWrite).mockClear();
+    pressKey(paneInput(), "y", { meta: true });
+    await act(async () => {});
+    expect(written()).toEqual([]);
+    expect(resolve).not.toHaveBeenCalled();
   });
 });

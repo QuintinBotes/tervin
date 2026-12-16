@@ -471,7 +471,13 @@ export function agentsHeading(
 
 export function useAgents() {
   const s = useWorkspace();
-  const threads = useMemo(() => Object.values(s.threads), [s.threads]);
+  const roleFilter = s.agentsRoleFilter;
+  const { threads, threadIds } = useMemo(() => {
+    const all = Object.values(s.threads);
+    if (!roleFilter) return { threads: all, threadIds: null };
+    const threads = all.filter((thread) => thread.role?.id === roleFilter.id);
+    return { threads, threadIds: new Set(threads.map((thread) => thread.id)) };
+  }, [s.threads, roleFilter]);
   const profiles = s.agents?.profiles ?? NO_PROFILES;
   const tasks = s.tasks;
   const newThreadChord = useKeymap().keysFor("thread.new");
@@ -504,7 +510,7 @@ export function useAgents() {
   }, [ticking]);
 
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
-  const timeline = thread != null && closed !== thread.id;
+  const timeline = thread != null && closed !== thread.id && (!threadIds || threadIds.has(thread.id));
 
   const open = useCallback(
     (row: ThreadView) => {
@@ -819,7 +825,9 @@ export function useAgents() {
   // place would reorder the list `approvalSheetOpen` reads `[0]` out of. The queue's order is
   // a way of drawing this list, never a change to which request is next. Stable, so a request
   // arriving with the same reach as one on screen goes under it rather than over it.
-  const waiting = [...pendingDecisions(s)].sort((a, b) => reachRank(b) - reachRank(a));
+  const waiting = pendingDecisions(s)
+    .filter(({ thread_id }) => !threadIds || (thread_id !== null && threadIds.has(thread_id)))
+    .sort((a, b) => reachRank(b) - reachRank(a));
 
   const emptyRoute: EmptyRoute = {
     kind: "chord",
@@ -886,6 +894,18 @@ export function useAgents() {
     title: "Agents",
     /** How many agents there are and how many wait on you, or why that cannot be said. */
     summary: agentsHeading(threads, s.threadsLoaded),
+    roleFilter: roleFilter
+      ? {
+          label: t("agents.role.on", { name: roleFilter.name }),
+          clear: {
+            variant: "ghost",
+            testId: "agents-role-filter-clear",
+            title: t("agents.role.clear"),
+            onClick: () => s.setAgentsRoleFilter(null),
+            children: t("agents.role.clear"),
+          } satisfies ButtonProps,
+        }
+      : null,
     newThread,
 
     timeline,
@@ -920,7 +940,9 @@ export function useAgents() {
     // holding ten of them, which was a false sentence about the one thing this table exists
     // to list. The hook chooses which; the sentences stay literal at the call site, where
     // `components/empty.dom.test.tsx` can read them.
-    emptyKind: threads.length > 0 ? null : (s.threadsLoaded as "pending" | "loaded" | "failed"),
+    // Of every Thread, not the filtered ones: a role filter that keeps none is not "none yet",
+    // and the header already says the filter is on and how to clear it.
+    emptyKind: Object.keys(s.threads).length > 0 ? null : (s.threadsLoaded as "pending" | "loaded" | "failed"),
     emptyRoute,
 
     backgroundLabel: t("deck.background.label"),

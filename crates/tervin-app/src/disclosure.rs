@@ -122,7 +122,10 @@ impl Wider {
     /// What turning this on would send, written for the person deciding.
     pub fn sends(&self) -> &'static str {
         match self {
-            Self::PromptText => "The full text of every prompt in a Thread, as you typed it.",
+            Self::PromptText => {
+                "The full text of every prompt in a Thread, as you typed it, and a runtime's own \
+                 words that can repeat it: why a Thread failed, and a runtime's reasons for a refusal."
+            }
             Self::AgentMessages => {
                 "Everything the agent said back, including the reasoning it marked as such."
             }
@@ -524,6 +527,15 @@ fn withheld(text: &str, entry: Wider) -> Value {
     })
 }
 
+/// A runtime's own free text: served where prompt text is, withheld where it is not.
+fn runtime_words(disclosure: &Disclosure, text: &str) -> Value {
+    if disclosure.allows(Wider::PromptText) {
+        json!(text)
+    } else {
+        withheld(text, Wider::PromptText)
+    }
+}
+
 fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value> {
     Some(match payload {
         EventPayload::ThreadStarted { tier, .. } => json!({ "tier": tier }),
@@ -762,6 +774,8 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             "scope": scope,
         }),
 
+        // Tervin's own reason is its words; a runtime's is a hook's stderr or a reviewer's
+        // rationale, which can quote the prompt it was given (#701).
         EventPayload::PermissionDenied {
             request_id,
             action,
@@ -771,7 +785,12 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             "request_id": request_id.as_ref().map(|r| r.as_str()),
             "action": action,
             "authority": authority,
-            "reason": reason,
+            "reason": match (reason, authority) {
+                (Some(text), tervin_core::events::DecisionAuthority::ProviderNative) => {
+                    runtime_words(disclosure, text)
+                }
+                _ => json!(reason),
+            },
         }),
 
         EventPayload::ArtifactCreated { path, byte_len, .. } => {
@@ -797,20 +816,27 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             row
         }
 
-        // Served in full, and it is the one place a failure's words are. A Thread that
-        // died is the thing a reader outside is most likely to be asking about, and the
-        // reason is Tervin's or the transport's rather than the conversation's.
+        // A runtime's failure can echo what it was sent, Role instructions included, so
+        // its words are held with the prompt; that it failed and whether it can recover
+        // are not (#701).
         EventPayload::ThreadFailed {
             reason,
             recoverable,
-        } => json!({ "reason": reason, "recoverable": recoverable }),
+        } => json!({
+            "reason": runtime_words(disclosure, reason),
+            "recoverable": recoverable,
+        }),
 
         EventPayload::ThreadState { state } => json!({ "state": state }),
 
         // Kept rather than dropped, exactly as the timeline keeps it: an event Tervin
         // could not classify is a hole in the record, and a reader told nothing about it
         // would read the timeline as complete.
-        EventPayload::RuntimeUnclassified { source_type } => json!({ "source_type": source_type }),
+        // Only the kind: an adapter may append an excerpt of the raw message after " · "
+        // (Codex does), and that excerpt can be the prompt (#701).
+        EventPayload::RuntimeUnclassified { source_type } => json!({
+            "source_type": source_type.split(" · ").next().unwrap_or_default(),
+        }),
 
         // Ids, a flag and a time: nothing of the packet's text, which its prompt row governs.
         // The source is a relation between two Threads; after the source is deleted its id may
@@ -1099,6 +1125,87 @@ mod tests {
         command.run.task_id = None;
         command.run.spec_hash = None;
         assert_eq!(run_row(&command)["intent"], json!("cargo test"));
+    }
+
+    fn served(disclosure: &Disclosure, payload: EventPayload) -> Value {
+        let event = TervinEvent::new(tervin_core::AgentIdentity::tervin(), "summary", payload);
+        event_row(disclosure, &event)
+    }
+
+    #[test]
+    fn a_runtimes_own_words_that_can_echo_the_prompt_are_withheld_with_the_prompt() {
+        // #701: a Codex app-server turn that fails echoes what it was sent, Role
+        // instructions included, and a hook's stderr or a raw item can carry the same text.
+        let prompt = "Role: keep the roadmap private. Prompt: hunter2";
+        let rows = [
+            served(
+                &Disclosure::floor(),
+                EventPayload::ThreadFailed {
+                    reason: format!("turn/completed failed for input {prompt}"),
+                    recoverable: Some(false),
+                },
+            ),
+            served(
+                &Disclosure::floor(),
+                EventPayload::PermissionDenied {
+                    request_id: None,
+                    action: "UserPromptSubmit".to_string(),
+                    authority: tervin_core::events::DecisionAuthority::ProviderNative,
+                    reason: Some(format!("hook refused: {prompt}")),
+                },
+            ),
+            served(
+                &Disclosure::floor(),
+                EventPayload::RuntimeUnclassified {
+                    source_type: format!("codex/item userMessage · {{\"text\":\"{prompt}\"}}"),
+                },
+            ),
+        ];
+        for row in &rows {
+            assert!(!row.to_string().contains("hunter2"), "served: {row}");
+        }
+        assert_eq!(
+            rows[0]["detail"]["reason"]["withheld"],
+            json!("prompt_text")
+        );
+        assert_eq!(rows[0]["detail"]["recoverable"], json!(false));
+        assert_eq!(
+            rows[1]["detail"]["reason"]["withheld"],
+            json!("prompt_text")
+        );
+        assert_eq!(
+            rows[2]["detail"]["source_type"],
+            json!("codex/item userMessage")
+        );
+
+        // Tervin's own refusal reason is its own words and stays served.
+        let tervin = served(
+            &Disclosure::floor(),
+            EventPayload::PermissionDenied {
+                request_id: None,
+                action: "rm -rf /".to_string(),
+                authority: tervin_core::events::DecisionAuthority::Tervin,
+                reason: Some("Deletes outside the worktree.".to_string()),
+            },
+        );
+        assert_eq!(
+            tervin["detail"]["reason"],
+            json!("Deletes outside the worktree.")
+        );
+    }
+
+    #[test]
+    fn a_failures_words_are_served_once_prompt_text_is_widened() {
+        let mut wide = Disclosure::floor();
+        wide.wider.insert("disclosure.prompt_text");
+        let row = served(
+            &wide,
+            EventPayload::ThreadFailed {
+                reason: "401 Unauthorized".to_string(),
+                recoverable: None,
+            },
+        );
+        assert_eq!(row["detail"]["reason"], json!("401 Unauthorized"));
     }
 
     #[test]

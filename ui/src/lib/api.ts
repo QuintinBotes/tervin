@@ -4130,6 +4130,8 @@ export interface Trigger {
   enabled: boolean;
   actions: TriggerAction[];
   source: TriggerSourceKind;
+  /** When the loop guard turned it off; read only while it is off. */
+  tripped?: string | null;
 }
 
 /** A trigger that is stored and not running, with the host's sentence saying why. */

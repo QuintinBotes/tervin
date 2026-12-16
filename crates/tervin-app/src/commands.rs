@@ -1936,6 +1936,20 @@ fn match_may(
     }
 }
 
+/// [`match_may`], at the moment the action is carried out: counted by the loop guard, which
+/// refuses it, by the same code and so in the rail, once the trigger fires itself again.
+fn match_acts(
+    state: &AppState,
+    trigger_match: Option<usize>,
+    act: crate::state::MatchAct,
+) -> Result<()> {
+    match_may(state, trigger_match, act)?;
+    match trigger_match.and_then(|number| state.count_match_action(number)) {
+        Some(reason) => Err(CommandError::new(TRIGGER_WITHHELD, reason)),
+        None => Ok(()),
+    }
+}
+
 /// Send user input to a pane.
 ///
 /// Deliberately synchronous: this is on the keystroke path. Routed through
@@ -1962,7 +1976,7 @@ pub fn pty_write(
     trigger_match: Option<usize>,
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
-    match_may(&state, trigger_match, crate::state::MatchAct::Run)?;
+    match_acts(&state, trigger_match, crate::state::MatchAct::Run)?;
     // The dispatch reaches the pane before the bytes do, so a command that ends before the
     // write returns is still its own (#306).
     state
@@ -3706,6 +3720,7 @@ pub fn evaluate_line(
         &ground.cwd.clone(),
         asker,
         ground,
+        &crate::publish_guard::Guard::locate,
     ))
 }
 
@@ -3875,14 +3890,23 @@ pub fn evaluate_action(
     ground: rules_engine::Ground,
 ) -> EvaluationResult {
     evaluate_action_on(
-        LOCAL_HOST, rules, store, origins, aliases, command, cwd, asker, ground,
+        LOCAL_HOST,
+        rules,
+        store,
+        origins,
+        aliases,
+        command,
+        cwd,
+        asker,
+        ground,
+        &crate::publish_guard::Guard::locate,
     )
 }
 
 /// [`evaluate_action`] for a line that runs on `host`.
 #[allow(
     clippy::too_many_arguments,
-    reason = "evaluate_action's, and the host the line runs on"
+    reason = "evaluate_action's, the host the line runs on, and where publish-guard is"
 )]
 fn evaluate_action_on(
     host: &str,
@@ -3894,6 +3918,7 @@ fn evaluate_action_on(
     cwd: &str,
     asker: Asker<'_>,
     ground: rules_engine::Ground,
+    publish_guard: &dyn Fn() -> Option<crate::publish_guard::Guard>,
 ) -> EvaluationResult {
     let expansion = aliases.expand_command_line(command);
     let effective = if expansion.changed() {
@@ -3933,7 +3958,22 @@ fn evaluate_action_on(
         Asker::Trigger(name) => Some(name),
         Asker::Step | Asker::Person => None,
     };
-    let mut decision = if matches!(asker, Asker::Person) {
+    // Spec 026 FR-002, as the arbiter does for an agent: before the rules, so a refusal holds
+    // nothing. Only here, where the repository it reads is the one the line runs in.
+    let scanned = (host == LOCAL_HOST && crate::publish_guard::scans(effective))
+        .then(publish_guard)
+        .flatten()
+        .and_then(|guard| {
+            let shown = serde_json::json!({ "command": effective });
+            guard.check("Bash", &shown, cwd, crate::publish_guard::BUDGET)
+        });
+    let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
+    let mut decision = if let Some(refused) = scanned {
+        Decision::Deny {
+            reason: refused.reason,
+            matched_rule: None,
+        }
+    } else if matches!(asker, Asker::Person) {
         rules.evaluate(effective, ActionKind::Command, &ctx)
     } else {
         rules.evaluate_waiting(
@@ -3977,6 +4017,11 @@ fn evaluate_action_on(
         // what it said while the row was unreachable.
         let decided = match &decision {
             Decision::Allow { reason, .. } => Some(("allowed", reason.clone())),
+            // A scan's report by its first line, as spec 026 has it.
+            Decision::Deny { reason, .. } if refused_by.is_some() => Some((
+                "denied",
+                reason.lines().next().unwrap_or_default().to_string(),
+            )),
             Decision::Deny { reason, .. } => Some(("denied", reason.clone())),
             Decision::RequireApproval { .. } => None,
         };
@@ -3988,7 +4033,7 @@ fn evaluate_action_on(
                     effective,
                     "decided",
                     Some(verdict),
-                    Some("tervin"),
+                    Some(refused_by.as_deref().unwrap_or("tervin")),
                     None,
                     None,
                     Some(&reason),
@@ -6853,7 +6898,7 @@ pub async fn start_thread_agent(
             .insert(thread_id.clone(), worktree.clone());
     }
     // Asked again, because cutting a worktree takes a while.
-    let launched = match match_may(
+    let launched = match match_acts(
         state,
         request.trigger_match,
         crate::state::MatchAct::StartThread,
@@ -8338,6 +8383,10 @@ where
     if let Some(said) = said {
         tracing::warn!("{said}");
     }
+    // Before the send, not after: a Task's old check results are not about the new work
+    // (#702), and a send that fails or may have gone must not leave them standing, nor may a
+    // clear that lands late erase the new turn's checks.
+    crate::gates::thread_sent(state, &to_thread);
     let delivered = deliver_handoff(&state.store, taken, &session, &to_thread, identity, text)
         .await
         .map_err(|mut e| {
@@ -12086,11 +12135,15 @@ const TRIGGERS_CHANGED_SENTENCE: &str =
 #[tauri::command]
 pub async fn triggers_save(
     state: State<'_, Arc<AppState>>,
-    triggers: Vec<block_engine::Trigger>,
+    mut triggers: Vec<block_engine::Trigger>,
     revision: String,
 ) -> Result<TriggerSet> {
     if let Some(refusal) = trigger_set_refusal(&triggers) {
         return Err(refusal);
+    }
+    // On again answers the loop guard; a later switch-off by hand is not the guard's.
+    for on in triggers.iter_mut().filter(|t| t.enabled) {
+        on.tripped = None;
     }
 
     // On the blocking pool for the SQLite write, which is the only slow part; the
@@ -17041,6 +17094,67 @@ mod tests {
             });
             let audit = store.recent_audit(10).unwrap();
             assert!(audit.iter().any(|r| r.phase == "requested"));
+        }
+
+        #[test]
+        fn a_trigger_s_push_the_scan_refuses_is_denied_with_the_scan_as_authority_and_nothing_held()
+        {
+            // Spec 026 FR-002: `evaluate_action` is the scan's second caller.
+            let dir = tempfile::tempdir().unwrap();
+            let (script, ran) = (dir.path().join("guard"), dir.path().join("ran"));
+            std::fs::write(
+                &script,
+                format!(
+                    "cat > '{}'\nprintf '%s\\n' '{}'\n",
+                    ran.display(),
+                    r#"{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"stand-in found ███"}}"#
+                ),
+            )
+            .unwrap();
+            let guard = || {
+                Some(crate::publish_guard::Guard {
+                    node: "/bin/sh".into(),
+                    script: script.clone(),
+                    env: Vec::new(),
+                })
+            };
+            let (rules, store, origins) = gate();
+            let at = |host, line| {
+                evaluate_action_on(
+                    host,
+                    &rules,
+                    &store,
+                    &origins,
+                    &aliases(),
+                    line,
+                    "/Users/dev/proj",
+                    Asker::Trigger("Release"),
+                    rules_engine::Ground::default(),
+                    &guard,
+                )
+            };
+            // On another host the repository the line pushes is not here to read.
+            let elsewhere = at("devbox", "git push origin main");
+            assert!(matches!(
+                elsewhere.decision,
+                Decision::RequireApproval { .. }
+            ));
+            assert!(!ran.exists());
+            assert_eq!(rules.pending_count(), 1);
+
+            let result = at(LOCAL_HOST, "git push origin main");
+            match &result.decision {
+                Decision::Deny { reason, .. } => assert_eq!(reason, "stand-in found ███"),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(rules.pending_count(), 1, "nothing more is held");
+            assert_eq!(result.origin, None);
+            let audit = store.recent_audit(10).unwrap();
+            let denied = audit
+                .iter()
+                .find(|r| r.decision.as_deref() == Some("denied"))
+                .expect("the refusal is recorded");
+            assert_eq!(denied.authority.as_deref(), Some("publish-guard"));
         }
 
         #[test]
