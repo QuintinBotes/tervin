@@ -370,9 +370,14 @@ fn only_the_windows_commands_can_loosen_the_rules() {
             continue;
         };
         for line in text.lines().map(str::trim) {
-            if ["remove_user_rule(", "switch_built_in_rules(", "edit_rules("]
-                .iter()
-                .any(|f| line.contains(f))
+            if [
+                "remove_user_rule(",
+                "switch_built_in_rules(",
+                "edit_rules(",
+                "meet_rules(",
+            ]
+            .iter()
+            .any(|f| line.contains(f))
                 && !line.starts_with("//")
             {
                 named.push(path.file_name().unwrap().to_string_lossy().into_owned());
@@ -615,6 +620,7 @@ fn a_claude_code_request_matching_a_user_deny_rule_is_denied_with_its_reason_and
             cwd: &ws.cwd,
             wait: Some(std::time::Duration::from_secs(1)),
             answering: tervin_core::Answering::Policy,
+            call_id: None,
         }));
 
     match decision {
@@ -960,6 +966,7 @@ fn a_thread_in_a_project_never_opened_meets_its_denies() {
             cwd: &cwd.display().to_string(),
             wait: Some(std::time::Duration::from_millis(200)),
             answering: tervin_core::Answering::Policy,
+            call_id: None,
         }));
     match decision {
         ArbiterDecision::Deny { reason } => assert_eq!(reason, "dist is kept here."),
@@ -1061,4 +1068,90 @@ fn meeting_a_projects_rules_waits_on_no_database_and_drops_no_approval() {
         ws.state.store.kv_get(&key).unwrap().as_deref(),
         Some("an older digest")
     );
+}
+
+/// Meeting a project's rules waits on no write of this process's either: a denial is in force
+/// while the app's own connection waits for another process's lock (#629).
+#[test]
+fn meeting_a_projects_rules_waits_on_no_write_of_the_apps_own() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let other = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let store = Arc::clone(&ws.state.store);
+    let writing = std::thread::spawn(move || store.kv_set("unrelated", "x"));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    let decision = tried_at(&ws, "rm -rf dist", &project);
+    let took = started.elapsed();
+    other.execute_batch("ROLLBACK").unwrap();
+    let _ = writing.join();
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    assert_eq!(decision, "deny");
+}
+
+/// Nor on a rule edit recording itself: a denial is in force while the window's reload of
+/// another project waits on another process's lock to write its row (#629).
+#[test]
+fn meeting_a_projects_rules_waits_on_no_reload_recording_its_row() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let opened = ws.home.path().join("opened");
+    std::fs::create_dir_all(opened.join(".tervin")).unwrap();
+    std::fs::write(opened.join(".tervin/policy.yaml"), PROJECT_FILE).unwrap();
+    let other = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let state = Arc::clone(&ws.state);
+    let reloading = std::thread::spawn(move || tervin_app::project_rules::reload(&state, &opened));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    let decision = tried_at(&ws, "rm -rf dist", &project);
+    let took = started.elapsed();
+    other.execute_batch("ROLLBACK").unwrap();
+    let _ = reloading.join();
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    assert_eq!(decision, "deny");
+}
+
+/// The newest row naming a project's rules names the ones in force, when a request met the
+/// project's newer file while the window's reload of its older one was being recorded (#629
+/// review).
+#[test]
+fn the_last_row_names_the_rules_in_force_after_a_meeting_during_a_reload() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let other = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let (state, at) = (Arc::clone(&ws.state), project.clone());
+    let reloading = std::thread::spawn(move || tervin_app::project_rules::reload(&state, &at));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        "rules:\n  - name: Keep build\n    match: prefix\n    prefix: rm -rf build\n    effect: deny\n",
+    )
+    .unwrap();
+    assert_eq!(tried_at(&ws, "rm -rf build", &project), "deny");
+    other.execute_batch("ROLLBACK").unwrap();
+    reloading.join().unwrap();
+    assert!(ws.state.recorder.settle(std::time::Duration::from_secs(60)));
+    let within = project.display().to_string();
+    let in_force: Vec<PolicyRule> = ws
+        .state
+        .rules
+        .rules()
+        .into_iter()
+        .filter(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(&within))
+        .collect();
+    let last = ws
+        .state
+        .store
+        .recent_audit(100)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.phase == "project_rules_loaded")
+        .expect("no row named the project's rules");
+    assert_eq!(last.detail, Some(serde_json::to_string(&in_force).unwrap()));
 }

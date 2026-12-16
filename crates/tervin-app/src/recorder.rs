@@ -51,7 +51,7 @@ impl Rows {
     /// decided stands and they are told (#587). See [`NOT_RECORDED`].
     pub fn record(&self, mut row: AuditRecord) -> Result<(), String> {
         let thread_id = row.thread_id.as_ref().map(ThreadId::from_external);
-        if let Err(e) = self.store.append_audit(
+        if let Err(e) = self.store.append_call_audit(
             thread_id.as_ref(),
             &row.actor,
             &row.action,
@@ -61,6 +61,7 @@ impl Rows {
             row.scope.as_deref(),
             row.risk.as_deref(),
             row.detail.as_deref(),
+            row.call_id.as_deref(),
         ) {
             // The verdict and not the action, which can carry whatever was typed into it.
             let verdict = row.decision.as_deref().unwrap_or(&row.phase);
@@ -79,6 +80,14 @@ impl Rows {
     /// The rows SQLite refused since launch, newest first.
     pub fn unrecorded(&self) -> Vec<AuditRecord> {
         self.unrecorded.lock().clone()
+    }
+
+    /// Whether SQLite refused a row about this call, so the audit cannot say what decided it.
+    pub fn unrecorded_call(&self, thread_id: &ThreadId, call: &str) -> bool {
+        self.unrecorded.lock().iter().any(|row| {
+            row.call_id.as_deref() == Some(call)
+                && row.thread_id.as_deref() == Some(thread_id.as_str())
+        })
     }
 }
 
@@ -325,6 +334,29 @@ mod tests {
             .unwrap()
             .block_on(recorder.attempted(|_| -> () { panic!("a row that panicked") }));
         assert!(ran.is_none());
+    }
+
+    /// #303, review round 1: an approval SQLite would not take left its call with no
+    /// decision, and the call's Run said nothing could have stopped it.
+    #[test]
+    fn a_call_whose_decision_was_not_written_is_known_by_its_id() {
+        let (store, _dir) = will_not_record();
+        let recorder = Recorder::new(Arc::new(store)).unwrap();
+        let thread = ThreadId::new();
+        let row = AuditRecord {
+            call_id: Some("toolu_a".to_string()),
+            ..audit_row(
+                Some(&thread),
+                "user",
+                "cargo test",
+                "decided",
+                Some("approved"),
+            )
+        };
+        assert!(recorder.rows().record(row).is_err());
+        assert!(recorder.rows().unrecorded_call(&thread, "toolu_a"));
+        assert!(!recorder.rows().unrecorded_call(&thread, "toolu_b"));
+        assert!(!recorder.rows().unrecorded_call(&ThreadId::new(), "toolu_a"));
     }
 
     /// A denial decided once the quit has begun waiting, behind a row held up by another

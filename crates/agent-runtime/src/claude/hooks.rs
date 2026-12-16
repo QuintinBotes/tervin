@@ -522,6 +522,7 @@ impl HookHandler for ArbiterHandler {
             cwd: &request.cwd,
             wait: Some(self.hold),
             answering: tervin_core::Answering::Policy,
+            call_id: Some(request.tool_use_id.as_str()).filter(|id| !id.is_empty()),
         };
         let decision = self.arbiter.decide_reporting(asked, delivered).await;
 

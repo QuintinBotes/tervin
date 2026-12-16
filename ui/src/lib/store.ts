@@ -4991,7 +4991,10 @@ export async function heldIfAgent(pane: Pane): Promise<Pane> {
   if (!program) return pane;
   const may = (await askWhichMayStart())({ program, args });
   if (may === false) return pane;
-  return { ...plain, heldCommand: { program, args }, offerHeld: true };
+  const held = { ...plain, heldCommand: { program, args }, offerHeld: true };
+  // The host could not say, so a later launch asks again and starts it here (#489).
+  if (may === null) return { ...held, heldCommand: { program, args, unasked: true }, launchCwd: plain.cwd };
+  return held;
 }
 
 /**
@@ -5886,7 +5889,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             .scrollbackSave(
               saved.id,
               state.panes[saved.id]?.backendId ?? null,
-              saved.program ?? saved.heldCommand?.program ?? null,
+              // A shell held in for want of an answer is not what the command would have
+              // written, and a later launch may run that command (#489).
+              saved.program ?? (saved.heldCommand?.unasked ? null : saved.heldCommand?.program) ?? null,
               saved.cwd || null,
               body,
             )
@@ -6125,7 +6130,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         created.push(pane);
         return pane.id;
       },
-      mayStart && ((command) => mayStart(command) !== false),
+      mayStart,
     );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
     if (plan.tabs.length === 0) return false;
@@ -6148,6 +6153,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ...(planned.backendId ? { attachId: planned.backendId } : {}),
         ...(planned.agentSession ? { restoredAgent: planned.agentSession } : {}),
         ...(planned.heldCommand ? { heldCommand: planned.heldCommand } : {}),
+        // Where it is to start if a later launch runs it, whatever its shell does meanwhile.
+        ...(planned.heldCommand?.unasked ? { launchCwd: planned.cwd } : {}),
         ...(planned.offerHeld ? { offerHeld: true } : {}),
       };
     }

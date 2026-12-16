@@ -1163,6 +1163,7 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
         input: &input,
         files: &[],
         cwd: &cwd,
+        call_id: item.as_deref(),
         // Codex holds the request open until it is answered, so a person may read
         // whatever they need first.
         wait: None,

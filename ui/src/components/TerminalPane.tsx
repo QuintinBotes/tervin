@@ -4551,6 +4551,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // reattached pane resting on.
         term.write("\x1b[?25h");
         setPaneBackend(paneId, response.pane_id);
+        // The shell a command was held in for want of an answer is what came back, so the
+        // command is held again rather than taken for what runs here (#489).
+        useWorkspace.setState((s) => {
+          const now = s.panes[paneId];
+          if (!now?.program || !now.heldCommand?.unasked) return {};
+          const { program: _ran, args: _with, remote: _far, ...held } = now;
+          return { panes: { ...s.panes, [paneId]: held } };
+        });
         markPaneRunning(paneId);
         return true;
       } catch (e) {

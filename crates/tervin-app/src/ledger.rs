@@ -16,9 +16,9 @@
 //!
 //!  1. **A pane's Block closes** ([`record_block`]). Something ran and Tervin watched it
 //!     end; a Block that closed without its completion mark says `Unobserved` rather than
-//!     guess. A command Tervin ran for an agent through an ACP terminal is this moment
-//!     too ([`record_agent_block`], #303); an agent's other commands reach no moment yet,
-//!     because only the host reports them.
+//!     guess. A command an agent's session ran is this moment too
+//!     ([`record_agent_block`], #303): an ACP terminal Tervin started, or a call the host
+//!     named, paired with its own result and its own decision by the host's call id.
 //!  2. **A gate refuses** ([`record_refusal`], called by the agent arbiter in
 //!     `state.rs`). Something did not run, and Tervin is the reason: a Rules denial, or a
 //!     held request that ended unanswered.
@@ -222,34 +222,84 @@ pub fn record_block(
     let Some(ended_at) = block.ended_at else {
         return Ok(None);
     };
-
-    // One claim, answering two columns. A dispatch is spent when it is claimed, so asking
-    // twice would let this row take one dispatch's name and a different dispatch's gate —
-    // a pair of facts that never happened together.
-    let claimed = origins.claim(block);
-    let gate = gate_of(store, claimed.as_ref().and_then(|c| c.decision.as_deref()));
-    let actor = actor_of(store, block, claimed.map(|c| c.actor));
-    append_block_run(store, block, ended_at, actor, gate).map(Some)
+    record_claimed(store, origins.claim(block), block, ended_at).map(Some)
 }
 
-/// Record a command Tervin ran for an agent, once it has finished (#303).
+/// [`record_block`], with the claim taken by the caller in the order the shell finished its
+/// Blocks (#306): a claim taken on a worker that races another takes the older dispatch.
+pub fn record_claimed_block(
+    store: &Store,
+    claimed: Option<crate::origin::Claimed>,
+    block: &Block,
+) -> Result<Option<RunId>, block_engine::StoreError> {
+    let Some(ended_at) = block.ended_at else {
+        return Ok(None);
+    };
+    record_claimed(store, claimed, block, ended_at).map(Some)
+}
+
+/// One claim, answering two columns. A dispatch is spent when it is claimed, so asking
+/// twice would let this row take one dispatch's name and a different dispatch's gate — a
+/// pair of facts that never happened together.
+fn record_claimed(
+    store: &Store,
+    claimed: Option<crate::origin::Claimed>,
+    block: &Block,
+    ended_at: tervin_core::Timestamp,
+) -> Result<RunId, block_engine::StoreError> {
+    let gate = gate_of(store, claimed.as_ref().and_then(|c| c.decision.as_deref()));
+    let actor = actor_of(store, block, claimed.map(|c| c.actor));
+    append_block_run(store, block, ended_at, actor, gate)
+}
+
+/// Record a command an agent's session ran, once it has finished (#303).
 ///
-/// **Only a command Tervin Rules allowed and Tervin started itself** (an ACP terminal,
-/// `CommandStarted::allowed`), and that is evidence of both columns: it ran, because
-/// Tervin's own waiter saw it end, and an enforceable gate let it through. Every other
-/// agent Block is a host's report, which can be a refused proposal, a replayed transcript
-/// or a result paired with the wrong call, so it writes nothing until the host's call id
-/// carries the decision to it. The actor is the Thread's agent, as [`actor_of`] reads it.
+/// **A command Tervin Rules allowed and Tervin started itself** (an ACP terminal,
+/// `CommandStarted::allowed`) is evidence of both columns: it ran, because Tervin's own
+/// waiter saw it end, and an enforceable gate let it through.
+///
+/// **A call the host named** is recorded once the host reported its result, and its gate
+/// is the decision made for that call, found by the host's own id and never by text. No
+/// Run when the host said it refused the call, when its decision was a denial or went
+/// unanswered (the arbiter recorded that call's refusal already), or when a Run already
+/// names the Block (a replayed transcript's call is the same Block). With no decision for
+/// the call, Tervin was never asked and could not have stopped it: `Observed`. The actor
+/// is the person where the host says they ran it, else the Thread's agent.
+///
+/// A command with neither writes nothing: nothing pairs it with its own result.
 pub fn record_agent_block(
     store: &Store,
     block: &Block,
-    allowed: bool,
+    update: &crate::agent_blocks::BlockUpdate,
 ) -> Result<Option<RunId>, block_engine::StoreError> {
-    let Some(ended_at) = block.ended_at.filter(|_| allowed) else {
+    let Some(ended_at) = block.ended_at else {
         return Ok(None);
     };
-    let actor = actor_of(store, block, None);
-    append_block_run(store, block, ended_at, actor, Gate::EnforcedAllow).map(Some)
+    if update.finished_allowed {
+        let actor = actor_of(store, block, None);
+        return append_block_run(store, block, ended_at, actor, Gate::EnforcedAllow).map(Some);
+    }
+    let (Some(call), Some(thread_id)) = (&update.finished_call, &block.thread_id) else {
+        return Ok(None);
+    };
+    if update.finished_refused {
+        return Ok(None);
+    }
+    let gate = match store.gate_of_call(thread_id, call)? {
+        Some(Gate::EnforcedDeny | Gate::EnforcedUnanswered) => return Ok(None),
+        Some(gate) => gate,
+        None => Gate::Observed,
+    };
+    let actor = if update.finished_by_person {
+        Actor::Human
+    } else {
+        actor_of(store, block, None)
+    };
+    // Checked in the append's own transaction: a replayed call is the same Block.
+    let run = block_run(block, ended_at, actor, gate);
+    Ok(store
+        .append_run_once_for_block(&run)?
+        .map(|sealed| sealed.run.id))
 }
 
 /// The Run for a finished Block, appended.
@@ -260,7 +310,13 @@ fn append_block_run(
     actor: Actor,
     gate: Gate,
 ) -> Result<RunId, block_engine::StoreError> {
-    let run = Run {
+    let run = block_run(block, ended_at, actor, gate);
+    Ok(store.append_run(&run)?.run.id)
+}
+
+/// The Run a finished Block is recorded as.
+fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, gate: Gate) -> Run {
+    Run {
         id: RunId::new(),
         // Not yet linked. An agent turn is not a durable object in this build — there is
         // no id for the turn a command belonged to — so this is `None` rather than
@@ -291,8 +347,7 @@ fn append_block_run(
         // ledger that nothing recorded, which is the one thing a trace may not do.
         task_id: None,
         spec_hash: None,
-    };
-    Ok(store.append_run(&run)?.run.id)
+    }
 }
 
 /// Record an action a gate stopped, or let go of before anybody answered.

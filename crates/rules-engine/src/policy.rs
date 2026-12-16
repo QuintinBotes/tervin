@@ -37,7 +37,7 @@
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use tervin_core::{PermissionLevel, RequestId, RiskAssessment, ThreadId, Timestamp};
 
@@ -909,6 +909,21 @@ impl RulesEngine {
         self.rules.write().push(rule);
     }
 
+    /// A request being placed must meet a project's rules without waiting on an edit
+    /// recording itself (#629). An edit in progress keeps the rules met here unless it
+    /// sets that project's rules itself.
+    pub fn meet_rules(&self, within: &str, next: Vec<PolicyRule>, record: impl FnOnce()) {
+        let mut rules = self.rules.write();
+        if rules
+            .iter()
+            .any(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(within))
+        {
+            return;
+        }
+        record();
+        rules.extend(next);
+    }
+
     /// Change the rule set, putting the change in force only once `record` has returned.
     ///
     /// `record` is handed a copy of the set to change and is where the caller writes down
@@ -916,15 +931,26 @@ impl RulesEngine {
     /// Edits are serialised on a mutex of their own, so the copy is still the set in force
     /// when it is swapped in, and the rules lock is taken only for the swap: no evaluation
     /// sees the change before its record exists, every evaluation after the swap sees it,
-    /// and none waits on the record.
+    /// and none waits on the record. The one exception to "the copy is still the set": a
+    /// project [`Self::meet_rules`] put in force meanwhile, which the swap keeps.
     pub fn edit_rules<T, E>(
         &self,
         record: impl FnOnce(&mut Vec<PolicyRule>) -> Result<T, E>,
     ) -> Result<T, E> {
         let _editing = self.editing.lock();
         let mut next = self.rules.read().clone();
+        let project_root =
+            |r: &PolicyRule| (r.source == RuleSource::Project).then(|| r.within.clone());
+        let mut roots: HashSet<_> = next.iter().filter_map(project_root).collect();
         let out = record(&mut next)?;
-        *self.rules.write() = next;
+        roots.extend(next.iter().filter_map(project_root));
+        let mut rules = self.rules.write();
+        next.extend(
+            rules
+                .drain(..)
+                .filter(|r| r.source == RuleSource::Project && !roots.contains(&r.within)),
+        );
+        *rules = next;
         Ok(out)
     }
 
@@ -1120,17 +1146,28 @@ impl RulesEngine {
             .filter(|r| covers_everything_that_runs(&r.pattern, action))
             .cloned()
             .collect();
+        // Under `HumanOnce` steps 3 and 4 are not taken: a standing grant or an allow rule
+        // answering would be an approval nobody gave for this request.
+        let answerable = forced_prompt.is_none() && !human_once;
+        // Step 3's grants, copied under the same guard: a deny swapped in after the rules were
+        // read could otherwise lose to a grant published after it (#631). The filesystem is
+        // asked about them only once the guard is gone, so no rules writer waits on a disk.
+        let named = file_of(ctx);
+        let candidates = if answerable {
+            self.grant_candidates(action, ctx, &named)
+        } else {
+            Vec::new()
+        };
         drop(rules);
+        let granted = find_grant(candidates, ctx, named);
         let vouch = self.vouch.read().clone();
         // A Critical line is never decided by an allow rule (spec 006 FR-006); the request names
         // the rule it did not honour.
         let mut overridden = None;
 
-        // Under `HumanOnce` steps 3 and 4 are not taken: a standing grant or an allow rule
-        // answering would be an approval nobody gave for this request.
-        if forced_prompt.is_none() && !human_once {
+        if answerable {
             // 3. An existing grant covers this exact action in scope.
-            if let Some(scope) = self.find_grant(action, ctx) {
+            if let Some(scope) = granted {
                 return decided(Decision::Allow {
                     reason: format!("Approved for {} earlier.", scope.label()),
                     matched_rule: None,
@@ -1443,13 +1480,12 @@ impl RulesEngine {
         grants.clear();
     }
 
-    fn find_grant(&self, action: &str, ctx: &ActionContext) -> Option<ApprovalScope> {
-        // Narrowed under the lock by what costs nothing to read; the filesystem is asked only
-        // after, outside it, and only once a grant with this text, actor, file and scope exists,
-        // so an evaluation with nothing to inherit costs no filesystem call.
-        let named = file_of(ctx);
-        let candidates: Vec<Grant> = self
-            .grants
+    /// The grants that could cover `action`, narrowed by what costs nothing to read; the
+    /// filesystem is asked only after, outside every lock, in [`find_grant`], and only once a
+    /// grant with this text, actor, file and scope exists, so an evaluation with nothing to
+    /// inherit costs no filesystem call.
+    fn grant_candidates(&self, action: &str, ctx: &ActionContext, named: &File) -> Vec<Grant> {
+        self.grants
             .read()
             .iter()
             .filter(|g| {
@@ -1471,23 +1507,28 @@ impl RulesEngine {
                     }
             })
             .cloned()
-            .collect();
-        let here = std::cell::OnceCell::new();
-        let on_disk = std::cell::OnceCell::new();
-        candidates
-            .into_iter()
-            .find(|g| {
-                (g.file.is_none()
-                    || g.found
-                        == *on_disk.get_or_init(|| named.clone().flatten().and_then(|f| found(&f))))
-                    && (g.scope != ApprovalScope::Workspace
-                        || here
-                            .get_or_init(|| place_of(ctx))
-                            .as_ref()
-                            .is_some_and(|p| g.place.as_ref() == Some(p)))
-            })
-            .map(|g| g.scope)
+            .collect()
     }
+}
+
+/// The first of `candidates` that still covers `ctx`: the same file on disk, and for a Workspace
+/// grant the same place.
+fn find_grant(candidates: Vec<Grant>, ctx: &ActionContext, named: File) -> Option<ApprovalScope> {
+    let here = std::cell::OnceCell::new();
+    let on_disk = std::cell::OnceCell::new();
+    candidates
+        .into_iter()
+        .find(|g| {
+            (g.file.is_none()
+                || g.found
+                    == *on_disk.get_or_init(|| named.clone().flatten().and_then(|f| found(&f))))
+                && (g.scope != ApprovalScope::Workspace
+                    || here
+                        .get_or_init(|| place_of(ctx))
+                        .as_ref()
+                        .is_some_and(|p| g.place.as_ref() == Some(p)))
+        })
+        .map(|g| g.scope)
 }
 
 /// Why `outcome` cannot answer `request`, or `None` when it can: what a `once_only`
@@ -2479,6 +2520,35 @@ mod tests {
             Decision::Deny { reason, .. } => assert!(reason.contains("disabled")),
             other => panic!("expected denial, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_deny_in_force_before_a_grant_wins_over_it_in_an_evaluation_already_running() {
+        // #631: the evaluation is held where it reads the vouch, after the rules and before
+        // anything later; the deny lands, then the grant, and the deny must still win.
+        let e = std::sync::Arc::new(engine());
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        let paused = e.vouch.write();
+        let running = {
+            let (e, here) = (std::sync::Arc::clone(&e), here.clone());
+            std::thread::spawn(move || e.evaluate("rm -rf build", ActionKind::Command, &here))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        e.add_rule(PolicyRule::new(
+            "Keep build",
+            Pattern::Prefix {
+                prefix: "rm -rf build".to_string(),
+            },
+            Effect::Deny,
+        ));
+        e.grants.write().push(granted_here("rm -rf build", &here));
+        drop(paused);
+        let decision = running.join().unwrap();
+        assert!(
+            !matches!(decision, Decision::Allow { .. }),
+            "a grant published after a deny answered: {decision:?}"
+        );
     }
 
     #[test]
@@ -3499,6 +3569,58 @@ mod tests {
             e.evaluate("shred x", ActionKind::Command, &ctx()),
             Decision::Deny { .. }
         ));
+    }
+
+    fn project_deny(name: &str) -> PolicyRule {
+        let mut rule = PolicyRule::new(
+            name,
+            Pattern::Program {
+                program: "rm".into(),
+            },
+            Effect::Deny,
+        );
+        rule.source = RuleSource::Project;
+        rule.within = Some("/p".into());
+        rule
+    }
+
+    #[test]
+    fn a_project_met_while_an_edit_is_recorded_stays_in_force() {
+        let e = engine();
+        let user = no_shred();
+        let project = project_deny("met");
+        e.edit_rules(|rules| {
+            rules.push(user.clone());
+            e.meet_rules("/p", vec![project.clone()], || {});
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(e.rules(), [user, project]);
+    }
+
+    #[test]
+    fn an_edit_that_sets_a_project_wins_over_one_met_meanwhile() {
+        let e = engine();
+        let edited = project_deny("edited");
+        e.edit_rules(|rules| {
+            rules.push(edited.clone());
+            e.meet_rules("/p", vec![project_deny("met")], || {});
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(e.rules(), [edited]);
+    }
+
+    #[test]
+    fn meeting_a_project_already_in_force_records_nothing() {
+        let e = engine();
+        let first = project_deny("first");
+        let mut records = 0;
+        e.meet_rules("/p", vec![first.clone()], || records += 1);
+        assert_eq!(records, 1);
+        e.meet_rules("/p", vec![project_deny("second")], || records += 1);
+        assert_eq!(records, 1);
+        assert_eq!(e.rules(), [first]);
     }
 
     // ------------------------------------------------ spec 006: switched off

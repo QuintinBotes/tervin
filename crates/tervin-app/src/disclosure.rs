@@ -613,6 +613,7 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             exit_code_reported,
             exit_observed,
             block_id,
+            ..
         } => json!({
             "command": command,
             // Only where a runtime actually reported one. A derived 0/1 presented as an

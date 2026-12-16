@@ -490,7 +490,10 @@ impl Store {
                 authority TEXT,
                 scope     TEXT,
                 risk      TEXT,
-                detail    TEXT
+                detail    TEXT,
+                -- The host's id for the call this row decided about, where it gave one
+                -- (#303). NULL from a writer that knows nothing of it.
+                call_id   TEXT
             );
             CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts DESC);
 
@@ -671,7 +674,10 @@ impl Store {
              -- A Spec-only filter must seek without scanning Tasks it did not name.
              CREATE INDEX IF NOT EXISTS runs_spec_seq ON runs(spec_hash, seq);
              -- Both filters together must not scan one attribution to find the other.
-             CREATE INDEX IF NOT EXISTS runs_task_spec_seq ON runs(task_id, spec_hash, seq);",
+             CREATE INDEX IF NOT EXISTS runs_task_spec_seq ON runs(task_id, spec_hash, seq);
+             -- A call's own decision, and whether a Block already has its Run (#303).
+             CREATE INDEX IF NOT EXISTS audit_call ON audit(thread_id, call_id);
+             CREATE INDEX IF NOT EXISTS runs_block ON runs(block_id);",
         )?;
         Self::reindex_annotations(&tx)?;
 
@@ -774,6 +780,8 @@ impl Store {
             // the same shape in both.
             ("runs", "task_id", "TEXT"),
             ("runs", "spec_hash", "TEXT"),
+            // #303. Not inside any seal, so an older writer leaving it NULL is harmless.
+            ("audit", "call_id", "TEXT"),
         ];
 
         // Both statements in this loop are built with `format!`, and the only thing
@@ -2121,11 +2129,35 @@ impl Store {
         risk_json: Option<&str>,
         detail: Option<&str>,
     ) -> Result<String> {
+        self.append_call_audit(
+            thread_id, actor, action, phase, decision, authority, scope, risk_json, detail, None,
+        )
+    }
+
+    /// [`Store::append_audit`] for a row about one host call, which [`Store::gate_of_call`]
+    /// finds again by that call's id (#303).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "append_audit's columns and the call id"
+    )]
+    pub fn append_call_audit(
+        &self,
+        thread_id: Option<&ThreadId>,
+        actor: &str,
+        action: &str,
+        phase: &str,
+        decision: Option<&str>,
+        authority: Option<&str>,
+        scope: Option<&str>,
+        risk_json: Option<&str>,
+        detail: Option<&str>,
+        call_id: Option<&str>,
+    ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
         let conn = self.conn.lock();
         conn.execute(
-            r#"INSERT INTO audit (id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
+            r#"INSERT INTO audit (id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail, call_id)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"#,
             params![
                 id,
                 rfc3339(&tervin_core::now()),
@@ -2138,9 +2170,48 @@ impl Store {
                 scope,
                 risk_json,
                 detail,
+                call_id,
             ],
         )?;
         Ok(id)
+    }
+
+    /// What the gate decided for one host call in one Thread, or nothing (#303).
+    ///
+    /// The newest `decided` row for the call whose word is a decision: a call held for a
+    /// person has a `held` row and then the person's answer, and only the answer decided.
+    /// Keyed by the host's own id and never by text, for the reason
+    /// [`Store::gate_of_decision`] is.
+    pub fn gate_of_call(
+        &self,
+        thread_id: &ThreadId,
+        call_id: &str,
+    ) -> Result<Option<crate::run::Gate>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT decision FROM audit
+              WHERE thread_id = ?1 AND call_id = ?2 AND phase = 'decided'
+              ORDER BY rowid DESC",
+        )?;
+        let words = stmt.query_map(params![thread_id.as_str(), call_id], |r| {
+            r.get::<_, Option<String>>(0)
+        })?;
+        // An approval the agent did not hear (`undelivered`, written after it) decided
+        // nothing for this call: what stood is whatever came before it.
+        let mut unheard = false;
+        for word in words {
+            match word?.as_deref() {
+                Some("undelivered") => unheard = true,
+                Some("approved") if std::mem::take(&mut unheard) => {}
+                Some(word) => {
+                    if let Some(gate) = gate_recorded_as(word) {
+                        return Ok(Some(gate));
+                    }
+                }
+                None => {}
+            }
+        }
+        Ok(None)
     }
 
     /// Append one run to the ledger, sealing it against the row before it.
@@ -2162,6 +2233,24 @@ impl Store {
     /// reading back what it just wrote. Its id is the caller's with a mark on the end
     /// ([`crate::run::Run::marked_id`]), and is the one the row is found by.
     pub fn append_run(&self, run: &crate::run::Run) -> Result<crate::run::SealedRun> {
+        self.append_run_if(run, false)?
+            .ok_or_else(|| StoreError::Invalid("the ledger refused the row".to_string()))
+    }
+
+    /// [`Store::append_run`], unless a Run already names this run's Block, asked in the
+    /// same transaction as the append so two writers of one replayed call write one (#303).
+    pub fn append_run_once_for_block(
+        &self,
+        run: &crate::run::Run,
+    ) -> Result<Option<crate::run::SealedRun>> {
+        self.append_run_if(run, true)
+    }
+
+    fn append_run_if(
+        &self,
+        run: &crate::run::Run,
+        once_for_block: bool,
+    ) -> Result<Option<crate::run::SealedRun>> {
         // Before the lock and before the seal, because the row must not exist. `None`
         // and `Some("")` are the same sentence to a reader and different bytes to the
         // seal, and `Run::caused_by` refuses the pair for a caller that goes through
@@ -2183,6 +2272,18 @@ impl Store {
         run.id = run.marked_id();
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if let (true, Some(block)) = (once_for_block, &run.block_id) {
+            let named = tx
+                .query_row(
+                    "SELECT 1 FROM runs WHERE block_id = ?1 LIMIT 1",
+                    params![block.as_str()],
+                    |_| Ok(()),
+                )
+                .optional()?;
+            if named.is_some() {
+                return Ok(None);
+            }
+        }
         // `ORDER BY seq DESC LIMIT 1` rather than `MAX(seq)`, so the hash comes from the
         // same row as the number and the two cannot describe different rows.
         let tail: Option<(i64, String)> = tx
@@ -2232,12 +2333,12 @@ impl Store {
         )?;
         tx.commit()?;
 
-        Ok(crate::run::SealedRun {
+        Ok(Some(crate::run::SealedRun {
             run,
             seq,
             prev_hash,
             hash,
-        })
+        }))
     }
 
     /// What the gate decided in one named `decided` row.
@@ -2334,10 +2435,16 @@ impl Store {
     pub fn verify_ledger(&self) -> Result<crate::run::Verification> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
-        let rows = {
+        let (rows, unlike): (Vec<_>, Vec<_>) = {
             let mut stmt = tx.prepare(&format!("{RUN_COLUMNS} ORDER BY seq ASC"))?;
-            let rows = stmt.query_map([], run_from_row)?;
+            let rows = stmt.query_map([], |r| {
+                let sealed = run_from_row(r)?;
+                let unlike = stored_unlike_decoded(r, &sealed.run)?;
+                Ok((sealed, unlike))
+            })?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?
+                .into_iter()
+                .unzip()
         };
         let end = tx
             .query_row(
@@ -2353,6 +2460,25 @@ impl Store {
             )
             .optional()?;
         tx.commit()?;
+        // The seal is recomputed over the decoded Run, so a stored value the reader
+        // normalises (a name on a person, an exit code past `i32`, a respelled time) has to
+        // be caught here, in chain order with everything `verify` checks (#646).
+        if let Some(at) = unlike.iter().position(Option::is_some) {
+            let walked = crate::run::verify(&rows[..=at]);
+            if !matches!(walked, crate::run::Verification::Intact { .. }) {
+                return Ok(walked);
+            }
+            let field = unlike[at].unwrap_or_default();
+            return Ok(crate::run::Verification::Broken {
+                checked: at,
+                at_seq: rows[at].seq,
+                run_id: rows[at].run.id.clone(),
+                detail: format!(
+                    "this row's {field} on disk is not a value the ledger writes, so it was \
+                     changed after the row was sealed"
+                ),
+            });
+        }
         Ok(crate::run::verify_with_end(&rows, end.as_ref()))
     }
 
@@ -2381,6 +2507,7 @@ impl Store {
                 risk: r.get(9)?,
                 detail: r.get(10)?,
                 unrecorded: None,
+                call_id: None,
             })
         })?;
         let mut out = Vec::new();
@@ -2936,6 +3063,9 @@ pub struct AuditRecord {
     /// Why this row is not in the database, for one that is not. No row read from it has one.
     #[serde(default)]
     pub unrecorded: Option<String>,
+    /// The host's id for the call this row is about (#303). Written, never read back here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
 }
 
 // ------------------------------------------------------------------ helpers
@@ -3048,6 +3178,35 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
         seq: r.get(1)?,
         prev_hash: r.get(18)?,
         hash: r.get(19)?,
+    })
+}
+
+/// The first column [`run_from_row`] read into something other than what is stored.
+///
+/// Those are the columns `append_run` would write differently from the decoded Run, so the
+/// row on disk is not the row the seal was recomputed over (#646). A gate, outcome or actor
+/// kind this build cannot read is left to `verify`, which names it unreadable.
+fn stored_unlike_decoded(
+    r: &rusqlite::Row<'_>,
+    run: &crate::run::Run,
+) -> rusqlite::Result<Option<&'static str>> {
+    if run.unreadable_field().is_some() {
+        return Ok(None);
+    }
+    let actor_name: String = r.get(4)?;
+    let started: String = r.get(10)?;
+    let ended: String = r.get(11)?;
+    let exit_code: Option<i64> = r.get(12)?;
+    Ok(if actor_name != run.actor.name() {
+        Some("actor name")
+    } else if started != rfc3339(&run.started_at) {
+        Some("started_at")
+    } else if ended != rfc3339(&run.ended_at) {
+        Some("ended_at")
+    } else if exit_code != run.exit_code.map(i64::from) {
+        Some("exit_code")
+    } else {
+        None
     })
 }
 
@@ -3776,6 +3935,98 @@ mod ledger_tests {
                 panic!("a row whose {column} this build cannot read was verified");
             };
             assert_eq!((checked, at_seq, named.as_str()), (1, 2, field));
+        }
+    }
+
+    #[test]
+    fn a_calls_gate_is_its_own_latest_decision_and_never_another_calls() {
+        // #303: the decision is found by the host's call id, never by the command's text.
+        let (store, _dir) = store();
+        let (thread, other) = (ThreadId::new(), ThreadId::new());
+        let row = |thread: &ThreadId, call: &str, word: &str| {
+            store
+                .append_call_audit(
+                    Some(thread),
+                    "tervin",
+                    "echo ok",
+                    "decided",
+                    Some(word),
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(call),
+                )
+                .unwrap();
+        };
+        row(&thread, "a", "held");
+        assert_eq!(store.gate_of_call(&thread, "a").unwrap(), None);
+        row(&thread, "a", "approved");
+        row(&thread, "b", "denied");
+        // Review round 1: a late approval the agent never heard is not the call's decision.
+        for word in ["held", "unanswered", "approved", "undelivered"] {
+            row(&thread, "late", word);
+        }
+        assert_eq!(
+            store.gate_of_call(&thread, "late").unwrap(),
+            Some(Gate::EnforcedUnanswered)
+        );
+        row(&other, "a", "denied");
+        store
+            .append_audit(
+                Some(&thread),
+                "tervin",
+                "echo ok",
+                "decided",
+                Some("denied"),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            store.gate_of_call(&thread, "a").unwrap(),
+            Some(Gate::EnforcedAllow)
+        );
+        assert_eq!(
+            store.gate_of_call(&thread, "b").unwrap(),
+            Some(Gate::EnforcedDeny)
+        );
+        assert_eq!(store.gate_of_call(&thread, "c").unwrap(), None);
+    }
+
+    #[test]
+    fn an_edit_the_reader_would_normalise_away_is_not_intact() {
+        // #646: each of these decoded to the Run that was sealed, so the recomputed seal
+        // matched a row that is no longer on disk.
+        for edit in [
+            "UPDATE runs SET actor_name = 'someone' WHERE seq = 2",
+            "UPDATE runs SET exit_code = 2147483648 WHERE seq = 2",
+            "UPDATE runs SET started_at = replace(started_at, '+00:00', 'Z') WHERE seq = 2",
+            "UPDATE runs SET ended_at = replace(ended_at, '+00:00', '-00:00') WHERE seq = 2",
+        ] {
+            let (store, dir) = store();
+            for intent in ["ls", "pwd", "id"] {
+                let mut quiet = run(intent);
+                quiet.actor = Actor::Human;
+                quiet.exit_code = None;
+                quiet.outcome = Outcome::Unobserved;
+                quiet.gate = Gate::Observed;
+                store.append_run(&quiet).unwrap();
+            }
+            let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+            other
+                .execute_batch("DROP TRIGGER runs_refuse_update;")
+                .unwrap();
+            assert_eq!(other.execute(edit, []).unwrap(), 1, "{edit}");
+            let Verification::Broken {
+                checked, at_seq, ..
+            } = store.verify_ledger().unwrap()
+            else {
+                panic!("{edit} verified as the row that was sealed");
+            };
+            assert_eq!((checked, at_seq), (1, 2), "{edit}");
         }
     }
 
@@ -5011,6 +5262,8 @@ mod history_tests {
                 command: "sed -i '' s/a/b/ src/lib.rs".to_string(),
                 block_id: None,
                 allowed: false,
+                call_id: None,
+                by_person: false,
             },
         );
         event.thread_id = Some(thread);

@@ -75,6 +75,22 @@ impl TerminalRegistry {
         self.len() == 0
     }
 
+    /// Drop one pane's session if its child has exited, returning whether it did. Dropped
+    /// after the lock is let go, so another pane's attach does not wait on the drop.
+    pub fn reap_pane(&self, pane_id: &PaneId) -> bool {
+        let mut sessions = self.sessions.write();
+        let ended = sessions
+            .get(pane_id)
+            .is_some_and(|session| !session.is_alive());
+        let session = if ended {
+            sessions.remove(pane_id)
+        } else {
+            None
+        };
+        drop(sessions);
+        session.is_some()
+    }
+
     /// Drop sessions whose child has exited, returning the panes reaped.
     pub fn reap(&self) -> Vec<PaneId> {
         let mut dead = Vec::new();

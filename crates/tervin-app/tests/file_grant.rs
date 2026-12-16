@@ -62,6 +62,7 @@ impl Workspace {
                     cwd: &cwd,
                     wait: Some(Duration::from_secs(2)),
                     answering: Answering::Policy,
+                    call_id: None,
                 })
                 .await
         })
