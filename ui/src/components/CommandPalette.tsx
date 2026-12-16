@@ -290,6 +290,9 @@ const NOT_A_PALETTE_ROW = new Set([
   "palette.open",
   // Closing an overlay is what activating a row already does.
   "overlay.close",
+  // It denies the request drawn where the keyboard is, and with the palette open the
+  // keyboard is in the palette.
+  "approval.deny",
 ]);
 
 /**

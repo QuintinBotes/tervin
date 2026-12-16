@@ -532,6 +532,14 @@ describe("the palette sources that read state the workspace already holds", () =
     }
   });
 
+  it("the_denial_chord_is_not_a_row_because_the_palette_holds_the_keyboard", async () => {
+    const view = await mountApp();
+    search(view, "Deny the request");
+    expect(paletteRows(view).map((row) => row.label)).not.toContain(
+      "Deny the request in this pane",
+    );
+  });
+
   it("an_action_the_window_does_not_dispatch_is_offered_with_its_reason_and_does_not_fire", async () => {
     const status = ACTION_STATUS["search.next"];
     if (status?.where !== "none") throw new Error("search.next is dispatched now; rewrite this");

@@ -42,7 +42,8 @@ allowing takes a click. The plan reviewed is `specs/feat-approval-keys/plan.md`.
     and changes a budget, not an approval.
 11. P2, Cmd+. while the sheet shows interrupts the selected Thread. Not changed: it predates
     this work, and T039 scoped the approval context to "no overlay is open". The sheet keeps
-    its keyboard path to "Don't run it" (first in the Tab order).
+    its keyboard path to "Don't run it" by Tab (after the line and, when shown, the token
+    limit field).
 12. P3, tests that could pass without the action: the approval context is pressed in a real
     pane drawing a request in `app.keybindings.dom.test.tsx`, and the inline tests assert
     the exact id and outcome, no interrupt, and no bytes written.
@@ -99,3 +100,19 @@ hands the pane are not typed input and are not refused.
 `plain_return_with_an_approval_pending_answers_nothing` in
 `ui/src/app.approval.inline.dom.test.tsx` holds it, and was checked to fail with the guard
 disabled (Return and `y` reached the PTY).
+
+## The review of the built change (2026-12-16)
+
+One Codex review (gpt-6.3-astra) of the built diff, `specs/feat-approval-keys/review-round2.md`:
+NO-GO with eleven findings. Fixed, each with a test: a custom denial sequence is consumed, so
+its last key cannot press a focused Allow; a denial needs a fresh press, so an interrupt held
+down cannot deny a request that arrives under it, and a modifier pressed between repeats is
+not a fresh press; a field on the card (the token limit) keeps its own keys; a terminal
+binding rebound onto Cmd+. is reported as a conflict with the denial; the palette offers no
+"Deny the request in this pane" row (the palette holds the keyboard, so it could deny
+nothing); the hint bar is read again when a hold runs out; #702's clear runs before the
+send, so a late clear cannot erase the new turn's checks and a send that fails or may have
+gone leaves no old pass. Not changed, as before this work: Cmd+Return or Return on a focused
+"Allow" button or "More answers" item (Base UI turns a modified Enter on a menu item into a
+press); a pending sequence prefix taking the next Cmd+.; the card saying the agent is paused
+after its hold ran out.

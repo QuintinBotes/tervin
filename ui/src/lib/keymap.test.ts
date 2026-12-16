@@ -277,6 +277,17 @@ describe("Keymap", () => {
     );
   });
 
+  it("a_terminal_chord_rebound_onto_the_denial_is_reported_as_a_conflict", () => {
+    const map = new Keymap([
+      { id: "deny", label: "Deny", keys: "mod+.", when: "approval" },
+      { id: "clear", label: "Clear", keys: "mod+.", when: "terminal" },
+      { id: "stop", label: "Stop", keys: "mod+.", when: "global" },
+    ]);
+    expect(map.conflicts()).toEqual([
+      expect.objectContaining({ ids: ["deny", "clear"], kind: "chord" }),
+    ]);
+  });
+
   it("returns null for an unbound chord", () => {
     onApple();
     expect(new Keymap().resolve(key("q", { meta: true, alt: true }), "global")).toBeNull();

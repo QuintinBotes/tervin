@@ -1973,7 +1973,9 @@ export function keyedApproval(
 ): api.ApprovalRequest | null {
   if (!target || state.surface !== "terminal" || overlayOpen(state)) return null;
   const grid = target.classList.contains("xterm-helper-textarea");
-  if (!grid && !target.closest("[data-approval-card]")) return null;
+  // A field on the card (the token limit) holds its own keys.
+  const field = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
+  if (!grid && (field || !target.closest("[data-approval-card]"))) return null;
   const paneId = target.closest("[data-pane]")?.getAttribute("data-pane");
   if (!paneId) return null;
   const threadId = state.panes[paneId]?.threadId ?? null;

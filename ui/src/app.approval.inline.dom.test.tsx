@@ -22,7 +22,7 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import * as api from "./lib/api";
-import { overlayOpen, useWorkspace } from "./lib/store";
+import { keyContextFor, overlayOpen, useWorkspace } from "./lib/store";
 
 const THREAD = "thr_inline";
 
@@ -464,6 +464,43 @@ describe("the approval's keys: Cmd+. denies, nothing allows", () => {
     pressKey(document.body, "y", { meta: true });
     await act(async () => {});
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("a_held_interrupt_does_not_deny_a_request_that_arrives_under_it", async () => {
+    const { resolve, interrupt } = await drawn();
+    cmdPeriod();
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    ask(request());
+    expect(cmdPeriod(paneInput(), true)).toEqual({ reachedTarget: false });
+    await act(async () => {});
+    expect(resolve).not.toHaveBeenCalled();
+    // A fresh press denies it.
+    cmdPeriod();
+    await act(async () => {});
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it("a_custom_deny_sequence_is_consumed_and_never_reaches_the_allow_button", async () => {
+    useWorkspace.setState({
+      customKeybindings: [
+        { id: "c3", action: "approval.deny", keys: "mod+y enter", when: "approval" },
+      ],
+    });
+    const { resolve } = await drawn(request());
+    const allow = card()!.querySelector<HTMLElement>('[data-testid="approval-card-allow"]')!;
+    allow.focus();
+    pressKey(allow, "y", { meta: true });
+    expect(pressKey(allow, "Enter")).toEqual({ reachedTarget: false });
+    await act(async () => {});
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("a_field_on_the_card_keeps_its_own_keys", async () => {
+    await drawn(request());
+    const field = document.createElement("input");
+    document.querySelector("[data-approval-card]")!.appendChild(field);
+    expect(keyContextFor(field, useWorkspace.getState())).toBe("composer");
+    expect(keyContextFor(paneInput(), useWorkspace.getState())).toBe("approval");
   });
 
   it("a_custom_text_chord_does_not_type_into_a_pane_holding_an_approval", async () => {

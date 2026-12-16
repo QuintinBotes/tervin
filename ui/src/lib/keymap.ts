@@ -1649,7 +1649,10 @@ export class Keymap {
   conflicts(): { keys: string; context: KeyContext; ids: string[]; kind: "chord" | "prefix" }[] {
     const groups = new Map<string, KeyBinding[]>();
     for (const { binding, chords } of this.compiled) {
-      const key = `${binding.when}::${sequenceIdentity(chords)}`;
+      // A pane drawing an approval is a terminal pane, so a chord in both tables is one
+      // chord doing two things there, not shadowing.
+      const scope = binding.when === "approval" ? "terminal" : binding.when;
+      const key = `${scope}::${sequenceIdentity(chords)}`;
       const list = groups.get(key) ?? [];
       list.push(binding);
       groups.set(key, list);

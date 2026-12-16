@@ -1142,8 +1142,9 @@ export default function App() {
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
       const store = useWorkspace.getState();
-      if (!e.repeat) denyHeld.current = false;
-      else if (denyHeld.current) {
+      // A modifier pressed again between repeats is not a fresh press of the chord.
+      if (!e.repeat && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) denyHeld.current = false;
+      else if (e.repeat && denyHeld.current) {
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -1243,7 +1244,9 @@ export default function App() {
         // A denial is one fresh press on the request in view, never the end of a sequence
         // begun while another request was drawn.
         const denial = completed && (completed.action ?? completed.id) === "approval.deny";
-        if (completed && !denial && dispatchBinding(completed, pane)) {
+        // Consumed rather than passed on: Return reaching a focused Allow button would
+        // turn a chord meant to refuse into an approval.
+        if (denial || (completed && dispatchBinding(completed, pane))) {
           e.preventDefault();
           e.stopPropagation();
         }
@@ -1260,6 +1263,13 @@ export default function App() {
       // arriving where an unbound chord already arrives.
       const hit = keymap.resolveBinding(e, context);
       if (hit) {
+        // A denial takes a fresh press: a key held since before the request arrived, or
+        // since the one before it was denied, refuses nothing.
+        if ((hit.action ?? hit.id) === "approval.deny" && e.repeat) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         // Only a handled action consumes the key. Anything else falls through to
         // the program in the pane, which is what keeps vim and emacs usable.
         if (dispatchBinding(hit, pane)) {
@@ -3122,6 +3132,17 @@ function useKeyContext(): KeyContext {
       window.removeEventListener("focusout", note);
     };
   }, []);
+
+  // Read again when a held request's deadline passes, since nothing in the store changes
+  // then and Cmd+. stops denying at that moment.
+  const [, redraw] = useState(0);
+  const deadline = keyedApproval(focused, state)?.holds_until;
+  useEffect(() => {
+    const left = Date.parse(deadline ?? "") - Date.now();
+    if (!(left > 0)) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), left + 1);
+    return () => clearTimeout(timer);
+  }, [deadline]);
 
   return keyContextFor(focused, state);
 }
