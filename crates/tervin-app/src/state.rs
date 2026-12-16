@@ -3473,6 +3473,7 @@ impl PermissionArbiter for TervinArbiter {
             ),
         };
 
+        let ground = (self.ground)(Some(thread_id), cwd);
         // Muse's subjects are rated from their kind, and so is a file Claude Code reads: its
         // path is a name, and read as a command line `/notes; diskutil list` was Critical
         // (#521).
@@ -3487,6 +3488,26 @@ impl PermissionArbiter for TervinArbiter {
                     path: named_file(input),
                 })
             }
+            // A search reads its directory, the cwd without one, and the files its pattern names:
+            // rated from whichever rates highest, the directory on a tie (#521). Grep's pattern
+            // is read as a name too, so `.env` in it still asks as its rendering did.
+            agent_runtime::claude::RUNTIME_ID if matches!(tool_name, "Grep" | "Glob" | "LS") => {
+                let field = |key| input.get(key).and_then(serde_json::Value::as_str);
+                let (pattern, glob) = match tool_name {
+                    "Glob" => (field("pattern"), None),
+                    "Grep" => (field("pattern"), field("glob")),
+                    _ => (None, None),
+                };
+                [pattern, glob, Some(field("path").unwrap_or("."))]
+                    .into_iter()
+                    .flatten()
+                    .map(|path| Subject::File {
+                        kind: tool_name,
+                        access: Some("read"),
+                        path: Some(path),
+                    })
+                    .max_by_key(|subject| rules_engine::classify_subject(subject, &ground).level)
+            }
             // Rated as a write to a file it does not name, rather than from its rendering (#608).
             agent_runtime::claude::RUNTIME_ID
                 if CLAUDE_FILE_WRITES.contains(&tool_name) && named_file(input).is_none() =>
@@ -3499,7 +3520,6 @@ impl PermissionArbiter for TervinArbiter {
             }
             _ => None,
         };
-        let ground = (self.ground)(Some(thread_id), cwd);
         if subject.is_none() && command.is_none() && !files.is_empty() {
             // The first file wins a tie, and `max_by_key` keeps the last (#513).
             let file = files
@@ -3566,12 +3586,13 @@ impl PermissionArbiter for TervinArbiter {
         // leaves the path out. An empty one is a file that could not be told, offered Once only.
         let claude = runtime_id == agent_runtime::claude::RUNTIME_ID;
         let file = match &subject {
-            Some(Subject::File { path, .. }) => Some(path.unwrap_or("")),
-            _ if claude && CLAUDE_FILE_WRITES.contains(&tool_name) => named_file(input),
-            // Without a path these search the cwd (#606).
+            // Without a path these search the cwd (#606), and a grant stays the directory's
+            // when the pattern decided the rating (#521).
             _ if claude && matches!(tool_name, "Grep" | "Glob" | "LS") => {
                 Some(input.get("path").and_then(|v| v.as_str()).unwrap_or("."))
             }
+            Some(Subject::File { path, .. }) => Some(path.unwrap_or("")),
+            _ if claude && CLAUDE_FILE_WRITES.contains(&tool_name) => named_file(input),
             _ if tool_name == "fs/write_text_file" => {
                 Some(input.get("path").and_then(|v| v.as_str()).unwrap_or(""))
             }
@@ -5173,6 +5194,61 @@ mod tests {
                 ..ask(&thread, "Read", &input)
             };
             assert_eq!(answered(&arbiter, request).await, expected, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_search_claude_makes_is_rated_as_a_read_and_not_as_a_command() {
+        // #521: a pattern or a directory is a name, and nothing in it runs.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        for (tool, input, expected) in [
+            (
+                "Glob",
+                serde_json::json!({"pattern": "/notes; diskutil list"}),
+                "ran",
+            ),
+            (
+                "Grep",
+                serde_json::json!({"pattern": "x; diskutil list"}),
+                "ran",
+            ),
+            (
+                "Grep",
+                serde_json::json!({"pattern": "x", "path": "/notes; diskutil list"}),
+                "ran",
+            ),
+            (
+                "LS",
+                serde_json::json!({"path": "/notes; diskutil list"}),
+                "ran",
+            ),
+            (
+                "Grep",
+                serde_json::json!({"pattern": "x", "path": "/tmp/.env"}),
+                "held",
+            ),
+            (
+                "Grep",
+                serde_json::json!({"pattern": "x", "glob": "**/.env"}),
+                "held",
+            ),
+            ("Glob", serde_json::json!({"pattern": "**/.env"}), "held"),
+            (
+                "LS",
+                serde_json::json!({"path": "/Users/dev/.ssh/"}),
+                "held",
+            ),
+        ] {
+            let request = ArbiterRequest {
+                runtime_id: agent_runtime::claude::RUNTIME_ID,
+                ..ask(&thread, tool, &input)
+            };
+            assert_eq!(
+                answered(&arbiter, request).await,
+                expected,
+                "{tool} {input}"
+            );
         }
     }
 
