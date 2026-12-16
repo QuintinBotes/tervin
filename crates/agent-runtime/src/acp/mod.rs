@@ -2514,7 +2514,10 @@ fn still_inside(root: &Path, file: &std::fs::File) -> bool {
     // shortcut: where an open file is now is not asked off macOS, until Linux is claimed
     // (`/proc/self/fd`).
     #[cfg(not(target_os = "macos"))]
-    true
+    {
+        let _ = root;
+        true
+    }
 }
 
 /// The answer to a file request whose file [`still_inside`] says has left the project.
