@@ -4040,6 +4040,15 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     if program == "gh" {
         out.extend(github(seg));
     }
+    if github_mcp_writes(program) {
+        out.push(Finding {
+            rule: "github.change",
+            level: RiskLevel::High,
+            categories: &[RiskCategory::Publishing, RiskCategory::Network],
+            reason: format!("`{program}` can change something on GitHub."),
+            side_effects: vec!["Changes what others see, outside this machine.".to_string()],
+        });
+    }
 
     // --- process control ----------------------------------------------------
     if matches!(program, "killall" | "pkill")
@@ -4302,7 +4311,8 @@ fn expands(raw: &str) -> bool {
     false
 }
 
-/// What a `gh` command changes on GitHub (#280).
+/// What a `gh` command changes on GitHub (#280), which others then read: each is publishing
+/// (spec 026 FR-001, 043 T021). `release`'s writes are the publishing rule's above.
 fn github(seg: &Segment) -> Option<Finding> {
     if seg.has_flag(&["--help", "-h"]) {
         return None;
@@ -4315,19 +4325,49 @@ fn github(seg: &Segment) -> Option<Finding> {
         ["pr", "close"] => (RiskLevel::High, "Closes a pull request on GitHub."),
         ["release", "delete"] => (RiskLevel::High, "Deletes a release on GitHub."),
         ["repo", "delete"] => (RiskLevel::Critical, "Deletes a repository on GitHub."),
+        ["pr", "create"] => (RiskLevel::High, "Opens a pull request on GitHub."),
+        ["issue", "create"] => (RiskLevel::High, "Opens an issue on GitHub."),
+        ["pr" | "issue", "comment"] => (RiskLevel::High, "Posts a comment on GitHub."),
+        ["pr", "review"] => (RiskLevel::High, "Posts a review on GitHub."),
+        ["repo", "create"] => (RiskLevel::High, "Creates a repository on GitHub."),
+        ["gist", "create"] => (RiskLevel::High, "Publishes a gist on GitHub."),
+        ["pr", "edit" | "reopen" | "ready"]
+        | ["issue", "edit" | "close" | "reopen" | "develop" | "delete"]
+        | ["repo", "edit" | "rename" | "archive"]
+        | ["gist", "edit" | "delete"]
+        | ["label", "create" | "edit" | "delete"] => {
+            (RiskLevel::High, "Changes what others see on GitHub.")
+        }
         _ if api && gh_api_writes(&seg.args, expands(&seg.raw)) => (
             RiskLevel::High,
             "Sends a request that can change something on GitHub.",
         ),
         _ => return None,
     };
+    let mut side_effects = vec!["Changes what others see, outside this machine.".to_string()];
+    if command == ["pr", "merge"] {
+        side_effects.push("A merge cannot be undone from here.".to_string());
+    }
     Some(Finding {
         rule: "github.change",
         level,
-        categories: &[RiskCategory::Network],
+        categories: &[RiskCategory::Publishing, RiskCategory::Network],
         reason: reason.to_string(),
-        side_effects: vec!["Changes what others see, outside this machine.".to_string()],
+        side_effects,
     })
+}
+
+/// A GitHub MCP server's tool, as publish-guard's hook matches one, that does more than read
+/// (spec 026 FR-001). Read by its name alone: a tool named for a read is taken at its word.
+fn github_mcp_writes(program: &str) -> bool {
+    let Some(name) = program.strip_prefix("mcp__") else {
+        return false;
+    };
+    let tool = name.rsplit("__").next().unwrap_or_default();
+    name.to_ascii_lowercase().contains("github")
+        && !["get_", "list_", "search_", "read_"]
+            .iter()
+            .any(|read| tool.starts_with(read))
 }
 
 /// Whether a `gh api` request is more than a read: a method other than `GET` or `HEAD`, or a
@@ -6756,6 +6796,143 @@ mod tests {
         };
         assert!(!covers_everything_that_runs(&gh, "gh pr $verb 1"));
         assert!(covers_everything_that_runs(&gh, "gh pr merge 1"));
+    }
+
+    fn publishes(line: &str) -> bool {
+        assess(line).categories.contains(&RiskCategory::Publishing)
+    }
+
+    #[test]
+    fn a_plain_git_push_is_publishing() {
+        // Spec 026 T008.
+        for line in [
+            "git push",
+            "git push origin main",
+            "git -C repo push -u origin feat",
+        ] {
+            let a = assess(line);
+            assert!(publishes(line), "`{line}`: {:?}", a.categories);
+            assert_eq!(a.level, RiskLevel::High, "`{line}`");
+        }
+        // A dry run sends nothing.
+        assert!(!publishes("git push --dry-run origin main"));
+    }
+
+    #[test]
+    fn a_push_with_a_refspec_or_tags_is_publishing() {
+        for line in [
+            "git push --tags",
+            "git push origin v1.0",
+            "git push origin HEAD:refs/heads/topic",
+        ] {
+            assert!(publishes(line), "`{line}`");
+        }
+    }
+
+    #[test]
+    fn a_forced_push_keeps_its_critical_finding() {
+        let a = assess("git push --force origin main");
+        assert_eq!(a.level, RiskLevel::Critical);
+        assert_eq!(a.matched_rule.as_deref(), Some("git.force_push"));
+        assert!(a.categories.contains(&RiskCategory::Publishing));
+    }
+
+    #[test]
+    fn a_gh_pull_request_opened_and_gh_api_with_a_writing_method_are_publishing() {
+        // Spec 026 T008 and 043 T020: each of these writes text others read on GitHub.
+        for line in [
+            "gh pr create --title t --body b",
+            "gh pr create --fill",
+            "gh -R o/r pr create --fill",
+            "gh pr --repo=o/r create --fill",
+            "gh pr comment 12 --body hi",
+            "gh pr review 12 --approve",
+            "gh pr edit 12 --title x",
+            "gh pr reopen 12",
+            "gh issue create --title t --body b",
+            "gh issue comment 3 --body hi",
+            "gh issue edit 3 --add-label bug",
+            "gh issue close 3",
+            "gh repo create foo --public",
+            "gh repo edit --description x",
+            "gh gist create a.txt",
+            "gh label create bug",
+            "gh release create v1.0",
+            "gh api -X POST repos/a/b/issues",
+            "gh api repos/a/b/issues -f title=x",
+        ] {
+            let a = assess(line);
+            assert!(publishes(line), "`{line}`: {:?}", a.categories);
+            assert!(a.level >= RiskLevel::High, "`{line}` was {:?}", a.level);
+        }
+    }
+
+    #[test]
+    fn a_gh_merge_of_a_pull_request_is_publishing_and_says_it_cannot_be_undone_from_here() {
+        let a = assess("gh pr merge 12 --squash");
+        assert!(a.categories.contains(&RiskCategory::Publishing));
+        assert_eq!(a.level, RiskLevel::High);
+        assert!(
+            a.side_effects
+                .iter()
+                .any(|s| s.contains("cannot be undone from here")),
+            "{:?}",
+            a.side_effects
+        );
+    }
+
+    #[test]
+    fn gh_pr_view_and_gh_api_get_are_not() {
+        for line in [
+            "gh pr view 12",
+            "gh pr list",
+            "gh pr checks 12",
+            "gh pr diff 12",
+            "gh pr status",
+            "gh pr checkout 12",
+            "gh issue view 3",
+            "gh repo view",
+            "gh gist list",
+            "gh run view 5",
+            "gh api repos/a/b/pulls",
+            "gh api graphql -f query='query { viewer { login } }'",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "`{line}`");
+        }
+    }
+
+    #[test]
+    fn a_github_mcp_tool_name_is_publishing() {
+        for line in [
+            "mcp__github__create_pull_request {\"title\":\"t\"}",
+            "mcp__plugin_github_github__add_issue_comment {}",
+            "mcp__GitHub__update_issue {}",
+        ] {
+            let a = assess(line);
+            assert!(publishes(line), "`{line}`: {:?}", a.categories);
+            assert_eq!(a.level, RiskLevel::High, "`{line}`");
+        }
+        // What only reads asks nothing, and another server's tool is not GitHub's.
+        for line in [
+            "mcp__github__get_issue {}",
+            "mcp__github__list_pull_requests {}",
+            "mcp__github__search_code {}",
+            "mcp__deploy__create_release {}",
+        ] {
+            assert!(!publishes(line), "`{line}`");
+        }
+    }
+
+    #[test]
+    fn grep_whose_pattern_holds_git_push_has_no_finding() {
+        for line in [
+            "grep -rn 'git push' docs",
+            "sed -n 1p x | grep 'git push'",
+            "echo gh pr create",
+            "rg 'gh pr create' src",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "`{line}`");
+        }
     }
 
     #[test]

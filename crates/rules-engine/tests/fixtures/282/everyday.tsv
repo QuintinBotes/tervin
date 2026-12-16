@@ -96,17 +96,17 @@
 0	gh pr view 1
 0	gh pr view 1 --json state -q .state
 0	gh pr list --repo o/r
-0	gh pr create --fill
+2	gh pr create --fill
 0	gh pr checks 12 --watch
 0	gh pr diff 5 -R o/r
 0	gh -R o/r pr view 5
 0	gh pr checkout 5
-0	gh pr comment 5 --body hi
-0	gh pr review 5 --approve
+2	gh pr comment 5 --body hi
+2	gh pr review 5 --approve
 0	gh pr view "$n"
 0	gh issue view 282 -R o/r --comments
 0	gh issue list --search 'is:open merge'
-0	gh issue create -t a -b b
+2	gh issue create -t a -b b
 0	gh run list --limit 5
 0	gh run view 5 --log-failed
 0	gh run watch
@@ -130,7 +130,7 @@
 0	gh api repos/o/r -H 'Accept: x' -q .name -p y
 0	gh api -X POST graphql -f query='{viewer{login}}'
 0	gh issue view $N --json title
-0	gh pr edit 5 --add-label merge
+2	gh pr edit 5 --add-label merge
 0	gh api --paginate repos/{owner}/{repo}/pulls
 0	gh api notifications --cache 1h
 0	gh alias list
