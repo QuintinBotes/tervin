@@ -592,3 +592,87 @@ fn a_cli_session_id_is_kept_only_as_the_uuid_it_issues_and_an_acp_id_as_sent() {
     assert!(!is_session_token("fixture-acp", "a\u{1b}]0;x"));
     assert!(!is_session_token("fixture-acp", ""));
 }
+
+/// Asks to run `rm -rf dist` while answering `session/new`, before Tervin has registered the
+/// Thread, and writes the answer's outcome to `OUT`.
+const ASKS_DURING_SESSION_NEW: &str = r#"
+import json, sys
+def send(message):
+    print(json.dumps(message), flush=True)
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request.get('method')
+    if method == 'initialize':
+        result = {'protocolVersion': 1, 'agentCapabilities': {}, 'authMethods': []}
+    elif method == 'session/new':
+        send({'jsonrpc': '2.0', 'id': 9001, 'method': 'session/request_permission', 'params': {
+            'sessionId': 'sess-fixture',
+            'toolCall': {'title': 'Run `rm -rf dist`', 'kind': 'execute',
+                         'rawInput': {'command': 'rm -rf dist'}},
+            'options': [{'optionId': 'once', 'name': 'Allow once', 'kind': 'allow_once'},
+                        {'optionId': 'no', 'name': 'Reject', 'kind': 'reject_once'}]}})
+        for answer in sys.stdin:
+            answer = json.loads(answer)
+            if answer.get('id') == 9001:
+                with open('OUT', 'w') as out:
+                    json.dump(answer.get('result', {}).get('outcome', {}), out)
+                break
+        result = {'sessionId': 'sess-fixture'}
+    else:
+        continue
+    send({'jsonrpc': '2.0', 'id': request['id'], 'result': result})
+"#;
+
+/// An agent's first request, sent before its worktree is registered, stands in the repository
+/// the worktree was cut from and meets that repository's deny (#625).
+#[tokio::test]
+async fn a_request_made_while_the_session_starts_meets_the_repositorys_rules() {
+    let Some(world) = World::start() else { return };
+    // Not committed, so the worktree has no copy of its own to be read in its place.
+    std::fs::create_dir_all(world.project.join(".tervin")).unwrap();
+    std::fs::write(
+        world.project.join(".tervin/policy.yaml"),
+        "rules:\n  - name: Keep dist\n    match: prefix\n    prefix: rm -rf dist\n    effect: deny\n    reason: dist is kept here.\n",
+    )
+    .unwrap();
+    let out = world.home.path().join("outcome.json");
+    std::fs::write(
+        world.home.path().join("agent.py"),
+        ASKS_DURING_SESSION_NEW.replace("OUT", &out.display().to_string()),
+    )
+    .unwrap();
+    let resolved = resolve_launch(&world.state, Some("fixture-acp"), None, None).unwrap();
+    let mut request = ThreadStartRequest {
+        profile_id: Some("fixture-acp".into()),
+        cwd: Some(world.project.display().to_string()),
+        prompt: String::new(),
+        attachments: Vec::new(),
+        model: None,
+        effort: None,
+        permission_mode: None,
+        task_title: None,
+        resume_id: None,
+        share_worktree: false,
+        trigger_match: None,
+    };
+    let started = tokio::time::timeout(
+        Duration::from_secs(20),
+        start_thread_agent(
+            &world.state,
+            &resolved.profile,
+            resolved.runtime.as_ref(),
+            &mut request,
+            None,
+        ),
+    )
+    .await
+    .expect("the launch timed out: the request was held rather than denied")
+    .expect("the launch failed");
+    assert!(
+        started.placement.worktree().is_some(),
+        "not an isolated Thread"
+    );
+    let outcome: serde_json::Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+    assert_eq!(outcome["optionId"], "no", "{outcome}");
+    started.launched.session.shutdown().await.unwrap();
+}

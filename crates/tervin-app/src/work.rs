@@ -6604,6 +6604,16 @@ pub async fn task_launch(
                 // Before the agent exists, so there is no action it can ask about unheld.
                 host.hold_to(&config.thread_id, config.permission_level, task_id.clone())
                     .map_err(|e| CommandError::new("board_unreadable", e))?;
+                let checkout = PathBuf::from(&prepared.view.worktree);
+                host.placing.write().insert(
+                    config.thread_id.clone(),
+                    crate::state::ThreadWorktree {
+                        cwd: checkout.join(&prepared.project_subdir),
+                        path: checkout,
+                        repo: prepared.repo.clone(),
+                        branch: prepared.view.branch.clone(),
+                    },
+                );
                 // Held until the agent has started, so no restore runs between the two. The
                 // launch answers with the Task, which has no place for a notice.
                 let _gate = bridge
@@ -6638,6 +6648,9 @@ pub async fn task_launch(
         .is_err_and(|e| e.code == "container_unconfirmed")
     {
         state.containers.hand(&handed);
+    }
+    if attempt.is_err() {
+        state.placing.write().remove(&thread_id);
     }
     let attempt = attempt?;
     let problem = attempt.problem.clone();

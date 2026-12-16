@@ -1175,12 +1175,15 @@ impl RulesEngine {
             }
 
             // 4. An allow rule. One a project's file holds must be vouched for now: its file
-            // still says it and the person's approval is of those bytes.
-            if let Some(rule) = allowing
-                .iter()
-                .find(|r| r.within.is_none() || vouch.as_ref().is_some_and(|vouch| vouch(r, ctx)))
-            {
-                if rate(&[]).level == tervin_core::RiskLevel::Critical {
+            // still says it and the person's approval is of those bytes. Rated first: the vouch
+            // reads the database, and a Critical line, which no allow decides, must not wait on
+            // it (#654). So a project's allow is not named on one.
+            let critical =
+                !allowing.is_empty() && rate(&[]).level == tervin_core::RiskLevel::Critical;
+            if let Some(rule) = allowing.iter().find(|r| {
+                r.within.is_none() || !critical && vouch.as_ref().is_some_and(|vouch| vouch(r, ctx))
+            }) {
+                if critical {
                     overridden = Some(rule.name.clone());
                 } else {
                     return decided(Decision::Allow {
@@ -4001,8 +4004,42 @@ mod tests {
                 .as_deref(),
             Some("Mine")
         );
-        let critical = require(e.evaluate("rm -rf /", ActionKind::Command, &here()));
-        assert!(critical.reason.contains("“Mine”"), "{}", critical.reason);
+        assert!(matches!(
+            e.evaluate("rm -rf /", ActionKind::Command, &here()),
+            Decision::RequireApproval { .. }
+        ));
+    }
+
+    #[test]
+    fn a_critical_line_is_held_without_asking_the_vouch() {
+        // #654: the vouch reads SQLite, and a held hook request must not wait on it.
+        let project = tempfile::tempdir().unwrap();
+        let here = ActionContext::user(project.path().display().to_string());
+        let e = engine();
+        e.add_rule(within(
+            PolicyRule::new(
+                "Mine",
+                Pattern::Exact {
+                    command: "rm -rf /".into(),
+                },
+                Effect::Allow,
+            ),
+            project.path(),
+            Effect::Allow,
+        ));
+        e.vouch_with(std::sync::Arc::new(|_, _| panic!("asked the vouch")));
+        let held = require(e.evaluate("rm -rf /", ActionKind::Command, &here));
+        assert!(!held.reason.contains("“Mine”"), "{}", held.reason);
+        // An allow of the person's own is still named, with no vouch to ask.
+        e.add_rule(PolicyRule::new(
+            "Theirs",
+            Pattern::Exact {
+                command: "rm -rf /".into(),
+            },
+            Effect::Allow,
+        ));
+        let held = require(e.evaluate("rm -rf /", ActionKind::Command, &here));
+        assert!(held.reason.contains("“Theirs”"), "{}", held.reason);
     }
 
     #[test]

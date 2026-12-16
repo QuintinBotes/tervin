@@ -274,7 +274,11 @@ mod tests {
         assert!(recipe.binding.contains("\"pnpm\""), "{}", recipe.binding);
         // A character that reverses what follows it on screen is shown as its escape.
         assert!(recipe.binding.contains("\\u202eevil"), "{}", recipe.binding);
-        assert!(recipe.binding.contains("a\\u2060b\\ufeffc"), "{}", recipe.binding);
+        assert!(
+            recipe.binding.contains("a\\u2060b\\ufeffc"),
+            "{}",
+            recipe.binding
+        );
         assert!(!proofmesh.left("ran").contains("verification"));
         // An id outside Proofmesh's grammar is never sent.
         assert!(read(&proofmesh.client, proofmesh.project.path(), "vr_x;rm")

@@ -1715,6 +1715,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                     action: effective.to_string(),
                     tool: tool.to_string(),
                     cwd: pane.cwd.clone(),
+                    host: pane.host.clone(),
                     what: ask::What::Line {
                         text: text.to_string(),
                     },
