@@ -44,8 +44,10 @@ order. An unscoped `undelivered` (every row written before this change) is read 
 
 ## #688.3: ACP
 
-The ACP adapter asks through `decide_reporting` for `session/request_permission`, and reports what
-its pipe write did: an allow written as the allow-once option is `PassedOn`, a refusal written is
-`Stopped` (the agent is told no in-protocol, sealed as it is today), and a write that failed is
-`Unheard`. `fs/write_text_file` and `terminal/create` are carried out by Tervin itself and do not
-report.
+The ACP adapter asks through `decide_reporting` for `session/request_permission`. An allow is
+`PassedOn` once its allow-once option is written, and `Unheard` otherwise (a failed write, or
+`cancelled`). A refusal is reported `Stopped` as it is decided, before the write: the agent is told
+no in the protocol, and a refusal's report holds a recorder promise, so one waiting on a pipe the
+agent does not read would hold up every other record (review finding 4). A person's ACP denial is
+therefore sealed `enforced_deny` too, as a rule's already was. `fs/write_text_file` and
+`terminal/create` are carried out by Tervin itself and do not report.

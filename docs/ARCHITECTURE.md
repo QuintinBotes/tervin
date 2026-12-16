@@ -2969,15 +2969,16 @@ denial of a held request (#210). One sent just as the hook hung up keeps its row
 rather than an `unanswered` row (#650), and an approval sent then is kept, with no
 `unanswered` row after it. The hook never wrote that approval, so `undelivered` follows it, as it
 follows one whose client did not report passing it on (#500), and one still unreported when Tervin
-quits (#688). That row carries the approval's scope, so `gate_of_call` reads it as about the
+quits, unless the report had already said it was passed on (#688). That row carries the approval's scope, so `gate_of_call` reads it as about the
 approval alone and never about a refusal between the two (#688). A grant wider than once that such
 an adapter's approval gives goes in force only once the adapter reports passing it on, so an
 approval the agent never heard leaves no grant standing (#687). A hold nobody answered is reported the same way and sealed
 `enforced_unanswered` only on that runtime; its timeline says *blocked* only there too, and
 elsewhere that whether the agent stopped is not known (#660). A call that ran after a refusal not known to have stopped it
 is recorded as one Tervin saw (`observed`), not as refused. The ACP adapter reports its answer to
-`session/request_permission` too: written, an allow is passed on and a refusal stopped the call, as
-the agent is told no in the protocol; not written, either is unheard (#688). Other adapters do not
+`session/request_permission` too: an allow is passed on once its allow-once option is written, and
+unheard otherwise; a refusal, a person's included, is sealed as it is decided, the agent being told
+no in the protocol, so no record waits on a pipe the agent may not read (#688). Other adapters do not
 report yet. For those, a rule's denial is sealed when decided, as before, and a person's denial
 writes no Run.
 

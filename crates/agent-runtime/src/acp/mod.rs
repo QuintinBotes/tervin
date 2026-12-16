@@ -2174,6 +2174,15 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
     // into `_ =>`: a later budget would otherwise turn "nobody answered" into "the user
     // said no" with nothing failing. The agent is still refused, which is the safe
     // direction, but no decision is recorded, because nobody took one.
+    // A refusal is sealed as it is decided, the agent being told no in the protocol: waiting for a
+    // pipe the agent may not read would hold up every other record (#688).
+    let report = match &decision {
+        ArbiterDecision::Allow => Some(report),
+        _ => {
+            let _ = report.send(Delivery::Stopped);
+            None
+        }
+    };
     let (allow, reason) = match &decision {
         ArbiterDecision::Allow => (true, Some("Allowed by Tervin Rules".to_string())),
         ArbiterDecision::Deny { reason } => (false, Some(reason.clone())),
@@ -2253,14 +2262,15 @@ async fn handle_permission(conn: Arc<Conn>, id: Value, params: Value) {
             )
         }
     };
-    // Only what reached the pipe was heard, and an allow the agent heard is only its allow-once
-    // option: `cancelled` refuses whatever was decided (#688).
-    let _ = report.send(match decision {
-        _ if !written => Delivery::Unheard,
-        ArbiterDecision::Allow if option.is_some() => Delivery::PassedOn,
-        ArbiterDecision::Allow => Delivery::Unheard,
-        ArbiterDecision::Deny { .. } | ArbiterDecision::Unanswered { .. } => Delivery::Stopped,
-    });
+    // An allow was heard only if its allow-once option reached the pipe: `cancelled` refuses
+    // (#688).
+    if let Some(report) = report {
+        let _ = report.send(if written && option.is_some() {
+            Delivery::PassedOn
+        } else {
+            Delivery::Unheard
+        });
+    }
     // After the write, because "sent" is a claim about the pipe: an agent that stopped
     // reading was never told, and a note written first said it was.
     if reason.is_none() {

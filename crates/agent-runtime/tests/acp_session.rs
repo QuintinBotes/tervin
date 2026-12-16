@@ -2387,12 +2387,12 @@ async fn the_wait_ends_when_the_agent_is_gone(env: Vec<(String, String)>) {
     let _ = session.session.shutdown().await;
 }
 
-/// Allows once the agent has had time to stop reading, and keeps what its adapter reports of
-/// passing the allow on.
-struct ReportedAllow(Arc<Mutex<Option<Delivery>>>);
+/// Allows, or refuses, once the agent has had time to stop reading, and keeps what its adapter
+/// reports of passing the answer on.
+struct Reported(Arc<Mutex<Option<Delivery>>>, bool);
 
 #[async_trait]
-impl PermissionArbiter for ReportedAllow {
+impl PermissionArbiter for Reported {
     async fn decide(&self, _request: ArbiterRequest<'_>) -> ArbiterDecision {
         ArbiterDecision::Deny {
             reason: "asked without a report of delivery".into(),
@@ -2409,15 +2409,26 @@ impl PermissionArbiter for ReportedAllow {
         tokio::spawn(async move {
             *said.lock().unwrap() = Some(delivered.await.unwrap_or(Delivery::Unheard));
         });
-        ArbiterDecision::Allow
+        if self.1 {
+            ArbiterDecision::Allow
+        } else {
+            ArbiterDecision::Deny {
+                reason: "Denied by test policy".into(),
+            }
+        }
     }
 }
 
 /// What the adapter reported of an allow, once the agent asked under `env`.
 async fn reported_allow(env: Vec<(String, String)>) -> Option<Delivery> {
+    reported(env, true).await
+}
+
+/// What the adapter reported of an answer, once the agent asked under `env`.
+async fn reported(env: Vec<(String, String)>, allow: bool) -> Option<Delivery> {
     let fixture = Fixture::new();
     let said = Arc::new(Mutex::new(None));
-    let arbiter = Arc::new(ReportedAllow(Arc::clone(&said)));
+    let arbiter = Arc::new(Reported(Arc::clone(&said), allow));
     let (_, session) = run_scenario(&fixture, "ask-and-stop-reading", env, arbiter).await?;
     let deadline = std::time::Instant::now() + TIMEOUT;
     let reported = loop {
@@ -2436,6 +2447,15 @@ async fn an_allow_the_agent_could_not_be_sent_is_reported_unheard() {
     // #688: the arbiter's in-process answer was recorded `approved`, and the pipe write failed.
     if let Some(reported) = reported_allow(Vec::new()).await {
         assert_eq!(reported, Delivery::Unheard);
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_is_reported_stopped_as_it_is_decided() {
+    // Review of #688: a refusal waiting on a pipe the agent does not read held up every other
+    // record. It is sealed as decided, as it was before the adapter reported anything.
+    if let Some(reported) = reported(Vec::new(), false).await {
+        assert_eq!(reported, Delivery::Stopped);
     }
 }
 
