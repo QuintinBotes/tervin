@@ -1651,44 +1651,11 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         line,
                         &text,
                         || {
-                            // Without a Block there is nothing to carry out, and nothing
-                            // for the guard to count.
-                            let guard = block_id.as_ref().map(|block| {
-                                state.guard_dispatch(
-                                    &trigger,
-                                    project.as_ref(),
-                                    block,
-                                    std::time::Instant::now(),
-                                )
-                            });
-                            match guard {
-                                None | Some(crate::state::LoopGuard::Pass) => {}
-                                Some(crate::state::LoopGuard::Held) => return None,
-                                Some(crate::state::LoopGuard::Tripped { at, sentence }) => {
-                                    let _ = app.emit_to(
-                                        crate::window::owner_of(state, &pane_id),
-                                        "trigger://tripped",
-                                        serde_json::json!({
-                                            "paneId": pane_id.as_str(),
-                                            "triggerId": trigger.id,
-                                            "sentence": sentence,
-                                        }),
-                                    );
-                                    // Off the event loop: a store write, and a swap that
-                                    // takes the panes.
-                                    let (state, trigger) =
-                                        (Arc::clone(state), Arc::clone(&trigger));
-                                    let _ = std::thread::Builder::new()
-                                        .name("tervin-loop-guard".into())
-                                        .spawn(move || state.switch_off_tripped(&trigger, at));
-                                    return None;
-                                }
-                            }
-                            Some(state.note_match(crate::state::MatchedTrigger {
+                            state.note_match(crate::state::MatchedTrigger {
                                 trigger: Arc::clone(&trigger),
                                 project: project.clone(),
                                 answers,
-                            }))
+                            })
                         },
                     ),
                 );
@@ -1804,7 +1771,7 @@ fn trigger_fired_payload(
     project: Option<&block_engine::ProjectRead>,
     line: Option<u32>,
     text: &str,
-    note_match: impl FnOnce() -> Option<usize>,
+    note_match: impl FnOnce() -> usize,
 ) -> serde_json::Value {
     let trigger_id = matched.id.as_str();
     let trigger_name = matched.name.as_str();
@@ -1854,13 +1821,7 @@ fn trigger_fired_payload(
         .collect();
     // What the write or the launch carrying this out hands back, so the host can ask
     // again whether it may: see `AppState::match_refusal`.
-    let dispatches = !run.is_empty() || !start_thread.is_empty();
-    let matched_number = if dispatches { note_match() } else { None };
-    // `None` from a dispatching match is the loop guard holding it: nothing to carry out.
-    let (run, start_thread) = match (dispatches, matched_number) {
-        (true, None) => (Vec::new(), Vec::new()),
-        _ => (run, start_thread),
-    };
+    let matched_number = (!run.is_empty() || !start_thread.is_empty()).then(note_match);
 
     serde_json::json!({
         "paneId": pane_id.as_str(),
@@ -11993,15 +11954,11 @@ const TRIGGERS_CHANGED_SENTENCE: &str =
 #[tauri::command]
 pub async fn triggers_save(
     state: State<'_, Arc<AppState>>,
-    mut triggers: Vec<block_engine::Trigger>,
+    triggers: Vec<block_engine::Trigger>,
     revision: String,
 ) -> Result<TriggerSet> {
     if let Some(refusal) = trigger_set_refusal(&triggers) {
         return Err(refusal);
-    }
-    // On again answers the loop guard; a later switch-off by hand is not the guard's.
-    for on in triggers.iter_mut().filter(|t| t.enabled) {
-        on.tripped = None;
     }
 
     // On the blocking pool for the SQLite write, which is the only slow part; the
@@ -16475,7 +16432,7 @@ mod tests {
                 None,
                 Some(12),
                 "error[E0308]: mismatched types",
-                || Some(7),
+                || 7,
             );
 
             // Every key `api.TriggerFired` declares. A rename on this side compiles and
@@ -16488,37 +16445,6 @@ mod tests {
             assert_eq!(payload["text"], "error[E0308]: mismatched types");
             assert_eq!(payload["run"], serde_json::json!(["cargo check"]));
             assert_eq!(payload["startThread"], serde_json::json!([]));
-            assert_eq!(payload["notify"], true);
-        }
-
-        #[test]
-        fn a_match_the_loop_guard_holds_carries_nothing_to_run_or_start() {
-            let trigger = Trigger::new("Rust error", "^error:").with_actions(vec![
-                TriggerAction::Notify,
-                TriggerAction::Run {
-                    command: "cargo check".to_string(),
-                },
-                TriggerAction::StartThread {
-                    prompt: "Fix it".to_string(),
-                    attach_output: true,
-                },
-            ]);
-            let compiled = compile(std::slice::from_ref(&trigger));
-            let payload = trigger_fired_payload(
-                &compiled,
-                Consent::Unasked,
-                &PaneId::from_external("pane-1".to_string()),
-                Some(&BlockId::new()),
-                &trigger,
-                None,
-                Some(12),
-                "error: again",
-                || None,
-            );
-            assert_eq!(payload["run"], serde_json::json!([]));
-            assert_eq!(payload["startThread"], serde_json::json!([]));
-            assert_eq!(payload["match"], serde_json::Value::Null);
-            // Saying so runs nothing, so it is not held.
             assert_eq!(payload["notify"], true);
         }
 
@@ -16540,7 +16466,7 @@ mod tests {
                 None,
                 None,
                 "error: quietly",
-                || Some(7),
+                || 7,
             );
 
             assert_eq!(payload["notify"], false);
@@ -16577,7 +16503,7 @@ mod tests {
                 None,
                 Some(12),
                 "error[E0308]: mismatched types",
-                || Some(7),
+                || 7,
             );
 
             // Both of them, in the order they were written: the one that did not ask is
@@ -16618,7 +16544,7 @@ mod tests {
                 None,
                 None,
                 "error: gone",
-                || Some(7),
+                || 7,
             );
 
             assert_eq!(payload["run"], serde_json::json!([]));
@@ -16646,7 +16572,7 @@ mod tests {
                 None,
                 None,
                 "warning: unused",
-                || Some(7),
+                || 7,
             );
             assert_eq!(payload["run"], serde_json::json!([]));
             // Null rather than absent, and null because nothing was held back: the
@@ -16673,7 +16599,7 @@ mod tests {
                     None,
                     Some(3),
                     "error[E0308]: mismatched types",
-                    || Some(7),
+                    || 7,
                 )
             }
 
@@ -16798,7 +16724,7 @@ mod tests {
                     None,
                     None,
                     "error: no",
-                    || Some(7),
+                    || 7,
                 );
                 assert_eq!(payload["run"], serde_json::json!(["cargo check"]));
                 assert_eq!(payload["match"], 7);
@@ -16826,7 +16752,7 @@ mod tests {
                     None,
                     None,
                     "error: no",
-                    || Some(7),
+                    || 7,
                 );
                 assert_eq!(payload["run"], serde_json::json!([]));
                 assert!(payload["match"].is_null());
@@ -16850,7 +16776,7 @@ mod tests {
                     None,
                     None,
                     "error: no",
-                    || Some(7),
+                    || 7,
                 );
                 assert_eq!(payload["run"], serde_json::json!(["cargo check"]));
                 assert!(payload["withheld"].is_null());

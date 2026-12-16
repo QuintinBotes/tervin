@@ -261,22 +261,3 @@ describe("more matches than Tervin reports", () => {
     expect(shown[0]).toContain("Some matches were not shown");
   });
 });
-
-describe("a trigger the loop guard turns off", () => {
-  it("says_so_in_the_rail_in_the_hosts_words", async () => {
-    // 016 T074: a trigger whose action keeps firing it is turned off by the host, and the
-    // person is told which one and why rather than finding it off later.
-    const { container } = await mountApp();
-    const sentence =
-      "Rebuild on error turned itself off at 21:43: its action was carried out 10 times within a minute, and the 11th was not.";
-    await emit(api.TRIGGER_TRIPPED_EVENT, {
-      paneId: "backend-1",
-      triggerId: "t_loop",
-      sentence,
-    });
-
-    const shown = notices(container).filter((n) => n.includes("Rebuild on error"));
-    expect(shown).toHaveLength(1);
-    expect(shown[0]).toContain(sentence);
-  });
-});

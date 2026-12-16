@@ -117,7 +117,10 @@ impl Wider {
     /// What turning this on would send, written for the person deciding.
     pub fn sends(&self) -> &'static str {
         match self {
-            Self::PromptText => "The full text of every prompt in a Thread, as you typed it.",
+            Self::PromptText => {
+                "The full text of every prompt in a Thread, as you typed it, and a runtime's own \
+                 words that can repeat it: why a Thread failed, and a runtime's reasons for a refusal."
+            }
             Self::AgentMessages => {
                 "Everything the agent said back, including the reasoning it marked as such."
             }
