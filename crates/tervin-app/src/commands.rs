@@ -4221,10 +4221,7 @@ pub async fn rules_resolve(
     // Every other workspace window's sheet asked the same question, and a sequence held in
     // one of them waits on this answer (#330). Told as a banner's answer is told, and only
     // for a decision: the window that asked reads it from this return instead.
-    if matches!(
-        answer["result"].as_str(),
-        Some("approved" | "denied" | "re_evaluate")
-    ) {
+    if answer["result"].as_str().is_some_and(told_to_other_windows) {
         let payload = serde_json::json!({
             "requestId": request_id,
             "result": answer["result"],
@@ -4240,6 +4237,12 @@ pub async fn rules_resolve(
         }
     }
     Ok(answer)
+}
+
+/// Whether an answer from one window is told to the others: each that took the request out of the
+/// pending set, so no window goes on offering it (#501).
+fn told_to_other_windows(result: &str) -> bool {
+    matches!(result, "approved" | "denied" | "re_evaluate" | UNDELIVERED)
 }
 
 /// The body of [`rules_resolve`], reachable without a webview.
@@ -15611,6 +15614,18 @@ pub async fn search_all(
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn every_answer_that_takes_a_request_is_told_to_the_other_windows() {
+        // #501: an approval the agent did not hear took the request too, and a window still
+        // showing it would offer an answer that finds nothing.
+        for taken in ["approved", "denied", "re_evaluate", UNDELIVERED] {
+            assert!(told_to_other_windows(taken), "{taken}");
+        }
+        for pending in ["unknown", UNCONFIRMED, ONCE_ONLY] {
+            assert!(!told_to_other_windows(pending), "{pending}");
+        }
+    }
 
     /// No Thread has a worktree registered, which is what these tests are about: the
     /// project root is the only boundary here, and the widening is proved against

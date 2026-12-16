@@ -1752,6 +1752,7 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|l| l.task_id == task.as_str());
             if held && self.rules.withdraw(&request.id) {
+                withdraw_banner(&self.recorder, &request.id, crate::macos::notify::withdraw);
                 self.holds.release(&request.id, HeldAnswer::AskAgain);
             }
         }
@@ -5025,11 +5026,16 @@ mod tests {
         });
         check.recv().unwrap();
         let id = RequestId::new();
-        withdraw_banner(&recorder, &id, |id| SAID.lock().push(format!("withdrew {id}")));
+        withdraw_banner(&recorder, &id, |id| {
+            SAID.lock().push(format!("withdrew {id}"))
+        });
         answered.send(()).unwrap();
 
         assert!(recorder.settle(Duration::from_secs(10)));
-        assert_eq!(*SAID.lock(), ["posted".to_string(), format!("withdrew {id}")]);
+        assert_eq!(
+            *SAID.lock(),
+            ["posted".to_string(), format!("withdrew {id}")]
+        );
     }
 
     #[test]
