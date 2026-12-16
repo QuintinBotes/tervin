@@ -337,6 +337,7 @@ impl Normalizer {
                                 stream: OutputStream::Stdout,
                                 excerpt: truncate(&output, 4000),
                                 block_id: None,
+                                call_id: None,
                             },
                         ));
                     }
@@ -362,6 +363,8 @@ impl Normalizer {
                             exit_code_reported: false,
                             exit_observed: false,
                             block_id: None,
+                            call_id: None,
+                            refused: false,
                         },
                     ));
                 }
@@ -544,6 +547,8 @@ impl Normalizer {
                 block_id: Some(block.clone()),
                 // Only called once Tervin Rules allowed the terminal and Tervin started it.
                 allowed: true,
+                call_id: None,
+                by_person: false,
             },
         )];
         self.transition(ThreadState::Executing, &mut out);
@@ -579,6 +584,7 @@ impl Normalizer {
                     stream: OutputStream::Stdout,
                     excerpt: truncate(output, 4000),
                     block_id: Some(block.clone()),
+                    call_id: None,
                 },
             ));
         }
@@ -596,6 +602,8 @@ impl Normalizer {
                 exit_code_reported: observed,
                 exit_observed: observed,
                 block_id: Some(block.clone()),
+                call_id: None,
+                refused: false,
             },
         ));
         let tests = (observed && whole)

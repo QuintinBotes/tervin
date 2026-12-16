@@ -179,7 +179,8 @@ struct Pending<T> {
 }
 
 /// Shell calls, by id, to the command each ran.
-type ShellCalls = Pending<String>;
+/// A shell call's command, and the id its Block is kept by (see `normalize::call_key`).
+type ShellCalls = Pending<(String, Option<String>)>;
 
 /// Edit calls, by id, to the change each asked for. A request is at most a proposal: the
 /// change is recorded only when a result says the tool succeeded.
@@ -233,6 +234,12 @@ struct Line {
     /// writes a bare string ("Error: ..."), and declaring it a struct failed the whole line.
     #[serde(rename = "toolUseResult")]
     tool_use_result: Option<serde_json::Value>,
+    /// The host's own word that a call did not run (#303), read by `normalize::not_run`.
+    #[serde(rename = "toolDenialKind")]
+    tool_denial_kind: Option<serde_json::Value>,
+    #[serde(rename = "permissionDecision")]
+    permission_decision: Option<serde_json::Value>,
+    tool_result_meta: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -401,11 +408,14 @@ impl Line {
                             // Block — searchable and bookmarkable with the rest of the
                             // user's history rather than only a tool row here.
                             if let Some(command) = shell_command(&name, &input) {
-                                shell_calls.started(id.clone(), command.clone());
+                                let call_id = crate::claude::normalize::call_key(&id, &input);
+                                shell_calls.started(id.clone(), (command.clone(), call_id.clone()));
                                 push(EventPayload::CommandStarted {
                                     command,
                                     block_id: None,
                                     allowed: false,
+                                    call_id,
+                                    by_person: false,
                                 });
                             }
                             push(EventPayload::ToolRequested {
@@ -433,12 +443,20 @@ impl Line {
                             // comes from `toolUseResult` when the line carries it, which
                             // has stdout and stderr apart, and falls back to the block's
                             // own content when it does not.
-                            if let Some(command) = shell_calls.finish(&id) {
-                                let (stdout, stderr, interrupted) = match self
+                            if let Some((command, call_id)) = shell_calls.finish(&id) {
+                                let streams = self
                                     .tool_use_result
                                     .as_ref()
-                                    .and_then(|r| ToolUseResult::deserialize(r).ok())
-                                {
+                                    .and_then(|r| ToolUseResult::deserialize(r).ok());
+                                let evidence = serde_json::json!({
+                                    "toolUseResult": self.tool_use_result,
+                                    "toolDenialKind": self.tool_denial_kind,
+                                    "permissionDecision": self.permission_decision,
+                                    "tool_result_meta": self.tool_result_meta,
+                                });
+                                let refused =
+                                    crate::claude::normalize::not_run(&evidence, &id, is_error);
+                                let (stdout, stderr, interrupted) = match streams {
                                     Some(r) => (
                                         r.stdout.clone().unwrap_or_default(),
                                         r.stderr.clone().unwrap_or_default(),
@@ -456,6 +474,7 @@ impl Line {
                                             stream,
                                             excerpt: clamp(text),
                                             block_id: None,
+                                            call_id: call_id.clone(),
                                         });
                                     }
                                 }
@@ -477,6 +496,8 @@ impl Line {
                                     exit_code_reported: false,
                                     exit_observed: false,
                                     block_id: None,
+                                    call_id,
+                                    refused,
                                 });
                             }
 
@@ -1060,6 +1081,45 @@ mod tests {
     }
 
     #[test]
+    fn a_shell_calls_events_carry_its_id_and_a_refusal_says_so() {
+        // #303: the Block pairs a result with its own call, and a refused call is not a run.
+        let dir = tempfile::tempdir().unwrap();
+        let call = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"rm -rf build"}}]},"timestamp":"2026-08-02T15:29:00.000Z"}"#;
+        let refused = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"Permission for this action was denied by the Claude Code auto mode classifier.","is_error":true,"tool_use_id":"t9"}]},"timestamp":"2026-08-02T15:29:30.000Z"}"#;
+        let path = write(&dir, "s.jsonl", &format!("{call}\n{refused}\n"));
+        let entries = TranscriptReader::new(&path).read_new().unwrap();
+        assert!(entries.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::CommandStarted { call_id: Some(c), .. } if c == "t9"
+        )));
+        assert!(entries.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::CommandCompleted { call_id: Some(c), refused: true, .. } if c == "t9"
+        )));
+    }
+
+    #[test]
+    fn a_background_call_is_not_keyed_by_its_launch() {
+        // #303, review round 1: a background call's result is its launch, and keying the
+        // Block by it sealed a command as finished while it still ran.
+        let dir = tempfile::tempdir().unwrap();
+        let call = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"bg","name":"Bash","input":{"command":"cargo test","run_in_background":true}}]},"timestamp":"2026-08-02T15:29:00.000Z"}"#;
+        let launched = r#"{"type":"user","toolUseResult":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"b1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"bg","is_error":false,"content":"Command running in background with ID: b1"}]},"timestamp":"2026-08-02T15:29:01.000Z"}"#;
+        let path = write(&dir, "s.jsonl", &format!("{call}\n{launched}\n"));
+        let entries = TranscriptReader::new(&path).read_new().unwrap();
+        assert!(entries.iter().all(|e| !matches!(
+            &e.payload,
+            EventPayload::CommandStarted {
+                call_id: Some(_),
+                ..
+            } | EventPayload::CommandCompleted {
+                call_id: Some(_),
+                ..
+            }
+        )));
+    }
+
+    #[test]
     fn a_result_pairs_with_its_own_call_even_out_of_order() {
         // Two calls in flight, resolved in the reverse order. Pairing by position would
         // attribute each command's output to the other one.
@@ -1103,7 +1163,7 @@ mod tests {
         // A session where results are never seen must not grow a set of ids forever.
         let mut calls = ShellCalls::default();
         for i in 0..ShellCalls::MAX + 50 {
-            calls.started(format!("id{i}"), format!("command {i}"));
+            calls.started(format!("id{i}"), (format!("command {i}"), None));
         }
         assert_eq!(calls.pending.len(), ShellCalls::MAX);
         // The oldest were dropped, the newest kept — a result is far likelier to arrive

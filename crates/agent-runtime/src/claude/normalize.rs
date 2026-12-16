@@ -49,6 +49,8 @@ pub struct Normalizer {
     cwd: String,
     project: Option<String>,
     pending_tools: HashMap<String, PendingTool>,
+    /// Bash calls run in the background, whose result is the launch and not the end (#303).
+    background_calls: std::collections::HashSet<String>,
     state: ThreadState,
     /// The runtime's own session id, needed to resume.
     pub resume_id: Option<String>,
@@ -186,6 +188,7 @@ impl Normalizer {
             cwd,
             project,
             pending_tools: HashMap::new(),
+            background_calls: std::collections::HashSet::new(),
             state: ThreadState::Starting,
             resume_id: None,
             model: None,
@@ -1214,6 +1217,9 @@ impl Normalizer {
                 let Some(cmd) = command else { return };
                 let risk = rules_engine::classify(&cmd, &self.cwd);
                 let is_test = looks_like_tests(&cmd);
+                if call_key(&id, &input).is_none() {
+                    self.background_calls.insert(id.clone());
+                }
 
                 // The runtime executes this itself, so Tervin observes rather
                 // than gates it. Saying otherwise would misrepresent the gate.
@@ -1234,6 +1240,8 @@ impl Normalizer {
                         command: cmd.clone(),
                         block_id: None,
                         allowed: false,
+                        call_id: call_key(&id, &input),
+                        by_person: false,
                     },
                 ));
 
@@ -1466,6 +1474,9 @@ impl Normalizer {
             match name.as_str() {
                 "Bash" | "BashOutput" => {
                     let cmd = command.unwrap_or_default();
+                    // Keyed as its start was: none for a background call (see `call_key`).
+                    let call =
+                        (!self.background_calls.remove(&id) && !id.is_empty()).then(|| id.clone());
                     let stdout = structured
                         .and_then(|s| s.get("stdout"))
                         .and_then(Value::as_str)
@@ -1482,6 +1493,7 @@ impl Normalizer {
                                 stream: tervin_core::events::OutputStream::Stdout,
                                 excerpt: truncate(stdout, 4000),
                                 block_id: None,
+                                call_id: call.clone(),
                             },
                         ));
                     }
@@ -1517,6 +1529,8 @@ impl Normalizer {
                             exit_code_reported: false,
                             exit_observed: false,
                             block_id: None,
+                            call_id: call.clone(),
+                            refused: not_run(value, &id, is_error),
                         },
                     ));
 
@@ -2085,6 +2099,40 @@ fn tool_summary(tool: &str, is_error: bool, content: &str) -> String {
         .unwrap_or_else(|| crate::mcp::not_proofmeshs(first_line(content, 200)))
 }
 
+/// Whether a tool result says its call never ran (#303), by the host's own evidence.
+///
+/// The host marks a call it did not run in `tool_result_meta` (`non_execution_kind`, or a
+/// `reject` decision). An error with no streams is read the same way: a command that ran
+/// has stdout and stderr, whatever it printed, so nothing there says it ran.
+/// The id a shell call's Block is kept by, or none where its result is not its end: a
+/// background call's result says it launched, and pairing that with its Block would
+/// record a command as finished that is still running (#303).
+pub(crate) fn call_key(id: &str, input: &Value) -> Option<String> {
+    let background = input.get("run_in_background").and_then(Value::as_bool) == Some(true);
+    (!id.is_empty() && !background).then(|| id.to_string())
+}
+
+pub(crate) fn not_run(line: &Value, id: &str, is_error: bool) -> bool {
+    let reject = Value::from("reject");
+    let marked = line
+        .get("tool_result_meta")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|meta| meta.get("id").and_then(Value::as_str) == Some(id))
+        .any(|meta| {
+            meta.get("non_execution_kind").is_some_and(|k| !k.is_null())
+                || meta.pointer("/permission_decision/decision") == Some(&reject)
+        });
+    let denial = line.get("toolDenialKind").is_some_and(|k| !k.is_null())
+        || line.pointer("/permissionDecision/decision") == Some(&reject);
+    let streams = line
+        .get("tool_use_result")
+        .or_else(|| line.get("toolUseResult"))
+        .is_some_and(Value::is_object);
+    marked || denial || (is_error && !streams)
+}
+
 fn mentions_permission(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     lower.contains("permission")
@@ -2196,6 +2244,46 @@ mod tests {
             cwd,
             crate::LaunchConfig::new(ThreadId::new(), cwd).project_name(),
         )
+    }
+
+    #[test]
+    fn a_call_the_host_did_not_run_completes_as_refused() {
+        // #303, review round 1 on fix-ledger-3: the captured refusals carry no permission
+        // wording, so the text heuristic read them as commands that ran and failed.
+        let mut checked = 0;
+        for text in [
+            include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl"),
+            include_str!("../../tests/fixtures/claude-stream/tool-deferred.jsonl"),
+        ] {
+            let lines: Vec<Value> = text
+                .lines()
+                .filter_map(|l| serde_json::from_str(l).ok())
+                .collect();
+            let not_run: Vec<String> = lines
+                .iter()
+                .filter_map(|l| l.get("tool_result_meta")?.as_array().cloned())
+                .flatten()
+                .filter(|m| m.get("non_execution_kind").is_some())
+                .filter_map(|m| m.get("id")?.as_str().map(String::from))
+                .collect();
+            let mut n = normalizer();
+            for line in &lines {
+                for event in n.ingest(line) {
+                    if let EventPayload::CommandCompleted {
+                        call_id: Some(call),
+                        refused,
+                        ..
+                    } = &event.payload
+                    {
+                        if not_run.contains(call) {
+                            assert!(refused, "{call} was completed as run");
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked >= 3, "only {checked} refusals were seen");
     }
 
     fn kinds(events: &[TervinEvent]) -> Vec<&'static str> {

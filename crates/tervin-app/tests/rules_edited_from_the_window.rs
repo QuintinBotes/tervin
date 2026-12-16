@@ -620,6 +620,7 @@ fn a_claude_code_request_matching_a_user_deny_rule_is_denied_with_its_reason_and
             cwd: &ws.cwd,
             wait: Some(std::time::Duration::from_secs(1)),
             answering: tervin_core::Answering::Policy,
+            call_id: None,
         }));
 
     match decision {
@@ -965,6 +966,7 @@ fn a_thread_in_a_project_never_opened_meets_its_denies() {
             cwd: &cwd.display().to_string(),
             wait: Some(std::time::Duration::from_millis(200)),
             answering: tervin_core::Answering::Policy,
+            call_id: None,
         }));
     match decision {
         ArbiterDecision::Deny { reason } => assert_eq!(reason, "dist is kept here."),

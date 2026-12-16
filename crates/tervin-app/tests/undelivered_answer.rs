@@ -40,6 +40,15 @@ impl Workspace {
         thread: ThreadId,
         wait: Option<Duration>,
     ) -> tokio::task::JoinHandle<ArbiterDecision> {
+        self.ask_call(thread, wait, None)
+    }
+
+    fn ask_call(
+        &self,
+        thread: ThreadId,
+        wait: Option<Duration>,
+        call: Option<&'static str>,
+    ) -> tokio::task::JoinHandle<ArbiterDecision> {
         let arbiter = self.state.arbiter().expect("an arbiter");
         let input = serde_json::json!({ "command": LINE });
         tokio::spawn(async move {
@@ -53,6 +62,7 @@ impl Workspace {
                     cwd: "/tmp",
                     wait,
                     answering: Answering::Policy,
+                    call_id: call,
                 })
                 .await
         })
@@ -107,6 +117,26 @@ fn case<F: std::future::Future<Output = ()>>(body: impl FnOnce(Workspace) -> F) 
     tokio::runtime::Runtime::new()
         .expect("a runtime")
         .block_on(async { body(Workspace::open()).await });
+}
+
+#[test]
+fn a_persons_answer_is_recorded_against_the_call_it_answered() {
+    // #303: the Block a call becomes reads its gate by the host's call id, and a held call is
+    // decided by the person's answer, which `resolve_request` writes.
+    case(|ws| async move {
+        let thread = ThreadId::new();
+        let asked = ws.ask_call(thread.clone(), None, Some("toolu_held"));
+        let request = ws.waiting().await;
+        assert_eq!(ws.approve(&request)["result"], "approved");
+        assert!(matches!(asked.await.unwrap(), ArbiterDecision::Allow));
+        assert!(ws.state.recorder.settle(Duration::from_secs(10)));
+        let gate = ws.state.store.gate_of_call(&thread, "toolu_held").unwrap();
+        assert_eq!(gate, Some(block_engine::run::Gate::EnforcedAllow));
+        assert_eq!(
+            ws.state.store.gate_of_call(&thread, "toolu_other").unwrap(),
+            None
+        );
+    });
 }
 
 #[test]

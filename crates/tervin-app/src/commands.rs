@@ -634,7 +634,12 @@ fn pane_sink(
             state.set_secure_input(&pane_id, false);
             // The Threads stay on disk — the conversation happened. Only the live
             // session mapping goes, so a new agent in a reused pane id starts clean.
-            state.pane_agents.forget_pane(&pane_id);
+            for thread_id in state.pane_agents.forget_pane(&pane_id) {
+                let update = state.agent_blocks.turn_ended(&thread_id);
+                if !update.abandoned.is_empty() {
+                    crate::agent_blocks::apply(&state.store, &state.blocks, &app, update);
+                }
+            }
             state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
             let _ = app.emit(
                 "pane://exited",
@@ -1324,12 +1329,11 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // ever produce was pushed before this event, and taking on a thread
                 // could run after the next command's matches had started queueing.
                 let captures = state.captures.take(&block.id);
-                // Not taken here, unlike the captures above: an origin is spent by
-                // `record_block` and only if a row is actually written, so what crosses
-                // into the thread is the queue rather than an answer read out of it. The
-                // queue is keyed by what was dispatched and not by this Block's id, and
-                // taking early would spend it on a Block whose `upsert` then failed.
-                let origins = state.origins.clone();
+                // Claimed here, in the order the shell finished its Blocks, and not on the
+                // thread below: two of those race, and the later Block could take the older
+                // dispatch of the same line (#306). A claim spent on a Block whose upsert then
+                // fails was still that Block's dispatch.
+                let claimed = block.ended_at.and_then(|_| state.origins.claim(&block));
                 std::thread::spawn(move || {
                     match store.upsert_block(&block) {
                         Ok(()) => {
@@ -1344,7 +1348,9 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             // thread with nobody to return to. It is logged at `warn`
                             // rather than `debug` because a ledger that silently stopped
                             // recording is the one failure this feature cannot tolerate.
-                            if let Err(e) = crate::ledger::record_block(&store, &origins, &block) {
+                            if let Err(e) =
+                                crate::ledger::record_claimed_block(&store, claimed, &block)
+                            {
                                 tracing::warn!(
                                     "block {} ran but could not be recorded in the ledger: {e}",
                                     block.id
@@ -1428,7 +1434,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         // not recognise, which keeps this a single code path.
                         if let Some(thread_id) = &event.thread_id {
                             let update = state.agent_blocks.observe(thread_id, event);
-                            if update.started.is_some() || update.finished.is_some() {
+                            if update.started.is_some()
+                                || update.finished.is_some()
+                                || !update.abandoned.is_empty()
+                            {
                                 crate::agent_blocks::apply(
                                     &state.store,
                                     &state.blocks,
@@ -1436,6 +1445,14 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                                     update,
                                 );
                             }
+                        }
+                    }
+                    // The turn's end is not an event here: a call it left open has no
+                    // result coming, and is closed with no Run (#303).
+                    if let Some((thread_id, tervin_core::ThreadState::Idle)) = &observation.state {
+                        let update = state.agent_blocks.turn_ended(thread_id);
+                        if !update.abandoned.is_empty() {
+                            crate::agent_blocks::apply(&state.store, &state.blocks, &app, update);
                         }
                     }
                     if let Some((thread_id, thread_state)) = &observation.state {
@@ -1925,13 +1942,12 @@ pub fn pty_write(
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
     match_may(&state, trigger_match, crate::state::MatchAct::Run)?;
+    // The dispatch reaches the pane before the bytes do, so a command that ends before the
+    // write returns is still its own (#306).
     state
-        .pane_write(&pane, &data)
-        .map_err(|e| CommandError::new("pty_write", e))?;
-    if let Some(origin) = origin {
-        state.origins.written_to_a_pane(pane.as_str(), origin);
-    }
-    Ok(())
+        .origins
+        .write_in_order(pane.as_str(), origin, || state.pane_write(&pane, &data))
+        .map_err(|e| CommandError::new("pty_write", e))
 }
 
 #[tauri::command]
@@ -4126,6 +4142,8 @@ pub fn resolve_request(
         }
     }
 
+    // Before the hold is released: the call the answer is about, written on its rows (#303).
+    let call = state.holds.call(&id);
     let (result, granted) = state.rules.resolve_held(&id, outcome);
 
     let (kind, command) = match &result {
@@ -4137,6 +4155,7 @@ pub fn resolve_request(
             let row = AuditRecord {
                 scope: Some(scope.label().to_string()),
                 risk: serde_json::to_string(&request.risk).ok(),
+                call_id: call.clone(),
                 ..audit_row(
                     request.thread_id.as_ref(),
                     actor,
@@ -4187,6 +4206,7 @@ pub fn resolve_request(
                     // told it did not hear this, rather than left with `approved` (#500, #501).
                     let row = AuditRecord {
                         detail: Some(UNDELIVERED_DETAIL.to_string()),
+                        call_id: call.clone(),
                         ..audit_row(
                             request.thread_id.as_ref(),
                             "tervin",
@@ -4220,6 +4240,7 @@ pub fn resolve_request(
         rules_engine::ResolveResult::Denied { request, reason } => {
             let row = AuditRecord {
                 detail: Some(reason.clone()),
+                call_id: call.clone(),
                 ..audit_row(
                     request.thread_id.as_ref(),
                     actor,
@@ -6727,10 +6748,31 @@ pub(crate) async fn register_launched_thread(
                 // becomes a Block — searchable and bookmarkable with the rest of your
                 // history rather than only a row on this timeline.
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
-                if update.started.is_some() || update.finished.is_some() {
+                if update.started.is_some()
+                    || update.finished.is_some()
+                    || !update.abandoned.is_empty()
+                {
                     let (store, app) = (store.clone(), app.clone());
                     let watch = app_state.blocks.clone();
+                    let recorder = Arc::clone(&app_state.recorder);
+                    let thread = thread_id.clone();
+                    let mut update = update;
                     off_the_loop("recording an agent's command as a Block", move || {
+                        // The call's decision was queued before the host heard it, so it is
+                        // written before its Run reads it (#303). One the audit does not hold
+                        // (still queued, or refused by SQLite) leaves the call with no Run
+                        // rather than one saying nothing decided it.
+                        if let Some(call) = &update.finished_call {
+                            if !recorder.settle(std::time::Duration::from_secs(5))
+                                || recorder.rows().unrecorded_call(&thread, call)
+                            {
+                                tracing::warn!(
+                                    "an agent's command was not recorded in the ledger: the \
+                                     decision made for it is not in the audit log"
+                                );
+                                update.finished_call = None;
+                            }
+                        }
                         crate::agent_blocks::apply(&store, &watch, &app, update);
                     })
                     .await;
@@ -16503,6 +16545,49 @@ mod tests {
         ) {
             let origin = allowed.origin.expect("the gate recorded no dispatch");
             origins.written_to_a_pane(pane.as_str(), origin);
+        }
+
+        #[test]
+        fn blocks_claimed_in_the_order_they_finished_keep_their_own_dispatch_however_they_are_written(
+        ) {
+            // #306, item 2: two triggers send one line to one pane; each Block's row was
+            // written by a worker of its own, and the second's could claim the first's
+            // dispatch. The claim is taken as each Block finishes, so write order is free.
+            let (rules, store, origins) = gate();
+            let pane = tervin_core::PaneId::new();
+            for name in ["First", "Second"] {
+                let allowed = evaluate_action(
+                    &rules,
+                    &store,
+                    &origins,
+                    &aliases(),
+                    "cargo fmt",
+                    "/Users/dev/proj",
+                    Asker::Trigger(name),
+                    rules_engine::Ground::default(),
+                );
+                submitted(&origins, &pane, &allowed);
+            }
+            let first = ran(&pane, "cargo fmt", "/Users/dev/proj");
+            let second = ran(&pane, "cargo fmt", "/Users/dev/proj");
+            let (one, two) = (origins.claim(&first), origins.claim(&second));
+            crate::ledger::record_claimed_block(&store, two, &second).unwrap();
+            crate::ledger::record_claimed_block(&store, one, &first).unwrap();
+            let named = |block: &block_engine::Block| {
+                store
+                    .recent_runs(2)
+                    .unwrap()
+                    .into_iter()
+                    .find(|r| r.run.block_id.as_ref() == Some(&block.id))
+                    .map(|r| r.run.actor)
+            };
+            let trigger = |name: &str| {
+                Some(block_engine::run::Actor::Trigger {
+                    name: name.to_string(),
+                })
+            };
+            assert_eq!(named(&first), trigger("First"));
+            assert_eq!(named(&second), trigger("Second"));
         }
 
         #[test]

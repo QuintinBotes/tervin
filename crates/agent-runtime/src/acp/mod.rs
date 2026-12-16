@@ -1334,6 +1334,8 @@ impl Conn {
                     input,
                     files,
                     cwd,
+                    // ACP's own terminals are recorded by the Block Tervin starts (#303).
+                    call_id: None,
                     // No budget, and this is the strongest gate Tervin has rather
                     // than an oversight. The agent is blocked inside
                     // `session/request_permission`, which ACP gives no timeout on

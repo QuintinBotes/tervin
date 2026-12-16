@@ -1645,36 +1645,47 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             let ticket = deps.blocks.expect(pane_id, text, at);
             // `text` rather than `effective`: the pane was sent the words as written, and
             // the shell reports the line it is running unexpanded.
-            let dispatch = deps.origins.dispatched_by_external(
-                tool,
-                text,
-                &pane.cwd,
-                pane_id,
-                recorded.as_deref(),
-                at,
-            );
-            match (deps.pane_write)(pane_id, &bytes) {
-                Ok(()) => {
-                    deps.origins.written(dispatch);
-                    match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
-                        Some(block_id) => json!({
-                            "ok": true,
-                            "submitted": true,
-                            "block_id": block_id.as_str(),
-                        }),
-                        None => json!({
-                            "ok": true,
-                            "submitted": true,
-                            "block_id": Value::Null,
-                            "block": NO_BLOCK_SEEN,
-                        }),
+            // Filed, written and settled in one step, so no other dispatch is filed between
+            // and the oldest that fits a Block is the one its shell ran first (#306).
+            let (wrote, withdrawn) = {
+                let _order = deps.origins.in_order();
+                let dispatch = deps.origins.dispatched_by_external(
+                    tool,
+                    text,
+                    &pane.cwd,
+                    pane_id,
+                    recorded.as_deref(),
+                    at,
+                );
+                let wrote = (deps.pane_write)(pane_id, &bytes);
+                let withdrawn = match wrote {
+                    Ok(()) => {
+                        deps.origins.written(dispatch);
+                        true
                     }
-                }
+                    Err(_) => deps.origins.withdraw(dispatch),
+                };
+                (wrote, withdrawn)
+            };
+            match wrote {
+                Ok(()) => match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
+                    Some(block_id) => json!({
+                        "ok": true,
+                        "submitted": true,
+                        "block_id": block_id.as_str(),
+                    }),
+                    None => json!({
+                        "ok": true,
+                        "submitted": true,
+                        "block_id": Value::Null,
+                        "block": NO_BLOCK_SEEN,
+                    }),
+                },
                 // Allowed and then not delivered is two facts; the reply carries the
                 // second and claims nothing about a command that never arrived.
                 Err(e) => {
                     deps.blocks.withdraw(ticket);
-                    if !deps.origins.withdraw(dispatch) {
+                    if !withdrawn {
                         tracing::warn!(
                             "a submit from {tool} was not written, and a Block in pane {pane_id} \
                              running the same line had already been filed under it"

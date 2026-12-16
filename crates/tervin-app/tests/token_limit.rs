@@ -139,6 +139,7 @@ impl Workspace {
                     cwd: "/tmp",
                     wait,
                     answering: Answering::Policy,
+                    call_id: None,
                 })
                 .await
         })

@@ -388,6 +388,16 @@ pub enum EventPayload {
         /// replay, or paired with the wrong result.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allowed: bool,
+        /// The host's own id for this call (Claude's `tool_use_id`, Codex's and Muse's
+        /// item id). Its output and result carry the same id, so parallel calls pair with
+        /// their own results, and the decision Tervin Rules made for it is found by it and
+        /// never by text (#303).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call_id: Option<String>,
+        /// The person ran it in the agent's session (Muse's `userShell`), so a Run names
+        /// them and not the agent (#307's mistake, avoided here).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_person: bool,
     },
 
     #[serde(rename = "command.output")]
@@ -397,6 +407,9 @@ pub enum EventPayload {
         excerpt: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         block_id: Option<BlockId>,
+        /// The call this output belongs to, as `CommandStarted::call_id`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call_id: Option<String>,
     },
 
     #[serde(rename = "command.completed")]
@@ -428,6 +441,13 @@ pub enum EventPayload {
         exit_observed: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         block_id: Option<BlockId>,
+        /// The call this result belongs to, as `CommandStarted::call_id`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call_id: Option<String>,
+        /// The host reported the call refused rather than run (Claude's permission error),
+        /// so its Block is not evidence that it ran.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        refused: bool,
     },
 
     /// A read the runtime reported as completed. The adapters write it from a successful

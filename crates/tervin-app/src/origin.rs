@@ -98,13 +98,17 @@
 //!    anything, at any age, however well a Block matches it. This is where a trigger and a
 //!    `.tervin/` step both start, because [`crate::commands::evaluate_action`] is the gate
 //!    and not the pty.
-//!  - **Dispatched** — bytes went out, and the pane they went to is known. This is where
-//!    `ctl::send_text` starts, because that route writes the pane itself and files the
-//!    dispatch only after the write returns `Ok`.
+//!  - **Dispatched** — bytes are going out, and the pane they go to is known. This is where
+//!    `ctl::send_text` starts, because that route writes the pane itself; it files the
+//!    dispatch as being written, then settles it written or withdrawn (#586).
 //!
-//! [`PendingOrigins::written_to_a_pane`] is the promotion, called from
+//! [`PendingOrigins::write_in_order`] is the promotion, called from
 //! [`crate::commands::pty_write`], the single door every renderer-side write goes
-//! through. What tells it which dispatch a write is, is an id: the gate's answer carries
+//! through. It promotes before the bytes go, as being written, so a command that ends
+//! before the write returns is still claimed (#306). Both routes file and write under
+//! [`PendingOrigins::in_order`], so dispatches are filed in the order their bytes reach
+//! the panes, and `handle_block_events` claims as each Block finishes, in its pane's
+//! order, rather than on the worker that writes the row. What tells it which dispatch a write is, is an id: the gate's answer carries
 //! the id of the origin it recorded, `lib/steprunner.ts` hands that back with the bytes it
 //! submits, and a write without one, which is every keystroke and every paste, promotes
 //! nothing. It used to go by the bytes, and two triggers proposing one line could then take
@@ -255,6 +259,10 @@ pub struct PendingOrigins {
     origins: Mutex<VecDeque<Origin>>,
     /// Told when a dispatch still being written is settled, written or withdrawn.
     settled: Condvar,
+    /// Held from filing a dispatch to settling its write, so dispatches are filed in the
+    /// order their bytes reach the panes and the oldest that fits is the one the shell ran
+    /// first (#306).
+    order: Mutex<()>,
 }
 
 impl PendingOrigins {
@@ -348,6 +356,45 @@ impl PendingOrigins {
             decision,
             at,
         )
+    }
+
+    /// Held while one dispatch is filed, written and settled, so no other is filed between.
+    pub fn in_order(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.order.lock()
+    }
+
+    /// Write the bytes of the gated dispatch `id` (if any) to `pane_id`, in order.
+    ///
+    /// The dispatch reaches the pane before the bytes do, still being written, so a Block
+    /// that ends before `write` returns waits for it rather than finding nothing (#306), and
+    /// a write that fails takes it back.
+    pub fn write_in_order<T, E>(
+        &self,
+        pane_id: &str,
+        id: Option<u64>,
+        write: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let _order = self.in_order();
+        if let Some(id) = id {
+            let mut origins = self.origins.lock();
+            if let Some(origin) = origins
+                .iter_mut()
+                .find(|origin| origin.id == id && origin.pane_id.is_none())
+            {
+                origin.pane_id = Some(pane_id.to_string());
+                origin.writing = true;
+            }
+        }
+        let wrote = write();
+        if let Some(id) = id {
+            match wrote {
+                Ok(_) => self.written(id),
+                Err(_) => {
+                    self.withdraw(id);
+                }
+            }
+        }
+        wrote
     }
 
     /// The write of a dispatch filed by [`Self::dispatched_by_external`] went through.
@@ -576,6 +623,99 @@ mod tests {
     /// The name a claim carries, for the cases whose question is who ran the command.
     fn actor_claimed(origins: &PendingOrigins, block: &Block) -> Option<Actor> {
         origins.claim(block).map(|claimed| claimed.actor)
+    }
+
+    #[test]
+    fn a_triggers_block_that_ends_before_its_write_returns_is_still_the_triggers() {
+        // #306, item 1: the dispatch reached a pane only after the write returned, so a fast
+        // command's Block, claimed meanwhile, found nothing and was sealed as the person's.
+        let origins = std::sync::Arc::new(PendingOrigins::default());
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/p", None, at);
+        let ran = block(&pane, "cargo fmt", "/tmp/p", at, 1);
+        let mut claim = None;
+        let _ = origins.write_in_order(pane.as_str(), Some(id), || {
+            let (origins, ran) = (std::sync::Arc::clone(&origins), ran.clone());
+            claim = Some(std::thread::spawn(move || actor_claimed(&origins, &ran)));
+            // The command ends and its Block is claimed while the write is still returning.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            Ok::<(), ()>(())
+        });
+        assert_eq!(
+            claim.unwrap().join().unwrap(),
+            Some(Actor::Trigger {
+                name: "Rust error".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_nothing_to_claim() {
+        let origins = PendingOrigins::default();
+        let at = tervin_core::now();
+        let pane = tervin_core::PaneId::new();
+        let id = origins.gated_for_trigger("Rust error", "cargo fmt", "/tmp/p", None, at);
+        assert!(origins
+            .write_in_order(pane.as_str(), Some(id), || Err::<(), _>("closed"))
+            .is_err());
+        assert_eq!(
+            actor_claimed(&origins, &block(&pane, "cargo fmt", "/tmp/p", at, 1)),
+            None
+        );
+    }
+
+    #[test]
+    fn dispatches_are_filed_in_the_order_their_bytes_are_written() {
+        // #306, round 1: socket client A filed its origin and paused; B filed, wrote and
+        // finished, and B's Block took A's older origin. Filing and writing are one step now.
+        let origins = std::sync::Arc::new(PendingOrigins::default());
+        let pane = tervin_core::PaneId::new();
+        let at = tervin_core::now();
+        let (paused, resume) = (
+            std::sync::Arc::new(std::sync::Barrier::new(2)),
+            std::sync::Arc::new(std::sync::Barrier::new(2)),
+        );
+        let a = {
+            let (origins, pane) = (std::sync::Arc::clone(&origins), pane.clone());
+            let (paused, resume) = (
+                std::sync::Arc::clone(&paused),
+                std::sync::Arc::clone(&resume),
+            );
+            std::thread::spawn(move || {
+                let _order = origins.in_order();
+                let id =
+                    origins.dispatched_by_external("a", "echo ok", "/tmp", pane.as_str(), None, at);
+                paused.wait();
+                resume.wait();
+                origins.written(id);
+            })
+        };
+        paused.wait();
+        let b = {
+            let (origins, pane) = (std::sync::Arc::clone(&origins), pane.clone());
+            std::thread::spawn(move || {
+                let _order = origins.in_order();
+                let id =
+                    origins.dispatched_by_external("b", "echo ok", "/tmp", pane.as_str(), None, at);
+                origins.written(id);
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(
+            origins.waiting(),
+            1,
+            "B was filed while A was still writing"
+        );
+        resume.wait();
+        a.join().unwrap();
+        b.join().unwrap();
+        assert_eq!(
+            actor_claimed(&origins, &block(&pane, "echo ok", "/tmp", at, 1)),
+            Some(Actor::External {
+                tool: "a".to_string()
+            })
+        );
     }
 
     #[test]
@@ -1341,7 +1481,7 @@ mod tests {
         let body = after.split_once("\n}\n").expect("`pty_write` has no end").0;
 
         assert!(
-            body.contains("written_to_a_pane"),
+            body.contains("write_in_order(pane.as_str(), origin"),
             "`pty_write` is the door a renderer-side dispatch is observed at, and it no \
              longer tells `PendingOrigins` about the write"
         );
