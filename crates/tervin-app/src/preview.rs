@@ -120,6 +120,17 @@ pub fn title(shown: &Url, refused: Option<&str>, guarded: bool) -> String {
     title
 }
 
+/// The preview's own bar, outside the page: who is driving it, in Tervin's words.
+///
+/// It takes no page title on purpose (D7): a page writes its title, and a bar that showed
+/// it would let the page say who is driving.
+pub fn bar(driving: Option<&str>) -> String {
+    match driving {
+        Some(by) => format!("{by} is driving this page"),
+        None => "No agent is driving this page".to_string(),
+    }
+}
+
 /// What was refused and why: its host, or its scheme when it has none. Never the rest of
 /// the address, where a page or a person may have put a secret.
 pub fn refusal(to: &str) -> String {
@@ -137,14 +148,19 @@ pub fn refusal(to: &str) -> String {
     format!("{name} is not on this machine")
 }
 
-/// The address to open and every site the window may reach, from what was typed after
-/// `open`. `None` is a line that does not read, which is answered with the usage.
-fn opened(typed: &[String]) -> Option<Result<(Url, Vec<Site>), String>> {
-    let (mut page, mut also) = (None, Vec::new());
+/// What was typed after `open`: the address to open, every site the window may reach, and
+/// the descriptor of the main app's channel when the app started it.
+type Opened = Result<(Url, Vec<Site>, Option<i32>), String>;
+
+/// `None` is a line that does not read, which is answered with the usage.
+fn opened(typed: &[String]) -> Option<Opened> {
+    let (mut page, mut also, mut control) = (None, Vec::new(), None);
     let mut words = typed.iter();
     while let Some(word) = words.next() {
         if word == crate::cli::ALSO_FLAG {
             also.push(words.next()?);
+        } else if word == crate::cli::CONTROL_FD_FLAG && control.is_none() {
+            control = Some(words.next()?.parse::<i32>().ok().filter(|fd| *fd >= 0)?);
         } else if word.starts_with('-') || page.replace(word).is_some() {
             return None;
         }
@@ -156,8 +172,41 @@ fn opened(typed: &[String]) -> Option<Result<(Url, Vec<Site>), String>> {
         for url in std::iter::once(Ok(url.clone())).chain(also.into_iter().map(|a| address(a))) {
             sites.extend(Site::of(&url?));
         }
-        Ok((url, sites))
+        Ok((url, sites, control))
     })())
+}
+
+/// The main app's channel, from the descriptor it was started with: a socket whose other
+/// end is held by the process that started this one. A number typed at a prompt names a
+/// terminal, a file or nothing, and is refused before any window opens.
+fn channel(fd: i32) -> Result<std::os::unix::net::UnixStream, String> {
+    use std::os::fd::FromRawFd;
+    let refused = || format!("descriptor {fd} is not a channel from Tervin");
+    // SAFETY: `fstat` only writes the struct it is given.
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd, &mut stat) } != 0 || stat.st_mode & libc::S_IFMT != libc::S_IFSOCK {
+        return Err(refused());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut peer: libc::pid_t = 0;
+        let mut length = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+        // SAFETY: `getsockopt` writes at most `length` bytes into `peer`.
+        let read = unsafe {
+            libc::getsockopt(
+                fd,
+                libc::SOL_LOCAL,
+                libc::LOCAL_PEERPID,
+                (&mut peer as *mut libc::pid_t).cast(),
+                &mut length,
+            )
+        };
+        if read != 0 || peer != unsafe { libc::getppid() } {
+            return Err(refused());
+        }
+    }
+    // SAFETY: the descriptor was handed to this process for this, and nothing else holds it.
+    Ok(unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) })
 }
 
 /// `tervin preview open <address>`. Answers before the app starts, for `ctl`'s reason
@@ -171,8 +220,11 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
         Some((verb, typed)) if verb == crate::cli::VERB_PREVIEW_OPEN => opened(typed),
         _ => None,
     };
+    let opened = opened.map(|read| {
+        read.and_then(|(url, sites, control)| Ok((url, sites, control.map(channel).transpose()?)))
+    });
     match opened {
-        Some(Ok((url, sites))) => Some(show(url, sites)),
+        Some(Ok((url, sites, control))) => Some(show(url, sites, control)),
         Some(Err(problem)) => {
             eprintln!("tervin preview: {problem}");
             Some(crate::cli::EXIT_FAILED)
@@ -185,7 +237,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn show(_url: Url, _sites: Vec<Site>) -> i32 {
+fn show(_url: Url, _sites: Vec<Site>, _control: Option<std::os::unix::net::UnixStream>) -> i32 {
     eprintln!("tervin preview: built for macOS only so far.");
     crate::cli::EXIT_FAILED
 }
@@ -258,7 +310,7 @@ mod tests {
     fn a_page_may_go_to_another_port_only_where_the_person_named_it() {
         let reach = |line: &[&str]| {
             let typed: Vec<String> = line.iter().map(|w| w.to_string()).collect();
-            opened(&typed).map(|read| read.map(|(url, sites)| (url.to_string(), sites)))
+            opened(&typed).map(|read| read.map(|(url, sites, _)| (url.to_string(), sites)))
         };
         let (url, sites) = reach(&["3000"]).unwrap().unwrap();
         assert_eq!(url, "http://localhost:3000/");
@@ -276,15 +328,70 @@ mod tests {
 
         // Allowing an address off this machine is refused as opening one is.
         assert!(reach(&["3000", "--also", "example.com"]).unwrap().is_err());
+        // The app's channel is a number after the address, and changes nothing it may reach.
+        let typed: Vec<String> = ["3000", "--control-fd", "7"].map(String::from).to_vec();
+        let (_, with, control) = opened(&typed).unwrap().unwrap();
+        assert_eq!(
+            (with, control),
+            (reach(&["3000"]).unwrap().unwrap().1, Some(7))
+        );
         for line in [
             &["3000", "--also"][..],
             &["3000", "4000"],
             &["3000", "--other"],
             &["--also", "4000"],
+            &["3000", "--control-fd"],
+            &["3000", "--control-fd", "x"],
+            &["3000", "--control-fd", "-1"],
+            &["3000", "--control-fd", "3", "--control-fd", "4"],
             &[],
         ] {
             assert!(reach(line).is_none(), "{line:?} was read");
         }
+    }
+
+    /// The text of a source file before its tests, with comments taken out, so a sentence
+    /// that names a call does not count as making it.
+    fn production(source: &str) -> String {
+        let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+        code.lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Every file the preview's process is made of, and the ones that start and steer it.
+    const PREVIEW_FILES: [(&str, &str); 5] = [
+        ("preview.rs", include_str!("preview.rs")),
+        ("preview_window.rs", include_str!("preview_window.rs")),
+        ("preview_guard.rs", include_str!("preview_guard.rs")),
+        ("preview_control.rs", include_str!("preview_control.rs")),
+        ("drive.rs", include_str!("drive.rs")),
+    ];
+
+    #[test]
+    fn the_preview_registers_no_ipc_handler_and_no_custom_protocol() {
+        for (name, source) in PREVIEW_FILES {
+            let code = production(source);
+            for call in [
+                "with_ipc_handler",
+                "with_custom_protocol",
+                "with_asynchronous_custom_protocol",
+                "setURLSchemeHandler",
+                "addScriptMessageHandler",
+            ] {
+                assert!(!code.contains(call), "{name} calls {call}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bar_names_who_is_driving_in_tervins_words_and_never_the_pages_title() {
+        assert_eq!(
+            bar(Some("Claude Code · Thread 3f2a")),
+            "Claude Code · Thread 3f2a is driving this page"
+        );
+        assert_eq!(bar(None), "No agent is driving this page");
     }
 
     #[test]

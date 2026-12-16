@@ -64,10 +64,10 @@ what was captured; spec 044, an agent acting on the preview, is built on it.
 - FR-003 is T010 (the store) and T011 (no import).
 - [x] T021 FR-004: navigation is loopback only, `localhost`, `127.0.0.1` and `[::1]`, asked of every frame. Since spec 044's step A, on the port it was opened on and any named with `--also`, and held of everything the page loads (T022). Built: `on_this_machine`, `may_navigate`. Tests: `a_page_may_go_only_to_this_machine_in_any_frame`, `an_address_off_this_machine_is_refused_before_any_window_opens` (including `localhost.example.com` and `127.0.0.1.example.com`), `a_port_a_host_and_a_whole_address_all_open_this_machine` (a user name before `@` is not taken as the host). Observed (line 101): `tervin preview open https://example.com` exited 1 with the sentence.
 - [x] T022 FR-005: subresource loads off this machine blocked by a content rule list installed before the first load. Built by spec 044's step A, with a proxy and WebRTC turned off beside it: `preview_window.rs`, `preview_guard.rs`. Tests: `a_local_window_loads_nothing_from_off_this_machine`, `the_view_loads_nothing_until_the_guard_and_both_delegates_are_in`. Below macOS 14 it is not blocked and the title says so.
-- [ ] T023 FR-006: the person opens a preview through `browser_open` and the palette; no agent path opens one. The second half holds: no `ctl` verb opens a preview (`the_surface_words_are_the_constants_the_parsers_match_on` lists every `ctl` verb). The first is built as a typed command instead. BLOCKED: `browser_open` is a new IPC command, which needs a written plan and an adversarial review under CLAUDE.md; the owner decides whether it is wanted (#135)
+- [x] T023 FR-006: the person opens a preview through `browser_open` and the palette; no agent path opens one. Built by spec 044 T008 as `preview_open` (`commands.rs`, `drive.rs`) and the palette's Open preview; no `ctl` verb, MCP tool or other command opens one (`an_agent_cannot_start_a_drive_session_for_itself`, `tests/preview_drive.rs`). A preview typed at a prompt still opens, with no channel, and is not listed.
 - [ ] T024 FR-007: agent reads attached by the person, per read, single-use, bound to the captured result, the connection, the read kind and the document generation. Not built. DEFERRED: wave 7, with spec 044 (#149)
 - [ ] T025 FR-008: every read and every refusal an audit row naming the agent and the address. Not built. DEFERRED: wave 7, with spec 044 (#149)
-- [ ] T026 FR-009: at most four previews, the constant carrying the measured cost. Not built (line 103): each preview is its own process started from a prompt, and nothing counts them. DEFERRED: the owner decides whether a cap is still wanted for the separate-process form (#135)
+- [x] T026 FR-009: at most four previews, the constant carrying the measured cost. `drive::MOST_PREVIEWS`, measured on 2026-12-16: about 160 MB a preview with WebKit's three processes. Test: `at_most_four_previews_are_open_at_once`. Counts the previews the window opened; one typed at a prompt is not the app's and is not counted.
 - [x] T027 FR-010: the plan was written and adversarially reviewed before code, and two rounds are on record. A process requirement; the record stands in for a test: `docs/superpowers/plans/2026-11-14-attention-quick-browser.md`, unit D, "Revision 2" and "Open on D, from round 2", both NO-GO for the in-process design. The built form adds no IPC command; nobody has reviewed it adversarially (plan.md, "Protected areas").
 
 ---
@@ -90,7 +90,7 @@ what was captured; spec 044, an agent acting on the preview, is built on it.
 
 ## Summary
 
-32 tasks: 12 ticked, 4 `BLOCKED`, 16 `DEFERRED`. Of the deferred, 11 are US3 and what serves it
-(T012 to T018, T024, T025, T028, T029), `DEFERRED: wave 7, with spec 044`; the other five wait on
+32 tasks: 14 ticked, 3 `BLOCKED`, 15 `DEFERRED`. Of the deferred, 11 are US3 and what serves it
+(T012 to T018, T024, T025, T028, T029), `DEFERRED: wave 7, with spec 044`; the other four wait on
 the owner to schedule them (#135). Of the blocked, two are observations in the real app (T002,
-T008), one waits on the owner and a review (T023), one is an owner decision (T031).
+T008), one is an owner decision (T031). T023 and T026 were built with spec 044's step A.

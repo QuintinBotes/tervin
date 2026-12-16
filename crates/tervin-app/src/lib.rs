@@ -35,6 +35,7 @@ pub mod crash;
 pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
+pub mod drive;
 pub mod gates;
 pub mod handoff_snapshots;
 pub mod hotkey;
@@ -49,6 +50,7 @@ pub mod origin;
 pub mod pane_agents;
 pub mod ports;
 pub mod preview;
+pub mod preview_control;
 pub mod preview_guard;
 #[cfg(target_os = "macos")]
 mod preview_window;
@@ -1316,6 +1318,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_start,
             commands::thread_send,
             commands::thread_interrupt,
+            commands::preview_open,
+            commands::drive_list,
+            commands::drive_grant,
+            commands::drive_stop,
             commands::thread_set_permission_mode,
             commands::thread_answer_question,
             commands::thread_question_engaged,

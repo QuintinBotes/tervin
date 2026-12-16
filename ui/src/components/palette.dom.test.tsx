@@ -109,6 +109,27 @@ describe("the palette's four groups", () => {
     expect(useWorkspace.getState().appearance.readouts).toEqual(off);
   });
 
+  it("the_palette_opens_a_preview_on_what_was_typed", async () => {
+    const view = await mountApp();
+    const dialog = open(view, "open preview");
+    expect(labels(dialog)[0]).toBe("Open preview");
+    const message = "4 previews are open, the most Tervin keeps at once. Close one first.";
+    const previewOpen = vi.spyOn(api, "previewOpen").mockRejectedValue({ code: "preview", message });
+    const input = view.getByTestId("palette-input");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.getAttribute("placeholder")).toBe("3000");
+    expect(view.getByTestId("palette-ask").textContent).toContain("on this machine");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(previewOpen).not.toHaveBeenCalled();
+
+    const address = "http://localhost:5173/forms?tab=details";
+    fireEvent.change(input, { target: { value: address } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(previewOpen).toHaveBeenCalledExactlyOnceWith(address);
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+    expect(await within(view.getByTestId("toast-host")).findByText(message)).toBeTruthy();
+  });
+
   it("draws_no_waiting_group_while_nothing_waits", async () => {
     const view = await mountApp();
     const groups = within(open(view)).getAllByRole("group").map((group) => group.getAttribute("aria-label"));

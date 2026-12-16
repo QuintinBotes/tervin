@@ -3040,8 +3040,25 @@ words and the address, never the page's own title. Observed on
 2026-11-14 against a hand-served page: a link to `example.com` refused, `__TAURI_INTERNALS__`
 undefined, and a cookie and `localStorage` value set in one run absent from the next. `wry`
 defines `window.ipc` in every page; with no handler registered nothing receives what is posted to
-it (`wry-0.55.1/src/wkwebview/mod.rs:553`). No command of the main window opens a preview yet, so
-the IPC surface is unchanged; it is typed at a prompt.
+it (`wry-0.55.1/src/wkwebview/mod.rs:553`).
+
+**A preview the window opens has a channel, and one typed at a prompt has none** (spec 044, step A
+of its tasks). The palette's Open preview calls `preview_open`, which `tervin-app/src/drive.rs` answers
+by starting `tervin preview open <address> --control-fd <n>` as the app's child, with one end of a
+`UnixStream::pair` it inherits by number: no path and no port, so no other process can find it, and
+every other descriptor the child could inherit is closed before exec. The preview takes the
+descriptor only if it is a socket whose other end was made by its parent (`LOCAL_PEERPID`), so a
+number typed at a prompt opens no window. The page still has no route to the host: the channel is
+read on a thread of the preview's own and posted to its loop, and the view registers no handler.
+What crosses it is a closed list of JSON lines, `tervin-app/src/preview_control.rs`; an unknown kind
+is refused and logged. A session is granted only by `drive_grant`, the person's press in the main
+window, to one running Thread for one preview (`drive_list`, `drive_stop`); no `ctl` verb, MCP tool or
+other command makes or extends one, which `tests/preview_drive.rs` holds by reading the source.
+While one stands, the preview draws a bar of Tervin's own above the page, views of the window's and
+outside the web view's frame, naming the Thread and carrying Stop; Stop, there or in the main window,
+ends the session and closes the window. In this step a session can be granted, listed and stopped,
+and nothing an agent can call acts through it: `browser-act` (044 T013) is to be its one caller,
+behind Rules and the audit pair.
 
 **Traffic is held by three walls, because each misses something** (spec 044's security design,
 watched in its `spikes.md`). `preview_guard.rs` is a proxy on loopback that carries a page to its own

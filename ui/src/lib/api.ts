@@ -3508,6 +3508,23 @@ export const threadInfo = (threadId: string) =>
 export const threadEvents = (threadId: string, limit: number) =>
   invoke<TervinEvent[]>("thread_events", { threadId, limit });
 
+export interface PreviewRow {
+  id: number;
+  address: string;
+  driving: { thread_id: string; name: string; session: number } | null;
+}
+
+export const previewOpen = (address: string) =>
+  invoke<PreviewRow>("preview_open", { address });
+
+export const driveList = () => invoke<PreviewRow[]>("drive_list");
+
+export const driveGrant = (previewId: number, threadId: string) =>
+  invoke<PreviewRow>("drive_grant", { previewId, threadId });
+
+export const driveStop = (previewId: number) =>
+  invoke<void>("drive_stop", { previewId });
+
 // ------------------------------------------------------ environment & settings
 
 export const environment = () => invoke<ShellEnvironment>("environment");

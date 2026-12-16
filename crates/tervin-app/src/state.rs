@@ -985,6 +985,8 @@ pub struct AppState {
     pub proofmesh: crate::proofmesh::Proofmesh,
     /// `proofmesh watch` for the open project, once the person starts it (#343).
     pub proofmesh_watch: crate::proofmesh_watch::Watch,
+    /// The previews the person opened from the window, and who is driving each (spec 044).
+    pub previews: crate::drive::Previews,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1417,6 +1419,10 @@ impl AppState {
             keep_awake: Mutex::new(None),
             proofmesh: crate::proofmesh::Proofmesh::default(),
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
+            // This binary, which answers `tervin preview` before it starts the app.
+            previews: crate::drive::Previews::new(
+                std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tervin")),
+            ),
             store,
             work,
             launches: crate::work::Launches::default(),

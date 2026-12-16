@@ -109,6 +109,35 @@ preview; `RulesEngine::evaluate(action, kind, ctx)` (`crates/rules-engine/src/po
    T003 finds out whether a native view above the web view is reachable from `tao` on macOS.
 7. **Under spec 048** the session row belongs on Agents (048 T063) and the approval on the Terminal's
    approval path (048 phase 3); there is no Browser surface.
+8. **T003, answered 2026-12-16** with a throwaway program outside the tree, on macOS 27.2.1
+   (26B131), wry 0.55.1, tao 0.35.3, against a page served from `127.0.0.1`:
+   1. **A click and a keystroke without page-visible script: yes, by one route.** An `NSEvent`
+      handed straight to the web view (`mouseDown:`, `mouseUp:`, `keyDown:`, `keyUp:`) reached the
+      page as `isTrusted == true`, with the window neither key nor active. The same events given
+      to the window (`sendEvent:`) reached nothing in an app that is not frontmost, also after
+      `makeKeyAndOrderFront:`. Finding where to click needs the element's box, which only script
+      knows: script run in a `WKContentWorld` of Tervin's own was not visible to the page (a
+      global it set read `undefined` from the page). So a reply may say "dispatched to the page as
+      a click at the element's box"; it may not say what the page did with it, and the page sees
+      the event as the person's.
+   2. **The socket pair through `Command::spawn`: yes.** `UnixStream::pair` opens both ends
+      close-on-exec; the child's end has it cleared in `pre_exec`, which also closes every other
+      descriptor above 2 (one left inheritable on purpose was closed in the child). The child read
+      the line on a thread that posted to `EventLoopProxy`, and saw end-of-file when the parent's
+      end closed.
+   3. **A network summary outside the page: yes, through WebKit's private API.** In a local window
+      the guard sees nothing (macOS sends this Mac's own addresses round a proxy, `spikes.md`). The
+      view answers `_setResourceLoadDelegate:`, and the delegate was told of every load, the page
+      and its `fetch`, with address and status, from outside the page. It is private, like the
+      `_features` the window already uses, so it is checked with `respondsToSelector:`, and a Mac
+      without it gives no summary rather than the page's word.
+   4. **A native bar above the web view: yes.** With the view made as a child and given the window
+      less 32 points, a label and a Stop button added to the window's content view sit outside its
+      frame: a hit test at the bar found the button and one on the page found the web view, and
+      `performClick:` reached the button's own target. The page cannot draw there.
+
+   None is a "no", so no decision in the security design is held up by them. The bar is built in
+   T009 on answer 4; answers 1 and 3 are for T013 and T015.
 
 ## Where each interface task lands after spec 048
 

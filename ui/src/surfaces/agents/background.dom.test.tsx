@@ -220,16 +220,16 @@ describe("background work at the foot of the Agents surface", () => {
     // that disagree about what "3m 04s" means.
     vi.useFakeTimers();
     try {
+      const previews = vi.spyOn(api, "driveList").mockResolvedValue([]);
       useWorkspace.setState({ tasks: [task({ title: "Index /Users/dev/proj" })] });
-      render(<AgentsSurface />);
+      const view = render(<AgentsSurface />);
       expect(cell(rowTitled("Index /Users/dev/proj"), "deck-task-elapsed")).toBe("0s");
 
       act(() => void vi.advanceTimersByTime(3_000));
       expect(cell(rowTitled("Index /Users/dev/proj"), "deck-task-elapsed")).toBe("3s");
 
-      // And the timer belongs to the work rather than to the surface: with nothing
-      // running there is no interval at all, which is what keeps this a clock and not
-      // an animation.
+      // The elapsed clock ends with the work. The separate preview poll must still
+      // notice a window opened from the palette while the surface stays mounted.
       act(() =>
         useWorkspace.setState({
           tasks: [
@@ -241,6 +241,11 @@ describe("background work at the foot of the Agents surface", () => {
           ],
         }),
       );
+      expect(vi.getTimerCount()).toBe(1);
+      previews.mockClear();
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+      expect(previews).toHaveBeenCalledOnce();
+      view.unmount();
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();

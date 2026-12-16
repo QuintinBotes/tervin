@@ -85,6 +85,7 @@ import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { t } from "../lib/strings";
 import {
   defaultPaneFields,
+  describeError,
   LAYOUT_MODES,
   newPaneCwd,
   tabDisplayTitle,
@@ -244,10 +245,10 @@ export interface Entry {
    * {@link Ask.answered}. Escape closes the palette outright — `overlay.close` answers
    * it on `window` in capture, so there is no smaller step for it to take.
    *
-   * One row uses it today, renaming the active tab, which has nowhere else to take a
-   * name from, and it is deliberately a field on the row rather than a surface of its
-   * own: a second overlay over an overlay would take the keyboard from the one that
-   * already has it.
+   * Two rows use it, renaming the active tab and opening a preview, which have nowhere
+   * else to take a name or an address from, and it is deliberately a field on the row rather
+   * than a surface of its own: a second overlay over an overlay would take the keyboard from
+   * the one that already has it.
    */
   ask?: Ask;
 }
@@ -575,6 +576,26 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       typedOnly: true,
       run: () => {
         void api.startSleepyMode().catch(() => s.pushNotice("Could not start Sleepy Mode."));
+      },
+    });
+
+    out.push({
+      id: "preview.open",
+      label: "Open preview",
+      category: "Show",
+      typedOnly: true,
+      run: () => {},
+      ask: {
+        prompt:
+          "Enter a port, a host and port, or a full localhost address. " +
+          "Return opens the page on this machine in its own window, which keeps nothing when it closes.",
+        placeholder: "3000",
+        answered: (address) => {
+          // The palette is the one opener; no agent path reaches `preview_open` (034 FR-006).
+          void api.previewOpen(address).catch((error: unknown) => {
+            s.pushToast({ tone: "bad", text: describeError(error) });
+          });
+        },
       },
     });
 

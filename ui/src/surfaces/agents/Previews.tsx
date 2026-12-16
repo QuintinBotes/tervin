@@ -1,0 +1,81 @@
+/**
+ * The previews the person opened from the palette, and who is driving each (spec 044 T008,
+ * the window's side of T019). A row offers Stop while a Thread drives it and the grant sheet
+ * while none does; the sheet is the only way a session starts, and it is drawn here in the
+ * main window, never near the page (security design D7).
+ */
+
+import { useState } from "react";
+import { Button } from "../../components/ui/button";
+import { GroupHeading } from "../../design/tervin/Agents";
+import { PreviewGrantSheet } from "../../design/tervin/PreviewGrantSheet";
+import { useWorkspace } from "../../lib/store";
+import { runtimeName } from "./useAgents";
+import { useDrive } from "./useDrive";
+
+export function Previews() {
+  const { rows, grant, stop, error, clearError } = useDrive();
+  const threads = useWorkspace((s) => s.threads);
+  const [asking, setAsking] = useState<number | null>(null);
+  const preview = rows.find((row) => row.id === asking && !row.driving);
+  if (rows.length === 0) return null;
+
+  function showSheet(id: number | null) {
+    clearError();
+    setAsking(id);
+  }
+
+  return (
+    <>
+      <GroupHeading label="Previews" count={rows.length} />
+      <section aria-label="Previews" className="flex flex-col rounded-xl border bg-card text-card-foreground">
+        {rows.map(({ id, address, driving }) => (
+          <div
+            key={id}
+            role="group"
+            aria-label={address}
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-3.5 py-3 first:border-t-0"
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5 [overflow-wrap:anywhere]">
+              <span className="font-mono text-sm">{address}</span>
+              <span className="text-xs text-muted-foreground">
+                {driving ? `${driving.name} is driving this page` : "No agent is driving this page"}
+              </span>
+            </div>
+            {driving ? (
+              <Button
+                variant="outline"
+                size="sm"
+                title="Stop driving and close this preview"
+                onClick={() => void stop(id)}
+              >
+                Stop
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => showSheet(id)}>
+                Let an agent drive
+              </Button>
+            )}
+          </div>
+        ))}
+        {!preview && error && (
+          <p role="alert" className="m-0 px-3.5 pb-3 text-sm text-destructive">{error}</p>
+        )}
+      </section>
+      {preview && (
+        <PreviewGrantSheet
+          address={preview.address}
+          threads={Object.values(threads)
+            .filter((thread) => thread.info?.running && thread.paneId == null)
+            .map((thread) => ({
+              id: thread.id,
+              name: `${runtimeName(thread)} · Thread ${thread.id.slice(0, 8)}`,
+            }))}
+          error={error}
+          onStart={(threadId) => grant(preview.id, threadId)}
+          onClose={() => showSheet(null)}
+        />
+      )}
+    </>
+  );
+}
